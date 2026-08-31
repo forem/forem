@@ -33,8 +33,8 @@ or autonomous content. The account holder or supervising human remains accountab
 for verifying facts, code, citations, originality, and the value of the article.
 
 Set the field in the REST article payload, in `body_markdown` front matter, or
-with the web editor's AI Disclosure control. Omitting it records `not_disclosed`,
-which means that no disclosure was provided.
+with the web editor's AI Disclosure control. It is required when creating an
+article through the API: a request that omits it is rejected with `422`.
 <% end %>
 
 ## API

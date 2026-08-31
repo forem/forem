@@ -1,8 +1,9 @@
 import { h, Fragment } from 'preact';
-import { useCallback, useContext, useState } from 'preact/hooks';
+import { useCallback, useContext, useMemo, useState } from 'preact/hooks';
 import PropTypes from 'prop-types';
 import { parseArticleDate, formatScheduleDateTime } from '../dateHelpers';
 import { EditorLabels } from '../EditorLabels';
+import { findAiEvidence } from '../utilities/aiDisclosureEvidence';
 import { Options } from './Options';
 import { AiDisclosureModal } from './AiDisclosureModal';
 import { ButtonNew as Button, Icon } from '@crayons';
@@ -35,8 +36,18 @@ export const EditorActions = ({
   const isVersion2 = version === 'v2';
   const [optionsModalSignal, setOptionsModalSignal] = useState(0);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [isPublishBlocked, setIsPublishBlocked] = useState(false);
+  // "Not disclosed" is also the default, so remember whether the author chose it.
+  const [choseDisclosure, setChoseDisclosure] = useState(false);
   // A new onClose callback deactivates the modal's focus trap on each edit.
-  const closeAiModal = useCallback(() => setIsAiModalOpen(false), []);
+  const closeAiModal = useCallback(() => {
+    setIsAiModalOpen(false);
+    setIsPublishBlocked(false);
+  }, []);
+  const aiEvidence = useMemo(
+    () => (isAiModalOpen ? findAiEvidence(passedData.bodyMarkdown) : null),
+    [isAiModalOpen, passedData.bodyMarkdown],
+  );
 
   if (submitting) {
     return (
@@ -81,6 +92,20 @@ export const EditorActions = ({
   const currentAiLevel = passedData.aiDisclosureLevel;
   const hasAiDisclosure = currentAiLevel && currentAiLevel !== 'not_disclosed';
   const aiLabel = aiDisclosureLabels[currentAiLevel];
+  const showAiDisclosure = isVersion2 && passedData?.aiDisclosureEnabled;
+  const disclosureAnswered = Boolean(hasAiDisclosure || choseDisclosure);
+
+  const handlePublish = (event) => {
+    // Published posts stay editable without a choice: most predate disclosure.
+    if (showAiDisclosure && !published && !disclosureAnswered) {
+      event.preventDefault();
+      setIsPublishBlocked(true);
+      setIsAiModalOpen(true);
+      return;
+    }
+    closeAiModal();
+    onPublish(event);
+  };
 
   let saveButtonText;
   let saveButtonIcon = CheckIcon;
@@ -108,7 +133,7 @@ export const EditorActions = ({
         <Button
           variant="primary"
           icon={saveButtonIcon}
-          onClick={onPublish}
+          onClick={handlePublish}
           disabled={previewLoading}
           onFocus={(event) => switchHelpContext(event, 'editor-actions')}
         >
@@ -130,7 +155,7 @@ export const EditorActions = ({
           </Button>
         )}
 
-        {isVersion2 && passedData?.aiDisclosureEnabled && (
+        {showAiDisclosure && (
           <>
             <Button
               id="post-ai-disclosure-btn"
@@ -153,8 +178,15 @@ export const EditorActions = ({
             <AiDisclosureModal
               currentValue={currentAiLevel || 'not_disclosed'}
               isOpen={isAiModalOpen}
+              answered={disclosureAnswered}
+              evidence={aiEvidence}
+              publishLabel={saveButtonText}
+              onPublish={isPublishBlocked ? handlePublish : undefined}
               onClose={closeAiModal}
-              onChange={onConfigChange}
+              onChange={(event) => {
+                setChoseDisclosure(true);
+                onConfigChange(event);
+              }}
             />
           </>
         )}

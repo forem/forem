@@ -76,6 +76,11 @@ en:
         options_label: Advanced Post options
         disclosure: AI Disclosure
         ai_options: AI Disclosure options
+        disclosure_required: Choose how AI was used before you publish.
+        disclosure_evidence: "Found in your post:"
+        disclosure_suggested: Suggested
+        not_disclosed: Not disclosed
+        not_disclosed_description: Prefer not to say how AI was used for this post.
         scheduled: Scheduled
         canonical: Canonical
         title_tips:
