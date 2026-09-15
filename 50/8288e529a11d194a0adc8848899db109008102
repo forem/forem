@@ -1,0 +1,27 @@
+spec/requests/api/v1/surveys_spec.rb
+  cb5c5a2e0def28da 306-325
+spec/requests/api/v0/surveys_spec.rb
+  cb5c5a2e0def28da 305-324
+app/controllers/concerns/api/surveys_controller.rb
+  cb5c5a2e0def28da 32-37
+  cb5c5a2e0def28da 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "508288e529a11d194a0adc8848899db109008102",
+  "prompts": {
+    "cb5c5a2e0def28da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12e11552-53c2-4be9-bfbe-605c7786982b",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Paolo Veñegas <pvenegas@gmail.com>",
+      "total_additions": 46,
+      "total_deletions": 5,
+      "accepted_lines": 46,
+      "overriden_lines": 0
+    }
+  }
+}
