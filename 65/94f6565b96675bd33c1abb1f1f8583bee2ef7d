@@ -1,0 +1,16 @@
+bin/startup-local
+  h_c527e33bbdbde8 32,76-77
+config/database.yml
+  h_c527e33bbdbde8 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6594f6565b96675bd33c1abb1f1f8583bee2ef7d",
+  "prompts": {},
+  "humans": {
+    "h_c527e33bbdbde8": {
+      "author": "Paolo Veñegas <pvenegas@gmail.com>"
+    }
+  }
+}
