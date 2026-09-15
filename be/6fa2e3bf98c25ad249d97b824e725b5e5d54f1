@@ -1,0 +1,24 @@
+spec/requests/sidebars_spec.rb
+  357c93bc3b224232 36-42
+app/controllers/sidebars_controller.rb
+  357c93bc3b224232 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "be6fa2e3bf98c25ad249d97b824e725b5e5d54f1",
+  "prompts": {
+    "357c93bc3b224232": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ebd1f671-a45d-42b6-b326-39f62db572ad",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Paolo Veñegas <pvenegas@gmail.com>",
+      "total_additions": 8,
+      "total_deletions": 0,
+      "accepted_lines": 8,
+      "overriden_lines": 0
+    }
+  }
+}
