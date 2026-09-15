@@ -1,0 +1,38 @@
+app/views/admin/settings/forms/_onboarding.html.erb
+  357c93bc3b224232 48-57
+config/locales/lib/fr.yml
+  357c93bc3b224232 182
+  357c93bc3b224232 181
+spec/requests/admin/configs_spec.rb
+  357c93bc3b224232 414-428
+spec/models/profile_spec.rb
+  357c93bc3b224232 134-135
+spec/models/comment_spec.rb
+  357c93bc3b224232 469-470
+spec/services/articles/updater_spec.rb
+  357c93bc3b224232 397-398
+spec/services/articles/creator_spec.rb
+  357c93bc3b224232 145-146
+config/locales/lib/pt.yml
+  357c93bc3b224232 180
+  357c93bc3b224232 179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8a2c60768d7125f4da3569d756a88c7c74efe4d0",
+  "prompts": {
+    "357c93bc3b224232": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ebd1f671-a45d-42b6-b326-39f62db572ad",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Paolo Veñegas <pvenegas@gmail.com>",
+      "total_additions": 8,
+      "total_deletions": 0,
+      "accepted_lines": 96,
+      "overriden_lines": 0
+    }
+  }
+}
