@@ -168,3 +168,7 @@ help me look at his fraud accounts, and the spam content we found ourselves - wh
 ---
 
 let's do #1, #2, #5, #6, and #7. tell me more about how jev would ehlp in #5
+
+---
+
+open a pr with the first batch of things, and do a second pr for jev as a escalation flagger
