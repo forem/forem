@@ -336,3 +336,7 @@ we should only be workign on DEV.to right now, not core
 ---
 
 do #3 first - that's easy on claude in chrome
+
+---
+
+open them as separate PRs
