@@ -1,0 +1,41 @@
+{
+  "cli_version": "0.11.2",
+  "checkpoint_id": "01M3HFDMBMECJWF4XQ03FPRW24",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 5,
+  "files_touched": [
+    ".agents/skills/core-data-model/DATA_QUALITY_LIMITATIONS.md",
+    ".agents/skills/core-data-model/EVENTS_PARTICIPATIONS.md",
+    ".agents/skills/core-data-model/GEOGRAPHY_SCHOOLS.md",
+    ".agents/skills/core-data-model/PROJECTS_CHALLENGES.md",
+    ".agents/skills/core-data-model/SKILL.md",
+    ".agents/skills/core-data-model/SPONSORS.md",
+    ".agents/skills/core-data-model/TABLES.md",
+    ".agents/skills/core-data-model/USERS_IDENTIFIERS.md",
+    ".agents/skills/crit-cli/SKILL.md",
+    ".agents/skills/crit/SKILL.md",
+    ".agents/skills/dev-limitations/SKILL.md",
+    ".agents/skills/dev-queries/SKILL.md",
+    ".env.bak-2026-09-19",
+    ".env.bak-before-dev3974",
+    ".mise.toml",
+    "solo.yml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 636,
+    "cache_creation_tokens": 1281305,
+    "cache_read_tokens": 80010011,
+    "output_tokens": 185888,
+    "api_call_count": 299
+  }
+}
