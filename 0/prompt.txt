@@ -1,0 +1,29 @@
+what's the deal with these timeouts https://errors.betterstack.com/team/t105877/errors/6ced335054f2b7b0e36bb687?s=2775219#/0/stack-trace?rf=now-14d&rt=now
+
+---
+
+why do those series have so many articles in them? that seems unusual
+
+---
+
+link me to the accounts so i can see if they're spam
+
+---
+
+it looks like norviktech's artiles are all cross posted - are they actually spam?
+
+---
+
+what about paperium and pulsebitapi?
+
+---
+
+is there a way our automated spam filter could catch stuff like this?
+
+---
+
+does one of my recent Prs do this already (#2)?
+
+---
+
+does peter's sample project here do anything different than our current system in terms of spam detection? https://github.com/MLH/aug-2026-manual-spam-removal
