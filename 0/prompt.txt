@@ -1,0 +1,1 @@
+does an admin marking an account as spam, and/or banishing it, delete comments or posts they've made?
