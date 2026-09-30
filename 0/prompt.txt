@@ -1,0 +1,66 @@
+help me draw some kind of visual to explain what i'm talking about to peter here. look at ../mlh-core and ../organizer-hq too 
+
+<pasted_content id="b4fd">
+Peter Frank  [1:36 PM]
+This is at the nexus of DevRelay <> Core Offers so can take this elsewhere, but what is the best way to test the credit redemption flow for ElevenLabs?  Trying to confirm whether they can be another “Prize Category” sponsor for the DEV Challenges.
+
+It looks like they have an active offer but I’m not sure the best way to try and “redeem” as a real user whether via DevRelay or the traditional method
+Peter Frank  [1:36 PM]
+https://promo-codes.slopcannon.mlhtools.com/
+Screenshot 2026-09-28 at 1.36.03 PM.png Jon Gottfried  [1:39 PM]
+What do you mean in terms of being a prize category sponsor for DEV challenges?
+Peter Frank  [1:40 PM]
+https://hf-sponsors.mlh.com/sponsors/overview.pdf
+
+During HF we are doing a bunch of “DEV Challenges” on DEV — try an open weight model, build with an open source harness.
+
+A bunch of our HF sponsors will be “Prize Category” sponsors, so not the “Thinking Machines Challenge” but opportunity to win a “Best Use of Thinking Machines” prize, etc.
+Jon Gottfried  [2:02 PM]
+we would need to create the sponsor and challenge/prize category on MLH Core and link it to the event in order for people to be able to claim promo codes. We could just have the challenge/prize category in core direct them to DEV though
+Peter Frank  [2:56 PM]
+We could just have the challenge/prize category in core direct them to DEV though
+
+Can you help lay this out in a bit more detail?  So if “DEV” becomes the “event” then we’ll have a supported claim process for any partner that wants codes distributed as part of a DEV Challenge?
+Jon Gottfried  [2:57 PM]
+No DEV is not the event, the Fest is the event isn't it?
+</pasted_content id="b4fd">
+
+---
+
+help me draw some kind of visual to explain what i'm talking about to peter here. look at ../mlh-core and ../organizer-hq too 
+
+<pasted_content id="b4fd">
+Peter Frank  [1:36 PM]
+This is at the nexus of DevRelay <> Core Offers so can take this elsewhere, but what is the best way to test the credit redemption flow for ElevenLabs?  Trying to confirm whether they can be another “Prize Category” sponsor for the DEV Challenges.
+
+It looks like they have an active offer but I’m not sure the best way to try and “redeem” as a real user whether via DevRelay or the traditional method
+Peter Frank  [1:36 PM]
+https://promo-codes.slopcannon.mlhtools.com/
+Screenshot 2026-09-28 at 1.36.03 PM.png Jon Gottfried  [1:39 PM]
+What do you mean in terms of being a prize category sponsor for DEV challenges?
+Peter Frank  [1:40 PM]
+https://hf-sponsors.mlh.com/sponsors/overview.pdf
+
+During HF we are doing a bunch of “DEV Challenges” on DEV — try an open weight model, build with an open source harness.
+
+A bunch of our HF sponsors will be “Prize Category” sponsors, so not the “Thinking Machines Challenge” but opportunity to win a “Best Use of Thinking Machines” prize, etc.
+Jon Gottfried  [2:02 PM]
+we would need to create the sponsor and challenge/prize category on MLH Core and link it to the event in order for people to be able to claim promo codes. We could just have the challenge/prize category in core direct them to DEV though
+Peter Frank  [2:56 PM]
+We could just have the challenge/prize category in core direct them to DEV though
+
+Can you help lay this out in a bit more detail?  So if “DEV” becomes the “event” then we’ll have a supported claim process for any partner that wants codes distributed as part of a DEV Challenge?
+Jon Gottfried  [2:57 PM]
+No DEV is not the event, the Fest is the event isn't it?
+</pasted_content id="b4fd">
+
+ [Image #3]
+
+---
+
+peter added Peter Frank  [2:57 PM]
+I’m talking about the concept of distributing promo credits (via Core and/or DevRelay) as part of completing a DEV Challenge
+
+---
+
+it could be on the Hacktoberfest event and/or any individual local Fests

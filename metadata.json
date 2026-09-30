@@ -1,0 +1,27 @@
+{
+  "cli_version": "0.11.2",
+  "checkpoint_id": "01M3SR4JMTGD3BEM1VDV4WATDF",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "files_touched": [
+    ".mise.toml",
+    "db/schema.rb"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 93116,
+    "cache_read_tokens": 2197892,
+    "output_tokens": 19444,
+    "api_call_count": 24
+  }
+}
