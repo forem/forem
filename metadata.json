@@ -1,0 +1,57 @@
+{
+  "cli_version": "0.11.2",
+  "checkpoint_id": "01M3SR4FKNQ4F7C0P1C7N6KSRJ",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 18,
+  "files_touched": [
+    ".agents/skills/core-data-model/DATA_QUALITY_LIMITATIONS.md",
+    ".agents/skills/core-data-model/EVENTS_PARTICIPATIONS.md",
+    ".agents/skills/core-data-model/GEOGRAPHY_SCHOOLS.md",
+    ".agents/skills/core-data-model/PROJECTS_CHALLENGES.md",
+    ".agents/skills/core-data-model/SKILL.md",
+    ".agents/skills/core-data-model/SPONSORS.md",
+    ".agents/skills/core-data-model/TABLES.md",
+    ".agents/skills/core-data-model/USERS_IDENTIFIERS.md",
+    ".agents/skills/crit-cli/SKILL.md",
+    ".agents/skills/crit/SKILL.md",
+    ".agents/skills/dev-limitations/SKILL.md",
+    ".agents/skills/dev-queries/SKILL.md",
+    ".env.bak-2026-09-19",
+    ".env.bak-before-dev3974",
+    ".mise.toml",
+    "app/services/ai/jev.rb",
+    "app/services/ai/spam_escalation_check.rb",
+    "db/schema.rb",
+    "docs/superpowers/plans/2026-08-17-consent-sync-phase-1-ledger.md",
+    "docs/superpowers/plans/2026-08-17-consent-sync-phase-1.md",
+    "docs/superpowers/runbooks/build_drip.py",
+    "docs/superpowers/runbooks/build_drip_content.py",
+    "docs/superpowers/runbooks/build_footer_component.py",
+    "docs/superpowers/runbooks/customerio-dev-digest-campaign-body.html",
+    "docs/superpowers/runbooks/customerio-dev-email-layout.html",
+    "docs/superpowers/runbooks/customerio-dev-footer-component-before-props.txt",
+    "docs/superpowers/runbooks/customerio-dev-layout-v1.0.0-deleted-2026-08-16.html",
+    "docs/superpowers/runbooks/customerio-dev-onboarding-drip.md",
+    "docs/superpowers/runbooks/customerio-dev-transactional-templates.md",
+    "docs/superpowers/specs/2026-08-17-dev-email-consent-sync.md",
+    "solo.yml",
+    "spec/services/ai/spam_escalation_check_spec.rb"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 310,
+    "cache_creation_tokens": 548852,
+    "cache_read_tokens": 70870153,
+    "output_tokens": 110020,
+    "api_call_count": 151
+  }
+}
