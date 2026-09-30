@@ -1,0 +1,13 @@
+i've tried a few times now to banish these users and they're not getting banished https://dev.to/admin/member_manager/users/4146066?tab=audit_log https://dev.to/admin/member_manager/users/4146064
+
+---
+
+eli5
+
+---
+
+open a pr for it
+
+---
+
+go through pr reviewer feedback
