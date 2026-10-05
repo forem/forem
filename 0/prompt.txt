@@ -1,0 +1,5 @@
+help me evaluate the impact of the recent spam scan changes i added over the last handful of commits
+
+---
+
+look through recent articles that have been scanned but were not flagged, to look for false negatives so that we can improve our spam filtering mechanisms
