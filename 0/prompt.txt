@@ -1,0 +1,18 @@
+help me look through our logs and spam prevention logs and mechanisms to figure out why this brand new account got spam blocked https://dev.to/muhammed_fayis_cc
+
+---
+
+can we add this type of spam block to the audit log?
+
+---
+
+how are our latest deploys impacting prod?
+
+---
+
+what about changes in the last 2 days
+
+---
+
+why do i see this 
+buildkite/build-containers - Build #26391 failed (10 minutes, 26 seconds)
