@@ -1,0 +1,29 @@
+is there any way to identify who owns this app https://nextjs-from-zero.vercel.app/ - did they ever post about it on dev or anything
+
+---
+
+[Image #1]
+
+---
+
+help me draft an email to him explaining the problem and how he should fix it
+
+---
+
+can we just open a pr on his open source repo and ask him to merge it?
+
+---
+
+help me draft a reply to fachmann who reported the issue
+
+---
+
+help me draft a reply to fachmann who reported the issue
+
+---
+
+help me draft a reply to fachmann who reported the issue
+
+---
+
+let's be kinder, and just tell him we reached out to the creator of the sample app to ask him to add canonical url
