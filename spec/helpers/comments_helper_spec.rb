@@ -332,7 +332,6 @@ RSpec.describe CommentsHelper do
         user: replier_user,
         commentable: article,
         body_markdown: "Deleted parent",
-        deleted: true,
       )
       c_child_of_deleted = create(
         :comment,
@@ -341,6 +340,7 @@ RSpec.describe CommentsHelper do
         parent: c_deleted_with_child,
         body_markdown: "Reply to deleted parent",
       )
+      c_deleted_with_child.update!(deleted: true)
       c_deleted_leaf = create(
         :comment,
         user: replier_user,
