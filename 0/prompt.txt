@@ -1,0 +1,23 @@
+<pasted_content id="4c78">
+Olga Bednarek  [10:41 AM]
+Hi team - some users are being repeatedly susepnded after I unsuspend them (with a warning) due to the new articles flag in the last month rule. I’m not sure what to do in this case. The articles I’m reviewing almost always seem to be somewhat if not outright promotional or include a lot of links.
+
+Two questions:
+
+Should I be unflagging these articles?
+Should I continue unsuspending these users? 
+
+
+Unsure what the long term solution here is.
+
+
+
+Side note: I’m seeing a lot of articles from different users about anime art and pdf that are being flagged.
+Olga Bednarek  [10:41 AM]
+example user: https://dev.to/abiramivina
+</pasted_content id="4c78">
+
+---
+
+here's what i said So basically what's going on here is we made some changes where if a user's posts/comments are repeatedly spam-flagged, then their account gets spam flagged too. When you're marking the user as not spam, the next time they post it still sees their history of spam-flagged posts and remarks the account as spam. So basically you'd need to mark each of the posts/comments as not spam to undo it
+[1:17 PM]honestly it is possible these articles are content marketing, but i think they're quality enough to mark as not spam
