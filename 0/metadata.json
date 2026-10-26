@@ -1,0 +1,61 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M5W4HV16YQNK86H92GEXQT2C",
+  "session_id": "760ee75e-e3c7-404c-b1be-777b5bfd2e37",
+  "strategy": "manual-commit",
+  "created_at": "2026-10-26T12:56:47.954564Z",
+  "branch": "main",
+  "checkpoints_count": 12,
+  "save_step_count": 12,
+  "files_touched": [
+    ".mise.toml"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "7ae7b70c0a20",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 250,
+    "cache_creation_tokens": 319613,
+    "cache_read_tokens": 19807369,
+    "output_tokens": 75044,
+    "api_call_count": 125
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01A8FEG8W9YsLcMq2xaY3xDG",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "cio"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "7ae7b70c0a20",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 45,
+        "end": 46,
+        "entry_ids": [
+          "6e7f7cdc-f66b-4272-9703-a2152ceb7a67"
+        ],
+        "tool_use_id": "toolu_01A8FEG8W9YsLcMq2xaY3xDG"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01A8FEG8W9YsLcMq2xaY3xDG"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: cio",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 12
+  }
+}

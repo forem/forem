@@ -1,0 +1,70 @@
+use cio cli 
+
+<pasted_content id="6255">
+Noah Brinker  [6:16 PM]
+Digest ads seem to still be broken (maybe?). They are sending less than half as many as they used to, if this graph is right. @Ben Halpern
+Screenshot 2026-10-15 at 5.01.15 PM.png 3 repliesBen Halpern  [7:25 AM]
+Looking into it, could have to do with customer io migration
+Noah Brinker  [5:34 PM]
+Sounds good, thanks, let me know what you find
+Noah Brinker  [4:37 PM]
+Adding some more data here @Ben Halpern
+
+Pro Tools shows the Tessl Digest ad I set up at ~517k impressions (10/9–10/21), but customer.io’s DEV Digest automation has only sent ~27.8k emails in the last 30 days (~550/day).
+
+It seems like Tessl likely got ~7k–20k real Digest sends against a 500k-send commitment. short.io shows 39 clicks, which fits a lower send volume too.
+
+My guess is that impressions are logged on dev_prod_digest_ready before the send, and most of those users never actually get an email (suppressed or unsubscribed?).
+
+Partners are reported Digest numbers from Pro Tools, so this could affect more than Tessl/other campaigns.
+
+Would you be able to help dig into it? Lmk if there’s anything I can help gather.
+</pasted_content id="6255">
+
+---
+
+i thought we reconciled/backfilled topic 29 from topic 11
+
+---
+
+check ../forem
+
+---
+
+you checked core's codebase, git log, and forem?
+
+---
+
+i thought forem sends subscription/topic changes via segment and it's processed in core?
+
+---
+
+ok give me a fresh export from dev.to's db with people's mymlh/core user id - only include people who are subscribed to the digest in the export. i can manually upload the csv to customerio
+
+---
+
+should i temporarily turn off our core reporting hook so we don't spam core with like 1000000 events? [Image #2]
+
+---
+
+wait core has circular reporting? that feels dumb
+
+---
+
+our csv import is done - check if it looks good now
+
+---
+
+can you check a sample of other dev subscription topics and newsletter subscriptions and such to make sure it's all in customerio like we'd expect?
+
+---
+
+i don't think it matters at a 3-6% impact - do we see it for a wider sample or is that really it
+
+---
+
+ok. let's not worry about it. for DEV how do i address the original reporting gap noah mentioned?
+
+---
+
+hows it looking now?
