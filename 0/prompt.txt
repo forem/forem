@@ -1,0 +1,285 @@
+why don't i see anything in betterstack for DEV?
+
+---
+
+also why do we have so many sources? and why do i see duplicate log lines [Image #1] [Image #2]
+
+---
+
+are we double logging though? like paying double
+
+---
+
+so it's shown double, but not logged double?
+
+---
+
+weird why does betterstack do it that way
+
+---
+
+why do i not see any DEV errors in betterstack yet
+
+---
+
+<pasted_content id="5321">
+{
+  "dt": 1790375364.453576,
+  "span": {
+    "trace_id": "59e82c3de779424d972b82f32e01acfa",
+    "span_id": "9e528f17a88645ae",
+    "root": false,
+    "name": "ActiveSupport::Cache::MemoryStore",
+    "parent_span_id": "b3fd910611034800",
+    "kind": "cache.get",
+    "attributes": {
+      "cache.key": [
+        "memory_first:subforem_all_domains"
+      ],
+      "cache.hit": true
+    },
+    "start_time_unix_nano": 1790375364453576000,
+    "end_time_unix_nano": 1790375364453676000,
+    "duration": 0.0001001358032226562
+  },
+  "resource": {
+    "attributes": {
+      "deployment.environment": "production"
+    }
+  },
+  "_app_id": 2775219
+}
+</pasted_content id="5321">
+
+---
+
+<pasted_content id="5321">
+{
+  "dt": 1790375364.453576,
+  "span": {
+    "trace_id": "59e82c3de779424d972b82f32e01acfa",
+    "span_id": "9e528f17a88645ae",
+    "root": false,
+    "name": "ActiveSupport::Cache::MemoryStore",
+    "parent_span_id": "b3fd910611034800",
+    "kind": "cache.get",
+    "attributes": {
+      "cache.key": [
+        "memory_first:subforem_all_domains"
+      ],
+      "cache.hit": true
+    },
+    "start_time_unix_nano": 1790375364453576000,
+    "end_time_unix_nano": 1790375364453676000,
+    "duration": 0.0001001358032226562
+  },
+  "resource": {
+    "attributes": {
+      "deployment.environment": "production"
+    }
+  },
+  "_app_id": 2775219
+}
+</pasted_content id="5321">
+
+---
+
+and we're confident it's not useful info?
+
+---
+
+we're planning to turn off datadog soon
+
+---
+
+should we set up a log drain?
+
+---
+
+give me the vrl
+
+---
+
+Connect Heroku to Better Stack by following the integration guide at https://betterstack.com/docs/logs/heroku.md. Use NfiPX8Rsw9fhzDTyRUMMDHbE as $SOURCE_TOKEN and s2775241.eu-central-1a-vec.betterstackdata.com as $INGESTING_HOST wherever the guide references them.
+
+---
+
+like this? 
+
+<pasted_content id="5321">
+# Keep Heroku's own lines (router, dyno memory/crashes, logplex, releases).
+# Drop the app's stdout: logtail already ships it to "DEV.to (Heroku)".
+# Keep app[api] (deploys, config changes, scaling) and app[release.N] (release-phase output, e.g. a failed migration).
+proc = string(.proc_id) ?? ""
+if .app_name == "app" && proc != "api" && !starts_with(proc, "release.") {
+  del(.)
+}
+
+# Router: keep errors (H12 etc.), 5xx, and slow requests; drop routine at=info lines.
+if .app_name == "heroku" && .proc_id == "router" {
+  r = parse_logfmt(string(.message) ?? "") ?? {}
+  status = to_int(r.status) ?? 0
+  service_ms = to_int(replace(string(r.service) ?? "0", "ms", "")) ?? 0
+  if r.at == "info" && status < 500 && service_ms < 1000 {
+    del(.)
+  }
+}
+</pasted_content id="5321">
+
+---
+
+saved
+
+---
+
+we should also inspect other filters we have set up on datadog so we can migrate them to betterstack
+
+---
+
+ya
+
+---
+
+how do we make it send those metrics to betterstack?
+
+---
+
+yes i think so
+
+---
+
+open a pr
+
+---
+
+open a pr as a draft
+
+---
+
+it's merged in - we should monitor for parity between datadog+honeybadger (old tools) and betterstack (new tool)
+
+---
+
+how do we set up DEV.to metrics
+
+---
+
+<task-notification>
+<task-id>bb2ezw8mj</task-id>
+<tool-use-id>toolu_015WtmX7t387zdyqDwQro2TX</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/e19f663f-0bee-40c7-8b2c-ac25cdb22e28/tasks/bb2ezw8mj.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for release to finish, then 3 more minutes" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bbj2rw3zq</task-id>
+<tool-use-id>toolu_011kThzL2FaQCXg9Bfx4ajUu</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/e19f663f-0bee-40c7-8b2c-ac25cdb22e28/tasks/bbj2rw3zq.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for ingestion in background" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bhtknbfw8</task-id>
+<tool-use-id>toolu_0184LY8vMHw3iEqRjTo8HKUu</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/e19f663f-0bee-40c7-8b2c-ac25cdb22e28/tasks/bhtknbfw8.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait until 01:03 UTC, after the 01:00 queue-stats run" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+open a pr
+
+---
+
+merged, monitor it
+
+---
+
+<task-notification>
+<task-id>bjssw4bot</task-id>
+<tool-use-id>toolu_012dNB5pGJEqmQ4uS5JKARzD</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/e19f663f-0bee-40c7-8b2c-ac25cdb22e28/tasks/bjssw4bot.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for a new DEV deploy (up to 90 min)" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+how bout now
+
+---
+
+<task-notification>
+<task-id>bcondpixd</task-id>
+<tool-use-id>toolu_01Vey6arFoTHYUfhkA1eqsWy</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/e19f663f-0bee-40c7-8b2c-ac25cdb22e28/tasks/bcondpixd.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for v19561 to go live, then past the 01:50 queue-stats run" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+the plan was to set up some kind of aggregator/adder based on the log liens in betterstack right?
+
+---
+
+set it up for me
+
+---
+
+great - what other parity things do we need to do to make betterstack function like honeybadger and datadog do?
+
+---
+
+<task-notification>
+<task-id>b3s2eue0h</task-id>
+<tool-use-id>toolu_01P8wVZRcWzp3Nqjx1TcoZjk</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/e19f663f-0bee-40c7-8b2c-ac25cdb22e28/tasks/b3s2eue0h.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait until 02:15 UTC for a clean comparison window" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+help me compare datadog/honeybadger to betterstack for DEV to make sure we have parity of error reporting/logs/features
+
+---
+
+do all of these as a new PR
+
+---
+
+do all of these as a new PR - and then also make a todo list of the stuff we need to adjust in the betterstack admin panel
+
+---
+
+Merged that in. Let's check betterstack for results
+
+---
+
+<task-notification>
+<task-id>bgevse9o0</task-id>
+<tool-use-id>toolu_01DqvUi6cFLQcQCAWgDXow2V</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/e19f663f-0bee-40c7-8b2c-ac25cdb22e28/tasks/bgevse9o0.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait five minutes for preboot cutover" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+are  we logging the same logs, errors, etc from our old to new platforms?
+
+---
+
+tell me more about this - Traces: Better Stack only keeps 1% of requests, while Datadog APM sees every request. That's fine for looking into one slow request, but not for counting requests or measuring overall latency. It's already on the to-do list.
+
+---
+
+we're moving from heroku to railway imminently
