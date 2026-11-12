@@ -1,0 +1,30 @@
+Peter Frank  [6:59 AM]
+I'm on the go so maybe it was a one off but I got an (unprompted) magic link DEV sign in email around 935am. Have we seen any uptick in others?
+
+---
+
+i'm not worried about ip block/junk accounts but we should definitely add rate limiting, securerandom, and any other relevant security precautions
+
+---
+
+is turnstile in prod on forem yet?
+
+---
+
+yes
+
+---
+
+open a PR
+
+---
+
+check customerio for me - you should have cli access
+
+---
+
+try now
+
+---
+
+address pr review feedback

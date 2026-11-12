@@ -1,0 +1,43 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M76PX9TFX49Z22AQQFB9Z9AF",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 9,
+  "files_touched": [
+    ".env.bak-2026-09-19",
+    ".env.bak-before-dev3974",
+    ".mise.toml",
+    "app/controllers/magic_links_controller.rb",
+    "app/models/user.rb",
+    "app/views/magic_links/new.html.erb",
+    "config/initializers/rack_attack.rb",
+    "db/migrate/20261108160000_add_sign_in_token_index_to_users.rb",
+    "db/schema.rb",
+    "solo.yml",
+    "spec/requests/magic_links_spec.rb",
+    "spec/requests/rack_attack_magic_links_spec.rb",
+    "vendor/cache/emoji_regex-3.2.3.gem",
+    "vendor/cache/gemoji-4.1.0.gem",
+    "vendor/cache/rbs-4.0.3.gem",
+    "vendor/cache/ruby-lsp-0.26.9.gem",
+    "vendor/cache/ruby-lsp-rails-0.4.8.gem",
+    "vendor/cache/wcag_color_contrast-0.1.0.gem"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 102,
+    "cache_creation_tokens": 251169,
+    "cache_read_tokens": 9672044,
+    "output_tokens": 75848,
+    "api_call_count": 50
+  }
+}
