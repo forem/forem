@@ -1,0 +1,34 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M7QEFBHPXRFAEZ84TKVD06DH",
+  "session_id": "93606c8e-e29d-44c3-8dd1-cf04d2c88633",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-18T13:45:23.750382Z",
+  "branch": "main",
+  "checkpoints_count": 10,
+  "save_step_count": 10,
+  "files_touched": [
+    ".mise.toml",
+    "db/schema.rb",
+    "vendor/cache/emoji_regex-3.2.3.gem",
+    "vendor/cache/gemoji-4.1.0.gem",
+    "vendor/cache/rbs-4.0.3.gem",
+    "vendor/cache/ruby-lsp-0.26.9.gem",
+    "vendor/cache/ruby-lsp-rails-0.4.8.gem",
+    "vendor/cache/wcag_color_contrast-0.1.0.gem"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "21a7696fbeb8",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 110,
+    "cache_creation_tokens": 447634,
+    "cache_read_tokens": 11170223,
+    "output_tokens": 51667,
+    "api_call_count": 55
+  },
+  "session_metrics": {
+    "turn_count": 10
+  }
+}

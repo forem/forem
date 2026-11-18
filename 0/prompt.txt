@@ -1,0 +1,56 @@
+help me investigate what hapened here, based on capy's flag 
+
+<pasted_content id="23d4">
+Capy  [8:33 AM]
+@jonmarkgo Urgent DEV.to security/availability signal — investigation in progress. Run thread: CORE-662 (private). In DEV Heroku router telemetry, UTC 2026-11-12 17:21–17:25 and 20:27–20:30, coordinated traversal probes from roughly 20–30 clients/minute coincide with ~218,371 and ~142,733 5xx in the respective hours; peak 17:23 had 170,754 5xx/minute, including 177,350 503 records with no assigned web dyno in the first burst. Legitimate routes also returned 503, so there is high-confidence service impact, not just blocked scanning. A single request for /.env returned HTTP 200 at 17:22:55 UTC; this is not evidence its contents were exposed (the catch-all/asset response is not yet verified), but it warrants immediate private confirmation without re-requesting a sensitive URL from production. No traversal probe had a 2xx response in this scan; four unauthenticated traversal probes received 302, likely auth redirects, pending route corroboration. Next action: security/on-call should inspect edge/origin mitigations and confirm the historic /.env response using existing safe evidence; I am finishing source coverage and code/incident correlation. No WAF or production changes have been made. ↗
+Sent by Daily DEV and MLH security log triage1 replyNewCapy  [8:38 AM]
+Daily scan complete — 2026-11-12 13:00 to 2026-11-13 13:30 UTC (24 hours plus 30-minute overlap). Private run: CORE-662. Read-only; no production probes, WAF changes, signoff, or PR.
+
+1. DEV.to: confirmed availability disruption, high confidence; exploitation/data exposure unconfirmed. Heroku platform/router source: 663,972 retained records (624,614 with HTTP status), first 13:00:00.867 / last 13:29:58.465. It retains errors/slow requests, not a complete traffic denominator. Traversal-pattern requests: 243,491 × 503, 12,199 × 500, 100,923 × 404, 17,149 × 499, and four × 302; none 2xx. The bursts at 17:21–17:25 and 20:27–20:30 UTC reached 170,754 and 101,145 5xx/minute, respectively, while ordinary endpoints also returned 503. In the first burst, 177,350 503s were Heroku H11/backlog with no assigned dyno; 17,594 H18 and 12,606 H12 503s further support overload/timeouts. A prior 24-hour baseline had at most 18 retained 5xx/hour. The last flood/503 cluster ended around 08:47 UTC; this scheduled scan is not a live incident detector. DEV application source: 7,762 error-focused rows, first 13:00:29.954 / last 13:27:48.897.
+
+2. Sensitive-file response needs private confirmation, low confidence of exposure. Direct Heroku host practicaldev.herokuapp.com returned HTTP 200 and 39,112 bytes for /.env at 17:22:55.632 UTC; a /.gitignore probe returned 200 and 39,128 bytes. The current Forem checkout has neither under public/, and source routes do not expose those files explicitly, so these may be generic rendered pages. Router logs lack response content type/body; do not infer a secret leak from status alone. Security/on-call: check the existing edge/origin trace or retained response safely, without re-requesting sensitive paths on production, and assess incident mitigation/availability. The four traversal 302s were /notifications login redirects with ~20 response bytes, not evidence of file disclosure. Public forem/forem must not receive a revealing PR.
+
+3. MLH Core: blocked/noisy reconnaissance, no corroborated bypass. Shared Rails source: Heroku 4,082,925 log rows, 1,147,371 requests / 1,147,232 responses / 115,509 job events / 1,740 error-level events, first 13:00:00.218 / last 13:29:59.998; Railway 602,168 rows, 22 internal requests/responses / 159,518 job events / 10 error-level events, first 13:00:04.233 / last 13:29:58.962. The 419 Heroku credential/config/admin-style probe responses matched by path were all 404. OAuth token responses: 10,489 × 401 and 441 × 200 across the full window, without evidence tying the successes to rejecting actors. Worker failures were concentrated in Segment inbound and participation-import jobs on both hosts, not coupled to a suspicious route. Core Heroku router: 22,136 records, 1,320 retained HTTP-status rows, 31 × 5xx, first 13:00:56.458 / last 13:29:57.288; the feed is selective. Legacy Railway source: zero records, but shared-source Railway worker coverage spans the window, so no worker-log gap. Railway has no expected public traffic yet.
+
+No application-specific Cloudflare/WAF source was demonstrated; no WAF conclusions. Existing open issues/PR search and yesterday's run showed no matching fix/incident. No substantiated code defect warranted a PR. Confidence: high for DEV overload and Core host/worker coverage; moderate for blocked probes; low for any claimed data exposure pending response verification. ↗Sent by Daily DEV and MLH security log triage
+</pasted_content id="23d4">
+
+---
+
+help me update the fastly rules - do you have mcp access?
+
+---
+
+set it up for me using claude in chrome https://manage.fastly.com/configure/services/3LOHcnV8EuF2AgJKNmyWXl - and make sure for any new rules you add you test them against our codebase to make sure we're not blocking any legitimate routes
+
+---
+
+activated it
+
+---
+
+do some research for me - is this type of regex the best practice way to block traversal scans?
+
+---
+
+does fastly have any smart blockers?
+
+---
+
+fastly charges for those? does cloudflare?
+
+---
+
+investigate what it would look like to swap our config to cloudflare completely. also commit the new vcl rules to forem
+
+---
+
+will it break things to proxy cloudflare in front of fastly?
+
+---
+
+can you pass through the ip?
+
+---
+
+search around if anyone uses both services together
