@@ -45,11 +45,16 @@ module Notifications
           now: now,
         )
 
-        if bulk_sql
-          Notification.connection.exec_update(bulk_sql, "Notification Bulk Upsert")
-        else
-          legacy_upsert_notifications(existing_ids, now)
-        end
+        recipients = if bulk_sql
+                       Notifications.exec_bulk_upsert_returning_ids(bulk_sql)
+                     else
+                       legacy_upsert_notifications(existing_ids, now)
+                     end
+        Notifications::SyncEvents.sent(
+          Notification.new(notifiable: article, action: ACTION, subforem_id: article.subforem_id,
+                           user_id: recipients.keys.first, json_data: json_data, notified_at: now),
+          recipients: recipients,
+        )
       end
 
       private
@@ -77,7 +82,8 @@ module Notifications
         Notification.upsert_all(
           attributes,
           unique_by: :index_notifications_on_user_notifiable_and_action_not_null,
-        )
+          returning: %i[user_id id],
+        ).rows.to_h
       end
 
       # Co-authors who accepted an invitation to an already-published post learned about it from

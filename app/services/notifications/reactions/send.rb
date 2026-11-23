@@ -40,10 +40,7 @@ module Notifications
           .order("reactions.created_at" => :desc)
           .pluck(:category, :created_at, :updated_at, :user_id)
 
-        if sibling_rows.empty?
-          Notification.where(notification_params).delete_all
-          return Response.new(:deleted)
-        end
+        return delete_notification(notification_params) if sibling_rows.empty?
 
         unique_user_ids = sibling_rows.pluck(3).uniq
         users_by_id = User.select(*USER_COLUMNS).where(id: unique_user_ids).index_by(&:id)
@@ -60,6 +57,7 @@ module Notifications
         ))
           result = Notification.connection.exec_query(sql, "Notification Reaction Upsert")
           notification_id = result.rows.dig(0, 0).to_i
+          sync(notification_params)
           return Response.new(:saved, notification_id)
         end
 
@@ -112,8 +110,7 @@ module Notifications
         end
 
         if aggregated_reaction_siblings.empty?
-          Notification.where(notification_params).delete_all
-          Response.new(:deleted)
+          delete_notification(notification_params)
         else
           recent_reaction = reaction_siblings.first
           json_data = reaction_json_data(recent_reaction, aggregated_reaction_siblings)
@@ -125,8 +122,23 @@ module Notifications
           notification.read = false if json_data[:reaction][:aggregated_siblings].size > previous_siblings_size
 
           notification_id = save_notification(notification_params, notification)
+          sync(notification_params)
           Response.new(:saved, notification_id)
         end
+      end
+
+      def delete_notification(params)
+        sync(params) if Notification.where(params).delete_all.positive?
+        Response.new(:deleted)
+      end
+
+      def sync(params)
+        Notifications::SyncEvents.debounce(
+          user_id: params[:user_id],
+          notifiable_type: params[:notifiable_type],
+          notifiable_id: params[:notifiable_id],
+          action: params[:action],
+        )
       end
 
       # when a notification exists in the DB already it's safe to just save it,

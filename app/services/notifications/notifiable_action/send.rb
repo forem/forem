@@ -62,28 +62,40 @@ module Notifications
           now: now,
         )
 
-        ActiveRecord::Base.transaction do
-          if bulk_sql
-            Notification.connection.exec_update(bulk_sql, "Notification Bulk Upsert")
-          else
-            legacy_upsert_notifications(follower_ids, now)
-          end
+        recipients = ActiveRecord::Base.transaction do
+          written = if bulk_sql
+                      Notifications.exec_bulk_upsert_returning_ids(bulk_sql)
+                    else
+                      legacy_upsert_notifications(follower_ids, now)
+                    end
 
           upsert_context_notification
+          written
         end
+
+        Notifications::SyncEvents.sent(
+          Notification.new(notifiable: notifiable, action: action, subforem_id: notifiable.subforem_id,
+                           user_id: recipients.keys.first, json_data: json_data, notified_at: now),
+          recipients: recipients,
+        )
       end
 
       private
 
       attr_reader :notifiable, :action
 
-      def legacy_upsert_notifications(follower_ids, now)
-        json_data = {
-          user: user_data(notifiable.user),
-          article: article_data(notifiable)
-        }
-        json_data[:organization] = organization_data(notifiable.organization) if notifiable.organization_id
+      def json_data
+        @json_data ||= begin
+          data = {
+            user: user_data(notifiable.user),
+            article: article_data(notifiable)
+          }
+          data[:organization] = organization_data(notifiable.organization) if notifiable.organization_id
+          data
+        end
+      end
 
+      def legacy_upsert_notifications(follower_ids, now)
         notifications_attributes = follower_ids.map do |follower_id|
           {
             user_id: follower_id,
@@ -101,8 +113,8 @@ module Notifications
         Notification.upsert_all(
           notifications_attributes,
           unique_by: choose_upsert_index(action),
-          returning: %i[id],
-        )
+          returning: %i[user_id id],
+        ).rows.to_h
       end
 
       # Computes the maximum number of followers to notify for this article.

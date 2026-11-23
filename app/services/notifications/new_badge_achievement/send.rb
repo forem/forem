@@ -22,6 +22,7 @@ module Notifications
           if notification
             ActiveRecord.after_all_transactions_commit do
               Notification.schedule_cleanup_for(badge_achievement.user_id)
+              Notifications::SyncEvents.sent_rows([notification.id])
             end
             return notification
           end

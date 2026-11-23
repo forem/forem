@@ -428,6 +428,12 @@ module Notifications
     )
   end
 
+  # Runs a native bulk upsert and returns the id of each row it wrote, by user id.
+  def self.exec_bulk_upsert_returning_ids(sql)
+    Notification.connection.exec_query("#{sql} RETURNING \"user_id\", \"id\"", "Notification Bulk Upsert")
+      .rows.to_h { |user_id, id| [user_id.to_i, id.to_i] }
+  end
+
   def self.instantiate_from_result(result)
     row = result.first
     return unless row

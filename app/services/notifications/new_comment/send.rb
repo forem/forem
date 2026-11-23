@@ -64,19 +64,21 @@ module Notifications
       end
 
       def deliver_user_notifications(recipient_ids)
+        now = Time.current
         bulk_sql = Notifications.comment_bulk_upsert_sql(
           user_ids: recipient_ids,
           comment: comment,
-          now: Time.current,
+          now: now,
         )
         return legacy_create_user_notifications(recipient_ids) unless bulk_sql
 
-        inserted_user_ids = execute_bulk_insert_with_fk_retry(recipient_ids, bulk_sql)
-        return if inserted_user_ids.empty?
+        inserted = execute_bulk_insert_with_fk_retry(recipient_ids, bulk_sql, now)
+        return if inserted.empty?
 
+        sync(inserted, now)
         # The raw bulk insert bypasses `after_commit :cleanup_old_notifications`.
         ActiveRecord.after_all_transactions_commit do
-          inserted_user_ids.each do |user_id|
+          inserted.each_key do |user_id|
             Notification.schedule_cleanup_for(user_id)
           rescue StandardError => e
             Rails.logger.error("Failed to schedule notification cleanup for user #{user_id}: #{e.message}")
@@ -84,36 +86,31 @@ module Notifications
         end
       end
 
-      def execute_bulk_insert_with_fk_retry(recipient_ids, bulk_sql)
+      def execute_bulk_insert_with_fk_retry(recipient_ids, bulk_sql, now)
         exec_bulk_insert(bulk_sql)
       rescue ActiveRecord::InvalidForeignKey
         valid_ids = User.where(id: recipient_ids).ids
-        return [] if valid_ids.empty?
+        return {} if valid_ids.empty?
 
-        retry_sql = Notifications.comment_bulk_upsert_sql(user_ids: valid_ids, comment: comment, now: Time.current)
+        retry_sql = Notifications.comment_bulk_upsert_sql(user_ids: valid_ids, comment: comment, now: now)
         unless retry_sql
           legacy_create_user_notifications(valid_ids)
-          return []
+          return {}
         end
 
         exec_bulk_insert(retry_sql)
       end
 
+      # @return [Hash{Integer => Integer}] each inserted row's id by user id
       def exec_bulk_insert(sql)
-        query = "#{sql} RETURNING \"user_id\""
-        result = if Notification.connection.transaction_open?
-                   Notification.transaction(requires_new: true) do
-                     Notification.connection.exec_query(query, "Notification Bulk Upsert")
-                   end
-                 else
-                   Notification.connection.exec_query(query, "Notification Bulk Upsert")
-                 end
-        result.rows.map { |row| row[0].to_i }
+        return Notifications.exec_bulk_upsert_returning_ids(sql) unless Notification.connection.transaction_open?
+
+        Notification.transaction(requires_new: true) { Notifications.exec_bulk_upsert_returning_ids(sql) }
       end
 
       def legacy_create_user_notifications(recipient_ids)
         json_data = build_json_data
-        recipient_ids.each do |user_id|
+        notifications = recipient_ids.map do |user_id|
           Notification.create(
             user_id: user_id,
             notifiable_id: comment.id,
@@ -121,8 +118,21 @@ module Notifications
             subforem_id: comment.commentable.subforem_id,
             action: nil,
             json_data: json_data,
+            skip_sync_event: true,
           )
         end
+        created = notifications.select(&:persisted?)
+        sync(created.to_h { |notification| [notification.user_id, notification.id] }, created.first&.notified_at)
+      end
+
+      def sync(recipients, notified_at)
+        return if recipients.empty?
+
+        Notifications::SyncEvents.sent(
+          Notification.new(notifiable: comment, action: nil, subforem_id: comment.commentable.subforem_id,
+                           user_id: recipients.keys.first, json_data: build_json_data, notified_at: notified_at),
+          recipients: recipients,
+        )
       end
 
       def subscribed_notification_user_ids

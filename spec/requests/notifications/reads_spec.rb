@@ -120,5 +120,39 @@ RSpec.describe "Notifications::Reads", type: :request do
         expect(response.body).to eq("")
       end
     end
+
+    context "when notification sync events are on" do
+      let(:user) { create(:user) }
+
+      before do
+        sign_in user
+        allow(Trackable::Registry).to receive(:active_names).and_return([:customerio_cdp])
+        allow(Trackable::BatchDispatchWorker).to receive(:perform_async)
+        allow(FeatureFlag).to receive(:enabled?).and_call_original
+        allow(FeatureFlag).to receive(:enabled?).with(:notification_sync_events).and_return(true)
+      end
+
+      it "reports the read with the time written to read_at" do
+        create_follow_notifications(user, create(:user))
+
+        post "/notifications/reads"
+
+        read_at = user.notifications.first.read_at.utc.iso8601(3)
+        expect(Trackable::BatchDispatchWorker).to have_received(:perform_async).once.with(
+          "customerio_cdp",
+          "notifications_read",
+          hash_including("user_id" => user.id, "scope" => "all", "read_at" => read_at),
+          [user.id],
+          kind_of(String),
+          {},
+        )
+      end
+
+      it "reports nothing when there was nothing unread" do
+        post "/notifications/reads"
+
+        expect(Trackable::BatchDispatchWorker).not_to have_received(:perform_async)
+      end
+    end
   end
 end

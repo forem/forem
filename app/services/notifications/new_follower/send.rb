@@ -24,6 +24,16 @@ module Notifications
       delegate :user_data, to: Notifications
 
       def call
+        notification = upsert_notification
+        sync(notification)
+        notification
+      end
+
+      private
+
+      attr_reader :followable_id, :followable_type, :follower_id, :is_read
+
+      def upsert_notification
         recent_follows = Follow.non_suspended(followable_type, followable_id)
           .where(blocked: [false, true])
           .where("follows.created_at > ?", 24.hours.ago)
@@ -75,9 +85,16 @@ module Notifications
         legacy_upsert_notification(notification_params, notifiable_follow, followers, primary_follower, now)
       end
 
-      private
+      def sync(notification)
+        return unless notification
 
-      attr_reader :followable_id, :followable_type, :follower_id, :is_read
+        Notifications::SyncEvents.debounce(
+          user_id: notification.user_id,
+          notifiable_type: notification.notifiable_type,
+          notifiable_id: notification.notifiable_id,
+          action: notification.action,
+        )
+      end
 
       def legacy_upsert_notification(notification_params, notifiable_follow, followers, primary_follower, now)
         aggregated_siblings = followers.map { |f| user_data(f) }

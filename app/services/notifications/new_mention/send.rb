@@ -59,6 +59,7 @@ module Notifications
           if result.rows.any?
             ActiveRecord.after_all_transactions_commit do
               Notification.schedule_cleanup_for(mention.user_id)
+              Notifications::SyncEvents.sent_rows(result.rows.map(&:first))
             end
           end
           return
