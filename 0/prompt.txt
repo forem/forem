@@ -1,0 +1,51 @@
+can you find the post my second hackathon changed my life? it should be a draft
+
+---
+
+it used to be here http://news.mlh.io/second-hackathon-changed-my-life-02-12-2015
+
+---
+
+<pasted_content id="e12e">
+Two results from the 01:15 UTC check: the leftover warm-job errors look finished, and the DEV link still isn't loading, so the guides keep the Wayback link for now.
+
+WarmGenericPagesJob jid= errors: the last one was at 00:37 UTC, which matches the predicted end of the old retries (about 00:40). Better Stack shows none since. That's only 38 minutes of quiet, and I can't read Sidekiq's retry set, so I'll confirm it stayed quiet at my next check.
+Your 2015 article: blog.mlh.com/second-hackathon-changed-my-life-02-12-2015 still serves the old cached redirect, now about 22 hours old, so the dev.to/mlh/… link still ends in a 404 for signed-out visitors. By its advertised two-day lifetime it expires around 03:07 UTC on November 20.
+I'll check both again at 03:15 UTC on November 20 and swap the three guides to the dev.to/mlh/… link as soon as it loads. Purging that blog.mlh.com URL from DEV's edge cache would let me do it sooner; tell me if you do and I'll swap right away.
+</pasted_content id="e12e">
+
+---
+
+how do i fix the cache
+
+---
+
+give me a heroku run command to do it
+
+---
+
+does our latest pr fix this so it doesn't happen again?
+
+---
+
+how do we get the rest of the drafts live on dev (of the ones that were on news.mlh but not on dev yet)? also we need to mark them all as NOT ai assisted or used
+
+---
+
+and are our news.mlh.io redirects working right for all of them?
+
+---
+
+why did our pr not fix it?
+
+---
+
+ok do a heroku run to fix it
+
+---
+
+is this a problem on dev.to or just locally? - The broken automatic purge: saving any custom-domain article still fails to purge its blog.mlh.com URL with "Cannot find service". I can open a PR to fix it, after working out why the same PURGE returned a 403 from Ruby but works with curl.
+
+---
+
+i see - so it wont be broken for a brand new blog post on blog.mlh.com
