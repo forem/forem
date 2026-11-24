@@ -111,6 +111,19 @@ RSpec.describe Notifications::SyncEvents, type: :service do
           {},
         )
       end
+
+      it "can scope the update to some recipients, naming their rows" do
+        described_class.updated(notification_for(reader), recipients: { reader.id => 5 })
+
+        expect(Trackable::BatchDispatchWorker).to have_received(:perform_async).with(
+          "customerio_cdp",
+          "notifications_updated",
+          hash_including("notifiable_id" => article.id),
+          [reader.id],
+          kind_of(String),
+          { "notification_ids" => [5] },
+        )
+      end
     end
 
     describe ".removed" do
