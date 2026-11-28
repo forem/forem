@@ -115,6 +115,10 @@ RSpec.describe UnifiedEmbed::Registry do
       "https://www.twitch.tv/monchi_tv/clip/CrepuscularSparklingGalagoBudBlast-ij3jvc4r437D4L4L",
       "https://player.twitch.tv/?parent=www.example.com&video=1222841752",
       "https://player.twitch.tv/?parent=www.example.com&video=1222841752&autoplay=false",
+      "https://clips.twitch.tv/SpeedyVivaciousDolphinKappaRoss-IQl5YslMAGKbMOGM",
+      "https://clips.twitch.tv/BloodyAlluringCrabHumbleLife-1_SGh8nQnq8UJ4Zf?filter=clips&range=7d&sort=time",
+      "https://twitch.tv/videos/1250164963",
+      "https://m.twitch.tv/videos/1250164963?t=1h2m3s",
     ]
 
     valid_vimeo_url_formats = [
