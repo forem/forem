@@ -29,6 +29,26 @@ RSpec.describe "Views an article" do
     expect(page).to have_content(article.title)
   end
 
+  it "aligns the author action bar compactly on the right on mobile", :aggregate_failures, :js do
+    page.current_window.resize_to(390, 844)
+    visit article.path
+
+    action_space = find("#action-space.crayons-article__actions")
+    expect(action_space).to have_link("Edit")
+    expect(action_space).to have_link("Manage")
+    expect(action_space).to have_link("Stats")
+
+    layout = page.evaluate_script(<<~JS)
+      (() => {
+        const bar = document.getElementById('action-space').getBoundingClientRect();
+        const row = document.getElementById('action-space').parentElement.getBoundingClientRect();
+        return { barWidth: bar.width, rowWidth: row.width, rightGap: Math.abs(row.right - bar.right) };
+      })()
+    JS
+    expect(layout["barWidth"]).to be < layout["rowWidth"]
+    expect(layout["rightGap"]).to be <= 2
+  end
+
   it "shows non-negative comments", :aggregate_failures do
     comments = Array.new(4) do |i|
       create(:comment, commentable: article, user: user, body_markdown: "Comment body #{i}")
