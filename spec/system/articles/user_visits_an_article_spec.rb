@@ -47,7 +47,7 @@ RSpec.describe "Views an article" do
 
         return {
           viewportWidth: window.innerWidth,
-          barWidth: bar.width, barRight: bar.right, barTop: bar.top,
+          barWidth: bar.width, barRight: bar.right, barTop: bar.top, barBottom: bar.bottom,
           rowWidth: row.width, rowRight: row.right, authorTop: author.top,
           preHydrationTitleTop, hydratedTitleTop
         };
@@ -56,7 +56,7 @@ RSpec.describe "Views an article" do
   end
 
   describe "author action bar on mobile" do
-    def expect_compact_right_aligned_bar_without_title_shift
+    def with_mobile_action_bar
       original_size = page.current_window.size
       page.current_window.resize_to(390, 844)
       # The article reserves space on first paint when the browser already knows the viewer.
@@ -67,22 +67,35 @@ RSpec.describe "Views an article" do
 
       layout = author_action_bar_layout
       expect(layout["viewportWidth"]).to eq(390)
-      expect(layout["barWidth"]).to be < layout["rowWidth"]
       expect(layout["barRight"]).to be_within(2).of(layout["rowRight"])
-      expect(layout["barTop"]).to be_within(2).of(layout["authorTop"])
       expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
+      yield layout
     ensure
       page.current_window.resize_to(*original_size)
     end
 
-    it "stays compact and right-aligned for short names", :aggregate_failures, :js do
-      user.update!(name: "Nitish")
-      expect_compact_right_aligned_bar_without_title_shift
+    def expect_inline_action_bar
+      with_mobile_action_bar do |layout|
+        expect(layout["barWidth"]).to be < layout["rowWidth"]
+        expect(layout["barTop"]).to be_within(2).of(layout["authorTop"])
+      end
     end
 
-    it "stays compact and right-aligned for long names", :aggregate_failures, :js do
+    def expect_full_width_action_bar_above_author
+      with_mobile_action_bar do |layout|
+        expect(layout["barWidth"]).to be_within(2).of(layout["rowWidth"])
+        expect(layout["authorTop"] - layout["barBottom"]).to be_within(1).of(16)
+      end
+    end
+
+    it "stays compact and right-aligned for short names", :aggregate_failures, :js do
+      user.update!(name: "Nitish")
+      expect_inline_action_bar
+    end
+
+    it "places a full-width bar above long names", :aggregate_failures, :js do
       user.update!(name: "Alexandria Montgomery-Richardson")
-      expect_compact_right_aligned_bar_without_title_shift
+      expect_full_width_action_bar_above_author
     end
 
     context "when the article belongs to an organization" do
@@ -91,18 +104,18 @@ RSpec.describe "Views an article" do
 
       before { create(:organization_membership, user: user, organization: organization) }
 
-      it "stays compact and right-aligned", :aggregate_failures, :js do
-        user.update!(name: "Alexandria Montgomery-Richardson")
-        expect_compact_right_aligned_bar_without_title_shift
+      it "places a full-width bar above the organization byline even for a short name", :aggregate_failures, :js do
+        user.update!(name: "Nitish")
+        expect_full_width_action_bar_above_author
         expect(find(".crayons-article__header__author")).to have_link(organization.name)
       end
     end
 
     context "when the author is an admin" do
-      let(:user) { create(:user, :admin) }
+      let(:user) { create(:user, :admin, name: "Nitish") }
 
       it "fits the additional Admin link on the same row", :aggregate_failures, :js do
-        expect_compact_right_aligned_bar_without_title_shift
+        expect_inline_action_bar
         expect(find("#action-space")).to have_link("Admin")
       end
     end
