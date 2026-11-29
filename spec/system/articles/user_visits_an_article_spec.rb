@@ -29,7 +29,8 @@ RSpec.describe "Views an article" do
     expect(page).to have_content(article.title)
   end
 
-  it "aligns the author action bar compactly on the right on mobile", :aggregate_failures, :js do
+  it "aligns the author action bar on mobile without shifting the title on hydration", :aggregate_failures, :js do
+    user.update!(name: "Alexandria Montgomery-Richardson")
     page.current_window.resize_to(390, 844)
     visit article.path
 
@@ -40,13 +41,33 @@ RSpec.describe "Views an article" do
 
     layout = page.evaluate_script(<<~JS)
       (() => {
-        const bar = document.getElementById('action-space').getBoundingClientRect();
-        const row = document.getElementById('action-space').parentElement.getBoundingClientRect();
-        return { barWidth: bar.width, rowWidth: row.width, rightGap: Math.abs(row.right - bar.right) };
+        const container = document.getElementById('article-show-container');
+        container.classList.add('current-user-is-article-author');
+        const space = document.getElementById('action-space');
+        const title = container.querySelector('h1');
+        const bar = space.getBoundingClientRect();
+        const row = space.parentElement.getBoundingClientRect();
+        const hydratedTitleTop = title.getBoundingClientRect().top;
+
+        const savedHtml = space.innerHTML;
+        space.innerHTML = '';
+        const preHydrationTitleTop = title.getBoundingClientRect().top;
+        space.innerHTML = savedHtml;
+
+        return {
+          barWidth: bar.width,
+          rowWidth: row.width,
+          rightGap: Math.abs(row.right - bar.right),
+          preHydrationTitleTop,
+          hydratedTitleTop
+        };
       })()
     JS
     expect(layout["barWidth"]).to be < layout["rowWidth"]
     expect(layout["rightGap"]).to be <= 2
+    expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
+  ensure
+    page.current_window.resize_to(1200, 800)
   end
 
   it "shows non-negative comments", :aggregate_failures do

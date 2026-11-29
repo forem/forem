@@ -622,11 +622,40 @@ center .ff-container {
 
 
 body.user-role--admin,
-.user-role--super_admin,
+.user-role--super_admin {
+  .crayons-article__actions {
+    display: block !important;
+    min-height: 42px !important;
+    min-width: 4.375rem;
+  }
+}
+
 .current-user-is-article-author {
   .crayons-article__actions {
     display: block !important;
     min-height: 42px !important;
+    min-width: 10.875rem;
+  }
+
+  &[data-published='false'],
+  &[data-scheduled='true'] {
+    .crayons-article__actions {
+      min-width: 6.625rem;
+    }
+  }
+}
+
+body.user-role--admin .current-user-is-article-author,
+.user-role--super_admin .current-user-is-article-author {
+  .crayons-article__actions {
+    min-width: 14.625rem;
+  }
+
+  &[data-published='false'],
+  &[data-scheduled='true'] {
+    .crayons-article__actions {
+      min-width: 10.25rem;
+    }
   }
 }
 
