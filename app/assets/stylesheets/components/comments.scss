@@ -21,11 +21,14 @@
   &__metainner {
     color: var(--base-80);
     margin-bottom: var(--su-1);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   &__body {
     padding-left: var(--su-7);
     width: calc(100% - var(--su-7));
+    min-width: 0;
     background: var(--card-tertiary-bg);
     &:hover {
       background: var(--card-tertiary-bg-hover);
@@ -39,6 +42,9 @@
     padding: var(--su-4);
     padding-bottom: var(--su-1);
     .crayons-comment__inner {
+      min-width: 0;
+      overflow-wrap: anywhere;
+
       .c-embed {
         padding-top: var(--su-3);
         padding-bottom: var(--su-1);
