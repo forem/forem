@@ -29,22 +29,14 @@ RSpec.describe "Views an article" do
     expect(page).to have_content(article.title)
   end
 
-  it "aligns the author action bar on mobile without shifting the title on hydration", :aggregate_failures, :js do
-    user.update!(name: "Alexandria Montgomery-Richardson")
-    page.current_window.resize_to(390, 844)
-    visit article.path
-
-    action_space = find("#action-space.crayons-article__actions")
-    expect(action_space).to have_link("Edit")
-    expect(action_space).to have_link("Manage")
-    expect(action_space).to have_link("Stats")
-
-    layout = page.evaluate_script(<<~JS)
+  def author_action_bar_layout
+    page.evaluate_script(<<~JS)
       (() => {
         const container = document.getElementById('article-show-container');
         container.classList.add('current-user-is-article-author');
         const space = document.getElementById('action-space');
         const title = container.querySelector('h1');
+        const author = container.querySelector('.crayons-article__header__author');
         const bar = space.getBoundingClientRect();
         const row = space.parentElement.getBoundingClientRect();
         const hydratedTitleTop = title.getBoundingClientRect().top;
@@ -55,16 +47,40 @@ RSpec.describe "Views an article" do
         space.innerHTML = savedHtml;
 
         return {
-          barWidth: bar.width,
-          rowWidth: row.width,
-          rightGap: Math.abs(row.right - bar.right),
-          preHydrationTitleTop,
-          hydratedTitleTop
+          barWidth: bar.width, barBottom: bar.bottom, barLeft: bar.left, barRight: bar.right,
+          rowWidth: row.width, rowLeft: row.left, rowRight: row.right,
+          authorTop: author.getBoundingClientRect().top,
+          preHydrationTitleTop, hydratedTitleTop
         };
       })()
     JS
+  end
+
+  it "keeps the author action bar compact on the right for short names without shifting the title",
+     :aggregate_failures, :js do
+    user.update!(name: "Nitish")
+    page.current_window.resize_to(390, 844)
+    visit article.path
+    expect(find("#action-space")).to have_link("Manage")
+
+    layout = author_action_bar_layout
     expect(layout["barWidth"]).to be < layout["rowWidth"]
-    expect(layout["rightGap"]).to be <= 2
+    expect(layout["rowRight"] - layout["barRight"]).to be <= 2
+    expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
+  ensure
+    page.current_window.resize_to(1200, 800)
+  end
+
+  it "stacks a full-width centered action bar above the author for long names without shifting the title",
+     :aggregate_failures, :js do
+    user.update!(name: "Alexandria Montgomery-Richardson")
+    page.current_window.resize_to(390, 844)
+    visit article.path
+    expect(find("#action-space")).to have_link("Manage")
+
+    layout = author_action_bar_layout
+    expect(layout["barWidth"]).to be_within(2).of(layout["rowWidth"])
+    expect(layout["barBottom"]).to be <= layout["authorTop"]
     expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
   ensure
     page.current_window.resize_to(1200, 800)
