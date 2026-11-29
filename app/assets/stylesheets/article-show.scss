@@ -659,18 +659,6 @@ body.user-role--admin .current-user-is-article-author,
   }
 }
 
-@media (max-width: 639px) {
-  body.user-role--admin,
-  .user-role--super_admin,
-  .current-user-is-article-author {
-    .crayons-article__header__top--stacked-mobile .crayons-article__actions {
-      display: flex !important;
-      width: 100%;
-      min-width: 0;
-    }
-  }
-}
-
 // Prevents background scroll while the lightbox overlay is active (toggled by JS).
 html.image-lightbox-open {
   overflow: hidden;

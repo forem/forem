@@ -33,57 +33,79 @@ RSpec.describe "Views an article" do
     page.evaluate_script(<<~JS)
       (() => {
         const container = document.getElementById('article-show-container');
-        container.classList.add('current-user-is-article-author');
         const space = document.getElementById('action-space');
         const title = container.querySelector('h1');
-        const author = container.querySelector('.crayons-article__header__author');
+        const author = container.querySelector('.crayons-article__header__author').getBoundingClientRect();
         const bar = space.getBoundingClientRect();
         const row = space.parentElement.getBoundingClientRect();
         const hydratedTitleTop = title.getBoundingClientRect().top;
 
-        const savedHtml = space.innerHTML;
-        space.innerHTML = '';
+        const links = Array.from(space.children);
+        space.replaceChildren();
         const preHydrationTitleTop = title.getBoundingClientRect().top;
-        space.innerHTML = savedHtml;
+        space.replaceChildren(...links);
 
         return {
-          barWidth: bar.width, barBottom: bar.bottom, barLeft: bar.left, barRight: bar.right,
-          rowWidth: row.width, rowLeft: row.left, rowRight: row.right,
-          authorTop: author.getBoundingClientRect().top,
+          viewportWidth: window.innerWidth,
+          barWidth: bar.width, barRight: bar.right, barTop: bar.top,
+          rowWidth: row.width, rowRight: row.right, authorTop: author.top,
           preHydrationTitleTop, hydratedTitleTop
         };
       })()
     JS
   end
 
-  it "keeps the author action bar compact on the right for short names without shifting the title",
-     :aggregate_failures, :js do
-    user.update!(name: "Nitish")
-    page.current_window.resize_to(390, 844)
-    visit article.path
-    expect(find("#action-space")).to have_link("Manage")
+  describe "author action bar on mobile" do
+    def expect_compact_right_aligned_bar_without_title_shift
+      original_size = page.current_window.size
+      page.current_window.resize_to(390, 844)
+      # The article reserves space on first paint when the browser already knows the viewer.
+      visit root_path
+      expect(page).to have_css("body[data-user]")
+      visit article.path
+      expect(find("#action-space")).to have_link("Manage")
 
-    layout = author_action_bar_layout
-    expect(layout["barWidth"]).to be < layout["rowWidth"]
-    expect((layout["rowRight"] - layout["barRight"]).abs).to be <= 2
-    expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
-  ensure
-    page.current_window.resize_to(1200, 800)
-  end
+      layout = author_action_bar_layout
+      expect(layout["viewportWidth"]).to eq(390)
+      expect(layout["barWidth"]).to be < layout["rowWidth"]
+      expect(layout["barRight"]).to be_within(2).of(layout["rowRight"])
+      expect(layout["barTop"]).to be_within(2).of(layout["authorTop"])
+      expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
+    ensure
+      page.current_window.resize_to(*original_size)
+    end
 
-  it "stacks a full-width centered action bar above the author for long names without shifting the title",
-     :aggregate_failures, :js do
-    user.update!(name: "Alexandria Montgomery-Richardson")
-    page.current_window.resize_to(390, 844)
-    visit article.path
-    expect(find("#action-space")).to have_link("Manage")
+    it "stays compact and right-aligned for short names", :aggregate_failures, :js do
+      user.update!(name: "Nitish")
+      expect_compact_right_aligned_bar_without_title_shift
+    end
 
-    layout = author_action_bar_layout
-    expect(layout["barWidth"]).to be_within(2).of(layout["rowWidth"])
-    expect(layout["barBottom"]).to be <= layout["authorTop"]
-    expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
-  ensure
-    page.current_window.resize_to(1200, 800)
+    it "stays compact and right-aligned for long names", :aggregate_failures, :js do
+      user.update!(name: "Alexandria Montgomery-Richardson")
+      expect_compact_right_aligned_bar_without_title_shift
+    end
+
+    context "when the article belongs to an organization" do
+      let(:organization) { create(:organization, name: "Acme Open Source Foundation") }
+      let(:article) { create(:article, user: user, organization: organization) }
+
+      before { create(:organization_membership, user: user, organization: organization) }
+
+      it "stays compact and right-aligned", :aggregate_failures, :js do
+        user.update!(name: "Alexandria Montgomery-Richardson")
+        expect_compact_right_aligned_bar_without_title_shift
+        expect(find(".crayons-article__header__author")).to have_link(organization.name)
+      end
+    end
+
+    context "when the author is an admin" do
+      let(:user) { create(:user, :admin) }
+
+      it "fits the additional Admin link on the same row", :aggregate_failures, :js do
+        expect_compact_right_aligned_bar_without_title_shift
+        expect(find("#action-space")).to have_link("Admin")
+      end
+    end
   end
 
   it "shows non-negative comments", :aggregate_failures do
