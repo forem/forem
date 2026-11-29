@@ -16,25 +16,43 @@ describe('<CommentListItem />', () => {
     expect(getByAltText(`${singleComment.username} avatar`)).toBeTruthy();
   });
 
-  it('renders long unbroken comment text inside the wrappable comment body container', () => {
+  it('renders long unbroken comment text and preserves code blocks inside the comment container', () => {
     const unbrokenText = 'im99%sureyouaretraumareacting,'.repeat(10);
-    const longComment = {
-      ...singleComment,
-      safe_processed_html: `<p>${unbrokenText}</p>`,
-    };
+    const longCode = 'const_long_identifier_'.repeat(10);
 
-    const { container, getByTestId } = render(
-      <CommentListItem comment={longComment} />,
+    const { container: textContainer, getByTestId: getTextByTestId } = render(
+      <CommentListItem
+        comment={{
+          ...singleComment,
+          safe_processed_html: `<p>${unbrokenText}</p>`,
+        }}
+      />,
     );
 
-    const commentBody = container.querySelector('.crayons-comment__body');
-    const commentInner = getByTestId('comment-content');
+    const commentBody = textContainer.querySelector('.crayons-comment__body');
+    const commentInner = getTextByTestId('comment-content');
 
-    expect(commentBody).toBeTruthy();
     expect(commentBody.contains(commentInner)).toBe(true);
     expect(commentInner.classList.contains('crayons-comment__inner')).toBe(
       true,
     );
     expect(commentInner.textContent).toContain('...');
+
+    const codeHtml =
+      '<div class="highlight js-code-highlight">' +
+      `<pre class="highlight plaintext"><code>${longCode}</code></pre></div>`;
+
+    const { container: codeContainer } = render(
+      <CommentListItem
+        comment={{
+          ...singleComment,
+          safe_processed_html: codeHtml,
+        }}
+      />,
+    );
+
+    expect(
+      codeContainer.querySelector('.crayons-comment__inner pre code'),
+    ).toBeTruthy();
   });
 });
