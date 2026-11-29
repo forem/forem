@@ -65,7 +65,7 @@ RSpec.describe "Views an article" do
 
     layout = author_action_bar_layout
     expect(layout["barWidth"]).to be < layout["rowWidth"]
-    expect(layout["rowRight"] - layout["barRight"]).to be <= 2
+    expect((layout["rowRight"] - layout["barRight"]).abs).to be <= 2
     expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
   ensure
     page.current_window.resize_to(1200, 800)
