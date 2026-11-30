@@ -540,6 +540,16 @@ RSpec.describe "StoriesIndex" do
       expect(response.body).to include("Recherche")
     end
 
+    it "names proper locale for ja" do
+      get "/locale/ja"
+      expect(I18n.locale).to eq(:ja)
+    end
+
+    it "has proper ja locale content on page" do
+      get "/locale/ja"
+      expect(response.body).to include("検索")
+    end
+
     it "uses fallback locale if invalid locale passed" do
       get "/locale/fake"
       expect(I18n.locale).to eq(:en)

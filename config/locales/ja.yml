@@ -1,0 +1,343 @@
+---
+ja:
+  div: div
+  span: span
+  img: img
+  contact_prompts:
+    if_any_questions_html: ご質問がございましたら、<a href="/contact">お問い合わせ</a>ください。
+    if_continued_trouble_html: 問題が解決しない場合は、<a href="/contact">お問い合わせ</a>ください。
+    if_we_can_help_html: お手伝いできることがございましたら、<a href="/contact">お問い合わせ</a>ください。
+  favorites:
+    favorite: ジェムに選ぶ
+    favorited: ジェムに選ばれました
+    favorited_by_you: あなたがジェムに選びました
+    confirm:
+      title_article: この投稿にジェムを贈りますか？
+      title_comment: このコメントにジェムを贈りますか？
+      body_article: この投稿にジェムを贈ってもよろしいですか？
+      body_comment: このコメントにジェムを贈ってもよろしいですか？
+      submit: ジェムを贈る
+      cancel: キャンセル
+    modal:
+      title: ジェムを贈りました！
+      body: これをコミュニティのジェムに選びました！
+      remaining_zero: 今日贈れるジェムはもうありません。
+      remaining_one: 今日はあと1個ジェムを贈れます。
+      remaining_other: 今日はあと%{count}個ジェムを贈れます。
+      remaining_unlimited: ジェムは無制限に贈れます。
+      close: OK
+    modal_exhausted:
+      title: ジェムがなくなりました
+      body: 今日贈れるジェムはもうありません。まもなく補充されます！
+      close: OK
+  core:
+    add_comment: コメントを追加
+    beta: ベータ
+    comment: コメント
+    copy_link: リンクをコピー
+    edit_profile: プロフィールを編集
+    follow: フォロー
+    follow_back: フォローバック
+    following: フォロー中
+    image_upload_server_error: サーバーエラーが発生しました！
+    like: いいね
+    loading: 読み込み中...
+    reaction: リアクション
+    report_abuse: 通報
+    search: 検索
+    success_settings: 設定を更新しました。
+    search_placeholder: 検索...
+    search_find_related_posts: 関連記事を検索...
+    search_powered_by: Algolia 提供
+    search_submit_search: 検索を送信して詳細な絞り込みを行います。
+    search_displaying_recommendations: Algolia のおすすめを表示中 — 入力を開始して検索
+    article_form_save_changes: 変更を保存
+    article_form_schedule: 予約投稿
+    article_form_publish: 公開
+    article_form_loading_preview: プレビューを読み込み中
+    article_form_preview_loaded: プレビューを読み込みました
+    article_form_co_authors: 共著者
+    article_form_co_authors_description: "%{org_name}から共著者を最大4人まで追加できます。"
+    article_form_co_authors_placeholder: 最大4人まで追加...
+    article_form_co_author_invitations_description: あなたをフォローしている人を招待できます。招待された人が通知から承諾すると、共著者として表示されます。
+    article_form_co_author_invitations_placeholder: フォロワーを検索...
+    article_form_co_author_invitations_declined: '辞退: %{names}'
+    article_form_co_author_invitation_new: 保存時に招待
+    article_form_co_author_invitation_pending: 承諾待ち
+    article_form_co_author_invitation_accepted: 承諾済み
+    article_form_co_author_invitation_edit: "%{name}を編集"
+    article_form_co_author_invitation_remove: "%{name}を削除"
+    comments_preview: プレビュー
+    comments_continue_editing: 編集を続ける
+    survey_enter_response: ここに回答を入力してください...
+    survey_thank_you_response: ご回答ありがとうございました。
+    survey_thank_you_completing: アンケートにご回答いただきありがとうございました！
+    dashboard_analytics_readers: 読者
+    dashboard_analytics_avg_read_time: 平均読了時間 %{seconds}秒
+    dashboard_analytics_comments: コメント
+    dashboard_analytics_reactions: リアクション
+    dashboard_analytics_unique_reactors: "%{count}人のユーザーから"
+    dashboard_analytics_bookmarks: ブックマーク
+    dashboard_analytics_followers: 新規フォロワー
+    top_contributors_empty: この期間にエンゲージしたユーザーが見つかりませんでした。
+    top_contributors_reactions: リアクション
+    top_contributors_comments: コメント
+    top_contributors_weight_note: コメントはより重く評価されます
+    follower_engagement_ratio: "フォロワーエンゲージメント率: %{ratio}%"
+    follower_engagement_detail: "(%{total}人中%{engaged}人)"
+    dashboard_analytics_no_data: この期間のデータはありません
+    dashboard_analytics_no_referrers: まだ参照元がありません
+    stats_by: 投稿者
+    editor_new_title: 新しい記事のタイトルをここに入力...
+    editor_body_placeholder: 記事の本文をここに入力してください...
+    tags_field_label: タグを最大4つまで追加
+    tags_field_placeholder: タグを最大4つまで追加...
+    counted_organization:
+      one: "%{count}件の組織"
+      other: "%{count}件の組織"
+    counted_user:
+      one: "%{count}人"
+      other: "%{count}人"
+    not_following: "まだ誰もフォローしていません"
+    following_everyone: "%{details}（全員）をフォローしています"
+    you_are_following: "フォロー中の相手"
+    and: "と"
+    embed_sandbox:
+      deferred_message: "ページの表示速度を保つため、インタラクティブなウィジェットの読み込みを保留しています。"
+      load_widget: "ウィジェットを読み込む"
+      throttled_message: "パフォーマンス保護のため、ウィジェットの動作を制限しました。"
+      reload_widget: "ウィジェットを再読み込み"
+      dismiss: "閉じる"
+      stopped_responding: "このウィジェットが応答しなくなったため、ブラウザの動作を保つために一時停止しました。"
+      slow_responding: "このウィジェットの応答に時間がかかっています。"
+      pause: "一時停止"
+      paused: "ウィジェットを一時停止しました。"
+      resume_widget: "ウィジェットを再開"
+      reload: "再読み込み"
+      navigation_blocked: "安全のため、この埋め込みウィジェット内でのページ移動をブロックしました。"
+      preview_error: "現在、サンドボックスのプレビューを表示できません。"
+  date:
+    abbr_day_names:
+    - 日
+    - 月
+    - 火
+    - 水
+    - 木
+    - 金
+    - 土
+    day_names:
+    - 日曜日
+    - 月曜日
+    - 火曜日
+    - 水曜日
+    - 木曜日
+    - 金曜日
+    - 土曜日
+    abbr_month_names:
+    -
+    - 1月
+    - 2月
+    - 3月
+    - 4月
+    - 5月
+    - 6月
+    - 7月
+    - 8月
+    - 9月
+    - 10月
+    - 11月
+    - 12月
+  datetime:
+    distance_in_words_ago: # https://github.com/openstreetmap/openstreetmap-website/issues/2255
+      about_x_hours:
+        one: 約1時間前
+        other: 約%{count}時間前
+      about_x_months:
+        one: 約1ヶ月前
+        other: 約%{count}ヶ月前
+      about_x_years:
+        one: 約1年前
+        other: 約%{count}年前
+      almost_x_years:
+        one: 1年近く前
+        other: "%{count}年近く前"
+      half_a_minute: 30秒ほど前
+      less_than_x_seconds:
+        one: 1秒足らず前
+        other: "%{count}秒足らず前"
+      less_than_x_minutes:
+        one: 1分足らず前
+        other: "%{count}分足らず前"
+      over_x_years:
+        one: 1年以上前
+        other: "%{count}年以上前"
+      x_seconds:
+        one: 1秒前
+        other: "%{count}秒前"
+      x_minutes:
+        one: 1分前
+        other: "%{count}分前"
+      x_days:
+        one: 1日前
+        other: "%{count}日前"
+      x_months:
+        one: 1ヶ月前
+        other: "%{count}ヶ月前"
+      x_years:
+        one: 1年前
+        other: "%{count}年前"
+    expired_ago:
+      about_x_hours:
+        one: 約1時間前に期限切れ
+        other: 約%{count}時間前に期限切れ
+      about_x_months:
+        one: 約1ヶ月前に期限切れ
+        other: 約%{count}ヶ月前に期限切れ
+      about_x_years:
+        one: 約1年前に期限切れ
+        other: 約%{count}年前に期限切れ
+      almost_x_years:
+        one: 1年近く前に期限切れ
+        other: "%{count}年近く前に期限切れ"
+      half_a_minute: 30秒ほど前に期限切れ
+      less_than_x_seconds:
+        one: 1秒足らず前に期限切れ
+        other: "%{count}秒足らず前に期限切れ"
+      less_than_x_minutes:
+        one: 1分足らず前に期限切れ
+        other: "%{count}分足らず前に期限切れ"
+      over_x_years:
+        one: 1年以上前に期限切れ
+        other: "%{count}年以上前に期限切れ"
+      x_seconds:
+        one: 1秒前に期限切れ
+        other: "%{count}秒前に期限切れ"
+      x_minutes:
+        one: 1分前に期限切れ
+        other: "%{count}分前に期限切れ"
+      x_days:
+        one: 1日前に期限切れ
+        other: "%{count}日前に期限切れ"
+      x_months:
+        one: 1ヶ月前に期限切れ
+        other: "%{count}ヶ月前に期限切れ"
+      x_years:
+        one: 1年前に期限切れ
+        other: "%{count}年前に期限切れ"
+    expires_in:
+      about_x_hours:
+        one: あと約1時間で期限切れ
+        other: あと約%{count}時間で期限切れ
+      about_x_months:
+        one: あと約1ヶ月で期限切れ
+        other: あと約%{count}ヶ月で期限切れ
+      about_x_years:
+        one: あと約1年で期限切れ
+        other: あと約%{count}年で期限切れ
+      almost_x_years:
+        one: あと1年近くで期限切れ
+        other: あと%{count}年近くで期限切れ
+      half_a_minute: あと30秒ほどで期限切れ
+      less_than_x_seconds:
+        one: あと1秒足らずで期限切れ
+        other: あと%{count}秒足らずで期限切れ
+      less_than_x_minutes:
+        one: あと1分足らずで期限切れ
+        other: あと%{count}分足らずで期限切れ
+      over_x_years:
+        one: あと1年以上で期限切れ
+        other: あと%{count}年以上で期限切れ
+      x_seconds:
+        one: あと1秒で期限切れ
+        other: あと%{count}秒で期限切れ
+      x_minutes:
+        one: あと1分で期限切れ
+        other: あと%{count}分で期限切れ
+      x_days:
+        one: あと1日で期限切れ
+        other: あと%{count}日で期限切れ
+      x_months:
+        one: あと1ヶ月で期限切れ
+        other: あと%{count}ヶ月で期限切れ
+      x_years:
+        one: あと1年で期限切れ
+        other: あと%{count}年で期限切れ
+  billboard:
+    promoted: プロモーション
+    menu:
+      aria_label: ドロップダウンメニューを切り替え
+      icon: ドロップダウンメニュー
+      close: 閉じる
+      manage_preferences: 設定を管理
+      what_is_a_billboard: ビルボードとは？
+      report_billboard: ビルボードを通報
+      edit_billboard: ビルボードを編集
+  admin_api:
+    errors:
+      user_not_found: "ユーザーが見つかりません"
+      identity_not_found: "ユーザーの連携アカウントが見つかりません"
+      user_already_has_identity_for_provider: "ユーザーはすでにプロバイダー「%{provider}」の連携アカウントを持っています"
+      identity_uid_taken: "連携アカウントUID %{uid}（%{provider}）はすでに別のユーザーに連携されています"
+      invalid_notification_settings: "notification_setting には、サポートされているキー（email_newsletter）を少なくとも1つ含める必要があります"
+      invalid_identities: "identities は1件から%{limit}件までの配列である必要があります"
+      cannot_merge_user_into_itself: "ユーザーを自分自身に統合することはできません"
+      merge_identity_conflict: "統合を完了できませんでした: %{reason}"
+      unknown_provider: "プロバイダー「%{provider}」は設定されていません"
+      invalid_status: "許可されていないステータスです"
+      email_taken: "このメールアドレスはすでに使用されています"
+      email_invalid: "メールアドレスが無効です"
+      validation_failed: "検証に失敗しました"
+  errors:
+    messages:
+      accepted: を受諾してください
+      bad_protocol: は%{protocols}で始まる必要があります
+      bad_uri: は無効なURLです
+      blank: を入力してください
+      confirmation: と%{attribute}の入力が一致しません
+      contains_prohibited_characters: は英数字以外の文字、または使用が禁止されているUnicode文字を含んでいます
+      empty: を入力してください
+      equal_to: は%{count}にしてください
+      even: は偶数にしてください
+      exclusion: は予約されています
+      general: 'エラー: %{errors}'
+      greater_than: は%{count}より大きい値にしてください
+      greater_than_or_equal_to: は%{count}以上の値にしてください
+      inclusion: は一覧にありません
+      integer_only: 整数のみ入力できます。符号は使用できません。
+      invalid: は不正な値です
+      less_than: は%{count}より小さい値にしてください
+      less_than_or_equal_to: は%{count}以下の値にしてください
+      model_invalid: 'バリデーションに失敗しました: %{errors}'
+      not_a_number: は数値で入力してください
+      not_an_integer: は整数で入力してください
+      odd: は奇数にしてください
+      other_than: は%{count}以外の値にしてください
+      present: は入力しないでください
+      processing_error: "の処理に失敗しました。画像ではない可能性があります。"
+      required: を入力してください
+      taken: はすでに存在します
+      too_long:
+        one: "は1文字以内で入力してください"
+        other: "は%{count}文字以内で入力してください"
+      too_short:
+        one: "は1文字以上で入力してください"
+        other: "は%{count}文字以上で入力してください"
+      try_again_email: 'エラーが発生しました。もう一度お試しいただくか、%{email} 宛にメールをお送りください。'
+      wrong_length:
+        one: "は1文字で入力してください"
+        other: "は%{count}文字で入力してください"
+  time:
+    formats:
+      admin_user: "%Y-%m-%d %H:%M"
+      comment: "%Y年%-m月%-d日"
+      email_verified: "%Y年%-m月%-d日 %H:%M"
+      github: "%Y年%-m月%-d日"
+      json: "%Y年%-m月%-d日"
+      medium: "%Y年%-m月%-d日"
+      members: "%-m月%-d日"
+      members_with_year: "%Y年%-m月%-d日"
+      reddit: "%Y年%-m月%-d日"
+      short: "%-m月%-d日"
+      short_with_yy: "%Y年%-m月%-d日"
+      short_with_year: "%Y年%-m月%-d日"
+      stackexchange: "%Y年%-m月%-d日"
