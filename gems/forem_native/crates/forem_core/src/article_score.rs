@@ -31,7 +31,7 @@ pub enum ScoreNum {
 impl ScoreNum {
     fn to_f64(self) -> Option<f64> {
         match self {
-            ScoreNum::Int(v) if v.abs() <= MAX_ABS_INPUT => Some(v as f64),
+            ScoreNum::Int(v) if in_range(v) => Some(v as f64),
             ScoreNum::Float(v) if v.is_finite() => Some(v),
             _ => None,
         }
@@ -61,7 +61,7 @@ pub struct ArticleScoreInputs {
 }
 
 fn in_range(v: i64) -> bool {
-    v.abs() <= MAX_ABS_INPUT
+    (-MAX_ABS_INPUT..=MAX_ABS_INPUT).contains(&v)
 }
 
 /// Ruby `Float#to_i` (truncate toward zero), limited to values that are exact in `f64`.
@@ -426,6 +426,21 @@ mod tests {
         let mut i = base_inputs();
         i.negative_count = -1;
         assert_eq!(article_update_score(&i), None);
+        // i64::MIN must be rejected without overflowing `.abs()`
+        let mut i = base_inputs();
+        i.reaction_points = ScoreNum::Int(i64::MIN);
+        assert_eq!(article_update_score(&i), None);
+        let mut i = base_inputs();
+        i.comment_score_sum = i64::MIN;
+        assert_eq!(article_update_score(&i), None);
+        assert_eq!(article_hotness_score(&hot(0, i64::MIN)), None);
+        // Exact ±MAX_ABS_INPUT boundaries remain accepted
+        let mut i = base_inputs();
+        i.comment_score_sum = MAX_ABS_INPUT;
+        assert_eq!(article_update_score(&i), Some((10, MAX_ABS_INPUT)));
+        let mut i = base_inputs();
+        i.comment_score_sum = -MAX_ABS_INPUT;
+        assert_eq!(article_update_score(&i), Some((10, -MAX_ABS_INPUT)));
     }
 
     #[test]

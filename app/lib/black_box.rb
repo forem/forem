@@ -20,7 +20,8 @@ class BlackBox
     # `ForemNative.article_hotness_score` assumes `4.days` / `7.days` are exact 96 / 168
     # hour spans, which only holds in a UTC zone (no DST transitions).
     def native_article_hotness_score(article, now)
-      return unless now.utc?
+      return unless now.utc? && article.published_at.respond_to?(:nsec)
+      return unless article.crossposted_at.nil? || article.crossposted_at.respond_to?(:nsec)
 
       ForemNative.article_hotness_score(
         epoch_nanoseconds(article.published_at),

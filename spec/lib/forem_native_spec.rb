@@ -13660,6 +13660,8 @@ RSpec.describe ForemNative do
         base_inputs.dup.tap { |i| i[0] = Float::NAN },     # cast to nil
         base_inputs.dup.tap { |i| i[0] = Float::INFINITY },
         base_inputs.dup.tap { |i| i[0] = 2**60 },
+        base_inputs.dup.tap { |i| i[0] = -(2**63) },
+        base_inputs.dup.tap { |i| i[15] = -(2**63) },
         base_inputs.dup.tap { |i| i[0] = BigDecimal("1.5") },
         base_inputs.dup.tap { |i| i[11] = nil },
         base_inputs.first(15),
