@@ -48,6 +48,7 @@ on:
       - "app/views/shared/_billboard.html.erb"
       - "app/views/sitemaps/**"
       - "app/views/stories/feeds/show.json.jbuilder"
+      - "app/lib/black_box.rb"
       - "app/lib/middlewares/metal_telemetry_fast_path.rb"
       - "app/lib/redcarpet/render/html_rouge.rb"
       - "app/models/billboard.rb"
@@ -95,6 +96,7 @@ on:
       - "spec/helpers/comments_helper_spec.rb"
       - "spec/helpers/story_card_helper_spec.rb"
       - "spec/views/articles/_single_story.html.erb_spec.rb"
+      - "spec/lib/black_box_spec.rb"
       - "spec/lib/forem_native_spec.rb"
       - "spec/lib/redcarpet/render/html_rouge_spec.rb"
       - "spec/models/article_spec.rb"
@@ -152,6 +154,7 @@ on:
       - "spec/services/images/**"
       - "spec/support/carrierwave_matchers.rb"
       - "spec/uploaders/**"
+      - "spec/workers/articles/score_calc_worker_spec.rb"
       - "spec/workers/articles/update_article_activity_worker_spec.rb"
       - ".ruby-version"
       - ".github/workflows/forem-native.yml"
@@ -372,6 +375,12 @@ jobs:
             raise "Unexpected article_activity_rollup_json!" unless aa_rollup.is_a?(Array) && aa_rollup[4..] == [6, 2, 3]
             aa_sql = ForemNative.article_activity_recompute_sql(42, aa_pv, aa_rx, aa_cm, 1_772_366_400, 123)
             raise "Unexpected article_activity_recompute_sql!" unless aa_sql.is_a?(String) && aa_sql.include?("\"total_page_views\" = 6") && aa_sql.end_with?("WHERE \"article_activities\".\"id\" = 42")
+            raise "Unexpected article_update_score!" unless ForemNative.article_update_score([10, 0, 0.0, 0, 5, 0, 0, 0, 16, 0, 0, false, 0, 0, 0, 3]) == [20, 3]
+            raise "Expected i64::MIN score input to return nil!" unless ForemNative.article_update_score([10, 0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, -(2**63)]).nil?
+            as_hot = ForemNative.article_hotness_score(1_795_000_000_000_000_000, nil, 1_795_000_000_000_000_000, 1_262_304_001, 10, 3, false, false, "ruby, watercooler")
+            raise "Unexpected article_hotness_score!" unless as_hot.is_a?(Integer) && as_hot > 500_000
+            as_sql = ForemNative.article_score_aggregates_sql(42, 7, 3, %w[thumbsup vomit])
+            raise "Unexpected article_score_aggregates_sql!" unless as_sql.is_a?(String) && as_sql.include?("GREATEST(\"comments\".\"score\", -1)")
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 

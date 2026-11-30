@@ -108,6 +108,7 @@ namespace :forem_native do
     benchmark_search_results
     benchmark_notifications_bulk_upsert
     benchmark_article_activity
+    benchmark_article_score
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -3695,6 +3696,66 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { legacy_fn.call }
       rust_mem = MemoryProfiler.report { native_fn.call }
       puts "\n=== #{label} ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Article#update_score formula and BlackBox.article_hotness_score"
+  task benchmark_article_score: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    now = Time.utc(2026, 11, 25, 18, 0, 0)
+    published_at = now - 6.hours
+    article_stub = Struct.new(:published_at, :crossposted_at, :score, :comment_score, :featured, :favorited_by_user_id,
+                              :cached_tag_list) do
+      def favorited? = favorited_by_user_id.present?
+      def decorate = Struct.new(:cached_tag_list_array).new((cached_tag_list || "").split(", "))
+    end.new(published_at, nil, 145, 32, true, 99, "ruby, rust, watercooler")
+
+    legacy_hotness = -> { BlackBox.__send__(:legacy_article_hotness_score, article_stub, now) }
+    native_hotness = -> { BlackBox.__send__(:native_article_hotness_score, article_stub, now) }
+    raise "BlackBox hotness parity mismatch!" unless native_hotness.call == legacy_hotness.call
+
+    score_inputs = [145.5, 0, -4.0, 2, 12, 1, 2, 0, 25, 5, 10, true, 500, 300, 10, 42]
+    legacy_score = lambda do
+      reaction_points, spam, user_rx, base_sub, feat, neg, notes, automod, badges, org_base, est, fav, max_s,
+        user_max, base_s, comment_sum = score_inputs
+      feat_adj = ([feat, 10].min + Math.log(feat + 1)).to_i
+      neg_adj = neg.positive? ? -([neg, 3].min + Math.log(neg + 1)).to_i : 0
+      badge_bonus = Math.sqrt(badges).to_i
+      s = (reaction_points + spam + user_rx + base_sub + feat_adj + neg_adj + notes + automod + badge_bonus +
+           org_base + est).to_i
+      s = (s * 1.1).to_i + 10 if fav
+      accepted_max = [max_s, user_max].min
+      accepted_max = [max_s, user_max].max if accepted_max.zero?
+      s = base_s if base_s.positive? && s < base_s
+      s = accepted_max if accepted_max.positive? && s > accepted_max
+      cs = accepted_max.positive? && accepted_max < comment_sum ? accepted_max : comment_sum
+      [s, cs]
+    end
+    native_score = -> { ForemNative.article_update_score(score_inputs) }
+    raise "Article score formula parity mismatch!" unless native_score.call == legacy_score.call
+
+    [
+      ["BlackBox.article_hotness_score", legacy_hotness, native_hotness],
+      ["Article#update_score formula", legacy_score, native_score],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 100.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 100.times { native_fn.call } }
+      puts "\n=== #{label} (100 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|
