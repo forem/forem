@@ -2698,6 +2698,93 @@ fn extract_mentioned_usernames(ruby: &Ruby, html: RString) -> Option<RArray> {
     Some(ary)
 }
 
+fn extract_enrichable_image_srcs(ruby: &Ruby, html: RString) -> Option<RArray> {
+    // SAFETY: Zero-copy `RString` borrow; `forem_core` never calls into Ruby, and all
+    // owned Strings are collected before allocating Ruby values.
+    let srcs = {
+        let text = unsafe { html.test_as_str() }?;
+        forem_core::html::extract_enrichable_image_srcs(text)?
+    };
+    let ary = ruby.ary_new_capa(srcs.len());
+    for src in srcs {
+        match src {
+            Some(s) => ary.push(ruby.str_new(&s)).ok()?,
+            None => ary.push(ruby.qnil()).ok()?,
+        }
+    }
+    Some(ary)
+}
+
+fn extract_dimension_value(val: Value) -> Option<String> {
+    if val.is_nil() {
+        return Some(String::new());
+    }
+    if let Some(rstr) = RString::from_value(val) {
+        // SAFETY: `test_as_str()` borrows bytes only for the immediate `.to_owned()` copy.
+        return unsafe { rstr.test_as_str() }.map(str::to_owned);
+    }
+    if let Ok(int_val) = i64::try_convert(val) {
+        return Some(int_val.to_string());
+    }
+    None
+}
+
+fn enrich_html_image_attributes(
+    ruby: &Ruby,
+    html: RString,
+    enrichments_ary: RArray,
+) -> Option<RString> {
+    // Read each handle from the live (GC-rooted) Ruby arrays by index instead of copying
+    // `Value`s into Rust-heap vectors, so a compaction triggered by a conversion callback
+    // can never leave a stale handle in use.
+    let len = enrichments_ary.len();
+    let mut enrichments: Vec<Option<forem_core::html::ImageEnrichment>> = Vec::with_capacity(len);
+    let qtrue = ruby.qtrue().as_raw();
+    let qfalse = ruby.qfalse().as_raw();
+
+    for idx in 0..len {
+        let item: Value = enrichments_ary.entry(isize::try_from(idx).ok()?).ok()?;
+        if item.is_nil() {
+            enrichments.push(None);
+            continue;
+        }
+        let tuple = RArray::from_value(item)?;
+        if tuple.len() != 3 {
+            return None;
+        }
+        let width = extract_dimension_value(tuple.entry(0).ok()?)?;
+        let height = extract_dimension_value(tuple.entry(1).ok()?)?;
+        // Identity comparison against the `true`/`false` immediates (no Ruby `==` dispatch).
+        let animated_raw = tuple.entry::<Value>(2).ok()?.as_raw();
+        let animated = if animated_raw == qtrue {
+            true
+        } else if animated_raw == qfalse {
+            false
+        } else {
+            return None;
+        };
+        enrichments.push(Some(forem_core::html::ImageEnrichment {
+            width,
+            height,
+            animated,
+        }));
+    }
+
+    // SAFETY: Zero-copy `RString` borrow; `forem_core` never calls into Ruby.
+    let owned_result: Option<String> = {
+        let text = unsafe { html.test_as_str() }?;
+        match forem_core::html::enrich_html_image_attributes(text, &enrichments)? {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(s) => Some(s),
+        }
+    };
+
+    match owned_result {
+        None => Some(html),
+        Some(s) => Some(ruby.str_new(&s)),
+    }
+}
+
 // Containers nested deeper than this are left to ActiveSupport (which recurses without limit).
 const JSON_MAX_DEPTH: usize = 100;
 
@@ -10731,6 +10818,14 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "serialize_article_json_ld",
         function!(serialize_article_json_ld, 4),
+    )?;
+    native_mod.define_singleton_method(
+        "extract_enrichable_image_srcs",
+        function!(extract_enrichable_image_srcs, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "enrich_html_image_attributes",
+        function!(enrich_html_image_attributes, 2),
     )?;
     Ok(())
 }

@@ -39,6 +39,17 @@ RSpec.describe Articles::EnrichImageAttributes, type: :service do
     end
   end
 
+  context "when the body has only an image without a src and no main image" do
+    it "still stores the default main image height" do
+      allow(Settings::UserExperience).to receive_messages(cover_image_fit: "crop", cover_image_height: 420)
+      article.update_columns(processed_html: '<p><img alt="missing"></p>', main_image: nil, main_image_height: 0)
+
+      described_class.call(article)
+
+      expect(article.reload.main_image_height).to eq(420)
+    end
+  end
+
   context "when the body has a main image" do
     it "sets a hardcoded image height for YouTube images" do
       article.update!(main_image: "https://i.ytimg.com/vi/some_video_id/maxresdefault.jpg")
@@ -400,6 +411,42 @@ RSpec.describe Articles::EnrichImageAttributes, type: :service do
       described_class.call(article)
 
       expect(a_request(:get, metadata_url)).not_to have_been_made
+    end
+
+    it "enriches canonical HTML images without Nokogiri parsing and skips liquid tag images" do
+      html = [
+        '<div class="ltag__user"><img src="https://dummyimage.com/avatar.png"></div>',
+        '<p><img src="https://dummyimage.com/600.jpg" alt="static"></p>',
+        '<p><img src="https://i.giphy.com/media/kHTMgZ3PeK6wJsqy2s/source.gif" alt="gif"></p>',
+      ].join("\n")
+      article.update_column(:processed_html, html)
+
+      allow(SafeFastImage).to receive(:new).with("https://dummyimage.com/600.jpg", any_args)
+        .and_return(instance_double(SafeFastImage, size: [600, 400], type: :jpeg))
+      allow(SafeFastImage).to receive(:new).with("https://i.giphy.com/media/kHTMgZ3PeK6wJsqy2s/source.gif", any_args)
+        .and_return(instance_double(SafeFastImage, size: [320, 240], type: :gif))
+      allow(Nokogiri::HTML).to receive(:fragment).and_call_original
+
+      described_class.call(article)
+
+      expect(Nokogiri::HTML).not_to have_received(:fragment)
+      expect(article.reload.processed_html).to eq(
+        [
+          '<div class="ltag__user"><img src="https://dummyimage.com/avatar.png"></div>',
+          '<p><img src="https://dummyimage.com/600.jpg" alt="static" width="600" height="400"></p>',
+          %(<p><img src="#{animated_image_url}" alt="gif" width="320" height="240" data-animated="true"></p>),
+        ].join("\n"),
+      )
+    end
+
+    it "transparently falls back to Nokogiri on non-canonical HTML" do
+      article.update_column(:processed_html, '<p><IMG src="https://dummyimage.com/600.jpg">')
+      allow(SafeFastImage).to receive(:new).with("https://dummyimage.com/600.jpg", any_args)
+        .and_return(instance_double(SafeFastImage, size: [600, 400], type: :jpeg))
+
+      described_class.call(article)
+
+      expect(article.reload.processed_html).to include('width="600"', 'height="400"')
     end
   end
 end

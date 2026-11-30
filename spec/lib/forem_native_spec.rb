@@ -14052,4 +14052,178 @@ RSpec.describe ForemNative do
       expect(wrapped.to_s).to eq('{"ok":true}')
     end
   end
+
+  describe ".extract_enrichable_image_srcs and .enrich_html_image_attributes" do
+    let(:liquid_tag_selectors) do
+      [
+        ".liquid-comment img",
+        ".ltag-github-readme-tag img",
+        ".ltag__link__pic img",
+        ".ltag__link__servicename img",
+        ".ltag__link__taglist img",
+        ".ltag__reddit--container img",
+        ".ltag__stackexchange--container img",
+        ".ltag__twitter-tweet img",
+        ".ltag__user img",
+        ".ltag__user-subscription-tag img",
+        ".ltag_github-liquid-tag img",
+        ".podcastliquidtag img",
+      ].join(", ")
+    end
+
+    let(:liquid_tag_classes) do
+      %w[
+        liquid-comment
+        ltag-github-readme-tag
+        ltag__link__pic
+        ltag__link__servicename
+        ltag__link__taglist
+        ltag__reddit--container
+        ltag__stackexchange--container
+        ltag__twitter-tweet
+        ltag__user
+        ltag__user-subscription-tag
+        ltag_github-liquid-tag
+        podcastliquidtag
+      ]
+    end
+
+    def legacy_extract_enrichable_image_srcs(html)
+      return [] unless html&.match?(/<img/i)
+
+      doc = Nokogiri::HTML.fragment(html)
+      all_images = doc.css("img")
+      images = all_images - doc.css(liquid_tag_selectors)
+      images.map { |img| img.attr("src") }
+    end
+
+    def legacy_enrich_html_image_attributes(html, enrichments)
+      return html unless html&.match?(/<img/i)
+
+      doc = Nokogiri::HTML.fragment(html)
+      all_images = doc.css("img")
+      images = all_images - doc.css(liquid_tag_selectors)
+      images.each_with_index do |img, idx|
+        entry = enrichments[idx]
+        next unless entry
+
+        width, height, animated = entry
+        img["width"] = width
+        img["height"] = height
+        img["data-animated"] = true if animated
+      end
+      images.any? ? doc.to_html : html
+    end
+
+    it "handles nil, empty, no-img, and all 12 liquid container classes cleanly", :aggregate_failures do
+      expect(described_class.extract_enrichable_image_srcs(nil)).to eq([])
+      expect(described_class.extract_enrichable_image_srcs("")).to eq([])
+      expect(described_class.extract_enrichable_image_srcs("<p>Plain prose 🚀</p>")).to eq([])
+
+      liquid_tag_classes.each do |cls|
+        html = %(<div class="outer #{cls}"><a href="/x"><img src="https://example.com/a.png"></a></div>)
+        expect(described_class.extract_enrichable_image_srcs(html)).to eq([])
+        expect(described_class.enrich_html_image_attributes(html, [])).to equal(html)
+      end
+
+      # An `<img>` with a liquid class on itself (not an ancestor) is still enrichable.
+      self_cls = '<p><img class="ltag__user" src="https://example.com/self.gif"></p>'
+      expect(described_class.extract_enrichable_image_srcs(self_cls)).to eq(["https://example.com/self.gif"])
+    end
+
+    it "returns the original string object when no image is enriched and nil on out-of-domain inputs",
+       :aggregate_failures do
+      html = '<p><img src="https://example.com/a.png" alt="pic"></p>'
+      expect(described_class.enrich_html_image_attributes(html, [nil])).to equal(html)
+
+      already_enriched = '<p><img src="https://example.com/a.png" width="800" height="600"></p>' \
+                         '<p><img src="https://example.com/b.gif" width="320" height="240" data-animated="true"></p>'
+      expect(
+        described_class.enrich_html_image_attributes(
+          already_enriched,
+          [[800, 600, false], [320, 240, true]],
+        ),
+      ).to equal(already_enriched)
+
+      expect(described_class.extract_enrichable_image_srcs('<p><IMG src="https://example.com/a.png"></p>')).to be_nil
+      expect(described_class.extract_enrichable_image_srcs('<p><img src="https://example.com/a.png">')).to be_nil
+      expect(described_class.extract_enrichable_image_srcs("\uFEFF#{html}")).to be_nil
+      expect(described_class.enrich_html_image_attributes(html, [])).to be_nil
+      expect(described_class.enrich_html_image_attributes(html, [["10\"x", "20", false]])).to be_nil
+      expect(described_class.enrich_html_image_attributes(html, [%w[10 20 yes]])).to be_nil
+      expect(described_class.enrich_html_image_attributes(html, "not-an-array")).to be_nil
+    end
+
+    it "matches Nokogiri bit-for-bit across 1,000 randomized canonical HTML fragments" do
+      require "nokogiri"
+
+      rng = Random.new(424_242)
+      urls = [
+        "https://example.com/photo.jpg",
+        "https://cdn.example.com/img.png?w=800&amp;fit=crop",
+        "https://i.giphy.com/media/abc123/source.gif",
+        "/uploads/articles/local_123.png",
+        nil,
+      ]
+      extra_attrs = [
+        "",
+        ' alt="diagram 🚀"',
+        ' width="10"',
+        ' height="20"',
+        ' width="10" height="20"',
+        ' data-animated="false" height="5"',
+        ' loading="lazy" alt="日本語"',
+      ]
+
+      1_000.times do |i|
+        parts = Array.new(rng.rand(1..6)) do
+          case rng.rand(6)
+          when 0
+            "<p>Hello #{rng.rand(100)} &amp; world 🚀</p>"
+          when 1
+            src = urls.sample(random: rng)
+            attrs = extra_attrs.sample(random: rng)
+            src_attr = src ? %( src="#{src}") : ""
+            "<p><img#{src_attr}#{attrs}></p>"
+          when 2
+            cls = liquid_tag_classes.sample(random: rng)
+            src = urls.compact.sample(random: rng)
+            %(<div class="#{cls}"><p><img src="#{src}" alt="liquid"></p></div>)
+          when 3
+            cls = liquid_tag_classes.sample(random: rng)
+            src1 = urls.compact.sample(random: rng)
+            src2 = urls.compact.sample(random: rng)
+            %(<div class="card #{cls}"><a href="https://example.com"><img src="#{src1}"></a></div>) +
+              %(<p><img src="#{src2}"></p>)
+          when 4
+            "<pre><code>const x = 1;</code></pre>"
+          else
+            src = urls.compact.sample(random: rng)
+            %(<p><a href="https://example.com/full"><img src="#{src}" loading="lazy"></a></p>)
+          end
+        end
+
+        html = Nokogiri::HTML.fragment(parts.join("\n")).to_html
+
+        actual_srcs = described_class.extract_enrichable_image_srcs(html)
+        expected_srcs = legacy_extract_enrichable_image_srcs(html)
+        expect(actual_srcs).to eq(expected_srcs), "extract iteration #{i}: html=#{html.inspect}"
+
+        enrichments = actual_srcs.map do |src|
+          next nil if src.nil? || rng.rand(4).zero?
+
+          if rng.rand(10).zero?
+            [nil, nil, rng.rand(2).zero?]
+          else
+            [rng.rand(10..2000), rng.rand(10..2000), rng.rand(3).zero?]
+          end
+        end
+
+        actual_html = described_class.enrich_html_image_attributes(html, enrichments)
+        expected_html = legacy_enrich_html_image_attributes(html, enrichments)
+        expect(actual_html).to eq(expected_html),
+                               "enrich iteration #{i}: html=#{html.inspect} enrichments=#{enrichments.inspect}"
+      end
+    end
+  end
 end
