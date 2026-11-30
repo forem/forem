@@ -355,4 +355,21 @@ RSpec.describe I18n do
       end
     end
   end
+
+  # `ja` is left out of the i18n-tasks `locales` list until all of its locale
+  # files exist (see config/i18n-tasks.yml), so check the file it ships here.
+  context "with the partially translated ja locale" do
+    it "translates every key in config/locales/en.yml" do
+      missing_ja_keys = i18n.missing_keys(locales: ["ja"], types: [:diff]).leaves.filter_map do |node|
+        node.full_key if node.data[:path] == "config/locales/ja.yml"
+      end
+      expect(missing_ja_keys).to be_empty, "Missing ja i18n keys: #{missing_ja_keys}"
+    end
+
+    it "does not have inconsistent interpolations" do
+      ja_interpolations = i18n.inconsistent_interpolations(locales: ["ja"])
+      expect(ja_interpolations).to be_empty,
+                                   "Inconsistent ja interpolations: #{details(ja_interpolations)}"
+    end
+  end
 end
