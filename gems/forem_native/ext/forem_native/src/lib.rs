@@ -9803,6 +9803,152 @@ fn build_article_notification_bulk_upsert_sql(
     Some(ruby.str_new(&sql))
 }
 
+const JSON_LD_ARTICLE_LEN: usize = 13;
+const JSON_LD_ROOT_COMMENT_STRIDE: usize = 10;
+const JSON_LD_REPLY_COMMENT_STRIDE: usize = 9;
+
+#[allow(clippy::too_many_arguments)]
+fn serialize_user_json_ld(
+    ruby: &Ruby,
+    url_val: Value,
+    twitter_val: Value,
+    github_val: Value,
+    website_val: Value,
+    image_val: Value,
+    name_val: Value,
+    description_val: Value,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: All Value arguments are rooted on the Ruby stack; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let user = unsafe {
+            forem_core::json_ld::UserJsonLd {
+                url: borrow_opt_utf8_rstr(url_val)?,
+                twitter_username: borrow_opt_utf8_rstr(twitter_val)?,
+                github_username: borrow_opt_utf8_rstr(github_val)?,
+                website_url: borrow_opt_utf8_rstr(website_val)?,
+                image: borrow_opt_utf8_rstr(image_val)?,
+                name: borrow_opt_utf8_rstr(name_val)?,
+                description: borrow_opt_utf8_rstr(description_val)?,
+            }
+        };
+        forem_core::json_ld::serialize_user_json_ld(&user, escape_html)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn serialize_organization_json_ld(
+    ruby: &Ruby,
+    url_val: Value,
+    image_val: Value,
+    name_val: Value,
+    description_val: Value,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: All Value arguments are rooted on the Ruby stack; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let org = unsafe {
+            forem_core::json_ld::OrganizationJsonLd {
+                url: borrow_opt_utf8_rstr(url_val)?,
+                image: borrow_opt_utf8_rstr(image_val)?,
+                name: borrow_opt_utf8_rstr(name_val)?,
+                description: borrow_opt_utf8_rstr(description_val)?,
+            }
+        };
+        forem_core::json_ld::serialize_organization_json_ld(&org, escape_html)
+    };
+    Some(ruby.str_new(&json))
+}
+
+unsafe fn parse_json_ld_comment<'a>(
+    c: &[Value],
+    reply_start: usize,
+    reply_count: usize,
+) -> Option<forem_core::json_ld::CommentJsonLd<'a>> {
+    Some(forem_core::json_ld::CommentJsonLd {
+        id: extract_i64_val(c[0])?,
+        text: unsafe { borrow_opt_utf8_rstr(c[1]) }?,
+        author_name: unsafe { borrow_opt_utf8_rstr(c[2]) }?,
+        author_url: unsafe { borrow_opt_utf8_rstr(c[3]) }?,
+        created_at_sec: extract_i64_val(c[4])?,
+        edited_at_sec: extract_opt_i64_val(c[5])?,
+        url: unsafe { borrow_opt_utf8_rstr(c[6]) }?,
+        public_reactions_count: extract_i64_val(c[7])?,
+        ancestry: unsafe { borrow_opt_utf8_rstr(c[8]) }?,
+        reply_start,
+        reply_count,
+    })
+}
+
+fn serialize_article_json_ld(
+    ruby: &Ruby,
+    article_val: Value,
+    roots_val: Value,
+    replies_val: Value,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: All Value arguments are rooted on the Ruby stack; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let article_row = unsafe { borrow_exact_row(article_val, JSON_LD_ARTICLE_LEN) }?;
+        let images_arr = RArray::from_value(article_row[2])?;
+        let images_slice = unsafe { images_arr.as_slice() };
+        let mut images = Vec::with_capacity(images_slice.len());
+        for &img_val in images_slice {
+            images.push(unsafe { borrow_opt_utf8_rstr(img_val) }?);
+        }
+
+        let article = forem_core::json_ld::ArticleJsonLd {
+            id: extract_i64_val(article_row[0])?,
+            url: unsafe { borrow_opt_utf8_rstr(article_row[1]) }?,
+            images: &images,
+            publisher_name: unsafe { borrow_utf8_rstr(article_row[3]) }?,
+            logo_url: unsafe { borrow_opt_utf8_rstr(article_row[4]) }?,
+            headline: unsafe { borrow_opt_utf8_rstr(article_row[5]) }?,
+            author_url: unsafe { borrow_opt_utf8_rstr(article_row[6]) }?,
+            author_name: unsafe { borrow_opt_utf8_rstr(article_row[7]) }?,
+            date_published: unsafe { borrow_opt_utf8_rstr(article_row[8]) }?,
+            edited_at_sec: extract_opt_i64_val(article_row[9])?,
+            comments_count: extract_i64_val(article_row[10])?,
+            processed_html_final: unsafe { borrow_opt_utf8_rstr(article_row[11]) }?,
+            public_reactions_count: extract_i64_val(article_row[12])?,
+        };
+
+        let mut roots = Vec::new();
+        let mut replies = Vec::new();
+        let mut expected_replies = 0usize;
+        if !roots_val.is_nil() {
+            let roots_arr = RArray::from_value(roots_val)?;
+            let roots_slice = unsafe { roots_arr.as_slice() };
+            let root_chunks = exact_stride_chunks(roots_slice, JSON_LD_ROOT_COMMENT_STRIDE)?;
+            roots.reserve(root_chunks.len());
+            for c in root_chunks {
+                let reply_count_i64 = extract_i64_val(c[9])?;
+                let reply_count = usize::try_from(reply_count_i64).ok()?;
+                roots.push(unsafe { parse_json_ld_comment(c, expected_replies, reply_count) }?);
+                expected_replies = expected_replies.checked_add(reply_count)?;
+            }
+        }
+        if !replies_val.is_nil() {
+            let replies_arr = RArray::from_value(replies_val)?;
+            let replies_slice = unsafe { replies_arr.as_slice() };
+            let reply_chunks = exact_stride_chunks(replies_slice, JSON_LD_REPLY_COMMENT_STRIDE)?;
+            replies.reserve(reply_chunks.len());
+            for c in reply_chunks {
+                replies.push(unsafe { parse_json_ld_comment(c, 0, 0) }?);
+            }
+        }
+        if expected_replies != replies.len() {
+            return None;
+        }
+
+        forem_core::json_ld::serialize_article_json_ld(&article, &roots, &replies, escape_html)?
+    };
+    Some(ruby.str_new(&json))
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -10573,6 +10719,18 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "article_score_aggregates_sql",
         function!(article_score_aggregates_sql, 4),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_user_json_ld",
+        function!(serialize_user_json_ld, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_organization_json_ld",
+        function!(serialize_organization_json_ld, 5),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_article_json_ld",
+        function!(serialize_article_json_ld, 4),
     )?;
     Ok(())
 }

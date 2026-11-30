@@ -109,6 +109,7 @@ namespace :forem_native do
     benchmark_notifications_bulk_upsert
     benchmark_article_activity
     benchmark_article_score
+    benchmark_json_ld
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -3756,6 +3757,231 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 100.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 100.times { native_fn.call } }
       puts "\n=== #{label} (100 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark StoriesController JSON-LD streaming (User, Organization, Article + nested Comments)"
+  task benchmark_json_ld: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    user_url = "https://dev.to/ada"
+    image_url = "https://media2.dev.to/dynamic/image/width=320/ada.png"
+    user_desc = "Building fast Ruby & Rust systems <script>safe</script>."
+
+    legacy_user = lambda do
+      same_as = [
+        "https://twitter.com/ada_tw",
+        "https://github.com/ada_gh",
+        "https://ada.dev/?a=1&b=2",
+      ].compact_blank
+      {
+        "@context": "http://schema.org",
+        "@type": "Person",
+        mainEntityOfPage: { "@type": "WebPage", "@id": user_url },
+        url: user_url,
+        sameAs: same_as,
+        image: image_url,
+        name: "Ada <Lovelace>",
+        description: user_desc
+      }.compact_blank.to_json
+    end
+    native_user = lambda do
+      ForemNative.serialize_user_json_ld(
+        user_url, "ada_tw", "ada_gh", "https://ada.dev/?a=1&b=2",
+        image_url, "Ada <Lovelace>", user_desc, escape_html_entities: true
+      )
+    end
+    raise "User JSON-LD parity mismatch!" unless native_user.call == legacy_user.call
+
+    org_url = "https://dev.to/forem"
+    legacy_org = lambda do
+      {
+        "@context": "http://schema.org",
+        "@type": "Organization",
+        mainEntityOfPage: { "@type": "WebPage", "@id": org_url },
+        url: org_url,
+        image: image_url,
+        name: "Forem & Co",
+        description: "Open-source community platform <dev>."
+      }.to_json
+    end
+    native_org = lambda do
+      ForemNative.serialize_organization_json_ld(
+        org_url, image_url, "Forem & Co", "Open-source community platform <dev>.",
+        escape_html_entities: true
+      )
+    end
+    raise "Organization JSON-LD parity mismatch!" unless native_org.call == legacy_org.call
+
+    base_epoch = 1_772_323_200
+    article_edited = Time.at(base_epoch + 3600).utc
+    article_images = [
+      "https://media2.dev.to/dynamic/image/width=1080,height=1080/cover.png",
+      "https://media2.dev.to/dynamic/image/width=1280,height=720/cover.png",
+      "https://media2.dev.to/dynamic/image/width=1600,height=900/cover.png",
+    ]
+    article_html = "<p>Streaming Schema.org JSON-LD directly in Rust &amp; Magnus.</p>\n" * 12
+    article_fields = [
+      9001, "https://dev.to/ada/fast-json-ld", article_images, "DEV Community",
+      "https://media2.dev.to/dynamic/image/width=192/logo.png", "Fast JSON-LD & <Schema.org>",
+      user_url, "Ada Lovelace", "2026-03-01T00:00:00Z", article_edited.tv_sec,
+      30, article_html, 128
+    ]
+
+    comment_tree = Array.new(10) do |i|
+      root_id = 1000 + i
+      created_at = Time.at(base_epoch + (i * 120)).utc
+      edited_at = i.even? ? Time.at(created_at.tv_sec + 300).utc : nil
+      replies = Array.new(2) do |j|
+        r_created = Time.at(created_at.tv_sec + ((j + 1) * 60)).utc
+        {
+          id: (root_id * 10) + j + 1,
+          text: "<p>Reply #{j + 1} to root #{i} with &amp; <b>HTML</b>.</p>",
+          author_name: "Responder #{j}",
+          author_url: "https://dev.to/responder_#{j}",
+          created_at: r_created,
+          edited_at: nil,
+          url: "https://dev.to/responder_#{j}/comment/#{(root_id * 10) + j + 1}",
+          public_reactions_count: j + 1,
+          ancestry: root_id.to_s
+        }
+      end
+      {
+        id: root_id,
+        text: "<p>Root comment #{i} discussing Rust &amp; Ruby serialization.</p>",
+        author_name: "Commenter #{i}",
+        author_url: "https://dev.to/commenter_#{i}",
+        created_at: created_at,
+        edited_at: edited_at,
+        url: "https://dev.to/commenter_#{i}/comment/#{root_id}",
+        public_reactions_count: i + 3,
+        ancestry: nil,
+        replies: replies
+      }
+    end
+    root_flat = []
+    reply_flat = []
+    comment_tree.each do |root|
+      root_flat.push(
+        root[:id], root[:text], root[:author_name], root[:author_url],
+        root[:created_at].tv_sec, root[:edited_at]&.tv_sec, root[:url],
+        root[:public_reactions_count], root[:ancestry], root[:replies].size
+      )
+      root[:replies].each do |reply|
+        reply_flat.push(
+          reply[:id], reply[:text], reply[:author_name], reply[:author_url],
+          reply[:created_at].tv_sec, reply[:edited_at]&.tv_sec, reply[:url],
+          reply[:public_reactions_count], reply[:ancestry]
+        )
+      end
+    end
+
+    build_comment = lambda do |c|
+      created_iso = c[:created_at].iso8601
+      data = {
+        "@type": "Comment",
+        "@id": "#comment-#{c[:id]}",
+        text: c[:text],
+        author: { "@type": "Person", name: c[:author_name], url: c[:author_url] },
+        datePublished: created_iso,
+        dateModified: c[:edited_at]&.iso8601 || created_iso,
+        url: c[:url],
+        interactionStatistic: [
+          {
+            "@type": "InteractionCounter",
+            interactionType: "https://schema.org/LikeAction",
+            userInteractionCount: c[:public_reactions_count]
+          },
+        ]
+      }
+      if c[:ancestry].present?
+        data[:parentItem] = { "@type": "Comment", "@id": "#comment-#{c[:ancestry].split('/').last.to_i}" }
+      end
+      data
+    end
+
+    legacy_article = lambda do
+      date_mod = article_edited.iso8601
+      comments = comment_tree.map do |root|
+        entry = build_comment.call(root)
+        entry[:comment] = root[:replies].map { |reply| build_comment.call(reply) } if root[:replies].any?
+        entry
+      end
+      {
+        "@context": "http://schema.org",
+        "@type": "Article",
+        mainEntityOfPage: { "@type": "WebPage", "@id": article_fields[1] },
+        url: article_fields[1],
+        image: article_images,
+        publisher: {
+          "@context": "http://schema.org",
+          "@type": "Organization",
+          name: article_fields[3],
+          logo: {
+            "@context": "http://schema.org",
+            "@type": "ImageObject",
+            url: article_fields[4],
+            width: "192",
+            height: "192"
+          }
+        },
+        headline: article_fields[5],
+        author: { "@context": "http://schema.org", "@type": "Person", url: user_url, name: article_fields[7] },
+        datePublished: article_fields[8],
+        dateModified: date_mod,
+        mainEntity: {
+          "@type": "DiscussionForumPosting",
+          "@id": "#article-discussion-9001",
+          headline: article_fields[5],
+          text: article_html,
+          author: { "@type": "Person", name: article_fields[7], url: user_url },
+          datePublished: article_fields[8],
+          dateModified: date_mod,
+          url: article_fields[1],
+          interactionStatistic: [
+            {
+              "@type": "InteractionCounter",
+              interactionType: "https://schema.org/CommentAction",
+              userInteractionCount: 30
+            },
+            {
+              "@type": "InteractionCounter",
+              interactionType: "https://schema.org/LikeAction",
+              userInteractionCount: 128
+            },
+          ],
+          comment: comments
+        }
+      }.to_json
+    end
+    native_article = lambda do
+      ForemNative.serialize_article_json_ld(article_fields, root_flat, reply_flat, escape_html_entities: true)
+    end
+    raise "Article JSON-LD parity mismatch!" unless native_article.call == legacy_article.call
+
+    [
+      ["User JSON-LD", legacy_user, native_user],
+      ["Organization JSON-LD", legacy_org, native_org],
+      ["Article + 30 Comments JSON-LD", legacy_article, native_article],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|
