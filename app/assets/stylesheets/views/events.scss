@@ -1,3 +1,5 @@
+@import '../config/import';
+
 // When an event renders its own top nav strip, let the site-wide #topbar scroll naturally
 // out of view so the sticky .event-top-nav cleanly replaces it as the user scrolls.
 body.default-header:has(#page-content .event-top-nav) {
@@ -2191,6 +2193,29 @@ body.dark-theme {
 }
 
 .sidebar-events-card {
+  @media (min-width: $breakpoint-l) {
+    &.sidebar-sticky-element {
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - var(--header-height) - 2 * var(--layout-padding));
+
+      .static-header & {
+        max-height: calc(100vh - 2 * var(--layout-padding));
+      }
+
+      .sidebar-events-card__header {
+        flex-shrink: 0;
+      }
+
+      .sidebar-events-card__list {
+        overflow-y: auto;
+        min-height: 0;
+        border-bottom-left-radius: var(--radius-auto);
+        border-bottom-right-radius: var(--radius-auto);
+      }
+    }
+  }
+
   &__title {
     display: flex;
     align-items: center;
