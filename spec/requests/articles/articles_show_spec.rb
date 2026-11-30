@@ -289,6 +289,60 @@ RSpec.describe "ArticlesShow" do
     end
   end
 
+  context "when rendering signed-out Article JSON-LD through ForemNative" do
+    let(:html_sensitive) { %(Tom & "Jerry" </script><script>alert('x')</script> <b>bold</b>) }
+    let(:article) do
+      create(:article, user: user, published: true, title: "Escaping #{html_sensitive}")
+    end
+
+    def json_ld_scripts
+      Nokogiri::HTML(response.body).css('script[type="application/ld+json"]')
+    end
+
+    before do
+      commenter = create(:user)
+      busy_root = create(:comment, score: 20, commentable: article, user: commenter,
+                                   body_markdown: "Busy root #{html_sensitive}")
+      quiet_root = create(:comment, score: 10, commentable: article, user: user, body_markdown: "Quiet root")
+      create(:comment, score: 5, commentable: article, user: user, parent: busy_root, body_markdown: "Reply one")
+      create(:comment, score: 4, commentable: article, user: commenter, parent: busy_root,
+                       body_markdown: "Reply two #{html_sensitive}")
+      create(:comment, score: 3, commentable: article, user: commenter, parent: quiet_root,
+                       body_markdown: "Reply three")
+      article.update_columns(comments_count: 5, displayed_comments_count: 5)
+    end
+
+    it "emits one intact script element whose parsed text round-trips HTML-sensitive strings",
+       :aggregate_failures do
+      get article.path
+
+      expect(controller.instance_variable_get(:@article_json_ld)).to be_a(ForemNative::PreEncodedJson)
+      scripts = json_ld_scripts
+      expect(scripts.size).to eq(1)
+      expect(response.body).not_to include("</script><script>alert('x')</script> <b>bold</b>")
+
+      json_ld = JSON.parse(scripts.first.text)
+      expect(json_ld["headline"]).to eq(article.title)
+      comments = json_ld.dig("mainEntity", "comment")
+      expect(comments.map { |c| c["comment"].size }).to eq([2, 1])
+      expect(comments.first["text"]).to include("Busy root")
+    end
+
+    it "renders the same JSON-LD as the Ruby fallback builder", :aggregate_failures do
+      get article.path
+      expect(controller.instance_variable_get(:@article_json_ld)).to be_a(ForemNative::PreEncodedJson)
+      native_text = json_ld_scripts.first.text
+
+      allow(ForemNative).to receive(:serialize_article_json_ld).and_return(nil)
+      get article.path
+      expect(controller.instance_variable_get(:@article_json_ld)).to be_a(Hash)
+      fallback_text = json_ld_scripts.first.text
+
+      expect(JSON.parse(native_text)).to eq(JSON.parse(fallback_text))
+      expect(native_text).to eq(fallback_text)
+    end
+  end
+
   context "with comments" do
     let!(:spam_comment) do
       create(:comment, score: -450, commentable: article, user: user, body_markdown: "Spam comment")

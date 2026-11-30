@@ -13734,4 +13734,317 @@ RSpec.describe ForemNative do
       expect(described_class.article_score_aggregates_sql(42, 7, nil, [:vomit])).to be_nil
     end
   end
+
+  describe ".serialize_article_json_ld, .serialize_user_json_ld, and .serialize_organization_json_ld" do
+    let(:tricky_pool) do
+      [
+        nil,
+        "",
+        "   \t\n ",
+        "Alice <script>alert(1)</script> & Co",
+        "Line1\nLine2\r\n\"quoted\"\\slash",
+        "Emoji 🚀 日本語 café \u2028sep\u2029",
+        "https://dev.to/alice/post?a=1&b=2#top",
+        "<p>Hello <b>world</b> &amp; friends!</p>",
+        "plain_handle",
+      ]
+    end
+
+    def legacy_user_json_ld(url:, twitter:, github:, website:, image:, name:, description:, escape_html:)
+      same_as = [
+        twitter.present? ? "https://twitter.com/#{twitter}" : nil,
+        github.present? ? "https://github.com/#{github}" : nil,
+        website,
+      ].compact_blank
+      hash = {
+        "@context": "http://schema.org",
+        "@type": "Person",
+        mainEntityOfPage: {
+          "@type": "WebPage",
+          "@id": url
+        },
+        url: url,
+        sameAs: same_as,
+        image: image,
+        name: name,
+        description: description
+      }.compact_blank
+      encode_legacy_json(hash, escape_html: escape_html)
+    end
+
+    def legacy_org_json_ld(url:, image:, name:, description:, escape_html:)
+      hash = {
+        "@context": "http://schema.org",
+        "@type": "Organization",
+        mainEntityOfPage: {
+          "@type": "WebPage",
+          "@id": url
+        },
+        url: url,
+        image: image,
+        name: name,
+        description: description
+      }
+      encode_legacy_json(hash, escape_html: escape_html)
+    end
+
+    def legacy_comment_hash(comment)
+      created_iso = comment[:created_at].iso8601
+      data = {
+        "@type": "Comment",
+        "@id": "#comment-#{comment[:id]}",
+        text: comment[:text],
+        author: {
+          "@type": "Person",
+          name: comment[:author_name],
+          url: comment[:author_url]
+        },
+        datePublished: created_iso,
+        dateModified: comment[:edited_at]&.iso8601 || created_iso,
+        url: comment[:url],
+        interactionStatistic: [
+          {
+            "@type": "InteractionCounter",
+            interactionType: "https://schema.org/LikeAction",
+            userInteractionCount: comment[:public_reactions_count]
+          },
+        ]
+      }
+      if comment[:ancestry].present?
+        parent_id = comment[:ancestry].split("/").last.to_i
+        data[:parentItem] = { "@type": "Comment", "@id": "#comment-#{parent_id}" }
+      end
+      data
+    end
+
+    def legacy_article_json_ld(article:, roots:, escape_html:)
+      date_modified = article[:edited_at]&.iso8601 || article[:date_published]
+      json_ld = {
+        "@context": "http://schema.org",
+        "@type": "Article",
+        mainEntityOfPage: {
+          "@type": "WebPage",
+          "@id": article[:url]
+        },
+        url: article[:url],
+        image: article[:images],
+        publisher: {
+          "@context": "http://schema.org",
+          "@type": "Organization",
+          name: article[:publisher_name],
+          logo: {
+            "@context": "http://schema.org",
+            "@type": "ImageObject",
+            url: article[:logo_url],
+            width: "192",
+            height: "192"
+          }
+        },
+        headline: article[:headline],
+        author: {
+          "@context": "http://schema.org",
+          "@type": "Person",
+          url: article[:author_url],
+          name: article[:author_name]
+        },
+        datePublished: article[:date_published],
+        dateModified: date_modified
+      }
+      return encode_legacy_json(json_ld, escape_html: escape_html) unless article[:comments_count].positive?
+
+      json_ld[:mainEntity] = {
+        "@type": "DiscussionForumPosting",
+        "@id": "#article-discussion-#{article[:id]}",
+        headline: article[:headline],
+        text: article[:processed_html_final],
+        author: {
+          "@type": "Person",
+          name: article[:author_name],
+          url: article[:author_url]
+        },
+        datePublished: article[:date_published],
+        dateModified: date_modified,
+        url: article[:url],
+        interactionStatistic: [
+          {
+            "@type": "InteractionCounter",
+            interactionType: "https://schema.org/CommentAction",
+            userInteractionCount: article[:comments_count]
+          },
+          {
+            "@type": "InteractionCounter",
+            interactionType: "https://schema.org/LikeAction",
+            userInteractionCount: article[:public_reactions_count]
+          },
+        ]
+      }
+      if roots.any?
+        json_ld[:mainEntity][:comment] = roots.map do |root|
+          entry = legacy_comment_hash(root)
+          if root[:replies].any?
+            entry[:comment] = root[:replies].map { |reply| legacy_comment_hash(reply) }
+          end
+          entry
+        end
+      end
+      encode_legacy_json(json_ld, escape_html: escape_html)
+    end
+
+    def encode_legacy_json(hash, escape_html:)
+      prev = ActiveSupport::JSON::Encoding.escape_html_entities_in_json
+      ActiveSupport::JSON::Encoding.escape_html_entities_in_json = escape_html
+      hash.to_json
+    ensure
+      ActiveSupport::JSON::Encoding.escape_html_entities_in_json = prev
+    end
+
+    it "matches legacy User JSON-LD byte-for-byte across 1,000 seeded random inputs" do
+      rng = Random.new(424_242)
+      1_000.times do
+        args = {
+          url: tricky_pool.sample(random: rng),
+          twitter: tricky_pool.sample(random: rng),
+          github: tricky_pool.sample(random: rng),
+          website: tricky_pool.sample(random: rng),
+          image: tricky_pool.sample(random: rng),
+          name: tricky_pool.sample(random: rng),
+          description: tricky_pool.sample(random: rng),
+          escape_html: rng.rand < 0.8
+        }
+        native = described_class.serialize_user_json_ld(
+          args[:url], args[:twitter], args[:github], args[:website],
+          args[:image], args[:name], args[:description],
+          escape_html_entities: args[:escape_html]
+        )
+        expect(native).to eq(legacy_user_json_ld(**args)), -> { "args: #{args.inspect}" }
+      end
+    end
+
+    it "matches legacy Organization JSON-LD byte-for-byte across 1,000 seeded random inputs" do
+      rng = Random.new(424_242)
+      1_000.times do
+        args = {
+          url: tricky_pool.sample(random: rng),
+          image: tricky_pool.sample(random: rng),
+          name: tricky_pool.sample(random: rng),
+          description: tricky_pool.sample(random: rng),
+          escape_html: rng.rand < 0.8
+        }
+        native = described_class.serialize_organization_json_ld(
+          args[:url], args[:image], args[:name], args[:description],
+          escape_html_entities: args[:escape_html]
+        )
+        expect(native).to eq(legacy_org_json_ld(**args)), -> { "args: #{args.inspect}" }
+      end
+    end
+
+    it "matches legacy Article + DiscussionForumPosting + Comment JSON-LD across 1,000 seeded random inputs" do
+      rng = Random.new(424_242)
+      base_epoch = 1_700_000_000
+      1_000.times do
+        escape_html = rng.rand < 0.85
+        comments_count = rng.rand < 0.3 ? 0 : rng.rand(1..20)
+        edited_at = rng.rand < 0.4 ? Time.at(base_epoch + rng.rand(0..10_000_000)).utc : nil
+        article = {
+          id: rng.rand(1..999_999),
+          url: tricky_pool.sample(random: rng),
+          images: Array.new(rng.rand(0..3)) { tricky_pool.sample(random: rng) },
+          publisher_name: tricky_pool.compact.sample(random: rng) || "DEV",
+          logo_url: tricky_pool.sample(random: rng),
+          headline: tricky_pool.sample(random: rng),
+          author_url: tricky_pool.sample(random: rng),
+          author_name: tricky_pool.sample(random: rng),
+          date_published: rng.rand < 0.9 ? Time.at(base_epoch + rng.rand(0..5_000_000)).utc.iso8601 : nil,
+          edited_at: edited_at,
+          comments_count: comments_count,
+          processed_html_final: comments_count.positive? ? tricky_pool.sample(random: rng) : nil,
+          public_reactions_count: rng.rand(0..5000)
+        }
+
+        roots = []
+        root_flat = []
+        reply_flat = []
+        if comments_count.positive?
+          root_count = rng.rand(0..4)
+          root_count.times do |r_idx|
+            root_id = ((r_idx + 1) * 100) + rng.rand(1..50)
+            created_at = Time.at(base_epoch + rng.rand(0..10_000_000)).utc
+            c_edited = rng.rand < 0.35 ? Time.at(created_at.tv_sec + rng.rand(60..100_000)).utc : nil
+            reply_count = rng.rand(0..3)
+            replies = Array.new(reply_count) do |c_idx|
+              r_created = Time.at(created_at.tv_sec + ((c_idx + 1) * 120)).utc
+              r_edited = rng.rand < 0.3 ? Time.at(r_created.tv_sec + 300).utc : nil
+              ancestry = rng.rand < 0.5 ? root_id.to_s : "#{root_id - 1}/#{root_id}"
+              {
+                id: (root_id * 10) + c_idx + 1,
+                text: tricky_pool.sample(random: rng),
+                author_name: tricky_pool.sample(random: rng),
+                author_url: tricky_pool.sample(random: rng),
+                created_at: r_created,
+                edited_at: r_edited,
+                url: tricky_pool.sample(random: rng),
+                public_reactions_count: rng.rand(0..500),
+                ancestry: ancestry
+              }
+            end
+            root = {
+              id: root_id,
+              text: tricky_pool.sample(random: rng),
+              author_name: tricky_pool.sample(random: rng),
+              author_url: tricky_pool.sample(random: rng),
+              created_at: created_at,
+              edited_at: c_edited,
+              url: tricky_pool.sample(random: rng),
+              public_reactions_count: rng.rand(0..500),
+              ancestry: [nil, "", "  "].sample(random: rng),
+              replies: replies
+            }
+            roots << root
+            root_flat.push(
+              root[:id], root[:text], root[:author_name], root[:author_url],
+              root[:created_at].tv_sec, root[:edited_at]&.tv_sec, root[:url],
+              root[:public_reactions_count], root[:ancestry], replies.size
+            )
+            replies.each do |reply|
+              reply_flat.push(
+                reply[:id], reply[:text], reply[:author_name], reply[:author_url],
+                reply[:created_at].tv_sec, reply[:edited_at]&.tv_sec, reply[:url],
+                reply[:public_reactions_count], reply[:ancestry]
+              )
+            end
+          end
+        end
+
+        article_fields = [
+          article[:id], article[:url], article[:images], article[:publisher_name],
+          article[:logo_url], article[:headline], article[:author_url], article[:author_name],
+          article[:date_published], article[:edited_at]&.tv_sec, article[:comments_count],
+          article[:processed_html_final], article[:public_reactions_count]
+        ]
+        native = described_class.serialize_article_json_ld(
+          article_fields,
+          root_flat.empty? ? nil : root_flat,
+          reply_flat.empty? ? nil : reply_flat,
+          escape_html_entities: escape_html,
+        )
+        expected = legacy_article_json_ld(article: article, roots: roots, escape_html: escape_html)
+        expect(native).to eq(expected), -> { "article=#{article.inspect} roots=#{roots.inspect}" }
+      end
+    end
+
+    it "returns nil for out-of-domain inputs and wraps pre-encoded JSON cleanly", :aggregate_failures do
+      expect(described_class.serialize_user_json_ld("https://dev.to/a", nil, nil, "\u00A0", nil, "A", nil)).to be_nil
+      expect(described_class.serialize_article_json_ld([1, 2, 3])).to be_nil
+      invalid_utf8 = (+"\xFF").force_encoding(Encoding::UTF_8)
+      expect(described_class.serialize_organization_json_ld(invalid_utf8, nil, "Org", "Desc")).to be_nil
+
+      bad_article = [1, "https://dev.to/a", [], "DEV", nil, "T", nil, nil, nil, nil, 1, "<p>x</p>", 0]
+      bad_root = [10, "<p>c</p>", "A", "https://dev.to/a", 1_700_000_000, nil, "https://dev.to/c", 0, "bad-anc", 0]
+      expect(described_class.serialize_article_json_ld(bad_article, bad_root, nil)).to be_nil
+
+      wrapped = ForemNative::PreEncodedJson.new('{"ok":true}')
+      expect(wrapped.json).to eq('{"ok":true}')
+      expect(wrapped.to_s).to eq('{"ok":true}')
+    end
+  end
 end

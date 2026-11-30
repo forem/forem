@@ -346,7 +346,7 @@ class StoriesController < ApplicationController
     redirect_if_inactive_in_subforem_for_organization
     return if performed?
 
-    set_organization_json_ld
+    set_organization_json_ld unless internal_navigation? || user_signed_in?
 
     @cover_image_url = @organization.cover_image_url if @organization.cover_image.present?
 
@@ -672,35 +672,154 @@ class StoriesController < ApplicationController
   def set_user_json_ld
     # For more info on structuring data with JSON-LD,
     # please refer to this link: https://moz.com/blog/json-ld-for-beginners
-    decorated_user = @user.decorate
-    @user_json_ld = {
+    user_url = URL.user(@user)
+    image_url = @user.profile_image_url_for(length: 320)
+    description = @user.decorate.profile_summary
+
+    native = native_user_json_ld(user_url, image_url, description)
+    @user_json_ld = native || legacy_build_user_json_ld(user_url, image_url, description)
+  end
+
+  def native_user_json_ld(user_url, image_url, description)
+    return unless native_json_ld_encoder_active?
+
+    json = ForemNative.serialize_user_json_ld(
+      user_url,
+      @user.twitter_username,
+      @user.github_username,
+      @user&.profile&.website_url,
+      image_url,
+      @user.name,
+      description,
+      escape_html_entities: ActiveSupport::JSON::Encoding.escape_html_entities_in_json,
+    )
+    ForemNative::PreEncodedJson.new(json) if json
+  end
+
+  def legacy_build_user_json_ld(user_url, image_url, description)
+    {
       "@context": "http://schema.org",
       "@type": "Person",
       mainEntityOfPage: {
         "@type": "WebPage",
-        "@id": URL.user(@user)
+        "@id": user_url
       },
-      url: URL.user(@user),
+      url: user_url,
       sameAs: user_same_as,
-      image: @user.profile_image_url_for(length: 320),
+      image: image_url,
       name: @user.name,
-      description: decorated_user.profile_summary
+      description: description
     }.compact_blank
   end
 
   def set_article_json_ld
-    @article_json_ld = build_article_json_ld
+    @article_json_ld = native_article_json_ld || build_article_json_ld
+  end
+
+  def native_article_json_ld
+    return unless native_json_ld_encoder_active?
+
+    edited_at_sec = json_ld_utc_epoch_sec(@article.edited_at)
+    return if edited_at_sec == :invalid
+
+    article_url = URL.article(@article)
+    author_url = URL.user(@user)
+    roots, replies = native_article_json_ld_comments(author_url)
+    return if roots == :invalid
+
+    article_fields = [
+      @article.id,
+      article_url,
+      seo_optimized_images,
+      Settings::Community.community_name.to_s,
+      ApplicationController.helpers.optimized_image_url(
+        Settings::General.logo_png, width: 192, fetch_format: "png"
+      ),
+      @article.title,
+      author_url,
+      @user.name,
+      @article.published_timestamp,
+      edited_at_sec,
+      @comments_count,
+      @comments_count.positive? ? @article.processed_html_final : nil,
+      @article.public_reactions_count,
+    ]
+    json = ForemNative.serialize_article_json_ld(
+      article_fields, roots, replies,
+      escape_html_entities: ActiveSupport::JSON::Encoding.escape_html_entities_in_json
+    )
+    ForemNative::PreEncodedJson.new(json) if json
+  end
+
+  def native_article_json_ld_comments(author_url)
+    return [nil, nil] unless @comments_count.positive?
+
+    comments_tree = @article.comment_tree(limit: 10, order: "top", include_negative: false)
+    return [nil, nil] if comments_tree.empty?
+
+    user_urls = { @user.id => author_url }
+    roots = []
+    replies = []
+    comments_tree.each do |root_comment, sub_comments|
+      return [:invalid, nil] unless append_json_ld_comment(roots, root_comment, user_urls, sub_comments.size)
+
+      sub_comments.each_key do |reply|
+        return [:invalid, nil] unless append_json_ld_comment(replies, reply, user_urls)
+      end
+    end
+    [roots, replies]
+  end
+
+  def append_json_ld_comment(target, comment, user_urls, reply_count = nil)
+    created_sec = json_ld_utc_epoch_sec(comment.created_at)
+    edited_sec = json_ld_utc_epoch_sec(comment.edited_at)
+    return false if created_sec.nil? || created_sec == :invalid || edited_sec == :invalid
+
+    comment_user = comment.user
+    comment_author_url = if comment_user
+                           user_urls[comment_user.id] ||= URL.user(comment_user)
+                         else
+                           URL.user(nil)
+                         end
+    target.push(
+      comment.id,
+      comment.processed_html_final,
+      comment_user&.name,
+      comment_author_url,
+      created_sec,
+      edited_sec,
+      URL.comment(comment),
+      comment.public_reactions_count,
+      comment.ancestry,
+    )
+    target.push(reply_count) unless reply_count.nil?
+    true
+  end
+
+  def native_json_ld_encoder_active?
+    encoding = ActiveSupport::JSON::Encoding
+    encoding.json_encoder == encoding::JSONGemEncoder
+  end
+
+  def json_ld_utc_epoch_sec(time)
+    return if time.nil?
+    return :invalid unless time.respond_to?(:utc?) && time.utc? && time.respond_to?(:tv_sec)
+
+    time.tv_sec
   end
 
   def build_article_json_ld
+    article_url = URL.article(@article)
+    author_url = URL.user(@user)
+    date_modified = @article.edited_at&.iso8601 || @article.published_timestamp
     json_ld = {
       "@context": "http://schema.org",
       "@type": "Article",
       mainEntityOfPage: {
         "@type": "WebPage",
-        "@id": URL.article(@article)
+        "@id": article_url
       },
-      url: URL.article(@article),
+      url: article_url,
       image: seo_optimized_images,
       publisher: {
         "@context": "http://schema.org",
@@ -719,11 +838,11 @@ class StoriesController < ApplicationController
       author: {
         "@context": "http://schema.org",
         "@type": "Person",
-        url: URL.user(@user),
+        url: author_url,
         name: @user.name
       },
       datePublished: @article.published_timestamp,
-      dateModified: @article.edited_at&.iso8601 || @article.published_timestamp
+      dateModified: date_modified
     }
 
     # Add discussion forum structured data if article has comments
@@ -738,11 +857,11 @@ class StoriesController < ApplicationController
       author: {
         "@type": "Person",
         name: @user.name,
-        url: URL.user(@user)
+        url: author_url
       },
       datePublished: @article.published_timestamp,
-      dateModified: @article.edited_at&.iso8601 || @article.published_timestamp,
-      url: URL.article(@article),
+      dateModified: date_modified,
+      url: article_url,
       interactionStatistic: [
         {
           "@type": "InteractionCounter",
@@ -785,6 +904,7 @@ class StoriesController < ApplicationController
   end
 
   def build_comment_json_ld(comment)
+    created_iso = comment.created_at.iso8601
     comment_data = {
       "@type": "Comment",
       "@id": "#comment-#{comment.id}",
@@ -794,8 +914,8 @@ class StoriesController < ApplicationController
         name: comment&.user&.name,
         url: URL.user(comment&.user)
       },
-      datePublished: comment.created_at.iso8601,
-      dateModified: comment.edited_at&.iso8601 || comment.created_at.iso8601,
+      datePublished: created_iso,
+      dateModified: comment.edited_at&.iso8601 || created_iso,
       url: URL.comment(comment),
       interactionStatistic: [
         {
@@ -829,17 +949,39 @@ class StoriesController < ApplicationController
   end
 
   def set_organization_json_ld
-    @organization_json_ld = {
+    org_url = URL.organization(@organization)
+    image_url = @organization.profile_image_url_for(length: 320)
+    description = @organization.summary.presence || I18n.t("stories_controller.404_bio_not_found")
+
+    native = native_organization_json_ld(org_url, image_url, description)
+    @organization_json_ld = native || legacy_build_organization_json_ld(org_url, image_url, description)
+  end
+
+  def native_organization_json_ld(org_url, image_url, description)
+    return unless native_json_ld_encoder_active?
+
+    json = ForemNative.serialize_organization_json_ld(
+      org_url,
+      image_url,
+      @organization.name,
+      description,
+      escape_html_entities: ActiveSupport::JSON::Encoding.escape_html_entities_in_json,
+    )
+    ForemNative::PreEncodedJson.new(json) if json
+  end
+
+  def legacy_build_organization_json_ld(org_url, image_url, description)
+    {
       "@context": "http://schema.org",
       "@type": "Organization",
       mainEntityOfPage: {
         "@type": "WebPage",
-        "@id": URL.organization(@organization)
+        "@id": org_url
       },
-      url: URL.organization(@organization),
-      image: @organization.profile_image_url_for(length: 320),
+      url: org_url,
+      image: image_url,
       name: @organization.name,
-      description: @organization.summary.presence || I18n.t("stories_controller.404_bio_not_found")
+      description: description
     }
   end
 

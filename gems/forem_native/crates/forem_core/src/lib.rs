@@ -28,6 +28,7 @@ pub mod html;
 pub mod image;
 pub mod image_ops;
 pub mod json;
+pub mod json_ld;
 pub mod markdown;
 pub mod metal;
 pub mod notifications;

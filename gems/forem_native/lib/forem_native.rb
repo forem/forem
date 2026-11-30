@@ -10,7 +10,23 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :article_score_aggregates_sql
+  LATEST_NATIVE_SYMBOL = :serialize_article_json_ld
+
+  # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
+  # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
+  # re-encoding, while plain String inputs continue to be JSON-quoted as strings.
+  class PreEncodedJson
+    attr_reader :json
+
+    def initialize(json)
+      @json = json
+    end
+
+    def to_s
+      @json
+    end
+    alias to_str to_s
+  end
   PROFILE_AVATAR_PALETTE_KEYS = %i[bg halo sparkle shadow body shirt trim accent cheek].freeze
   PROFILE_AVATAR_STYLE_KEYS = %i[
     backdrop outfit arm head topper eyes accessory cheeks mouth
@@ -2725,6 +2741,38 @@ module ForemNative
 
       Native.article_hotness_score(published_at_ns, crossposted_at_ns, now_ns, our_epoch, score, comment_score,
                                    featured, favorited, cached_tag_list)
+    end
+
+    # Tier 1: Streams Schema.org `Person` JSON-LD matching `StoriesController#set_user_json_ld`
+    # (including `.compact_blank` semantics). Returns nil outside the fast UTF-8 / ASCII-blank
+    # domain so callers can fall back to the legacy Hash + `structured_data_json` path.
+    def serialize_user_json_ld(url, twitter_username, github_username, website_url, image, name, description,
+                               escape_html_entities: true)
+      return unless Native.respond_to?(:serialize_user_json_ld)
+
+      Native.serialize_user_json_ld(url, twitter_username, github_username, website_url, image, name, description,
+                                    escape_html_entities ? true : false)
+    end
+
+    # Tier 1: Streams Schema.org `Organization` JSON-LD matching
+    # `StoriesController#set_organization_json_ld`.
+    def serialize_organization_json_ld(url, image, name, description, escape_html_entities: true)
+      return unless Native.respond_to?(:serialize_organization_json_ld)
+
+      Native.serialize_organization_json_ld(url, image, name, description, escape_html_entities ? true : false)
+    end
+
+    # Tier 2: Single-pass streaming Schema.org `Article` (+ optional `DiscussionForumPosting`
+    # and nested `Comment` threads) JSON-LD matching `StoriesController#build_article_json_ld`
+    # + `ApplicationHelper#structured_data_json`. Returns nil outside the fast domain (non-UTC
+    # timestamps, non-numeric ancestry, non-UTF-8 strings) so callers fall back transparently.
+    def serialize_article_json_ld(article_fields, root_comments = nil, reply_comments = nil,
+                                  escape_html_entities: true)
+      return unless Native.respond_to?(:serialize_article_json_ld)
+      return unless article_fields.is_a?(Array) && article_fields.size == 13
+
+      Native.serialize_article_json_ld(article_fields, root_comments, reply_comments,
+                                       escape_html_entities ? true : false)
     end
 
     private
