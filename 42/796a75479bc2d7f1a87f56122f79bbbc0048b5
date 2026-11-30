@@ -1,0 +1,26 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 51,99,157,378-383
+app/lib/black_box.rb
+  h_f968154a99632d 23-24
+gems/forem_native/crates/forem_core/src/article_score.rs
+  h_f968154a99632d 34,64,429-443
+gems/forem_native/lib/forem_native.rb
+  h_f968154a99632d 13
+lib/tasks/forem_native.rake
+  h_f968154a99632d 111,3709-3768
+spec/lib/black_box_spec.rb
+  h_f968154a99632d 52-55,57-68,70-72
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 13663-13664
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42796a75479bc2d7f1a87f56122f79bbbc0048b5",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
