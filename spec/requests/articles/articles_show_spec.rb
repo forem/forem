@@ -299,7 +299,13 @@ RSpec.describe "ArticlesShow" do
       Nokogiri::HTML(response.body).css('script[type="application/ld+json"]')
     end
 
+    around do |example|
+      Time.use_zone("UTC") { example.run }
+    end
+
     before do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("DESYNC_TIMEZONE").and_return("true")
       commenter = create(:user)
       busy_root = create(:comment, score: 20, commentable: article, user: commenter,
                                    body_markdown: "Busy root #{html_sensitive}")
@@ -340,6 +346,18 @@ RSpec.describe "ArticlesShow" do
 
       expect(JSON.parse(native_text)).to eq(JSON.parse(fallback_text))
       expect(native_text).to eq(fallback_text)
+    end
+
+    it "defers cleanly to Ruby under non-UTC Time.zone without re-querying comment_tree", :aggregate_failures do
+      Time.use_zone("Asia/Tokyo") do
+        allow(Comments::Tree).to receive(:for_commentable).and_call_original
+        get article.path
+
+        expect(controller.instance_variable_get(:@article_json_ld)).to be_a(Hash)
+        expect(Comments::Tree).to have_received(:for_commentable).once
+        json_ld = JSON.parse(json_ld_scripts.first.text)
+        expect(json_ld.dig("mainEntity", "comment", 0, "datePublished")).to end_with("+09:00")
+      end
     end
   end
 

@@ -14042,6 +14042,11 @@ RSpec.describe ForemNative do
       bad_root = [10, "<p>c</p>", "A", "https://dev.to/a", 1_700_000_000, nil, "https://dev.to/c", 0, "bad-anc", 0]
       expect(described_class.serialize_article_json_ld(bad_article, bad_root, nil)).to be_nil
 
+      valid_root = [10, "<p>c</p>", "A", "https://dev.to/a", 1_700_000_000, nil, "https://dev.to/c", 0, nil, 0]
+      extra_reply = [11, "<p>r</p>", "B", "https://dev.to/b", 1_700_000_100, nil, "https://dev.to/r", 0, "10"]
+      expect(described_class.serialize_article_json_ld(bad_article, nil, extra_reply)).to be_nil
+      expect(described_class.serialize_article_json_ld(bad_article, valid_root, extra_reply)).to be_nil
+
       wrapped = ForemNative::PreEncodedJson.new('{"ok":true}')
       expect(wrapped.json).to eq('{"ok":true}')
       expect(wrapped.to_s).to eq('{"ok":true}')

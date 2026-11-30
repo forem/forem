@@ -21,6 +21,7 @@ on:
       - "app/controllers/reactions_controller.rb"
       - "app/controllers/search_controller.rb"
       - "app/controllers/sitemaps_controller.rb"
+      - "app/controllers/stories_controller.rb"
       - "app/controllers/stories/feeds_controller.rb"
       - "app/controllers/concerns/api/analytics_controller.rb"
       - "app/controllers/concerns/api/articles_controller.rb"
@@ -45,9 +46,11 @@ on:
       - "app/views/articles/show.html.erb"
       - "app/views/comments/delete_confirm.html.erb"
       - "app/views/comments/index.html.erb"
+      - "app/views/organizations/_header.html.erb"
       - "app/views/shared/_billboard.html.erb"
       - "app/views/sitemaps/**"
       - "app/views/stories/feeds/show.json.jbuilder"
+      - "app/views/users/show.html.erb"
       - "app/lib/black_box.rb"
       - "app/lib/middlewares/metal_telemetry_fast_path.rb"
       - "app/lib/redcarpet/render/html_rouge.rb"
@@ -131,12 +134,14 @@ on:
       - "spec/requests/api/v1/docs/articles_spec.rb"
       - "spec/requests/api/v1/docs/comments_spec.rb"
       - "spec/requests/articles/articles_feed_spec.rb"
+      - "spec/requests/articles/articles_show_spec.rb"
       - "spec/requests/billboards_spec.rb"
       - "spec/requests/comments_spec.rb"
       - "spec/requests/reactions_spec.rb"
       - "spec/requests/search_spec.rb"
       - "spec/requests/sitemaps_spec.rb"
       - "spec/requests/stories/feeds_spec.rb"
+      - "spec/requests/user/user_show_spec.rb"
       - "spec/serializers/homepage/article_serializer_spec.rb"
       - "spec/services/agent_session_parsers/redaction_metadata_spec.rb"
       - "spec/services/agent_session_renderers/markdown_renderer_spec.rb"
@@ -381,6 +386,17 @@ jobs:
             raise "Unexpected article_hotness_score!" unless as_hot.is_a?(Integer) && as_hot > 500_000
             as_sql = ForemNative.article_score_aggregates_sql(42, 7, 3, %w[thumbsup vomit])
             raise "Unexpected article_score_aggregates_sql!" unless as_sql.is_a?(String) && as_sql.include?("GREATEST(\"comments\".\"score\", -1)")
+            ld_user = ForemNative.serialize_user_json_ld("https://dev.to/ada", "ada_tw", nil, "https://ada.dev?a=1&b=2", nil, "Ada <L>", "Bio")
+            raise "Unexpected serialize_user_json_ld!" unless ld_user.is_a?(String) && ld_user.include?("https://twitter.com/ada_tw") && ld_user.include?("\\u003cL\\u003e")
+            ld_org = ForemNative.serialize_organization_json_ld("https://dev.to/forem", nil, "Forem & Co", "Summary")
+            raise "Unexpected serialize_organization_json_ld!" unless ld_org.is_a?(String) && ld_org.include?("Forem \\u0026 Co")
+            ld_art_row = [42, "https://dev.to/ada/post", ["https://img.example/1.png"], "DEV", "https://img.example/logo.png", "Title <script>", "https://dev.to/ada", "Ada", "2026-03-01T00:00:00Z", nil, 1, "<p>Body</p>", 5]
+            ld_root = [10, "<p>Root</p>", "Bob", "https://dev.to/bob", 1_772_323_200, nil, "https://dev.to/bob/c/10", 2, nil, 1]
+            ld_reply = [11, "<p>Reply</p>", "Ada", "https://dev.to/ada", 1_772_323_260, nil, "https://dev.to/ada/c/11", 1, "10"]
+            ld_art = ForemNative.serialize_article_json_ld(ld_art_row, ld_root, ld_reply)
+            raise "Unexpected serialize_article_json_ld!" unless ld_art.is_a?(String) && ld_art.include?("\"@id\":\"#article-discussion-42\"") && ld_art.include?("\"@id\":\"#comment-11\"") && !ld_art.include?("<script>")
+            raise "Expected trailing replies mismatch to return nil!" unless ForemNative.serialize_article_json_ld(ld_art_row, nil, ld_reply).nil?
+            raise "Unexpected PreEncodedJson!" unless ForemNative::PreEncodedJson.new(ld_art).json == ld_art
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 

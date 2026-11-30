@@ -9862,6 +9862,26 @@ fn serialize_organization_json_ld(
     Some(ruby.str_new(&json))
 }
 
+unsafe fn parse_json_ld_comment<'a>(
+    c: &[Value],
+    reply_start: usize,
+    reply_count: usize,
+) -> Option<forem_core::json_ld::CommentJsonLd<'a>> {
+    Some(forem_core::json_ld::CommentJsonLd {
+        id: extract_i64_val(c[0])?,
+        text: unsafe { borrow_opt_utf8_rstr(c[1]) }?,
+        author_name: unsafe { borrow_opt_utf8_rstr(c[2]) }?,
+        author_url: unsafe { borrow_opt_utf8_rstr(c[3]) }?,
+        created_at_sec: extract_i64_val(c[4])?,
+        edited_at_sec: extract_opt_i64_val(c[5])?,
+        url: unsafe { borrow_opt_utf8_rstr(c[6]) }?,
+        public_reactions_count: extract_i64_val(c[7])?,
+        ancestry: unsafe { borrow_opt_utf8_rstr(c[8]) }?,
+        reply_start,
+        reply_count,
+    })
+}
+
 fn serialize_article_json_ld(
     ruby: &Ruby,
     article_val: Value,
@@ -9898,29 +9918,17 @@ fn serialize_article_json_ld(
 
         let mut roots = Vec::new();
         let mut replies = Vec::new();
+        let mut expected_replies = 0usize;
         if !roots_val.is_nil() {
             let roots_arr = RArray::from_value(roots_val)?;
             let roots_slice = unsafe { roots_arr.as_slice() };
             let root_chunks = exact_stride_chunks(roots_slice, JSON_LD_ROOT_COMMENT_STRIDE)?;
             roots.reserve(root_chunks.len());
-            let mut reply_offset = 0usize;
             for c in root_chunks {
                 let reply_count_i64 = extract_i64_val(c[9])?;
                 let reply_count = usize::try_from(reply_count_i64).ok()?;
-                roots.push(forem_core::json_ld::CommentJsonLd {
-                    id: extract_i64_val(c[0])?,
-                    text: unsafe { borrow_opt_utf8_rstr(c[1]) }?,
-                    author_name: unsafe { borrow_opt_utf8_rstr(c[2]) }?,
-                    author_url: unsafe { borrow_opt_utf8_rstr(c[3]) }?,
-                    created_at_sec: extract_i64_val(c[4])?,
-                    edited_at_sec: extract_opt_i64_val(c[5])?,
-                    url: unsafe { borrow_opt_utf8_rstr(c[6]) }?,
-                    public_reactions_count: extract_i64_val(c[7])?,
-                    ancestry: unsafe { borrow_opt_utf8_rstr(c[8]) }?,
-                    reply_start: reply_offset,
-                    reply_count,
-                });
-                reply_offset = reply_offset.checked_add(reply_count)?;
+                roots.push(unsafe { parse_json_ld_comment(c, expected_replies, reply_count) }?);
+                expected_replies = expected_replies.checked_add(reply_count)?;
             }
         }
         if !replies_val.is_nil() {
@@ -9929,20 +9937,11 @@ fn serialize_article_json_ld(
             let reply_chunks = exact_stride_chunks(replies_slice, JSON_LD_REPLY_COMMENT_STRIDE)?;
             replies.reserve(reply_chunks.len());
             for c in reply_chunks {
-                replies.push(forem_core::json_ld::CommentJsonLd {
-                    id: extract_i64_val(c[0])?,
-                    text: unsafe { borrow_opt_utf8_rstr(c[1]) }?,
-                    author_name: unsafe { borrow_opt_utf8_rstr(c[2]) }?,
-                    author_url: unsafe { borrow_opt_utf8_rstr(c[3]) }?,
-                    created_at_sec: extract_i64_val(c[4])?,
-                    edited_at_sec: extract_opt_i64_val(c[5])?,
-                    url: unsafe { borrow_opt_utf8_rstr(c[6]) }?,
-                    public_reactions_count: extract_i64_val(c[7])?,
-                    ancestry: unsafe { borrow_opt_utf8_rstr(c[8]) }?,
-                    reply_start: 0,
-                    reply_count: 0,
-                });
+                replies.push(unsafe { parse_json_ld_comment(c, 0, 0) }?);
             }
+        }
+        if expected_replies != replies.len() {
+            return None;
         }
 
         forem_core::json_ld::serialize_article_json_ld(&article, &roots, &replies, escape_html)?

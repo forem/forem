@@ -713,10 +713,12 @@ class StoriesController < ApplicationController
   end
 
   def set_article_json_ld
-    @article_json_ld = native_article_json_ld || build_article_json_ld
+    comments_tree = nil
+    @article_json_ld = native_article_json_ld { |tree| comments_tree = tree } ||
+      build_article_json_ld(comments_tree: comments_tree)
   end
 
-  def native_article_json_ld
+  def native_article_json_ld(&on_comments_tree)
     return unless native_json_ld_encoder_active?
 
     edited_at_sec = json_ld_utc_epoch_sec(@article.edited_at)
@@ -724,7 +726,7 @@ class StoriesController < ApplicationController
 
     article_url = URL.article(@article)
     author_url = URL.user(@user)
-    roots, replies = native_article_json_ld_comments(author_url)
+    roots, replies = native_article_json_ld_comments(author_url, &on_comments_tree)
     return if roots == :invalid
 
     article_fields = [
@@ -755,6 +757,7 @@ class StoriesController < ApplicationController
     return [nil, nil] unless @comments_count.positive?
 
     comments_tree = @article.comment_tree(limit: 10, order: "top", include_negative: false)
+    yield comments_tree if block_given?
     return [nil, nil] if comments_tree.empty?
 
     user_urls = { @user.id => author_url }
@@ -808,7 +811,7 @@ class StoriesController < ApplicationController
     time.tv_sec
   end
 
-  def build_article_json_ld
+  def build_article_json_ld(comments_tree: nil)
     article_url = URL.article(@article)
     author_url = URL.user(@user)
     date_modified = @article.edited_at&.iso8601 || @article.published_timestamp
@@ -877,16 +880,16 @@ class StoriesController < ApplicationController
     }
 
     # Add comment structured data
-    comments_data = fetch_comments_for_json_ld
+    comments_data = fetch_comments_for_json_ld(comments_tree: comments_tree)
     return json_ld unless comments_data.any?
 
     json_ld[:mainEntity][:comment] = comments_data
     json_ld
   end
 
-  def fetch_comments_for_json_ld
+  def fetch_comments_for_json_ld(comments_tree: nil)
     # Fetch top-level comments with their nested replies
-    comments_tree = @article.comment_tree(limit: 10, order: "top", include_negative: false)
+    comments_tree ||= @article.comment_tree(limit: 10, order: "top", include_negative: false)
 
     comments_data = []
     comments_tree.each do |root_comment, sub_comments|
