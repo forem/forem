@@ -147,7 +147,8 @@
         </div>
       </article>
 
-      <%= render "event_articles", articles: @event_articles, event: @event, previews: @event_article_previews %>
+      <% preload_tag_colors(@event_articles.to_a + @articles.to_a) %>
+      <%= render "event_articles", articles: @event_articles, event: @event %>
 
       <%= render "community_articles", articles: @articles, tag_name: @tag_name %>
     </main>
@@ -159,3 +160,5 @@
 
   <%= render "local_time_script" %>
 </div>
+
+<%= render "story_cards_scripts", articles: @event_articles.to_a + @articles.to_a %>
