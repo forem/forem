@@ -52,27 +52,34 @@ class YoutubeTag < LiquidTagBase
   end
 
   def nocookie_host?
-    uri = URI.parse(@input.match?(%r{\Ahttps?://}i) ? @input : "https://#{@input}")
+    normalized = if @input.start_with?("//")
+                   "https:#{@input}"
+                 elsif @input.match?(%r{\Ahttps?://}i)
+                   @input
+                 else
+                   "https://#{@input}"
+                 end
+    uri = URI.parse(normalized)
     uri.host.to_s.match?(NOCOOKIE_HOST_REGEX)
   rescue URI::InvalidURIError
     false
   end
 
   def shorts_url?
-    @input.include?("youtube.com/shorts/")
+    @input.match?(%r{youtube(?:-nocookie)?\.com/shorts/}i)
   end
 
   def find_video_id(str)
-    match = str.match(%r{youtu\.be/([a-zA-Z0-9_-]{11})}) ||
-      str.match(%r{youtube(?:-nocookie)?\.com/(?:shorts|live|embed|v)/(?!videoseries)([a-zA-Z0-9_-]{11})}) ||
-      str.match(/[?&]v=([a-zA-Z0-9_-]{11})/) ||
+    match = str.match(%r{youtu\.be/([a-zA-Z0-9_-]{11})}i) ||
+      str.match(%r{youtube(?:-nocookie)?\.com/(?:shorts|live|embed|v)/(?!videoseries)([a-zA-Z0-9_-]{11})}i) ||
+      str.match(/[?&]v=([a-zA-Z0-9_-]{11})/i) ||
       str.match(/\A([a-zA-Z0-9_-]{11})\z/)
     match[1] if match
   end
 
   def find_time_parameter(str)
     match = str.match(/[?&#](?:t|start)=([0-9hms]+)/i)
-    match[1] if match
+    match[1]&.downcase if match
   end
 
   def parse_time(time_str)

@@ -115,6 +115,28 @@ RSpec.describe YoutubeTag, type: :liquid_tag do
       expect(result).to include("https://www.youtube.com/embed/#{valid_id}?start=70")
     end
 
+    it "normalizes uppercase time markers in start times" do
+      result = generate_tag("https://www.youtube.com/watch?v=#{valid_id}#t=1M10S")
+      expect(result).to include("https://www.youtube.com/embed/#{valid_id}?start=70")
+    end
+
+    it "matches mixed-case YouTube hostnames" do
+      result = generate_tag("https://www.YouTube.com/embed/#{valid_id}")
+      expect(result).to include("https://www.youtube.com/embed/#{valid_id}")
+    end
+
+    it "preserves the nocookie origin for scheme-relative URLs" do
+      result = generate_tag("//www.youtube-nocookie.com/embed/#{valid_id}")
+      expect(result).to include("https://www.youtube-nocookie.com/embed/#{valid_id}")
+    end
+
+    it "uses the portrait Shorts layout for youtube-nocookie Shorts URLs" do
+      result = generate_tag("https://www.youtube-nocookie.com/shorts/#{valid_id}")
+      expect(result).to include("https://www.youtube-nocookie.com/embed/#{valid_id}")
+      expect(result).to include('width="315"')
+      expect(result).to include('height="560"')
+    end
+
     it "does not treat an embedded playlist as a video id" do
       expect do
         generate_tag("https://www.youtube.com/embed/videoseries?list=PLabc")
