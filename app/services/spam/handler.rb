@@ -430,12 +430,22 @@ module Spam
 
     # NEW/private: Helper method to extract the first domain from processed HTML.
     def self.extract_first_domain_from(html)
+      return unless html
+
+      native = ForemNative.spam_extract_first_html_link_domain(html)
+      return if native == false
+      return native if native
+
+      legacy_extract_first_domain_from(html)
+    end
+
+    def self.legacy_extract_first_domain_from(html)
       href = html&.match(/<a\s+href="([^"]+)"/i)
       return unless href
 
       begin
         URI.parse(href[1]).host
-      rescue URI::InvalidURIError
+      rescue URI::Error
         nil
       end
     end
@@ -537,8 +547,8 @@ module Spam
 
     # NEW/private: Check if article should be reassigned to a different subforem
     def self.check_subforem_reassignment(article)
+      return unless Subforem.multiple_subforems_enabled?
       return unless Ai::FunctionConfig.available?(:subforem_matching)
-      return if ENV["SKIP_SUBFOREM_REASSIGNMENT"] == "yes"
 
       begin
         reassignment_service = SubforemReassignmentService.new(article)
@@ -571,7 +581,18 @@ module Spam
 
     # NEW/private: Detects trigger terms in profile text.
     def self.profile_spam_trigger_term_match?(text)
-      raw = text.to_s
+      return false if text.nil?
+
+      raw = text.is_a?(String) ? text : text.to_s
+      return false if raw.empty?
+
+      native = ForemNative.spam_profile_trigger_term_match(raw)
+      return native unless native.nil?
+
+      legacy_profile_spam_trigger_term_match?(raw)
+    end
+
+    def self.legacy_profile_spam_trigger_term_match?(raw)
       return false if raw.blank?
       return true if Ai::PhishingSignupCheck.unicode_obfuscated?(raw)
 
@@ -621,7 +642,25 @@ module Spam
     # @param html [String, nil]
     # @return [Boolean]
     def self.text_has_phishing_or_signup_cues?(text, html: nil)
-      raw = text.to_s
+      return false if text.nil?
+
+      raw = text.is_a?(String) ? text : text.to_s
+      return false if raw.empty?
+
+      html_str = if html.nil?
+                   nil
+                 elsif html.is_a?(String)
+                   html
+                 else
+                   html.to_s
+                 end
+      native = ForemNative.spam_text_has_phishing_or_signup_cues(raw, html_str)
+      return native unless native.nil?
+
+      legacy_text_has_phishing_or_signup_cues?(raw, html: html_str)
+    end
+
+    def self.legacy_text_has_phishing_or_signup_cues?(raw, html: nil)
       return false if raw.blank?
       return true if Ai::PhishingSignupCheck.unicode_obfuscated?(raw)
 
@@ -747,8 +786,9 @@ module Spam
     def self.article_linked_domain_spam?(article)
       html = article.processed_html
       return false if html.blank? || !html.include?("<a")
+      return false if skip_linked_domain_spam_check?(article)
 
-      score = article.user.score
+      score = effective_linked_domain_author_score(article.user)
       return false if score > 50
 
       threshold = linked_domain_spam_net_score_threshold(score)
@@ -757,6 +797,26 @@ module Spam
       return false if domains.empty?
 
       LinkedDomain.where(host: domains).where("net_score <= ?", threshold).exists?
+    end
+
+    # Skips the blind linked-domain net_score override for established, trusted, badged,
+    # or proven authors so legitimate developers linking to shared platforms (e.g. Medium,
+    # Substack, Vercel, Notion) still get evaluated by AI moderation in context.
+    def self.skip_linked_domain_spam_check?(article)
+      user = article.user
+      return true unless low_trust_user?(user)
+      return true if user.score.to_i > 50
+
+      prior_articles = user.articles.published.where.not(id: article.id)
+      return true if prior_articles.exists?(automod_label: HIGH_QUALITY_LABELS)
+      return true if prior_articles.exists?(["score >= ?", Settings::UserExperience.index_minimum_score])
+      return true if prior_articles.where(automod_label: "okay_and_on_topic").where("score > 0").count >= 2
+
+      false
+    end
+
+    def self.effective_linked_domain_author_score(user)
+      [user.score.to_i, user.badge_achievements_count.to_i * 10].max
     end
 
     # The (negative) net_score at or below which a linked domain flags a post
@@ -770,7 +830,21 @@ module Spam
 
     # NEW/private: Extract all domains from processed HTML
     def self.extract_all_domains_from(html, limit: 25)
-      return [] if html.blank? || !html.include?("<a") || limit.to_i <= 0
+      max_domains = limit.to_i
+      return [] if html.nil? || max_domains <= 0
+
+      if html.is_a?(String)
+        return [] if html.empty? || html.exclude?("<a")
+
+        native = ForemNative.spam_extract_html_link_domains(html, max_domains)
+        return native if native
+      end
+
+      legacy_extract_all_domains_from(html, limit: max_domains)
+    end
+
+    def self.legacy_extract_all_domains_from(html, limit: 25)
+      return [] if html.blank? || html.exclude?("<a") || limit.to_i <= 0
 
       domains = []
       seen_domains = {}
@@ -793,7 +867,7 @@ module Spam
     end
 
     private_class_method :suspend!, :issue_spam_reaction_for!, :remove_spam_comment_notifications!,
-                         :extensive_domain_spam?, :extract_first_domain_from,
+                         :extensive_domain_spam?, :extract_first_domain_from, :legacy_extract_first_domain_from,
                          :escalate_flagged_commenter!, :assign_article_automod_label!, :label_article_content!,
                          :handle_prohibited_article_content!, :minimum_indexed_article?,
                          :apply_minimum_indexed_label_floor,
@@ -801,14 +875,17 @@ module Spam
                          :offtopic_label?, :check_subforem_reassignment,
                          :clear_profile_violation_label?, :eligible_for_profile_spam_check?,
                          :published_articles_over_limit?, :published_comments_over_limit?,
-                         :article_linked_domain_spam?, :extract_all_domains_from, :repeated_title_spam?,
+                         :article_linked_domain_spam?, :skip_linked_domain_spam_check?,
+                         :effective_linked_domain_author_score, :extract_all_domains_from,
+                         :legacy_extract_all_domains_from, :repeated_title_spam?,
                          :escalate_flagged_author!, :repeat_auto_flagged_author?,
                          :spam_block!,
                          :recent_auto_flagged_article_count, :mark_as_spam!,
                          :repeat_auto_flagged_commenter?, :recent_auto_flagged_comment_count, :recent_comments,
                          :new_account_comment_flood_count,
                          :low_trust_phishing_or_signup_spam?, :mark_low_trust_phishing_or_signup_spam!,
-                         :text_has_phishing_or_signup_cues?, :parent_has_phishing_or_signup_cues?,
+                         :text_has_phishing_or_signup_cues?, :legacy_text_has_phishing_or_signup_cues?,
+                         :legacy_profile_spam_trigger_term_match?, :parent_has_phishing_or_signup_cues?,
                          :escalate_or_mark_phishing_article_author!, :handle_phishing_or_signup_article!,
                          :handle_phishing_or_signup_profile!
   end

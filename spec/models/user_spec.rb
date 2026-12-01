@@ -439,6 +439,108 @@ RSpec.describe User do
           .with(anything, "user_suspended", anything, anything, anything)
       end
     end
+
+    describe "Core trust role events" do
+      let(:user) { create(:user) }
+
+      before { enable_sync(actor: user) }
+
+      def roles_updated_with(roles)
+        have_received(:perform_async)
+          .with(anything, "user_roles_updated", [user.id], hash_including("dev_roles" => roles), anything)
+      end
+
+      it "emits the whole set of trust roles when one is added" do
+        user.add_role(:trusted)
+        user.add_role(:base_subscriber)
+
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[trusted])
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[base_subscriber trusted])
+      end
+
+      it "emits when a trust role is removed" do
+        user.add_role(:community_leader_level_1)
+        user.remove_role(:community_leader_level_1)
+
+        expect(Trackable::DispatchWorker).to roles_updated_with([])
+      end
+
+      it "emits once for a tag moderator of several tags, when the first is added" do
+        user.add_role(:tag_moderator, create(:tag))
+        user.add_role(:tag_moderator, create(:tag))
+
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[tag_moderator]).once
+      end
+
+      it "stamps each reading with when it was taken" do
+        user.add_role(:base_subscriber)
+
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, hash_including("dev_roles_read_at" => String), anything)
+      end
+
+      it "emits only once the surrounding transaction commits" do
+        described_class.transaction do
+          user.add_role(:trusted)
+          expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+            .with(anything, "user_roles_updated", anything, anything, anything)
+        end
+
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[trusted])
+      end
+
+      it "does not emit a change that rolls back" do
+        described_class.transaction do
+          user.add_role(:trusted)
+          raise ActiveRecord::Rollback
+        end
+
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything)
+      end
+
+      it "stamps a reading taken before a revocation earlier than the revocation's, even when it is sent later" do
+        user.add_role(:base_subscriber)
+        stale = user.core_trust_roles_snapshot
+        user.remove_role(:base_subscriber)
+        user.track_core_trust_roles!(stale)
+
+        readings = []
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything).exactly(3).times do |*args|
+            readings << args[3].slice("dev_roles", "dev_roles_read_at")
+          end
+        revocation, late = readings.last(2)
+        expect([revocation["dev_roles"], late["dev_roles"]]).to eq([[], %w[base_subscriber]])
+        expect(Time.zone.parse(late["dev_roles_read_at"])).to be < Time.zone.parse(revocation["dev_roles_read_at"])
+      end
+
+      it "takes a fresh reading even with the query cache on" do
+        first, second = described_class.cache { Array.new(2) { user.core_trust_roles_snapshot.first } }
+
+        expect(second).to be > first
+      end
+
+      it "emits nothing when the user is deleted before the change commits" do
+        described_class.transaction do
+          user.add_role(:trusted)
+          user.destroy!
+        end
+
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything)
+      end
+
+      it "does not emit for a role the user already has or one Core does not count" do
+        user.add_role(:base_subscriber)
+        user.add_role(:base_subscriber)
+        user.add_role(:warned)
+        user.remove_role(:super_moderator)
+
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything).once
+      end
+    end
   end
 
   describe "delegations" do
@@ -708,6 +810,48 @@ RSpec.describe User do
       user = build(:user, username: "readinglist")
       expect(user).not_to be_valid
       expect(user.errors[:username].to_s).to include("reserved")
+    end
+
+    %w[
+      auth forgot-password forgot_password log-in log-out log_in log_out login logout
+      oauth password passwords register registration reset-password reset_password
+      sign-in sign-out sign-up sign_in sign_out sign_up signin signout signup sso support
+    ].each do |username|
+      it "reserves the protected username #{username}" do
+        user = build(:user, username: username)
+
+        expect(user).not_to be_valid
+        expect(user.errors[:username]).to include("is reserved")
+      end
+    end
+
+    it "reserves protected usernames after case normalization" do
+      user = build(:user, username: "LoGiN")
+
+      expect(user).not_to be_valid
+      expect(user.errors[:username]).to include("is reserved")
+    end
+
+    it "rejects changing an existing username to a protected term" do
+      user = create(:user)
+
+      expect(user.update(username: "signup")).to be(false)
+      expect(user.errors[:username]).to include("is reserved")
+    end
+
+    it "allows unrelated updates for existing accounts with protected usernames" do
+      user = create(:user)
+      user.update_column(:username, "login")
+      user.reload
+
+      expect(user.update(name: "Updated Name")).to be(true)
+      expect(user.errors[:username]).to be_empty
+    end
+
+    it "allows usernames that only contain a protected term" do
+      user = build(:user, username: "login_helper")
+
+      expect(user).to be_valid
     end
 
     it "takes organization slug into account" do
@@ -1218,6 +1362,18 @@ RSpec.describe User do
       expect(user).to be_super_admin
       expect(user).to be_trusted
       expect(user).not_to be_limited
+    end
+
+    it "does not add creator roles from a stale first_user value once the grant is claimed", :aggregate_failures do
+      first = create(:user)
+      first.set_initial_roles!(first_user: true)
+      second = create(:user)
+      second.set_initial_roles!(first_user: true)
+
+      expect(first).to be_super_admin
+      expect(second).not_to be_creator
+      expect(second).not_to be_super_admin
+      expect(second).not_to be_trusted
     end
 
     it "does not add any roles if not waiting on first user" do
@@ -2091,6 +2247,13 @@ RSpec.describe User do
     it "sends a confirmation email to an unconfirmed signup" do
       expect { create(:user, confirmed_at: nil) }
         .to have_enqueued_mail(DeviseMailer, :confirmation_instructions)
+    end
+
+    it "short-circuits in memory for an already-confirmed user without checking ForemInstance.smtp_enabled?" do
+      confirmed_user = build(:user, confirmed_at: Time.current)
+
+      expect(confirmed_user.__send__(:confirmation_required?)).to be(false)
+      expect(ForemInstance).not_to have_received(:smtp_enabled?)
     end
   end
 

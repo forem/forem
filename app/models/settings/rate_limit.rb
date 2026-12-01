@@ -33,6 +33,8 @@ module Settings
     setting :mention_antispam_hourly_limit, type: :integer, default: 4
     setting :comment_creation, type: :integer, default: 9
     setting :email_recipient, type: :integer, default: 5
+    setting :embed_page_creation, type: :integer, default: 5
+    setting :embed_page_update, type: :integer, default: 15
     setting :feedback_message_creation, type: :integer, default: 5
     setting :flag_appeal_creation, type: :integer, default: 3
     setting :follow_count_daily, type: :integer, default: 500
@@ -79,10 +81,19 @@ module Settings
     # @return [TrueClass] if this is spammy
     # @return [FalseClass] if this isn't spammy
     def self.trigger_spam_for?(text:)
-      return false if spam_trigger_terms.empty?
+      terms = spam_trigger_terms
+      return false if terms.empty?
 
-      regexp = Regexp.new("(#{spam_trigger_terms.map { |term| Regexp.escape(term) }.join('|')})", true)
+      native = ForemNative.spam_text_matches_any_term_ci(text, terms)
+      return native unless native.nil?
+
+      legacy_trigger_spam_for?(text, terms)
+    end
+
+    def self.legacy_trigger_spam_for?(text, terms = spam_trigger_terms)
+      regexp = Regexp.new("(#{terms.map { |term| Regexp.escape(term) }.join('|')})", true)
       regexp.match?(text)
     end
+    private_class_method :legacy_trigger_spam_for?
   end
 end

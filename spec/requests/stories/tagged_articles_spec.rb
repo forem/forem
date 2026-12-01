@@ -2,12 +2,8 @@ require "rails_helper"
 
 # rubocop:disable RSpec/NestedGroups
 RSpec.describe "Stories::TaggedArticlesIndex" do
-  %i[enable disable].each do |method|
-    context "when :optimize_article_tag_query is #{method}d" do
-      before do
-        FeatureFlag.public_send method, :optimize_article_tag_query
-      end
-
+  describe "tag index pages" do
+    context "with tag, article, and organization fixtures" do
       describe "GET /tag/:tag" do
         let(:user) { create(:user) }
         let(:tag) { create(:tag) }
@@ -42,12 +38,36 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             expect(response.headers["Surrogate-Control"].split(", ")).to match_array(expected_surrogate_control_headers)
 
             # articles/139
-            expected_surrogate_key_headers = ["articles/#{Article.last.id} tags/#{tag.id}"]
+            expected_surrogate_key_headers = ["articles/#{Article.last.id} tags/#{tag.id} tag-#{tag.name}-home"]
             expect(response.headers["Surrogate-Key"].split(", ")).to match_array(expected_surrogate_key_headers)
           end
 
           def sets_nginx_headers
             expect(response.headers["X-Accel-Expires"]).to eq("86400")
+          end
+
+          it "tags timeframe and latest tag feeds with dedicated surrogate keys", :aggregate_failures do
+            article
+
+            get "/t/#{tag.name}/top/week"
+            expect(response.headers["Surrogate-Key"].split).to include(
+              article.record_key, tag.record_key, "tag-#{tag.name}-top-week"
+            )
+
+            get "/t/#{tag.name}/latest"
+            expect(response.headers["Surrogate-Key"].split).to include(
+              article.record_key, tag.record_key, "tag-#{tag.name}-latest"
+            )
+          end
+
+          it "tags alias redirects with the aliased tag surrogate key", :aggregate_failures do
+            aliased_tag = create(:tag, name: "jsalias", alias_for: tag.name)
+
+            get "/t/#{aliased_tag.name}"
+            expect(response).to have_http_status(:moved_permanently)
+            expect(response.headers["Surrogate-Key"].split).to include(
+              aliased_tag.record_key, "tag-#{aliased_tag.name}-home"
+            )
           end
         end
 
@@ -73,6 +93,24 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           expect(response.body).to include(CGI.escapeHTML(article.title))
           expect(queries).not_to be_empty
           expect(queries.grep(/processed_html/)).to be_empty
+        end
+
+        it "keeps featured, favorited and min-score stories in the default feed via an unindexed score arm",
+           :aggregate_failures do
+          allow(Settings::UserExperience).to receive(:home_feed_minimum_score).and_return(10)
+          featured = create(:article, user: user, tags: tag.name, featured: true, score: 0)
+          favorited = create(:article, user: user, tags: tag.name, favorited_by_user_id: user.id, score: 0)
+          scored = create(:article, user: user, tags: tag.name, score: 10)
+          create(:article, user: user, tags: tag.name, score: 9)
+          queries = []
+          callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("hotness_score") }
+          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/t/#{tag.name}" }
+
+          expect(response).to have_http_status(:ok)
+          expect(controller.instance_variable_get(:@stories).map(&:id))
+            .to contain_exactly(featured.id, favorited.id, scored.id)
+          expect(queries.first).to include("(articles.score + 0) >=")
+          expect(queries.first).not_to include('"articles"."score" >=')
         end
 
         it "renders page when tag is not supported but has at least one approved article" do
@@ -129,6 +167,8 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
         it "skips the existence query for unsupported tags when the page has stories", :aggregate_failures do
           tagged_article = create(:article, user: user, published: true, approved: true, tags: unsupported_tag,
                                             score: 5)
+          create(:context_note, article: tagged_article, content: "first tag note")
+          create(:context_note, article: tagged_article, content: "second tag note")
           queries = []
           callback = ->(*, payload) { queries << payload[:sql] }
           ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
@@ -136,8 +176,11 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           end
 
           expect(response).to have_http_status(:ok)
-          expect(response.body).to include(CGI.escapeHTML(tagged_article.title))
+          expect(response.body).to include(CGI.escapeHTML(tagged_article.title), "first tag note")
+          expect(response.body).not_to include("second tag note")
           expect(queries.grep(/SELECT 1 AS one FROM "articles"/)).to be_empty
+          expect(queries.grep(/FROM "context_notes"/).size).to eq(1)
+          expect(queries.grep(/FROM "context_notes"/).first).to include('ORDER BY "context_notes"."id" ASC')
         end
 
         it "renders normal page if no articles but tag is supported" do
@@ -221,6 +264,17 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             get "/t/#{tag.name}"
             expect(response.body).not_to include(mod_user.username)
           end
+
+          it "loads tag moderators via role_ids without a rolify users_roles join", :aggregate_failures do
+            queries = []
+            callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+            ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+              get "/t/#{tag.name}"
+            end
+
+            expect(response.body).to include(mod_user.username)
+            expect(queries.grep(/INNER JOIN "users_roles".*INNER JOIN "roles"/)).to be_empty
+          end
         end
 
         context "with user signed in" do
@@ -229,8 +283,13 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           end
 
           it "shows tags and renders properly", :aggregate_failures do
-            get "/t/#{tag.name}"
+            queries = []
+            callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+            ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+              get "/t/#{tag.name}"
+            end
             expect(response.body).to include("crayons-navigation__item crayons-navigation__item--current")
+            expect(queries.grep(/FROM "users_roles"/)).to be_empty
             has_mod_action_button
             does_not_paginate
             sets_remember_token

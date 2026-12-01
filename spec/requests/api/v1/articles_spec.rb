@@ -86,10 +86,39 @@ RSpec.describe "Api::V1::Articles" do
         get api_articles_path, params: { page: 1001 }, headers: headers
         expect(response).to have_http_status(:unauthorized)
         expect(response.parsed_body["error"]).to eq("Page depth limited to 1000 without an API key")
+        expect(response.headers["Cache-Control"]).to eq("no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
       end
 
       it "allows requests with page greater than 1000 with a valid API key" do
         get api_articles_path, params: { page: 1001 }, headers: auth_headers
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "rejects requests whose pagination offset exceeds 30000 without an API key", :aggregate_failures do
+        get "/api/articles/latest", params: { page: 32, per_page: 1000 }, headers: headers
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.parsed_body["error"]).to eq("Pagination offset limited to 30000 without an API key")
+        expect(response.headers["Cache-Control"]).to eq("no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
+      end
+
+      it "rejects username state=all requests whose implicit offset exceeds 30000 without an API key" do
+        get api_articles_path, params: { username: article.user.username, state: "all", page: 32 }, headers: headers
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.parsed_body["error"]).to eq("Pagination offset limited to 30000 without an API key")
+      end
+
+      it "allows requests within the 30000 pagination offset limit without an API key", :aggregate_failures do
+        get "/api/articles/latest", params: { page: 31, per_page: 1000 }, headers: headers
+        expect(response).to have_http_status(:ok)
+
+        get api_articles_path, params: { page: 1000 }, headers: headers
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "allows requests whose pagination offset exceeds 30000 with a valid API key" do
+        get "/api/articles/latest", params: { page: 32, per_page: 1000 }, headers: auth_headers
         expect(response).to have_http_status(:ok)
       end
 
@@ -462,6 +491,125 @@ RSpec.describe "Api::V1::Articles" do
         get api_articles_path, params: { per_page: 10 }, headers: headers
         expect(response.parsed_body.count).to eq(2)
       end
+
+      it "matches the Jbuilder fallback bit-for-bit on V1 index including surrogate keys", :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          expect(ForemNative.available?).to be(true)
+          native_results = []
+          allow(ForemNative).to receive(:serialize_api_articles_json).and_wrap_original do |original, *args|
+            original.call(*args).tap { |result| native_results << result }
+          end
+
+          org = create(:organization)
+          article.user.profile.update_column(:website_url, "  https://example.com/dev  ")
+          article.update!(organization: org, ai_disclosure_level: :fully_autonomous, crossposted_at: 1.day.ago)
+
+          get api_articles_path, headers: headers
+          expect(native_results.length).to eq(1)
+          expect(native_results.first).to be_a(String)
+          native_body = response.body
+          native_media_type = response.media_type
+          native_keys = response.headers["surrogate-key"].split.to_set
+
+          allow(ForemNative).to receive(:available?).and_return(false)
+          get api_articles_path, headers: headers
+          expect(response.media_type).to eq(native_media_type)
+          expect(response.body).to eq(native_body)
+          expect(response.headers["surrogate-key"].split.to_set).to eq(native_keys)
+        end
+      end
+
+      it "preserves sub-second precision for the Cloudflare social_image cutoff and matches Jbuilder",
+         :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          expect(ForemNative.available?).to be(true)
+          native_results = []
+          allow(ForemNative).to receive(:serialize_api_articles_json).and_wrap_original do |original, *args|
+            original.call(*args).tap { |result| native_results << result }
+          end
+          allow(ApplicationConfig).to receive(:[]).and_call_original
+          allow(ApplicationConfig).to receive(:[]).with("CLOUDFLARE_IMAGES_DOMAIN").and_return("media2.dev.to")
+          allow(Images::Optimizer).to receive_messages(imgproxy_enabled?: false, cloudinary_enabled?: false)
+
+          subsecond_article = create(
+            :article,
+            published: true,
+            featured: true,
+            hotness_score: 200,
+            main_image: "https://img.example.com/subsecond.png",
+          )
+          subsecond_article.update_column(:published_at, Time.utc(2026, 3, 1, 0, 0, 0, 500_000))
+
+          exact_cutoff_article = create(
+            :article,
+            published: true,
+            featured: true,
+            hotness_score: 100,
+            main_image: "https://img.example.com/midnight.png",
+          )
+          exact_cutoff_article.update_column(:published_at, Time.utc(2026, 3, 1, 0, 0, 0))
+
+          get api_articles_path, headers: headers
+          expect(native_results.length).to eq(1)
+          expect(native_results.first).to be_a(String)
+          native_body = response.body
+          parsed = response.parsed_body.index_by { |entry| entry["id"] }
+          expect(parsed[subsecond_article.id]["social_image"]).to include("width=1200,height=627")
+          expect(parsed[exact_cutoff_article.id]["social_image"]).to include("width=1000,height=500")
+
+          allow(ForemNative).to receive(:available?).and_return(false)
+          get api_articles_path, headers: headers
+          expect(response.body).to eq(native_body)
+        end
+      end
+
+      it "skips FlareTag.tags_by_id when no article on the page has a configured flare tag", :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          article.update_column(:cached_tag_list, "ruby, rails")
+          allow(FlareTag).to receive(:tags_by_id).and_call_original
+
+          get api_articles_path, headers: headers
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body.first).not_to have_key("flare_tag")
+          expect(FlareTag).not_to have_received(:tags_by_id)
+        end
+      end
+
+      it "falls back to Jbuilder for unmapped ai_disclosure_level enum values", :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          article.update_column(:ai_disclosure_level, 2)
+
+          get api_articles_path, headers: headers
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body.first["ai_disclosure_level"]).to be_nil
+        end
+      end
+
+      it "falls back to Jbuilder outside UTC time zones without calling the native serializer",
+         :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("America/New_York")
+
+        Time.use_zone("America/New_York") do
+          allow(ForemNative).to receive(:serialize_api_articles_json).and_call_original
+
+          get api_articles_path, headers: headers
+          expect(response).to have_http_status(:ok)
+          expect(ForemNative).not_to have_received(:serialize_api_articles_json)
+        end
+      end
     end
   end
 
@@ -544,6 +692,39 @@ RSpec.describe "Api::V1::Articles" do
       expected_key = [article.record_key].to_set
       expect(response.headers["surrogate-key"].split.to_set).to eq(expected_key)
     end
+
+    it "matches the Jbuilder fallback bit-for-bit on V1 show including headers", :aggregate_failures do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+      Time.use_zone("UTC") do
+        expect(ForemNative.available?).to be(true)
+        native_results = []
+        allow(ForemNative).to receive(:serialize_api_article_show_json).and_wrap_original do |original, *args|
+          original.call(*args).tap { |result| native_results << result }
+        end
+
+        org = create(:organization)
+        article.user.profile.update_column(:website_url, "  https://example.com/dev  ")
+        article.update!(organization: org, ai_disclosure_level: :fully_autonomous, crossposted_at: 1.day.ago)
+
+        get api_article_path(article.id), headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(native_results.length).to eq(1)
+        expect(native_results.first).to be_a(String)
+        native_body = response.body
+        native_media_type = response.media_type
+        native_keys = response.headers["surrogate-key"].split.to_set
+        native_cache = response.headers["Cache-Control"]
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+        get api_article_path(article.id), headers: headers
+        expect(response.media_type).to eq(native_media_type)
+        expect(response.body).to eq(native_body)
+        expect(response.headers["surrogate-key"].split.to_set).to eq(native_keys)
+        expect(response.headers["Cache-Control"]).to eq(native_cache)
+      end
+    end
   end
 
   describe "GET /api/articles/:username/:slug" do
@@ -603,6 +784,33 @@ RSpec.describe "Api::V1::Articles" do
       expected_key = [article.record_key].to_set
       expect(response.headers["surrogate-key"].split.to_set).to eq(expected_key)
     end
+
+    it "matches the Jbuilder fallback bit-for-bit on V1 show_by_slug including headers", :aggregate_failures do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+      Time.use_zone("UTC") do
+        expect(ForemNative.available?).to be(true)
+        native_results = []
+        allow(ForemNative).to receive(:serialize_api_article_show_json).and_wrap_original do |original, *args|
+          original.call(*args).tap { |result| native_results << result }
+        end
+
+        get "/api/articles/#{article.username}/#{article.slug}", headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(native_results.length).to eq(1)
+        expect(native_results.first).to be_a(String)
+        native_body = response.body
+        native_media_type = response.media_type
+        native_keys = response.headers["surrogate-key"].split.to_set
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+        get "/api/articles/#{article.username}/#{article.slug}", headers: headers
+        expect(response.media_type).to eq(native_media_type)
+        expect(response.body).to eq(native_body)
+        expect(response.headers["surrogate-key"].split.to_set).to eq(native_keys)
+      end
+    end
   end
 
   describe "GET /api/articles/me(/:status)" do
@@ -645,6 +853,52 @@ RSpec.describe "Api::V1::Articles" do
         get "/api/articles/me", headers: auth_headers
         expect(response.parsed_body.length).to eq(1)
         expect(response.parsed_body[0]["body_markdown"]).not_to be_nil
+      end
+
+      it "matches the Jbuilder fallback bit-for-bit on V1 /me/all including headers", :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          expect(ForemNative.available?).to be(true)
+          native_results = []
+          allow(ForemNative).to receive(:serialize_api_articles_me_json).and_wrap_original do |original, *args|
+            original.call(*args).tap { |result| native_results << result }
+          end
+
+          create(:article, user: user, organization: organization)
+          create(:article, user: user, published: false)
+          create(:article)
+
+          get "/api/articles/me/all", headers: auth_headers
+          expect(response).to have_http_status(:ok)
+          expect(native_results.length).to eq(1)
+          expect(native_results.first).to be_a(String)
+          native_body = response.body
+          native_media_type = response.media_type
+          native_cache = response.headers["Cache-Control"]
+
+          allow(ForemNative).to receive(:available?).and_return(false)
+          get "/api/articles/me/all", headers: auth_headers
+          expect(response.media_type).to eq(native_media_type)
+          expect(response.body).to eq(native_body)
+          expect(response.headers["Cache-Control"]).to eq(native_cache)
+        end
+      end
+
+      it "falls back to Jbuilder on /me when use_standard_json_time_format is false", :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+        allow(ActiveSupport::JSON::Encoding).to receive(:use_standard_json_time_format).and_return(false)
+
+        Time.use_zone("UTC") do
+          create(:article, user: user)
+          allow(ForemNative).to receive(:serialize_api_articles_me_json).and_call_original
+
+          get "/api/articles/me", headers: auth_headers
+          expect(response).to have_http_status(:ok)
+          expect(ForemNative).not_to have_received(:serialize_api_articles_me_json)
+        end
       end
 
       it "supports pagination" do
@@ -1623,6 +1877,33 @@ RSpec.describe "Api::V1::Articles" do
         expect(article.reload.organization).to eq(organization)
       end
 
+      it "does not move the article to an organization the editor does not administer", :aggregate_failures do
+        other_organization = create(:organization)
+        create(:organization_membership, user: author, organization: other_organization)
+
+        put_article(body_markdown: new_body, organization_id: other_organization.id)
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload.organization).to eq(organization)
+
+        create(:organization_membership, user: user, organization: other_organization, type_of_user: "member")
+        put_article(body_markdown: new_body, organization_id: other_organization.id)
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload.organization).to eq(organization)
+      end
+
+      it "moves the article when the editor administers the target organization and the author belongs to it" do
+        other_organization = create(:organization)
+        create(:organization_membership, user: author, organization: other_organization)
+        create(:organization_membership, user: user, organization: other_organization, type_of_user: "admin")
+
+        put_article(body_markdown: new_body, organization_id: other_organization.id)
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload.organization).to eq(other_organization)
+      end
+
       it "does not create an audit log when the update fails" do
         expect { put_article(title: nil, body_markdown: nil) }.not_to change(AuditLog, :count)
         expect(response).to have_http_status(:unprocessable_entity)
@@ -1748,6 +2029,43 @@ RSpec.describe "Api::V1::Articles" do
       expect(response.headers["Surrogate-Control"]).to include("max-age=3600")
     end
 
+    it "matches the Jbuilder fallback bit-for-bit on V1 search (single-hit and multi-hit)", :aggregate_failures do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+      Time.use_zone("UTC") do
+        expect(ForemNative.available?).to be(true)
+        native_results = []
+        allow(ForemNative).to receive(:serialize_api_articles_search_json).and_wrap_original do |original, *args|
+          original.call(*args).tap { |result| native_results << result }
+        end
+
+        article.update_columns(organization_id: organization.id)
+        get "/api/articles/search", headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(native_results.length).to eq(1)
+        single_native_body = response.body
+        single_native_keys = response.headers["surrogate-key"].split.to_set
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+        get "/api/articles/search", headers: headers
+        expect(response.body).to eq(single_native_body)
+        expect(response.headers["surrogate-key"].split.to_set).to eq(single_native_keys)
+
+        allow(ForemNative).to receive(:available?).and_return(true)
+        create(:article, organization: organization)
+        get "/api/articles/search", headers: headers
+        expect(native_results.length).to eq(2)
+        multi_native_body = response.body
+        multi_native_keys = response.headers["surrogate-key"].split.to_set
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+        get "/api/articles/search", headers: headers
+        expect(response.body).to eq(multi_native_body)
+        expect(response.headers["surrogate-key"].split.to_set).to eq(multi_native_keys)
+      end
+    end
+
     context "when there is one article returned" do
       it "has correct keys in the response" do
         article.update_columns(organization_id: organization.id)
@@ -1848,6 +2166,19 @@ RSpec.describe "Api::V1::Articles" do
 
     it "allows requests with page greater than 1000 with a valid API key" do
       get "/api/articles/search", params: { page: 1001 }, headers: auth_headers
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "rejects requests whose pagination offset exceeds 30000 without an API key", :aggregate_failures do
+      get "/api/articles/search", params: { page: 32, per_page: 1000 }, headers: headers
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["error"]).to eq("Pagination offset limited to 30000 without an API key")
+      expect(response.headers["Cache-Control"]).to eq("no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+    end
+
+    it "allows requests whose pagination offset exceeds 30000 with a valid API key" do
+      get "/api/articles/search", params: { page: 32, per_page: 1000 }, headers: auth_headers
       expect(response).to have_http_status(:ok)
     end
 
@@ -2317,6 +2648,61 @@ RSpec.describe "Api::V1::Articles" do
         expect(response.parsed_body["warnings"].first).to include("not_disclosed")
       end
 
+      it "sets a recognized level on create" do
+        post api_articles_path, params: { article: { title: "Disclosed", body_markdown: "Hello",
+                                                     ai_disclosure_level: "some_ai" } }.to_json,
+                                headers: auth_headers
+
+        expect(response).to have_http_status(:created)
+        expect(response.parsed_body["ai_disclosure_level"]).to eq("some_ai")
+        expect(Article.last).to be_some_ai
+      end
+
+      it "returns 422 listing the allowed levels for an unrecognized level on create" do
+        expect do
+          post api_articles_path, params: { article: { title: "Bogus", body_markdown: "Hello",
+                                                       ai_disclosure_level: "bogus" } }.to_json,
+                                  headers: auth_headers
+        end.not_to change(Article, :count)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error"])
+          .to eq("ai_disclosure_level must be one of: not_disclosed, no_ai, some_ai, fully_autonomous")
+      end
+
+      it "returns 422 for an unrecognized level on update and leaves the article unchanged" do
+        article = create(:article, user: user, ai_disclosure_level: :no_ai)
+
+        put api_article_path(article.id), params: { article: { ai_disclosure_level: "bogus" } }.to_json,
+                                          headers: auth_headers
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(article.reload).to be_no_ai
+      end
+
+      it "preserves an existing disclosure when ai_disclosure_level is blank on update" do
+        article = create(:article, user: user, ai_disclosure_level: :some_ai)
+
+        put api_article_path(article.id),
+            params: { article: { title: "An edited title", ai_disclosure_level: "" } }.to_json,
+            headers: auth_headers
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload).to be_some_ai
+        expect(response.parsed_body["ai_disclosure_level"]).to eq("some_ai")
+        expect(response.parsed_body).not_to have_key("warnings")
+      end
+
+      it "returns 404 before validating ai_disclosure_level when the article is not editable" do
+        other_article = create(:article, user: create(:user), ai_disclosure_level: :no_ai)
+
+        put api_article_path(other_article.id), params: { article: { ai_disclosure_level: "bogus" } }.to_json,
+                                                headers: auth_headers
+
+        expect(response).to have_http_status(:not_found)
+        expect(other_article.reload).to be_no_ai
+      end
+
       it "omits warnings when the article is already disclosed" do
         article = create(:article, user: user, ai_disclosure_level: :some_ai)
 
@@ -2330,6 +2716,16 @@ RSpec.describe "Api::V1::Articles" do
 
     context "when ai disclosure is disabled" do
       before { allow(Settings::General).to receive(:enable_ai_disclosure).and_return(false) }
+
+      it "ignores ai_disclosure_level, including unrecognized values" do
+        article = create(:article, user: user, ai_disclosure_level: :not_disclosed)
+
+        put api_article_path(article.id), params: { article: { ai_disclosure_level: "bogus" } }.to_json,
+                                          headers: auth_headers
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload).to be_not_disclosed
+      end
 
       it "does not attach warnings on update" do
         article = create(:article, user: user, ai_disclosure_level: :not_disclosed)

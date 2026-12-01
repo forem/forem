@@ -8,6 +8,7 @@ class Comment < ApplicationRecord
   include Reactable
   include AlgoliaSearchable
   include ActivityTrackable
+  include ProcessedHtmlFinalizable
   include AiDisclosable
 
   BODY_MARKDOWN_SIZE_RANGE = (1..25_000)
@@ -86,6 +87,7 @@ class Comment < ApplicationRecord
   after_rollback :release_hourly_mention_reservation
 
   validate :discussion_not_locked, if: :commentable, on: :create
+  validate :parent_not_deleted, if: :parent_id, on: :create
   validate :published_article, if: :commentable
   validate :user_mentions_in_markdown
   validate :body_has_content
@@ -110,6 +112,9 @@ class Comment < ApplicationRecord
 
   after_commit :calculate_score, on: %i[create update]
   after_commit :enqueue_article_activity_update, on: :destroy, if: :commentable_is_article?
+  after_commit :enqueue_article_dependent_embeds_update,
+               on: %i[create update destroy],
+               if: :should_update_article_dependent_embeds?
 
   after_update_commit :update_notifications, if: proc { |comment| comment.saved_changes.include? "body_markdown" }
 
@@ -193,11 +198,9 @@ class Comment < ApplicationRecord
     return self.class.title_deleted if deleted
     return self.class.title_hidden if hidden_by_commentable_user
 
-    text = ActionController::Base.helpers.strip_tags(processed_html).strip
-    return self.class.title_image_only if only_contains_image?(text)
-
-    truncated_text = ActionController::Base.helpers.truncate(text, length: length).gsub("&#39;", "'").gsub("&amp;", "&")
-    Nokogiri::HTML.fragment(truncated_text).text # unescapes all HTML entities
+    # Single-pass Rust kernel; nil (blank text, references cut by the truncation, ...) defers to
+    # the Loofah + Nokogiri pipeline below.
+    ForemNative.comment_title(processed_html, length) || legacy_title(length)
   end
 
   def video
@@ -251,38 +254,6 @@ class Comment < ApplicationRecord
   end
   alias async_score_calc calculate_score
 
-  def processed_html_final
-    processed_html = replace_legacy_code_html(self.processed_html)
-
-    return processed_html if ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"].blank? || ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"].blank?
-
-    processed_html.gsub(ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"],
-                        ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"])
-  end
-
-  def replace_legacy_code_html(html)
-    return html if html.blank?
-    return html unless html.include?("runkit-element")
-
-    fragment = Nokogiri::HTML.fragment(html)
-    fragment.css('.runkit-element').each do |element|
-      preamble = element.at_css('code:nth-of-type(1)')&.text.to_s
-      content = element.at_css('code:nth-of-type(2)')&.text.to_s
-
-      replacement_html = LegacyCodeTag.fallback_html(
-        preamble: preamble,
-        parsed_content: content,
-      )
-
-      element.replace(Nokogiri::HTML.fragment(replacement_html))
-    end
-
-    fragment.to_html
-  rescue StandardError
-    html
-  end
-  private :replace_legacy_code_html
-
   def subforem_id
     commentable&.subforem_id
   end
@@ -324,6 +295,20 @@ class Comment < ApplicationRecord
 
   def commentable_is_article?
     commentable_type == "Article"
+  end
+
+  def should_update_article_dependent_embeds?
+    return false unless commentable_is_article? && commentable_id.present?
+
+    if destroyed? || previously_new_record?
+      !deleted?
+    else
+      saved_change_to_deleted?
+    end
+  end
+
+  def enqueue_article_dependent_embeds_update
+    Articles::UpdateDependentEmbedsWorker.schedule_for_engagement(commentable_id)
   end
 
   def enqueue_update_user_interest_embedding
@@ -494,6 +479,12 @@ class Comment < ApplicationRecord
     errors.add(:commentable_id, I18n.t("models.comment.locked"))
   end
 
+  def parent_not_deleted
+    return unless Comment.exists?(id: parent_id, deleted: true)
+
+    errors.add(:base, I18n.t("models.comment.parent_deleted"))
+  end
+
   def published_article
     return unless commentable_type == "Article" && !commentable.published
 
@@ -504,8 +495,7 @@ class Comment < ApplicationRecord
   def user_mentions_in_markdown
     return if created_at.present? && created_at.before?(MAX_USER_MENTION_LIVE_AT)
 
-    # The "mentioned-user" css is added by Html::Parser#user_link_if_exists
-    mentions_count = Nokogiri::HTML(processed_html).css(".mentioned-user").size
+    mentions_count = mentioned_user_link_count
     if mentions_count > Settings::RateLimit.mention_creation
       errors.add(:base,
                  I18n.t("models.comment.mention_too_many",
@@ -616,6 +606,33 @@ class Comment < ApplicationRecord
 
   def parent_exists?
     parent_id && Comment.exists?(id: parent_id)
+  end
+
+  def legacy_title(length)
+    text = ActionController::Base.helpers.strip_tags(processed_html).strip
+    return self.class.title_image_only if only_contains_image?(text)
+
+    truncated_text = ActionController::Base.helpers.truncate(text, length: length).gsub("&#39;", "'").gsub("&amp;", "&")
+    Nokogiri::HTML.fragment(truncated_text).text # unescapes all HTML entities
+  end
+
+  # Matches any numeric character reference other than `&#39;` (the apostrophe escape emitted in
+  # inline code spans), since a numeric entity could spell `mentioned-user` inside a class attribute.
+  NON_APOSTROPHE_NUMERIC_ENTITY_REGEX = /&#(?!39;)/
+  private_constant :NON_APOSTROPHE_NUMERIC_ENTITY_REGEX
+
+  # Counts `.mentioned-user` links (added by Html::Parser#user_link_if_exists). Most comments
+  # mention nobody, so skip building a full libxml2 document unless the class name (or a numeric
+  # character reference other than `&#39;` that could spell it inside an attribute) appears in the
+  # HTML at all.
+  def mentioned_user_link_count
+    html = processed_html.to_s
+    unless html.include?("mentioned-user") ||
+        (html.include?("&#") && html.match?(NON_APOSTROPHE_NUMERIC_ENTITY_REGEX))
+      return 0
+    end
+
+    Nokogiri::HTML(html).css(".mentioned-user").size
   end
 
   def only_contains_image?(stripped_text)

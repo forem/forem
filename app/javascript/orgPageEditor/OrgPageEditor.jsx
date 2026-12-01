@@ -4,11 +4,16 @@ import { EditorBody } from '../article-form/components/EditorBody';
 import { Tabs } from '../article-form/components/Tabs';
 
 const TEXTAREA_ID = 'org_page_markdown';
-const PLACEHOLDER = `Use Markdown and Liquid tags to customize your org page.\n\nExample:\n{% org_team your-org-slug %}\n{% org_team your-org-slug role=admins limit=5 %}\n{% org_posts your-org-slug %}\n{% org_posts your-org-slug limit=5 sort=reactions min_reactions=10 since=30d %}`;
+const PLACEHOLDER = `Use Markdown and Liquid tags to customize your org page.\n\nExample:\n{% org_team your-org-slug %}\n{% org_team your-org-slug limit=5 %}\n{% org_posts your-org-slug %}\n{% org_posts your-org-slug limit=5 sort=reactions min_reactions=10 since=30d %}`;
 
 const HEADER_HEIGHT = 56;
 
-export const OrgPageEditor = ({ defaultValue, textAreaName, previewUrl }) => {
+export const OrgPageEditor = ({
+  defaultValue,
+  textAreaName,
+  previewUrl,
+  placeholder,
+}) => {
   const [previewShowing, setPreviewShowing] = useState(false);
   const [previewHTML, setPreviewHTML] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -137,7 +142,7 @@ export const OrgPageEditor = ({ defaultValue, textAreaName, previewUrl }) => {
           onChange={handleChange}
           textAreaId={TEXTAREA_ID}
           textAreaName={textAreaName}
-          placeholder={PLACEHOLDER}
+          placeholder={placeholder || PLACEHOLDER}
           ariaLabel="Page content"
           version="v2"
         />

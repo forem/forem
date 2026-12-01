@@ -6,7 +6,7 @@ module Api
 
       self.api_action = true
 
-      skip_before_action :verify_authenticity_token
+      skip_before_action :verify_authenticity_token, unless: :cookie_authenticated_request?
 
       rescue_from ActionController::ParameterMissing do |exc|
         error_unprocessable_entity(exc.message)
@@ -169,7 +169,7 @@ module Api
         return delegated_user if delegated_user
 
         api_key = request.headers["api-key"]
-        return unless api_key
+        return unless valid_api_key?(api_key)
 
         api_secret = ApiSecret.includes(:user).find_by(secret: api_key)
         return unless api_secret
@@ -178,6 +178,22 @@ module Api
         # see <https://www.slideshare.net/NickMalcolm/timing-attacks-and-ruby-on-rails>
         secure_secret = ActiveSupport::SecurityUtils.secure_compare(api_secret.secret, api_key)
         api_secret.user if secure_secret
+      end
+
+      def valid_api_key?(api_key)
+        api_key.is_a?(String) && !api_key.empty? && api_key.ascii_only? && api_key.b.exclude?("\x00")
+      end
+
+      def cookie_authenticated_request?
+        return false if request.get? || request.head?
+
+        session_authenticated_user?
+      end
+
+      def session_authenticated_user?
+        return request.env["warden"].authenticate(scope: :user).present? if request.env["warden"]
+
+        current_user.present?
       end
     end
   end

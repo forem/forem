@@ -29,6 +29,98 @@ RSpec.describe "Views an article" do
     expect(page).to have_content(article.title)
   end
 
+  def author_action_bar_layout
+    page.evaluate_script(<<~JS)
+      (() => {
+        const container = document.getElementById('article-show-container');
+        const space = document.getElementById('action-space');
+        const title = container.querySelector('h1');
+        const author = container.querySelector('.crayons-article__header__author').getBoundingClientRect();
+        const bar = space.getBoundingClientRect();
+        const row = space.parentElement.getBoundingClientRect();
+        const hydratedTitleTop = title.getBoundingClientRect().top;
+
+        const links = Array.from(space.children);
+        space.replaceChildren();
+        const preHydrationTitleTop = title.getBoundingClientRect().top;
+        space.replaceChildren(...links);
+
+        return {
+          viewportWidth: window.innerWidth,
+          barWidth: bar.width, barRight: bar.right, barTop: bar.top, barBottom: bar.bottom,
+          rowWidth: row.width, rowRight: row.right, authorTop: author.top,
+          preHydrationTitleTop, hydratedTitleTop
+        };
+      })()
+    JS
+  end
+
+  describe "author action bar on mobile" do
+    def with_mobile_action_bar
+      original_size = page.current_window.size
+      page.current_window.resize_to(390, 844)
+      # The article reserves space on first paint when the browser already knows the viewer.
+      visit root_path
+      expect(page).to have_css("body[data-user]")
+      visit article.path
+      expect(find_by_id("action-space")).to have_link("Manage")
+
+      layout = author_action_bar_layout
+      expect(layout["viewportWidth"]).to eq(390)
+      expect(layout["barRight"]).to be_within(2).of(layout["rowRight"])
+      expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
+      yield layout
+    ensure
+      page.current_window.resize_to(*original_size)
+    end
+
+    def expect_inline_action_bar
+      with_mobile_action_bar do |layout|
+        expect(layout["barWidth"]).to be < layout["rowWidth"]
+        expect(layout["barTop"]).to be_within(2).of(layout["authorTop"])
+      end
+    end
+
+    def expect_full_width_action_bar_above_author
+      with_mobile_action_bar do |layout|
+        expect(layout["barWidth"]).to be_within(2).of(layout["rowWidth"])
+        expect(layout["authorTop"] - layout["barBottom"]).to be_within(1).of(16)
+      end
+    end
+
+    it "stays compact and right-aligned for short names", :aggregate_failures, :js do
+      user.update!(name: "Nitish")
+      expect_inline_action_bar
+    end
+
+    it "places a full-width bar above long names", :aggregate_failures, :js do
+      user.update!(name: "Alexandria Montgomery-Richardson")
+      expect_full_width_action_bar_above_author
+    end
+
+    context "when the article belongs to an organization" do
+      let(:organization) { create(:organization, name: "Acme Open Source Foundation") }
+      let(:article) { create(:article, user: user, organization: organization) }
+
+      before { create(:organization_membership, user: user, organization: organization) }
+
+      it "places a full-width bar above the organization byline even for a short name", :aggregate_failures, :js do
+        user.update!(name: "Nitish")
+        expect_full_width_action_bar_above_author
+        expect(find(".crayons-article__header__author")).to have_link(organization.name)
+      end
+    end
+
+    context "when the author is an admin" do
+      let(:user) { create(:user, :admin, name: "Nitish") }
+
+      it "fits the additional Admin link on the same row", :aggregate_failures, :js do
+        expect_inline_action_bar
+        expect(find_by_id("action-space")).to have_link("Admin")
+      end
+    end
+  end
+
   it "shows non-negative comments", :aggregate_failures do
     comments = Array.new(4) do |i|
       create(:comment, commentable: article, user: user, body_markdown: "Comment body #{i}")

@@ -80,6 +80,8 @@ pt:
     organization_tag:
       invalid_slug: Slug da organização inválido
       invalid_url: URL da organização inválida
+    page_tag:
+      invalid_page: URL ou caminho da página inválido ou inexistente
     parler_tag:
       invalid_parler_url: URL do Parler inválida
     podcast_tag:
@@ -110,6 +112,8 @@ pt:
       invalid_site: 'Site do Stack Exchange inválido: {% %{tag} %{input} %}'
     tag_tag:
       invalid_tag_name: nome da tag inválido
+    trecs_tag:
+      invalid_trecs_id: 'ID de gravação do trecs inválido: %{id}'
     tweet_tag:
       invalid_twitter_id: ID ou URL do Twitter inválido
     twitch_tag:

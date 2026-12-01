@@ -9,6 +9,7 @@ class Article < ApplicationRecord
   include AlgoliaSearchable
   include WebpageTrackable
   include ActivityTrackable
+  include ProcessedHtmlFinalizable
   include AiDisclosable
 
   acts_as_taggable_on :tags
@@ -34,7 +35,7 @@ class Article < ApplicationRecord
   # admin_update was added as a hack to bypass published_at validation when admin is updating
   # TODO: [@lightalloy] remove published_at validation from the model and
   # move it to the services where the create/update takes place to avoid using hacks
-  attr_accessor :publish_under_org, :admin_update
+  attr_accessor :publish_under_org, :admin_update, :skip_autovomits
   attr_writer :series, :labels
   attr_accessor :body_url
 
@@ -44,6 +45,7 @@ class Article < ApplicationRecord
   # touch: true was removed because when an article is updated, the associated collection
   # is touched along with all its articles(including this one). This causes eventually a deadlock.
   belongs_to :collection, optional: true
+  belongs_to :event, optional: true
 
   belongs_to :organization, optional: true
   belongs_to :user
@@ -80,6 +82,13 @@ class Article < ApplicationRecord
   TRACKABLE_UPDATE_KEYS = %w[
     title body_markdown cached_tag_list main_image description canonical_url
     edited_at collection_id subforem_id
+  ].freeze
+
+  EMBED_CARD_CHANGE_ATTRIBUTES = %w[
+    title user_id organization_id published cached_tag_list published_at main_image reading_time
+  ].freeze
+  EMBED_MEMBERSHIP_CHANGE_ATTRIBUTES = %w[
+    published organization_id cached_tag_list published_at
   ].freeze
 
   # Filter out anything that isn't a word, space, punctuation mark,
@@ -320,6 +329,7 @@ class Article < ApplicationRecord
   validate :restrict_type_based_on_role
   validate :canonical_url_must_not_have_spaces
   validate :validate_collection_permission
+  validate :validate_event_assignment, if: :validating_event_assignment?
   validate :validate_tag
   validate :validate_video
   validate :user_mentions_in_markdown
@@ -328,6 +338,7 @@ class Article < ApplicationRecord
   validate :validate_co_authors_exist, unless: -> { co_author_ids.blank? }
   validate :validate_co_authors_belong_to_organization,
            unless: -> { co_author_ids.blank? || organization_id.blank? }
+  validate :validate_hidden_billboard_locations, if: :will_save_change_to_hidden_billboard_locations?
 
   before_validation :extract_url_from_status_title, if: :status?
   before_validation :set_markdown_from_body_url, if: :body_url?
@@ -394,11 +405,12 @@ class Article < ApplicationRecord
   after_commit :async_score_calc, :touch_collection, :enrich_image_attributes, :detect_code_block_languages,
                on: %i[create update]
 
-  after_update_commit :update_dependent_embeds_if_key_info_changed
+  after_commit :update_dependent_embeds_if_needed, on: %i[create update destroy]
 
   after_update_commit :regenerate_summary_if_content_changed
 
   after_commit :recompile_organization_pages, on: %i[create update destroy]
+  after_commit :purge_previous_event_cache, on: :update, if: :saved_change_to_event_id?
 
   after_save :cleanup_memberships_if_unpublished,
              if: -> { saved_change_to_published? && published_before_last_save && !published? }
@@ -546,15 +558,32 @@ class Article < ApplicationRecord
     favorited_by_user_id.present?
   end
 
+  # Returns the associated event only when it is publicly visible as connected
+  # (published, allows articles, and has started). Admins may pre-tag an article
+  # before start_time, but it must not appear connected beforehand.
+  def visible_event(at = Time.current)
+    return if event_id.blank?
+    return unless event&.published? && event.articles_visible?(at)
+
+    event
+  end
+
+  def event_visible?(at = Time.current)
+    visible_event(at).present?
+  end
+
   scope :from_subforem, lambda { |subforem_id = nil|
-    return where(nil) if ENV["NO_SUBFOREM_FILTER"] == "true"
+    return where(nil) if Subforem.disabled_by_env?
 
     subforem_id ||= RequestStore.store[:subforem_id]
-    if subforem_id.present? && subforem_id == RequestStore.store[:root_subforem_id]
+    default_subforem_id = RequestStore.store[:default_subforem_id]
+    if subforem_id.nil? && default_subforem_id.nil? && Subforem.cached_default_id.nil?
+      where(nil)
+    elsif subforem_id.present? && subforem_id == RequestStore.store[:root_subforem_id]
       # Includes articles with no subforem or subforem_id in Subforem.cached_discoverable_ids
       where("articles.subforem_id IN (?) OR articles.subforem_id IS NULL", [nil] + Subforem.cached_discoverable_ids)
-    elsif [0, RequestStore.store[:default_subforem_id]].include?(subforem_id.to_i)
-      where("articles.subforem_id IN (?) OR articles.subforem_id IS NULL", [nil, subforem_id, RequestStore.store[:default_subforem_id].to_i])
+    elsif [0, default_subforem_id].include?(subforem_id.to_i)
+      where("articles.subforem_id IN (?) OR articles.subforem_id IS NULL", [nil, subforem_id, default_subforem_id.to_i])
     else
       # where(subforem_id: subforem_id)
       where("articles.subforem_id = ?", subforem_id)
@@ -571,14 +600,15 @@ class Article < ApplicationRecord
   }
 
   def self.cached_admin_published_with(tag_name, subforem_id: nil, expires_in: 1.hour)
+    effective_subforem_id = subforem_id unless Subforem.disabled_by_env?
     cache_key = [
       "admin-published-with",
       tag_name,
-      subforem_id || "all",
+      effective_subforem_id || "all",
     ].join(":")
 
     Rails.cache.fetch(cache_key, expires_in: expires_in) do
-      scope = subforem_id ? from_subforem(subforem_id) : all
+      scope = effective_subforem_id ? from_subforem(effective_subforem_id) : all
       scope.admin_published_with(tag_name).first
     end
   end
@@ -690,8 +720,8 @@ class Article < ApplicationRecord
 
   scope :with_video, lambda {
                        published
-                         .where.not(video: [nil, ""])
-                         .where("score > ?", -4)
+                         .where("articles.video > ''")
+                         .where("articles.score > ?", -4)
                      }
 
   scope :eager_load_serialized_data, -> { includes(:user, :organization, :tags) }
@@ -756,38 +786,6 @@ class Article < ApplicationRecord
       relation.pluck(*fields)
     end
   end
-
-  def processed_html_final
-    processed_html = replace_legacy_code_html(self.processed_html)
-
-    return processed_html if ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"].blank? || ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"].blank?
-
-    processed_html.gsub(ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"],
-                        ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"])
-  end
-
-  def replace_legacy_code_html(html)
-    return html if html.blank?
-    return html unless html.include?("runkit-element")
-
-    fragment = Nokogiri::HTML.fragment(html)
-    fragment.css('.runkit-element').each do |element|
-      preamble = element.at_css('code:nth-of-type(1)')&.text.to_s
-      content = element.at_css('code:nth-of-type(2)')&.text.to_s
-
-      replacement_html = LegacyCodeTag.fallback_html(
-        preamble: preamble,
-        parsed_content: content,
-      )
-
-      element.replace(Nokogiri::HTML.fragment(replacement_html))
-    end
-
-    fragment.to_html
-  rescue StandardError
-    html
-  end
-  private :replace_legacy_code_html
 
   def scheduled?
     published_at? && published_at.future?
@@ -1170,52 +1168,16 @@ class Article < ApplicationRecord
   end
 
   def update_score
-    base_subscriber_adjustment = user.base_subscriber? ? Settings::UserExperience.index_minimum_score : 0
-    spam_adjustment = user.spam? ? -500 : 0
-    negative_reaction_adjustment = Reaction.where(reactable_id: user_id, reactable_type: "User").sum(:points)
+    aggregates = score_aggregates
+    inputs = update_score_inputs(aggregates)
+    new_score, comment_score = ForemNative.article_update_score(inputs) || legacy_update_score_values(inputs)
+    self.score = new_score
 
-    user_featured_count_adjustment = 0
-    featured_count = user.articles.featured.count
-    user_featured_count_adjustment = ([featured_count, 10].min + Math.log(featured_count + 1)).to_i
-    user_negative_count_adjustment = 0
-    negative_count = user.articles.where("score < -10").count
-    if negative_count.positive?
-      user_negative_count_adjustment = -([negative_count,
-                                          3].min + Math.log(negative_count + 1)).to_i
-    end
-    # Context notes are currently only a positive indicator. In the future, they could be negative and this should be changed.
-    context_note_adjustment = context_notes.size
-
-    # Content moderation label adjustments
-    automod_label_adjustment = AUTOMOD_SCORE_ADJUSTMENTS[automod_label.to_sym] || 0
-
-    badge_bonus_weight_sum = user.badges.sum(:bonus_weight)
-    badge_reputation_bonus = Math.sqrt(badge_bonus_weight_sum).to_i
-
-    organization_baseline_score = organization&.baseline_score || 0
-
-    established_user_adjustment = (user.score.to_i > 100 && !clear_and_obvious_spam? && !likely_spam?) ? Settings::UserExperience.index_minimum_score.to_i : 0
-
-    self.score = reactions.sum(:points) + spam_adjustment + negative_reaction_adjustment + base_subscriber_adjustment + user_featured_count_adjustment + user_negative_count_adjustment + context_note_adjustment + automod_label_adjustment + badge_reputation_bonus + organization_baseline_score + established_user_adjustment
-    self.score = (score * 1.1).to_i + 10 if favorited?
-    accepted_max = [max_score, user&.max_score.to_i].min
-    accepted_max = [max_score, user&.max_score.to_i].max if accepted_max.zero?
-    self.score = baseline_score if baseline_score.positive? && score < baseline_score
-    self.score = accepted_max if accepted_max.positive? && score > accepted_max
-
-    # Calculate comment_score and apply max_score limits
-    # Each comment can contribute a minimum of -1 to the total score
-    calculated_comment_score = comments.pluck(:score).sum { |value| [value, -1].max }
-    comment_score = if accepted_max.positive? && accepted_max < calculated_comment_score
-                      accepted_max
-                    else
-                      calculated_comment_score
-                    end
-
-    score_changed_flag = score_changed? || self.comment_score != comment_score
+    article_score_changed = score_changed?
+    score_changed_flag = article_score_changed || self.comment_score != comment_score
 
     update_columns(score: score,
-                   privileged_users_reaction_points_sum: reactions.privileged_category.sum(:points),
+                   privileged_users_reaction_points_sum: aggregates[:privileged_reaction_points],
                    comment_score: comment_score,
                    hotness_score: BlackBox.article_hotness_score(self))
 
@@ -1223,7 +1185,143 @@ class Article < ApplicationRecord
     trigger_freeform_context_note_generation
     trigger_summary_generation
     trigger_semantic_embedding_generation if score_changed_flag
+    return unless article_score_changed && published?
+
+    Articles::UpdateDependentEmbedsWorker.schedule_for_score_change(
+      id,
+      organization_id: organization_id,
+      cached_tag_list: cached_tag_list,
+    )
   end
+
+  # Gathers every aggregate `#update_score` needs in a single round-trip (it used to
+  # take ten separate queries plus a pluck of every comment score).
+  def score_aggregates
+    privileged_categories = ReactionCategory.privileged.map(&:to_s)
+    sql = ForemNative.article_score_aggregates_sql(id, user_id, organization_id, privileged_categories) ||
+      legacy_score_aggregates_sql(privileged_categories)
+    row = self.class.connection.select_rows(sql, "Article Score Aggregates").first
+
+    comment_score_sum = if Integer(row[9]).zero? && !association(:comments).loaded?
+                          Integer(row[8])
+                        else
+                          # Loaded comments pluck from memory, and a NULL score makes the Ruby sum
+                          # raise; both keep the legacy behavior.
+                          comments.pluck(:score).sum { |value| [value, -1].max }
+                        end
+
+    {
+      reaction_points: Float(row[0]),
+      privileged_reaction_points: Float(row[1]),
+      user_reaction_points: Float(row[2]),
+      featured_count: Integer(row[3]),
+      negative_count: Integer(row[4]),
+      context_note_count: score_context_note_count(Integer(row[5])),
+      badge_bonus_weight_sum: Integer(row[6]),
+      organization_baseline_score: score_organization_baseline(row[7]),
+      comment_score_sum: comment_score_sum
+    }
+  end
+  private :score_aggregates
+
+  # In-memory (loaded or unsaved) associations win over the database values, as
+  # `context_notes.size` and `organization&.baseline_score` did.
+  def score_context_note_count(database_count)
+    association = association(:context_notes)
+    association.loaded? || association.target.any? ? context_notes.size : database_count
+  end
+  private :score_context_note_count
+
+  def score_organization_baseline(database_value)
+    return organization&.baseline_score || 0 if association(:organization).loaded?
+
+    database_value.nil? ? 0 : Integer(database_value)
+  end
+  private :score_organization_baseline
+
+  # The flat inputs of the score formula, in the order `ForemNative.article_update_score`
+  # and `#legacy_update_score_values` expect them.
+  def update_score_inputs(aggregates)
+    index_minimum_score = Settings::UserExperience.index_minimum_score
+    base_subscriber_adjustment = user.base_subscriber? ? index_minimum_score : 0
+    spam_adjustment = user.spam? ? -500 : 0
+    automod_label_adjustment = AUTOMOD_SCORE_ADJUSTMENTS[automod_label.to_sym] || 0
+    established_user = user.score.to_i > 100 && !clear_and_obvious_spam? && !likely_spam?
+    established_user_adjustment = established_user ? index_minimum_score.to_i : 0
+
+    [
+      aggregates[:reaction_points], spam_adjustment, aggregates[:user_reaction_points], base_subscriber_adjustment,
+      aggregates[:featured_count], aggregates[:negative_count], aggregates[:context_note_count],
+      automod_label_adjustment, aggregates[:badge_bonus_weight_sum], aggregates[:organization_baseline_score],
+      established_user_adjustment, favorited?, max_score, user&.max_score.to_i, baseline_score,
+      aggregates[:comment_score_sum]
+    ]
+  end
+  private :update_score_inputs
+
+  # Reference implementation of the score formula; used when an input falls outside
+  # the native fast-path domain (and as the differential oracle in specs).
+  def legacy_update_score_values(inputs)
+    reaction_points, spam_adjustment, negative_reaction_adjustment, base_subscriber_adjustment,
+      featured_count, negative_count, context_note_adjustment, automod_label_adjustment,
+      badge_bonus_weight_sum, organization_baseline_score, established_user_adjustment,
+      favorited, article_max_score, user_max_score, article_baseline_score, calculated_comment_score = inputs
+
+    user_featured_count_adjustment = ([featured_count, 10].min + Math.log(featured_count + 1)).to_i
+    user_negative_count_adjustment = 0
+    if negative_count.positive?
+      user_negative_count_adjustment = -([negative_count, 3].min + Math.log(negative_count + 1)).to_i
+    end
+    badge_reputation_bonus = Math.sqrt(badge_bonus_weight_sum).to_i
+
+    self.score = reaction_points + spam_adjustment + negative_reaction_adjustment + base_subscriber_adjustment +
+      user_featured_count_adjustment + user_negative_count_adjustment + context_note_adjustment +
+      automod_label_adjustment + badge_reputation_bonus + organization_baseline_score + established_user_adjustment
+    self.score = (score * 1.1).to_i + 10 if favorited
+    accepted_max = [article_max_score, user_max_score].min
+    accepted_max = [article_max_score, user_max_score].max if accepted_max.zero?
+    self.score = article_baseline_score if article_baseline_score.positive? && score < article_baseline_score
+    self.score = accepted_max if accepted_max.positive? && score > accepted_max
+
+    # Each comment contributes at least -1 (applied per comment in `calculated_comment_score`).
+    comment_score = if accepted_max.positive? && accepted_max < calculated_comment_score
+                      accepted_max
+                    else
+                      calculated_comment_score
+                    end
+    [score, comment_score]
+  end
+  private :legacy_update_score_values
+
+  def legacy_score_aggregates_sql(privileged)
+    privileged_sql = if privileged.empty?
+                       "0.0::float8"
+                     else
+                       Reaction.where(reactable_id: id, reactable_type: "Article", category: privileged)
+                         .select("COALESCE(SUM(reactions.points), 0)").to_sql.then { |q| "(#{q})" }
+                     end
+    organization_sql = if organization_id
+                         Organization.where(id: organization_id).select(:baseline_score).to_sql.then { |q| "(#{q})" }
+                       else
+                         "NULL::integer"
+                       end
+    <<~SQL.squish
+      SELECT
+        (#{Reaction.where(reactable_id: id, reactable_type: 'Article').select('COALESCE(SUM(reactions.points), 0)').to_sql}),
+        #{privileged_sql},
+        (#{Reaction.where(reactable_id: user_id, reactable_type: 'User').select('COALESCE(SUM(reactions.points), 0)').to_sql}),
+        (#{Article.where(user_id: user_id, featured: true).select('COUNT(*)').to_sql}),
+        (#{Article.where(user_id: user_id).where('score < -10').select('COUNT(*)').to_sql}),
+        (#{ContextNote.where(article_id: id).select('COUNT(*)').to_sql}),
+        (#{Badge.joins(:badge_achievements).where(badge_achievements: { user_id: user_id }).select('COALESCE(SUM(badges.bonus_weight), 0)').to_sql}),
+        #{organization_sql},
+        comment_totals.comment_score_sum, comment_totals.null_comment_scores
+      FROM (
+        #{Comment.where(commentable_id: id, commentable_type: 'Article').select('COALESCE(SUM(GREATEST(comments.score, -1)), 0) AS comment_score_sum', 'COUNT(*) FILTER (WHERE comments.score IS NULL) AS null_comment_scores').to_sql}
+      ) AS comment_totals
+    SQL
+  end
+  private :legacy_score_aggregates_sql
 
   def eligible_for_semantic_embedding?
     respond_to?(:semantic_embedding) &&
@@ -1290,6 +1388,25 @@ class Article < ApplicationRecord
     self.co_author_ids = list_of_co_author_ids.split(",").map(&:strip)
   end
 
+  def hidden_billboard_locations=(value)
+    if value.nil?
+      super([])
+    elsif value.is_a?(Array)
+      cleaned = value.filter_map { |loc| loc.to_s.strip.presence }.uniq
+      known, unknown = cleaned.partition { |loc| Billboard::POST_PLACEMENTS.include?(loc) }
+      super((Billboard::POST_PLACEMENTS & known) + unknown)
+    else
+      super
+    end
+  end
+
+  def billboard_location_hidden?(placement_area)
+    return false unless has_attribute?(:hidden_billboard_locations)
+
+    locations = hidden_billboard_locations
+    locations.is_a?(Array) && locations.include?(placement_area.to_s)
+  end
+
   def plain_html
     doc = Nokogiri::HTML.fragment(processed_html)
     doc.search(".highlight__panel").each(&:remove)
@@ -1332,6 +1449,8 @@ class Article < ApplicationRecord
     return unless content_renderer
 
     result = content_renderer.process_article
+    return if LiquidEmbedReference.semantically_equal_html?(result.processed_html, processed_html)
+
     update_column(:processed_html, result.processed_html)
   rescue ContentRenderer::ContentParsingError => e
     Rails.logger.warn("Article #{id} evaluate_and_update_column_from_markdown failed: #{e.class}: #{ErrorMessages::Clean.call(e.message)}")
@@ -1760,6 +1879,46 @@ class Article < ApplicationRecord
     errors.add(:collection_id, I18n.t("models.article.series_unpermitted"))
   end
 
+  def validating_event_assignment?
+    has_event = event_id.present? || (association(:event).loaded? && event.present?)
+    has_event && (new_record? || will_save_change_to_event_id?)
+  end
+
+  def validate_event_assignment
+    if event.nil?
+      errors.add(:event_id, I18n.t("models.article.event_not_found"))
+      return
+    end
+
+    unless event.allow_articles?
+      errors.add(:event_id, I18n.t("models.article.event_articles_disabled"))
+      return
+    end
+
+    return if event.accepting_articles?(as_admin: acting_as_event_admin?)
+
+    errors.add(:event_id, I18n.t("models.article.event_not_accepting_articles"))
+  end
+
+  def acting_as_event_admin?
+    return true if admin_update
+
+    user.present? && (
+      user.administrative_access_to?(resource: Event) ||
+      (event.present? && user.administrative_access_to?(resource: event))
+    )
+  end
+
+  def purge_previous_event_cache
+    previous_event_id = saved_change_to_event_id.first
+    return if previous_event_id.blank?
+
+    previous_event = Event.select(:id, :event_name_slug, :event_variation_slug).find_by(id: previous_event_id)
+    return unless previous_event
+
+    EdgeCache::PurgeByKeyWorker.perform_async(previous_event.record_key, [previous_event.path])
+  end
+
   def validate_co_authors
     return if co_author_ids.exclude?(user_id)
 
@@ -1822,6 +1981,21 @@ class Article < ApplicationRecord
     return unless canonical_url.to_s.match?(/[[:space:]]/)
 
     errors.add(:canonical_url, I18n.t("models.article.must_not_have_spaces"))
+  end
+
+  def validate_hidden_billboard_locations
+    unless hidden_billboard_locations.is_a?(Array)
+      errors.add(:hidden_billboard_locations, I18n.t("models.article.invalid_hidden_billboard_locations"))
+      return
+    end
+
+    invalid_locations = hidden_billboard_locations - Billboard::POST_PLACEMENTS
+    return if invalid_locations.empty?
+
+    errors.add(
+      :hidden_billboard_locations,
+      I18n.t("models.article.invalid_hidden_billboard_locations_list", locations: invalid_locations.join(", ")),
+    )
   end
 
   # Validates per-article and hourly @-mention rate limits based on the author's trust tier.
@@ -1968,8 +2142,15 @@ class Article < ApplicationRecord
   end
 
   def bust_cache(destroying: false)
-    purge
-    async_bust
+    if !destroying && saved_change_to_hidden_billboard_locations?
+      ActiveRecord.after_all_transactions_commit do
+        purge
+        async_bust(destroying: destroying)
+      end
+    else
+      purge
+      async_bust(destroying: destroying)
+    end
     touch_actor_latest_article_updated_at(destroying: destroying)
   end
 
@@ -2002,18 +2183,43 @@ class Article < ApplicationRecord
   end
 
   def create_conditional_autovomits
+    return if skip_autovomits
     return unless published
-    return unless saved_change_to_body_markdown? ||
-                  saved_change_to_title? ||
-                  saved_change_to_published? ||
-                  published_at > 1.minute.ago
+    content_or_initial_publish_changed =
+      saved_change_to_body_markdown? ||
+      saved_change_to_title? ||
+      saved_change_to_published? ||
+      (published_at.present? && published_at > 1.minute.ago && !scheduled? && no_moderation_label?)
+    return unless content_or_initial_publish_changed
 
     # Enqueue after commit so the worker sees the saved article (and its published state).
     ActiveRecord.after_all_transactions_commit { Articles::HandleSpamWorker.perform_async(id) }
   end
 
-  def async_bust
-    Articles::BustCacheWorker.perform_async(id)
+  def async_bust(destroying: false)
+    if destroying
+      enqueue_deleted_article_cache_bust
+    else
+      Articles::BustCacheWorker.perform_async(id)
+    end
+  end
+
+  def enqueue_deleted_article_cache_bust
+    delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
+    Articles::BustDeletedArticleCacheWorker.perform_in(
+      delay,
+      Articles::BustDeletedArticleCacheWorker.attributes_for(self),
+    )
+    return unless published && (in_home_page_hot_articles? || decorate.discussion?)
+
+    EdgeCache::PurgeByKeyWorker.perform_in(delay, *Users::DeleteArticles::HOME_PAGE_PURGE_ARGS)
+  end
+
+  def in_home_page_hot_articles?
+    self.class.published.order(hotness_score: :desc)
+      .limit(Users::DeleteArticles::HOME_PAGE_ARTICLES_COUNT)
+      .ids
+      .include?(id)
   end
 
   def touch_collection
@@ -2174,7 +2380,9 @@ class Article < ApplicationRecord
     return unless cached_tag_list.to_s.match?(/(?:^|,)\s*welcome(?:\s*,|$)/)
     return unless admin_published_user?
 
-    self.class.bust_cached_admin_published_with("welcome", subforem_id: subforem_id)
+    if subforem_id.present?
+      self.class.bust_cached_admin_published_with("welcome", subforem_id: subforem_id)
+    end
     self.class.bust_cached_admin_published_with("welcome")
   end
 
@@ -2247,19 +2455,40 @@ class Article < ApplicationRecord
     normalized_body == normalized_expected
   end
 
-  def update_dependent_embeds_if_key_info_changed
-    return if destroyed?
-    
-    # We only care about fields that affect the visual liquid embed card
-    if saved_change_to_title? ||
-       saved_change_to_user_id? ||
-       saved_change_to_organization_id? ||
-       saved_change_to_published? ||
-       saved_change_to_cached_tag_list? ||
-       saved_change_to_published_at? ||
-       saved_change_to_main_image?
-      Articles::UpdateDependentEmbedsWorker.perform_async(id)
+  def update_dependent_embeds_if_needed
+    if destroyed? || previously_new_record?
+      return unless published?
+
+      Articles::UpdateDependentEmbedsWorker.schedule_for_article_change(
+        id,
+        organization_ids: [organization_id].compact,
+        tag_names: [cached_tag_list].compact_blank,
+        membership_changed: true,
+      )
+      return
     end
+
+    return unless article_embed_key_info_changed?
+    return unless published? || published_before_last_save
+
+    org_ids, tag_lists, membership_changed = build_article_embed_change_context
+    Articles::UpdateDependentEmbedsWorker.schedule_for_article_change(
+      id,
+      organization_ids: org_ids,
+      tag_names: tag_lists,
+      membership_changed: membership_changed,
+    )
+  end
+
+  def article_embed_key_info_changed?
+    saved_changes.keys.intersect?(EMBED_CARD_CHANGE_ATTRIBUTES)
+  end
+
+  def build_article_embed_change_context
+    org_ids = [organization_id_before_last_save, organization_id].compact.uniq
+    tag_lists = [cached_tag_list_before_last_save, cached_tag_list].compact_blank.uniq
+    membership_changed = saved_changes.keys.intersect?(EMBED_MEMBERSHIP_CHANGE_ATTRIBUTES)
+    [org_ids, tag_lists, membership_changed]
   end
 
   def notify_co_author_changes
