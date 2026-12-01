@@ -1,9 +1,11 @@
 class TwitchTag < LiquidTagBase
   PARTIAL = "liquids/twitch".freeze
   REGISTRY_REGEXP = %r{
-    \Ahttps://(?:
+    \Ahttps?://(?:
       (?:(?:www|m)\.)?twitch\.tv/(?:videos/\d+|[a-zA-Z0-9_]+/clip/[a-zA-Z0-9_-]+)
       |
+      # Also matches the bare clips.twitch.tv/embed path, which kind_and_id_for
+      # resolves through the clip query param.
       clips\.twitch\.tv/(?:embed\?(?:[^&\#]*&(?:amp;)?)*clip=)?[a-zA-Z0-9_-]+
       |
       player\.twitch\.tv/\?(?:[^&\#]*&(?:amp;)?)*video=\d+

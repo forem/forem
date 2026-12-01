@@ -94,6 +94,36 @@ RSpec.describe TwitchTag, type: :liquid_tag do
     end
   end
 
+  context "when the url uses plain http" do
+    it "accepts an http player url and still renders an https iframe" do
+      assert_parses_video video_id, "http://player.twitch.tv/?video=#{video_id}"
+    end
+
+    it "accepts an http player url with reordered params" do
+      assert_parses_video video_id, "http://player.twitch.tv/?parent=localhost&video=#{video_id}"
+    end
+
+    it "accepts an http clip share link" do
+      assert_parses_clip clip_slug, "http://clips.twitch.tv/#{clip_slug}"
+    end
+
+    it "accepts an http clip embed url" do
+      assert_parses_clip clip_slug, "http://clips.twitch.tv/embed?parent=localhost&clip=#{clip_slug}"
+    end
+
+    it "accepts http video urls on www, mobile and bare hosts" do
+      %w[www.twitch.tv m.twitch.tv twitch.tv].each do |host|
+        assert_parses_video video_id, "http://#{host}/videos/#{video_id}"
+      end
+    end
+
+    it "accepts http clip urls on www, mobile and bare hosts" do
+      %w[www.twitch.tv m.twitch.tv twitch.tv].each do |host|
+        assert_parses_clip clip_slug, "http://#{host}/ninja/clip/#{clip_slug}"
+      end
+    end
+  end
+
   context "when the url uses another twitch host" do
     it "accepts a video url without www" do
       assert_parses_video video_id, "https://twitch.tv/videos/#{video_id}"
