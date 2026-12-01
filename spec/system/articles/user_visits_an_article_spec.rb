@@ -63,7 +63,7 @@ RSpec.describe "Views an article" do
       visit root_path
       expect(page).to have_css("body[data-user]")
       visit article.path
-      expect(find("#action-space")).to have_link("Manage")
+      expect(find_by_id("action-space")).to have_link("Manage")
 
       layout = author_action_bar_layout
       expect(layout["viewportWidth"]).to eq(390)
@@ -116,7 +116,7 @@ RSpec.describe "Views an article" do
 
       it "fits the additional Admin link on the same row", :aggregate_failures, :js do
         expect_inline_action_bar
-        expect(find("#action-space")).to have_link("Admin")
+        expect(find_by_id("action-space")).to have_link("Admin")
       end
     end
   end

@@ -660,6 +660,8 @@ body.user-role--admin .current-user-is-article-author,
 }
 
 @media (max-width: 639px) {
+  // Override the role-scoped `display: block !important` and inline `min-width` reservations above
+  // so stacked mobile headers keep a full-width flex action bar before and after hydration.
   body.user-role--admin,
   .user-role--super_admin,
   .current-user-is-article-author {

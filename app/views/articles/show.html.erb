@@ -148,8 +148,7 @@
             <% end %>
 
             <div class="crayons-article__header__meta">
-              <% stack_mobile_actions = @user.name.to_s.length > 18 || @organization.present? %>
-              <div class="crayons-article__header__top <%= "crayons-article__header__top--stacked-mobile" if stack_mobile_actions %>">
+              <div class="crayons-article__header__top <%= "crayons-article__header__top--stacked-mobile" if stack_mobile_article_actions?(@user, @organization) %>">
                 <div id="action-space" class="crayons-article__actions"></div>
                 <div class="crayons-article__header__author flex flex-1 items-start">
                   <div class="relative shrink-0">
