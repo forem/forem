@@ -22,7 +22,11 @@ if honeycomb_api_key
 
   truncated_sql_names = [
     "ArticleActivity Recompute",
+    "Notification Badge Achievement Insert",
     "Notification Bulk Upsert",
+    "Notification Follower Upsert",
+    "Notification Mention Insert",
+    "Notification Milestone Insert",
     "Notification Reaction Upsert",
   ].freeze
 

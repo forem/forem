@@ -112,6 +112,7 @@ namespace :forem_native do
     benchmark_json_ld
     benchmark_enrich_image_attributes
     benchmark_notifications_reactions_comments
+    benchmark_notifications_follow_mention_milestone_badge
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4206,6 +4207,120 @@ namespace :forem_native do
     [
       ["Reaction Notification JSON + Upsert SQL (100 siblings / 40 users)", legacy_reaction_json, native_reaction_sql],
       ["Comment Notification Bulk Upsert SQL (50 recipients / 2 ancestors)", legacy_comment_json, native_comment_sql],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark NewFollower, NewMention, Milestone, and NewBadgeAchievement notification pipelines"
+  task benchmark_notifications_follow_mention_milestone_badge: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    base_ts = Time.utc(2026, 11, 25, 18, 0, 0, 123_000)
+    now = Time.utc(2026, 12, 1, 12, 0, 0, 456_789)
+
+    followers = Array.new(5) do |i|
+      {
+        id: 100 + i, name: "Follower #{i} <Dev>", username: "follower_#{i}",
+        profile_image_90: "https://media2.dev.to/f#{i}.png", comments_count: i * 2,
+        created_at: base_ts + i.minutes
+      }
+    end
+    followers_flat = followers.flat_map do |u|
+      [u[:id], u[:name], u[:username], u[:profile_image_90], u[:comments_count], u[:created_at].tv_sec, 123]
+    end
+    format_user = lambda do |u|
+      {
+        id: u[:id], class: { name: "User" }, name: u[:name], username: u[:username],
+        path: "/#{u[:username]}", profile_image_90: u[:profile_image_90],
+        comments_count: u[:comments_count], created_at: u[:created_at]
+      }
+    end
+
+    legacy_follower = lambda do
+      { user: format_user.call(followers.first), aggregated_siblings: followers.map(&format_user) }.to_json
+    end
+    native_follower_json = -> { ForemNative.serialize_follower_notification_json(followers_flat, 0, 5) }
+    raise "Follower JSON parity mismatch!" unless native_follower_json.call == legacy_follower.call
+
+    native_follower_sql = lambda do
+      ForemNative.build_follower_notification_upsert_sql(
+        "User", 99, 501, false, followers_flat, 0, 5, now.tv_sec, now.usec
+      )
+    end
+
+    art_fields = [
+      9001, "rust, ruby, performance", "Fast <Notifications> & SQL", "/ada/fast",
+      base_ts.tv_sec, 123, base_ts.tv_sec, 123, "Nov 25", 4
+    ]
+    legacy_milestone = lambda do
+      {
+        article: {
+          id: 9001, cached_tag_list_array: %w[rust ruby performance], class: { name: "Article" },
+          title: "Fast <Notifications> & SQL", path: "/ada/fast", updated_at: base_ts,
+          published_at: base_ts, readable_publish_date: "Nov 25", reading_time: 4
+        },
+        gif_id: "gif123"
+      }.to_json
+    end
+    native_milestone_json = -> { ForemNative.serialize_milestone_notification_json(art_fields, "gif123") }
+    raise "Milestone JSON parity mismatch!" unless native_milestone_json.call == legacy_milestone.call
+
+    native_milestone_sql = lambda do
+      ForemNative.build_milestone_notification_insert_sql(
+        42, 99, "Milestone::Reaction::64", art_fields, "gifA", "gifB", now.tv_sec, now.usec
+      )
+    end
+
+    user_fields = [42, "Ada <L>", "ada", "/ada", "https://media2.dev.to/ada.png", 19, base_ts.tv_sec, 123]
+    badge_fields = [7, "Great <work> & 'dedication'!", "4-Week Streak", "Posted 4 weeks", "https://cdn.example/b.png",
+                    5]
+    legacy_badge = lambda do
+      {
+        user: {
+          id: 42, class: { name: "User" }, name: "Ada <L>", username: "ada", path: "/ada",
+          profile_image_90: "https://media2.dev.to/ada.png", comments_count: 19, created_at: base_ts
+        },
+        badge_achievement: {
+          badge_id: 7,
+          rewarding_context_message: "Great <work> & 'dedication'!",
+          badge: {
+            title: "4-Week Streak", description: "Posted 4 weeks",
+            badge_image_url: "https://cdn.example/b.png", credits_awarded: 5
+          }
+        }
+      }.to_json
+    end
+    native_badge_json = -> { ForemNative.serialize_badge_achievement_notification_json(user_fields, badge_fields) }
+    raise "BadgeAchievement JSON parity mismatch!" unless native_badge_json.call == legacy_badge.call
+
+    native_badge_sql = lambda do
+      ForemNative.build_badge_achievement_notification_insert_sql(
+        42, 1234, user_fields, badge_fields, now.tv_sec, now.usec
+      )
+    end
+
+    [
+      ["Follower JSON + CTE Upsert SQL (5 siblings)", legacy_follower, native_follower_sql],
+      ["Milestone JSON + Dual Insert SQL (User + Org)", legacy_milestone, native_milestone_sql],
+      ["BadgeAchievement JSON + Insert SQL", legacy_badge, native_badge_sql],
     ].each do |label, legacy_fn, native_fn|
       ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }

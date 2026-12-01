@@ -292,6 +292,193 @@ module Notifications
     )
   end
 
+  def self.follower_upsert_sql(followable_type:, followable_id:, notifiable_id:, is_read:, followers:,
+                               primary_follower:, now:)
+    return if followers.empty? || !native_bulk_upsert_supported?(now)
+
+    users_flat = []
+    primary_idx = nil
+    followers.each_with_index do |user, idx|
+      user_created_sec, user_created_ms = utc_sec_millis(user.created_at)
+      return nil if user_created_sec == :defer
+
+      primary_idx = idx if user.id == primary_follower.id
+      users_flat.push(
+        user.id,
+        user.name,
+        user.username,
+        user.profile_image_90,
+        user.comments_count,
+        user_created_sec,
+        user_created_ms,
+      )
+    end
+
+    if primary_idx.nil?
+      primary_created_sec, primary_created_ms = utc_sec_millis(primary_follower.created_at)
+      return if primary_created_sec == :defer
+
+      primary_idx = followers.size
+      users_flat.push(
+        primary_follower.id,
+        primary_follower.name,
+        primary_follower.username,
+        primary_follower.profile_image_90,
+        primary_follower.comments_count,
+        primary_created_sec,
+        primary_created_ms,
+      )
+    end
+
+    ForemNative.build_follower_notification_upsert_sql(
+      followable_type,
+      followable_id,
+      notifiable_id,
+      is_read,
+      users_flat,
+      primary_idx,
+      followers.size,
+      now.tv_sec,
+      now.usec,
+    )
+  end
+
+  def self.mention_insert_sql(mention:, now:)
+    return unless native_bulk_upsert_supported?(now)
+
+    mentionable = mention.mentionable
+    case mention.mentionable_type
+    when "Article"
+      user_fields = native_user_fields(mentionable.user)
+      article_fields = native_article_fields(mentionable)
+      return unless user_fields && article_fields
+
+      ForemNative.build_article_mention_notification_insert_sql(
+        mention.user_id,
+        mention.id,
+        mentionable.subforem_id,
+        user_fields,
+        article_fields,
+        now.tv_sec,
+        now.usec,
+      )
+    when "Comment"
+      payload = native_comment_payload(mentionable)
+      return unless payload
+
+      user_fields, comment_fields, ancestors_flat = payload
+      ForemNative.build_comment_mention_notification_insert_sql(
+        mention.user_id,
+        mention.id,
+        mentionable.subforem_id,
+        user_fields,
+        comment_fields,
+        ancestors_flat,
+        now.tv_sec,
+        now.usec,
+      )
+    end
+  end
+
+  def self.milestone_insert_sql(article:, action:, user_gif_id:, org_gif_id:, now:)
+    return unless native_bulk_upsert_supported?(now)
+
+    article_fields = native_article_fields(article)
+    return unless article_fields
+
+    ForemNative.build_milestone_notification_insert_sql(
+      article.user_id,
+      article.organization_id,
+      action,
+      article_fields,
+      user_gif_id,
+      org_gif_id,
+      now.tv_sec,
+      now.usec,
+    )
+  end
+
+  def self.badge_achievement_insert_sql(badge_achievement:, now:)
+    return unless native_bulk_upsert_supported?(now)
+
+    user = badge_achievement.user
+    badge = badge_achievement.badge
+    return unless user && badge
+
+    user_fields = native_user_fields(user)
+    return unless user_fields
+
+    description = badge_achievement.include_default_description ? badge.description : nil
+    badge_fields = [
+      badge_achievement.badge_id,
+      badge_achievement.rewarding_context_message,
+      badge.title,
+      description,
+      badge.badge_image_url,
+      badge.credits_awarded,
+    ]
+
+    ForemNative.build_badge_achievement_notification_insert_sql(
+      user.id,
+      badge_achievement.id,
+      user_fields,
+      badge_fields,
+      now.tv_sec,
+      now.usec,
+    )
+  end
+
+  def self.instantiate_from_result(result)
+    row = result.first
+    return unless row
+
+    attrs = row.except("_inserted")
+    Notification.instantiate(attrs, result.column_types.except("_inserted"))
+  end
+
+  def self.native_user_fields(user)
+    return unless user
+
+    created_sec, created_ms = utc_sec_millis(user.created_at)
+    return if created_sec == :defer
+
+    [
+      user.id,
+      user.name,
+      user.username,
+      user.path,
+      user.profile_image_90,
+      user.comments_count,
+      created_sec,
+      created_ms,
+    ]
+  end
+  private_class_method :native_user_fields
+
+  def self.native_article_fields(article)
+    return unless article
+
+    updated_sec, updated_ms = utc_sec_millis(article.updated_at)
+    return if updated_sec == :defer
+
+    published_sec, published_ms = utc_sec_millis(article.published_at)
+    return if published_sec == :defer
+
+    [
+      article.id,
+      article.cached_tag_list,
+      article.title,
+      article.path,
+      updated_sec,
+      updated_ms,
+      published_sec,
+      published_ms,
+      article.readable_publish_date,
+      article.reading_time,
+    ]
+  end
+  private_class_method :native_article_fields
+
   def self.native_bulk_upsert_supported?(now)
     ForemNative.available? &&
       ActiveRecord.default_timezone == :utc &&

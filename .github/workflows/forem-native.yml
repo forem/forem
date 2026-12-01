@@ -80,7 +80,11 @@ on:
       - "app/services/markdown_processor/parser.rb"
       - "app/services/notifications.rb"
       - "app/services/notifications/co_author/send.rb"
+      - "app/services/notifications/milestone/send.rb"
+      - "app/services/notifications/new_badge_achievement/send.rb"
       - "app/services/notifications/new_comment/send.rb"
+      - "app/services/notifications/new_follower/send.rb"
+      - "app/services/notifications/new_mention/send.rb"
       - "app/services/notifications/notifiable_action/send.rb"
       - "app/services/notifications/reactions/send.rb"
       - "app/services/search/article.rb"
@@ -159,7 +163,11 @@ on:
       - "spec/services/markdown_processor/parser_spec.rb"
       - "spec/services/markdown_processor/reading_time_spec.rb"
       - "spec/services/notifications/co_author/send_spec.rb"
+      - "spec/services/notifications/milestone/send_spec.rb"
+      - "spec/services/notifications/new_badge_achievement/send_spec.rb"
       - "spec/services/notifications/new_comment/send_spec.rb"
+      - "spec/services/notifications/new_follower/send_spec.rb"
+      - "spec/services/notifications/new_mention/send_spec.rb"
       - "spec/services/notifications/notifiable_action/send_spec.rb"
       - "spec/services/notifications/reactions/send_spec.rb"
       - "spec/services/stories/feed_serializer_spec.rb"
@@ -425,6 +433,23 @@ jobs:
             raise "Unexpected serialize_comment_notification_json!" unless c_json.is_a?(String) && c_json.include?("\"ancestors\":[{\"id\":50,")
             c_sql = ForemNative.build_comment_notification_bulk_upsert_sql([1, 2, 1], "Comment", 1, c_user, c_fields, c_anc, 1_700_000_600, 0)
             raise "Unexpected build_comment_notification_bulk_upsert_sql!" unless c_sql.is_a?(String) && c_sql.include?("unnest(ARRAY[1,2]::bigint[])") && c_sql.end_with?("DO NOTHING")
+            f_json = ForemNative.serialize_follower_notification_json(rxn_users, 0, 1)
+            raise "Unexpected serialize_follower_notification_json!" unless f_json.is_a?(String) && f_json.include?("\"aggregated_siblings\":[")
+            f_sql = ForemNative.build_follower_notification_upsert_sql("User", 99, 501, false, rxn_users, 0, 1, 1_700_000_600, 0)
+            raise "Unexpected build_follower_notification_upsert_sql!" unless f_sql.is_a?(String) && f_sql.start_with?("WITH payload AS") && f_sql.include?("TRUE AS _inserted")
+            m_art_sql = ForemNative.build_article_mention_notification_insert_sql(77, 888, 1, n_user, n_art, 1_700_000_600, 0)
+            raise "Unexpected build_article_mention_notification_insert_sql!" unless m_art_sql.is_a?(String) && m_art_sql.end_with?("DO NOTHING RETURNING \"id\"")
+            m_cmt_sql = ForemNative.build_comment_mention_notification_insert_sql(77, 889, 1, c_user, c_fields, c_anc, 1_700_000_600, 0)
+            raise "Unexpected build_comment_mention_notification_insert_sql!" unless m_cmt_sql.is_a?(String) && m_cmt_sql.end_with?("DO NOTHING RETURNING \"id\"")
+            ms_json = ForemNative.serialize_milestone_notification_json(n_art, "gif123")
+            raise "Unexpected serialize_milestone_notification_json!" unless ms_json.is_a?(String) && ms_json.end_with?("\"gif_id\":\"gif123\"}")
+            ms_sql = ForemNative.build_milestone_notification_insert_sql(42, 99, "Milestone::Reaction::64", n_art, "gifA", "gifB", 1_700_000_600, 0)
+            raise "Unexpected build_milestone_notification_insert_sql!" unless ms_sql.is_a?(String) && ms_sql.end_with?("ON CONFLICT DO NOTHING RETURNING \"id\"")
+            ba_fields = [7, "Great <work>!", "Streak", "Desc", "https://cdn.example/b.png", 5]
+            ba_json = ForemNative.serialize_badge_achievement_notification_json(n_user, ba_fields)
+            raise "Unexpected serialize_badge_achievement_notification_json!" unless ba_json.is_a?(String) && ba_json.include?("\"credits_awarded\":5")
+            ba_sql = ForemNative.build_badge_achievement_notification_insert_sql(42, 1234, n_user, ba_fields, 1_700_000_600, 0)
+            raise "Unexpected build_badge_achievement_notification_insert_sql!" unless ba_sql.is_a?(String) && ba_sql.include?("ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING RETURNING ")
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 
