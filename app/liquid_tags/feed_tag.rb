@@ -52,7 +52,7 @@ class FeedTag < LiquidTagBase
 
   def parse_org(value)
     @org_slug = value
-    @organization = Organization.find_by(slug: @org_slug)
+    @organization = Organization.find_by_slug_or_legacy(@org_slug)
     raise StandardError, I18n.t("liquid_tags.feed_tag.invalid_org", slug: @org_slug) unless @organization
   end
 
@@ -117,9 +117,7 @@ class FeedTag < LiquidTagBase
 
     articles = articles.cached_tagged_with_any(@tag_names) if @tag_names.any?
 
-    articles
-      .includes(:distinct_reaction_categories, :subforem)
-      .limited_column_select
+    articles.limited_column_select
   end
 
   def apply_filters(articles)

@@ -19,6 +19,7 @@ class BillboardPlacementAreaConfig < ApplicationRecord
   # Cache key for storing all configs
   CACHE_KEY = "billboard_placement_area_configs".freeze
   CACHE_EXPIRY = 1.hour
+  MEMORY_CACHE_EXPIRY = 1.minute
 
   # Default cache expiry for billboard responses (3 minutes)
   DEFAULT_BILLBOARD_CACHE_EXPIRY_SECONDS = 180
@@ -33,8 +34,13 @@ class BillboardPlacementAreaConfig < ApplicationRecord
     "evenly_distributed" => 0          # Serves billboards with minimum impressions for even distribution (0% by default)
   }.freeze
 
+  # Surrogate keys on every edge-cached billboard response, so responses rendered under an old
+  # configuration can be purged when it changes instead of lingering until they expire.
+  RESPONSES_SURROGATE_KEY = "billboard_responses".freeze
+
   after_destroy :bust_cache
   after_save :bust_cache
+  after_commit :purge_cached_responses, on: :update, if: :saved_change_to_fully_cached?
 
   # Get delivery rate for a specific placement area and user state
   def self.delivery_rate_for(placement_area:, user_signed_in:)
@@ -63,16 +69,29 @@ class BillboardPlacementAreaConfig < ApplicationRecord
     all_configs[placement_area]
   end
 
-  # Get all configs (cached)
+  # Get all configs (cached in RequestStore, L1 MemoryFirstCache, and L2 Redis)
   def self.all_configs
-    Rails.cache.fetch(CACHE_KEY, expires_in: CACHE_EXPIRY) do
+    if RequestStore.store.key?(:billboard_placement_area_configs)
+      return RequestStore.store[:billboard_placement_area_configs]
+    end
+
+    return all.index_by(&:placement_area) if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    configs = MemoryFirstCache.fetch(
+      CACHE_KEY,
+      memory_expires_in: MEMORY_CACHE_EXPIRY,
+      redis_expires_in: CACHE_EXPIRY,
+    ) do
       all.index_by(&:placement_area)
     end
+    RequestStore.store[:billboard_placement_area_configs] = configs
+    configs
   end
 
   # Bust the cache when configs are modified
   def self.bust_cache
-    Rails.cache.delete(CACHE_KEY)
+    RequestStore.store.delete(:billboard_placement_area_configs)
+    MemoryFirstCache.delete(CACHE_KEY)
   end
 
   # Get cache expiry seconds for a specific placement area
@@ -86,6 +105,34 @@ class BillboardPlacementAreaConfig < ApplicationRecord
 
     # Use nil? check instead of presence to allow 0 (which disables caching)
     config.cache_expiry_seconds.nil? ? DEFAULT_BILLBOARD_CACHE_EXPIRY_SECONDS : config.cache_expiry_seconds
+  end
+
+  # Whether billboards delivered to this placement area render hidden until
+  # frontend logic reveals the placement (window.Forem.revealBillboardPlacement).
+  # Hidden billboards record no impressions until they are revealed.
+  def self.hidden_by_default_for(placement_area)
+    config = config_for_placement_area(placement_area)
+    return false if config.blank?
+
+    # Configs cached before the column existed won't carry the attribute
+    config.has_attribute?(:hidden_by_default) && config.hidden_by_default
+  end
+
+  # Whether this placement area's billboards are served from one edge-cached response per
+  # location, shared by every article and page and by signed-in and signed-out visitors alike
+  # (Fastly still keeps signed-in and signed-out copies apart, as it does for every response).
+  # Only billboards that don't target anything about the individual request can be served here.
+  # See BillboardsController#fully_cached_request? and Billboards::FilteredAdsQuery.
+  def self.fully_cached_for(placement_area)
+    config = config_for_placement_area(placement_area)
+    return false if config.blank?
+
+    # Configs cached before the column existed won't carry the attribute
+    config.has_attribute?(:fully_cached) && config.fully_cached
+  end
+
+  def self.responses_surrogate_key_for(placement_area)
+    "#{RESPONSES_SURROGATE_KEY}/#{placement_area}"
   end
 
   # Get selection weights for a specific placement area
@@ -160,6 +207,12 @@ class BillboardPlacementAreaConfig < ApplicationRecord
 
   def bust_cache
     self.class.bust_cache
+  end
+
+  # Responses cached before the switch were selected under the other mode: a shared response
+  # cached in standard mode can hold a billboard targeted at someone else's article or page.
+  def purge_cached_responses
+    EdgeCache::PurgeByKey.call(self.class.responses_surrogate_key_for(placement_area))
   end
 
   def validate_selection_weights

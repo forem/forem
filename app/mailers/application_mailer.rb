@@ -29,9 +29,19 @@ class ApplicationMailer < ActionMailer::Base
   def generate_unsubscribe_token(id, email_type)
     Rails.application.message_verifier(:unsubscribe).generate({
                                                                 user_id: id,
-                                                                email_type: email_type.to_sym,
-                                                                expires_at: 31.days.from_now
+                                                                email_type: email_type.to_s,
+                                                                expires_at: 31.days.from_now.iso8601
                                                               })
+  end
+
+  # RFC 8058 one-click unsubscribe. Gmail and Yahoo require bulk senders to
+  # expose these two headers so the mailbox provider can render its own
+  # unsubscribe control, which POSTs to the URL without a confirmation step.
+  # Only bulk/marketing style mail should call this -- transactional mail
+  # (password resets, verification, etc.) must stay subscribed.
+  def add_unsubscribe_headers(token)
+    headers["List-Unsubscribe"] = "<#{email_subscriptions_unsubscribe_url(ut: token)}>"
+    headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
   end
 
   def setup_subforem_context
@@ -70,12 +80,13 @@ class ApplicationMailer < ActionMailer::Base
   end
 
   def determine_subforem_id(user)
-    return nil unless ActiveRecord::Base.connection.table_exists?('subforems')
-    
+    default_id = Subforem.cached_default_id
+    return default_id if default_id.nil? || Subforem.disabled_by_env?
+
     if user.respond_to?(:onboarding_subforem_id)
-      user.onboarding_subforem_id || Subforem.cached_default_id
+      user.onboarding_subforem_id || default_id
     else
-      Subforem.cached_default_id
+      default_id
     end
   rescue ActiveRecord::StatementInvalid
     # Table might exist but have schema issues
@@ -96,8 +107,8 @@ class ApplicationMailer < ActionMailer::Base
     domain ||= ApplicationConfig["APP_DOMAIN"]
     
     # Add port for development
-    if Rails.env.development? && domain && !domain.include?(":3000")
-      domain = "#{domain}:3000"
+    if Rails.env.development? && domain && !domain.include?(":#{URL.dev_port}")
+      domain = "#{domain}:#{URL.dev_port}"
     end
     
     domain

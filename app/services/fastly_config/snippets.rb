@@ -12,6 +12,13 @@
 module FastlyConfig
   class Snippets < Base
     FASTLY_FILES = Rails.root.join("config/fastly/snippets/*.vcl").freeze
+    TABLE_LOOKUP_REGEX = /table\.lookup\(\s*([a-zA-Z0-9_]+)\s*,\s*[^,]+?\s*,\s*("[^"]*")\s*\)/
+    INLINE_TABLE_REGEX = /^\s*table\s+([a-zA-Z0-9_]+)\s*\{/
+
+    def initialize(fastly, active_version, planned_dictionaries: [])
+      @planned_dictionaries = Array(planned_dictionaries).map(&:to_s)
+      super(fastly, active_version)
+    end
 
     private
 
@@ -21,14 +28,13 @@ module FastlyConfig
 
       return true if snippet.nil?
 
-      new_snippet_content = File.read(filename)
-      new_snippet_content != snippet.content
+      snippet_content(filename) != snippet.content
     end
 
     def upsert_config(new_version, filename)
       snippet_name = File.basename(filename, ".vcl").humanize
       snippet = find_snippet(fastly, new_version, snippet_name)
-      new_snippet_content = File.read(filename)
+      new_snippet_content = snippet_content(filename, version: new_version)
 
       if snippet
         snippet.content = new_snippet_content
@@ -49,6 +55,40 @@ module FastlyConfig
       end
 
       true
+    end
+
+    def snippet_content(filename, version: active_version)
+      raw_vcl = File.read(filename)
+      inline_tables = raw_vcl.scan(INLINE_TABLE_REGEX).flatten
+
+      raw_vcl.gsub(TABLE_LOOKUP_REGEX) do |match|
+        dictionary_name = Regexp.last_match(1)
+        default_value = Regexp.last_match(2)
+        if inline_tables.include?(dictionary_name) || dictionary_exists?(dictionary_name, version: version)
+          match
+        else
+          default_value
+        end
+      end
+    end
+
+    def dictionary_exists?(dictionary_name, version: active_version)
+      return true if @planned_dictionaries.include?(dictionary_name)
+
+      cache_key = [version.number, dictionary_name]
+      @dictionary_exists ||= {}
+      return @dictionary_exists[cache_key] if @dictionary_exists.key?(cache_key)
+
+      @dictionary_exists[cache_key] = !find_dictionary(fastly, version, dictionary_name).nil?
+    end
+
+    def find_dictionary(fastly, version, dictionary_name)
+      fastly.get_dictionary(ApplicationConfig["FASTLY_SERVICE_ID"], version.number, dictionary_name)
+    rescue Fastly::Error => e
+      error_message = JSON.parse(e.message)
+      raise e unless error_message["msg"] == "Record not found"
+
+      nil
     end
 
     def find_snippet(fastly, new_version, snippet_name)

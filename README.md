@@ -1,23 +1,10 @@
 <div align="center">
-  <br>
   <h1>Forem 🌱</h1>
   <strong>For Empowering Community</strong>
 </div>
 <br>
 <p align="center">
-  <a href="https://github.com/forem/forem/actions/workflows/ci.yml">
-    <img src="https://github.com/forem/forem/actions/workflows/ci.yml/badge.svg" alt="Build Status">
-  </a>
-  <a href="https://github.com/forem/forem/actions/workflows/cd.yml">
-    <img src="https://github.com/forem/forem/actions/workflows/cd.yml/badge.svg" alt="Build Status">
-  </a>
-  <img src="https://img.shields.io/github/commit-activity/w/forem/forem" alt="GitHub commit activity">
-  <a href="https://github.com/forem/forem/issues?q=is%3Aissue+is%3Aopen+label%3A%22ready+for+dev%22">
-    <img src="https://img.shields.io/github/issues/forem/forem/ready for dev" alt="GitHub issues ready for dev">
-  </a>
-  <a href="https://gitpod.io/#https://github.com/forem/forem">
-    <img src="https://img.shields.io/badge/setup-automated-blue?logo=gitpod" alt="GitPod badge">
-  </a>
+  <a href="https://github.com/forem/forem/actions/workflows/ci.yml"><img src="https://github.com/forem/forem/actions/workflows/ci.yml/badge.svg" alt="Build Status"></a><a href="https://github.com/forem/forem/actions/workflows/cd.yml"><img src="https://github.com/forem/forem/actions/workflows/cd.yml/badge.svg" alt="Build Status"></a><img src="https://img.shields.io/github/commit-activity/w/forem/forem" alt="GitHub commit activity"><a href="https://github.com/forem/forem/issues?q=is%3Aissue+is%3Aopen+label%3A%22ready+for+dev%22"><img src="https://img.shields.io/github/issues/forem/forem/ready%20for%20dev" alt="GitHub issues ready for dev"></a>
 </p>
 
 Welcome to the [Forem](https://forem.com) codebase, the platform that powers
@@ -47,7 +34,9 @@ within our community. ❤️
 - [Contributing](#contributing)
 - [Getting Started](#getting-started)
   - [Installation Documentation](#installation-documentation)
+  - [Launching in a Cloud Dev Environment](#launching-in-a-cloud-dev-environment)
 - [Developer Documentation](#developer-documentation)
+- [Deployment with Kamal 2](#deployment-with-kamal-2)
 - [Vulnerability Disclosure](#vulnerability-disclosure)
 - [Acknowledgements](#acknowledgements)
 - [License](#license)
@@ -59,41 +48,95 @@ We welcome pull requests on any issue, regardless of its current status, if it p
 
 **All pull requests should include appropriate tests.** Our current focus is primarily on backend-related regression tests, while frontend changes may require more extensive user review.
 
-We welcome AI-assisted pull requests but will turn away "slop"—all submissions must maintain high standards of code quality and meaningful utility.
+We welcome AI-assisted pull requests but will turn away "slop" — all submissions must maintain high standards of code quality and meaningful utility.
 
-🤖 AI Agents should check out `AGENTS.md` for more instructions. For specific IDEs and environments, Forem also synchronizes these rules across `.cursorrules`, `.windsurfrules`, and `.github/copilot-instructions.md`.
+> 🤖 **AI Agents:** Check out `AGENTS.md` for more instructions. Forem also synchronizes these rules across `.cursorrules`, `.windsurfrules`, and `.github/copilot-instructions.md` for specific IDEs and environments.
 
 Please also check out the [Contributing to Forem guide](https://developers.forem.com/contributing-guide/forem) for more detailed guidelines.
 
+
 ## Getting Started
 
-This section provides a high-level quick start guide. If you're looking for a
-more thorough installation guide (for example
-[with macOS](https://developers.forem.com/getting-started/installation/mac)),
-you'll want to refer to our complete
-[Developer Documentation](https://developers.forem.com/).
-
-We run on a [Rails](https://rubyonrails.org/) backend, and we are currently
-transitioning to a [Preact](https://preactjs.com/)-first frontend.
-
-A more complete overview of our stack is available in
-[our docs](https://developers.forem.com/technical-overview/stack).
-
-To **launch Forem in Gitpod**, navigate to
-[https://gitpod.io/#https://github.com/{your_github_username}/forem](https://gitpod.io/#https://github.com/{your_github_username}/forem).
-
-To **launch Forem in Ona** (formerly Gitpod), the project is fully configured for Ona development environments. Simply open the project in Ona and the environment will be automatically configured with all necessary services and dependencies.
+This section provides a high-level quick start guide. If you're looking for a more thorough installation guide (for example [with macOS](https://developers.forem.com/getting-started/installation/mac)), you'll want to refer to our complete [Developer Documentation](https://developers.forem.com/).
 
 ### Installation Documentation
 
 Please see our installation guides:
 
-- [MacOS, without containers](https://developers.forem.com/getting-started/installation/mac)
+- [macOS, without containers](https://developers.forem.com/getting-started/installation/mac)
 - [Linux, without containers](https://developers.forem.com/getting-started/installation/linux)
+
+We run on a [Rails](https://rubyonrails.org/) backend, and we are currently transitioning to a [Preact](https://preactjs.com/)-first frontend.
+
+> **Prerequisites Note:** Forem now utilizes advanced AI embeddings for feed generation. You must ensure your PostgreSQL installation has the `pgvector` extension (version 0.8.0 or higher) installed to support HNSW indexing. This database extension is a **hard requirement** to migrate the database and run the app.
+>
+> To install `pgvector`:
+> - **macOS (Homebrew):** `brew install pgvector`
+> - **Linux (Debian/Ubuntu):** `sudo apt install postgresql-15-pgvector` (adjust `15` to match your installed PostgreSQL version), or compile from source following the [pgvector installation guide](https://github.com/pgvector/pgvector#installation).
+>
+> Providing a Gemini API key (`GEMINI_API_KEY`) to actually generate the embeddings is completely optional; if omitted, the app will continue to function normally without semantic recommendations.
+
+A more complete overview of our stack is available in [our docs](https://developers.forem.com/technical-overview/stack).
+
+### Launching in a Cloud Dev Environment
+
+> [!important]
+> Ona (formerly Gitpod) is closed to new signups, so it is no longer a recommended route for new contributors.
+
+- **GitHub Codespaces:** From your fork, choose **Code → Codespaces → Create codespace**. The repository's devcontainer (`.devcontainer/`) starts PostgreSQL and Redis for you; run `bin/setup` once it opens, then `bin/startup`.
+- **Dev Containers (local):** Open the repository in VS Code with the Dev Containers extension and run `bin/setup`, then `bin/startup`, in its terminal. Without VS Code, run `npx @devcontainers/cli up --workspace-folder .` (it returns to your host shell), then `npx @devcontainers/cli exec --workspace-folder . bin/setup` and `npx @devcontainers/cli exec --workspace-folder . bin/startup`. The devcontainer uses host networking; on Docker Desktop (4.34 or newer) turn on **Settings → Resources → Network → Enable host networking**, or the app will not be reachable at `localhost:3000`. On Linux, PostgreSQL and Redis bind host ports 5432 and 6379, so stop any host PostgreSQL or Redis service on those ports first.
+
+
 
 ## Developer Documentation
 
 [Check out our dedicated docs page for more technical documentation](https://developers.forem.com). Please note that while the documentation is a great place to start, some parts may be out of date as the project evolves.
+
+## Deployment with Kamal 2
+
+Forem is preconfigured with [Kamal 2](https://kamal-deploy.org/) (`v2.12+`) for zero-downtime deployments to bare-metal servers, DigitalOcean Droplets, Hetzner, AWS, GCP, or multi-node clusters.
+
+For the full end-to-end walkthrough — including destination profiles (`managed`, `cluster`, `edge`, `staging`), S3/Spaces/R2 object storage, registry/builder options, backups, and cloud gotchas — see the [Kamal Deployment Guide](docs/kamal-deployment.md).
+
+### Prerequisites
+
+1. SSH access to your target Linux server(s) (Ubuntu 22.04/24.04 or Debian recommended).
+2. Docker + Buildx installed on your local machine (Kamal installs Docker on target servers automatically during `setup`).
+3. A domain name pointed at your server (or use `-d staging` for raw-IP HTTP testing).
+
+### Quickstart (Single Server / DigitalOcean Droplet)
+
+1. **Copy the environment template** and fill in your server IP, domain, and generated secrets:
+
+   ```bash
+   cp .env.kamal.example .env.kamal
+   # Set KAMAL_HOST, APP_DOMAIN, SECRET_KEY_BASE (`openssl rand -hex 64`), and POSTGRES_PASSWORD
+   ```
+
+2. **Load your environment and verify the configuration**:
+
+   ```bash
+   set -a && source .env.kamal && set +a
+   bundle exec kamal config
+   ```
+
+3. **Run initial setup and deploy** (uses Kamal's built-in `localhost:5555` registry, `pgvector/pgvector:pg16`, `redis:7-alpine`, Let's Encrypt HTTPS, persistent `forem_uploads`, and automatic DB initialization):
+
+   ```bash
+   # Initial server bootstrap, accessories, build, DB setup, and app boot
+   bundle exec kamal setup
+
+   # Subsequent rolling deploys
+   bundle exec kamal deploy
+   ```
+
+4. **Optional hosting profiles** via Kamal destinations (`-d`):
+   - `bundle exec kamal setup -d managed` — Managed PostgreSQL (`pgvector`) + Managed Redis/Valkey + Object Storage
+   - `bundle exec kamal setup -d cluster` — Multi-node `web` + `job` fleet behind a Load Balancer
+   - `bundle exec kamal setup -d edge` — Single node behind Cloudflare Proxy, Fastly, or a Load Balancer
+   - `bundle exec kamal setup -d staging` — Raw-IP / VM preview over HTTP without DNS/TLS
+
+For day-2 operations (`bundle exec kamal console`, `logs`, `dbc`, `migrate`), provider-specific guides, and troubleshooting, refer to [docs/kamal-deployment.md](docs/kamal-deployment.md) and the [Kamal documentation](https://kamal-deploy.org/docs/).
 
 
 ## Vulnerability Disclosure

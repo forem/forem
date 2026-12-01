@@ -9,6 +9,15 @@ RSpec.describe "Sidebars" do
       expect(response.body).to include("rubymagoo")
     end
 
+    it "does not run the campaign article queries, which the sidebar does not render" do
+      allow(Campaign.current).to receive(:count)
+      allow(Campaign.current).to receive(:plucked_article_attributes)
+      sign_in create(:user)
+      get "/sidebars/home"
+      expect(Campaign.current).not_to have_received(:count)
+      expect(Campaign.current).not_to have_received(:plucked_article_attributes)
+    end
+
     context "when onboarding progress is shown" do
       let(:user) { create(:user) }
 
@@ -81,7 +90,9 @@ RSpec.describe "Sidebars" do
 
       it "includes article without the proper tags if recently viewed and has over 1 comment" do
         second_article = create(:article, comments_count: 2)
-        create(:page_view, user_id: user.id, article_id: second_article.id)
+        sidekiq_perform_enqueued_jobs(only: Users::UpdateUserActivitiesWorker) do
+          create(:page_view, user_id: user.id, article_id: second_article.id)
+        end
         sign_in user
         get "/sidebars/home"
         expect(response.body).to include(CGI.escapeHTML(second_article.title))
@@ -89,10 +100,42 @@ RSpec.describe "Sidebars" do
 
       it "does not include recently-viewed page if only one comment" do
         second_article = create(:article, comments_count: 1)
-        create(:page_view, user_id: user.id, article_id: second_article.id)
+        sidekiq_perform_enqueued_jobs(only: Users::UpdateUserActivitiesWorker) do
+          create(:page_view, user_id: user.id, article_id: second_article.id)
+        end
         sign_in user
         get "/sidebars/home"
         expect(response.body).not_to include(CGI.escapeHTML(second_article.title))
+      end
+
+      it "only considers the most recently viewed articles from the user activity store" do
+        recent_article = create(:article, comments_count: 2)
+        older_article = create(:article, comments_count: 2)
+        recently_viewed = Array.new(SidebarsController::RECENTLY_VIEWED_ARTICLE_LIMIT) do |i|
+          [recent_article.id, i.minutes.ago, 60]
+        end
+        UserActivity.find_or_create_by(user_id: user.id)
+          .update!(recently_viewed_articles: recently_viewed + [[older_article.id, 1.day.ago, 60]])
+        sign_in user
+        get "/sidebars/home"
+        expect(response.body).to include(CGI.escapeHTML(recent_article.title))
+        expect(response.body).not_to include(CGI.escapeHTML(older_article.title))
+      end
+
+      it "does not query the page_views table" do
+        UserActivity.find_or_create_by(user_id: user.id)
+          .update!(recently_viewed_articles: [[article.id, 1.hour.ago, 60]])
+        sign_in user
+        page_view_queries = 0
+        counter = lambda do |_name, _started, _finished, _unique_id, payload|
+          page_view_queries += 1 if payload[:sql].include?("\"page_views\"")
+        end
+
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+          get "/sidebars/home"
+        end
+
+        expect(page_view_queries).to eq(0)
       end
 
       it "does not include a 2 comment article if not recently viewed" do
@@ -121,6 +164,326 @@ RSpec.describe "Sidebars" do
         sign_in user
         get "/sidebars/home"
         expect(response.body).not_to include(CGI.escapeHTML(second_article.title))
+      end
+
+      it "factors shared published_at window out of the OR disjunction in the active discussions query" do
+        sign_in user
+        queries = []
+        callback = lambda do |_name, _started, _finished, _unique_id, payload|
+          sql = payload[:sql].to_s
+          queries << sql if sql.include?("FROM \"articles\"") && sql.include?("last_comment_at")
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/sidebars/home"
+        end
+
+        expect(queries.size).to eq(1)
+        expect(queries.first.scan("published_at >").size).to eq(1)
+        expect(queries.first.scan("published_at <=").size).to eq(1)
+      end
+
+      it "omits the empty tag overlap predicate when the user follows no tags" do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("OPTIMIZED_TAGGABLE_QUERY").and_return("true")
+        user_without_tags = create(:user)
+        featured_article = create(:article, featured: true)
+        unviewed_article = create(:article, comments_count: 2, score: 10)
+        unviewed_article.update_columns(language: "en")
+        sign_in user_without_tags
+
+        queries = []
+        callback = lambda do |_name, _started, _finished, _unique_id, payload|
+          sql = payload[:sql].to_s
+          queries << sql if sql.include?("FROM \"articles\"") && sql.include?("last_comment_at")
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/sidebars/home"
+        end
+
+        expect(response.body).to include(CGI.escapeHTML(featured_article.title))
+        expect(response.body).not_to include(CGI.escapeHTML(unviewed_article.title))
+        expect(queries.size).to eq(1)
+        expect(queries.first).not_to include("tags_array &&")
+      end
+
+      it "includes language-filtered active discussions for no-tag users when OPTIMIZED_TAGGABLE_QUERY is unset" do
+        user_without_tags = create(:user)
+        sign_in user_without_tags
+
+        get "/sidebars/home"
+
+        expect(response.body).to include(CGI.escapeHTML(article.title))
+      end
+    end
+
+    context "when upcoming elevated events exist and the feature flag is absent (default)" do
+      let(:user) { create(:user) }
+
+      before do
+        create(
+          :event,
+          title: "Elevated Upcoming Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+      end
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      it "hides elevated events and skips Event queries for signed-out and signed-in users", :aggregate_failures do
+        expect(FeatureFlag.exist?(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)).to be(false)
+        allow(Event).to receive(:published).and_call_original
+
+        get "/sidebars/home"
+        expect(response.body).not_to include("upcoming-events")
+        expect(response.body).not_to include("Elevated Upcoming Event")
+
+        sign_in user
+        get "/sidebars/home"
+        expect(response.body).not_to include("upcoming-events")
+        expect(response.body).not_to include("Elevated Upcoming Event")
+        expect(Event).not_to have_received(:published)
+      end
+
+      it "keeps the third billboard sticky when elevated events are hidden", :aggregate_failures do
+        create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+        sign_in user
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.at_css("#upcoming-events")).to be_nil
+        sticky_billboard = doc.at_css("#sticky-billboard")
+        expect(sticky_billboard).to be_present
+        expect(sticky_billboard["class"].to_s.split).to include("sidebar-sticky-element")
+      end
+    end
+
+    context "when upcoming elevated events exist and the feature flag is enabled for a single user" do
+      let(:enabled_user) { create(:user) }
+      let(:other_user) { create(:user) }
+
+      before do
+        create(
+          :event,
+          title: "Elevated Upcoming Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+      end
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      it "renders elevated events only for the user enabled via FeatureFlag::Actor", :aggregate_failures do
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG, FeatureFlag::Actor[enabled_user])
+
+        sign_in enabled_user
+        get "/sidebars/home"
+        expect(response.body).to include("Elevated Upcoming Event")
+
+        sign_in other_user
+        get "/sidebars/home"
+        expect(response.body).not_to include("Elevated Upcoming Event")
+
+        sign_out other_user
+        get "/sidebars/home"
+        expect(response.body).not_to include("Elevated Upcoming Event")
+      end
+
+      it "renders elevated events only for the user enabled directly via the User actor", :aggregate_failures do
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG, enabled_user)
+
+        sign_in enabled_user
+        get "/sidebars/home"
+        expect(response.body).to include("Elevated Upcoming Event")
+
+        sign_in other_user
+        get "/sidebars/home"
+        expect(response.body).not_to include("Elevated Upcoming Event")
+      end
+    end
+
+    context "when upcoming elevated events exist and the feature flag is enabled globally" do
+      let!(:elevated_upcoming_event) do
+        create(
+          :event,
+          title: "Elevated Upcoming Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+      end
+
+      before do
+        create(
+          :event,
+          title: "Non-Elevated Upcoming Event",
+          elevated: false,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+        create(
+          :event,
+          title: "Elevated Past Event",
+          elevated: true,
+          published: true,
+          start_time: 2.days.ago,
+          end_time: 1.day.ago,
+        )
+        create(
+          :event,
+          title: "Unpublished Elevated Event",
+          elevated: true,
+          published: false,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      it "includes elevated upcoming event" do
+        get "/sidebars/home"
+        expect(response.body).to include("Elevated Upcoming Event")
+      end
+
+      it "does not include non-elevated upcoming event" do
+        get "/sidebars/home"
+        expect(response.body).not_to include("Non-Elevated Upcoming Event")
+      end
+
+      it "does not include elevated past event" do
+        get "/sidebars/home"
+        expect(response.body).not_to include("Elevated Past Event")
+      end
+
+      it "does not include unpublished elevated event" do
+        get "/sidebars/home"
+        expect(response.body).not_to include("Unpublished Elevated Event")
+      end
+
+      it "renders the event type badge and contextual headline for upcoming livestream" do
+        get "/sidebars/home"
+        expect(response.body).to include("Upcoming Livestreams")
+        expect(response.body).to include("Live Stream")
+        expect(response.body).not_to include("sidebar-event-item__cover")
+      end
+
+      it "renders the cover image when attached to an elevated event" do
+        elevated_upcoming_event.update!(
+          cover_image: Rack::Test::UploadedFile.new(
+            Rails.root.join("spec/fixtures/files/800x600.png"),
+            "image/png",
+          ),
+        )
+        get "/sidebars/home"
+        expect(response.body).to include("sidebar-event-item__cover")
+        expect(response.body).to include(elevated_upcoming_event.cover_image.url)
+      end
+
+      it "renders contextual headline 'Live and Upcoming Challenges' when both live and upcoming challenges exist" do
+        elevated_upcoming_event.update!(type_of: "challenge")
+        create(:event, title: "Live Challenge Event", type_of: "challenge", elevated: true, published: true,
+                       start_time: 1.hour.ago, end_time: 1.day.from_now)
+        get "/sidebars/home"
+        expect(response.body).to include("Live and Upcoming Challenges")
+        expect(response.body).to include("Challenge")
+        expect(response.body).to include("LIVE")
+      end
+
+      it "renders contextual headline 'Live and Upcoming Events' when different event types exist with one live" do
+        create(:event, title: "Live Challenge Event", type_of: "challenge", elevated: true, published: true,
+                       start_time: 1.hour.ago, end_time: 1.day.from_now)
+        get "/sidebars/home"
+        expect(response.body).to include("Live and Upcoming Events")
+        expect(response.body).to include("Challenge")
+        expect(response.body).to include("Live Stream")
+      end
+
+      it "places the events card last in the sidebar and makes it the sticky element", :aggregate_failures do
+        create(:tag, name: "rubymagoo")
+        allow(Settings::General).to receive(:sidebar_tags).and_return(["rubymagoo"])
+        create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        aside = doc.at_css("aside#sidebar-additional")
+        children = aside.element_children
+        expect(children.last["id"]).to eq("upcoming-events")
+        expect(children.last["class"].to_s.split).to include("sidebar-sticky-element")
+
+        sticky_billboard = doc.at_css("#sticky-billboard")
+        expect(sticky_billboard).to be_present
+        expect(sticky_billboard["class"].to_s.split).not_to include("sidebar-sticky-element")
+      end
+
+      it "keeps the third billboard sticky when the flag is enabled but no upcoming elevated events exist",
+         :aggregate_failures do
+        elevated_upcoming_event.destroy!
+        create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.at_css("#upcoming-events")).to be_nil
+        sticky_billboard = doc.at_css("#sticky-billboard")
+        expect(sticky_billboard).to be_present
+        expect(sticky_billboard["class"].to_s.split).to include("sidebar-sticky-element")
+      end
+    end
+
+    context "with query caching enabled" do
+      let(:memory_store) { ActiveSupport::Cache.lookup_store(:memory_store) }
+
+      before do
+        allow(Rails).to receive(:cache).and_return(memory_store)
+        allow(memory_store).to receive(:fetch).and_call_original
+        Rails.cache.clear
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+        Rails.cache.clear
+      end
+
+      it "caches upcoming elevated events and does not query database repeatedly", :aggregate_failures do
+        create(
+          :event,
+          title: "Cached Elevated Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+
+        # First hit should call the block and query DB
+        get "/sidebars/home"
+        expect(memory_store).to have_received(:fetch).with("upcoming_elevated_events", expires_in: 5.minutes).once
+        expect(response.body).to include("Cached Elevated Event")
+
+        # Second hit should fetch from cache and avoid DB hit
+        allow(Event).to receive(:published).and_call_original
+        get "/sidebars/home"
+        expect(memory_store).to have_received(:fetch).with("upcoming_elevated_events", expires_in: 5.minutes).twice
+        expect(Event).not_to have_received(:published)
+        expect(response.body).to include("Cached Elevated Event")
       end
     end
   end

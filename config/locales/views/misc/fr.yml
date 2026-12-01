@@ -112,6 +112,7 @@ fr:
         views: Views
       reactions_history: "Historique des réactions"
       by: par
+      gem: Pépite
       top_contributors:
         heading: Meilleurs participants
     sticky:
@@ -130,4 +131,5 @@ fr:
           description: All videos on %{community}
       heading: "%{community} en Vidéo"
       beta_html: "<strong>Vidéo est en bêta:</strong> %{contact}"
+      max_file_size: "Taille maximale du fichier : %{size}."
       upload: "🎥 Télécharger un fichier vidéo 🙌"

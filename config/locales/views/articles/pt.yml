@@ -4,6 +4,10 @@ pt:
     articles:
       meta:
         description: Um artigo da comunidade
+      ai_disclosure:
+        no_ai_description: Escrito sem assistência de IA.
+        some_ai_description: O autor divulgou o uso de ferramentas de IA para auxiliar na escrita deste post.
+        fully_autonomous_description: O autor divulgou que este post foi gerado de forma autônoma por IA.
       actions:
         aria_label: Ações do artigo
       comments:
@@ -26,6 +30,11 @@ pt:
           oldest_html: Comentários mais antigos %{num}
         num: "(%{num})"
         subscribe: Inscrever
+      comment_cue:
+        zero: Está silencioso por aqui... quase silencioso demais. Seja o pioneiro e inicie a conversa!
+        few: Algumas pessoas já estão conversando. Não as deixe na mão—dê sua opinião!
+        many: A seção de comentários está bombando. 🔥 Entre na conversa e dê seu pitaco!
+        close: Fechar
       conduct:
         aria_label: Controles de conduta
         code: Código de Conduta

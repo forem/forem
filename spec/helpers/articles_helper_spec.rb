@@ -17,6 +17,11 @@ describe ArticlesHelper do
       expect(host).to eq "Medium"
     end
 
+    it "does not brand unrelated hosts that merely contain 'medium.com'" do
+      host = helper.get_host_without_www("https://premedium.com")
+      expect(host).to eq "premedium.com"
+    end
+
     it "can handle urls without schemes" do
       host = helper.get_host_without_www("www.example.com")
       expect(host).to eq "example.com"
@@ -67,6 +72,146 @@ describe ArticlesHelper do
 
     it "returns nil if there is no timestamp" do
       expect(helper.utc_iso_timestamp(nil)).to be_nil
+    end
+  end
+
+  describe ".comment_cue_message" do
+    it "returns the zero-comment copy when count is 0" do
+      expect(helper.comment_cue_message(0))
+        .to eq(I18n.t("views.articles.comment_cue.zero"))
+    end
+
+    it "returns the few-comments copy for 1..10" do
+      [1, 5, 10].each do |count|
+        expect(helper.comment_cue_message(count))
+          .to eq(I18n.t("views.articles.comment_cue.few"))
+      end
+    end
+
+    it "returns the many-comments copy when count exceeds 10" do
+      [11, 50, 999].each do |count|
+        expect(helper.comment_cue_message(count))
+          .to eq(I18n.t("views.articles.comment_cue.many"))
+      end
+    end
+
+    it "treats nil as zero comments" do
+      expect(helper.comment_cue_message(nil))
+        .to eq(I18n.t("views.articles.comment_cue.zero"))
+    end
+  end
+
+  describe "#has_vid?" do
+    let(:article) { build(:article, processed_html: "<p>Hello world</p>", comments_count: 1) }
+
+    it "returns true when article processed_html contains youtube without calling comments_blob" do
+      article.processed_html = '<iframe src="https://www.youtube.com/embed/123"></iframe>'
+      allow(article).to receive(:comments_blob)
+
+      expect(helper.has_vid?(article)).to be(true)
+      expect(article).not_to have_received(:comments_blob)
+    end
+
+    it "checks already-loaded comment trees in memory, including nested replies" do
+      root = build(:comment, body_markdown: "Nice post")
+      reply = build(:comment, body_markdown: "Check out https://www.youtube.com/watch?v=abc")
+      allow(Comments::Tree).to receive(:for_commentable).and_return({ root => { reply => {} } })
+      article.comment_tree(limit: 10, order: "top", include_negative: false)
+      allow(article).to receive(:comments_blob)
+
+      expect(helper.has_vid?(article)).to be(true)
+      expect(article).not_to have_received(:comments_blob)
+    end
+
+    it "returns false from loaded comment trees without youtube links" do
+      allow(Comments::Tree).to receive(:for_commentable).and_return({ build(:comment, body_markdown: "hi") => {} })
+      article.comment_tree(limit: 10, order: "top", include_negative: false)
+      allow(article).to receive(:comments_blob)
+
+      expect(helper.has_vid?(article)).to be(false)
+      expect(article).not_to have_received(:comments_blob)
+    end
+
+    it "returns false without calling comments_blob when comment counts are zero" do
+      article.comments_count = 0
+      article.displayed_comments_count = 0
+      allow(article).to receive(:comments_blob)
+
+      expect(helper.has_vid?(article)).to be(false)
+      expect(article).not_to have_received(:comments_blob)
+    end
+
+    it "falls back to article.comments_blob when no comment tree has been loaded" do
+      allow(article).to receive(:comments_blob).and_return("watch on youtube")
+
+      expect(helper.has_vid?(article)).to be(true)
+    end
+  end
+
+  describe "#should_show_updated_on?" do
+    let(:article) do
+      build(
+        :article,
+        published_from_feed: false,
+        published_at: 1.hour.ago,
+        edited_at: Time.current,
+      ).tap { |a| a.published = true }
+    end
+
+    it "returns false when not published" do
+      article.published = false
+      expect(helper.should_show_updated_on?(article)).to be false
+    end
+
+    it "returns false when published from feed" do
+      article.published_from_feed = true
+      expect(helper.should_show_updated_on?(article)).to be false
+    end
+
+    it "returns false when edited_at is missing" do
+      article.edited_at = nil
+      expect(helper.should_show_updated_on?(article)).to be false
+    end
+
+    it "returns false when published_at is missing" do
+      article.published_at = nil
+      expect(helper.should_show_updated_on?(article)).to be false
+    end
+
+    it "returns true when edited_at is after published_at on the same day" do
+      article.published_at = Time.current.beginning_of_day + 1.hour
+      article.edited_at = article.published_at + 10.minutes
+      expect(helper.should_show_updated_on?(article)).to be true
+    end
+
+    it "returns true when edited_at is after published_at on a later day" do
+      article.published_at = 1.day.ago
+      article.edited_at = Time.current
+      expect(helper.should_show_updated_on?(article)).to be true
+    end
+
+    it "returns false when edited_at is before or equal to published_at" do
+      article.published_at = Time.current
+      article.edited_at = 1.day.ago
+      expect(helper.should_show_updated_on?(article)).to be false
+    end
+  end
+
+  describe "#stack_mobile_article_actions?" do
+    it "returns false for short author names without an organization" do
+      user = build(:user, name: "a" * ArticlesHelper::MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH)
+      expect(helper.stack_mobile_article_actions?(user, nil)).to be false
+    end
+
+    it "returns true when the author name exceeds the inline threshold" do
+      user = build(:user, name: "a" * (ArticlesHelper::MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH + 1))
+      expect(helper.stack_mobile_article_actions?(user, nil)).to be true
+    end
+
+    it "returns true when an organization is present even for a short author name" do
+      user = build(:user, name: "Ada")
+      organization = build(:organization)
+      expect(helper.stack_mobile_article_actions?(user, organization)).to be true
     end
   end
 end

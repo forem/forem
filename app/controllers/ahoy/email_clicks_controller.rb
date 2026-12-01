@@ -1,5 +1,7 @@
 module Ahoy
   class EmailClicksController < ApplicationController
+    EMAIL_CLICK_INTEREST_BLEND_FACTOR = 0.025
+
     skip_before_action :verify_authenticity_token # Signitures are used to verify requests here
     before_action :verify_signature
 
@@ -11,10 +13,12 @@ module Ahoy
         controller: self
       }
       AhoyEmail::Utils.publish(:click, data)
-      track_billboard if params[:bb].present?
-      record_feed_event if @url.present?
+      user = EmailMessage.find_by(token: @token)&.user
       
-      if (user = EmailMessage.find_by(token: @token)&.user)
+      track_billboard(user) if params[:bb].present?
+      record_feed_event(user) if @url.present?
+      
+      if user
         user.update_presence!
         Users::RecordFieldTestEventWorker.perform_async(user.id, AbExperiment::GoalConversionHandler::USER_CLICKS_EMAIL_LINK_GOAL)
       end
@@ -40,11 +44,12 @@ module Ahoy
       params.permit(:t, :c, :u, :s, :bb)
     end
 
-    def track_billboard
+    def track_billboard(user)
       BillboardEvent.create(billboard_id: ahoy_params[:bb].to_i,
                             category: "click",
-                            user_id: current_user&.id,
-                            context_type: "email")
+                            user_id: user&.id || current_user&.id,
+                            context_type: "email",
+                            user_agent: request.user_agent)
       update_billboard_counts
     rescue StandardError => e
       Rails.logger.error "Error processing billboard click: #{e.message}"
@@ -54,26 +59,40 @@ module Ahoy
       billboard = Billboard.find_by(id: ahoy_params[:bb].to_i)
       return unless billboard
 
-      num_impressions = billboard.billboard_events.impressions.sum(:counts_for)
-      num_clicks = billboard.billboard_events.clicks.sum(:counts_for)
+      # One pass over the billboard's events instead of one SUM query per tally.
+      # Shares the worker's columns so the /ahoy/click path tallies identically.
+      num_impressions, num_clicks, num_seconds_visible =
+        billboard.billboard_events.pick(*Billboards::TrackEmailClickWorker::TALLY_COLUMNS)
       rate = num_impressions.positive? ? (num_clicks.to_f / num_impressions) : 0
       billboard.update_columns(
         success_rate: rate,
         clicks_count: num_clicks,
         impressions_count: num_impressions,
+        seconds_visible: num_seconds_visible,
       )
     end
 
-    def record_feed_event
-      path = URI.parse(@url).path
+    def record_feed_event(user)
+      uri = URI.parse(@url)
+      path = uri.path
+      query_params = uri.query ? Rack::Utils.parse_query(uri.query) : {}
+      feed_config_id = Integer(query_params["fc"], exception: false)
+
       article = Article.find_by(path: path)
       return unless article
+      
+      user_id = user&.id || current_user&.id
 
       FeedEvent.create(article_id: article.id,
-                       user_id: current_user&.id,
+                       user_id: user_id,
                        article_position: 1,
                        category: "click",
-                       context_type: "email")
+                       context_type: "email",
+                       feed_config_id: feed_config_id)
+                       
+      if user_id
+        UpdateUserInterestEmbeddingWorker.perform_async(user_id, article.id, EMAIL_CLICK_INTEREST_BLEND_FACTOR)
+      end
     rescue StandardError => e
       Rails.logger.error "Error processing feed click: #{e.message}"
     end

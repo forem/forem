@@ -1,16 +1,34 @@
 /* global userData */
-// This is currently a duplicate of app/assets/javascript/initializers/initializeBillboardVisibility.
-export function initializeBillboardVisibility() {
-  const billboards = document.querySelectorAll('[data-display-unit]');
+import { isBotUserAgent } from '@utilities/isBot';
+import { maybeLoadEventSignupButtons } from '@utilities/eventSignupButtonsLoader';
+import {
+  mountBillboardShadowHosts,
+  findClosestInEventPath,
+} from '../utilities/billboardShadowDom';
+import { syncAndObserveStreamEmbeds } from '../utilities/syncStreamEmbedDomains';
 
-  if (billboards && billboards.length == 0) {
+const billboardClickHandlers = new WeakMap();
+// Billboards whose data-type-of value is rendered as "partner" (the external
+// type) are the ones the "display sponsors" setting controls.
+const SPONSORED_TYPES = ['external', 'partner'];
+
+// This is currently a duplicate of app/assets/javascript/initializers/initializeBillboardVisibility.
+// Pass a root element to limit the work to billboards that were just inserted.
+export function initializeBillboardVisibility(root = document) {
+  const billboards = root.querySelectorAll('[data-display-unit]');
+
+  if (billboards.length === 0) {
     return;
   }
 
   const user = userData();
 
   billboards.forEach((ad) => {
-    if (user && !user.display_sponsors && ad.dataset['typeOf'] == 'external') {
+    if (
+      user &&
+      !user.display_sponsors &&
+      SPONSORED_TYPES.includes(ad.dataset['typeOf'])
+    ) {
       ad.classList.add('hidden');
     } else {
       ad.classList.remove('hidden');
@@ -19,12 +37,18 @@ export function initializeBillboardVisibility() {
 }
 
 export function executeBBScripts(el) {
+  mountBillboardShadowHosts(el);
+
   const scriptElements = el.getElementsByTagName('script');
   let originalElement, copyElement, parentNode, nextSibling, i;
 
   for (i = 0; i < scriptElements.length; i++) {
     originalElement = scriptElements[i];
-    if (!originalElement) {
+    if (
+      !originalElement ||
+      originalElement.hasAttribute?.('data-billboard-shadow-bootstrap') ||
+      originalElement.hasAttribute?.('data-billboard-script')
+    ) {
       continue;
     }
     copyElement = document.createElement('script');
@@ -40,6 +64,8 @@ export function executeBBScripts(el) {
     parentNode.removeChild(originalElement);
     parentNode.insertBefore(copyElement, nextSibling);
   }
+
+  syncAndObserveStreamEmbeds(el);
 }
 
 export function implementSpecialBehavior(element) {
@@ -54,16 +80,94 @@ export function implementSpecialBehavior(element) {
   }
 }
 
-export function observeBillboards() {
-  const observer = new IntersectionObserver(
+// Billboards in a placement area configured as "hidden by default" render with
+// data-placement-hidden="true" and record no impressions until revealed.
+function isBillboardPlacementHidden(billboard) {
+  return billboard.dataset.placementHidden === 'true';
+}
+
+// Revealed areas are remembered on #page-content so the state is shared by
+// every separately bundled pack, and is forgotten when InstantClick swaps in
+// the next page's content.
+function revealedPlacementAreasHolder() {
+  return document.getElementById('page-content') || document.body;
+}
+
+function revealedPlacementAreas() {
+  const areas =
+    revealedPlacementAreasHolder().dataset.revealedBillboardPlacements;
+  return areas ? areas.split(' ') : [];
+}
+
+function revealPendingBillboardPlacements() {
+  const areas = revealedPlacementAreas();
+  const revealed = [];
+  if (areas.length === 0) {
+    return revealed;
+  }
+
+  document
+    .querySelectorAll('[data-display-unit][data-placement-hidden="true"]')
+    .forEach((billboard) => {
+      if (areas.includes(billboard.dataset.placementArea)) {
+        billboard.dataset.placementHidden = 'false';
+        revealed.push(billboard);
+      }
+    });
+  return revealed;
+}
+
+/**
+ * Reveals billboards in a placement area configured as "hidden by default",
+ * including ones that finish loading after this call. A revealed billboard
+ * records its impression once it is actually in view, like any other billboard.
+ * Exposed as window.Forem.revealBillboardPlacement.
+ *
+ * @param {string} placementArea The placement area to reveal, e.g. "post_sidebar"
+ */
+export function revealBillboardPlacement(placementArea) {
+  if (!placementArea) {
+    return;
+  }
+
+  const areas = revealedPlacementAreas();
+  if (!areas.includes(placementArea)) {
+    revealedPlacementAreasHolder().dataset.revealedBillboardPlacements = [
+      ...areas,
+      placementArea,
+    ].join(' ');
+  }
+
+  // A fresh observer always reports the current intersection, so a revealed
+  // billboard that is already on screen counts without needing to scroll.
+  const observer = createImpressionObserver();
+  revealPendingBillboardPlacements().forEach((billboard) =>
+    observer.observe(billboard),
+  );
+}
+
+function createImpressionObserver() {
+  return new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          const elem = entry.target;
-          if (entry.intersectionRatio >= 0.25) {
-            setTimeout(() => {
+        const elem = entry.target;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.25) {
+          elem.dataset.isBillboardVisible = 'true';
+          setTimeout(() => {
+            if (
+              elem.dataset.isBillboardVisible === 'true' &&
+              !isBillboardPlacementHidden(elem)
+            ) {
               trackAdImpression(elem);
-            }, 200);
+              startPollingBillboard(elem);
+            }
+          }, 200);
+        } else {
+          elem.dataset.isBillboardVisible = 'false';
+          const intervalId = elem.dataset.pollingIntervalId;
+          if (intervalId) {
+            clearInterval(Number(intervalId));
+            elem.removeAttribute('data-polling-interval-id');
           }
         }
       });
@@ -74,12 +178,25 @@ export function observeBillboards() {
       threshold: 0.25,
     },
   );
+}
 
+export function observeBillboards() {
+  // Billboards render asynchronously, so one may arrive after its placement
+  // area was already revealed on this page.
+  revealPendingBillboardPlacements();
+  maybeLoadEventSignupButtons();
+
+  const observer = createImpressionObserver();
   document.querySelectorAll('[data-display-unit]').forEach((ad) => {
     const currentPath = window.location.pathname;
     observer.observe(ad);
-    ad.removeEventListener('click', trackAdClick, false);
-    ad.addEventListener('click', () => trackAdClick(ad, event, currentPath));
+    const existingHandler = billboardClickHandlers.get(ad);
+    if (existingHandler) {
+      ad.removeEventListener('click', existingHandler, false);
+    }
+    const clickHandler = (e) => trackAdClick(ad, e, currentPath);
+    billboardClickHandlers.set(ad, clickHandler);
+    ad.addEventListener('click', clickHandler);
   });
 }
 
@@ -90,10 +207,7 @@ function showDelayed() {
 }
 
 function trackAdImpression(adBox) {
-  const isBot =
-    /bot|google|baidu|bing|msn|duckduckbot|teoma|slurp|yandex/i.test(
-      navigator.userAgent,
-    ); // is crawler
+  const isBot = isBotUserAgent(navigator.userAgent);
   const adSeen = adBox.dataset.impressionRecorded;
   if (isBot || adSeen) {
     return;
@@ -108,6 +222,7 @@ function trackAdImpression(adBox) {
       context_type: adBox.dataset.contextType,
       category: adBox.dataset.categoryImpression,
       article_id: adBox.dataset.articleId,
+      user_agent: navigator.userAgent,
     },
   };
 
@@ -121,13 +236,56 @@ function trackAdImpression(adBox) {
       body: JSON.stringify(dataBody),
       credentials: 'same-origin',
     })
+    .then((response) => {
+      if (response && response.ok && typeof response.json === 'function') {
+        return response.json();
+      }
+    })
+    .then((data) => {
+      if (data && data.id) {
+        adBox.dataset.eventId = data.id;
+      }
+    })
     .catch((error) => console.error(error));
 
   adBox.dataset.impressionRecorded = true;
 }
 
+function updateBillboardImpressionTime(adBox) {
+  const eventId = adBox.dataset.eventId;
+  if (!eventId) {
+    return;
+  }
+
+  const tokenMeta = document.querySelector("meta[name='csrf-token']");
+  const csrfToken = tokenMeta && tokenMeta.getAttribute('content');
+
+  window.fetch(`/bb_tabulations/${eventId}`, {
+    method: 'PATCH',
+    headers: {
+      'X-CSRF-Token': csrfToken,
+      'Content-Type': 'application/json',
+    },
+    credentials: 'same-origin',
+  }).catch((error) => console.error(error));
+}
+
+function startPollingBillboard(adBox) {
+  if (adBox.dataset.pollingIntervalId) {
+    return; // Already polling
+  }
+
+  const intervalId = setInterval(() => {
+    if (document.visibilityState === 'visible' && adBox.dataset.isBillboardVisible === 'true') {
+      updateBillboardImpressionTime(adBox);
+    }
+  }, 10000);
+
+  adBox.dataset.pollingIntervalId = intervalId;
+}
+
 function trackAdClick(adBox, event, currentPath) {
-  if (!event.target.closest("a")) {
+  if (!findClosestInEventPath(event, 'a')) {
     return;
   }
 
@@ -137,6 +295,7 @@ function trackAdClick(adBox, event, currentPath) {
       context_type: adBox.dataset.contextType,
       category: adBox.dataset.categoryClick,
       article_id: adBox.dataset.articleId,
+      user_agent: navigator.userAgent,
     },
   };
 
@@ -164,9 +323,7 @@ function trackAdClick(adBox, event, currentPath) {
     localStorage.setItem("last_interacted_billboard", JSON.stringify(dataBody));
   }
 
-  const isBot = /bot|google|baidu|bing|msn|duckduckbot|teoma|slurp|yandex/i.test(
-    navigator.userAgent
-  );
+  const isBot = isBotUserAgent(navigator.userAgent);
   const adClicked = adBox.dataset.clickRecorded;
   if (isBot || adClicked) {
     return;

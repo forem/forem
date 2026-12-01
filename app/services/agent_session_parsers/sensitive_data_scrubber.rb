@@ -18,13 +18,13 @@ module AgentSessionParsers
 
       # === Code hosting & CI/CD ===
       { name: "GitHub Token", regex: /(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,}/ },
-      { name: "GitHub Fine-Grained Token", regex: /github_pat_[A-Za-z0-9_]{22,}/ },
+      { name: "GitHub Fine-Grained Token", regex: /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9_]{59,}/ },
       { name: "GitLab Token", regex: /glpat-[A-Za-z0-9\-_]{20,}/ },
       { name: "Bitbucket Token", regex: /ATBB[A-Za-z0-9]{32,}/ },
       { name: "CircleCI Token", regex: /circle-token\s*[=:]\s*[A-Za-z0-9]{40}/ },
       { name: "Travis CI Token", regex: /travis-token\s*[=:]\s*[A-Za-z0-9]{22}/ },
-      { name: "Heroku API Key", regex: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/,
-        context: /heroku/i },
+      { name: "Heroku API Key",
+        regex: /(?:heroku[_\s-]*(?:api[_\s-]*)?key|heroku[_\s-]*token)\s*[=:]\s*["']?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}["']?/i }, # rubocop:disable Layout/LineLength
       { name: "Vercel Token", regex: /vercel_[A-Za-z0-9]{24}/ },
       { name: "Netlify Token", regex: /netlify_[A-Za-z0-9]{40,}/ },
 
@@ -99,6 +99,19 @@ module AgentSessionParsers
 
     def scrub
       messages = @data["messages"] || []
+      if (native_counts = ForemNative.scrub_agent_session_messages(messages))
+        redactions = native_counts.map do |name, count|
+          Redaction.new(pattern_name: name, match_count: count)
+        end
+        return Result.new(scrubbed_data: @data, redactions: redactions)
+      end
+
+      legacy_scrub(messages)
+    end
+
+    private
+
+    def legacy_scrub(messages)
       messages.each { |msg| scrub_message(msg) }
 
       redactions = @redaction_counts
@@ -107,8 +120,6 @@ module AgentSessionParsers
 
       Result.new(scrubbed_data: @data, redactions: redactions)
     end
-
-    private
 
     def scrub_message(message)
       (message["content"] || []).each do |block|
@@ -129,6 +140,16 @@ module AgentSessionParsers
     end
 
     def scrub_text(text, tool_output: false)
+      if (native_result = ForemNative.scrub_sensitive_text_with_counts(text, tool_output: tool_output))
+        scrubbed, counts = native_result
+        counts.each { |name, count| @redaction_counts[name] += count }
+        return scrubbed
+      end
+
+      legacy_scrub_text(text, tool_output: tool_output)
+    end
+
+    def legacy_scrub_text(text, tool_output: false)
       PATTERNS.each do |pattern|
         next if tool_output && SKIP_IN_TOOL_OUTPUT.include?(pattern[:name])
 

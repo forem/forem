@@ -19,9 +19,13 @@
   <%= javascript_include_tag "webShare", "articlePage", "commentDropdowns", defer: true %>
 <% end %>
 
+<% if @article.type_of != "fullscreen_embed" && FeatureFlag.enabled?(:comment_cue_popup) %>
+  <%= javascript_include_tag "commentCuePopup", defer: true %>
+<% end %>
+
 <% unless internal_navigation? || user_signed_in? %>
   <script type="application/ld+json">
-    <%= @article_json_ld.to_json.html_safe %>
+    <%= structured_data_json(@article_json_ld).html_safe %>
   </script>
 <% end %>
 
@@ -30,13 +34,13 @@
   <!-- This is because of navigation via InstantClick, instantclick.io -->
   <!-- However, the crawled version of the page has the canonical in the head. -->
   <!-- This is confirmed by the canonical url inspector. See https://github.com/forem/forem/issues/9509#issuecomment-732259221. -->
-  <link rel="canonical" href="<%= @article.canonical_url.presence || app_url(@article.path) %>" />
+  <link rel="canonical" href="<%= @article.processed_canonical_url %>" />
   <meta name="description" content="<%= @article.description_and_tags %>">
   <%= meta_keywords_article(@article.cached_tag_list) %>
 <% else %>
   <%= content_for :page_meta do %>
     <link rel="preload" href="/reactions?article_id=<%= @article.id %>" as="fetch" crossorigin="same-origin">
-    <link rel="canonical" href="<%= @article.canonical_url.presence || app_url(@article.path) %>" />
+    <link rel="canonical" href="<%= @article.processed_canonical_url %>" />
     <meta name="description" content="<%= @article.description_and_tags %>">
     <%= meta_keywords_article(@article.cached_tag_list) %>
 
@@ -47,14 +51,16 @@
     <meta property="og:site_name" content="<%= community_name %>" />
     <meta name="twitter:site" content="@<%= Settings::General.social_media_handles["twitter"] %>">
     <meta name="twitter:creator" content="@<%= @user.twitter_username %>">
+    <meta name="author-trust" content="<%= @user.author_trust_score %>">
     <meta name="twitter:title" content="<%= @article.title_for_metadata %>">
     <meta name="twitter:description" content="<%= @article.description || t("views.articles.meta.description") %>">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:widgets:new-embed-design" content="on">
     <meta name="robots" content="max-snippet:-1, max-image-preview:large, max-video-preview:-1">
     <% if @article.published %>
-      <meta property="og:image" content="<%= article_social_image_url(@article) %>" />
-      <meta name="twitter:image:src" content="<%= article_social_image_url(@article) %>">
+      <% social_image_url = article_social_image_url(@article) %>
+      <meta property="og:image" content="<%= social_image_url %>" />
+      <meta name="twitter:image:src" content="<%= social_image_url %>">
     <% end %>
     <% if @article.skip_indexing? %>
       <meta name="robots" content="noindex">
@@ -90,6 +96,7 @@
           id="article-show-container"
           data-article-id="<%= @article.id %>"
           data-article-slug="<%= @article.slug %>"
+          data-article-tags="<%= @article.cached_tag_list_array.join(",") %>"
           data-author-id="<%= @article.user_id %>"
           data-author-name="<%= @article.cached_user_name %>"
           data-author-username="<%= @article.username %>"
@@ -100,7 +107,7 @@
           data-published="<%= @article.published? %>"
           data-scheduled="<%= @article.scheduled? %>"
           <%= @article.language? ? "lang=#{@article.language}" : " " %>
-          <%= @article.pinned? ? "data-pinned" : " " %>>
+          <%= @article.id == @pinned_article_id ? "data-pinned" : " " %>>
           <script>
             try {
               if(localStorage) {
@@ -141,10 +148,10 @@
             <% end %>
 
             <div class="crayons-article__header__meta">
-              <div class="flex s:items-start flex-col s:flex-row">
-                <div id="action-space" class="crayons-article__actions mb-4 s:mb-0 s:order-last"></div>
-                <div class="flex flex-1 mb-5 items-start">
-                  <div class="relative">
+              <div class="crayons-article__header__top <%= "crayons-article__header__top--stacked-mobile" if stack_mobile_article_actions?(@user, @organization) %>">
+                <div id="action-space" class="crayons-article__actions"></div>
+                <div class="crayons-article__header__author flex flex-1 items-start">
+                  <div class="relative shrink-0">
                     <% if @organization %>
                       <a href="<%= @organization.path %>"><img src="<%= @organization.profile_image_url_for(length: 50) %>" class="radius-default align-middle" width="40" height="40" alt="<%= @organization.name %> profile image"></a>
                       <a href="/<%= @user.username %>" class="absolute -right-2 -bottom-2 radius-full border border-solid border-2 border-base-inverted inline-flex">
@@ -157,6 +164,7 @@
                   <div class="pl-3 flex-1">
                     <a href="/<%= @user.username %>" class="crayons-link fw-bold"><%= @user.name %></a>
                     <%= subscription_icon(@user) %>
+                    <%= community_leader_icon(@user) %>
                     <% if @user.spam? %>
                       <span class="c-indicator c-indicator--danger">Spam</span>
                     <% end %>
@@ -166,27 +174,37 @@
                             end: "</span>".html_safe,
                             org: tag.a(@organization.name, href: @organization.path, class: "crayons-link")) %>
                     <% end %>
-                    <p class="fs-xs color-base-60">
+                    <p class="fs-xs color-base-60 flex flex-wrap items-center gap-1">
                       <% if @article.published_timestamp.present? %>
-                        <%= t("views.articles.#{@article.current_state}_html", date: local_date(@article.published_timestamp, show_year: @article.displayable_published_at.year != Time.current.year)) %>
+                        <span><%= t("views.articles.#{@article.current_state}_html", date: local_date(@article.published_timestamp, show_year: @article.displayable_published_at.year != Time.current.year)) %></span>
                       <% end %>
                       <% if @article.co_author_ids.present? %>
-                        <%= t("views.articles.co_authors_html", names: @article.co_author_name_and_path.html_safe) %>
+                        <span><%= t("views.articles.co_authors_html", names: @article.co_author_name_and_path) %></span>
                       <% end %>
 
                       <% if should_show_updated_on?(@article) %>
-                        &bull; <%= t("views.articles.edited_html", date: local_date(@article.edited_at, show_year: @article.edited_at.year != Time.current.year)) %>
+                        <span class="mx-0.5 opacity-60" aria-hidden="true">&bull;</span>
+                        <span><%= t("views.articles.edited_html", date: local_date(@article.edited_at, show_year: @article.edited_at.year != Time.current.year)) %></span>
                       <% end %>
 
                       <% if should_show_crossposted_on?(@article) %>
-                        &bull; <%= t("views.articles.crossposted.text_html",
+                        <span class="mx-0.5 opacity-60" aria-hidden="true">&bull;</span>
+                        <span><%= t("views.articles.crossposted.text_html",
                                     url: link_to(get_host_without_www(@article.canonical_url || @article.feed_source_url), @article.canonical_url || @article.feed_source_url, style: "color:#1395b8"),
                                     on: if @article.crossposted_at
                                           t("views.articles.crossposted.on_html",
                                             date: local_date(@article.originally_published_at || @article.published_at, show_year: (@article.originally_published_at || @article.published_at).year != Time.current.year))
                                         else
                                           ""
-                                        end) %>
+                                        end) %></span>
+                      <% end %>
+
+                      <% if @article.ai_disclosed? %>
+                        <span class="mx-0.5 opacity-60" aria-hidden="true">&bull;</span>
+                        <span class="crayons-hover-tooltip inline-flex items-center ai-disclosure-tag fs-xs color-base-60 cursor-help" data-tooltip="<%= t("views.articles.ai_disclosure.#{@article.ai_disclosure_level}_description") %>">
+                          <%= crayons_icon_tag "robot", width: 14, height: 14, class: "mr-1 shrink-0" %>
+                          <span><%= @article.ai_disclosure_label %></span>
+                        </span>
                       <% end %>
                     </p>
                   </div>
@@ -204,6 +222,7 @@
               
               <% if @article.type_of == "full_post" %>
                 <% cache("main-article-tags-#{@article.cached_tag_list_array.sort.join('-')}", expires_in: 72.hours) do %>
+                  <% preload_tag_colors([@article]) %>
                   <div class="spec__tags flex flex-wrap">
                     <% @article.cached_tag_list_array.each do |tag| %>
                       <%= render_tag_link(tag) %>
@@ -216,21 +235,27 @@
 
           <div class="crayons-article__main <%= "pt-0" if @article.type_of == "status" %>">
             <% if @collection %>
-              <%= render "articles/collection",
-                        rendered_article: @article,
-                        collection: @collection,
-                        articles: @collection_articles %>
+              <%= series_navigation = render "articles/collection",
+                                             rendered_article: @article,
+                                             collection: @collection,
+                                             articles: @collection_articles %>
             <% end %>
             <% if @context_note %>
               <div class="crayons-article__context-note">
                 <%= @context_note.processed_html.html_safe %>
               </div>
             <% end %>
-            <div class="crayons-article__body text-styles spec__body" data-article-id="<%= @article.id %>" id="article-body">
-              <% if @article.type_of == "status" && @article.processed_html_final.present? %>
+            <div class="crayons-article__body text-styles spec__body" data-article-id="<%= @article.id %>"
+              <% if FeatureFlag.enabled?(:comment_cue_popup) %>
+                data-cue-message="<%= comment_cue_message(@comments_count) %>"
+                data-cue-close-label="<%= t("views.articles.comment_cue.close") %>"
+              <% end %>
+              id="article-body">
+              <% article_body_html = @article.processed_html_final %>
+              <% if @article.type_of == "status" && article_body_html.present? %>
                 <% if user_signed_in? %>
                   <div class="pt-2">
-                    <%= @article.processed_html_final.html_safe %>
+                    <%= article_body_html.html_safe %>
                   </div>
                 <% else %>
                   <a href="/enter?state=new-user" class="crayons-card p-4 fs-s block mt-2">
@@ -238,27 +263,44 @@
                   </a>
                 <% end %>
               <% else %>
-                <%= @article.processed_html_final.html_safe %>
+                <%= article_body_html.html_safe %>
               <% end %>
             </div>
 
             <% if @article.long_markdown? && @collection %>
-              <%= render "articles/collection",
-                        rendered_article: @article,
-                        collection: @collection,
-                        articles: @collection_articles %>
+              <%= series_navigation %>
             <% end %>
             <% if @article.long_markdown? %>
-              <div class="below-post-bb body-billboard-container" data-async-url="<%= article_billboard_path(username: @article.username, slug: @article.slug, placement_area: :post_body_bottom) %>"></div>
+              <% show_body_bottom = !@article.billboard_location_hidden?(:post_body_bottom) %>
+              <% show_body_bottom_secondary = !@article.billboard_location_hidden?(:post_body_bottom_secondary) %>
+              <% if show_body_bottom || show_body_bottom_secondary %>
+                <div class="bb-shuffle-group js-bb-shuffle-group">
+                  <% if show_body_bottom %>
+                    <div class="below-post-bb body-billboard-container" data-async-url="<%= billboard_async_path(:post_body_bottom, article: @article) %>"></div>
+                  <% end %>
+                  <% if show_body_bottom_secondary %>
+                    <div class="below-post-bb body-billboard-container" data-async-url="<%= billboard_async_path(:post_body_bottom_secondary, article: @article) %>"></div>
+                  <% end %>
+                </div>
+              <% end %>
             <% end %>
           </div>
           <%= render "articles/full_comment_area" %>
 
         </article>
 
-        <div class="pb-4 crayons-layout__comments-billboard">
-          <div class="new-bb-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= article_billboard_path(username: @article.username, slug: @article.slug, placement_area: :post_comments) %>"></div>
-        </div>
+        <% show_post_comments = !@article.billboard_location_hidden?(:post_comments) %>
+        <% show_post_comments_secondary = !@article.billboard_location_hidden?(:post_comments_secondary) %>
+        <% if show_post_comments || show_post_comments_secondary %>
+          <div class="pb-4 crayons-layout__comments-billboard bb-shuffle-group js-bb-shuffle-group">
+            <% if show_post_comments %>
+              <div class="new-bb-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_comments, article: @article) %>"></div>
+            <% end %>
+            <% if show_post_comments_secondary %>
+              <div class="new-bb-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_comments_secondary, article: @article) %>"></div>
+            <% end %>
+          </div>
+        <% end %>
 
         <% if ApplicationConfig["SKIP_BOTTOM_CONTENT"] == "yes" %>
           <!-- Bottom content skipped via SKIP_BOTTOM_CONTENT config -->
@@ -290,13 +332,17 @@
   <% end %>
 
   <div class="fullscreen-code js-fullscreen-code"></div>
-  <%= javascript_include_tag "billboard", "localizeArticleDates", "articleReactions", defer: true %>
+  <% if user_signed_in? && FeatureFlag.enabled?(:community_favorites) %>
+    <%= javascript_include_tag "billboard", "localizeArticleDates", "articleReactions", "favoriteControls", defer: true %>
+  <% else %>
+    <%= javascript_include_tag "billboard", "localizeArticleDates", "articleReactions", defer: true %>
+  <% end %>
 
   <script>
     <%# we consider these scripts safe for embedding as they come from our code %>
     <% if has_vid?(@article) %>
       if (document.getElementsByClassName('fluidvids').length === 0) {
-        window.Fluidvids=function(a,b){"use strict";var c,d,e=b.head||b.head,f=".fluidvids-elem{position:absolute;top:0px;left:0px;width:100%;height:100%;border:none;}.fluidvids{width:100%;position:relative;}",g=function(a){return c=new RegExp("^(https?:)?//(?:"+d.join("|")+").*$","i"),c.test(a)},h=function(a){var c=b.createElement("div"),d=a.parentNode,e=100*(parseInt(a.height?a.height:a.offsetHeight,10)/parseInt(a.width?a.width:a.offsetWidth,10));d.insertBefore(c,a),a.className+=" fluidvids-elem",c.className+=" fluidvids",c.style.paddingTop=e+"%",c.appendChild(a)},i=function(){var a=b.createElement("div");a.innerHTML="<p>x</p><style>"+f+"</style>",e.appendChild(a.childNodes[1])},j=function(a){var c=a||{},e=c.selector||"iframe";d=c.players||["www.youtube.com","player.vimeo.com","clips.twitch.tv"];for(var f=b.querySelectorAll(e),j=0;j<f.length;j++){var k=f[j];g(k.src)&&h(k)}i()};return{init:j}}(window,document);
+        window.Fluidvids=function(a,b){"use strict";var c,d,e=b.head||b.head,f=".fluidvids-elem{position:absolute;top:0px;left:0px;width:100%;height:100%;border:none;}.fluidvids{width:100%;position:relative;}",g=function(a){return c=new RegExp("^(https?:)?//(?:"+d.join("|")+").*$","i"),c.test(a)},h=function(a){var c=b.createElement("div"),d=a.parentNode,attrH=a.getAttribute("height"),attrW=a.getAttribute("width"),hVal=(attrH&&!attrH.includes("%"))?parseInt(attrH,10):a.offsetHeight,wVal=(attrW&&!attrW.includes("%"))?parseInt(attrW,10):a.offsetWidth,e=(wVal&&hVal)?100*(hVal/wVal):56.25;d.insertBefore(c,a),a.className+=" fluidvids-elem",c.className+=" fluidvids",c.style.paddingTop=e+"%",c.appendChild(a)},i=function(){var a=b.createElement("div");a.innerHTML="<p>x</p><style>"+f+"</style>",e.appendChild(a.childNodes[1])},j=function(a){var c=a||{},e=c.selector||"iframe";d=c.players||["www.youtube.com","player.vimeo.com","clips.twitch.tv"];for(var f=b.querySelectorAll(e),j=0;j<f.length;j++){var k=f[j];g(k.src)&&h(k)}i()};return{init:j}}(window,document);
         Fluidvids.init({
           selector: ['iframe', 'object'], // runs querySelectorAll()
           players: ['www.youtube.com', 'player.vimeo.com', 'clips.twitch.tv'] // players to support
@@ -318,10 +364,13 @@
     <% if @article.processed_html.include?("ltag-agent-session") %>
       <%== AgentSessionTag.script %>
     <% end %>
-    <%# We should be able to make this conditional in future, but defines a global variable for now %>
-    <%== RunkitTag.script %>
+    <% if @article.processed_html.include?("ltag__event") %>
+      <%== EventTag.script %>
+    <% end %>
   </script>
-  <div class="js-billboard-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= article_billboard_path(username: @article.username, slug: @article.slug, placement_area: :post_fixed_bottom) %>"></div>
+  <% unless @article.billboard_location_hidden?(:post_fixed_bottom) %>
+    <div class="js-billboard-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_fixed_bottom, article: @article) %>"></div>
+  <% end %>
 
   <% if user_signed_in? %>
     <div id="quickie-wrapper" class="hidden">
@@ -341,11 +390,27 @@
       <div class="crayons-modal__backdrop modal-close-el"></div></div>
     </div>
     <script>
-      document.querySelectorAll(".modal-close-el").forEach((el) => {
-        el.addEventListener("click", () => {
-          document.getElementById("quickie-wrapper").classList.add("hidden");
+      (function () {
+        var wrapper = document.getElementById("quickie-wrapper");
+
+        function closeQuickieModal() {
+          wrapper.classList.add("hidden");
+          var trigger = document.getElementById("reaction-butt-boost");
+          if (trigger) {
+            trigger.focus();
+          }
+        }
+
+        document.querySelectorAll(".modal-close-el").forEach((el) => {
+          el.addEventListener("click", closeQuickieModal);
         });
-      });
+
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !wrapper.classList.contains("hidden")) {
+            closeQuickieModal();
+          }
+        });
+      })();
     </script>
   <% end %>
 <% end %>

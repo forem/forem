@@ -1,4 +1,6 @@
 module ApplicationHelper
+  include StoryCardHelper
+
   LARGE_USERBASE_THRESHOLD = 1000
 
   # @return [Hash<String, String>] the key is the timeframe name and the corresponding is the
@@ -19,6 +21,26 @@ module ApplicationHelper
   #         status.
   def user_logged_in_status
     user_signed_in? ? "logged-in" : "logged-out"
+  end
+
+  def betterstack_js_errors_dsn
+    ApplicationConfig["BETTER_STACK_JS_ERRORS_DSN"].presence
+  end
+
+  def betterstack_js_errors_enabled?
+    betterstack_js_errors_dsn.present?
+  end
+
+  def betterstack_js_errors_environment
+    ApplicationConfig["SENTRY_ENVIRONMENT"].presence
+  end
+
+  def honeybadger_js_api_key
+    ApplicationConfig["HONEYBADGER_JS_API_KEY"].presence
+  end
+
+  def honeybadger_js_enabled?
+    !betterstack_js_errors_enabled? && honeybadger_js_api_key.present?
   end
 
   # Provides a string for HTML data attributes; comprised of the response's Rails controller name
@@ -149,7 +171,7 @@ module ApplicationHelper
 
     return unless (image_url = url.presence || fallback_image)
 
-    normalized_url = Addressable::URI.parse(image_url).normalize.to_s
+    normalized_url = ForemNative.normalize_url(image_url) || legacy_normalize_url(image_url)
     Images::Optimizer.call(normalized_url, width: width, quality: quality, fetch_format: fetch_format)
   end
 
@@ -167,19 +189,35 @@ module ApplicationHelper
     CloudCoverUrl.new(url, subforem_id).call
   end
 
+  DEFAULT_TAG_COLORS = { background: "#d6d9e0", color: "#606570" }.freeze
+  private_constant :DEFAULT_TAG_COLORS
+
   def tag_colors(tag)
     if tag.respond_to?(:bg_color_hex) && tag.respond_to?(:text_color_hex)
-      { background: tag.bg_color_hex, color: tag.text_color_hex }
+      colors = { background: tag.bg_color_hex, color: tag.text_color_hex }
+      preloaded_tag_colors[tag.name] = colors if tag.respond_to?(:name) && tag.name.present?
+      colors
     else
       tag_name = tag.respond_to?(:name) ? tag.name : tag.to_s
-      Rails.cache.fetch("view-helper-#{tag_name}/tag_colors", expires_in: 5.hours) do
-        if (found_tag = Tag.select(%i[bg_color_hex text_color_hex]).find_by(name: tag_name))
-          { background: found_tag.bg_color_hex, color: found_tag.text_color_hex }
-        else
-          { background: "#d6d9e0", color: "#606570" }
-        end
-      end
+      preloaded_tag_colors[tag_name] ||=
+        Rails.cache.fetch(tag_colors_cache_key(tag_name), expires_in: 5.hours) { find_tag_colors(tag_name) }
     end
+  end
+
+  # Reads the cached colors for every tag shown in a story list in one cache round-trip,
+  # and batches any cache misses into a single Tag query instead of one per tag.
+  def preload_tag_colors(stories)
+    tag_names = Array(stories).compact.reject { |story| story.type_of == "status" }
+      .flat_map(&:cached_tag_list_array).uniq - preloaded_tag_colors.keys
+    return if tag_names.empty?
+
+    names_by_key = tag_names.index_by { |tag_name| tag_colors_cache_key(tag_name) }
+    missing_colors = nil
+    colors_by_key = Rails.cache.fetch_multi(*names_by_key.keys, expires_in: 5.hours) do |key|
+      missing_colors ||= find_tag_colors_by_name(tag_names)
+      missing_colors[names_by_key[key]]
+    end
+    colors_by_key.each { |key, colors| preloaded_tag_colors[names_by_key[key]] = colors }
   end
 
   def any_enabled_auth_providers?
@@ -187,9 +225,16 @@ module ApplicationHelper
   end
 
   def beautified_url(url)
-    url.sub(%r{\A((https?|ftp):/)?/}, "").sub(/\?.*/, "").chomp("/")
-  rescue StandardError
-    url
+    ForemNative.beautified_url(url) || legacy_beautified_url(url)
+  end
+
+  # JSON for a `<script type="application/ld+json">` block, identical to `data.to_json`. Article
+  # JSON-LD embeds the rendered article and comment HTML, so ActiveSupport's whole-document
+  # HTML-entity escaping passes are a measurable share of signed-out article renders.
+  def structured_data_json(data)
+    return data.json if data.is_a?(ForemNative::PreEncodedJson)
+
+    native_structured_data_json(data) || legacy_structured_data_json(data)
   end
 
   def org_bg_or_white(org)
@@ -258,6 +303,22 @@ module ApplicationHelper
             style: "display: inline;"
   end
 
+  def community_leader_icon(user)
+    return unless FeatureFlag.enabled?(:community_favorites)
+    return unless user.try(:cached_community_leader?)
+
+    image_tag("community-leader-icon.svg",
+              alt: t("views.leadership.icon.leader_alt"),
+              class: "community-leader-icon")
+  end
+
+  def should_render_favorited_marker?(favoritable)
+    return false unless favoritable.try(:favorited_by_user_id)
+    return false unless FeatureFlag.enabled?(:community_favorites)
+
+    true
+  end
+
   def user_colors_style(user)
     "border: 2px solid #{user.decorate.darker_color}; \
     box-shadow: 5px 6px 0px #{user.decorate.darker_color}"
@@ -310,10 +371,14 @@ module ApplicationHelper
   end
 
   def root_unless_default_subforem
+    return if Subforem.disabled_by_env?
+
     if RequestStore.store[:subforem_id].present? && (RequestStore.store[:subforem_id] == RequestStore.store[:default_subforem_id])
-      Subforem.first
+      # Domain string instead of a record to avoid an uncached query on every logged-out render;
+      # URL.url accepts either.
+      Subforem.cached_default_domain
     elsif RequestStore.store[:subforem_id].present?
-      Subforem.where(root: true).first
+      Subforem.cached_root_domain
     end
   end
 
@@ -327,7 +392,8 @@ module ApplicationHelper
   end
 
   def is_root_subforem?
-    RequestStore.store[:subforem_id].present? &&
+    !Subforem.disabled_by_env? &&
+      RequestStore.store[:subforem_id].present? &&
       RequestStore.store[:subforem_id] == RequestStore.store[:root_subforem_id]
   end
 
@@ -340,8 +406,9 @@ module ApplicationHelper
     "#{start_year} - #{current_year}"
   end
 
-  def collection_link(collection, **kwargs)
-    size_string = I18n.t("views.articles.series.size", count: collection.articles.published.from_subforem.size)
+  def collection_link(collection, size: nil, **kwargs)
+    size ||= collection.articles.published.from_subforem.size
+    size_string = I18n.t("views.articles.series.size", count: size)
     body = if collection.slug.present?
              I18n.t("views.articles.series.subtitle", slug: collection.slug,
                                                       size: size_string)
@@ -386,18 +453,35 @@ module ApplicationHelper
   end
 
   def constructed_full_url(path, subforem_id)
-    return path unless subforem_id.present?
+    return path if Subforem.disabled_by_env? || subforem_id.blank?
 
     domain = Subforem.cached_id_to_domain_hash[subforem_id]
+    return path if domain.blank?
+
     "#{URL.protocol}#{domain}#{path}"
   end
 
   def app_url(uri = nil)
+    custom_org = (defined?(request) && request&.respond_to?(:env) ? request.env["forem.custom_domain_org"] : nil)
+    if custom_org
+      URL.url(uri, custom_org.custom_domain)
+    else
+      URL.url(uri, RequestStore.store[:subforem_domain])
+    end
+  rescue StandardError
     URL.url(uri, RequestStore.store[:subforem_domain])
   end
 
-  def article_url(article)
-    URL.article(article)
+  def article_url(article, **options)
+    base_url = URL.article(article)
+    return base_url if options.blank?
+
+    uri = Addressable::URI.parse(base_url)
+    query_values = (uri.query_values || {}).merge(options.transform_keys(&:to_s).compact)
+    uri.query_values = query_values.any? ? query_values : nil
+    uri.to_s
+  rescue StandardError
+    base_url
   end
 
   def comment_url(comment)
@@ -420,8 +504,12 @@ module ApplicationHelper
     URL.organization(organization)
   end
 
+  # The pg_class estimate only moves when VACUUM/ANALYZE refreshes table stats,
+  # so serve it from the in-process cache instead of querying on every auth render.
   def estimated_user_count
-    User.registered.estimated_count
+    @estimated_user_count ||= MemoryFirstCache.fetch("estimated_user_count", redis_expires_in: 10.minutes) do
+      User.registered.estimated_count
+    end
   end
 
   def display_estimated_user_count?
@@ -444,6 +532,137 @@ module ApplicationHelper
   end
 
   def render_tag_link(tag, filled: false, monochrome: false, classes: "", path_suffix: nil)
+    native_render_tag_link(tag, filled: filled, monochrome: monochrome, classes: classes, path_suffix: path_suffix) ||
+      legacy_render_tag_link(tag, filled: filled, monochrome: monochrome, classes: classes, path_suffix: path_suffix)
+  end
+
+  def creator_settings_form?
+    return unless User.with_role(:creator).any?
+
+    creator = User.with_role(:creator).first
+    !creator.checked_code_of_conduct && !creator.checked_terms_and_conditions
+  end
+
+  # This function is responsible for adding a policy class (and possibly the hidden class).  It's
+  # applying some shortcuts to reduce the likelihood of any Cumulative Layout Shift.
+  #
+  # @param name [String,Symbol] the HTML element name (e.g. "li", "div", "a")
+  # @param record [Object] the record for which we're testing a policy
+  # @param query [Symbol, String] the query we're running on the policy
+  # @param kwargs [Hash] The arguments pass, with modifications to the given :class (see
+  #        implementation details).
+  #
+  # @yield the body of the HTML element
+  #
+  # @see ApplicationPolicy.dom_class_for
+  # @see https://api.rubyonrails.org/classes/ActionView/Helpers/TagHelper.html#method-i-content_tag
+  # @see ./app/javascript/packs/applyApplicationPolicyToggles.js
+  def application_policy_content_tag(name, record:, query:, **kwargs, &block)
+    dom_class = kwargs.delete(:class) || kwargs.delete("class") || ""
+    dom_class += " #{ApplicationPolicy.dom_classes_for(record: record, query: query)}"
+
+    content_tag(name, class: dom_class, **kwargs, &block)
+  end
+
+  def enabled_global_feature_flags
+    RequestStore.store[:enabled_global_feature_flags] ||= MemoryFirstCache.fetch("enabled_global_feature_flags", redis_expires_in: 10.minutes) do
+      FeatureFlag.all.select { |_, state| state == :on }.keys.join(" ")
+    end
+  end
+
+  def header_link(path)
+    if request.env["forem.custom_domain_org"].present?
+      URL.url(path)
+    else
+      path
+    end
+  end
+
+  def header_sign_up_link(path)
+    if request.env["forem.custom_domain_org"].present?
+      URL.url(path)
+    else
+      subforem_aware_sign_up_url(path)
+    end
+  end
+
+  def custom_domain_main_app_url(custom_org)
+    return unless custom_org.present?
+
+    path = request.path.to_s
+    query = request.query_string.present? ? "?#{request.query_string}" : ""
+    main_path = if path == "/" || path.blank?
+                  "/#{custom_org.slug}"
+                elsif path.start_with?("/p/")
+                  "/#{custom_org.slug}#{path}"
+                elsif path.start_with?("/#{custom_org.slug}/") || path == "/#{custom_org.slug}"
+                  path
+                else
+                  "/#{custom_org.slug}#{path.start_with?('/') ? path : "/#{path}"}"
+                end
+
+    URL.url("#{main_path}#{query}")
+  end
+
+  def main_stylesheets_fingerprint
+    @main_stylesheets_fingerprint ||= begin
+      combined = [
+        stylesheet_path("minimal"),
+        stylesheet_path("views"),
+        stylesheet_path("crayons")
+      ].join
+      Digest::MD5.hexdigest(combined)[0..9]
+    end
+  end
+
+  private
+
+  def native_render_tag_link(tag, filled: false, monochrome: false, classes: "", path_suffix: nil)
+    return unless defined?(ForemNative) && ForemNative.respond_to?(:render_tag_link)
+    return if sub_uri_script_name_present?
+
+    tag_name, tag_route = resolve_tag_name_and_route(tag)
+    bg_hex = if tag.instance_of?(String) && (cached = preloaded_tag_colors[tag])
+               cached[:background]
+             else
+               tag_colors(tag)[:background]
+             end
+    color = bg_hex.presence || Settings::UserExperience.primary_brand_color_hex
+    ForemNative.render_tag_link(
+      tag_name,
+      tag_route,
+      color,
+      filled: filled,
+      monochrome: monochrome,
+      classes: classes,
+      path_suffix: path_suffix.nil? ? "" : path_suffix,
+    )&.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  def resolve_tag_name_and_route(tag)
+    return [tag, tag] if tag.instance_of?(String)
+
+    tag_name = if tag.respond_to?(:accessible_name)
+                 tag.accessible_name
+               elsif tag.respond_to?(:name)
+                 tag.name
+               else
+                 tag.to_s
+               end
+    tag_route = tag.respond_to?(:name) ? tag.name : tag.to_s
+    [tag_name, tag_route]
+  end
+
+  def sub_uri_script_name_present?
+    return true if respond_to?(:request) && request && !request.script_name.empty?
+    if respond_to?(:controller) && controller
+      return controller.default_url_options[:script_name].present?
+    end
+
+    respond_to?(:url_options) && url_options[:script_name].present?
+  end
+
+  def legacy_render_tag_link(tag, filled: false, monochrome: false, classes: "", path_suffix: nil)
     tag_name =
       if tag.respond_to?(:accessible_name)
         tag.accessible_name
@@ -475,31 +694,49 @@ module ApplicationHelper
     link_to(label, tag_path(tag_route) + path_suffix.to_s, options)
   end
 
-  def creator_settings_form?
-    return unless User.with_role(:creator).any?
+  # ForemNative mirrors ActiveSupport's default JSONGemEncoder, so only use it while that encoder
+  # is in place. It returns nil for Floats, Times, SafeBuffers, and other values needing as_json.
+  def native_structured_data_json(data)
+    encoding = ActiveSupport::JSON::Encoding
+    return unless encoding.json_encoder == encoding::JSONGemEncoder
 
-    creator = User.with_role(:creator).first
-    !creator.checked_code_of_conduct && !creator.checked_terms_and_conditions
+    ForemNative.encode_json(data, escape_html_entities: encoding.escape_html_entities_in_json)
   end
 
-  # This function is responsible for adding a policy class (and possibly the hidden class).  It's
-  # applying some shortcuts to reduce the likelihood of any Cumulative Layout Shift.
-  #
-  # @param name [String,Symbol] the HTML element name (e.g. "li", "div", "a")
-  # @param record [Object] the record for which we're testing a policy
-  # @param query [Symbol, String] the query we're running on the policy
-  # @param kwargs [Hash] The arguments pass, with modifications to the given :class (see
-  #        implementation details).
-  #
-  # @yield the body of the HTML element
-  #
-  # @see ApplicationPolicy.dom_class_for
-  # @see https://api.rubyonrails.org/classes/ActionView/Helpers/TagHelper.html#method-i-content_tag
-  # @see ./app/javascript/packs/applyApplicationPolicyToggles.js
-  def application_policy_content_tag(name, record:, query:, **kwargs, &block)
-    dom_class = kwargs.delete(:class) || kwargs.delete("class") || ""
-    dom_class += " #{ApplicationPolicy.dom_classes_for(record: record, query: query)}"
+  def legacy_structured_data_json(data)
+    data.to_json
+  end
 
-    content_tag(name, class: dom_class, **kwargs, &block)
+  def legacy_beautified_url(url)
+    url.sub(%r{\A((https?|ftp):/)?/}, "").sub(/\?.*/, "").chomp("/")
+  rescue StandardError
+    url
+  end
+
+  # Handles the URLs ForemNative declines (non-ASCII hosts, other schemes, dot segments, ...).
+  def legacy_normalize_url(url)
+    Addressable::URI.parse(url).normalize.to_s
+  end
+
+  def preloaded_tag_colors
+    @preloaded_tag_colors ||= {}
+  end
+
+  def tag_colors_cache_key(tag_name)
+    "view-helper-#{tag_name}/tag_colors"
+  end
+
+  def find_tag_colors(tag_name)
+    if (found_tag = Tag.select(%i[bg_color_hex text_color_hex]).find_by(name: tag_name))
+      { background: found_tag.bg_color_hex, color: found_tag.text_color_hex }
+    else
+      DEFAULT_TAG_COLORS.dup
+    end
+  end
+
+  def find_tag_colors_by_name(tag_names)
+    found = Tag.where(name: tag_names).pluck(:name, :bg_color_hex, :text_color_hex)
+      .to_h { |name, bg, text| [name, { background: bg, color: text }] }
+    tag_names.index_with { |name| found[name] || DEFAULT_TAG_COLORS.dup }
   end
 end

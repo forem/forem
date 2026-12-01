@@ -56,6 +56,36 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
       expect(notification.read).to be_truthy
     end
 
+    it "reuses the preloaded follower and filters follows by blocked to utilize the composite index" do
+      payload = follow_data(follow)
+      queries = []
+      callback = lambda do |_name, _start, _finish, _id, data|
+        next if data[:name] == "SCHEMA" || data[:cached]
+
+        queries << data[:sql]
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.call(payload)
+      end
+
+      user_selects = queries.select { |sql| sql.include?('FROM "users"') }
+      expect(user_selects.size).to eq(1)
+      expect(user_selects.first).not_to include('SELECT "users".*')
+
+      follow_select = queries.detect { |sql| sql.include?('FROM "follows"') }
+      expect(follow_select).to include('"follows"."blocked" IN (')
+      expect(follow_select).to include('SELECT "follows"."id", "follows"."follower_id" FROM "follows"')
+    end
+
+    it "includes blocked and unblocked follows in aggregated siblings" do
+      blocked_follow = user3.follow(user2)
+      blocked_follow.update!(blocked: true)
+
+      notification = described_class.call(follow_data(follow))
+      expect(notification.json_data["aggregated_siblings"].pluck("id").sort).to eq([user.id, user3.id].sort)
+    end
+
     context "when destroyed follow" do
       let(:unfollow) { user.stop_following(user2) }
 
@@ -165,6 +195,31 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
           unfollow = user.stop_following(user2)
           described_class.call(follow_data(unfollow))
         end.not_to change(Notification, :count)
+      end
+    end
+
+    it "matches legacy upsert json_data and update semantics under UTC for user and organization follows",
+       :aggregate_failures do
+      Time.use_zone("UTC") do
+        allow(Notifications).to receive(:follower_upsert_sql).and_call_original
+        native_first = described_class.call(follow_data(follow))
+        expect(Notifications).to have_received(:follower_upsert_sql)
+        expect(native_first).to be_persisted
+
+        native_updated = described_class.call(follow_data(follow2), is_read: true)
+        expect(native_updated.id).to eq(native_first.id)
+        expect(native_updated.read).to be(true)
+
+        Notification.delete_all
+        allow(Notifications).to receive(:follower_upsert_sql).and_return(nil)
+        legacy = described_class.call(follow_data(follow2), is_read: true)
+        expect(native_updated.json_data).to eq(legacy.json_data)
+
+        org_follow = user.follow(organization)
+        allow(Notifications).to receive(:follower_upsert_sql).and_call_original
+        native_org = described_class.call(follow_data(org_follow))
+        expect(native_org.organization_id).to eq(organization.id)
+        expect(native_org.user_id).to be_nil
       end
     end
   end

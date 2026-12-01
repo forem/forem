@@ -50,4 +50,21 @@ RSpec.describe Notifications::NewBadgeAchievement::Send, type: :service do
     json_data = notification.json_data.to_json
     expect(JSON.parse(json_data)).to eq(JSON.parse(expected_json_data(badge_achievement)))
   end
+
+  it "matches legacy Notification.create json_data and duplicate handling under UTC", :aggregate_failures do
+    Time.use_zone("UTC") do
+      allow(Notifications).to receive(:badge_achievement_insert_sql).and_call_original
+      native = described_class.call(badge_achievement)
+      expect(Notifications).to have_received(:badge_achievement_insert_sql)
+      expect(native).to be_persisted
+
+      duplicate = described_class.call(badge_achievement)
+      expect(duplicate).not_to be_persisted
+
+      Notification.delete_all
+      allow(Notifications).to receive(:badge_achievement_insert_sql).and_return(nil)
+      legacy = described_class.call(badge_achievement)
+      expect(native.json_data).to eq(legacy.json_data)
+    end
+  end
 end

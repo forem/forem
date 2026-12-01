@@ -13,9 +13,10 @@ class Notification < ApplicationRecord
   before_create :mark_notified_at_time
   after_commit :cleanup_old_notifications, on: :create
 
-  scope :for_published_articles, -> { where(notifiable_type: "Article", action: "Published") }
+  scope :for_published_articles, -> { where(notifiable_type: "Article", action: %w[Published CoAuthor]) }
   scope :for_comments, -> { where(notifiable_type: "Comment", action: nil) } # nil action means "not a reaction"
-  scope :for_mentions, -> { where(notifiable_type: "Mention") }
+  scope :for_mentions, -> { where(notifiable_type: "Mention", action: nil) }
+  scope :for_comments_and_mentions, -> { where(notifiable_type: %w[Comment Mention], action: nil) }
 
   scope :for_organization, ->(org_id) { where(organization_id: org_id, user_id: nil) }
   scope :for_organization_comments, lambda { |org_id|
@@ -23,17 +24,26 @@ class Notification < ApplicationRecord
     where(organization_id: org_id, notifiable_type: "Comment", action: nil, user_id: nil)
   }
   scope :for_organization_mentions, lambda { |org_id|
-    where(organization_id: org_id, notifiable_type: "Mention", user_id: nil)
+    where(organization_id: org_id, notifiable_type: "Mention", action: nil, user_id: nil)
+  }
+  scope :for_organization_comments_and_mentions, lambda { |org_id|
+    where(organization_id: org_id, notifiable_type: %w[Comment Mention], action: nil, user_id: nil)
   }
   scope :unread, -> { where(read: false) }
 
   scope :from_subforem, lambda { |subforem_id = nil|
+    return where(nil) if Subforem.disabled_by_env?
+
     subforem_id ||= RequestStore.store[:subforem_id]
-    if subforem_id.present? && subforem_id == RequestStore.store[:root_subforem_id]
+    default_subforem_id = RequestStore.store[:default_subforem_id]
+    if subforem_id.nil? && default_subforem_id.nil? && Subforem.cached_default_id.nil?
+      where(nil)
+    elsif subforem_id.present? && subforem_id == RequestStore.store[:root_subforem_id]
       # No additional conditions; just return the current scope
       where(nil)
-    elsif [0, RequestStore.store[:default_subforem_id]].include?(subforem_id.to_i)
-      where("notifications.subforem_id IN (?) OR notifications.subforem_id IS NULL", [nil, subforem_id, RequestStore.store[:default_subforem_id].to_i])
+    elsif [0, default_subforem_id].include?(subforem_id.to_i)
+      where("notifications.subforem_id IN (?) OR notifications.subforem_id IS NULL",
+            [nil, subforem_id, default_subforem_id.to_i])
     else
       where("notifications.subforem_id = ?", subforem_id)
     end
@@ -71,6 +81,28 @@ class Notification < ApplicationRecord
 
       # Kicks off a worker to send any notifications about the post being published, if necessary.
       Notification.send_to_followers(notifiable, "Published")
+
+      # Credited co-authors are notified separately from followers.
+      Notification.send_to_co_authors(notifiable)
+    end
+
+    def send_to_co_authors(notifiable, removed_user_ids = [])
+      return unless notifiable.is_a?(Article)
+      return if notifiable.co_author_ids.blank? && removed_user_ids.blank?
+
+      Notifications::CoAuthorWorker.perform_async(notifiable.id, removed_user_ids)
+    end
+
+    def send_co_author_invitation_notification(invitation)
+      Notifications::CoAuthorInvitationWorker.perform_async(invitation.id)
+    end
+
+    # Queues the notification asking a user to join an organization.
+    #
+    # @param membership [OrganizationMembership] the pending membership
+    # @param inviter_id [Integer, nil]
+    def send_organization_invitation_notification(membership, inviter_id = nil)
+      Notifications::OrganizationInvitationWorker.perform_async(membership.id, inviter_id)
     end
 
     def send_to_followers(notifiable, action = nil)
@@ -209,6 +241,19 @@ class Notification < ApplicationRecord
       BulkSqlDelete.delete_in_batches(Notification.sanitize_sql([non_comment_sql, user_id]))
     end
 
+    # Sampled, cache-throttled scheduling of `Notifications::CleanupUserWorker`.
+    # Used by the `after_commit` callback and by raw bulk-insert paths that bypass callbacks.
+    def schedule_cleanup_for(user_id)
+      return unless ENV["ENABLE_USER_NOTIFICATION_CLEANUP"] == "true"
+      return unless user_id
+      return unless rand(10).zero?
+
+      return unless Rails.cache.write("cleanup_user_notifications_#{user_id}", 1, expires_in: 10.minutes,
+                                                                                  unless_exist: true)
+
+      Notifications::CleanupUserWorker.perform_async(user_id)
+    end
+
     private
 
     def reaction_notification_attributes(reaction, receiver)
@@ -229,12 +274,6 @@ class Notification < ApplicationRecord
   end
 
   def cleanup_old_notifications
-    return unless ENV["ENABLE_USER_NOTIFICATION_CLEANUP"] == "true"
-    return unless user_id
-    return unless rand(10).zero?
-
-    return unless Rails.cache.write("cleanup_user_notifications_#{user_id}", 1, expires_in: 10.minutes, unless_exist: true)
-
-    Notifications::CleanupUserWorker.perform_async(user_id)
+    self.class.schedule_cleanup_for(user_id)
   end
 end

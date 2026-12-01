@@ -22,6 +22,23 @@ RSpec.describe "Organization Custom Domain Routing", type: :request do
       expect(response).to have_http_status(:success)
       expect(response.body).not_to include(organization.name)
     end
+
+    describe "signed out redirection" do
+      let(:user) { create(:user) }
+      let!(:article) { create(:article, organization: organization, user: user, title: "Test Article Content") }
+
+      it "does not redirect organization profile page requests and uses the default canonical link" do
+        get "http://forem.com/#{organization.slug}"
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("<link rel=\"canonical\" href=\"http://forem.com/#{organization.slug}\" />")
+        expect(response.body).to include("<meta property=\"og:url\" content=\"http://forem.com/#{organization.slug}\" />")
+      end
+
+      it "does not redirect organization article requests" do
+        get "http://forem.com/#{organization.slug}/#{article.slug}"
+        expect(response).to have_http_status(:success)
+      end
+    end
   end
 
   context "when the custom domain feature is enabled" do
@@ -29,12 +46,55 @@ RSpec.describe "Organization Custom Domain Routing", type: :request do
       FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
     end
 
-    it "routes root path to the organization profile" do
+    it "routes root path to the organization profile and uses the custom domain as the canonical link" do
       get "http://custom.org/"
 
       expect(response).to have_http_status(:success)
       # The organization show page should be rendered
       expect(response.body).to include(organization.name)
+      expect(response.body).to include('<link rel="canonical" href="http://custom.org" />')
+      expect(response.body).to include('<meta property="og:url" content="http://custom.org" />')
+    end
+
+    it "redirects header links to the main app domain and styles the topbar with the organization brand color" do
+      organization.update!(bg_color_hex: "#1ab394", text_color_hex: "#ffffff")
+
+      get "http://custom.org/"
+
+      expect(response).to have_http_status(:success)
+
+      # 1. Logo links to main domain root
+      expect(response.body).to match(/href="http:\/\/forem\.com\/?" class="site-logo"/)
+
+      # 2. Search form action points to search on the main domain
+      expect(response.body).to match(/action="http:\/\/forem\.com\/search"/)
+
+      # 3. Signin / Signup links point to main domain enter page
+      expect(response.body).to match(/href="http:\/\/forem\.com\/enter/)
+
+      # 4. Topbar styling is added with the organization's custom background color
+      expect(response.body).to include("#topbar { background: #1ab394 !important; }")
+    end
+
+    describe "non-HTML Accept headers on the root path" do
+      it "returns a 404 that cannot be edge cached for browsers" do
+        get "http://custom.org/", headers: { "Accept" => "application/json" }
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.headers["Cache-Control"]).to include("no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["Vary"]).to include("Accept")
+      end
+
+      it "still renders the organization profile for a browser after a non-HTML request" do
+        get "http://custom.org/", headers: { "Accept" => "application/rss+xml" }
+        expect(response).to have_http_status(:not_found)
+
+        get "http://custom.org/", headers: { "Accept" => "text/html" }
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include(organization.name)
+        expect(response.headers["Surrogate-Control"]).to be_present
+      end
     end
 
     describe "API routing" do
@@ -59,6 +119,75 @@ RSpec.describe "Organization Custom Domain Routing", type: :request do
         expect(response.body).to include("Test Article Content")
       end
 
+      it "omits only the configured hidden billboard locations on custom domains", :aggregate_failures do
+        url = "http://custom.org/#{article.slug}"
+        fixed_bottom = '[data-async-url$="/post_fixed_bottom"]'
+        sidebar = '[data-async-url$="/post_sidebar"]'
+
+        get url
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css(fixed_bottom)).to be_present
+        expect(doc.at_css(sidebar)).to be_present
+
+        article.update!(hidden_billboard_locations: %w[post_fixed_bottom post_sidebar])
+
+        [url, "#{url}?i=i"].each do |article_url|
+          get article_url
+          expect(response).to have_http_status(:ok)
+          expect(response.headers["Surrogate-Control"]).to be_present
+          expect(response.headers["Surrogate-Key"].split).to include(article.record_key)
+          doc = Nokogiri::HTML(response.body)
+          expect(doc.at_css(fixed_bottom)).to be_nil
+          expect(doc.at_css(sidebar)).to be_nil
+          expect(doc.at_css('[data-async-url$="/post_comments"]')).to be_present
+          expect(doc.at_css('[data-async-url$="/post_sidebar_secondary"]')).to be_present
+        end
+      end
+
+      it "renders article content and attribution with feed snapshots but without search payloads" do
+        article_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          article_queries << sql if sql.include?(%("articles"."slug" =))
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "http://custom.org/#{article.slug}"
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(
+          article.processed_html_final,
+          CGI.escapeHTML(user.name),
+          CGI.escapeHTML(organization.name),
+        )
+        expect(response.headers["Surrogate-Key"]).to include(article.record_key)
+        expect(article_queries).not_to be_empty
+        expect(article_queries).to all(
+          include(%("articles"."processed_html"))
+            .and(exclude(%("articles".*)))
+            .and(include(%("articles"."cached_user")))
+            .and(include(%("articles"."cached_organization")))
+            .and(exclude("semantic_embedding"))
+            .and(exclude("reading_list_document")),
+        )
+      end
+
+      it "routes /:slug to the organization's article when requested via fetch / link preload" do
+        get "http://custom.org/#{article.slug}", headers: { "Sec-Fetch-Dest" => "empty", "Sec-Fetch-Mode" => "cors" }
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("Test Article Content")
+      end
+
+      it "routes /:slug to the organization's article when slug begins with a reserved word as a substring (e.g. api2)" do
+        api2_article = create(:article, slug: "api2-announcement", organization: organization, user: user, title: "API 2.0 Post")
+        get "http://custom.org/#{api2_article.slug}"
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("API 2.0 Post")
+      end
+
       it "routes /:username/:slug to the organization's article" do
         get "http://custom.org/#{organization.slug}/#{article.slug}"
 
@@ -66,11 +195,109 @@ RSpec.describe "Organization Custom Domain Routing", type: :request do
         expect(response.body).to include("Test Article Content")
       end
 
-      it "returns 404 for articles not belonging to the organization" do
+      it "redirects to the main app domain for articles not belonging to the organization" do
         other_article = create(:article)
-        expect {
-          get "http://custom.org/#{other_article.slug}"
-        }.to raise_error(ActiveRecord::RecordNotFound)
+        get "http://custom.org/#{other_article.slug}"
+
+        expect(response).to redirect_to("http://forem.com/#{other_article.slug}")
+        expect(response).to have_http_status(:moved_permanently)
+      end
+    end
+
+    describe "feed routing" do
+      let(:user) { create(:user) }
+      let!(:article) { create(:article, organization: organization, user: user, title: "Org Article Title") }
+      let!(:other_article) { create(:article, title: "Other Article Title") }
+
+      it "routes /feed to the organization's feed, returning only organization articles" do
+        get "http://custom.org/feed"
+
+        expect(response).to have_http_status(:success)
+        expect(response.content_type).to include("application/xml")
+        expect(response.body).to include("Org Article Title")
+        expect(response.body).not_to include("Other Article Title")
+
+        expect(response.body).to include("<link>http://custom.org</link>")
+        expect(response.body).to include("<link>http://custom.org/#{article.slug}</link>")
+        expect(response.body).to include("<guid>http://custom.org/#{article.slug}</guid>")
+      end
+
+      it "routes /rss to the organization's feed, returning only organization articles" do
+        get "http://custom.org/rss"
+
+        expect(response).to have_http_status(:success)
+        expect(response.content_type).to include("application/xml")
+        expect(response.body).to include("Org Article Title")
+        expect(response.body).not_to include("Other Article Title")
+
+        expect(response.body).to include("<link>http://custom.org</link>")
+        expect(response.body).to include("<link>http://custom.org/#{article.slug}</link>")
+      end
+    end
+
+    describe "custom page routing" do
+      let!(:custom_page) { create(:page, organization: organization, slug: "#{organization.slug}/about", body_markdown: "About Us Content") }
+
+      before do
+        FeatureFlag.enable(:org_readme, FeatureFlag::Actor.new(organization))
+      end
+
+      it "routes /p/:page_suffix to organization custom pages" do
+        get "http://custom.org/p/about"
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("About Us Content")
+      end
+    end
+
+    describe "signed out redirection to custom domain" do
+      let(:user) { create(:user) }
+      let!(:article) { create(:article, organization: organization, user: user, title: "Test Article Content") }
+
+      context "when user is not signed in" do
+        it "redirects organization profile page requests on main domain to custom domain root" do
+          get "http://forem.com/#{organization.slug}"
+          expect(response).to redirect_to("http://custom.org/")
+          expect(response).to have_http_status(:found)
+        end
+
+        it "preserves query parameters when redirecting organization profile page" do
+          get "http://forem.com/#{organization.slug}?ref=newsletter&page=2"
+          expect(response).to redirect_to("http://custom.org/?ref=newsletter&page=2")
+          expect(response).to have_http_status(:found)
+        end
+
+        it "redirects organization article requests on main domain to custom domain with slug only" do
+          get "http://forem.com/#{organization.slug}/#{article.slug}"
+          expect(response).to redirect_to("http://custom.org/#{article.slug}")
+          expect(response).to have_http_status(:found)
+        end
+
+        it "preserves query parameters when redirecting article page" do
+          get "http://forem.com/#{organization.slug}/#{article.slug}?utm_source=twitter"
+          expect(response).to redirect_to("http://custom.org/#{article.slug}?utm_source=twitter")
+          expect(response).to have_http_status(:found)
+        end
+      end
+
+      context "when user is signed in" do
+        let(:logged_in_user) { create(:user) }
+
+        before do
+          sign_in logged_in_user
+        end
+
+        it "does not redirect organization profile page requests and uses the custom domain as the canonical link" do
+          get "http://forem.com/#{organization.slug}"
+          expect(response).to have_http_status(:success)
+          expect(response.body).to include('<link rel="canonical" href="http://custom.org" />')
+          expect(response.body).to include('<meta property="og:url" content="http://custom.org" />')
+        end
+
+        it "does not redirect organization article requests" do
+          get "http://forem.com/#{organization.slug}/#{article.slug}"
+          expect(response).to have_http_status(:success)
+        end
       end
     end
   end
