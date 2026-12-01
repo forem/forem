@@ -1102,6 +1102,51 @@ RSpec.describe "Subforems" do
       end
     end
 
+    context "when removing the social image" do
+      let(:image) { fixture_file_upload("800x600.png", "image/png") }
+
+      before { sign_in admin_user }
+
+      it "clears it on a subforem page" do
+        subforem_page.update!(social_image: image)
+
+        patch update_page_subforem_path(subforem, page_id: subforem_page.id), params: {
+          page: { remove_social_image: "1" }
+        }
+
+        expect(subforem_page.reload.social_image).not_to be_present
+      end
+
+      it "clears it on a top level page" do
+        top_level_page.update!(social_image: image)
+
+        patch update_page_subforem_path(subforem, page_id: top_level_page.id), params: {
+          page: { remove_social_image: "1" }
+        }
+
+        expect(top_level_page.reload.social_image).not_to be_present
+      end
+
+      it "keeps a replacement upload sent together with the remove flag" do
+        subforem_page.update!(social_image: image)
+
+        patch update_page_subforem_path(subforem, page_id: subforem_page.id), params: {
+          page: { social_image: fixture_file_upload("800x600.jpg", "image/jpeg"), remove_social_image: "1" }
+        }
+
+        expect(subforem_page.reload.social_image).to be_present
+      end
+
+      it "shows the checkbox on the edit form only when an image is stored" do
+        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
+        expect(response.body).not_to include("page[remove_social_image]")
+
+        subforem_page.update!(social_image: image)
+        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
+        expect(response.body).to include("page[remove_social_image]")
+      end
+    end
+
     context "when page belongs to different subforem" do
       let(:other_subforem) { create(:subforem, domain: "other.com") }
       let(:other_regular_page) do
