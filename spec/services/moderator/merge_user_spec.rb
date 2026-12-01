@@ -280,6 +280,48 @@ RSpec.describe Moderator::MergeUser, type: :service do
         expect(target_article.reload.comments_count).to eq(6)
       end
 
+      it "resolves colliding third-party child replies, removes mention notifications, and preserves reactor counts",
+         :aggregate_failures do
+        target_article = create(:article)
+        third_user = create(:user)
+        fourth_user = create(:user)
+        parent_comment = create(:comment, commentable: target_article)
+        keep_reply = create(:comment, user: keep_user, commentable: target_article,
+                                      ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
+        duplicate_reply = create(:comment, user: delete_user, commentable: target_article,
+                                           ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
+        keep_third_child = create(:comment, user: third_user, commentable: target_article,
+                                            ancestry: "#{parent_comment.id}/#{keep_reply.id}",
+                                            body_markdown: "Thanks!")
+        dup_third_child = create(:comment, user: third_user, commentable: target_article,
+                                           ancestry: "#{parent_comment.id}/#{duplicate_reply.id}",
+                                           body_markdown: "Thanks!")
+        grandchild_ancestry = "#{parent_comment.id}/#{duplicate_reply.id}/#{dup_third_child.id}"
+        unique_grandchild = create(:comment, user: fourth_user, commentable: target_article,
+                                             ancestry: grandchild_ancestry,
+                                             body_markdown: "Follow-up question")
+        mention = create(:mention, user: fourth_user, mentionable: duplicate_reply)
+        mention_notification = create(:notification, user: fourth_user, notifiable: mention, action: "Mention")
+        # Incoming profile reaction on third_user plus outgoing reaction on the deleted duplicate comment
+        create(:reaction, user: admin, reactable: third_user, category: "vomit")
+        create(:reaction, user: third_user, reactable: duplicate_reply, category: "like")
+
+        expect(third_user.reload.reactions_count).to eq(2)
+        expect(third_user.comments_count).to eq(2)
+
+        described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
+
+        expect(Comment.exists?(duplicate_reply.id)).to be(false)
+        expect(Comment.exists?(dup_third_child.id)).to be(false)
+        expect(unique_grandchild.reload.ancestry).to eq("#{parent_comment.id}/#{keep_reply.id}/#{keep_third_child.id}")
+        expect(unique_grandchild.parent).to eq(keep_third_child)
+        expect(Mention.exists?(mention.id)).to be(false)
+        expect(Notification.exists?(mention_notification.id)).to be(false)
+        expect(third_user.reload.reactions_count).to eq(1)
+        expect(third_user.comments_count).to eq(1)
+        expect(target_article.reload.comments_count).to eq(4)
+      end
+
       it "disambiguates conflicting article slugs instead of failing or dropping articles", :aggregate_failures do
         keep_article = create(:article, user: keep_user)
         colliding_article = create(:article, user: delete_user)

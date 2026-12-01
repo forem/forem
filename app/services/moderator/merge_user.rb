@@ -158,12 +158,17 @@ module Moderator
           )
         SQL
         .update_all(followable_id: @keep_user.id)
-      affected_follower_ids = delete_user_followers
-        .where(follower_type: "User")
-        .where.not(follower_id: @keep_user.id)
-        .distinct
-        .pluck(:follower_id)
-      delete_user_followers.delete_all
+      delete_sql = <<~SQL.squish
+        DELETE FROM follows
+        WHERE followable_id = ? AND followable_type = 'User'
+        RETURNING follower_type, follower_id
+      SQL
+      deleted_rows = ActiveRecord::Base.connection.select_rows(
+        ActiveRecord::Base.sanitize_sql_array([delete_sql, @delete_user.id]),
+      )
+      affected_follower_ids = deleted_rows.filter_map do |follower_type, follower_id|
+        follower_id if follower_type == "User" && follower_id != @keep_user.id
+      end.uniq
       recalculate_following_users_counts(affected_follower_ids) if affected_follower_ids.any?
       true
     end
@@ -308,28 +313,17 @@ module Moderator
 
     def deduplicate_conflicting_comments
       loop do
-        pairs = conflicting_comment_pairs
-        break if pairs.empty?
+        pair = next_conflicting_comment_pair
+        break unless pair
 
-        dup_ids = []
-        pairs.each do |dup_comment, keep_comment_id|
-          reparent_comment_descendants(dup_comment, keep_comment_id)
-          dup_ids << dup_comment.id
-          dup_comment.association(:user).target = @delete_user
-          @duplicate_comment_keys << dup_comment.record_key
-          @duplicate_comment_paths << dup_comment.path
-          if dup_comment.commentable_id
-            @duplicate_comment_commentables << [dup_comment.commentable_type, dup_comment.commentable_id]
-          end
-        end
-
-        delete_duplicate_comments(dup_ids)
+        dup_comment, keep_comment_id, keep_ancestry = pair
+        reparent_and_delete_duplicate_comment(dup_comment, keep_comment_id, keep_ancestry)
       end
     end
 
-    def conflicting_comment_pairs
+    def next_conflicting_comment_pair
       quoted_keep_user_id = ActiveRecord::Base.connection.quote(@keep_user.id)
-      rows = Comment
+      dup_comment = Comment
         .joins(<<~SQL.squish)
           INNER JOIN comments AS existing
             ON existing.user_id = #{quoted_keep_user_id}
@@ -341,16 +335,21 @@ module Moderator
         .where(user_id: @delete_user.id)
         .select(
           "comments.id, comments.user_id, comments.ancestry, comments.commentable_type, " \
-          "comments.commentable_id, comments.id_code, existing.id AS keep_comment_id",
+          "comments.commentable_id, comments.id_code, existing.id AS keep_comment_id, " \
+          "existing.ancestry AS keep_ancestry",
         )
         .order(Arel.sql("LENGTH(comments.ancestry) ASC, comments.id ASC"))
-        .to_a
-      rows.map { |dup_comment| [dup_comment, dup_comment.keep_comment_id] }
+        .first
+      return unless dup_comment
+
+      [dup_comment, dup_comment.keep_comment_id, dup_comment.keep_ancestry]
     end
 
-    def reparent_comment_descendants(dup_comment, keep_comment_id)
+    def reparent_and_delete_duplicate_comment(dup_comment, keep_comment_id, keep_ancestry)
       old_prefix = dup_comment.ancestry.present? ? "#{dup_comment.ancestry}/#{dup_comment.id}" : dup_comment.id.to_s
-      new_prefix = dup_comment.ancestry.present? ? "#{dup_comment.ancestry}/#{keep_comment_id}" : keep_comment_id.to_s
+      new_prefix = keep_ancestry.present? ? "#{keep_ancestry}/#{keep_comment_id}" : keep_comment_id.to_s
+
+      resolve_colliding_descendants(dup_comment, old_prefix, new_prefix)
 
       Comment.where(
         commentable_type: dup_comment.commentable_type,
@@ -362,32 +361,93 @@ module Moderator
       ).update_all(
         ["ancestry = ? || substr(ancestry, ?)", new_prefix, old_prefix.length + 1],
       )
+
+      record_duplicate_comment_cache_targets(dup_comment)
+      delete_duplicate_comments([dup_comment.id])
+    end
+
+    def resolve_colliding_descendants(dup_comment, old_prefix, new_prefix)
+      loop do
+        colliding = next_colliding_descendant(dup_comment, old_prefix, new_prefix)
+        break unless colliding
+
+        reparent_and_delete_duplicate_comment(colliding, colliding.keep_comment_id, colliding.keep_ancestry)
+      end
+    end
+
+    def next_colliding_descendant(dup_comment, old_prefix, new_prefix)
+      quoted_new_prefix = ActiveRecord::Base.connection.quote(new_prefix)
+      suffix_start = old_prefix.length + 1
+
+      Comment
+        .joins(<<~SQL.squish)
+          INNER JOIN comments AS existing
+            ON existing.user_id = comments.user_id
+           AND digest(existing.body_markdown, 'sha512'::text) = digest(comments.body_markdown, 'sha512'::text)
+           AND existing.commentable_id = comments.commentable_id
+           AND existing.commentable_type = comments.commentable_type
+           AND existing.ancestry = #{quoted_new_prefix} || substr(comments.ancestry, #{suffix_start})
+        SQL
+        .where(
+          commentable_type: dup_comment.commentable_type,
+          commentable_id: dup_comment.commentable_id,
+        )
+        .where(
+          "comments.ancestry = :old_prefix OR comments.ancestry LIKE :old_like",
+          old_prefix: old_prefix,
+          old_like: "#{ActiveRecord::Base.sanitize_sql_like(old_prefix)}/%",
+        )
+        .select(
+          "comments.id, comments.user_id, comments.ancestry, comments.commentable_type, " \
+          "comments.commentable_id, comments.id_code, existing.id AS keep_comment_id, " \
+          "existing.ancestry AS keep_ancestry",
+        )
+        .order(Arel.sql("LENGTH(comments.ancestry) ASC, comments.id ASC"))
+        .first
+    end
+
+    def record_duplicate_comment_cache_targets(dup_comment)
+      dup_comment.association(:user).target = @delete_user if dup_comment.user_id == @delete_user.id
+      @duplicate_comment_keys << dup_comment.record_key
+      @duplicate_comment_paths << dup_comment.path
+      return unless dup_comment.commentable_id
+
+      @duplicate_comment_commentables << [dup_comment.commentable_type, dup_comment.commentable_id]
     end
 
     def delete_duplicate_comments(dup_ids)
       Notification.remove_all_without_delay(notifiable_ids: dup_ids, notifiable_type: "Comment")
-      affected_reactor_ids = Reaction.where(reactable_type: "Comment", reactable_id: dup_ids)
+      mention_ids = Mention.where(mentionable_type: "Comment", mentionable_id: dup_ids).ids
+      Notification.remove_all_without_delay(notifiable_ids: mention_ids, notifiable_type: "Mention") if mention_ids.any?
+
+      author_deltas = Comment.where(id: dup_ids)
+        .where.not(user_id: [@delete_user.id, @keep_user.id])
+        .group(:user_id)
+        .count
+      reactor_deltas = Reaction.where(reactable_type: "Comment", reactable_id: dup_ids)
         .where.not(user_id: @delete_user.id)
-        .distinct
-        .pluck(:user_id)
+        .group(:user_id)
+        .count
       Reaction.where(reactable_type: "Comment", reactable_id: dup_ids).delete_all
-      Mention.where(mentionable_type: "Comment", mentionable_id: dup_ids).delete_all
+      Mention.where(id: mention_ids).delete_all if mention_ids.any?
       NotificationSubscription.where(notifiable_type: "Comment", notifiable_id: dup_ids).delete_all
       ConceptMembership.where(record_type: "Comment", record_id: dup_ids).delete_all
       AiAudit.where(affected_content_type: "Comment", affected_content_id: dup_ids)
         .update_all(affected_content_type: nil, affected_content_id: nil)
       Comment.where(id: dup_ids).delete_all
-      recalculate_user_reactions_counts(affected_reactor_ids) if affected_reactor_ids.any?
+      decrement_user_reactions_counts(reactor_deltas) if reactor_deltas.any?
+      decrement_user_comments_counts(author_deltas) if author_deltas.any?
     end
 
-    def recalculate_user_reactions_counts(user_ids)
-      user_ids.each_slice(500) do |batch_ids|
-        User.where(id: batch_ids).update_all(<<~SQL.squish)
-          reactions_count = COALESCE(
-            (SELECT COUNT(*) FROM reactions WHERE reactions.user_id = users.id),
-            0
-          )
-        SQL
+    def decrement_user_reactions_counts(reactor_deltas)
+      reactor_deltas.each do |user_id, delta|
+        User.where(id: user_id).update_all(["reactions_count = GREATEST(reactions_count - ?, 0)", delta])
+      end
+    end
+
+    def decrement_user_comments_counts(author_deltas)
+      author_deltas.each do |user_id, delta|
+        User.where(id: user_id).update_all(["comments_count = GREATEST(comments_count - ?, 0)", delta])
       end
     end
 
