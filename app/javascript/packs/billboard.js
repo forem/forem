@@ -10,6 +10,7 @@ import {
   cleanupBillboardShadowHostsIn,
   cleanupDisconnectedBillboardSandboxes,
 } from '../utilities/billboardShadowDom';
+import { cleanupDisconnectedStreamEmbedObservers } from '../utilities/syncStreamEmbedDomains';
 
 // Primary and secondary placements share a group (e.g. post_sidebar and
 // post_sidebar_secondary). Randomize their order so neither is always on top.
@@ -275,6 +276,7 @@ if (window.InstantClick && !window._billboardChangeRegistered) {
   window.InstantClick.on('change', () => {
     cleanupStaleLiveStreamIntervals();
     cleanupDisconnectedBillboardSandboxes();
+    cleanupDisconnectedStreamEmbedObservers();
 
     const sidebarContainer = document.getElementById('persistent-minimized-billboard-container');
     if (sidebarContainer) {

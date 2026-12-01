@@ -5,6 +5,7 @@ import {
   mountBillboardShadowHosts,
   findClosestInEventPath,
 } from '../utilities/billboardShadowDom';
+import { syncAndObserveStreamEmbeds } from '../utilities/syncStreamEmbedDomains';
 
 const billboardClickHandlers = new WeakMap();
 // This is currently a duplicate of app/assets/javascript/initializers/initializeBillboardVisibility.
@@ -54,6 +55,8 @@ export function executeBBScripts(el) {
     parentNode.removeChild(originalElement);
     parentNode.insertBefore(copyElement, nextSibling);
   }
+
+  syncAndObserveStreamEmbeds(el);
 }
 
 export function implementSpecialBehavior(element) {
