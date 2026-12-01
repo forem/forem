@@ -20,7 +20,9 @@ module Notifications
           result = Notification.connection.exec_query(sql, "Notification Badge Achievement Insert")
           notification = Notifications.instantiate_from_result(result)
           if notification
-            Notification.schedule_cleanup_for(badge_achievement.user_id)
+            ActiveRecord.after_all_transactions_commit do
+              Notification.schedule_cleanup_for(badge_achievement.user_id)
+            end
             return notification
           end
         end

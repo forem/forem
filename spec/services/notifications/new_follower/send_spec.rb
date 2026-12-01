@@ -197,5 +197,30 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
         end.not_to change(Notification, :count)
       end
     end
+
+    it "matches legacy upsert json_data and update semantics under UTC for user and organization follows",
+       :aggregate_failures do
+      Time.use_zone("UTC") do
+        allow(Notifications).to receive(:follower_upsert_sql).and_call_original
+        native_first = described_class.call(follow_data(follow))
+        expect(Notifications).to have_received(:follower_upsert_sql)
+        expect(native_first).to be_persisted
+
+        native_updated = described_class.call(follow_data(follow2), is_read: true)
+        expect(native_updated.id).to eq(native_first.id)
+        expect(native_updated.read).to be(true)
+
+        Notification.delete_all
+        allow(Notifications).to receive(:follower_upsert_sql).and_return(nil)
+        legacy = described_class.call(follow_data(follow2), is_read: true)
+        expect(native_updated.json_data).to eq(legacy.json_data)
+
+        org_follow = user.follow(organization)
+        allow(Notifications).to receive(:follower_upsert_sql).and_call_original
+        native_org = described_class.call(follow_data(org_follow))
+        expect(native_org.organization_id).to eq(organization.id)
+        expect(native_org.user_id).to be_nil
+      end
+    end
   end
 end

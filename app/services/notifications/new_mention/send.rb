@@ -56,7 +56,11 @@ module Notifications
       def create_mention_notification!
         if (sql = Notifications.mention_insert_sql(mention: mention, now: Time.current))
           result = Notification.connection.exec_query(sql, "Notification Mention Insert")
-          Notification.schedule_cleanup_for(mention.user_id) if result.rows.any?
+          if result.rows.any?
+            ActiveRecord.after_all_transactions_commit do
+              Notification.schedule_cleanup_for(mention.user_id)
+            end
+          end
           return
         end
 

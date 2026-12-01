@@ -29,8 +29,12 @@ module Notifications
           org_gif_id: org_gif_id,
           now: Time.current,
         ))
-          Notification.connection.exec_query(sql, "Notification Milestone Insert")
-          Notification.schedule_cleanup_for(article.user_id)
+          result = Notification.connection.exec_query(sql, "Notification Milestone Insert")
+          if result.rows.any?
+            ActiveRecord.after_all_transactions_commit do
+              Notification.schedule_cleanup_for(article.user_id)
+            end
+          end
           return
         end
 
@@ -44,6 +48,12 @@ module Notifications
       def legacy_create_notifications(user_gif_id:, org_gif_id:)
         create_notification({ user_id: article.user_id }, gif_id: user_gif_id)
         return unless article.organization_id
+        return if Notification.exists?(
+          organization_id: article.organization_id,
+          notifiable_type: "Article",
+          notifiable_id: article.id,
+          action: "Milestone::#{type}::#{@next_milestone}",
+        )
 
         create_notification({ organization_id: article.organization_id }, gif_id: org_gif_id)
       end

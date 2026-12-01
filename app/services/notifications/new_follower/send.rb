@@ -63,7 +63,11 @@ module Notifications
           notification = Notifications.instantiate_from_result(result)
           if notification
             inserted = result.first["_inserted"]
-            Notification.schedule_cleanup_for(followable_id) if inserted && followable_type == "User"
+            if inserted && followable_type == "User"
+              ActiveRecord.after_all_transactions_commit do
+                Notification.schedule_cleanup_for(followable_id)
+              end
+            end
             return notification
           end
         end

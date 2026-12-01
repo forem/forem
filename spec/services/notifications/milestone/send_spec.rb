@@ -92,6 +92,29 @@ RSpec.describe Notifications::Milestone::Send, type: :service do
           .to change { user.notifications.where(action: "Milestone::Reaction::64").count }.by(1)
           .and(not_change { Notification.where(organization_id: organization.id).count })
       end
+
+      it "persists identical json_data via native SQL and legacy fallback under UTC", :aggregate_failures do
+        Time.use_zone("UTC") do
+          stub_const("Constants::RandomGifs::IDS", ["gif123"])
+          allow(Notifications).to receive(:milestone_insert_sql).and_call_original
+
+          send_milestone_notification_reaction
+          expect(Notifications).to have_received(:milestone_insert_sql)
+          native_user_json = user.notifications.find_by!(action: "Milestone::Reaction::64").json_data
+          native_org_json = Notification.find_by!(organization_id: organization.id,
+                                                  action: "Milestone::Reaction::64").json_data
+
+          Notification.delete_all
+          allow(Notifications).to receive(:milestone_insert_sql).and_return(nil)
+          send_milestone_notification_reaction
+
+          legacy_user_json = user.notifications.find_by!(action: "Milestone::Reaction::64").json_data
+          legacy_org_json = Notification.find_by!(organization_id: organization.id,
+                                                  action: "Milestone::Reaction::64").json_data
+          expect(native_user_json).to eq(legacy_user_json)
+          expect(native_org_json).to eq(legacy_org_json)
+        end
+      end
     end
   end
 end

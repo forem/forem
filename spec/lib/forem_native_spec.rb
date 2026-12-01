@@ -14722,9 +14722,6 @@ RSpec.describe ForemNative do
             uid, mid, subforem_id, user_fields, article_fields,
             rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999)
           )
-          expect(sql).to include("FROM unnest(ARRAY[#{uid}]::bigint[]) AS u_id")
-          expect(sql).to include("#{mid}, 'Mention', #{subforem_id.nil? ? 'NULL' : subforem_id}, NULL,")
-          expect(sql).to include(expected_json.gsub("'", "''"))
         else
           comment_hash = {
             id: 900 + i,
@@ -14754,10 +14751,10 @@ RSpec.describe ForemNative do
             uid, mid, subforem_id, user_fields, comment_fields, [],
             rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999)
           )
-          expect(sql).to include("FROM unnest(ARRAY[#{uid}]::bigint[]) AS u_id")
-          expect(sql).to include("#{mid}, 'Mention', #{subforem_id.nil? ? 'NULL' : subforem_id}, NULL,")
-          expect(sql).to include(expected_json.gsub("'", "''"))
         end
+        expect(sql).to include("FROM unnest(ARRAY[#{uid}]::bigint[]) AS u_id")
+        expect(sql).to include("#{mid}, 'Mention', #{subforem_id.nil? ? 'NULL' : subforem_id}, NULL,")
+        expect(sql).to include(expected_json.gsub("'", "''"))
         expect(sql).to end_with('DO NOTHING RETURNING "id"')
       end
     end
