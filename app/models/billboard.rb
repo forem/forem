@@ -650,8 +650,9 @@ class Billboard < ApplicationRecord
       next unless span
 
       href, href_start, href_end = span
+      decoded_href = CGI.unescapeHTML(href)
       result << text[cursor...href_start]
-      result << (href.start_with?("http://", "https://", "/") ? append_bb_query_param(href) : href)
+      result << (decoded_href.start_with?("http://", "https://", "/") ? append_bb_query_param(decoded_href) : href)
       cursor = href_end
     end
 

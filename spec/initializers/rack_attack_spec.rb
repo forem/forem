@@ -884,9 +884,11 @@ describe Rack, ".attack", throttle: true, type: :request do
           get "#{article.path}?agent_view=1", headers: headers
         end
         throttled_response = get "#{article.path}?agent_view=1", headers: headers
+        encoded_throttled = get "#{article.path}?%61gent_view=md", headers: headers
 
         valid_responses.each { |r| expect(r).not_to eq(429) }
         expect(throttled_response).to eq(429)
+        expect(encoded_throttled).to eq(429)
       end
     end
 

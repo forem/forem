@@ -39,6 +39,15 @@ RSpec.describe AgentPages::HtmlConverter do
 
       expect(result).to eq("First line  \nSecond line\nThird line\n\nFourth line")
     end
+
+    it "does not treat backslash-escaped backticks as inline code-span openers" do
+      markdown = 'A \` marker. {% youtube abc123 %} Use `{% youtube stayed_literal %}`.'
+
+      result = described_class.normalize_article_markdown(markdown)
+
+      expect(result).to include("[YouTube Video](https://www.youtube.com/watch?v=abc123)")
+      expect(result).to include("`{% youtube stayed_literal %}`")
+    end
   end
 
   describe ".from_html" do

@@ -125,6 +125,12 @@ module AgentPages
         cursor = 0
 
         while (open_match = /`+/.match(text, cursor))
+          if escaped_delimiter?(text, open_match.begin(0))
+            result << text[cursor..open_match.begin(0)]
+            cursor = open_match.begin(0) + 1
+            next
+          end
+
           ticks = open_match[0]
           close_match = /(?<!`)#{Regexp.escape(ticks)}(?!`)/.match(text, open_match.end(0))
 
@@ -142,6 +148,16 @@ module AgentPages
 
         result << text[cursor..]
         result
+      end
+
+      def escaped_delimiter?(text, index)
+        backslashes = 0
+        pos = index - 1
+        while pos >= 0 && text[pos] == "\\"
+          backslashes += 1
+          pos -= 1
+        end
+        backslashes.odd?
       end
 
       def store_code_placeholder(segment, nonce, placeholders)

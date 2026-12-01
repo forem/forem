@@ -1805,6 +1805,7 @@ RSpec.describe Billboard do
         '[Titled](https://example.com/a_(b_(c)) "Promo Title")',
         "[Angle](<https://example.com/a_(b)>)",
         "[Query](https://example.com/path?x=1#section)",
+        "[Entities](https://example.com/?a=1&amp;b=2)",
         "![Logo](https://example.com/logo.png)",
         "[Mail](mailto:info@example.com)",
       ].join(" | ")
@@ -1815,6 +1816,7 @@ RSpec.describe Billboard do
       expect(result).to include('[Titled](https://example.com/a_(b_(c))?bb=42 "Promo Title")')
       expect(result).to include("[Angle](<https://example.com/a_(b)?bb=42>)")
       expect(result).to include("[Query](https://example.com/path?x=1&bb=42#section)")
+      expect(result).to include("[Entities](https://example.com/?a=1&b=2&bb=42)")
       expect(result).to include("![Logo](https://example.com/logo.png)")
       expect(result).to include("[Mail](mailto:info@example.com)")
     end
