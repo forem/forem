@@ -34,6 +34,17 @@ module Admin
       last_moderation_notification last_notification_activity
     ].freeze
 
+    INDEX_ATTRIBUTES = (
+      ATTRIBUTES_FOR_CSV + ATTRIBUTES_FOR_LAST_ACTIVITY + %i[profile_image unspent_credits_count created_at]
+    ).freeze
+    USERS_PER_PAGE = 50
+    ORGANIZATIONS_FILTER_LIMIT = 100
+    MAX_PAGINATED_USERS = 10_000
+    TAB_PER_PAGE = 25
+    TAB_RECORDS_LIMIT = 100
+    EMAIL_MESSAGES_LIMIT = 50
+    MAX_TAB_PAGINATED_RECORDS = 1_000
+
     MODROLE_ACTIONS_TO_POLICIES = {
       user_status: :toggle_suspension_status?,
       unpublish_all_articles: :unpublish_all_articles?
@@ -62,7 +73,7 @@ module Admin
     end
 
     def show
-      @user = User.find(params[:id])
+      @user = User.includes(:roles, :identities, :profile).find(params[:id])
       set_current_tab(params[:tab])
       set_unpublish_all_log
       set_banishable_user
@@ -78,6 +89,7 @@ module Admin
       set_blocks
       set_articles
       set_comments
+      set_email_messages
       set_user_details
     end
 
@@ -697,22 +709,48 @@ new_email = user_params[:email].to_s.strip.presence
 
     private
 
+    # Prepares bounded user records, pagination counts, and filter organizations for the HTML index.
     def index_for_html
-      @users = Admin::UsersQuery.call(
-        relation: User.registered,
+      base_relation = User.registered
+      if params[:role].present?
+        base_relation = base_relation.where(id: User.with_role(params[:role], :any).select(:id))
+      end
+
+      users_scope = Admin::UsersQuery.call(
+        relation: base_relation,
         search: params[:search],
-        role: params[:role],
-        roles: params[:roles],
-        statuses: params[:statuses],
+        roles: params[:role].present? ? nil : params[:roles],
+        statuses: params[:role].present? ? nil : params[:statuses],
         joining_start: params[:joining_start],
         joining_end: params[:joining_end],
         date_format: params[:date_format],
         organizations: params[:organizations],
-      ).preload(:roles).page(params[:page]).per(50)
+      ).except(:distinct)
+
+      @users = users_scope.select(INDEX_ATTRIBUTES).preload(:roles, :organizations)
+        .page(params[:page]).per(USERS_PER_PAGE)
+      @users.load
+      unless (@users.current_page == 1 && @users.empty?) || (@users.any? && @users.length < @users.limit_value)
+        bounded_count = users_scope.except(:select, :order).limit(MAX_PAGINATED_USERS).count
+        @users.instance_variable_set(:@total_count, bounded_count)
+      end
 
       @organization_limit = 3
-      @organizations = Organization.order(name: :desc)
-      @earliest_join_date = User.first.registered_at.to_s
+      @organizations = load_filter_organizations
+      @organizations_by_id = @organizations.index_by { |org| org.id.to_s }
+      @earliest_join_date = User.order(:id).pick(:registered_at).to_s
+    end
+
+    # Returns up to ORGANIZATIONS_FILTER_LIMIT organizations plus any active organization filter selections.
+    def load_filter_organizations
+      orgs = Organization.select(:id, :name).order(name: :desc).limit(ORGANIZATIONS_FILTER_LIMIT).to_a
+      selected_ids = Array(params[:organizations]).map(&:to_s).compact_blank
+      return orgs if selected_ids.empty?
+
+      missing_ids = selected_ids - orgs.map { |org| org.id.to_s }
+      return orgs if missing_ids.empty?
+
+      orgs.concat(Organization.select(:id, :name).where(id: missing_ids).order(name: :desc).to_a)
     end
 
     def index_for_json
@@ -757,10 +795,12 @@ new_email = user_params[:email].to_s.strip.presence
     def set_feedback_messages
       return if action_name == "show" && @current_tab != "reports"
 
-      @related_reports = FeedbackMessage.where(id: @user.reporter_feedback_messages.ids)
-        .or(FeedbackMessage.where(id: @user.affected_feedback_messages.ids))
-        .or(FeedbackMessage.where(id: @user.offender_feedback_messages.ids))
-        .order(created_at: :desc).limit(15)
+      @related_reports = FeedbackMessage.where(reporter_id: @user.id)
+        .or(FeedbackMessage.where(affected_id: @user.id))
+        .or(FeedbackMessage.where(offender_id: @user.id))
+        .order(created_at: :desc)
+        .limit(15)
+        .load
     end
 
     def set_related_reactions
@@ -768,19 +808,25 @@ new_email = user_params[:email].to_s.strip.presence
 
       user_article_ids = @user.articles.ids
       user_comment_ids = @user.comments.ids
-      @related_vomit_reactions =
-        Reaction.where(reactable_type: "Comment", reactable_id: user_comment_ids)
-          .or(Reaction.where(reactable_type: "Article", reactable_id: user_article_ids))
-          .where("reactions.category || '' = ?", "vomit")
-          .includes(:user, :reactable)
-          .order(Arel.sql("(reactions.created_at + interval '0 seconds') DESC"))
-          .limit(15)
+      @related_vomit_reactions = if user_article_ids.empty? && user_comment_ids.empty?
+                                   Reaction.none
+                                 else
+                                   Reaction.where(reactable_type: "Comment", reactable_id: user_comment_ids)
+                                     .or(Reaction.where(reactable_type: "Article", reactable_id: user_article_ids))
+                                     .where("reactions.category || '' = ?", "vomit")
+                                     .includes(:user, :reactable)
+                                     .order(Arel.sql("(reactions.created_at + interval '0 seconds') DESC"))
+                                     .limit(15)
+                                     .load
+                                 end
 
-      @user_vomit_reactions =
-        Reaction.where(reactable_type: "User", reactable_id: @user.id, category: "vomit")
-          .includes(:user)
-          .order(created_at: :desc)
-      @countable_flags = calculate_countable_flags(@user_vomit_reactions)
+      user_flags = Reaction.where(reactable_type: "User", reactable_id: @user.id, category: "vomit")
+      @user_vomit_reactions = user_flags.includes(:user)
+        .order(created_at: :desc)
+        .limit(TAB_RECORDS_LIMIT)
+        .load
+      # Count all non-invalid flags independently so the summary is not truncated by the display limit.
+      @countable_flags = user_flags.where.not(status: "invalid").or(user_flags.where(status: nil)).count
     end
 
     def user_params
@@ -872,9 +918,11 @@ new_email = user_params[:email].to_s.strip.presence
       return unless @current_tab == "articles"
 
       @articles = @user.articles
+        .published
         .select(:id, :title, :path, :published_at, :created_at)
-        .order(created_at: :desc)
-        .limit(100)
+        .order(published_at: :desc)
+        .limit(TAB_RECORDS_LIMIT)
+        .load
     end
 
     def set_comments
@@ -883,7 +931,18 @@ new_email = user_params[:email].to_s.strip.presence
       @comments = @user.comments
         .select(:id, :user_id, :body_markdown, :created_at)
         .order(created_at: :desc)
-        .limit(100)
+        .limit(TAB_RECORDS_LIMIT)
+        .load
+    end
+
+    def set_email_messages
+      return unless @current_tab == "emails"
+
+      @email_messages = @user.email_messages
+        .select(:id, :subject, :sent_at)
+        .order(sent_at: :desc)
+        .limit(EMAIL_MESSAGES_LIMIT)
+        .load
     end
 
     def set_audit_logs
@@ -896,11 +955,7 @@ new_email = user_params[:email].to_s.strip.presence
               else
                 AuditLog.where(user: @user)
               end
-      @audit_logs = scope
-        .includes(:user)
-        .order(created_at: :desc)
-        .page(params[:page])
-        .per(25)
+      @audit_logs = paginate_with_bounded_count(scope.includes(:user).order(created_at: :desc))
     end
 
     def set_identities
@@ -915,34 +970,26 @@ new_email = user_params[:email].to_s.strip.presence
       @badge_achievements = @user.badge_achievements
         .includes(:badge, :rewarder)
         .order(created_at: :desc)
+        .limit(TAB_RECORDS_LIMIT)
+        .load
     end
 
     def set_reactions
       return unless @current_tab == "reactions"
 
-      @reactions = @user.reactions
-        .includes(:reactable)
-        .order(created_at: :desc)
-        .page(params[:page])
-        .per(25)
+      @reactions = paginate_with_bounded_count(@user.reactions.includes(:reactable).order(created_at: :desc))
     end
 
     def set_agent_sessions
       return unless @current_tab == "agent_sessions"
 
-      @agent_sessions = @user.agent_sessions
-        .order(created_at: :desc)
-        .page(params[:page])
-        .per(25)
+      @agent_sessions = paginate_with_bounded_count(@user.agent_sessions.order(created_at: :desc))
     end
 
     def set_collections
       return unless @current_tab == "collections"
 
-      @collections = @user.collections
-        .order(created_at: :desc)
-        .page(params[:page])
-        .per(25)
+      @collections = paginate_with_bounded_count(@user.collections.order(created_at: :desc))
     end
 
     def set_follows
@@ -955,7 +1002,7 @@ new_email = user_params[:email].to_s.strip.presence
               else
                 Follow.where(followable: @user, followable_type: "User").includes(:follower)
               end
-      @follows = scope.order(created_at: :desc).page(params[:page]).per(25)
+      @follows = paginate_with_bounded_count(scope.order(created_at: :desc))
     end
 
     def set_blocks
@@ -968,7 +1015,27 @@ new_email = user_params[:email].to_s.strip.presence
               else
                 @user.blocker_blocks.includes(:blocked)
               end
-      @blocks = scope.order(created_at: :desc).page(params[:page]).per(25)
+      @blocks = paginate_with_bounded_count(scope.order(created_at: :desc))
+    end
+
+    def paginate_with_bounded_count(scope, per: TAB_PER_PAGE, max_count: MAX_TAB_PAGINATED_RECORDS)
+      records = scope.page(params[:page]).per(per).load
+      records.instance_variable_set(:@total_count, bounded_total_count(scope, records, max_count))
+      records
+    end
+
+    def bounded_total_count(scope, records, max_count)
+      if (records.current_page == 1 && records.empty?) || (records.any? && records.length < records.limit_value)
+        return ((records.current_page - 1) * records.limit_value) + records.length
+      end
+
+      count_scope = scope.except(:select, :order, :includes, :preload)
+      current_end = records.current_page * records.limit_value
+      if records.any? && current_end >= max_count
+        current_end + (count_scope.offset(current_end).exists? ? 1 : 0)
+      else
+        count_scope.limit(max_count + 1).count
+      end
     end
 
     def set_unpublish_all_log
@@ -980,14 +1047,6 @@ new_email = user_params[:email].to_s.strip.presence
                               # only find if the data exists for most tabs
                               AuditLog::UnpublishAllsQuery.new(@user.id).exists?
                             end
-    end
-
-    def calculate_countable_flags(reactions)
-      countable_flags = 0
-      reactions.each do |reaction|
-        countable_flags += 1 if reaction.status != "invalid"
-      end
-      countable_flags
     end
   end
 end

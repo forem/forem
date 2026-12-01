@@ -136,7 +136,15 @@ module Admin
     end
 
     def admin_billboard_live_preview_path(billboard)
-      "/?bb_test_placement_area=#{ERB::Util.url_encode(billboard.placement_area)}&bb_test_id=#{billboard.id}"
+      query = "bb_test_placement_area=#{ERB::Util.url_encode(billboard.placement_area)}&bb_test_id=#{billboard.id}"
+      if billboard.placement_area == "agent_post"
+        sample_path = Article.published.order(published_at: :desc).limit(1).pick(:path) || "/"
+        "#{sample_path}?agent_view=1&#{query}"
+      elsif billboard.placement_area == "agent_page"
+        "/?agent_view=1&#{query}"
+      else
+        "/?#{query}"
+      end
     end
 
     private

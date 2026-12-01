@@ -1,33 +1,25 @@
-<% if articles.any? %>
-  <div class="community-header mt-8 mb-4">
-    <h2 class="crayons-title">
-      <% if tag_name.present? %>
-        What the <%= tag_name.upcase %> community has been writing about
-      <% else %>
-        What the community has been writing about
-      <% end %>
-    </h2>
-  </div>
-
-  <div id="feed-container" class="feed-grid">
-    <% articles.each do |article| %>
-      <article class="article-card">
-        <div class="article-user">
-          <img src="<%= article.user.profile_image_90 %>" alt="<%= article.user.name %>" loading="lazy">
-          <span><%= article.user.name %></span>
-        </div>
-        <a href="<%= article.path %>" target="_blank" rel="noopener">
-          <h3 class="article-title"><%= article.title %></h3>
-        </a>
-        <div class="article-tags">
-          <% article.decorate.cached_tag_list_array.take(3).each do |tag| %>
-            <span class="tag">#<%= tag %></span>
+<% if articles.present? %>
+  <% preload_tag_colors(articles) %>
+  <section class="event-community-articles-section" aria-labelledby="community-articles-heading">
+    <header class="community-header">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h2 id="community-articles-heading" class="crayons-title m-0">
+          <% if tag_name.present? %>
+            <%= t("views.events.community_articles.heading_with_tag", tag_name: tag_name.upcase) %>
+          <% else %>
+            <%= t("views.events.community_articles.heading") %>
           <% end %>
-        </div>
-        <div class="article-meta">
-          <span><%= article.published_at&.strftime("%b %-d") %></span>
-        </div>
-      </article>
-    <% end %>
-  </div>
+        </h2>
+        <% if tag_name.present? %>
+          <a href="/t/<%= CGI.escape(tag_name) %>" class="c-link c-link--branded fs-s fw-medium">
+            <%= t("views.events.community_articles.explore_tag", tag_name: tag_name) %>
+          </a>
+        <% end %>
+      </div>
+    </header>
+
+    <div id="feed-container" class="substories">
+      <%= render_story_cards(articles, featured: false) %>
+    </div>
+  </section>
 <% end %>

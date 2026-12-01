@@ -99,6 +99,41 @@ RSpec.describe "UserShow" do
       get user.path
       expect(response.body).not_to include("application/ld+json")
     end
+
+    it "renders signed-out User JSON-LD via ForemNative identically to Ruby fallback", :aggregate_failures do
+      html_sensitive = %(Tom & "Jerry" </script><script>alert('x')</script>)
+      user.update!(name: "Ada #{html_sensitive}")
+      profile.update!(summary: "Bio #{html_sensitive}", website_url: "https://example.com/?a=1&b=2")
+
+      get user.path
+      expect(controller.instance_variable_get(:@user_json_ld)).to be_a(ForemNative::PreEncodedJson)
+      scripts = Nokogiri::HTML(response.body).css('script[type="application/ld+json"]')
+      expect(scripts.size).to eq(1)
+      native_user_text = scripts.first.text
+
+      allow(ForemNative).to receive(:serialize_user_json_ld).and_return(nil)
+      get user.path
+      expect(controller.instance_variable_get(:@user_json_ld)).to be_a(Hash)
+      fallback_user_text = Nokogiri::HTML(response.body).at('script[type="application/ld+json"]').text
+      expect(native_user_text).to eq(fallback_user_text)
+    end
+
+    it "renders signed-out Organization JSON-LD via ForemNative identically to Ruby fallback", :aggregate_failures do
+      html_sensitive = %(Tom & "J" </script><script>)
+      org = create(:organization, name: "Org #{html_sensitive}", summary: "Summary #{html_sensitive}")
+
+      get "/#{org.slug}"
+      expect(controller.instance_variable_get(:@organization_json_ld)).to be_a(ForemNative::PreEncodedJson)
+      org_scripts = Nokogiri::HTML(response.body).css('script[type="application/ld+json"]')
+      expect(org_scripts.size).to eq(1)
+      native_org_text = org_scripts.first.text
+
+      allow(ForemNative).to receive(:serialize_organization_json_ld).and_return(nil)
+      get "/#{org.slug}"
+      expect(controller.instance_variable_get(:@organization_json_ld)).to be_a(Hash)
+      fallback_org_text = Nokogiri::HTML(response.body).at('script[type="application/ld+json"]').text
+      expect(native_org_text).to eq(fallback_org_text)
+    end
   end
 
   describe "GET /users/ID.json" do

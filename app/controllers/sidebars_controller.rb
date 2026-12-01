@@ -1,6 +1,7 @@
 class SidebarsController < ApplicationController
   ACTIVE_DISCUSSION_LIMIT = 8
   RECENTLY_VIEWED_ARTICLE_LIMIT = 30
+  ELEVATED_EVENTS_SIDEBAR_FLAG = :elevated_events_sidebar
   layout false
 
   def show
@@ -8,14 +9,27 @@ class SidebarsController < ApplicationController
       get_active_discussions
       set_onboarding_checklist
     end
-    get_upcoming_events
+    get_upcoming_events if elevated_events_sidebar_enabled?
   end
 
   private
 
+  def elevated_events_sidebar_enabled?
+    if user_signed_in?
+      FeatureFlag.enabled_for_user?(ELEVATED_EVENTS_SIDEBAR_FLAG, current_user) ||
+        FeatureFlag.enabled?(ELEVATED_EVENTS_SIDEBAR_FLAG, current_user)
+    else
+      FeatureFlag.enabled?(ELEVATED_EVENTS_SIDEBAR_FLAG)
+    end
+  end
+
   def get_upcoming_events
     @upcoming_events = Rails.cache.fetch("upcoming_elevated_events", expires_in: 5.minutes) do
-      Event.published.elevated.includes(:page).where("end_time >= ?", Time.current).order(start_time: :asc).limit(5).to_a
+      Event.published.elevated.includes(:page)
+        .where("end_time >= ?", Time.current)
+        .order(start_time: :asc)
+        .limit(5)
+        .to_a
     end
   end
 

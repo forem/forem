@@ -86,6 +86,10 @@ RSpec.describe UnifiedEmbed::Registry do
       "https://open.spotify.com/album/3YA5DdB3wSz4pdfEXoMyRd?si=LQ6ft_T9QfiNA_KHbn6CkA",
       "https://open.spotify.com/episode/3fLyjTYjIdHxC0kdKMpbGj?si=5f45e5032cd5450a",
       "https://open.spotify.com/show/3sRrtlRiByFrOC49vPwP8L?si=c3c6c1180afe4094",
+      "https://open.spotify.com/intl-de/track/64csu9GsP563GpjaSvU17w?si=eaac508fe9394a93",
+      "https://open.spotify.com/intl-pt-br/album/3YA5DdB3wSz4pdfEXoMyRd",
+      "https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj?utm_source=generator",
+      "https://open.spotify.com/user/spotify/playlist/37i9dQZF1E36t2Deh8frhL",
     ]
 
     valid_stackblitz_url_formats = [
@@ -111,12 +115,20 @@ RSpec.describe UnifiedEmbed::Registry do
       "https://www.twitch.tv/monchi_tv/clip/CrepuscularSparklingGalagoBudBlast-ij3jvc4r437D4L4L",
       "https://player.twitch.tv/?parent=www.example.com&video=1222841752",
       "https://player.twitch.tv/?parent=www.example.com&video=1222841752&autoplay=false",
+      "https://clips.twitch.tv/SpeedyVivaciousDolphinKappaRoss-IQl5YslMAGKbMOGM",
+      "https://clips.twitch.tv/BloodyAlluringCrabHumbleLife-1_SGh8nQnq8UJ4Zf?filter=clips&range=7d&sort=time",
+      "https://twitch.tv/videos/1250164963",
+      "https://m.twitch.tv/videos/1250164963?t=1h2m3s",
+      "http://player.twitch.tv/?video=1222841752",
+      "http://clips.twitch.tv/SpeedyVivaciousDolphinKappaRoss-IQl5YslMAGKbMOGM",
+      "http://www.twitch.tv/videos/1250164963",
     ]
 
     valid_vimeo_url_formats = [
       "https://player.vimeo.com/video/652446985?h=a68f6ed1f5",
       "https://vimeo.com/ondemand/withchude/647355334",
       "https://vimeo.com/636725488",
+      "https://vimeo.com/287256752/fef4791276",
     ]
 
     valid_youtube_url_formats = [

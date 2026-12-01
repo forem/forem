@@ -148,10 +148,10 @@
             <% end %>
 
             <div class="crayons-article__header__meta">
-              <div class="flex s:items-start flex-col s:flex-row">
-                <div id="action-space" class="crayons-article__actions mb-4 s:mb-0 s:order-last"></div>
-                <div class="flex flex-1 mb-5 items-start">
-                  <div class="relative">
+              <div class="crayons-article__header__top <%= "crayons-article__header__top--stacked-mobile" if stack_mobile_article_actions?(@user, @organization) %>">
+                <div id="action-space" class="crayons-article__actions"></div>
+                <div class="crayons-article__header__author flex flex-1 items-start">
+                  <div class="relative shrink-0">
                     <% if @organization %>
                       <a href="<%= @organization.path %>"><img src="<%= @organization.profile_image_url_for(length: 50) %>" class="radius-default align-middle" width="40" height="40" alt="<%= @organization.name %> profile image"></a>
                       <a href="/<%= @user.username %>" class="absolute -right-2 -bottom-2 radius-full border border-solid border-2 border-base-inverted inline-flex">

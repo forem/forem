@@ -90,10 +90,15 @@ class UserPolicy < ApplicationPolicy
   end
 
   def above_admin_delete_activity_limit?
-    published_articles_count = record.articles.published.count
-    published_comments_count = record.comments.where(deleted: false).count
+    return @above_admin_delete_activity_limit if defined?(@above_admin_delete_activity_limit)
 
-    (published_articles_count + published_comments_count) >= ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT
+    published_articles_count = record.articles.published.limit(ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT).count
+    remaining = ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT - published_articles_count
+    @above_admin_delete_activity_limit = if remaining <= 0
+                                           true
+                                         else
+                                           record.comments.where(deleted: false).limit(remaining).count >= remaining
+                                         end
   end
 
   def join_org?

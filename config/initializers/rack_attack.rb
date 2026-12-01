@@ -38,6 +38,18 @@ module Rack
       admin_keys.include?(api_key)
     end
 
+    # Checks whether the request carries a server-verified session (Redis session / Warden)
+    # or a verified admin API key, without trusting raw unverified cookie/header values.
+    def self.verified_signed_in?(request)
+      session = request.env["rack.session"]
+      return true if session && session["warden.user.user.key"].present?
+
+      warden = request.env["warden"]
+      return true if warden.respond_to?(:authenticated?) && warden.authenticated?(:user)
+
+      admin_api_key?(request)
+    end
+
     # Checks whether the request is from a signed-in user (via session/Warden, remember cookie, or API key)
     def self.user_signed_in?(request)
       session = request.env["rack.session"]
@@ -94,6 +106,14 @@ module Rack
       # bodies, and this has to key on the address the controller will email.
       def magic_link_email
         ActionDispatch::Request.new(env).params["email"].to_s.strip.downcase.presence
+      end
+
+      def agent_view_preview?
+        return false unless (get? || head?) && query_string.present?
+
+        ActionDispatch::Request.new(env).query_parameters.key?("agent_view")
+      rescue ActionDispatch::Http::Parameters::ParseError, Rack::Utils::InvalidParameterError
+        query_string.to_s.match?(/(?:\A|&)agent_view=/i)
       end
 
       private
@@ -278,6 +298,12 @@ module Rack
 
     throttle("api_users_throttle_per_minute", limit: 10, period: 1.minute) do |request|
       if request.api_users_read? && !user_signed_in?(request)
+        request.track_and_return_ip
+      end
+    end
+
+    throttle("agent_view_preview_throttle_per_minute", limit: 30, period: 1.minute) do |request|
+      if request.agent_view_preview? && !verified_signed_in?(request)
         request.track_and_return_ip
       end
     end
