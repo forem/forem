@@ -1411,9 +1411,7 @@ class Article < ApplicationRecord
     html = processed_html.to_s
     return html unless html.include?("highlight__panel")
 
-    doc = Nokogiri::HTML.fragment(html)
-    doc.search(".highlight__panel").each(&:remove)
-    doc.to_html
+    ForemNative.strip_highlight_panels(html) || legacy_plain_html(html)
   end
 
   def followers
@@ -2519,6 +2517,12 @@ class Article < ApplicationRecord
       .find_each do |notification|
         notification.update!(json_data: notification.json_data.merge("article" => article_data))
       end
+  end
+
+  def legacy_plain_html(html)
+    doc = Nokogiri::HTML.fragment(html)
+    doc.search(".highlight__panel").each(&:remove)
+    doc.to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_HTML)
   end
 
   def cleanup_memberships_if_unpublished

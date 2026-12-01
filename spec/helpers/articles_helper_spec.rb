@@ -220,7 +220,7 @@ describe ArticlesHelper do
 
     before { allow(Rails).to receive(:cache).and_return(memory_store) }
 
-    it "skips Nokogiri without highlight__panel and skips caching blank bodies" do
+    it "uses ForemNative without Nokogiri and skips caching blank bodies" do
       plain = build(:article, id: 101, processed_html: "<p>Hello &amp; world</p>")
       panel = build(:article, id: 102, processed_html: '<div class="highlight__panel">x</div><p>Code</p>')
       blank_article = build(:article, id: 104, processed_html: nil)
@@ -240,12 +240,12 @@ describe ArticlesHelper do
         hash_including(expires_in: 6.hours),
       ).once
       expect(memory_store).not_to have_received(:write)
-      expect(Nokogiri::HTML).to have_received(:fragment).once
+      expect(Nokogiri::HTML).not_to have_received(:fragment)
     end
 
     it "reuses cached descriptions across duplicate bodies while sanitizing only misses" do
       warm_html = "<p>Cached body</p>"
-      new_html = "<p>Fresh body</p>"
+      new_html = "<p>Fresh &mdash; body</p>"
       helper.feed_item_descriptions([build(:article, id: 105, processed_html: warm_html)],
                                     scrubber: FeedMarkdownScrubber.new)
 
@@ -260,10 +260,11 @@ describe ArticlesHelper do
                                                    scrubber: FeedMarkdownScrubber.new)
 
       new_key = "rss_feed_description/v1/#{Digest::MD5.hexdigest(new_html)}"
-      expect(descriptions).to eq(106 => warm_html, 107 => warm_html, 108 => new_html)
+      expected_new = "<p>Fresh — body</p>"
+      expect(descriptions).to eq(106 => warm_html, 107 => warm_html, 108 => expected_new)
       expect(helper).to have_received(:sanitize).once
       expect(helper).to have_received(:sanitize).with(new_html, scrubber: kind_of(FeedMarkdownScrubber)).once
-      expect(memory_store).to have_received(:write_multi).with({ new_key => new_html },
+      expect(memory_store).to have_received(:write_multi).with({ new_key => expected_new },
                                                                hash_including(expires_in: 6.hours)).once
     end
   end

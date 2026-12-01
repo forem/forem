@@ -98,18 +98,22 @@ module ArticlesHelper
     t("views.articles.comment_cue.#{bucket}")
   end
 
-  # Sanitizing an article body for RSS (a Nokogiri parse in plain_html when highlight
-  # panels are present plus a Loofah scrub of every node) costs several ms per item, and
-  # the result depends only on processed_html, so non-empty bodies are cached per distinct
-  # body via fetch_multi while empty bodies return "" directly.
+  # Sanitizing an article body for RSS uses a single-pass ForemNative Rust kernel that
+  # strips `.highlight__panel` subtrees and applies FeedMarkdownScrubber without Nokogiri
+  # or Loofah DOM parses, falling back to `sanitize(article.plain_html, ...)` for
+  # out-of-domain HTML. Non-empty bodies are cached per distinct body via fetch_multi
+  # while empty bodies return "" directly.
   def feed_item_descriptions(articles, **sanitize_options)
     return {} if articles.blank?
 
     keys_by_article_id, articles_by_key, result = partition_feed_description_keys(articles)
     return result if articles_by_key.empty?
 
+    use_native = standard_feed_sanitizer?(sanitize_options)
     descriptions = Rails.cache.fetch_multi(*articles_by_key.keys, expires_in: 6.hours) do |key|
-      sanitize(articles_by_key[key].plain_html, **sanitize_options).to_str
+      article = articles_by_key[key]
+      (use_native && ForemNative.sanitize_feed_html(article.processed_html.to_s)) ||
+        sanitize(article.plain_html, **sanitize_options).to_str
     end
 
     keys_by_article_id.each do |article_id, key|
@@ -195,6 +199,11 @@ module ArticlesHelper
       comment.body_markdown.to_s.include?("youtube") ||
         (sub_comments.present? && comment_tree_includes_youtube?(sub_comments))
     end
+  end
+
+  def standard_feed_sanitizer?(sanitize_options)
+    sanitize_options[:scrubber].instance_of?(FeedMarkdownScrubber) &&
+      (sanitize_options.keys - %i[tags attributes scrubber]).empty?
   end
 
   def partition_feed_description_keys(articles)

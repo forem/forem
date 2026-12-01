@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :agent_pages_insert_html_ad
+  LATEST_NATIVE_SYMBOL = :sanitize_feed_html
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3093,6 +3093,26 @@ module ForemNative
       return unless valid_i64_integer?(target_paragraph)
 
       Native.agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
+    end
+
+    # Tier 1: Strips `.highlight__panel` elements matching `Article#plain_html` without
+    # constructing a `Nokogiri::HTML.fragment` DOM tree. Returns the original String when
+    # `"highlight__panel"` is absent, or `nil` for out-of-domain HTML so Ruby falls back.
+    def strip_highlight_panels(html)
+      return unless Native.respond_to?(:strip_highlight_panels)
+      return unless utf8_compatible_string?(html)
+
+      Native.strip_highlight_panels(html)
+    end
+
+    # Tier 2: Single-pass fused `.highlight__panel` stripper and RSS feed HTML5 allowlist
+    # sanitizer matching `sanitize(article.plain_html, scrubber: FeedMarkdownScrubber.new)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_feed_html(html)
+      return unless Native.respond_to?(:sanitize_feed_html)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_feed_html(html)
     end
 
     private
