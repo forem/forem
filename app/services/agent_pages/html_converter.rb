@@ -39,9 +39,9 @@ module AgentPages
         raw = body_markdown.to_s.strip
         return from_html(fallback_html) if raw.blank?
 
-        content = strip_front_matter(raw)
-        content = simplify_liquid_tags(content)
-        tidy_markdown(content)
+        content = raw.start_with?("---") || raw.getbyte(0).to_i >= 0x80 ? strip_front_matter(raw) : raw
+        ForemNative.agent_pages_normalize_markdown_body(content) ||
+          tidy_markdown(simplify_liquid_tags(content))
       end
 
       # Converts an HTML fragment or full HTML document into clean Markdown.
@@ -74,6 +74,10 @@ module AgentPages
       def simplify_liquid_tags(markdown)
         return markdown unless markdown.include?("{%")
 
+        ForemNative.agent_pages_simplify_liquid_tags(markdown) || legacy_simplify_liquid_tags(markdown)
+      end
+
+      def legacy_simplify_liquid_tags(markdown)
         masked, placeholders = mask_code_segments(markdown)
         replaced = replace_liquid_tags(masked)
         restore_code_segments(replaced, placeholders)
@@ -247,6 +251,11 @@ module AgentPages
       end
 
       def tidy_markdown(markdown)
+        str = markdown.to_s
+        ForemNative.agent_pages_tidy_markdown(str) || legacy_tidy_markdown(str)
+      end
+
+      def legacy_tidy_markdown(markdown)
         markdown
           .to_s
           .gsub("\r\n", "\n")

@@ -20,6 +20,13 @@ module AgentPages
       return @ad_block if @body_markdown.blank?
       return "#{@ad_block}\n\n#{@body_markdown}" if @target_paragraph <= 0
 
+      ForemNative.agent_pages_insert_markdown_ad(@body_markdown, @ad_block, @target_paragraph) ||
+        legacy_insert
+    end
+
+    private
+
+    def legacy_insert
       blocks = split_markdown_blocks(@body_markdown)
       seen_paragraphs = 0
       insert_index = blocks.length
@@ -37,8 +44,6 @@ module AgentPages
       blocks.insert(insert_index, @ad_block)
       blocks.join("\n\n")
     end
-
-    private
 
     def parse_placement(placement)
       if placement.present? && (match = placement.to_s.match(/\Aafter_paragraph:(\d+)\z/i))

@@ -68,6 +68,10 @@ on:
       - "app/models/reaction.rb"
       - "app/queries/billboards/filtered_ads_query.rb"
       - "app/serializers/homepage/article_serializer.rb"
+      - "app/services/agent_pages/config.rb"
+      - "app/services/agent_pages/html_converter.rb"
+      - "app/services/agent_pages/markdown_inserter.rb"
+      - "app/services/agent_pages/slim_html_renderer.rb"
       - "app/services/agent_session_parsers/redaction_metadata.rb"
       - "app/services/agent_session_renderers/markdown_renderer.rb"
       - "app/services/ai/phishing_signup_check.rb"
@@ -156,6 +160,7 @@ on:
       - "spec/requests/stories/feeds_spec.rb"
       - "spec/requests/user/user_show_spec.rb"
       - "spec/serializers/homepage/article_serializer_spec.rb"
+      - "spec/services/agent_pages/**"
       - "spec/services/agent_session_parsers/redaction_metadata_spec.rb"
       - "spec/services/agent_session_renderers/markdown_renderer_spec.rb"
       - "spec/services/ai/phishing_signup_check_spec.rb"
@@ -465,6 +470,14 @@ jobs:
             raise "Unexpected spam_extract_html_link_domains!" unless ForemNative.spam_extract_html_link_domains("<a href=\"https://Example.COM/a\">1</a><a href=\"https://sub.dev.to/b\">2</a>", 25) == %w[example.com sub.dev.to]
             raise "Unexpected spam_text_has_phishing_or_signup_cues!" unless ForemNative.spam_text_has_phishing_or_signup_cues("Dev Support Team") == true && ForemNative.spam_text_has_phishing_or_signup_cues("Normal Rust post") == false
             raise "Unexpected spam_profile_trigger_term_match!" unless ForemNative.spam_profile_trigger_term_match("Best Casino Deals") == true && ForemNative.spam_profile_trigger_term_match("\u0436\u200Bcasino").nil?
+            raise "Unexpected agent_pages_excluded_path!" unless ForemNative.agent_pages_excluded_path("/api/articles") == true && ForemNative.agent_pages_excluded_path("/ben/post") == false && ForemNative.agent_pages_excluded_path("/pac\u212As/app").nil?
+            ap_plain = "Plain markdown"
+            raise "Unexpected agent_pages_simplify_liquid_tags!" unless ForemNative.agent_pages_simplify_liquid_tags(ap_plain).equal?(ap_plain) && ForemNative.agent_pages_simplify_liquid_tags("{% details Summary\n%}Body{% enddetails %}") == "\n**Summary**\nBody\n" && ForemNative.agent_pages_simplify_liquid_tags("{% details Use `%}` here %}Body{% enddetails %}").nil?
+            raise "Unexpected agent_pages_tidy_markdown!" unless ForemNative.agent_pages_tidy_markdown("\0First  \r\n\r\n\r\nSecond\u00A0line ") == "First  \n\nSecond line"
+            raise "Unexpected agent_pages_normalize_markdown_body!" unless ForemNative.agent_pages_normalize_markdown_body("Watch {% youtube abc123 %}  \r\n\r\n\r\nEnd") == "Watch [YouTube Video](https://www.youtube.com/watch?v=abc123)  \n\nEnd"
+            raise "Unexpected agent_pages_insert_markdown_ad!" unless ForemNative.agent_pages_insert_markdown_ad("First.\n\nSecond.", "AD", 1) == "First.\n\nAD\n\nSecond."
+            ap_ad = "<aside data-forem-agent-ad=\"true\"><p>Ad</p></aside>"
+            raise "Unexpected agent_pages_insert_html_ad!" unless ForemNative.agent_pages_insert_html_ad("<p>\u2003</p>\n\n<p>First.</p>\n\n<p>Second.</p>", ap_ad, 1) == "<p>\u2003</p>\n\n<p>First.</p>\n#{ap_ad}\n\n\n<p>Second.</p>" && ForemNative.agent_pages_insert_html_ad("<p><div>hi</div></p>", ap_ad, 1).nil?
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 
