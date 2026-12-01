@@ -1977,7 +1977,7 @@ RSpec.describe User do
 
     it "does not bust the profile cache or touch the user when a role change rolls back",
        :aggregate_failures do
-      original_updated_at = user.updated_at
+      original_updated_at = user.reload.updated_at
 
       Timecop.travel(1.second.from_now) do
         sidekiq_assert_no_enqueued_jobs(only: Users::BustCacheWorker) do
