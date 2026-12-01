@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :serialize_article_json_ld
+  LATEST_NATIVE_SYMBOL = :enrich_html_image_attributes
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -915,6 +915,28 @@ module ForemNative
       return unless html.instance_of?(String) && html.encoding == Encoding::UTF_8
 
       Native.extract_mentioned_usernames(html)
+    end
+
+    # Extracts decoded `src` strings (or `nil` when an `<img>` lacks `src`) for every `<img>`
+    # outside Liquid tag containers on canonical HTML fragments, matching
+    # `Articles::EnrichImageAttributes.extract_enrichable_images`.
+    def extract_enrichable_image_srcs(html)
+      return [] if html.nil?
+      return unless Native.respond_to?(:extract_enrichable_image_srcs)
+      return unless html.instance_of?(String) && html.encoding == Encoding::UTF_8
+
+      Native.extract_enrichable_image_srcs(html)
+    end
+
+    # Applies `[width, height, animated]` tuples to enrichable `<img>` elements (outside Liquid
+    # tag containers) in a single streaming pass over canonical HTML fragments, matching
+    # `Articles::EnrichImageAttributes`.
+    def enrich_html_image_attributes(html, enrichments)
+      return unless Native.respond_to?(:enrich_html_image_attributes)
+      return unless html.instance_of?(String) && html.encoding == Encoding::UTF_8
+      return unless enrichments.is_a?(Array)
+
+      Native.enrich_html_image_attributes(html, enrichments)
     end
 
     # Scrubs unsafe `href`/`src` URIs and adds `target="_blank"` + `rel="noopener noreferrer"`

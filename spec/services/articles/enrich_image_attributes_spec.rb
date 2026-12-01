@@ -39,6 +39,17 @@ RSpec.describe Articles::EnrichImageAttributes, type: :service do
     end
   end
 
+  context "when the body has only an image without a src and no main image" do
+    it "still stores the default main image height" do
+      allow(Settings::UserExperience).to receive_messages(cover_image_fit: "crop", cover_image_height: 420)
+      article.update_columns(processed_html: '<p><img alt="missing"></p>', main_image: nil, main_image_height: 0)
+
+      described_class.call(article)
+
+      expect(article.reload.main_image_height).to eq(420)
+    end
+  end
+
   context "when the body has a main image" do
     it "sets a hardcoded image height for YouTube images" do
       article.update!(main_image: "https://i.ytimg.com/vi/some_video_id/maxresdefault.jpg")
@@ -400,6 +411,121 @@ RSpec.describe Articles::EnrichImageAttributes, type: :service do
       described_class.call(article)
 
       expect(a_request(:get, metadata_url)).not_to have_been_made
+    end
+
+    it "enriches canonical HTML images without Nokogiri parsing and skips liquid tag images" do
+      html = [
+        '<div class="ltag__user"><img src="https://dummyimage.com/avatar.png"></div>',
+        '<p><img src="https://dummyimage.com/600.jpg" alt="static"></p>',
+        '<p><img src="https://i.giphy.com/media/kHTMgZ3PeK6wJsqy2s/source.gif" alt="gif"></p>',
+      ].join("\n")
+      article.update_column(:processed_html, html)
+
+      allow(SafeFastImage).to receive(:new).with("https://dummyimage.com/600.jpg", any_args)
+        .and_return(instance_double(SafeFastImage, size: [600, 400], type: :jpeg))
+      allow(SafeFastImage).to receive(:new).with("https://i.giphy.com/media/kHTMgZ3PeK6wJsqy2s/source.gif", any_args)
+        .and_return(instance_double(SafeFastImage, size: [320, 240], type: :gif))
+      allow(Nokogiri::HTML).to receive(:fragment).and_call_original
+
+      described_class.call(article)
+
+      expect(Nokogiri::HTML).not_to have_received(:fragment)
+      expect(article.reload.processed_html).to eq(
+        [
+          '<div class="ltag__user"><img src="https://dummyimage.com/avatar.png"></div>',
+          '<p><img src="https://dummyimage.com/600.jpg" alt="static" width="600" height="400"></p>',
+          %(<p><img src="#{animated_image_url}" alt="gif" width="320" height="240" data-animated="true"></p>),
+        ].join("\n"),
+      )
+    end
+
+    it "transparently falls back to Nokogiri on non-canonical HTML" do
+      article.update_column(:processed_html, '<p><IMG src="https://dummyimage.com/600.jpg">')
+      allow(SafeFastImage).to receive(:new).with("https://dummyimage.com/600.jpg", any_args)
+        .and_return(instance_double(SafeFastImage, size: [600, 400], type: :jpeg))
+
+      described_class.call(article)
+
+      expect(article.reload.processed_html).to include('width="600"', 'height="400"')
+    end
+
+    it "matches the legacy Nokogiri path byte-for-byte on ContentRenderer output", :aggregate_failures do
+      markdown = <<~MD
+        Intro paragraph with **formatting** & entities.
+
+        ![static](https://dummyimage.com/600.jpg)
+
+        {% user #{article.user.username} %}
+
+        ![animated](#{animated_image_url})
+      MD
+      rendered_html = ContentRenderer.new(markdown, source: article, user: article.user).process.processed_html
+      article_native = create(:article)
+      article_legacy = create(:article)
+      [article_native, article_legacy].each do |record|
+        record.update_columns(processed_html: rendered_html, main_image: nil)
+      end
+
+      allow(SafeFastImage).to receive(:new).with("https://dummyimage.com/600.jpg", any_args)
+        .and_return(instance_double(SafeFastImage, size: [600, 400], type: :jpeg))
+      allow(SafeFastImage).to receive(:new).with(animated_image_url, any_args)
+        .and_return(instance_double(SafeFastImage, size: [320, 240], type: :gif))
+
+      described_class.call(article_native)
+
+      allow(ForemNative).to receive(:extract_enrichable_image_srcs).and_return(nil)
+      described_class.call(article_legacy)
+
+      expect(article_native.reload.processed_html).to eq(article_legacy.reload.processed_html)
+    end
+
+    it "falls back to legacy_apply_enrichments when native HTML rewriting returns nil", :aggregate_failures do
+      html = %(<p><img src="https://dummyimage.com/600.jpg" alt="static"></p>)
+      article.update_columns(processed_html: html, main_image: nil)
+      allow(SafeFastImage).to receive(:new).with("https://dummyimage.com/600.jpg", any_args)
+        .and_return(instance_double(SafeFastImage, size: [600, 400], type: :jpeg))
+      allow(ForemNative).to receive(:enrich_html_image_attributes).and_return(nil)
+
+      described_class.call(article)
+
+      expect(article.reload.processed_html).to eq(
+        %(<p><img src="https://dummyimage.com/600.jpg" alt="static" width="600" height="400"></p>),
+      )
+    end
+
+    it "preloads existing MediaStore rows in a single batch query for multiple external images", :aggregate_failures do
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("AWS_BUCKET_NAME").and_return("dev-to-uploads")
+      allow(ArticleImageUploader).to receive(:resolve_public_ip).and_call_original
+      allow(ArticleImageUploader).to receive(:resolve_public_ip).with("example.com").and_return("192.0.2.10")
+
+      existing_url = "https://example.com/existing.png"
+      new_url = "https://example.com/new.png"
+      create(:media_store, original_url: existing_url, output_url: "https://dev-to-uploads.s3.amazonaws.com/old.png",
+                           created_at: 2.hours.ago)
+
+      stored_file = instance_double(CarrierWave::SanitizedFile, exists?: false)
+      uploader = instance_double(
+        ArticleImageUploader,
+        upload_from_url: "https://dev-to-uploads.s3.amazonaws.com/new.png",
+        retrieve_from_store!: nil,
+        file: stored_file,
+      )
+      allow(ArticleImageUploader).to receive(:new).and_return(uploader)
+      allow(SafeFastImage).to receive(:new).and_return(instance_double(SafeFastImage, size: [100, 100], type: :png))
+
+      article.update!(body_markdown: "![a](#{existing_url})\n![b](#{new_url})")
+
+      media_store_selects = []
+      callback = lambda do |*, payload|
+        media_store_selects << payload[:sql] if payload[:sql].include?('FROM "media_stores"')
+      end
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.call(article)
+      end
+
+      expect(MediaStore.where(original_url: [existing_url, new_url]).count).to eq(2)
+      expect(media_store_selects.any? { |sql| sql.include?("IN (") }).to be(true)
     end
   end
 end
