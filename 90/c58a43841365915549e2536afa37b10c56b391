@@ -1,0 +1,142 @@
+app/controllers/admin/settings/general_settings_controller.rb
+  h_f968154a99632d 33-36
+app/controllers/application_controller.rb
+  h_f968154a99632d 36
+app/controllers/concerns/agent_page_renderable.rb
+  h_f968154a99632d 1-113
+app/controllers/pages_controller.rb
+  h_f968154a99632d 30-33
+app/controllers/stories/tagged_articles_controller.rb
+  h_f968154a99632d 26-37
+app/controllers/stories_controller.rb
+  h_f968154a99632d 221-222,230-245,283-288,377-388,427-437,446-451,523-532
+app/helpers/admin/billboards_helper.rb
+  h_f968154a99632d 139-147
+app/helpers/billboard_helper.rb
+  h_f968154a99632d 59
+app/javascript/packs/admin/billboards.jsx
+  h_f968154a99632d 159,173-174
+app/lib/constants/settings/general.rb
+  h_f968154a99632d 168-213
+app/models/billboard.rb
+  h_f968154a99632d 34-36,58-60,66-69,407-439,649-663
+app/models/settings/general.rb
+  h_f968154a99632d 220-267,364-399
+app/services/agent_pages/ad_providers/billboard_provider.rb
+  h_f968154a99632d 1-164
+app/services/agent_pages/ad_providers/http_decision_provider.rb
+  h_f968154a99632d 1-133
+app/services/agent_pages/ad_resolver.rb
+  h_f968154a99632d 1-92
+app/services/agent_pages/ad_unit.rb
+  h_f968154a99632d 1-39
+app/services/agent_pages/agent_registry.rb
+  h_f968154a99632d 1-236
+app/services/agent_pages/builders/article_builder.rb
+  h_f968154a99632d 1-118
+app/services/agent_pages/builders/feed_builder.rb
+  h_f968154a99632d 1-97
+app/services/agent_pages/builders/html_fallback_builder.rb
+  h_f968154a99632d 1-35
+app/services/agent_pages/builders/organization_builder.rb
+  h_f968154a99632d 1-69
+app/services/agent_pages/builders/page_builder.rb
+  h_f968154a99632d 1-44
+app/services/agent_pages/builders/podcast_builder.rb
+  h_f968154a99632d 1-56
+app/services/agent_pages/builders/tag_builder.rb
+  h_f968154a99632d 1-88
+app/services/agent_pages/builders/user_builder.rb
+  h_f968154a99632d 1-66
+app/services/agent_pages/config.rb
+  h_f968154a99632d 1-237
+app/services/agent_pages/document.rb
+  h_f968154a99632d 1-76
+app/services/agent_pages/html_converter.rb
+  h_f968154a99632d 1-153
+app/services/agent_pages/markdown_inserter.rb
+  h_f968154a99632d 1-103
+app/services/agent_pages/markdown_renderer.rb
+  h_f968154a99632d 1-64
+app/services/agent_pages/request_context.rb
+  h_f968154a99632d 1-177
+app/services/agent_pages/slim_html_renderer.rb
+  h_f968154a99632d 1-180
+app/services/fastly_config/agent_routing_dictionary_sync.rb
+  h_f968154a99632d 1-123
+app/services/fastly_config/dictionaries.rb
+  h_f968154a99632d 1-47
+app/services/fastly_config/snippets.rb
+  h_f968154a99632d 15-21,37,60-64,67-71,75-78,80,82
+app/services/fastly_config/update.rb
+  h_f968154a99632d 4,21-24,43-51
+app/services/safe_http.rb
+  h_f968154a99632d 66-70
+app/services/settings/general/upsert.rb
+  h_f968154a99632d 6-11,24,32,36-44
+app/views/admin/billboards/_form.html.erb
+  h_f968154a99632d 70
+app/views/admin/settings/forms/_agent_pages.html.erb
+  h_f968154a99632d 1-244
+app/views/admin/settings/show.html.erb
+  h_f968154a99632d 30
+app/workers/agent_pages/confirm_external_impression_worker.rb
+  h_f968154a99632d 1-46
+app/workers/agent_pages/sync_fastly_routing_worker.rb
+  h_f968154a99632d 1-19
+config/fastly/snippets/agent_page_routing.vcl
+  h_f968154a99632d 1-144
+config/fastly/snippets/safe_params_list.vcl
+  h_f968154a99632d 5
+config/initializers/rack_attack.rb
+  h_f968154a99632d 285-292
+config/locales/lib/en.yml
+  h_f968154a99632d 223-249
+config/locales/lib/fr.yml
+  h_f968154a99632d 223-249
+config/locales/lib/pt.yml
+  h_f968154a99632d 221-247
+docs/README.md
+  h_f968154a99632d 23-24
+docs/agent_pages.md
+  h_f968154a99632d 1-357
+docs/billboards.md
+  h_f968154a99632d 21-22,28-29,97,111,149-152,187,438-485,650,668,675
+lib/tasks/fastly.rake
+  h_f968154a99632d 19,22-43
+spec/requests/agent_pages_spec.rb
+  h_f968154a99632d 1-305
+spec/services/agent_pages/ad_resolver_spec.rb
+  h_f968154a99632d 1-204
+spec/services/agent_pages/agent_registry_spec.rb
+  h_f968154a99632d 1-62
+spec/services/agent_pages/config_spec.rb
+  h_f968154a99632d 1-122
+spec/services/agent_pages/markdown_inserter_spec.rb
+  h_f968154a99632d 1-71
+spec/services/agent_pages/markdown_renderer_spec.rb
+  h_f968154a99632d 1-120
+spec/services/fastly_config/agent_routing_dictionary_sync_spec.rb
+  h_f968154a99632d 1-65
+spec/services/fastly_config/dictionaries_spec.rb
+  h_f968154a99632d 1-38
+spec/services/fastly_config/snippets_spec.rb
+  h_f968154a99632d 84-118
+spec/tasks/fastly_spec.rb
+  h_f968154a99632d 6,8-12,40-51
+spec/workers/agent_pages/confirm_external_impression_worker_spec.rb
+  h_f968154a99632d 1-37
+swagger/v1/api_v1.json
+  h_f968154a99632d 2454-2456,8805-8807
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90c58a43841365915549e2536afa37b10c56b391",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
