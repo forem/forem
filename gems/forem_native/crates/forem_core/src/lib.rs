@@ -39,6 +39,7 @@ pub mod reactions;
 pub mod redaction_metadata;
 pub mod redcarpet;
 pub mod rss;
+pub mod rss_sanitize;
 pub mod sanitize;
 pub mod scrubber;
 pub mod search_results;

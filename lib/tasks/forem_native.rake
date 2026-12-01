@@ -115,6 +115,7 @@ namespace :forem_native do
     benchmark_notifications_follow_mention_milestone_badge
     benchmark_spam_detection
     benchmark_agent_pages
+    benchmark_rss_sanitize
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4461,6 +4462,93 @@ namespace :forem_native do
       ["AgentPages::HtmlConverter.normalize_markdown_body", legacy_norm, native_norm],
       ["AgentPages::MarkdownInserter#insert", legacy_md_ad, native_md_ad],
       ["AgentPages::SlimHtmlRenderer#insert_ad_html", legacy_html_ad, native_html_ad],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark RSS feed HTML sanitization and Article#plain_html highlight panel stripping"
+  task benchmark_rss_sanitize: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    code_block = "<div class=\"highlight js-code-highlight\">" \
+                 "<pre class=\"highlight ruby\"><code><span class=\"k\">def</span> foo(x); x + 1; " \
+                 "<span class=\"k\">end</span></code></pre>" \
+                 "<div class=\"highlight__panel js-actions-panel\">" \
+                 "<div class=\"highlight__panel-action js-fullscreen-code-action\">" \
+                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20px\" height=\"20px\" viewBox=\"0 0 24 24\">" \
+                 "<title>Enter fullscreen mode</title><path d=\"M16 3h6v6\"></path></svg>" \
+                 "</div></div></div>\n"
+    plain_sample_html = <<~HTML * 6
+      <h2>Section Heading</h2>
+      <p>Hello <em>world</em> &amp; <a href="https://dev.to/guide" target="_blank" data-lang="en">guide</a> 🚀</p>
+      <a href="#section"><h3>Anchor</h3></a>
+      #{code_block}
+      <ul>
+      <li>Item 1</li>
+      <li>Item 2</li>
+      </ul>
+    HTML
+    sample_html = <<~HTML * 6
+      <h2>Section Heading</h2>
+      <p>Hello <em>world</em> &amp; <a href="https://dev.to/guide" target="_blank" data-lang="en">guide</a> 🚀</p>
+      <a href="#section"><h3>Anchor</h3></a>
+      #{code_block}
+      <figure><picture><source srcset="x.webp"><img src="https://cdn.example.com/1.png" alt="Diagram" loading="lazy"></picture><figcaption>Caption</figcaption></figure>
+      <table>
+      <thead>
+      <tr>
+      <th>A</th>
+      <th>B</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td>1</td>
+      <td>2</td>
+      </tr>
+      </tbody>
+      </table>
+    HTML
+
+    sanitizer = Rails::HTML5::SafeListSanitizer.new
+    scrubber = FeedMarkdownScrubber.new
+
+    legacy_plain = lambda do
+      doc = Nokogiri::HTML.fragment(plain_sample_html)
+      doc.search(".highlight__panel").each(&:remove)
+      doc.to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_HTML)
+    end
+    native_plain = -> { ForemNative.strip_highlight_panels(plain_sample_html) }
+    raise "strip_highlight_panels parity mismatch!" unless native_plain.call == legacy_plain.call
+
+    legacy_san = lambda do
+      doc = Nokogiri::HTML.fragment(sample_html)
+      doc.search(".highlight__panel").each(&:remove)
+      sanitizer.sanitize(doc.to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_HTML), scrubber: scrubber).to_str
+    end
+    native_san = -> { ForemNative.sanitize_feed_html(sample_html) }
+    raise "sanitize_feed_html parity mismatch!" unless native_san.call == legacy_san.call
+
+    [
+      ["Article#plain_html (strip_highlight_panels)", legacy_plain, native_plain],
+      ["RSS Feed sanitize_feed_html (fused)", legacy_san, native_san],
     ].each do |label, legacy_fn, native_fn|
       ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }

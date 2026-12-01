@@ -10802,6 +10802,33 @@ fn agent_pages_insert_html_ad(
     Some(ruby.str_new(&out))
 }
 
+fn strip_highlight_panels(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let stripped = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        match forem_core::rss_sanitize::strip_highlight_panels(text)? {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(owned) => Some(owned),
+        }
+    };
+    Some(stripped.map_or(html, |s| ruby.str_new(&s)))
+}
+
+fn sanitize_feed_html(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rss_sanitize::sanitize_feed_html(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -11693,5 +11720,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         "agent_pages_insert_html_ad",
         function!(agent_pages_insert_html_ad, 3),
     )?;
+    native_mod.define_singleton_method(
+        "strip_highlight_panels",
+        function!(strip_highlight_panels, 1),
+    )?;
+    native_mod.define_singleton_method("sanitize_feed_html", function!(sanitize_feed_html, 1))?;
     Ok(())
 }

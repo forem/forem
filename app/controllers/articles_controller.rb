@@ -350,16 +350,44 @@ class ArticlesController < ApplicationController
   end
 
   def serialize_rss_feed_natively(allowed_tags:, allowed_attributes:, scrubber:)
-    descriptions = helpers.feed_item_descriptions(
-      @articles,
-      tags: allowed_tags,
-      attributes: allowed_attributes,
+    descriptions = native_feed_item_descriptions(
+      allowed_tags: allowed_tags,
+      allowed_attributes: allowed_attributes,
       scrubber: scrubber,
     )
     items_flat = native_rss_items_flat(descriptions)
     return unless items_flat
 
     ForemNative.serialize_rss_feed_xml(native_rss_channel_fields, items_flat)
+  end
+
+  def native_feed_item_descriptions(allowed_tags:, allowed_attributes:, scrubber:)
+    descriptions = {}
+    fallback_articles = nil
+
+    @articles.each do |article|
+      html = article.processed_html.to_s
+      if html.empty?
+        descriptions[article.id] = ""
+      elsif (sanitized = ForemNative.sanitize_feed_html(html))
+        descriptions[article.id] = sanitized
+      else
+        (fallback_articles ||= []) << article
+      end
+    end
+
+    if fallback_articles
+      descriptions.merge!(
+        helpers.feed_item_descriptions(
+          fallback_articles,
+          tags: allowed_tags,
+          attributes: allowed_attributes,
+          scrubber: scrubber,
+        ),
+      )
+    end
+
+    descriptions
   end
 
   def native_rss_channel_fields

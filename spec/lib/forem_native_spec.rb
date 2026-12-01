@@ -15645,4 +15645,192 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".strip_highlight_panels & .sanitize_feed_html" do
+    let(:legacy_plain_html) do
+      lambda do |html|
+        return html unless html.include?("highlight__panel")
+
+        doc = Nokogiri::HTML.fragment(html)
+        doc.search(".highlight__panel").each(&:remove)
+        doc.to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_HTML)
+      end
+    end
+
+    let(:legacy_sanitize_feed_html) do
+      require "nokogiri"
+      require "rails-html-sanitizer"
+
+      sanitizer = Rails::HTML5::SafeListSanitizer.new
+      scrubber = FeedMarkdownScrubber.new
+
+      lambda do |html|
+        sanitizer.sanitize(legacy_plain_html.call(html), scrubber: scrubber).to_str
+      end
+    end
+
+    it "returns nil for non-UTF-8 or non-String inputs" do
+      expect(described_class.strip_highlight_panels(nil)).to be_nil
+      expect(described_class.strip_highlight_panels(123)).to be_nil
+      expect(described_class.strip_highlight_panels(+"<p>hi</p>".b)).to be_nil
+      expect(described_class.sanitize_feed_html(nil)).to be_nil
+      expect(described_class.sanitize_feed_html(123)).to be_nil
+      expect(described_class.sanitize_feed_html(+"<p>hi</p>".b)).to be_nil
+    end
+
+    it "borrows the original String with zero mutation when highlight__panel is absent" do
+      html = "<p>Plain &amp; clean 🚀</p>"
+      result = described_class.strip_highlight_panels(html)
+      expect(result).to eq(html)
+      expect(result.object_id).to eq(html.object_id)
+    end
+
+    it "matches FeedMarkdownScrubber policy across every allowed tag and attribute" do
+      tag_samples = {
+        "br" => "<br>",
+        "col" => "<table><colgroup><col></colgroup><tbody><tr><td>x</td></tr></tbody></table>",
+        "colgroup" => "<table><colgroup><col></colgroup><tbody><tr><td>x</td></tr></tbody></table>",
+        "dd" => "<dl><dd>x</dd></dl>",
+        "dt" => "<dl><dt>x</dt></dl>",
+        "iframe" => '<iframe src="https://example.com"></iframe>',
+        "img" => '<img src="https://example.com/a.png" alt="a">',
+        "li" => "<ul><li>x</li></ul>",
+        "table" => "<table><tbody><tr><td>x</td></tr></tbody></table>",
+        "tbody" => "<table><tbody><tr><td>x</td></tr></tbody></table>",
+        "td" => "<table><tbody><tr><td>x</td></tr></tbody></table>",
+        "tfoot" => "<table><tfoot><tr><td>x</td></tr></tfoot></table>",
+        "th" => "<table><thead><tr><th>x</th></tr></thead></table>",
+        "thead" => "<table><thead><tr><th>x</th></tr></thead></table>",
+        "tr" => "<table><tbody><tr><td>x</td></tr></tbody></table>"
+      }
+      MarkdownProcessor::AllowedTags::FEED.each do |tag|
+        sample = tag_samples.fetch(tag, "<#{tag}>x</#{tag}>")
+        expect(described_class.sanitize_feed_html(sample)).to eq(legacy_sanitize_feed_html.call(sample)),
+                                                              "tag parity mismatch for <#{tag}>"
+      end
+
+      uri_attrs = %w[href src]
+      MarkdownProcessor::AllowedAttributes::FEED.each do |attr|
+        val = uri_attrs.include?(attr) ? "https://example.com/a" : "ok"
+        sample = %(<a #{attr}="#{val}" data-drop="1">x</a>)
+        expect(described_class.sanitize_feed_html(sample)).to eq(legacy_sanitize_feed_html.call(sample)),
+                                                              "attribute parity mismatch for #{attr}"
+      end
+
+      expect(described_class.sanitize_feed_html('<img src="\u00A0" alt="nbsp">'.gsub("\\u00A0", "\u00A0")))
+        .to eq(legacy_sanitize_feed_html.call("<img src=\"\u00A0\" alt=\"nbsp\">"))
+      expect(described_class.sanitize_feed_html("<img src=\"\x0B\" alt=\"vtab\">"))
+        .to eq(legacy_sanitize_feed_html.call("<img src=\"\x0B\" alt=\"vtab\">"))
+      expect(described_class.sanitize_feed_html("<pre>&#10;code</pre>"))
+        .to eq(legacy_sanitize_feed_html.call("<pre>&#10;code</pre>"))
+      expect(described_class.sanitize_feed_html("<pre>&#x0A;code</pre>"))
+        .to eq(legacy_sanitize_feed_html.call("<pre>&#x0A;code</pre>"))
+      expect(described_class.sanitize_feed_html('<p class="highlight&#95;&#95;panel">Keep me</p>'))
+        .to eq(legacy_sanitize_feed_html.call('<p class="highlight&#95;&#95;panel">Keep me</p>'))
+    end
+
+    it "defers out-of-domain HTML constructs to Ruby (returns nil)" do
+      out_of_domain = [
+        '<a href="javascript:alert(1)">click</a>',
+        '<a href="java`script:alert(1)">backtick</a>',
+        '<a href=" #top">space</a>',
+        "<script>alert(1)</script>",
+        "<table><tr><td>implicit tbody</td></tr></table>",
+        "<p>unclosed paragraph",
+        "<p>hi<center>closes p</center></p>",
+        '<p class="highlight__panel"><div>Keep me</div></p>',
+        "<p>One<br.note>Two</p>",
+        "<!-- note --!><p>Keep</p><!-- end -->",
+        "<b><i>misnested</b></i>",
+        "<p>&mdash; entity</p>",
+        "<p>nul\0byte</p>",
+        "\uFEFF<p>bom</p>",
+        '<iframe src="https://example.com">fallback</iframe>',
+        "<pre><div class=\"highlight__panel\">x</div>\ncode</pre>",
+        '<a href="https://example.com/café">x</a><div class="highlight__panel">y</div>',
+        "<div class=\"a\fhighlight__panel\">y</div>",
+        '<div class="highlight__panel"><iframe></div></iframe></div>',
+      ]
+
+      expect(out_of_domain.map { |html| described_class.sanitize_feed_html(html) }).to all(be_nil)
+      expect(
+        described_class.strip_highlight_panels(
+          '<a href="https://example.com/café">x</a><div class="highlight__panel">y</div>',
+        ),
+      ).to be_nil
+      expect(
+        described_class.strip_highlight_panels('<input disabled=""><div class="highlight__panel">x</div>'),
+      ).to be_nil
+      expect(
+        described_class.strip_highlight_panels('<p class="highlight__panel"><div>Keep me</div></p>'),
+      ).to be_nil
+      expect(
+        described_class.strip_highlight_panels('<div><p>a</p><div class="highlight__panel">x</div><p>b</p></div>'),
+      ).to eq(legacy_plain_html.call('<div><p>a</p><div class="highlight__panel">x</div><p>b</p></div>'))
+      expect(
+        described_class.strip_highlight_panels('<p>Keep</p ><div class="highlight__panel">x</div>'),
+      ).to eq(legacy_plain_html.call('<p>Keep</p ><div class="highlight__panel">x</div>'))
+    end
+
+    it "matches legacy_plain_html across 1,000 randomized code-block HTML documents" do
+      require "nokogiri"
+      rng = Random.new(424_252)
+      chunks = [
+        "<p>Intro paragraph with &amp; and &lt;code&gt; 🚀</p>",
+        '<div class="highlight js-code-highlight">' \
+        '<pre class="highlight ruby"><code><span class="k">def</span> foo</code></pre>' \
+        '<div class="highlight__panel js-actions-panel">' \
+        '<div class="highlight__panel-action js-fullscreen-code-action">' \
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20px" height="20px">' \
+        '<title>Enter fullscreen</title><path d="M16 3h6"></path></svg>' \
+        '</div></div></div>',
+        '<h2>Heading <a href="https://dev.to/guide">Guide</a></h2>',
+        "<ul>\n<li>Item 1</li>\n<li>Item 2 with <strong>bold</strong></li>\n</ul>",
+        "<blockquote><p>Quoted text</p></blockquote>",
+        '<p><img src="https://media.dev.to/a.png" alt="Diagram"></p>',
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(1..6)) { chunks.sample(random: rng) }.join("\n")
+        actual = described_class.strip_highlight_panels(html)
+        expected = legacy_plain_html.call(html)
+        expect(actual).not_to be_nil, "strip_highlight_panels unexpectedly deferred on iter #{i}"
+        expect(actual).to eq(expected), "strip_highlight_panels mismatch on iter #{i}"
+      end
+    end
+
+    it "matches legacy_sanitize_feed_html across 1,000 randomized article HTML documents" do
+      rng = Random.new(424_253)
+      chunks = [
+        "<p>Hello <em>world</em> &amp; &nbsp; \u00A0 &apos;quotes&apos; 🚀</p>",
+        '<div class="highlight js-code-highlight">' \
+        '<pre class="highlight ruby"><code><span class="nb">puts</span> "hi"</code></pre>' \
+        '<div class="highlight__panel js-actions-panel">' \
+        '<div class="highlight__panel-action"><svg viewBox="0 0 24 24"><path d="M0 0"/></svg></div>' \
+        '</div></div>',
+        '<a href="#section-1"><h2>Anchor Heading</h2></a>',
+        '<a href="https://dev.to/post?a=1&amp;b=2#top" target="_blank" data-foo="drop" data-lang="en">Link</a>',
+        "<a>Plain anchor</a>",
+        '<figure><picture><source srcset="x.webp">' \
+        '<img src="https://cdn.example.com/1.png" alt="a &amp; &quot;b&quot;" loading="lazy"/>' \
+        '</picture><figcaption>Caption</figcaption></figure>',
+        '<img src="" alt="blank src"><br/>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1"/><text>ignored</text></svg>',
+        "<!-- HTML comment --><section><p>Inside section</p></section>",
+        '<iframe src="https://example.com/embed" credentialless sandbox></iframe>',
+        "<table>\n<thead>\n<tr>\n<th>Col A</th>\n<th>Col B</th>\n</tr>\n</thead>\n" \
+        "<tbody>\n<tr>\n<td>1</td>\n<td>2</td>\n</tr>\n</tbody>\n</table>",
+        "<pre>\ncode line 1\r\ncode line 2\n</pre>",
+        '<div class="crayons-notice" data-alert="note"><p>Note body</p></div>',
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..7)) { chunks.sample(random: rng) }.join("\n")
+        actual = described_class.sanitize_feed_html(html)
+        expected = legacy_sanitize_feed_html.call(html)
+        expect(actual).not_to be_nil, "sanitize_feed_html unexpectedly deferred on iter #{i}: html=#{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_feed_html mismatch on iter #{i}: html=#{html.inspect}"
+      end
+    end
+  end
 end
