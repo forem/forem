@@ -528,11 +528,15 @@ RSpec.describe "Stories::Feeds" do
         get stories_feed_path(type_of: "following", timeframe: "latest")
         expect(response.parsed_body.pluck("id")).to include(followed_article.id).and exclude(unfollowed_article.id)
 
-        Article.delete_all
+        user.stop_following(followed_user)
+        user.reload
+        Rails.cache.clear
         get stories_feed_path(type_of: "following", timeframe: "latest")
         expect(response.parsed_body).to be_empty
 
-        user.stop_following(followed_user)
+        user.follow(followed_user)
+        user.reload
+        Article.delete(followed_article.id)
         Rails.cache.clear
         get stories_feed_path(type_of: "following", timeframe: "latest")
         expect(response.parsed_body).to be_empty
@@ -568,11 +572,15 @@ RSpec.describe "Stories::Feeds" do
         get stories_feed_path(type_of: "following")
         expect(response.parsed_body.pluck("id")).to include(followed_article.id).and exclude(unfollowed_article.id)
 
-        Article.delete(followed_article.id)
+        user.stop_following(followed_user)
+        user.reload
+        Rails.cache.clear
         get stories_feed_path(type_of: "following")
         expect(response.parsed_body).to be_empty
 
-        user.stop_following(followed_user)
+        user.follow(followed_user)
+        user.reload
+        Article.delete(followed_article.id)
         Rails.cache.clear
         get stories_feed_path(type_of: "following")
         expect(response.parsed_body).to be_empty
