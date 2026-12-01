@@ -8,6 +8,7 @@ on:
       - "gems/forem_native/**"
       - "app/controllers/application_metal_controller.rb"
       - "app/controllers/application_controller.rb"
+      - "app/controllers/articles_controller.rb"
       - "app/controllers/async_info_controller.rb"
       - "app/controllers/auth_pass_controller.rb"
       - "app/controllers/billboard_events_controller.rb"
@@ -18,6 +19,22 @@ on:
       - "app/controllers/feed_config_visits_controller.rb"
       - "app/controllers/notifications/counts_controller.rb"
       - "app/controllers/reactions_controller.rb"
+      - "app/controllers/search_controller.rb"
+      - "app/controllers/sitemaps_controller.rb"
+      - "app/controllers/stories_controller.rb"
+      - "app/controllers/stories/feeds_controller.rb"
+      - "app/controllers/concerns/api/analytics_controller.rb"
+      - "app/controllers/concerns/api/articles_controller.rb"
+      - "app/controllers/concerns/api/comments_controller.rb"
+      - "app/controllers/concerns/api/followers_controller.rb"
+      - "app/controllers/concerns/api/follows_controller.rb"
+      - "app/controllers/concerns/api/organizations_controller.rb"
+      - "app/controllers/concerns/api/podcast_episodes_controller.rb"
+      - "app/controllers/concerns/api/readinglist_controller.rb"
+      - "app/controllers/concerns/api/tags_controller.rb"
+      - "app/controllers/concerns/api/users_controller.rb"
+      - "app/controllers/concerns/api/videos_controller.rb"
+      - "app/controllers/api/v1/organizations_controller.rb"
       - "app/controllers/concerns/valid_request.rb"
       - "app/helpers/agent_sessions_helper.rb"
       - "app/helpers/application_helper.rb"
@@ -25,46 +42,141 @@ on:
       - "app/helpers/story_card_helper.rb"
       - "app/views/articles/_single_story.html.erb"
       - "app/views/articles/_single_story_legacy.html.erb"
+      - "app/views/articles/feed.rss.builder"
+      - "app/views/articles/show.html.erb"
+      - "app/views/comments/delete_confirm.html.erb"
+      - "app/views/comments/index.html.erb"
+      - "app/views/organizations/_header.html.erb"
+      - "app/views/shared/_billboard.html.erb"
+      - "app/views/sitemaps/**"
+      - "app/views/stories/feeds/show.json.jbuilder"
+      - "app/views/users/show.html.erb"
+      - "app/lib/black_box.rb"
       - "app/lib/middlewares/metal_telemetry_fast_path.rb"
       - "app/lib/redcarpet/render/html_rouge.rb"
       - "app/models/billboard.rb"
       - "app/models/billboard_event.rb"
       - "app/models/geolocation.rb"
+      - "app/models/notification.rb"
       - "app/models/page_view.rb"
       - "app/models/feed_config.rb"
       - "app/models/article.rb"
+      - "app/models/article_activity.rb"
+      - "app/models/comment.rb"
+      - "app/models/concerns/processed_html_finalizable.rb"
+      - "app/models/reaction.rb"
       - "app/queries/billboards/filtered_ads_query.rb"
+      - "app/serializers/homepage/article_serializer.rb"
       - "app/services/agent_session_parsers/redaction_metadata.rb"
       - "app/services/agent_session_renderers/markdown_renderer.rb"
+      - "app/services/analytics_service.rb"
       - "app/services/articles/detect_code_block_languages.rb"
+      - "app/services/articles/enrich_image_attributes.rb"
       - "app/services/articles/feeds/custom.rb"
+      - "app/services/billboards/shadow_dom_wrapper.rb"
       - "app/services/feed_events/bulk_upsert.rb"
+      - "app/services/homepage/fetch_articles.rb"
+      - "app/services/html/parser.rb"
+      - "app/services/markdown_processor/parser.rb"
+      - "app/services/notifications.rb"
+      - "app/services/notifications/co_author/send.rb"
+      - "app/services/notifications/milestone/send.rb"
+      - "app/services/notifications/new_badge_achievement/send.rb"
+      - "app/services/notifications/new_comment/send.rb"
+      - "app/services/notifications/new_follower/send.rb"
+      - "app/services/notifications/new_mention/send.rb"
+      - "app/services/notifications/notifiable_action/send.rb"
+      - "app/services/notifications/reactions/send.rb"
+      - "app/services/search/article.rb"
+      - "app/services/search/comment.rb"
+      - "app/services/search/organization.rb"
+      - "app/services/search/podcast_episode.rb"
+      - "app/services/search/reading_list.rb"
+      - "app/services/search/tag.rb"
+      - "app/services/search/user.rb"
+      - "app/services/search/username.rb"
+      - "app/services/stories/feed_serializer.rb"
       - "app/services/markdown_processor/reading_time.rb"
       - "app/services/color/compare_hex.rb"
       - "app/services/images/**"
       - "app/uploaders/**"
+      - "app/workers/articles/update_article_activity_worker.rb"
       - "lib/ISO3166/country.rb"
       - "spec/helpers/agent_sessions_helper_spec.rb"
       - "spec/helpers/application_helper_spec.rb"
       - "spec/helpers/comments_helper_spec.rb"
       - "spec/helpers/story_card_helper_spec.rb"
       - "spec/views/articles/_single_story.html.erb_spec.rb"
+      - "spec/lib/black_box_spec.rb"
       - "spec/lib/forem_native_spec.rb"
       - "spec/lib/redcarpet/render/html_rouge_spec.rb"
+      - "spec/models/article_spec.rb"
+      - "spec/models/article_activity_spec.rb"
       - "spec/models/billboard_spec.rb"
+      - "spec/models/comment_spec.rb"
       - "spec/models/geolocation_spec.rb"
+      - "spec/models/notification_spec.rb"
       - "spec/models/feed_config_spec.rb"
       - "spec/queries/billboards/filtered_ads_query_spec.rb"
+      - "spec/requests/api/v0/analytics_spec.rb"
+      - "spec/requests/api/v0/articles_spec.rb"
+      - "spec/requests/api/v0/comments_spec.rb"
+      - "spec/requests/api/v0/followers_spec.rb"
+      - "spec/requests/api/v0/follows_spec.rb"
+      - "spec/requests/api/v0/organizations_spec.rb"
+      - "spec/requests/api/v0/podcasts_episodes_spec.rb"
+      - "spec/requests/api/v0/readinglist_spec.rb"
+      - "spec/requests/api/v0/tags_spec.rb"
+      - "spec/requests/api/v0/users_spec.rb"
+      - "spec/requests/api/v0/videos_spec.rb"
+      - "spec/requests/api/v1/analytics_spec.rb"
+      - "spec/requests/api/v1/articles_spec.rb"
+      - "spec/requests/api/v1/comments_spec.rb"
+      - "spec/requests/api/v1/followers_spec.rb"
+      - "spec/requests/api/v1/follows_spec.rb"
+      - "spec/requests/api/v1/organizations_spec.rb"
+      - "spec/requests/api/v1/podcasts_episodes_spec.rb"
+      - "spec/requests/api/v1/readinglist_spec.rb"
+      - "spec/requests/api/v1/tags_spec.rb"
+      - "spec/requests/api/v1/users_spec.rb"
+      - "spec/requests/api/v1/videos_spec.rb"
+      - "spec/requests/api/v1/docs/articles_spec.rb"
+      - "spec/requests/api/v1/docs/comments_spec.rb"
+      - "spec/requests/articles/articles_feed_spec.rb"
+      - "spec/requests/articles/articles_show_spec.rb"
       - "spec/requests/billboards_spec.rb"
+      - "spec/requests/comments_spec.rb"
+      - "spec/requests/reactions_spec.rb"
+      - "spec/requests/search_spec.rb"
+      - "spec/requests/sitemaps_spec.rb"
+      - "spec/requests/stories/feeds_spec.rb"
+      - "spec/requests/user/user_show_spec.rb"
+      - "spec/serializers/homepage/article_serializer_spec.rb"
       - "spec/services/agent_session_parsers/redaction_metadata_spec.rb"
       - "spec/services/agent_session_renderers/markdown_renderer_spec.rb"
+      - "spec/services/analytics_service_spec.rb"
       - "spec/services/articles/detect_code_block_languages_spec.rb"
+      - "spec/services/articles/enrich_image_attributes_spec.rb"
       - "spec/services/articles/feeds/custom_spec.rb"
+      - "spec/services/billboards/shadow_dom_wrapper_spec.rb"
+      - "spec/services/html/parser_spec.rb"
+      - "spec/services/markdown_processor/parser_spec.rb"
       - "spec/services/markdown_processor/reading_time_spec.rb"
+      - "spec/services/notifications/co_author/send_spec.rb"
+      - "spec/services/notifications/milestone/send_spec.rb"
+      - "spec/services/notifications/new_badge_achievement/send_spec.rb"
+      - "spec/services/notifications/new_comment/send_spec.rb"
+      - "spec/services/notifications/new_follower/send_spec.rb"
+      - "spec/services/notifications/new_mention/send_spec.rb"
+      - "spec/services/notifications/notifiable_action/send_spec.rb"
+      - "spec/services/notifications/reactions/send_spec.rb"
+      - "spec/services/stories/feed_serializer_spec.rb"
       - "spec/services/color/compare_hex_spec.rb"
       - "spec/services/images/**"
       - "spec/support/carrierwave_matchers.rb"
       - "spec/uploaders/**"
+      - "spec/workers/articles/score_calc_worker_spec.rb"
+      - "spec/workers/articles/update_article_activity_worker_spec.rb"
       - ".ruby-version"
       - ".github/workflows/forem-native.yml"
       - "Containerfile"
@@ -96,7 +208,7 @@ jobs:
       - name: Setup Ruby and verify committed precompiled binary loads immediately
         uses: ruby/setup-ruby@v1
       - name: Cache Cargo registry and target
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -172,6 +284,172 @@ jobs:
             svg_png = ForemNative.image_convert_to_png("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><defs><symbol id=\"s\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" fill=\"#3b49df\"/></symbol></defs><use href=\"#s\" width=\"24\" height=\"24\"/></svg>", reject_blank: true)
             raise "Unexpected image_convert_to_png!" unless ForemNative.image_inspect(svg_png)[:width] == 24
             raise "Unexpected aggregate_transcript_redactions!" unless ForemNative.aggregate_transcript_redactions([{ "metadata" => { "redactions" => [{ "name" => "Home", "count" => 2 }] } }]) == { "Home" => 2 }
+            raise "Unexpected encode_base26_id!" unless ForemNative.encode_base26_id(1000) == "1cc"
+            raise "Unexpected format_utc_iso8601!" unless ForemNative.format_utc_iso8601(0) == "1970-01-01T00:00:00Z"
+            api_comments_res = ForemNative.serialize_api_comments_json([1000, nil, "<p>hi</p>", 0, false, false, 0, 0], [1, "Ada", "ada", nil, nil, nil, nil, nil], ["<p>[deleted]</p>", "<p>[hidden]</p>", "Not disclosed", "No AI", "Some AI", "Fully autonomous"], max_depth: 50)
+            raise "Unexpected serialize_api_comments_json!" unless api_comments_res.is_a?(Array) && api_comments_res[0].include?("\"id_code\":\"1cc\"") && api_comments_res[1] == [1000]
+            raise "Expected invalid ancestor segment to return nil!" unless ForemNative.serialize_api_comments_json([1000, "0/42", "<p>hi</p>", 0, false, false, 0, 0], [1, "Ada", "ada", nil, nil, nil, nil, nil], ["<p>[deleted]</p>", "<p>[hidden]</p>", "Not disclosed", "No AI", "Some AI", "Fully autonomous"], max_depth: 50).nil?
+            raise "Unexpected format_readable_publish_date!" unless ForemNative.format_readable_publish_date(1_772_409_600, 2026) == "Mar 2"
+            api_articles_cfg = [2026, "https://dev.to/social.png", 420, "crop", false, 1, "media2.dev.to", "cdn-cgi", "Not disclosed", "No AI", "Some AI", "Fully autonomous", true]
+            api_articles_row = [101, 0, -1, 0, "/ada/hi", nil, "Hi", "Desc", "https://img.example/c.png", nil, nil, "ruby", "hi", "/ada/hi", nil, 0, 0, 1, 1, "en", true, 0, 1_772_323_200, nil, nil, 1_772_323_200, nil, true]
+            api_articles_res = ForemNative.serialize_api_articles_json(api_articles_row, [1, "Ada", "ada", nil, nil, nil, nil, nil], [], [], ["https://dev.to"], api_articles_cfg)
+            raise "Unexpected serialize_api_articles_json!" unless api_articles_res.is_a?(String) && api_articles_res.include?("width=1200,height=627")
+            raise "Unexpected select_top_public_reaction_categories!" unless ForemNative.select_top_public_reaction_categories(["fire", 4, "like", 4], ["like", "Like", "heart", 1, "fire", "Fire", "fire", 5]) == [0, 1]
+            hp_row = [101, 0, -1, nil, "/ada/hi", 5, 3, "Hi <2026>", 1, 2, 0, 125, nil, "ruby, ama", 1_772_323_200, nil]
+            hp_res = ForemNative.serialize_homepage_articles_json(hp_row, ["Ada", "/a90.png", "ada"], [], ["ama", "ama", "#f3f3f3", "#ccc"], ["like", "Like", "heart", 1], ["like", 5], [1], [2026, 0, nil, "cdn-cgi", true])
+            raise "Unexpected serialize_homepage_articles_json!" unless hp_res.is_a?(String) && hp_res.include?("\"video_duration_string\":\"02:05\"") && hp_res.include?("\"name\":\"ama\"")
+            raise "Unexpected format_json_float!" unless ForemNative.format_json_float(1.25) == "1.25" && ForemNative.format_json_float(0.3).nil?
+            rxn_cols = %w[id category reactable_id reactable_type user_id created_at updated_at points status]
+            rxn_ts = Time.utc(2026, 11, 24, 15, 50, 31, 123_000)
+            art_rxn_res = ForemNative.serialize_article_reactions_json(7, rxn_cols, [[1, "readinglist", 42, "Article", 7, rxn_ts, rxn_ts, 1.0, "valid"], [2, "like", 42, "Article", 7, rxn_ts, rxn_ts, 1.5, "valid"]], [{ category: "like", count: 3 }])
+            raise "Unexpected serialize_article_reactions_json!" unless art_rxn_res.is_a?(String) && art_rxn_res.index("\"category\":\"like\"") < art_rxn_res.index("\"category\":\"readinglist\"")
+            cmt_rxn_res = ForemNative.serialize_comment_reactions_json(7, rxn_cols, [{ "id" => 9, "category" => "like", "reactable_id" => 101, "reactable_type" => "Comment", "user_id" => 7, "created_at" => rxn_ts, "updated_at" => rxn_ts, "points" => 1.0, "status" => "valid" }], [[101, 4]])
+            raise "Unexpected serialize_comment_reactions_json!" unless cmt_rxn_res.is_a?(String) && cmt_rxn_res.include?("\"public_reaction_counts\":[{\"id\":101,\"count\":4}]")
+            raise "Unexpected format_joined_at_date!" unless ForemNative.format_joined_at_date(1_767_601_800) == "Jan  5, 2026"
+            api_user_row = [42, "ada", "Ada <L>", "ada_tw", nil, "Bio & more", "London", "https://ada.dev", 1_767_601_800, "https://cdn.example/ada.png"]
+            api_user_res = ForemNative.serialize_api_user_json(api_user_row, extended: true, email: "ada@example.com", badge_ids: [1, 7], followers_count: 12)
+            raise "Unexpected serialize_api_user_json!" unless api_user_res.is_a?(String) && api_user_res.include?("\"joined_at\":\"Jan  5, 2026\"") && api_user_res.include?("\"badge_ids\":[1,7],\"followers_count\":12}")
+            api_users_res = ForemNative.serialize_api_users_json(api_user_row)
+            raise "Unexpected serialize_api_users_json!" unless api_users_res.is_a?(String) && api_users_res.start_with?("[{\"type_of\":\"user\",\"id\":42,")
+            api_org_res = ForemNative.serialize_api_organization_json([10, "forem", "Forem", "Summary", nil, "forem", "https://forem.com", "Remote", "Ruby, Rust", "Tagline", "Story", 1_795_546_800, "https://cdn.example/org.png"])
+            raise "Unexpected serialize_api_organization_json!" unless api_org_res.is_a?(String) && api_org_res.include?("\"joined_at\":\"2026-11-24T19:00:00Z\"")
+            raise "Unexpected xml_escape_text!" unless ForemNative.xml_escape_text("A & B < C > D\u0093") == "A &amp; B &lt; C &gt; D\u201C"
+            raise "Unexpected xml_escape_attribute!" unless ForemNative.xml_escape_attribute("a&\"b\"\n") == "a&amp;&quot;b&quot;&#10;"
+            raise "Unexpected format_rfc822_timestamp!" unless ForemNative.format_rfc822_timestamp(0, 0) == "Thu, 01 Jan 1970 00:00:00 +0000"
+            rss_xml = ForemNative.serialize_rss_feed_xml(["DEV", "Desc", "https://dev.to", false, nil, nil, nil, "https://dev.to/feed?a=1&b=2", "en"], ["Title & <3", "Alice", 0, 0, "https://dev.to/a", "https://dev.to/a", "<p>Hi</p>", "rust, ruby"])
+            raise "Unexpected serialize_rss_feed_xml!" unless rss_xml.is_a?(String) && rss_xml.include?("<title>Title &amp; &lt;3</title>") && rss_xml.include?("<pubDate>Thu, 01 Jan 1970 00:00:00 +0000</pubDate>")
+            raise "Unexpected sanitize_strip_all_tags!" unless ForemNative.sanitize_strip_all_tags("a<svg><title>x</title></svg>b") == "ab"
+            raise "Unexpected sanitized_text_preview!" unless ForemNative.sanitized_text_preview("<p>a &amp; b</p>", 8) == "a &amp;am..."
+            raise "Unexpected serialize_api_tags_json!" unless ForemNative.serialize_api_tags_json([1, "rust", "#000", "#fff", "Fast"]) == "[{\"id\":1,\"name\":\"rust\",\"bg_color_hex\":\"#000\",\"text_color_hex\":\"#fff\",\"short_summary\":\"Fast\"}]"
+            raise "Unexpected serialize_api_followed_tags_json!" unless ForemNative.serialize_api_followed_tags_json([1, "ruby", 1.5]) == "[{\"id\":1,\"name\":\"ruby\",\"points\":1.5}]"
+            raise "Unexpected serialize_api_followers_json!" unless ForemNative.serialize_api_followers_json([10, 1_700_000_000, 42, "Ada", "/ada", "ada", nil]).include?("\"type_of\":\"user_follower\"")
+            raise "Unexpected serialize_api_podcast_episodes_json!" unless ForemNative.serialize_api_podcast_episodes_json([5, "ep-1", "Ep 1", nil, "Pod", "pod", "https://cdn.example/p.png"]).include?("\"path\":\"/pod/ep-1\"")
+            raise "Unexpected serialize_api_videos_json!" unless ForemNative.serialize_api_videos_json([9, "/a/v", nil, "https://v.example/a.m3u8", "Vid", 42, 125.5, nil, "Ada"], [0, nil, "cdn-cgi", true]).include?("\"video_duration_in_minutes\":\"02:05\"")
+            rl_res = ForemNative.serialize_api_readinglist_json([7, "valid", 1_772_323_200], api_articles_row, [1, "Ada", "ada", nil, nil, nil, nil, nil], [], ["https://dev.to"], api_articles_cfg)
+            raise "Unexpected serialize_api_readinglist_json!" unless rl_res.is_a?(String) && rl_res.start_with?("[{\"type_of\":\"readinglist\",\"id\":7,")
+            raise "Unexpected prefix_all_images!" unless ForemNative.prefix_all_images("<p><img src=\"https://media.giphy.com/media/abc/giphy.gif\"></p>").include?("https://i.giphy.com/media/abc/giphy.gif")
+            raise "Unexpected transform_markdown_alerts!" unless ForemNative.transform_markdown_alerts("<blockquote>\n<p>[!TIP]\nHi</p>\n</blockquote>", %w[Note Tip Important Warning Caution]).include?("data-alert=\"tip\"")
+            raise "Unexpected wrap_all_figures_with_tags!" unless ForemNative.wrap_all_figures_with_tags("<p>A</p>\n<figcaption>B</figcaption>") == "<figure><p>A</p>\n<figcaption>B</figcaption></figure>\n"
+            fused_html = ForemNative.postprocess_rendered_html("<p><img src=\"https://media.giphy.com/media/abc/giphy.gif\"></p>\n<figcaption>Cap</figcaption>\n<blockquote>\n<p>[!NOTE]\nHi</p>\n</blockquote>", app_domain: "dev.to", prefix_images_config: ["880", "dev.to", nil, nil, "cdn-cgi"], alert_labels: %w[Note Tip Important Warning Caution])
+            raise "Unexpected postprocess_rendered_html_full!" unless fused_html.is_a?(String) && fused_html.include?("<figure>") && fused_html.include?("data-alert=\"note\"")
+            raise "Unexpected comment_title!" unless ForemNative.comment_title("<p>Rust &amp; Ruby &lt;3</p>", 80) == "Rust & Ruby <3"
+            raise "Unexpected billboard_prepare_shadow_inner_html!" unless ForemNative.billboard_prepare_shadow_inner_html("<base href=\"/\"><script>x()</script>", "application/x-forem-billboard-script") == "<script type=\"application/x-forem-billboard-script\" data-billboard-script=\"true\">x()</script>"
+            raise "Unexpected billboard_wrap_shadow_dom!" unless ForemNative.billboard_wrap_shadow_dom("<p>Hi</p>", "42", "plain", "BASE", "BOOT", "application/x-forem-billboard-script").include?("data-billboard-id=\"42\"")
+            raise "Unexpected billboard_append_bb_param!" unless ForemNative.billboard_append_bb_param("<p><a href=\"https://example.com\">x</a></p>", "42") == "<p><a href=\"https://example.com?bb=42\">x</a></p>"
+            raise "Unexpected billboard_extract_internal_article_paths!" unless ForemNative.billboard_extract_internal_article_paths("<p><a href=\"https://www.dev.to/Ada/Post/\">x</a></p>", ["dev.to"]) == ["/ada/post"]
+            raise "Unexpected normalize_overly_nested_lists!" unless ForemNative.normalize_overly_nested_lists("#{" " * 20}- deep\n") == "#{" " * 16}- deep\n"
+            raise "Unexpected redcarpet_slugify_header!" unless ForemNative.redcarpet_slugify_header("🚀 Hello, World!") == "hello-world"
+            raise "Unexpected redcarpet_render_header!" unless ForemNative.redcarpet_render_header("Hello", 2).include?("name=\"hello\"")
+            raise "Unexpected redcarpet_extract_img_attrs!" unless ForemNative.redcarpet_extract_img_attrs("<img src=\"https://example.com/a.png\" alt=\"hi\"/>") == ["https://example.com/a.png", "hi", nil]
+            raise "Unexpected redcarpet_render_image!" unless ForemNative.redcarpet_render_image("https://example.com/a.png", "https://cdn.example.com/a.png", nil, "hi") == "<img src=\"https://cdn.example.com/a.png\" alt=\"hi\"/>"
+            raise "Unexpected redcarpet_render_link!" unless ForemNative.redcarpet_render_link("https://example.com", "hi", "", "https://", "dev.to") == "<a href=\"https://example.com\">hi</a>"
+            raise "Unexpected non-ASCII nested link!" unless ForemNative.redcarpet_render_link("https://example.com", "<a é=\"x\">nested</a>", "", "https://", "dev.to") == :nested_link
+            raise "Unexpected format_iso_date!" unless ForemNative.format_iso_date(0, -18_000) == "1969-12-31"
+            raise "Unexpected serialize_sitemap_index_xml!" unless ForemNative.serialize_sitemap_index_xml("https://dev.to", 5, 750).include?("<loc>https://dev.to/sitemap-posts.xml</loc>")
+            raise "Unexpected serialize_sitemap_urlset_xml!" unless ForemNative.serialize_sitemap_urlset_xml("https://dev.to", [["ruby", Time.utc(2024, 6, 15)]], path_prefix: "/t/").include?("<loc>https://dev.to/t/ruby</loc>")
+            an_pv = ["{\"2024-01-01\": {\"total\": 4, \"sum_read_seconds\": 60, \"logged_in_count\": 2}}"]
+            an_rx = ["{\"2024-01-01\": {\"total\": 2, \"like\": 2, \"reactor_ids\": [1, 2]}}"]
+            an_cm = ["{\"2024-01-01\": 3}"]
+            an_rf = ["{\"2024-01-01\": {\"a<b&c>.test\": 5, \"café.dev\": 2}}"]
+            raise "Unexpected analytics_aggregate_totals!" unless ForemNative.analytics_aggregate_totals(an_pv, an_rx, an_cm) == [3, 2, 2, 0, 0, 0, 0, 0, 2, 4, 30, 120]
+            raise "Unexpected analytics_aggregate_referrers!" unless ForemNative.analytics_aggregate_referrers(an_rf, top: 2) == [["a<b&c>.test", 5], ["café.dev", 2]]
+            an_grouped = ForemNative.analytics_aggregate_grouped_by_day(an_pv, an_rx, an_cm, { "2024-01-01" => 1 }, start_iso: "2024-01-01", end_iso: "2024-01-01")
+            raise "Unexpected analytics_aggregate_grouped_by_day!" unless an_grouped.is_a?(Hash) && an_grouped["2024-01-01"][:comments][:total] == 3
+            an_grouped_json = ForemNative.analytics_grouped_by_day_json(an_pv, an_rx, an_cm, { "2024-01-01" => 1 }, start_iso: "2024-01-01", end_iso: "2024-01-01")
+            raise "Unexpected analytics_grouped_by_day_json!" unless an_grouped_json.is_a?(String) && an_grouped_json.include?("\"2024-01-01\":{\"comments\":{\"total\":3}")
+            an_dash = ForemNative.analytics_dashboard_json([an_pv, an_rx, an_cm, an_rf], follows_by_iso: { "2024-01-01" => 1 }, follows_total: 1, window: ["2024-01-01", "2024-01-01", false, nil, nil], top_contributors_json: "[]", follower_engagement_json: "{\"total_followers\":1,\"engaged_followers\":0,\"ratio\":0.0}", start_date_floor_iso: "2024-01-01")
+            raise "Unexpected analytics_dashboard_json!" unless an_dash.is_a?(String) && an_dash.include?("a\\u003cb\\u0026c\\u003e.test") && an_dash.include?("café.dev")
+            spliced_story = ForemNative.splice_stories_feed_item_json("{\"id\":42}", "https://dev.to/a?x=1&y=2", true, 7)
+            raise "Unexpected splice_stories_feed_item_json!" unless spliced_story == "{\"id\":42,\"url\":\"https://dev.to/a?x=1\\u0026y=2\",\"current_user_signed_in\":true,\"feed_config\":7}"
+            sf_res = ForemNative.serialize_stories_feed_json(["{\"id\":42}", "https://dev.to/a", false, nil], [], [], [], [], [], [], [2026, 0, nil, "cdn-cgi", true, "Some AI", "Auto AI", "No AI", "Not disclosed", false])
+            raise "Unexpected serialize_stories_feed_json!" unless sf_res.is_a?(Array) && sf_res[0].start_with?("[{\"id\":42,\"url\":\"https://dev.to/a\"") && sf_res[1] == []
+            html_same = "<p>no match</p>"
+            raise "Unexpected gsub_literal unchanged!" unless ForemNative.gsub_literal(html_same, "old.cdn", "new.cdn").equal?(html_same)
+            raise "Unexpected gsub_literal replaced!" unless ForemNative.gsub_literal("<img src=\"https://old.cdn/a.png\">", "old.cdn", "new.cdn") == "<img src=\"https://new.cdn/a.png\">"
+            sr_rl = ForemNative.serialize_search_reading_list_json([10, 7, "/ada/hi", 1_772_323_200, nil, 5, "rust, ruby", "Hi <3", 0], ["Ada", "/a90.png", "ada"], 1, 2026)
+            raise "Unexpected serialize_search_reading_list_json!" unless sr_rl.is_a?(String) && sr_rl.include?("\"total\":1") && sr_rl.include?("\"tag_list\":[\"rust\",\"ruby\"]")
+            sr_cm = ForemNative.serialize_search_comments_json([1000, 3, "Hello & hi", false, nil, 9, 1_772_323_200, 125, "Post", 0], ["Ada", "/a90.png", "ada"], 2026)
+            raise "Unexpected serialize_search_comments_json!" unless sr_cm.is_a?(String) && sr_cm.include?("\"path\":\"/ada/comment/1cc\"") && sr_cm.include?("\"published_at\":\"2026-03-01T00:00:00.125Z\"")
+            sr_org = ForemNative.serialize_search_organizations_json([4, "Forem", "Build", "/o.png", "forem", "forem"])
+            raise "Unexpected serialize_search_organizations_json!" unless sr_org.is_a?(String) && sr_org.include?("\"class_name\":\"Organization\"")
+            sr_ep = ForemNative.serialize_search_podcast_episodes_json([5, "Body", 2, "ep-1", "pod", 1_772_323_200, 500, nil, 4, nil, "Sum", "Ep 1", "https://pod.example", "/p90.png"])
+            raise "Unexpected serialize_search_podcast_episodes_json!" unless sr_ep.is_a?(String) && sr_ep.include?("\"path\":\"/pod/ep-1\"")
+            sr_tag = ForemNative.serialize_search_tags_json([8, "rust", 42, true, "Fast", "<p>Rules</p>", "#000", true, "/badge.png"])
+            raise "Unexpected serialize_search_tags_json!" unless sr_tag.is_a?(String) && sr_tag.include?("\"class_name\":\"Tag\"") && sr_tag.include?("\"badge_image\":{\"url\":\"/badge.png\"}")
+            sr_user = ForemNative.serialize_search_users_json([9, "Ada", "/a90.png", "ada"])
+            raise "Unexpected serialize_search_users_json!" unless sr_user.is_a?(String) && sr_user.include?("\"class_name\":\"User\"")
+            sr_uname = ForemNative.serialize_search_usernames_json([9, "Ada", "/a90.png", "ada"])
+            raise "Unexpected serialize_search_usernames_json!" unless sr_uname.is_a?(String) && sr_uname.include?("\"username\":\"ada\"") && !sr_uname.include?("\"class_name\"")
+            n_user = [42, "Ada", "ada", "/ada", "/a90.png", 5, 1_700_000_000, 123]
+            n_art = [9001, "rust, ruby", "Fast <SQL>", "/ada/fast", 1_700_000_500, 45, 1_700_000_400, 0, "Nov 14", 4]
+            n_json = ForemNative.serialize_article_notification_json(n_user, n_art, nil)
+            raise "Unexpected serialize_article_notification_json!" unless n_json.is_a?(String) && n_json.include?("\"cached_tag_list_array\":[\"rust\",\"ruby\"]")
+            n_sql1 = ForemNative.build_notification_bulk_upsert_sql([10, 20, 10], 9001, "Article", 1, "Published", n_json, 1_700_000_600, 0)
+            raise "Unexpected build_notification_bulk_upsert_sql!" unless n_sql1.is_a?(String) && n_sql1.include?("unnest(ARRAY[10,20]::bigint[])")
+            n_sql2 = ForemNative.build_article_notification_bulk_upsert_sql([10, 20, 10], "Article", 1, "Published", n_user, n_art, nil, 1_700_000_600, 0)
+            raise "Unexpected build_article_notification_bulk_upsert_sql!" unless n_sql2 == n_sql1
+            raise "Expected Unicode whitespace action to return nil!" unless ForemNative.build_notification_bulk_upsert_sql([10], 9001, "Article", 1, "\u00A0", "{}", 1_700_000_600, 0).nil?
+            aa_pv = [["2026-03-01", "google.com", 4, 30, 1], ["2026-03-01", nil, 2, 0, 0]]
+            aa_rx = [["2026-03-01", 2, 1, 0, 0, 0, 0, 1, [7, 9]]]
+            aa_cm = [["2026-03-01", 3]]
+            aa_rollup = ForemNative.article_activity_rollup_json(aa_pv, aa_rx, aa_cm)
+            raise "Unexpected article_activity_rollup_json!" unless aa_rollup.is_a?(Array) && aa_rollup[4..] == [6, 2, 3]
+            aa_sql = ForemNative.article_activity_recompute_sql(42, aa_pv, aa_rx, aa_cm, 1_772_366_400, 123)
+            raise "Unexpected article_activity_recompute_sql!" unless aa_sql.is_a?(String) && aa_sql.include?("\"total_page_views\" = 6") && aa_sql.end_with?("WHERE \"article_activities\".\"id\" = 42")
+            raise "Unexpected article_update_score!" unless ForemNative.article_update_score([10, 0, 0.0, 0, 5, 0, 0, 0, 16, 0, 0, false, 0, 0, 0, 3]) == [20, 3]
+            raise "Expected i64::MIN score input to return nil!" unless ForemNative.article_update_score([10, 0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, -(2**63)]).nil?
+            as_hot = ForemNative.article_hotness_score(1_795_000_000_000_000_000, nil, 1_795_000_000_000_000_000, 1_262_304_001, 10, 3, false, false, "ruby, watercooler")
+            raise "Unexpected article_hotness_score!" unless as_hot.is_a?(Integer) && as_hot > 500_000
+            as_sql = ForemNative.article_score_aggregates_sql(42, 7, 3, %w[thumbsup vomit])
+            raise "Unexpected article_score_aggregates_sql!" unless as_sql.is_a?(String) && as_sql.include?("GREATEST(\"comments\".\"score\", -1)")
+            ld_user = ForemNative.serialize_user_json_ld("https://dev.to/ada", "ada_tw", nil, "https://ada.dev?a=1&b=2", nil, "Ada <L>", "Bio")
+            raise "Unexpected serialize_user_json_ld!" unless ld_user.is_a?(String) && ld_user.include?("https://twitter.com/ada_tw") && ld_user.include?("\\u003cL\\u003e")
+            ld_org = ForemNative.serialize_organization_json_ld("https://dev.to/forem", nil, "Forem & Co", "Summary")
+            raise "Unexpected serialize_organization_json_ld!" unless ld_org.is_a?(String) && ld_org.include?("Forem \\u0026 Co")
+            ld_art_row = [42, "https://dev.to/ada/post", ["https://img.example/1.png"], "DEV", "https://img.example/logo.png", "Title <script>", "https://dev.to/ada", "Ada", "2026-03-01T00:00:00Z", nil, 1, "<p>Body</p>", 5]
+            ld_root = [10, "<p>Root</p>", "Bob", "https://dev.to/bob", 1_772_323_200, nil, "https://dev.to/bob/c/10", 2, nil, 1]
+            ld_reply = [11, "<p>Reply</p>", "Ada", "https://dev.to/ada", 1_772_323_260, nil, "https://dev.to/ada/c/11", 1, "10"]
+            ld_art = ForemNative.serialize_article_json_ld(ld_art_row, ld_root, ld_reply)
+            raise "Unexpected serialize_article_json_ld!" unless ld_art.is_a?(String) && ld_art.include?("\"@id\":\"#article-discussion-42\"") && ld_art.include?("\"@id\":\"#comment-11\"") && !ld_art.include?("<script>")
+            raise "Expected trailing replies mismatch to return nil!" unless ForemNative.serialize_article_json_ld(ld_art_row, nil, ld_reply).nil?
+            raise "Unexpected PreEncodedJson!" unless ForemNative::PreEncodedJson.new(ld_art).json == ld_art
+            eia_html = "<div class=\"ltag__user\"><img src=\"https://example.com/u.png\"></div><p><img src=\"https://example.com/a.gif?x=1&amp;y=2\"></p>"
+            raise "Unexpected extract_enrichable_image_srcs!" unless ForemNative.extract_enrichable_image_srcs(eia_html) == ["https://example.com/a.gif?x=1&y=2"]
+            eia_out = ForemNative.enrich_html_image_attributes(eia_html, [[320, 240, true]])
+            raise "Unexpected enrich_html_image_attributes!" unless eia_out == "<div class=\"ltag__user\"><img src=\"https://example.com/u.png\"></div><p><img src=\"https://example.com/a.gif?x=1&amp;y=2\" width=\"320\" height=\"240\" data-animated=\"true\"></p>"
+            raise "Expected already-enriched HTML to borrow original string!" unless ForemNative.enrich_html_image_attributes(eia_out, [[320, 240, true]]).equal?(eia_out)
+            raise "Expected count mismatch to return nil!" unless ForemNative.enrich_html_image_attributes(eia_html, []).nil?
+            rxn_users = [42, "Ada", "ada", "/a90.png", 5, 1_700_000_000, 123]
+            rxn_sibs = ["like", 1_700_000_500, 45, 0]
+            rxn_reactable = [99, "Article", "/ada/post", "Post <1>", "Article"]
+            rxn_json = ForemNative.serialize_reaction_notification_json(rxn_users, rxn_sibs, 1_700_000_500, 45, rxn_reactable)
+            raise "Unexpected serialize_reaction_notification_json!" unless rxn_json.is_a?(String) && rxn_json.include?("\"path\":\"/ada\"") && rxn_json.include?("\"aggregated_siblings\":[")
+            rxn_sql = ForemNative.build_reaction_notification_upsert_sql("User", 7, 1, rxn_users, rxn_sibs, 1_700_000_500, 45, rxn_reactable, 1_700_000_600, 0)
+            raise "Unexpected build_reaction_notification_upsert_sql!" unless rxn_sql.is_a?(String) && rxn_sql.include?("jsonb_typeof(") && rxn_sql.end_with?(" RETURNING \"id\"")
+            c_user = [20, "Bob", "bob", "/bob", "/b90.png", 3, 1_700_000_000, 0]
+            c_fields = [51, "/bob/comment/1z", "<p>Hi</p>", 1_700_000_500, 12, 1_700_000_500, 12, "50", 1, 100, "Post", "/ada/post", "Article"]
+            c_anc = [50, "Parent", "/ada/comment/1y", nil, 0, "ada", "Ada"]
+            c_json = ForemNative.serialize_comment_notification_json(c_user, c_fields, c_anc)
+            raise "Unexpected serialize_comment_notification_json!" unless c_json.is_a?(String) && c_json.include?("\"ancestors\":[{\"id\":50,")
+            c_sql = ForemNative.build_comment_notification_bulk_upsert_sql([1, 2, 1], "Comment", 1, c_user, c_fields, c_anc, 1_700_000_600, 0)
+            raise "Unexpected build_comment_notification_bulk_upsert_sql!" unless c_sql.is_a?(String) && c_sql.include?("unnest(ARRAY[1,2]::bigint[])") && c_sql.end_with?("DO NOTHING")
+            f_json = ForemNative.serialize_follower_notification_json(rxn_users, 0, 1)
+            raise "Unexpected serialize_follower_notification_json!" unless f_json.is_a?(String) && f_json.include?("\"aggregated_siblings\":[")
+            f_sql = ForemNative.build_follower_notification_upsert_sql("User", 99, 501, false, rxn_users, 0, 1, 1_700_000_600, 0)
+            raise "Unexpected build_follower_notification_upsert_sql!" unless f_sql.is_a?(String) && f_sql.start_with?("WITH payload AS") && f_sql.include?("TRUE AS _inserted")
+            m_art_sql = ForemNative.build_article_mention_notification_insert_sql(77, 888, 1, n_user, n_art, 1_700_000_600, 0)
+            raise "Unexpected build_article_mention_notification_insert_sql!" unless m_art_sql.is_a?(String) && m_art_sql.end_with?("DO NOTHING RETURNING \"id\"")
+            m_cmt_sql = ForemNative.build_comment_mention_notification_insert_sql(77, 889, 1, c_user, c_fields, c_anc, 1_700_000_600, 0)
+            raise "Unexpected build_comment_mention_notification_insert_sql!" unless m_cmt_sql.is_a?(String) && m_cmt_sql.end_with?("DO NOTHING RETURNING \"id\"")
+            ms_json = ForemNative.serialize_milestone_notification_json(n_art, "gif123")
+            raise "Unexpected serialize_milestone_notification_json!" unless ms_json.is_a?(String) && ms_json.end_with?("\"gif_id\":\"gif123\"}")
+            ms_sql = ForemNative.build_milestone_notification_insert_sql(42, 99, "Milestone::Reaction::64", n_art, "gifA", "gifB", 1_700_000_600, 0)
+            raise "Unexpected build_milestone_notification_insert_sql!" unless ms_sql.is_a?(String) && ms_sql.end_with?("ON CONFLICT DO NOTHING RETURNING \"id\"")
+            ba_fields = [7, "Great <work>!", "Streak", "Desc", "https://cdn.example/b.png", 5]
+            ba_json = ForemNative.serialize_badge_achievement_notification_json(n_user, ba_fields)
+            raise "Unexpected serialize_badge_achievement_notification_json!" unless ba_json.is_a?(String) && ba_json.include?("\"credits_awarded\":5")
+            ba_sql = ForemNative.build_badge_achievement_notification_insert_sql(42, 1234, n_user, ba_fields, 1_700_000_600, 0)
+            raise "Unexpected build_badge_achievement_notification_insert_sql!" unless ba_sql.is_a?(String) && ba_sql.include?("ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING RETURNING ")
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 

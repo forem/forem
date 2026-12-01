@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_19_190300) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_25_200000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -342,12 +342,15 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_19_190300) do
 
   create_table "billboard_campaigns", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.float "delivery_throttle_rate", default: 1.0, null: false
     t.datetime "expires_at"
+    t.integer "ideal_daily_impressions", default: 0, null: false
     t.integer "max_clicks_count", default: 0, null: false
     t.integer "max_impressions_count", default: 0, null: false
     t.string "name", null: false
     t.bigint "organization_id"
     t.datetime "updated_at", null: false
+    t.index ["ideal_daily_impressions"], name: "idx_billboard_campaigns_on_ideal_daily_impressions", where: "(ideal_daily_impressions > 0)"
     t.index ["organization_id"], name: "index_billboard_campaigns_on_organization_id"
   end
 
@@ -723,6 +726,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_19_190300) do
     t.datetime "expires_at"
     t.integer "impressions_count", default: 0
     t.integer "include_subforem_ids", default: [], array: true
+    t.boolean "isolate_content", default: false, null: false
     t.integer "max_clicks_count", default: 0, null: false
     t.integer "max_impressions_count", default: 0, null: false
     t.text "minimized_body_markdown"
@@ -800,6 +804,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_19_190300) do
     t.index ["user_query_id"], name: "index_emails_on_user_query_id"
   end
 
+  create_table "event_memberships", force: :cascade do |t|
+    t.bigint "child_event_id", null: false
+    t.datetime "created_at", null: false
+    t.boolean "featured", default: false, null: false
+    t.bigint "parent_event_id", null: false
+    t.integer "position", default: 0, null: false
+    t.string "role", limit: 64
+    t.datetime "updated_at", null: false
+    t.index ["child_event_id", "parent_event_id"], name: "index_event_memberships_on_child_and_parent"
+    t.index ["parent_event_id", "child_event_id"], name: "index_event_memberships_on_parent_and_child", unique: true
+    t.index ["parent_event_id", "position", "id"], name: "index_event_memberships_on_parent_position_id"
+    t.check_constraint "parent_event_id <> child_event_id", name: "event_memberships_no_self_reference"
+  end
+
   create_table "event_signups", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.bigint "event_id", null: false
@@ -816,6 +834,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_19_190300) do
 
   create_table "events", force: :cascade do |t|
     t.boolean "allow_articles", default: false, null: false
+    t.string "banner_image"
     t.string "bg_color_hex"
     t.text "body_markdown"
     t.integer "broadcast_config", default: 0
@@ -2367,6 +2386,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_19_190300) do
   add_foreign_key "email_authorizations", "users", on_delete: :cascade
   add_foreign_key "emails", "audience_segments"
   add_foreign_key "emails", "user_queries"
+  add_foreign_key "event_memberships", "events", column: "child_event_id", on_delete: :cascade
+  add_foreign_key "event_memberships", "events", column: "parent_event_id", on_delete: :cascade
   add_foreign_key "event_signups", "events"
   add_foreign_key "event_signups", "users"
   add_foreign_key "events", "organizations"

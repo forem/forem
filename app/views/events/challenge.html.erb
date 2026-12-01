@@ -10,20 +10,31 @@
   <meta name="twitter:image:src" content="<%= @event.social_image_url %>">
   <meta name="twitter:card" content="summary_large_image">
 <% end %>
+<%= render "event_tabs" %>
+
 <div class="crayons-layout event-show-layout container grid-cols-1">
+  <% if !@event.published? %>
+    <div class="crayons-notice crayons-notice--warning mb-6 p-4 text-center">
+      <strong><%= t("views.events.draft_notice.heading") %></strong> <%= t("views.events.draft_notice.body") %>
+      <a href="<%= edit_admin_event_path(@event) %>" class="c-link c-link--branded ml-2"><%= t("views.events.draft_notice.edit") %></a>
+    </div>
+  <% end %>
+
+  <%= render "parent_context_bar" %>
+
   <!-- Banner Image -->
-  <% banner_image = @event.cover_image.presence&.url || @event.data&.dig('banner_image_url') %>
+  <% banner_image = event_banner_image_url(@event, width: 1600, fallback_to_cover: true) %>
   <% if banner_image.present? %>
     <div class="crayons-card mb-6 overflow-hidden">
       <img src="<%= banner_image %>" alt="<%= @event.title %>" class="w-100" style="max-height: 400px; object-fit: cover; display: block;">
     </div>
   <% end %>
 
-  <%= render "event_tabs" %>
+  <%= render "sub_events_hero", event: @event, schedule: @sub_event_schedule %>
 
-  <div class="flex flex-col m:flex-row gap-6">
+  <div class="event-detail-columns">
     <!-- Main Content Left Column -->
-    <main class="flex-1 min-w-0" id="main-content">
+    <main class="event-detail-columns__main" id="main-content">
       <article class="crayons-card p-6 mb-6">
         <header class="mb-4">
           <!-- Breadcrumbs -->
@@ -142,90 +153,22 @@
           </div>
         </div>
       <% end %>
+
+      <%= render "sub_events_schedule", event: @event, schedule: @sub_event_schedule %>
+
+      <%= render "event_articles", articles: @event_articles, event: @event %>
     </main>
 
     <!-- Sidebar Right Column -->
-    <aside class="w-100 m:w-25 shrink-0">
-      <% if @event.end_time > Time.current %>
-        <div class="crayons-card p-4 mb-6 text-center">
-          <h3 class="font-bold mb-2">Join the Challenge</h3>
-          <p class="fs-s color-base-70 mb-4">Express interest to receive challenge reminders and updates.</p>
-          <button data-event-signup-button="true"
-                  data-event-name-slug="<%= @event.event_name_slug %>"
-                  data-event-variation-slug="<%= @event.event_variation_slug %>"
-                  data-signup-confirm-message="Are you sure you want to cancel your interest?"
-                  data-signed-up-class="crayons-btn--outlined"
-                  data-unsigned-up-class="crayons-btn--primary"
-                  class="crayons-btn w-100 text-center justify-center <%= current_user && current_user.event_signups.exists?(event: @event) ? 'crayons-btn--outlined' : 'crayons-btn--primary' %>"
-                  data-signed-up="<%= current_user && current_user.event_signups.exists?(event: @event) ? 'true' : 'false' %>">
-            <template data-signed-up-html>
-              <svg class="c-icon mr-1" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-              Joined
-            </template>
-            <template data-unsigned-up-html>
-              Join Challenge
-            </template>
-
-            <% if current_user && current_user.event_signups.exists?(event: @event) %>
-              <svg class="c-icon mr-1" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-              Joined
-            <% else %>
-              Join Challenge
-            <% end %>
-          </button>
-        </div>
-      <% end %>
-
-      <div class="crayons-card p-4 mb-6">
-        <h3 class="font-bold mb-4">Key Dates</h3>
-        <ul class="space-y-3 fs-s color-base-80">
-          <li>
-            <div class="font-bold">Contest Start</div>
-            <div><%= @event.start_time.in_time_zone(@event.time_zone).strftime("%B %d, %Y") %></div>
-          </li>
-          <li>
-            <div class="font-bold">Submissions Due</div>
-            <div><%= @event.end_time.in_time_zone(@event.time_zone).strftime("%B %d, %Y") %></div>
-          </li>
-          <% winners_announced = @event.data&.dig('winners_announced_date') %>
-          <% if winners_announced.present? %>
-            <li>
-              <div class="font-bold">Winners Announced</div>
-              <div><%= winners_announced %></div>
-            </li>
-          <% end %>
-        </ul>
-      </div>
-
-      <% badges = @event.data&.dig('badge_rewards') %>
-      <% if badges.is_a?(Array) && badges.any? %>
-        <div class="crayons-card p-4 mb-6">
-          <h3 class="font-bold mb-4">Badge Rewards</h3>
-          <div class="grid grid-cols-2 gap-4">
-            <% badges.each do |badge| %>
-              <div class="text-center">
-                <img src="<%= badge['image_url'] %>" alt="<%= badge['name'] %>" style="width: 64px; height: 64px; object-fit: contain; margin: 0 auto 8px;">
-                <div class="fs-xs font-bold leading-tight"><%= badge['name'] %></div>
-              </div>
-            <% end %>
-          </div>
-        </div>
-      <% end %>
-
-      <% launch_post_url = @event.data&.dig('launch_post_url') %>
-      <% if launch_post_url.present? && launch_post_url.to_s.start_with?("/", "http://", "https://") %>
-        <div class="crayons-card p-4 mb-6">
-          <h3 class="font-bold mb-2">Find Out More</h3>
-          <p class="fs-s color-base-70 mb-4">Ask questions and share your ideas on the Launch Post.</p>
-          <a href="<%= launch_post_url %>" class="crayons-btn crayons-btn--outlined w-100 text-center justify-center">
-            View Launch Post
-          </a>
-        </div>
-      <% end %>
+    <aside class="event-detail-columns__aside">
+      <%= render "challenge_sidebar", event: @event %>
     </aside>
   </div>
 
-  <%= render "event_articles", articles: @event_articles, event: @event, previews: @event_article_previews %>
+  <% if @sub_event_schedule&.any? %>
+    <%= render "local_time_script" %>
+  <% end %>
 </div>
 
 <%= javascript_include_tag "tagFollows", defer: true %>
+<%= render "story_cards_scripts", articles: @event_articles %>
