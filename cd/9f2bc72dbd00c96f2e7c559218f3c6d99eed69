@@ -1,0 +1,20 @@
+app/controllers/api/v0/api_controller.rb
+  h_f968154a99632d 132,143-146
+app/controllers/api/v1/api_controller.rb
+  h_f968154a99632d 172,183-186
+spec/requests/api/v0/api_controller_spec.rb
+  h_f968154a99632d 7-8,10-13,94-121
+spec/requests/api/v1/users_spec.rb
+  h_f968154a99632d 182-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cd9f2bc72dbd00c96f2e7c559218f3c6d99eed69",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
