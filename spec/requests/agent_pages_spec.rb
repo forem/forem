@@ -302,4 +302,47 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(AgentPages::SyncFastlyRoutingWorker).to have_received(:perform_async).once
     end
   end
+
+  describe "timeframe tag pagination and template-backed pages" do
+    it "preserves tag timeframe in agent pagination links" do
+      tag = create(:tag, name: "ruby", supported: true)
+      create(:article, published: true, tags: "ruby", score: 10)
+
+      get "/t/#{tag.name}/top/week?agent_view=1", headers: { "User-Agent" => "curl/8.0" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("/t/ruby/top/week?page=2")
+
+      get "/t/#{tag.name}/latest?agent_view=1", headers: { "User-Agent" => "curl/8.0" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("/t/ruby/latest?page=2")
+    end
+
+    it "prefers processed_html over retained body_markdown for template-backed pages" do
+      template_page = instance_double(
+        Page,
+        uses_page_template?: true,
+        body_markdown: "Stale retained markdown",
+        processed_html: "<main><h2>Fresh Template Content</h2><p>Rendered from template.</p></main>",
+        body_html: nil,
+        title: "Template Page",
+        slug: "template-page",
+        description: "Template desc",
+        organization: nil,
+        updated_at: Time.current,
+      )
+
+      doc = AgentPages::Builders::PageBuilder.build(page: template_page, canonical_url: "https://dev.to/template-page")
+      expect(doc.body_markdown).to include("Fresh Template Content")
+      expect(doc.body_markdown).not_to include("Stale retained markdown")
+
+      org = build(:organization, name: "Acme", slug: "acme", summary: "Acme org")
+      org_doc = AgentPages::Builders::OrganizationBuilder.build(
+        organization: org,
+        org_page: template_page,
+        canonical_url: "https://dev.to/acme",
+      )
+      expect(org_doc.body_markdown).to include("Fresh Template Content")
+      expect(org_doc.body_markdown).not_to include("Stale retained markdown")
+    end
+  end
 end

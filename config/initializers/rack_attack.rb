@@ -38,6 +38,18 @@ module Rack
       admin_keys.include?(api_key)
     end
 
+    # Checks whether the request carries a server-verified session (Redis session / Warden)
+    # or a verified admin API key, without trusting raw unverified cookie/header values.
+    def self.verified_signed_in?(request)
+      session = request.env["rack.session"]
+      return true if session && session["warden.user.user.key"].present?
+
+      warden = request.env["warden"]
+      return true if warden.respond_to?(:authenticated?) && warden.authenticated?(:user)
+
+      admin_api_key?(request)
+    end
+
     # Checks whether the request is from a signed-in user (via session/Warden, remember cookie, or API key)
     def self.user_signed_in?(request)
       session = request.env["rack.session"]
@@ -285,7 +297,7 @@ module Rack
     throttle("agent_view_preview_throttle_per_minute", limit: 30, period: 1.minute) do |request|
       if (request.get? || request.head?) &&
           request.query_string.to_s.match?(/(?:\A|&)agent_view=/i) &&
-          !user_signed_in?(request)
+          !verified_signed_in?(request)
         request.track_and_return_ip
       end
     end

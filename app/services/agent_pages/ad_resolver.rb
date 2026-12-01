@@ -26,7 +26,7 @@ module AgentPages
 
       # Explicit billboard preview (`?agent_view=1&bb_test_id=123`) always resolves
       # via Forem's native BillboardProvider regardless of the live ad_mode.
-      return resolve_billboard if @test_billboard_id.present?
+      return resolve_billboard if @test_billboard_id.present? && @context.preview?
 
       resolve_by_ad_mode
     end

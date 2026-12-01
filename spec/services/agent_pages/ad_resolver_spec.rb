@@ -132,6 +132,27 @@ RSpec.describe AgentPages::AdResolver do
       )
       expect(admin_unit&.billboard_id).to eq(draft_bb.id)
     end
+
+    it "ignores test_billboard_id on live (non-preview) agent requests so targeting and opt-outs still apply" do
+      other_bb = create(
+        :billboard,
+        placement_area: "agent_post",
+        type_of: "external",
+        approved: true,
+        published: true,
+        body_markdown: "Sponsored: Unrelated targeting creative.",
+      )
+      article.user.setting.update!(permit_adjacent_sponsors: false)
+
+      unit = described_class.call(
+        document: document,
+        context: live_context,
+        test_billboard_id: other_bb.id.to_s,
+        admin_viewer: false,
+      )
+
+      expect(unit).to be_nil
+    end
   end
 
   describe "vendor-agnostic HttpDecisionProvider and fallback modes" do

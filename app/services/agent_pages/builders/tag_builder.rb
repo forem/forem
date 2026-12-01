@@ -79,9 +79,20 @@ module AgentPages
 
       def pagination_markdown
         links = []
-        links << "[Previous page](#{URL.url("/t/#{@tag.name}/page/#{@page - 1}")})" if @page > 1
-        links << "[Next page](#{URL.url("/t/#{@tag.name}/page/#{@page + 1}")})" if @stories.any?
+        links << "[Previous page](#{paginated_url(@page - 1)})" if @page > 1
+        links << "[Next page](#{paginated_url(@page + 1)})" if @stories.any?
         links.any? ? links.join(" | ") : nil
+      end
+
+      def paginated_url(page)
+        path = if Timeframe::FILTER_TIMEFRAMES.include?(@timeframe)
+                 "/t/#{@tag.name}/top/#{@timeframe}"
+               elsif @timeframe == Timeframe::LATEST_TIMEFRAME
+                 "/t/#{@tag.name}/latest"
+               else
+                 "/t/#{@tag.name}"
+               end
+        URL.url("#{path}?page=#{page}")
       end
     end
   end

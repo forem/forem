@@ -239,7 +239,7 @@ When you want to integrate a third-party agent ad network (such as Mobian V2 or 
 2. In **Admin → Config → Agent Pages & Agent Billboards**:
    - Set **Agent ad delivery mode** to `billboards_first`, `external_first`, or `external_only`.
    - Set **External provider label** (e.g. `mobian` or `partner`), **External decision endpoint URL** (must be `https://`), optional **External impression confirmation URL** (`https://`), and **External decision timeout (ms)** (recommended `150`).
-3. If you added `AGENT_PAGES_FETCHER_KEY`, run `bundle exec rake fastly:sync_agent_routing` (or re-save Agent Pages settings) so `__fetcher_enabled__ => "1"` syncs to Fastly.
+3. If you added or removed `AGENT_PAGES_FETCHER_KEY`, run `bundle exec rake fastly:sync_agent_routing` (or `bundle exec rake fastly:update_configs`) so `__fetcher_enabled__` syncs to Fastly (re-saving unchanged in-app settings does not enqueue a sync for environment-only changes).
 
 ### HTTP Decision Contract (`POST <agent_pages_external_decision_url>`)
 

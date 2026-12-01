@@ -39,6 +39,20 @@ RSpec.describe "Fastly tasks", type: :task do
       expect(FastlyConfig::Update).to have_received(:call)
       expect(FastlyConfig::AgentRoutingDictionarySync).to have_received(:call)
     end
+
+    it "raises when the agent routing dictionary sync fails" do
+      allow(ApplicationConfig).to receive(:[]).with("FASTLY_API_KEY").and_return("123")
+      allow(ApplicationConfig).to receive(:[]).with("FASTLY_SERVICE_ID").and_return("123")
+      allow(FastlyConfig::AgentRoutingDictionarySync).to receive(:call).and_return(
+        FastlyConfig::AgentRoutingDictionarySync::Result.new(
+          status: :error, added: 0, updated: 0, deleted: 0, error: "Fastly API rejected delete",
+        ),
+      )
+
+      expect do
+        Rake::Task["fastly:update_configs"].invoke
+      end.to raise_error(RuntimeError, /Fastly agent routing sync failed: Fastly API rejected delete/)
+    end
   end
 
   describe "#sync_agent_routing" do

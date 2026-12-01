@@ -5,9 +5,12 @@ module AgentPages
   class ConfirmExternalImpressionWorker
     include Sidekiq::Job
 
+    class RetryableConfirmationError < StandardError; end
+
     sidekiq_options queue: :low_priority, retry: 3
 
     CONFIRM_TIMEOUT_SECONDS = 3.0
+    TRANSIENT_HTTP_STATUSES = [408, 425, 429].freeze
 
     def perform(impression_id)
       return if impression_id.blank?
@@ -34,13 +37,20 @@ module AgentPages
         validate_url: ->(url) { url.start_with?("https://") },
       )
 
-      return if response.code.between?(200, 299)
+      code = response.code.to_i
+      return if code.between?(200, 299)
 
-      Rails.logger.warn(
-        "[AgentPages::ConfirmExternalImpressionWorker] Non-2xx status=#{response.code} for impression=#{impression_id}",
-      )
-    rescue SafeHttp::Error => e
-      Rails.logger.warn("[AgentPages::ConfirmExternalImpressionWorker] Blocked/HTTP error: #{e.message}")
+      message = "[AgentPages::ConfirmExternalImpressionWorker] Non-2xx status=#{code} for impression=#{impression_id}"
+      Rails.logger.warn(message)
+      raise RetryableConfirmationError, message if transient_status?(code)
+    rescue SafeHttp::BlockedUrlError, SafeHttp::TooManyRedirectsError => e
+      Rails.logger.warn("[AgentPages::ConfirmExternalImpressionWorker] Blocked/redirect error: #{e.message}")
+    end
+
+    private
+
+    def transient_status?(code)
+      TRANSIENT_HTTP_STATUSES.include?(code) || code.between?(500, 599)
     end
   end
 end

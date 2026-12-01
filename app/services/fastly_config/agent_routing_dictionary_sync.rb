@@ -5,6 +5,8 @@ module FastlyConfig
   # Edge Dictionary item mutations take effect globally within seconds without cloning
   # or activating a new Fastly service version.
   class AgentRoutingDictionarySync
+    MAX_RECONCILE_PASSES = 2
+
     Result = Data.define(:status, :added, :updated, :deleted, :error) do
       def success?
         status == :synced || status == :skipped
@@ -35,11 +37,7 @@ module FastlyConfig
         )
       end
 
-      desired = AgentPages::Config.fastly_dictionary_entries
-      existing_items = dictionary.items.index_by(&:item_key)
-
-      added, updated = upsert_desired_items(dictionary, desired, existing_items)
-      deleted = delete_stale_items(desired, existing_items)
+      added, updated, deleted = reconcile_dictionary(dictionary)
 
       ForemStatsClient.increment(
         "fastly.agent_routing_dictionary.sync",
@@ -103,13 +101,45 @@ module FastlyConfig
       [added, updated]
     end
 
-    def delete_stale_items(desired, existing_items)
+    def reconcile_dictionary(dictionary)
+      total_added = 0
+      total_updated = 0
+      total_deleted = 0
+
+      MAX_RECONCILE_PASSES.times do
+        desired = current_desired_entries
+        existing_items = dictionary.items.index_by(&:item_key)
+
+        added, updated = upsert_desired_items(dictionary, desired, existing_items)
+        total_added += added
+        total_updated += updated
+
+        # Re-read desired entries before deleting so an overlapping re-enable cannot
+        # have its freshly-required keys (such as `__enabled__`) deleted by a stale pass.
+        latest_desired = current_desired_entries
+        protected_keys = desired.keys | latest_desired.keys
+        total_deleted += delete_stale_items(protected_keys, existing_items)
+
+        break if latest_desired == desired
+      end
+
+      [total_added, total_updated, total_deleted]
+    end
+
+    def current_desired_entries
+      Settings::General.clear_cache
+      AgentPages::Config.fastly_dictionary_entries
+    end
+
+    def delete_stale_items(protected_keys, existing_items)
       deleted = 0
 
       existing_items.each do |key, item|
-        next if desired.key?(key)
+        next if protected_keys.include?(key)
 
-        fastly.delete_dictionary_item(item)
+        deleted_ok = fastly.delete_dictionary_item(item)
+        raise Fastly::Error, "Failed to delete Fastly dictionary item '#{key}'" unless deleted_ok
+
         deleted += 1
       end
 

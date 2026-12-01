@@ -26,7 +26,7 @@ module AgentPages
       end
 
       def call
-        return if ApplicationConfig["DISABLE_BILLBOARDS"] == "yes" && @test_billboard_id.blank?
+        return if ApplicationConfig["DISABLE_BILLBOARDS"] == "yes" && !preview_test_billboard_requested?
 
         billboard = select_billboard
         return unless billboard
@@ -58,7 +58,7 @@ module AgentPages
       def select_billboard
         area = @document.billboard_placement_area
 
-        if @test_billboard_id.present? && (@test_placement_area.blank? || @test_placement_area == area)
+        if preview_test_billboard_requested? && (@test_placement_area.blank? || @test_placement_area == area)
           return find_test_billboard(@test_billboard_id)
         end
 
@@ -94,6 +94,10 @@ module AgentPages
             user_agent: nil,
           )
         end
+      end
+
+      def preview_test_billboard_requested?
+        @context.preview? && @test_billboard_id.present?
       end
 
       def find_test_billboard(raw_id)

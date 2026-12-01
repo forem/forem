@@ -1795,4 +1795,28 @@ RSpec.describe Billboard do
       expect(billboard.reload.processed_html).to include("Extended Campaign Title")
     end
   end
+
+  describe "#markdown_with_bb_param" do
+    let(:billboard) { build_stubbed(:billboard, id: 42, placement_area: "agent_post") }
+
+    it "preserves balanced parentheses, titles, angle-bracket destinations, and skips images" do
+      markdown = [
+        "[Offer](https://example.com/a_(b))",
+        '[Titled](https://example.com/a_(b_(c)) "Promo Title")',
+        "[Angle](<https://example.com/a_(b)>)",
+        "[Query](https://example.com/path?x=1#section)",
+        "![Logo](https://example.com/logo.png)",
+        "[Mail](mailto:info@example.com)",
+      ].join(" | ")
+
+      result = billboard.markdown_with_bb_param(markdown)
+
+      expect(result).to include("[Offer](https://example.com/a_(b)?bb=42)")
+      expect(result).to include('[Titled](https://example.com/a_(b_(c))?bb=42 "Promo Title")')
+      expect(result).to include("[Angle](<https://example.com/a_(b)?bb=42>)")
+      expect(result).to include("[Query](https://example.com/path?x=1&bb=42#section)")
+      expect(result).to include("![Logo](https://example.com/logo.png)")
+      expect(result).to include("[Mail](mailto:info@example.com)")
+    end
+  end
 end

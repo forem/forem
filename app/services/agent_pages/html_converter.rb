@@ -29,6 +29,8 @@ module AgentPages
       ".crayons-dropdown",
     ].join(", ").freeze
 
+    MAIN_CONTENT_SELECTORS = %w[main #main-content article #page-content body].freeze
+
     class << self
       # Strips YAML front matter from an Article's raw `body_markdown` and expands common
       # Forem Liquid embed tags into readable Markdown links. Falls back to converting
@@ -72,6 +74,91 @@ module AgentPages
       def simplify_liquid_tags(markdown)
         return markdown unless markdown.include?("{%")
 
+        masked, placeholders = mask_code_segments(markdown)
+        replaced = replace_liquid_tags(masked)
+        restore_code_segments(replaced, placeholders)
+      end
+
+      def mask_code_segments(markdown)
+        nonce = SecureRandom.hex(8)
+        placeholders = []
+        masked = mask_fenced_code_blocks(markdown, nonce, placeholders)
+        masked = mask_inline_code_spans(masked, nonce, placeholders)
+        [masked, placeholders]
+      end
+
+      def mask_fenced_code_blocks(markdown, nonce, placeholders)
+        output = []
+        in_fence = false
+        fence_char = nil
+        fence_len = 0
+        buffer = []
+
+        markdown.lines.each do |line|
+          if !in_fence && (match = line.match(/\A {0,3}(`{3,}|~{3,})/))
+            fence_char = match[1][0]
+            fence_len = match[1].length
+            if fence_char == "`" && line[match.end(0)..].include?("`")
+              output << line
+              next
+            end
+            in_fence = true
+            buffer = [line]
+          elsif in_fence
+            buffer << line
+            if line.match?(/\A {0,3}#{Regexp.escape(fence_char)}{#{fence_len},}[ \t]*\r?\n?\z/)
+              output << store_code_placeholder(buffer.join, nonce, placeholders)
+              in_fence = false
+              buffer = []
+            end
+          else
+            output << line
+          end
+        end
+
+        output << store_code_placeholder(buffer.join, nonce, placeholders) if in_fence && buffer.any?
+        output.join
+      end
+
+      def mask_inline_code_spans(text, nonce, placeholders)
+        result = +""
+        cursor = 0
+
+        while (open_match = /`+/.match(text, cursor))
+          ticks = open_match[0]
+          close_match = /(?<!`)#{Regexp.escape(ticks)}(?!`)/.match(text, open_match.end(0))
+
+          unless close_match
+            result << text[cursor...open_match.end(0)]
+            cursor = open_match.end(0)
+            next
+          end
+
+          result << text[cursor...open_match.begin(0)]
+          span = text[open_match.begin(0)...close_match.end(0)]
+          result << store_code_placeholder(span, nonce, placeholders)
+          cursor = close_match.end(0)
+        end
+
+        result << text[cursor..]
+        result
+      end
+
+      def store_code_placeholder(segment, nonce, placeholders)
+        token = "\u0000FOREM_CODE_#{nonce}_#{placeholders.length}\u0000"
+        placeholders << [token, segment]
+        token
+      end
+
+      def restore_code_segments(text, placeholders)
+        restored = text
+        placeholders.reverse_each do |token, segment|
+          restored = restored.gsub(token) { segment }
+        end
+        restored
+      end
+
+      def replace_liquid_tags(markdown)
         result = markdown.dup
         # {% cta https://example.com %} Button label {% endcta %}
         result.gsub!(/\{%-?\s*cta\s+(\S+?)\s*-?%\}(.*?)\{%-?\s*endcta\s*-?%\}/im) do
@@ -113,7 +200,11 @@ module AgentPages
 
       def select_content_root(doc, prefer_main_content:)
         if prefer_main_content
-          doc.at_css("main, #main-content, article, #page-content, body") || doc.root
+          MAIN_CONTENT_SELECTORS.each do |selector|
+            node = doc.at_css(selector)
+            return node if node
+          end
+          doc.root
         else
           doc.at_css("body") || doc.root
         end
@@ -144,7 +235,8 @@ module AgentPages
           .to_s
           .gsub("\r\n", "\n")
           .tr("\u00A0", " ")
-          .gsub(/[ \t]+\n/, "\n")
+          .gsub(/^[ \t]+$/, "")
+          .gsub(/([ \t]+)\n/) { Regexp.last_match(1).end_with?("  ") ? "  \n" : "\n" }
           .gsub(/\n{3,}/, "\n\n")
           .strip
       end

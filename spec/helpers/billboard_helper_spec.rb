@@ -95,4 +95,20 @@ describe BillboardHelper do
       end
     end
   end
+
+  describe "#billboard_shadow_isolated?" do
+    let(:raw_isolated_agent_billboard) do
+      build(:billboard, placement_area: "agent_post", render_mode: "raw", isolate_content: true)
+    end
+
+    it "bypasses shadow isolation when allow_embed_passthrough is true" do
+      expect(helper.billboard_shadow_isolated?(raw_isolated_agent_billboard)).to be(false)
+    end
+
+    it "preserves shadow isolation when allow_embed_passthrough is false (admin preview)" do
+      expect(
+        helper.billboard_shadow_isolated?(raw_isolated_agent_billboard, allow_embed_passthrough: false),
+      ).to be(true)
+    end
+  end
 end

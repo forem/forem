@@ -424,17 +424,7 @@ class Billboard < ApplicationRecord
     return "" if markdown.blank?
     return markdown.to_s if id.blank?
 
-    markdown.to_s.gsub(/(!?\[[^\]]*\]\()([^)\s]+)([^)]*\))/) do |full_match|
-      prefix = Regexp.last_match(1)
-      href = Regexp.last_match(2)
-      suffix = Regexp.last_match(3)
-
-      next full_match if prefix.start_with?("!")
-      next full_match unless href.start_with?("http://", "https://", "/")
-
-      updated = append_bb_query_param(href)
-      "#{prefix}#{updated}#{suffix}"
-    end
+    rewrite_markdown_links(markdown.to_s)
   end
 
   def validate_tag
@@ -645,6 +635,88 @@ class Billboard < ApplicationRecord
   end
 
   private
+
+  def rewrite_markdown_links(text)
+    result = +""
+    cursor = 0
+    pattern = /(!?\[(?:\\.|[^\[\]]|\[[^\]]*\])*\]\()/
+
+    while (match = pattern.match(text, cursor))
+      result << text[cursor...match.end(0)]
+      cursor = match.end(0)
+      next if match[1].start_with?("!")
+
+      span = parse_markdown_link_destination(text, cursor)
+      next unless span
+
+      href, href_start, href_end = span
+      result << text[cursor...href_start]
+      result << (href.start_with?("http://", "https://", "/") ? append_bb_query_param(href) : href)
+      cursor = href_end
+    end
+
+    result << text[cursor..]
+    result
+  end
+
+  def parse_markdown_link_destination(text, start_index)
+    i = start_index
+    i += 1 while i < text.length && (text[i] == " " || text[i] == "\t")
+    return if i >= text.length
+
+    if text[i] == "<"
+      parse_angle_link_destination(text, i)
+    else
+      parse_bare_link_destination(text, i)
+    end
+  end
+
+  def parse_angle_link_destination(text, open_index)
+    i = open_index + 1
+    while i < text.length
+      ch = text[i]
+      return if ["\n", "<"].include?(ch)
+
+      if ch == ">"
+        return unless link_closes_after?(text, i + 1)
+
+        return [text[(open_index + 1)...i], open_index + 1, i]
+      end
+
+      i += ch == "\\" && i + 1 < text.length ? 2 : 1
+    end
+    nil
+  end
+
+  def parse_bare_link_destination(text, href_start)
+    i = href_start
+    paren_depth = 0
+
+    while i < text.length
+      ch = text[i]
+      break if ch.match?(/\s/) || (ch == ")" && paren_depth.zero?)
+
+      if ch == "\\" && i + 1 < text.length
+        i += 2
+        next
+      end
+
+      paren_depth += 1 if ch == "("
+      paren_depth -= 1 if ch == ")"
+      i += 1
+    end
+
+    return unless paren_depth.zero? && i > href_start && link_closes_after?(text, i)
+
+    [text[href_start...i], href_start, i]
+  end
+
+  def link_closes_after?(text, index)
+    return false if index >= text.length
+    return true if text[index] == ")"
+
+    text[index..].match?(/\A\s+(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\((?:\\.|[^)])*\))?\s*\)/)
+  end
 
   def append_bb_query_param(href)
     uri = URI.parse(href)

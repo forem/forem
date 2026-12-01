@@ -24,10 +24,7 @@ module AgentPages
         sections << @organization.summary.strip if @organization.summary.present?
 
         if @org_page.present?
-          readme_md = HtmlConverter.normalize_article_markdown(
-            @org_page.body_markdown,
-            fallback_html: @org_page.processed_html,
-          )
+          readme_md = org_page_markdown
           sections << readme_md if readme_md.present?
         else
           sections << stories_section("Pinned Articles", @pinned_stories) if @pinned_stories.any?
@@ -53,6 +50,17 @@ module AgentPages
       end
 
       private
+
+      def org_page_markdown
+        if @org_page.try(:uses_page_template?) && @org_page.processed_html.present?
+          HtmlConverter.from_html(@org_page.processed_html)
+        else
+          HtmlConverter.normalize_article_markdown(
+            @org_page.body_markdown,
+            fallback_html: @org_page.processed_html,
+          )
+        end
+      end
 
       def stories_section(heading, list)
         lines = ["## #{heading}"]

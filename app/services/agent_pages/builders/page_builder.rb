@@ -11,7 +11,9 @@ module AgentPages
       end
 
       def build
-        body_markdown = if @page.body_markdown.present?
+        body_markdown = if @page.try(:uses_page_template?) && @page.processed_html.present?
+                          HtmlConverter.from_html(@page.processed_html)
+                        elsif @page.body_markdown.present?
                           HtmlConverter.normalize_article_markdown(
                             @page.body_markdown,
                             fallback_html: @page.processed_html,

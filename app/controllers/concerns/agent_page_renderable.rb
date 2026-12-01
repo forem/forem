@@ -60,12 +60,13 @@ module AgentPageRenderable
   end
 
   def resolve_agent_ad_unit(document)
-    admin_viewer = agent_page_context.preview? && user_signed_in? && current_user&.any_admin? == true
+    preview = agent_page_context.preview?
+    admin_viewer = preview && user_signed_in? && current_user&.any_admin? == true
     AgentPages::AdResolver.call(
       document: document,
       context: agent_page_context,
-      test_billboard_id: params[:bb_test_id],
-      test_placement_area: params[:bb_test_placement_area],
+      test_billboard_id: preview ? params[:bb_test_id] : nil,
+      test_placement_area: preview ? params[:bb_test_placement_area] : nil,
       admin_viewer: admin_viewer,
     )
   end

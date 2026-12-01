@@ -34,4 +34,24 @@ RSpec.describe AgentPages::ConfirmExternalImpressionWorker, type: :worker do
     described_class.new.perform("imp_123")
     expect(SafeHttp).not_to have_received(:post)
   end
+
+  it "raises RetryableConfirmationError on transient 5xx and 429 responses so Sidekiq retries" do
+    [429, 503].each do |status|
+      fake_response = instance_double(HTTParty::Response, code: status)
+      allow(SafeHttp).to receive(:post).and_return(fake_response)
+
+      expect do
+        described_class.new.perform("imp_retry_#{status}")
+      end.to raise_error(described_class::RetryableConfirmationError, /status=#{status}/)
+    end
+  end
+
+  it "logs without retrying on permanent 4xx rejections and blocked URL errors" do
+    fake_response = instance_double(HTTParty::Response, code: 400)
+    allow(SafeHttp).to receive(:post).and_return(fake_response)
+    expect { described_class.new.perform("imp_bad_req") }.not_to raise_error
+
+    allow(SafeHttp).to receive(:post).and_raise(SafeHttp::BlockedUrlError, "Blocked")
+    expect { described_class.new.perform("imp_blocked") }.not_to raise_error
+  end
 end

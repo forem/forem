@@ -11,6 +11,17 @@ module AgentPages
       tables: true
     }.freeze
 
+    ALLOWED_AD_TAGS = %w[
+      p br a strong b em i u s del code pre ul ol li blockquote
+      h1 h2 h3 h4 h5 h6 hr span div img figure figcaption small sup sub
+      table thead tbody tr th td
+    ].freeze
+
+    ALLOWED_AD_ATTRIBUTES = %w[href src alt title rel target width height].freeze
+    URL_ATTRIBUTES = %w[href src].freeze
+    ALLOWED_HREF_SCHEMES = %w[http https mailto].freeze
+    ALLOWED_SRC_SCHEMES = %w[http https].freeze
+
     def self.render(document, ad_unit: nil, preview: false)
       new(document, ad_unit: ad_unit, preview: preview).render
     end
@@ -80,14 +91,35 @@ module AgentPages
     end
 
     def sanitize_slim_html(html)
-      frag = Nokogiri::HTML5.fragment(html.to_s)
-      frag.css("script, style, iframe, object, embed, noscript, template").remove
-      frag.css("*").each do |node|
-        node.attribute_nodes.each do |attr|
-          attr.remove if attr.name.downcase.start_with?("on") || attr.name.casecmp?("style")
+      sanitizer = Rails::HTML5::SafeListSanitizer.new
+      cleaned = sanitizer.sanitize(html.to_s, tags: ALLOWED_AD_TAGS, attributes: ALLOWED_AD_ATTRIBUTES)
+      frag = Nokogiri::HTML5.fragment(cleaned.to_s)
+      scrub_disallowed_urls!(frag)
+      frag.to_html.strip
+    end
+
+    def scrub_disallowed_urls!(fragment)
+      fragment.css("*").each do |node|
+        URL_ATTRIBUTES.each do |attr_name|
+          attr = node.attribute(attr_name)
+          next unless attr
+
+          allowed_schemes = attr_name == "href" ? ALLOWED_HREF_SCHEMES : ALLOWED_SRC_SCHEMES
+          attr.remove unless safe_ad_url?(attr.value, allowed_schemes: allowed_schemes)
         end
       end
-      frag.to_html.strip
+    end
+
+    def safe_ad_url?(raw_url, allowed_schemes:)
+      normalized = raw_url.to_s.gsub(/[\x00-\x1F\x7F]+/, "").strip
+      return false if normalized.blank? || normalized.start_with?("//")
+
+      uri = URI.parse(normalized)
+      return true if uri.scheme.nil?
+
+      allowed_schemes.include?(uri.scheme.downcase)
+    rescue URI::InvalidURIError
+      false
     end
 
     def insert_ad_html(body_html)
