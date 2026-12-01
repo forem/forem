@@ -282,6 +282,14 @@ module Rack
       end
     end
 
+    throttle("agent_view_preview_throttle_per_minute", limit: 30, period: 1.minute) do |request|
+      if (request.get? || request.head?) &&
+          request.query_string.to_s.match?(/(?:\A|&)agent_view=/i) &&
+          !user_signed_in?(request)
+        request.track_and_return_ip
+      end
+    end
+
     # Removed edge-cached page throttling rules to reduce Redis overhead
     # These pages are edge-cached globally (signed-in vs signed-out only)
     # so Rack Attack rarely applies and wastes Redis resources:

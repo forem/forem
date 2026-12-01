@@ -30,6 +30,10 @@ module Admin
       def settings_params
         params.require(:settings_general)&.merge(parsed_countries)&.permit(
           settings_keys.map(&:to_sym),
+          agent_pages_enabled_user_agents: [],
+          agent_pages_custom_user_agents: [],
+          agent_pages_html_user_agents: [],
+          agent_pages_allowed_path_prefixes: [],
           social_media_handles: ::Settings::General::SOCIAL_MEDIA_SERVICES,
           meta_keywords: ::Settings::General.meta_keywords.keys,
           credit_prices_in_cents: ::Settings::General.credit_prices_in_cents.keys,

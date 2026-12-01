@@ -33,6 +33,7 @@ class ApplicationController < ActionController::Base
   include ValidRequest
   include Pundit::Authorization
   include CachingHeaders
+  include AgentPageRenderable
   include ImageUploads
   include DevelopmentDependencyChecks if Rails.env.development?
   include Devise::Controllers::Rememberable
