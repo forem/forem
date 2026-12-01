@@ -162,12 +162,7 @@ en:
         heading: "Posts from %{event_title}"
         badge: Event Feed
         subtitle: Updates and articles published specifically for this event.
-        article_pill: Article
-        time_ago: "%{time} ago"
-        min_read: "%{count} min read"
-        reactions_aria:
-          one: "1 reaction"
-          other: "%{count} reactions"
-        comments_aria:
-          one: "1 comment"
-          other: "%{count} comments"
+      community_articles:
+        heading_with_tag: "What the %{tag_name} community has been writing about"
+        heading: "What the community has been writing about"
+        explore_tag: "See all #%{tag_name} posts"
