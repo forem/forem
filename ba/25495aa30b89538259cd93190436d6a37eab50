@@ -1,0 +1,14 @@
+spec/models/billboard_placement_area_config_spec.rb
+  h_f968154a99632d 203,209-213,589,592,600,605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba25495aa30b89538259cd93190436d6a37eab50",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
