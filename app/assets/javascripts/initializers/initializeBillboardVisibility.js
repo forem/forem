@@ -34,6 +34,7 @@ function trackAdImpression(adBox) {
       context_type: adBox.dataset.contextType,
       category: adBox.dataset.categoryImpression,
       article_id: adBox.dataset.articleId,
+      user_agent: navigator.userAgent,
     },
   };
 
@@ -95,8 +96,26 @@ function startPollingBillboard(adBox) {
   adBox.dataset.pollingIntervalId = intervalId;
 }
 
+function findClickedBillboardAnchor(event) {
+  if (!event) {
+    return null;
+  }
+  if (typeof event.composedPath === 'function') {
+    var path = event.composedPath();
+    for (var i = 0; i < path.length; i++) {
+      var node = path[i];
+      if (node && node.nodeType === 1 && node.tagName === 'A') {
+        return node;
+      }
+    }
+  }
+  return event.target && typeof event.target.closest === 'function'
+    ? event.target.closest('a')
+    : null;
+}
+
 function trackAdClick(adBox, event, currentPath) {
-  if (event && !event.target.closest('a')) {
+  if (event && !findClickedBillboardAnchor(event)) {
     return;
   }
 
@@ -106,6 +125,7 @@ function trackAdClick(adBox, event, currentPath) {
       context_type: adBox.dataset.contextType,
       category: adBox.dataset.categoryClick,
       article_id: adBox.dataset.articleId,
+      user_agent: navigator.userAgent,
     },
   };
 
@@ -165,7 +185,8 @@ function observeBillboards() {
         if (entry.isIntersecting && entry.intersectionRatio >= 0.25) {
           elem.dataset.isBillboardVisible = 'true';
           setTimeout(function () {
-            if (elem.dataset.isBillboardVisible === 'true') {
+            // Billboards hidden by their placement area record no impressions until revealed
+            if (elem.dataset.isBillboardVisible === 'true' && elem.dataset.placementHidden !== 'true') {
               trackAdImpression(elem);
               startPollingBillboard(elem);
             }

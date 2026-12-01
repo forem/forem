@@ -118,6 +118,12 @@ RSpec.describe "Quote liquid tag", type: :liquid_tag do
         parse('{% quote author="Jane" link="javascript:alert(1)" %}Nope{% endquote %}')
       end.to raise_error(StandardError, /Invalid URL for 'link'/)
     end
+
+    it "rejects a hostless external link URL" do
+      expect do
+        parse('{% quote author="Jane" link="https:javascript:alert(1)" %}Nope{% endquote %}')
+      end.to raise_error(StandardError, /Invalid URL for 'link'/)
+    end
   end
 
   describe "combined options" do
@@ -135,6 +141,19 @@ RSpec.describe "Quote liquid tag", type: :liquid_tag do
       expect(result).to include("App Store")
       expect(result).to include("ltag-quote__star--filled")
       expect(result).to include("Amazing product")
+    end
+  end
+
+  describe "body sanitization" do
+    it "strips unpermitted HTML from the quote body" do
+      template = '{% quote author="Jane" %}<p>Great!</p><script>alert(1)</script>' \
+                 '<img src="x" onerror="alert(1)"><a href="javascript:alert(1)">bad</a>{% endquote %}'
+      result = parse(template).render
+
+      expect(result).to include("<p>Great!</p>")
+      expect(result).not_to include("<script")
+      expect(result).not_to include("onerror")
+      expect(result).not_to include("javascript:")
     end
   end
 end

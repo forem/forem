@@ -7,7 +7,6 @@ RSpec.describe Authentication::Providers::Mlh, type: :service do
       uid: "123456",
       info: {
         email: "test@example.com",
-        nickname: "mlhuser",
         name: "MLH User"
       },
       extra: {
@@ -18,8 +17,20 @@ RSpec.describe Authentication::Providers::Mlh, type: :service do
   let(:provider) { described_class.new(auth_payload) }
 
   describe ".official_name" do
-    it "returns MyMLH" do
-      expect(described_class.official_name).to eq("MyMLH")
+    it "returns MLH" do
+      expect(described_class.official_name).to eq("MLH")
+    end
+  end
+
+  describe ".settings_url" do
+    it "points to the MLH account profile page" do
+      expect(described_class.settings_url).to eq("https://www.mlh.com/account/profile")
+    end
+  end
+
+  describe ".persist_credentials?" do
+    it "is false so bearer material never outlives the callback request" do
+      expect(described_class.persist_credentials?).to be(false)
     end
   end
 
@@ -37,9 +48,29 @@ RSpec.describe Authentication::Providers::Mlh, type: :service do
   end
 
   describe "#new_user_data" do
-    it "maps email and name, leaving users.mlh_username untouched" do
+    it "maps email, name, username, and profile_image, leaving users.mlh_username untouched" do
       data = provider.new_user_data
-      expect(data).to eq(email: "test@example.com", name: "MLH User")
+      expect(data).to match(
+        email: "test@example.com",
+        name: "MLH User",
+        username: "test",
+        profile_image: be_a(File),
+      )
+    end
+
+    it "generates a unique username" do
+      create(:user, username: "test")
+
+      expect(provider.new_user_data[:username]).not_to eq("test")
+      expect(provider.new_user_data[:username]).to start_with("test")
+    end
+  end
+
+  describe "#user_nickname" do
+    it "derives the nickname from the email" do
+      auth_payload.info.nickname = nil
+
+      expect(provider.user_nickname).to eq("test")
     end
   end
 

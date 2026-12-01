@@ -100,70 +100,8 @@ module Events
           <p style="font-size:0.9em;opacity:0.8;margin-bottom:8px;font-style:italic">
             #{escaped_community} is partnering to bring live events to the community. Join us or dismiss this billboard if you're not interested. ❤️
           </p>
-          
-          <script>
-            (function() {
-              const TARGET_TIME = new Date(#{event.start_time.iso8601.to_json}).getTime();
-              const IFRAME_SRC = #{event.primary_stream_url.to_json};
 
-              const overlay = document.getElementById("overlay-feed-#{event.id}");
-              const countdownEl = document.getElementById("countdown-feed-#{event.id}");
-              const playerContainer = document.getElementById("player-container-feed-#{event.id}");
-              function update() {
-                const now = Date.now();
-
-                if (now >= TARGET_TIME) {
-                  if (window.liveStreamIntervals && window.liveStreamIntervals["#{event.id}"]) {
-                    clearInterval(window.liveStreamIntervals["#{event.id}"]);
-                    delete window.liveStreamIntervals["#{event.id}"];
-                  }
-                  if (overlay) overlay.classList.remove("active");
-
-                  if (playerContainer && !playerContainer.querySelector("iframe")) {
-                    const iframe = document.createElement("iframe");
-                    
-                    let finalSrc = IFRAME_SRC;
-                    try {
-                      const url = new URL(finalSrc);
-                      if (url.hostname.includes("youtube.com") || url.hostname.includes("youtu.be")) {
-                        url.searchParams.set("autoplay", "1");
-                        url.searchParams.set("mute", "1");
-                      } else if (url.hostname.includes("twitch.tv")) {
-                        url.searchParams.set("autoplay", "true");
-                        url.searchParams.set("muted", "true");
-                      }
-                      finalSrc = url.toString();
-                    } catch (e) {
-                      // ignore
-                    }
-
-                    iframe.src = finalSrc;
-                    iframe.allow = "autoplay; fullscreen";
-                    iframe.allowFullscreen = true;
-                    playerContainer.appendChild(iframe);
-                  }
-                  return;
-                }
-
-                if (overlay) overlay.classList.add("active");
-
-                if (countdownEl) {
-                  const diffSeconds = Math.max(0, Math.floor((TARGET_TIME - now) / 1000));
-                  const hours = String(Math.floor(diffSeconds / 3600)).padStart(2, "0");
-                  const minutes = String(Math.floor((diffSeconds % 3600) / 60)).padStart(2, "0");
-                  const seconds = String(diffSeconds % 60).padStart(2, "0");
-                  countdownEl.textContent = `${hours}:${minutes}:${seconds}`;
-                }
-              }
-
-              window.liveStreamIntervals = window.liveStreamIntervals || {};
-              if (window.liveStreamIntervals["#{event.id}"]) {
-                clearInterval(window.liveStreamIntervals["#{event.id}"]);
-              }
-              window.liveStreamIntervals["#{event.id}"] = setInterval(update, 1000);
-              update();
-            })();
-          </script>
+          #{live_stream_script(variant: 'feed')}
         HTML
       end
 
@@ -293,70 +231,8 @@ module Events
               </p>
             </div>
           </div>
-          
-          <script>
-            (function() {
-              const TARGET_TIME = new Date(#{event.start_time.iso8601.to_json}).getTime();
-              const IFRAME_SRC = #{event.primary_stream_url.to_json};
 
-              const overlay = document.getElementById("overlay-post-#{event.id}");
-              const countdownEl = document.getElementById("countdown-post-#{event.id}");
-              const playerContainer = document.getElementById("player-container-post-#{event.id}");
-              function update() {
-                const now = Date.now();
-
-                if (now >= TARGET_TIME) {
-                  if (window.liveStreamIntervals && window.liveStreamIntervals["#{event.id}"]) {
-                    clearInterval(window.liveStreamIntervals["#{event.id}"]);
-                    delete window.liveStreamIntervals["#{event.id}"];
-                  }
-                  if (overlay) overlay.classList.remove("active");
-
-                  if (playerContainer && !playerContainer.querySelector("iframe")) {
-                    const iframe = document.createElement("iframe");
-                    
-                    let finalSrc = IFRAME_SRC;
-                    try {
-                      const url = new URL(finalSrc);
-                      if (url.hostname.includes("youtube.com") || url.hostname.includes("youtu.be")) {
-                        url.searchParams.set("autoplay", "1");
-                        url.searchParams.set("mute", "1");
-                      } else if (url.hostname.includes("twitch.tv")) {
-                        url.searchParams.set("autoplay", "true");
-                        url.searchParams.set("muted", "true");
-                      }
-                      finalSrc = url.toString();
-                    } catch (e) {
-                      // ignore
-                    }
-
-                    iframe.src = finalSrc;
-                    iframe.allow = "autoplay; fullscreen";
-                    iframe.allowFullscreen = true;
-                    playerContainer.appendChild(iframe);
-                  }
-                  return;
-                }
-
-                if (overlay) overlay.classList.add("active");
-
-                if (countdownEl) {
-                  const diffSeconds = Math.max(0, Math.floor((TARGET_TIME - now) / 1000));
-                  const hours = String(Math.floor(diffSeconds / 3600)).padStart(2, "0");
-                  const minutes = String(Math.floor((diffSeconds % 3600) / 60)).padStart(2, "0");
-                  const seconds = String(diffSeconds % 60).padStart(2, "0");
-                  countdownEl.textContent = `${hours}:${minutes}:${seconds}`;
-                }
-              }
-
-              window.liveStreamIntervals = window.liveStreamIntervals || {};
-              if (window.liveStreamIntervals["#{event.id}"]) {
-                clearInterval(window.liveStreamIntervals["#{event.id}"]);
-              }
-              window.liveStreamIntervals["#{event.id}"] = setInterval(update, 1000);
-              update();
-            })();
-          </script>
+          #{live_stream_script(variant: 'post')}
         HTML
       end
 
@@ -417,12 +293,12 @@ module Events
           </style>
 
           <div class="live-stream-minimized" style="min-width:60px;display: flex; flex-direction: column; gap: var(--su-2);">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: var(--su-2);">
-              <h4 style="font-size: var(--fs-base); font-weight: bold; margin: 0; line-height: var(--lh-tight);">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--su-2);">
+              <h4 style="flex: 1 1 auto; min-width: 0; font-size: var(--fs-base); font-weight: bold; margin: 0; line-height: var(--lh-tight); overflow-wrap: anywhere;">
                 #{escaped_title}
               </h4>
-              <div id="live-indicator-minimized-#{event.id}" style="display: none; align-items: center; gap: 6px; background: #dc2626; color: white; padding: 2px 8px; border-radius: 4px; font-size: var(--fs-xs); font-weight: bold; text-transform: uppercase;">
-                <span style="display: inline-block; width: 6px; height: 6px; background: white; border-radius: 50%; animation: pulse-live 1.5s infinite;"></span>
+              <div id="live-indicator-minimized-#{event.id}" style="display: none; flex: 0 0 auto; align-items: center; gap: 6px; white-space: nowrap; line-height: 1.4; margin-top: 2px; background: #dc2626; color: white; padding: 2px 8px; border-radius: 4px; font-size: var(--fs-xs); font-weight: bold; text-transform: uppercase;">
+                <span style="display: inline-block; flex: 0 0 auto; width: 6px; height: 6px; background: white; border-radius: 50%; animation: pulse-live 1.5s infinite;"></span>
                 Live
               </div>
             </div>
@@ -446,37 +322,100 @@ module Events
             </div>
           </div>
 
+          #{live_stream_script(variant: 'minimized', show_live_indicator: true)}
+        HTML
+      end
+
+      private
+
+      def live_stream_script(variant:, show_live_indicator: false)
+        live_indicator_lookup = if show_live_indicator
+                                  "\n                const liveIndicator = " \
+                                    "document.getElementById(\"live-indicator-#{variant}-#{event.id}\");"
+                                else
+                                  ""
+                                end
+        live_indicator_show = if show_live_indicator
+                                "\n                  if (liveIndicator) liveIndicator.style.display = \"inline-flex\";"
+                              else
+                                ""
+                              end
+
+        <<~HTML.chomp
           <script>
             (function() {
               const TARGET_TIME = new Date(#{event.start_time.iso8601.to_json}).getTime();
               const IFRAME_SRC = #{event.primary_stream_url.to_json};
 
-              const overlay = document.getElementById("overlay-minimized-#{event.id}");
-              const countdownEl = document.getElementById("countdown-minimized-#{event.id}");
-              const playerContainer = document.getElementById("player-container-minimized-#{event.id}");
-              const liveIndicator = document.getElementById("live-indicator-minimized-#{event.id}");
+              function matchesAllowedHost(hostname, allowedDomains) {
+                const normalized = (hostname || "").toLowerCase();
+                return allowedDomains.some(function(domain) {
+                  return normalized === domain || normalized.endsWith("." + domain);
+                });
+              }
+
+              function resolveTwitchParents() {
+                const parents = [];
+                function addHost(host) {
+                  const normalized = (host || "").trim().toLowerCase();
+                  if (normalized && !parents.includes(normalized)) parents.push(normalized);
+                }
+                addHost(window.location.hostname);
+                try {
+                  const ancestors = window.location.ancestorOrigins;
+                  if (ancestors && ancestors.length) {
+                    for (let i = 0; i < ancestors.length; i += 1) {
+                      try {
+                        addHost(new URL(ancestors[i]).hostname);
+                      } catch (e) {
+                        // ignore invalid ancestor origin
+                      }
+                    }
+                  }
+                } catch (e) {
+                  // ignore cross-origin access errors
+                }
+                return parents;
+              }
+
               function update() {
+                const overlay = document.getElementById("overlay-#{variant}-#{event.id}");
+                const countdownEl = document.getElementById("countdown-#{variant}-#{event.id}");
+                const playerContainer = document.getElementById("player-container-#{variant}-#{event.id}");#{live_indicator_lookup}
                 const now = Date.now();
+
                 if (now >= TARGET_TIME) {
                   if (window.liveStreamIntervals && window.liveStreamIntervals["#{event.id}"]) {
                     clearInterval(window.liveStreamIntervals["#{event.id}"]);
                     delete window.liveStreamIntervals["#{event.id}"];
                   }
-                  if (overlay) overlay.classList.remove("active");
-                  if (liveIndicator) liveIndicator.style.display = "inline-flex";
+                  if (overlay) overlay.classList.remove("active");#{live_indicator_show}
 
                   if (playerContainer && !playerContainer.querySelector("iframe")) {
                     const iframe = document.createElement("iframe");
-                    
+
                     let finalSrc = IFRAME_SRC;
                     try {
                       const url = new URL(finalSrc);
-                      if (url.hostname.includes("youtube.com") || url.hostname.includes("youtu.be")) {
+                      if (matchesAllowedHost(url.hostname, ["youtube.com", "youtu.be", "youtube-nocookie.com"])) {
                         url.searchParams.set("autoplay", "1");
                         url.searchParams.set("mute", "1");
-                      } else if (url.hostname.includes("twitch.tv")) {
+                        if (url.searchParams.has("origin") && window.location.origin && window.location.origin !== "null") {
+                          url.searchParams.set("origin", window.location.origin);
+                        }
+                        if (url.searchParams.has("embed_domain") && window.location.hostname) {
+                          url.searchParams.set("embed_domain", window.location.hostname);
+                        }
+                      } else if (matchesAllowedHost(url.hostname, ["twitch.tv"])) {
                         url.searchParams.set("autoplay", "true");
                         url.searchParams.set("muted", "true");
+                        const parents = resolveTwitchParents();
+                        if (parents.length > 0) {
+                          url.searchParams.delete("parent");
+                          parents.forEach(function(parent) {
+                            url.searchParams.append("parent", parent);
+                          });
+                        }
                       }
                       finalSrc = url.toString();
                     } catch (e) {
@@ -512,8 +451,6 @@ module Events
           </script>
         HTML
       end
-
-      private
 
       def link
         "/events/#{event.event_name_slug}/#{event.event_variation_slug}"

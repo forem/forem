@@ -24,8 +24,8 @@ RSpec.describe "Api::V1::Docs::Comments" do
 - If the `page` parameter is omitted, the response returns the full comment tree in a single payload."
         operationId "getCommentsByArticleId"
         produces "application/json"
-        parameter "$ref": "#/components/parameters/pageParam"
-        parameter "$ref": "#/components/parameters/perPageParam30to1000"
+        parameter "$ref" => "#/components/parameters/pageParam"
+        parameter "$ref" => "#/components/parameters/perPageParam30to1000"
         parameter name: :a_id, in: :query, required: false,
                   description: "Article identifier. Provide this to fetch comments belonging to a specific article.",
                   schema: { type: :string },
@@ -40,12 +40,22 @@ RSpec.describe "Api::V1::Docs::Comments" do
                   example: "321"
 
         response "200", "A List of Comments" do
+          let!(:reply_comment) { create(:comment, commentable: article, parent: comments) }
+          let!(:second_root_comment) { create(:comment, commentable: article) }
           let(:a_id) { article.id }
+          let(:page) { 1 }
+          let(:per_page) { 1 }
           schema  type: :array,
                   items: { "$ref": "#/components/schemas/Comment" }
           add_examples
 
-          run_test!
+          run_test! do |response|
+            body = response.parsed_body
+            expect(body.size).to eq(1)
+            expect(body.first["id_code"]).to eq(comments.id_code_generated)
+            expect(body.first["id_code"]).not_to eq(second_root_comment.id_code_generated)
+            expect(body.first["children"].pluck("id_code")).to eq([reply_comment.id_code_generated])
+          end
         end
 
         response "404", "Resource Not Found" do
@@ -75,14 +85,72 @@ RSpec.describe "Api::V1::Docs::Comments" do
                   example: "321"
 
         response "200", "A List of the Comments" do
+          let!(:reply_comment) { create(:comment, commentable: article, parent: comments) }
           let(:id) { comments.id_code }
+          add_examples
+
+          run_test! do |response|
+            body = response.parsed_body
+            expect(body["type_of"]).to eq("comment")
+            expect(body["id_code"]).to eq(comments.id_code_generated)
+            expect(body).to include("body_html", "created_at", "ai_disclosure_level", "ai_disclosure_label", "user")
+            expect(body["children"].pluck("id_code")).to eq([reply_comment.id_code_generated])
+          end
+        end
+
+        response "404", "Comment Not Found" do
+          let(:id) { 1_000_000 }
+          add_examples
+
+          run_test!
+        end
+      end
+    end
+  end
+
+  describe "POST /comments/preview" do
+    let(:api_secret) { create(:api_secret) }
+
+    path "/api/comments/preview" do
+      post "Preview a comment" do
+        tags "comments"
+        description "This endpoint allows the client to preview a comment's rendered HTML from Markdown without saving it."
+        operationId "previewComment"
+        produces "application/json"
+        consumes "application/json"
+        parameter name: :comment,
+                  in: :body,
+                  description: "Comment markdown to preview",
+                  schema: {
+                    type: :object,
+                    properties: {
+                      body_markdown: { type: :string, description: "The comment body in Markdown format" }
+                    }
+                  }
+
+        response "200", "Rendered Comment Preview" do
+          let(:"api-key") { api_secret.secret }
+          let(:comment) { { body_markdown: "Great post! **Thanks** for sharing." } }
+          schema type: :object,
+                 properties: {
+                   processed_html: { type: :string }
+                 }
           add_examples
 
           run_test!
         end
 
-        response "404", "Comment Not Found" do
-          let(:id) { 1_000_000 }
+        response "401", "Unauthorized" do
+          let(:"api-key") { nil }
+          let(:comment) { { body_markdown: "Hello" } }
+          add_examples
+
+          run_test!
+        end
+
+        response "422", "Unprocessable Entity" do
+          let(:"api-key") { api_secret.secret }
+          let(:comment) { { body_markdown: "{% link invalid_link_that_does_not_exist %}" } }
           add_examples
 
           run_test!

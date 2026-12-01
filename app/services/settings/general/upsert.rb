@@ -3,6 +3,12 @@ module Settings
     module Upsert
       PARAMS_TO_BE_CLEANED = %i[sidebar_tags suggested_tags].freeze
       TAG_PARAMS = %w[sidebar_tags suggested_tags].freeze
+      AGENT_ROUTING_FASTLY_KEYS = %w[
+        agent_pages_enabled
+        agent_pages_enabled_user_agents
+        agent_pages_custom_user_agents
+        agent_pages_html_user_agents
+      ].freeze
 
       def self.call(settings)
         params_to_clean = settings.except(:logo)
@@ -14,11 +20,34 @@ module Settings
         end
 
         cleaned_params = clean_params(params_to_clean)
+        anonymous_tracking_geos = ::Settings::General.geos_with_allowed_anonymous_tracking
+        previous_fastly_agent_entries = AgentPages::Config.fastly_dictionary_entries
         result = ::Settings::Upsert.call(cleaned_params, ::Settings::General)
+        # Reconcile persisted Fastly routing changes even if an unrelated key failed validation.
+        sync_fastly_agent_routing_if_needed(cleaned_params, previous_fastly_agent_entries)
         return result unless result.success?
 
         create_tags_if_necessary(settings)
+        if ::Settings::General.geos_with_allowed_anonymous_tracking != anonymous_tracking_geos
+          purge_billboard_responses
+        end
         result
+      end
+
+      def self.sync_fastly_agent_routing_if_needed(cleaned_params, previous_entries)
+        keys = cleaned_params.keys.map(&:to_s)
+        return unless (keys & AGENT_ROUTING_FASTLY_KEYS).any?
+        return if AgentPages::Config.fastly_dictionary_entries == previous_entries
+        return if ApplicationConfig["FASTLY_API_KEY"].blank? || ApplicationConfig["FASTLY_SERVICE_ID"].blank?
+
+        AgentPages::SyncFastlyRoutingWorker.perform_async
+      end
+
+      # Billboard responses tell browsers whether their region allows anonymous tracking, so
+      # cached ones must go when the allowed regions change, or a removed region would keep
+      # getting the go-ahead until they expire.
+      def self.purge_billboard_responses
+        EdgeCache::PurgeByKey.call(BillboardPlacementAreaConfig::RESPONSES_SURROGATE_KEY)
       end
 
       def self.clean_params(settings)

@@ -2,16 +2,43 @@ import { setupBillboardInteractivity, ensurePersistentMinimizedBillboardContaine
 import {
   observeBillboards,
   executeBBScripts,
+  initializeBillboardVisibility,
   implementSpecialBehavior,
 } from './billboardAfterRenderActions';
+import { syncAnonymousVisitor } from '../utilities/anonymousVisitor';
+import { isEmbeddedBrowserContext } from '../utilities/runtime';
+import {
+  cleanupBillboardShadowHostsIn,
+  cleanupDisconnectedBillboardSandboxes,
+} from '../utilities/billboardShadowDom';
+import { cleanupDisconnectedStreamEmbedObservers } from '../utilities/syncStreamEmbedDomains';
+
+// Primary and secondary placements share a group (e.g. post_sidebar and
+// post_sidebar_secondary). Randomize their order so neither is always on top.
+export function shuffleBillboardGroups() {
+  document.querySelectorAll('.js-bb-shuffle-group').forEach((group) => {
+    if (group.dataset.shuffled === 'true') return;
+
+    group.dataset.shuffled = 'true';
+    const slots = [...group.children];
+    if (slots.length === 2 && Math.random() < 0.5) {
+      group.insertBefore(slots[1], slots[0]);
+    }
+  });
+}
 
 export async function getBillboard() {
+  shuffleBillboardGroups();
   const placeholderElements = document.querySelectorAll(
     '.js-bb-c, .js-billboard-container, .new-bb-container, .sidebar-bb, .below-post-bb, .feed-bb-c'
   );
 
   const promises = [...placeholderElements].map(generateBillboard);
   await Promise.all(promises);
+
+  // Billboards tell us whether the visitor's region allows an anonymous ID.
+  // See utilities/anonymousVisitor.js for what this does and when it's allowed.
+  syncAnonymousVisitor();
 }
 
 async function generateBillboard(element) {
@@ -38,7 +65,9 @@ async function generateBillboard(element) {
           "data-is-billboard-visible",
           "data-event-id",
           "data-polling-interval-id",
-          "data-click-recorded"
+          "data-click-recorded",
+          "data-placement-area",
+          "data-placement-hidden"
         ]);
         if (!allowedAttributes.has(attributeName)) {
           // Remove any attribute that isn't allowed
@@ -73,20 +102,21 @@ async function generateBillboard(element) {
 
   if (asyncUrl) {
     try {
-      // When context is digest we don't show this billboard
+      // When context is digest or an embedded/wrapped app browser we don't show this billboard
       // This is a hardcoded feature which should become more dynamic later.
       const contentElement = document.getElementById('page-content-inner');
       const isInternalNav = contentElement && contentElement.dataset.internalNav === 'true';
-      const isNativeUserAgent = navigator.userAgent.includes('Forem');
       if (
         asyncUrl?.includes('post_fixed_bottom') &&
-        (currentParams?.includes('context=digest') || isNativeUserAgent)
+        (currentParams?.includes('context=digest') || isEmbeddedBrowserContext())
       ) {
         return;
       }
 
       const response = await window.fetch(asyncUrl);
       const htmlContent = await response.text();
+      if (!element.isConnected) return;
+
       const generatedElement = document.createElement('div');
       generatedElement.innerHTML = htmlContent;
 
@@ -100,29 +130,33 @@ async function generateBillboard(element) {
             sidebarContainer = ensurePersistentMinimizedBillboardContainer();
           }
           if (template && sidebarContainer) {
+            cleanupBillboardShadowHostsIn(sidebarContainer);
             sidebarContainer.innerHTML = template.innerHTML;
             sidebarContainer.classList.remove('hidden');
+            initializeBillboardVisibility(sidebarContainer);
             executeBBScripts(sidebarContainer);
             sidebarContainer.querySelectorAll('.js-billboard').forEach(observeThisBillboard);
             observeBillboards();
             setupBillboardInteractivity();
           }
         }
+        cleanupBillboardShadowHostsIn(element);
         element.style.display = 'none';
         element.innerHTML = '';
         return;
       }
 
+      cleanupBillboardShadowHostsIn(element);
       element.innerHTML = '';
       element.appendChild(generatedElement);
 
-      // Set article ID from article container if present
+      // Set article ID from article container if present. Fully cached placement areas are
+      // served without the article, and plain-template billboards have no .js-billboard class.
       const articleContainer = document.getElementById('article-show-container');
       if (articleContainer && articleContainer.dataset.articleId) {
-        const billboardElement = element.querySelector('.js-billboard');
-        if (billboardElement) {
+        element.querySelectorAll('[data-display-unit]').forEach((billboardElement) => {
           billboardElement.dataset.articleId = articleContainer.dataset.articleId;
-        }
+        });
       }
 
       element.querySelectorAll('img').forEach((img) => {
@@ -149,16 +183,22 @@ async function generateBillboard(element) {
               sidebarContainer = ensurePersistentMinimizedBillboardContainer();
             }
             if (template && sidebarContainer) {
+              cleanupBillboardShadowHostsIn(sidebarContainer);
               sidebarContainer.innerHTML = template.innerHTML;
               sidebarContainer.classList.remove('hidden');
+              initializeBillboardVisibility(sidebarContainer);
               executeBBScripts(sidebarContainer);
             }
           }
+          cleanupBillboardShadowHostsIn(element);
           element.style.display = 'none';
           element.innerHTML = '';
         }
       }
 
+      // Billboards arrive after the page-level visibility pass has already run,
+      // so apply the member's "display sponsors" setting to this one as well.
+      initializeBillboardVisibility(element);
       executeBBScripts(element);
       implementSpecialBehavior(element);
       setupBillboardInteractivity();
@@ -219,19 +259,34 @@ async function generateBillboard(element) {
   }
 }
 
-getBillboard();
+export function cleanupStaleLiveStreamIntervals() {
+  if (!window.liveStreamIntervals) return;
+
+  Object.keys(window.liveStreamIntervals).forEach((key) => {
+    const hasActiveElement =
+      document.getElementById(`overlay-feed-${key}`) ||
+      document.getElementById(`overlay-post-${key}`) ||
+      document.getElementById(`overlay-minimized-${key}`);
+    if (!hasActiveElement) {
+      clearInterval(window.liveStreamIntervals[key]);
+      delete window.liveStreamIntervals[key];
+    }
+  });
+}
+
+if (!window._billboardChangeRegistered) {
+  getBillboard();
+}
 
 if (window.InstantClick && !window._billboardChangeRegistered) {
   window.InstantClick.on('change', () => {
-    if (window.liveStreamIntervals) {
-      Object.keys(window.liveStreamIntervals).forEach((key) => {
-        clearInterval(window.liveStreamIntervals[key]);
-      });
-      window.liveStreamIntervals = {};
-    }
+    cleanupStaleLiveStreamIntervals();
+    cleanupDisconnectedBillboardSandboxes();
+    cleanupDisconnectedStreamEmbedObservers();
 
     const sidebarContainer = document.getElementById('persistent-minimized-billboard-container');
     if (sidebarContainer) {
+      cleanupBillboardShadowHostsIn(sidebarContainer);
       sidebarContainer.remove();
     }
 

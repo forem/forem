@@ -1,0 +1,25 @@
+<% if articles.present? %>
+  <% preload_tag_colors(articles) %>
+  <section class="event-community-articles-section" aria-labelledby="community-articles-heading">
+    <header class="community-header">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h2 id="community-articles-heading" class="crayons-title m-0">
+          <% if tag_name.present? %>
+            <%= t("views.events.community_articles.heading_with_tag", tag_name: tag_name.upcase) %>
+          <% else %>
+            <%= t("views.events.community_articles.heading") %>
+          <% end %>
+        </h2>
+        <% if tag_name.present? %>
+          <a href="/t/<%= CGI.escape(tag_name) %>" class="c-link c-link--branded fs-s fw-medium">
+            <%= t("views.events.community_articles.explore_tag", tag_name: tag_name) %>
+          </a>
+        <% end %>
+      </div>
+    </header>
+
+    <div id="feed-container" class="substories">
+      <%= render_story_cards(articles, featured: false) %>
+    </div>
+  </section>
+<% end %>

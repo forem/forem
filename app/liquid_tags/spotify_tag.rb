@@ -1,10 +1,13 @@
 class SpotifyTag < LiquidTagBase
   PARTIAL = "liquids/spotify".freeze
+  # Spotify share links can carry a locale segment (/intl-de/, /intl-pt-br/),
+  # embed codes use /embed/, and older playlist links use /user/<name>/.
   # rubocop:disable Layout/LineLength
-  REGISTRY_REGEXP = %r{https?://(?:open\.spotify\.com/)(?<type>track|artist|playlist|album|episode|show)/(?<id>\w{,22})(?:\?si=[\w-]+)?}
+  REGISTRY_REGEXP = %r{https?://(?:open\.spotify\.com/)(?:intl-[a-z]{2,3}(?:-[a-z]{2,4})?/)?(?:embed/)?(?:user/[\w.-]+/)?(?<type>track|artist|playlist|album|episode|show)/(?<id>\w{,22})(?:\?si=[\w-]+)?}
   # rubocop:enable Layout/LineLength
   URI_REGEXP = /\A(?:spotify):(?<type>track|artist|playlist|album|episode|show):(?<id>\w{22})\Z/
-  URI_PLAYLIST_REGEXP = /\A(?:spotify):(?:user):(?<type>[a-zA-Z0-9]+):(?:playlist):(?<id>\w{22})\Z/ # legacy support
+  # legacy support: spotify:user:<username>:playlist:<id>
+  URI_PLAYLIST_REGEXP = /\A(?:spotify):(?:user):(?<username>[a-zA-Z0-9]+):(?<type>playlist):(?<id>\w{22})\Z/
   REGEXP_OPTIONS = [REGISTRY_REGEXP, URI_REGEXP, URI_PLAYLIST_REGEXP].freeze
   TYPE_HEIGHT = {
     track: 80,

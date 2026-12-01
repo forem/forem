@@ -149,6 +149,7 @@ pt:
       article:
         approved: Approved
         email_digest_eligible: Digest Eligible
+        hide_billboard_locations: Ocultar locais de banners
         author_id: Author ID
         comments: comments
         contains_video: Contains video
@@ -160,6 +161,8 @@ pt:
         set_to_min_indexing: Definir para a indexação mínima
         edit: Edit
         featured: Featured
+        favorited_by: Escolhido como joia por
+        unfavorite: Remover joia
         likes: likes
         notes:
           user_notes: user notes

@@ -149,6 +149,7 @@ en:
       article:
         approved: Approved
         email_digest_eligible: Digest Eligible
+        hide_billboard_locations: Hide billboard locations
         author_id: Author ID
         comments: comments
         contains_video: Contains video
@@ -160,6 +161,8 @@ en:
         set_to_min_indexing: Set to min indexing
         edit: Edit
         featured: Featured
+        favorited_by: Picked as gem by
+        unfavorite: Remove gem
         likes: likes
         notes:
           user_notes: user notes

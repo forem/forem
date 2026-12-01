@@ -33,11 +33,12 @@ RSpec.describe "Api::V1::Docs::Articles" do
 - **title**: A compelling and descriptive title for the article.
 - **body_markdown**: The main text of the article in Markdown format. You can use standard Markdown as well as Forem-specific Liquid tags (e.g., `{% embed ... %}`). You can also include YAML front matter at the very beginning of the markdown to specify metadata such as tags, series, and cover image.
 - **published**: Set to `true` to immediately publish the article and make it visible in feeds. Set to `false` (default) to save it as a draft.
-- **tags**: A comma-separated list of tags (up to 4 tags). Tags help categorize your post and improve discoverability.
+- **tags**: An array of up to 4 tag strings, e.g. `['ruby', 'rails']`. Tags help categorize your post and improve discoverability.
 - **series**: Group articles together by specifying a series name. If the series does not exist, it will be created.
-- **main_image**: Absolute URL of the cover image for the article.
+- **main_image**: Absolute URL of the cover image for the article. Use `POST /api/images` to upload an image, or `POST /api/images/generate` to generate one, and get back a URL to use here or in `body_markdown`.
 - **canonical_url**: If this post was originally published elsewhere, specify the canonical URL to maintain SEO integrity.
-- **description**: A short summary of the article used for previews and SEO meta description."
+- **description**: A short summary of the article used for previews and SEO meta description.
+- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Omitting it records `not_disclosed`; an unrecognized value returns `422`. Ignored when the Forem has AI disclosure turned off."
         operationId "createArticle"
         produces "application/json"
         consumes "application/json"
@@ -58,7 +59,8 @@ RSpec.describe "Api::V1::Docs::Articles" do
                 main_image: "https://res.cloudinary.com/practicaldev/image/fetch/s--Jbk_rL1D--/c_imagga_scale,f_auto,fl_progressive,h_420,q_auto,w_1000/https://thepracticaldev.s3.amazonaws.com/i/5wfo25724gzgk5e5j50g.jpg",
                 canonical_url: "https://dev.to/fdocr/headless-chrome-dual-mode-tests-for-ruby-on-rails-4p6g",
                 description: "New post example",
-                tags: "ruby selenium capybara rspec",
+                tags: %w[ruby selenium capybara rspec],
+                ai_disclosure_level: "some_ai",
                 organization_id: organization.id
               }
             }
@@ -112,7 +114,9 @@ It supports pagination, each page will contain `30` articles by default.
 - **Top / Popularity**:
   - Use `top=N` to return the most popular articles published in the last `N` days (e.g. `top=7` for top articles of the week, `top=30` for top of the month). This parameter can be combined with `tag` to find top articles in a specific niche.
 - **Collections**:
-  - Use `collection_id` to retrieve articles belonging to a specific collection/series, sorted chronologically."
+  - Use `collection_id` to retrieve articles belonging to a specific collection/series, sorted chronologically.
+- **Pagination Limits**:
+  - Unauthenticated requests are limited to `page <= 1000` and a maximum pagination offset (`(page - 1) * per_page`) of `30000`. Provide a valid `api-key` header to paginate deeper."
         operationId "getArticles"
         produces "application/json"
         parameter "$ref": "#/components/parameters/pageParam"
@@ -151,13 +155,14 @@ of comma-separated tags. Articles will be ordered by descending popularity.",
                   example: "fresh"
         parameter name: :top, in: :query, required: false,
                   description: "Using this parameter will allow the client to return the most popular articles
-in the last `N` days.
+in the last `N` days (clamped to a maximum of `730` days).
 `top` indicates the number of days since publication of the articles returned.
 This param can be used in conjuction with `tag`.",
                   schema: {
                     type: :integer,
                     format: :int32,
-                    minimum: 1
+                    minimum: 1,
+                    maximum: 730
                   },
                   example: 2
         parameter name: :collection_id, in: :query, required: false,
@@ -191,15 +196,15 @@ belonging to the requested collection, ordered by ascending publication date.",
 ### Search Guidance:
 - **q**: The search query term. Matches against article titles, tags, and body content.
 - **top**: Restricts search results to articles published within the last `N` days.
-- **page** & **per_page**: Standard pagination support. Use this to display results sequentially on a search results page."
+- **page** & **per_page**: Standard pagination support. Unauthenticated requests are limited to `page <= 1000` and a maximum pagination offset (`(page - 1) * per_page`) of `30000`; provide a valid `api-key` header to paginate deeper."
         operationId "searchArticles"
         produces "application/json"
         parameter name: :q, in: :query, required: false,
                   description: "The search query term. Matches against article titles, tags, and body content.",
                   schema: { type: :string }
         parameter name: :top, in: :query, required: false,
-                  description: "Restricts search results to articles published within the last `N` days.",
-                  schema: { type: :integer }
+                  description: "Restricts search results to articles published within the last `N` days (clamped to a maximum of `730` days).",
+                  schema: { type: :integer, minimum: 1, maximum: 730 }
         parameter name: :page, in: :query, required: false,
                   description: "Pagination page index.",
                   schema: { type: :integer }
@@ -229,7 +234,7 @@ belonging to the requested collection, ordered by ascending publication date.",
 ### Usage Tips:
 - Bypasses all Forem/DEV feed personalization and popularity algorithms.
 - Ideal for building RSS feeds, chronological timelines, or \"latest posts\" widgets.
-- Supports standard `page` and `per_page` query parameters."
+- Supports standard `page` and `per_page` query parameters. Unauthenticated requests are limited to `page <= 1000` and a maximum pagination offset (`(page - 1) * per_page`) of `30000`; provide a valid `api-key` header to paginate deeper."
         operationId "getLatestArticles"
         produces "application/json"
 
@@ -284,8 +289,11 @@ belonging to the requested collection, ordered by ascending publication date.",
         description "This endpoint allows the client to update an existing article by its unique numerical `id`.
 
 ### Authorization Constraints:
-- The API key provided must belong to the author of the article.
-- Supports updating individual fields such as `title`, `body_markdown`, `published`, `tags`, etc.
+- The API key provided must belong to the author of the article, an admin of the article's organization, or a site admin.
+- Edits by anyone other than the author are recorded in the audit log.
+- Returns `404` if the article does not exist or the API key's user may not edit it.
+- Supports updating individual fields such as `title`, `body_markdown`, `published`, `tags`, `ai_disclosure_level`, etc.
+- An unrecognized `ai_disclosure_level` returns `422` (allowed: `not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`).
 - Setting `published: false` on an already published article will revert it to draft status."
         operationId "updateArticle"
         produces "application/json"
@@ -583,17 +591,19 @@ will remain."
       end
     end
   end
+
   describe "GET /api/articles/semantic_search" do
     path "/api/articles/semantic_search" do
       get "Perform a semantic fuzzy search on articles" do
         tags "articles"
-        description "Allows authenticated clients to search articles using Forem's semantic embeddings database."
+        description "Allows authenticated clients to search articles using Forem's hybrid lexical (Algolia/database) " \
+                    "and semantic embeddings search pipeline, with optional Jev shortlist re-ranking."
         produces "application/json"
         parameter name: :q, in: :query, required: true,
                   description: "The search query term to match semantically.",
                   schema: { type: :string }
         parameter name: :per_page, in: :query, required: false,
-                  description: "Limit of articles returned (default 10, max 50).",
+                  description: "Limit of articles returned (default 30, max 100).",
                   schema: { type: :integer }
         parameter name: :page, in: :query, required: false,
                   description: "Pagination page index.",
@@ -603,7 +613,8 @@ will remain."
                   schema: { type: :number }
 
         before do
-          allow_any_instance_of(Ai::Embedding).to receive(:call).and_return(Array.new(768, 0.1))
+          embedding = instance_double(Ai::Embedding, call: Array.new(768, 0.1))
+          allow(Ai::Embedding).to receive(:new).and_return(embedding)
           published_article.update_column(:semantic_embedding, Array.new(768, 0.1))
         end
 
@@ -651,6 +662,66 @@ will remain."
           let(:page) { nil }
           let(:threshold) { nil }
           add_examples
+          run_test!
+        end
+      end
+    end
+  end
+
+  describe "POST /api/articles/preview" do
+    path "/api/articles/preview" do
+      post "Preview an article" do
+        tags "articles"
+        description "This endpoint allows the client to preview an article's rendered HTML and parsed front matter without saving it to the database."
+        operationId "previewArticle"
+        produces "application/json"
+        consumes "application/json"
+        parameter name: :article,
+                  in: :body,
+                  description: "Article markdown and optional attributes to preview",
+                  schema: { "$ref": "#/components/schemas/Article" }
+
+        response "200", "Rendered Article Preview" do
+          let(:"api-key") { api_secret.secret }
+          let(:article) do
+            {
+              article: {
+                title: "Preview article",
+                body_markdown: "**Preview** body for the article",
+                tags: %w[ruby rails],
+                ai_disclosure_level: "some_ai"
+              }
+            }
+          end
+          schema type: :object,
+                 properties: {
+                   processed_html: { type: :string },
+                   body_html: { type: :string },
+                   title: { type: :string, nullable: true },
+                   description: { type: :string, nullable: true },
+                   tags: { type: :array, items: { type: :string }, nullable: true },
+                   cover_image: { type: :string, nullable: true },
+                   reading_time_minutes: { type: :integer },
+                   ai_disclosure_level: { type: :string, nullable: true }
+                 }
+          add_examples
+
+          run_test!
+        end
+
+        response "401", "Unauthorized" do
+          let(:"api-key") { nil }
+          let(:article) { { article: { body_markdown: "Hello" } } }
+          add_examples
+
+          run_test!
+        end
+
+        response "422", "Unprocessable Entity" do
+          let(:"api-key") { api_secret.secret }
+          let(:article) { { article: { body_markdown: "{% link invalid_link_that_does_not_exist %}" } } }
+          add_examples
+
           run_test!
         end
       end

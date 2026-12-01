@@ -2,12 +2,20 @@ require "rails_helper"
 
 RSpec.describe "Views an article" do
   let(:user) { create(:user) }
-  let(:article) do
-    create(:article, :with_notification_subscription, user: user)
-  end
+  let(:article) { create(:article, user: user) }
 
   before do
     sign_in user
+  end
+
+  def expect_edit_link_hidden_from_non_authors(path)
+    sign_out user
+    visit path
+    expect(page.body).not_to include("Click to edit")
+
+    sign_in create(:user)
+    visit path
+    expect(page.body).to include('display: none;">Click to edit</a>')
   end
 
   it "stops a user from moderating an article" do
@@ -16,23 +24,122 @@ RSpec.describe "Views an article" do
     expect { visit("/#{user.username}/#{article.slug}/mod") }.to raise_error(Pundit::NotAuthorizedError)
   end
 
-  it "shows an article", :js do
+  it "shows an article" do
     visit article.path
     expect(page).to have_content(article.title)
   end
 
-  it "shows non-negative comments", :js do
-    comments = create_list(:comment, 4, commentable: article)
+  def author_action_bar_layout
+    page.evaluate_script(<<~JS)
+      (() => {
+        const container = document.getElementById('article-show-container');
+        const space = document.getElementById('action-space');
+        const title = container.querySelector('h1');
+        const author = container.querySelector('.crayons-article__header__author').getBoundingClientRect();
+        const bar = space.getBoundingClientRect();
+        const row = space.parentElement.getBoundingClientRect();
+        const hydratedTitleTop = title.getBoundingClientRect().top;
+
+        const links = Array.from(space.children);
+        space.replaceChildren();
+        const preHydrationTitleTop = title.getBoundingClientRect().top;
+        space.replaceChildren(...links);
+
+        return {
+          viewportWidth: window.innerWidth,
+          barWidth: bar.width, barRight: bar.right, barTop: bar.top, barBottom: bar.bottom,
+          rowWidth: row.width, rowRight: row.right, authorTop: author.top,
+          preHydrationTitleTop, hydratedTitleTop
+        };
+      })()
+    JS
+  end
+
+  describe "author action bar on mobile" do
+    def with_mobile_action_bar
+      original_size = page.current_window.size
+      page.current_window.resize_to(390, 844)
+      # The article reserves space on first paint when the browser already knows the viewer.
+      visit root_path
+      expect(page).to have_css("body[data-user]")
+      visit article.path
+      expect(find_by_id("action-space")).to have_link("Manage")
+
+      layout = author_action_bar_layout
+      expect(layout["viewportWidth"]).to eq(390)
+      expect(layout["barRight"]).to be_within(2).of(layout["rowRight"])
+      expect(layout["preHydrationTitleTop"]).to eq(layout["hydratedTitleTop"])
+      yield layout
+    ensure
+      page.current_window.resize_to(*original_size)
+    end
+
+    def expect_inline_action_bar
+      with_mobile_action_bar do |layout|
+        expect(layout["barWidth"]).to be < layout["rowWidth"]
+        expect(layout["barTop"]).to be_within(2).of(layout["authorTop"])
+      end
+    end
+
+    def expect_full_width_action_bar_above_author
+      with_mobile_action_bar do |layout|
+        expect(layout["barWidth"]).to be_within(2).of(layout["rowWidth"])
+        expect(layout["authorTop"] - layout["barBottom"]).to be_within(1).of(16)
+      end
+    end
+
+    it "stays compact and right-aligned for short names", :aggregate_failures, :js do
+      user.update!(name: "Nitish")
+      expect_inline_action_bar
+    end
+
+    it "places a full-width bar above long names", :aggregate_failures, :js do
+      user.update!(name: "Alexandria Montgomery-Richardson")
+      expect_full_width_action_bar_above_author
+    end
+
+    context "when the article belongs to an organization" do
+      let(:organization) { create(:organization, name: "Acme Open Source Foundation") }
+      let(:article) { create(:article, user: user, organization: organization) }
+
+      before { create(:organization_membership, user: user, organization: organization) }
+
+      it "places a full-width bar above the organization byline even for a short name", :aggregate_failures, :js do
+        user.update!(name: "Nitish")
+        expect_full_width_action_bar_above_author
+        expect(find(".crayons-article__header__author")).to have_link(organization.name)
+      end
+    end
+
+    context "when the author is an admin" do
+      let(:user) { create(:user, :admin, name: "Nitish") }
+
+      it "fits the additional Admin link on the same row", :aggregate_failures, :js do
+        expect_inline_action_bar
+        expect(find_by_id("action-space")).to have_link("Admin")
+      end
+    end
+  end
+
+  it "shows non-negative comments", :aggregate_failures do
+    comments = Array.new(4) do |i|
+      create(:comment, commentable: article, user: user, body_markdown: "Comment body #{i}")
+    end
     admin = create(:user, :admin)
     create(:thumbsdown_reaction, reactable: comments.last, user: admin)
-    sidekiq_perform_enqueued_jobs
+    sidekiq_perform_enqueued_jobs(only: Comments::CalculateScoreWorker)
+
+    expect(comments.first(3).map { |comment| comment.reload.score }).to all(be >= 0)
+    expect(comments.last.reload.score).to be < 0
 
     visit article.path
     expect(page).to have_css(".single-comment-node", visible: :visible, count: 4)
+    expect(page).to have_css("#comment-node-#{comments.last.id}", visible: :visible)
 
     sign_out user
     visit article.path
     expect(page).to have_css(".single-comment-node", visible: :visible, count: 3)
+    expect(page).to have_no_css("#comment-node-#{comments.last.id}")
   end
 
   describe "sticky nav sidebar" do
@@ -54,16 +161,12 @@ RSpec.describe "Views an article" do
     # js helpers to ensure the datetime is locale. However, testing locale
     # datetimes has proven to be very flaky which is why the js is not included
     # here
-    it "shows the readable publish date" do
+    it "shows the readable publish date and embeds the published timestamp", :aggregate_failures do
       visit article.path
+
       expect(page).to have_css("article time", text: article.readable_publish_date.gsub("  ", " "))
-    end
-
-    it "embeds the published timestamp" do
-      visit article.path
-
       selector = "article time[datetime='#{article.decorate.published_timestamp}']"
-      expect(page).to have_selector(selector)
+      expect(page).to have_css(selector)
     end
 
     context "when articles have long markdowns and different published dates" do
@@ -96,12 +199,12 @@ RSpec.describe "Views an article" do
   end
 
   describe "when articles belong to a collection" do
-    let(:collection) { create(:collection) }
+    let(:collection) { create(:collection, user: user) }
     let(:articles_selector) { "//div[@class='series-switcher__list']//a" }
 
     context "with regular articles" do
       it "lists the articles in ascending published_at order" do
-        articles = create_list(:article, 2)
+        articles = create_list(:article, 2, user: user)
         articles.first.update(published_at: 1.week.ago)
         articles.each { |a| a.update_columns(collection_id: collection.id) }
 
@@ -114,9 +217,9 @@ RSpec.describe "Views an article" do
     end
 
     context "when a crossposted article is between two regular articles" do
-      let(:article1) { create(:article) }
-      let(:crossposted_article) { create(:article) }
-      let(:article2) { create(:article) }
+      let(:article1) { create(:article, user: user) }
+      let(:crossposted_article) { create(:article, user: user) }
+      let(:article2) { create(:article, user: user) }
 
       it "lists the articles in ascending order considering crossposted_at" do
         article1.update_columns(
@@ -152,28 +255,15 @@ RSpec.describe "Views an article" do
     let(:scheduled_article_path) { scheduled_article.path + query_params }
     let(:query_params) { "?preview=#{scheduled_article.password}" }
 
-    it "shows the article edit link for the author", :js do
+    it "shows the article edit link and hides the manage link for the author", :aggregate_failures, :js do
       visit scheduled_article_path
       edit_link = find("a#author-click-to-edit")
       expect(edit_link.matches_style?(display: "inline-block")).to be true
-    end
-
-    it "doesn't show the article manage link, even for the author", :js do
-      visit scheduled_article_path
       expect(page).to have_no_link("article-action-space-manage")
     end
 
-    it "doesn't show an article edit link for the non-authorized user" do
-      sign_out user
-      sign_in create(:user)
-      visit scheduled_article_path
-      expect(page.body).to include('display: none;">Click to edit</a>')
-    end
-
-    it "doesn't show an article edit link when the user is not logged in" do
-      sign_out user
-      visit scheduled_article_path
-      expect(page.body).not_to include("Click to edit")
+    it "hides the edit link from non-authorized and logged-out users", :aggregate_failures do
+      expect_edit_link_hidden_from_non_authors(scheduled_article_path)
     end
   end
 
@@ -192,34 +282,16 @@ RSpec.describe "Views an article" do
       end
     end
 
-    context "with the article password, and the logged-in user is not authorized to update the article" do
-      let(:query_params) { "?preview=#{article.password}" }
-      let(:article_user) { create(:user) }
-
-      it "renders the article edit link" do
-        visit article_path
-        expect(page.body).to include('display: none;">Click to edit</a>')
-      end
-    end
-
-    context "with the article password, and the user is not logged-in" do
+    context "with the article password, and the user is not the author" do
       let(:query_params) { "?preview=#{article.password}" }
       let(:article_user) { user }
 
-      it "does not render the article edit link" do
-        sign_out user
-        visit article_path
-        expect(page.body).not_to include("Click to edit")
+      it "hides the edit link from non-authorized and logged-out users", :aggregate_failures do
+        expect_edit_link_hidden_from_non_authors(article_path)
       end
     end
 
-    context "without the article password" do
-      let(:query_params) { "" }
-      let(:article_user) { user }
-
-      it "raises ActiveRecord::RecordNotFound" do
-        expect { visit article_path }.to raise_error(ActiveRecord::RecordNotFound)
-      end
-    end
+    # Requests without the preview password (author redirect, 404 for logged-out
+    # and non-authorized users) are covered in spec/requests/stories_show_spec.rb.
   end
 end

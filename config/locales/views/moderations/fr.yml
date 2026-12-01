@@ -148,6 +148,7 @@ fr:
       article:
         approved: Approuvée
         email_digest_eligible: Éligible pour Digest
+        hide_billboard_locations: Masquer les emplacements de bannières
         author_id: Identifiant de l'auteur
         comments: commentaires
         contains_video: Contient une vidéo
@@ -159,6 +160,8 @@ fr:
         set_to_min_indexing: Définir sur l'indexation minimale
         edit: Modifier
         featured: Mis en exergue
+        favorited_by: Choisi comme pépite par
+        unfavorite: Retirer la pépite
         likes: aime
         notes:
           user_notes: notes d'utilisateur
