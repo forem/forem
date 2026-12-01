@@ -200,13 +200,17 @@ RSpec.describe BillboardPlacementAreaConfig, type: :model do
     it "memoizes all_configs in RequestStore when an active cache store is configured" do
       memory_store = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_store)
-      allow(memory_store).to receive(:fetch).and_call_original
+      allow(MemoryFirstCache).to receive(:fetch).and_call_original
       described_class.bust_cache
 
       first_call = described_class.all_configs
       second_call = described_class.all_configs
 
-      expect(memory_store).to have_received(:fetch).with(described_class::CACHE_KEY, expires_in: 1.hour).once
+      expect(MemoryFirstCache).to have_received(:fetch).with(
+        described_class::CACHE_KEY,
+        memory_expires_in: described_class::MEMORY_CACHE_EXPIRY,
+        redis_expires_in: described_class::CACHE_EXPIRY,
+      ).once
       expect(second_call).to be(first_call)
       expect(RequestStore.store[:billboard_placement_area_configs]).to eq(first_call)
 
@@ -582,9 +586,10 @@ RSpec.describe BillboardPlacementAreaConfig, type: :model do
 
       after do
         RequestStore.clear!
+        MemoryFirstCache.delete(described_class::CACHE_KEY)
       end
 
-      it "serves subsequent requests from L1 MemoryFirstCache without reading Rails.cache and invalidates on update" do
+      it "serves subsequent requests from L1 without reading Rails.cache or DB and invalidates on update" do
         config = described_class.create!(placement_area: "sidebar_left", signed_in_rate: 80, signed_out_rate: 60)
 
         first = described_class.all_configs
@@ -592,10 +597,12 @@ RSpec.describe BillboardPlacementAreaConfig, type: :model do
 
         RequestStore.clear!
         allow(redis_cache).to receive(:read).and_call_original
+        allow(described_class).to receive(:all).and_call_original
 
         second = described_class.all_configs
         expect(second["sidebar_left"].signed_in_rate).to eq(80)
         expect(redis_cache).not_to have_received(:read)
+        expect(described_class).not_to have_received(:all)
 
         config.update!(signed_in_rate: 45)
         RequestStore.clear!
