@@ -232,6 +232,8 @@ module ApplicationHelper
   # JSON-LD embeds the rendered article and comment HTML, so ActiveSupport's whole-document
   # HTML-entity escaping passes are a measurable share of signed-out article renders.
   def structured_data_json(data)
+    return data.json if data.is_a?(ForemNative::PreEncodedJson)
+
     native_structured_data_json(data) || legacy_structured_data_json(data)
   end
 

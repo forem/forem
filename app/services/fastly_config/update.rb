@@ -1,7 +1,7 @@
 module FastlyConfig
   # Handles updates to our Fastly configurations
   class Update
-    FASTLY_CONFIGS = %w[Snippets].freeze
+    FASTLY_CONFIGS = %w[Dictionaries Snippets].freeze
 
     def self.call
       new.run
@@ -18,7 +18,10 @@ module FastlyConfig
       validate_configs(configs)
 
       active_version = get_active_version(service)
-      config_handlers = configs.map { |config| "FastlyConfig::#{config}".constantize.new(fastly, active_version) }
+      planned_dictionaries = configs.include?("Dictionaries") ? FastlyConfig::Dictionaries.managed_names : []
+      config_handlers = configs.map do |config|
+        build_handler(config, active_version, planned_dictionaries: planned_dictionaries)
+      end
       configs_updated = config_handlers.any?(&:update_needed?)
 
       return unless configs_updated
@@ -36,6 +39,15 @@ module FastlyConfig
     end
 
     private
+
+    def build_handler(config, active_version, planned_dictionaries:)
+      klass = "FastlyConfig::#{config}".constantize
+      if config == "Snippets" && planned_dictionaries.any?
+        klass.new(fastly, active_version, planned_dictionaries: planned_dictionaries)
+      else
+        klass.new(fastly, active_version)
+      end
+    end
 
     def get_active_version(service)
       service.versions.reverse_each.detect(&:active?)

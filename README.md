@@ -35,6 +35,7 @@ within our community. ❤️
 - [Getting Started](#getting-started)
   - [Local Development with Flox](#local-development-with-flox)
   - [Installation Documentation](#installation-documentation)
+  - [Launching in a Cloud Dev Environment](#launching-in-a-cloud-dev-environment)
 - [Developer Documentation](#developer-documentation)
 - [Deployment with Kamal 2](#deployment-with-kamal-2)
 - [Vulnerability Disclosure](#vulnerability-disclosure)
@@ -58,6 +59,13 @@ Please also check out the [Contributing to Forem guide](https://developers.forem
 ## Getting Started
 
 This section provides a high-level quick start guide. If you're looking for a more thorough installation guide (for example [with macOS](https://developers.forem.com/getting-started/installation/mac)), you'll want to refer to our complete [Developer Documentation](https://developers.forem.com/).
+
+### Installation Documentation
+
+Please see our installation guides:
+
+- [macOS, without containers](https://developers.forem.com/getting-started/installation/mac)
+- [Linux, without containers](https://developers.forem.com/getting-started/installation/linux)
 
 We run on a [Rails](https://rubyonrails.org/) backend, and we are currently transitioning to a [Preact](https://preactjs.com/)-first frontend.
 
@@ -96,6 +104,7 @@ Please see our installation guides:
 
 - [macOS, without containers](https://developers.forem.com/getting-started/installation/mac)
 - [Linux, without containers](https://developers.forem.com/getting-started/installation/linux)
+
 
 ## Developer Documentation
 

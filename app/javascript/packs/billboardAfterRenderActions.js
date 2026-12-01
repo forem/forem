@@ -1,18 +1,34 @@
 /* global userData */
 import { isBotUserAgent } from '@utilities/isBot';
 import { maybeLoadEventSignupButtons } from '@utilities/eventSignupButtonsLoader';
-// This is currently a duplicate of app/assets/javascript/initializers/initializeBillboardVisibility.
-export function initializeBillboardVisibility() {
-  const billboards = document.querySelectorAll('[data-display-unit]');
+import {
+  mountBillboardShadowHosts,
+  findClosestInEventPath,
+} from '../utilities/billboardShadowDom';
+import { syncAndObserveStreamEmbeds } from '../utilities/syncStreamEmbedDomains';
 
-  if (billboards && billboards.length == 0) {
+const billboardClickHandlers = new WeakMap();
+// Billboards whose data-type-of value is rendered as "partner" (the external
+// type) are the ones the "display sponsors" setting controls.
+const SPONSORED_TYPES = ['external', 'partner'];
+
+// This is currently a duplicate of app/assets/javascript/initializers/initializeBillboardVisibility.
+// Pass a root element to limit the work to billboards that were just inserted.
+export function initializeBillboardVisibility(root = document) {
+  const billboards = root.querySelectorAll('[data-display-unit]');
+
+  if (billboards.length === 0) {
     return;
   }
 
   const user = userData();
 
   billboards.forEach((ad) => {
-    if (user && !user.display_sponsors && ad.dataset['typeOf'] == 'external') {
+    if (
+      user &&
+      !user.display_sponsors &&
+      SPONSORED_TYPES.includes(ad.dataset['typeOf'])
+    ) {
       ad.classList.add('hidden');
     } else {
       ad.classList.remove('hidden');
@@ -21,12 +37,18 @@ export function initializeBillboardVisibility() {
 }
 
 export function executeBBScripts(el) {
+  mountBillboardShadowHosts(el);
+
   const scriptElements = el.getElementsByTagName('script');
   let originalElement, copyElement, parentNode, nextSibling, i;
 
   for (i = 0; i < scriptElements.length; i++) {
     originalElement = scriptElements[i];
-    if (!originalElement) {
+    if (
+      !originalElement ||
+      originalElement.hasAttribute?.('data-billboard-shadow-bootstrap') ||
+      originalElement.hasAttribute?.('data-billboard-script')
+    ) {
       continue;
     }
     copyElement = document.createElement('script');
@@ -42,6 +64,8 @@ export function executeBBScripts(el) {
     parentNode.removeChild(originalElement);
     parentNode.insertBefore(copyElement, nextSibling);
   }
+
+  syncAndObserveStreamEmbeds(el);
 }
 
 export function implementSpecialBehavior(element) {
@@ -166,8 +190,13 @@ export function observeBillboards() {
   document.querySelectorAll('[data-display-unit]').forEach((ad) => {
     const currentPath = window.location.pathname;
     observer.observe(ad);
-    ad.removeEventListener('click', trackAdClick, false);
-    ad.addEventListener('click', () => trackAdClick(ad, event, currentPath));
+    const existingHandler = billboardClickHandlers.get(ad);
+    if (existingHandler) {
+      ad.removeEventListener('click', existingHandler, false);
+    }
+    const clickHandler = (e) => trackAdClick(ad, e, currentPath);
+    billboardClickHandlers.set(ad, clickHandler);
+    ad.addEventListener('click', clickHandler);
   });
 }
 
@@ -256,7 +285,7 @@ function startPollingBillboard(adBox) {
 }
 
 function trackAdClick(adBox, event, currentPath) {
-  if (!event.target.closest("a")) {
+  if (!findClosestInEventPath(event, 'a')) {
     return;
   }
 

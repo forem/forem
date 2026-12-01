@@ -303,6 +303,7 @@ var instantClick
     , $keepScrollPosition = false
     , $isInternalNavigation = false
     , $boundBody = null
+    , $hashScrollToken = 0
 
   // Variables defined by public functions
     , $preloadOnMousedown
@@ -338,6 +339,49 @@ var instantClick
     return url.substr(0, index)
   }
 
+  function calculateOffsetTop(element) {
+    var offset = 0;
+    while (element.offsetParent) {
+      offset += element.offsetTop;
+      element = element.offsetParent;
+    }
+    return offset;
+  }
+
+  function decodeHash(rawHash) {
+    if (!rawHash) {
+      return null;
+    }
+    try {
+      return decodeURIComponent(rawHash);
+    } catch (e) {
+      return rawHash;
+    }
+  }
+
+  function findAnchorByName(name) {
+    var namedElements = document.getElementsByName(name);
+    for (var i = 0; i < namedElements.length; i += 1) {
+      if (namedElements[i].classList && namedElements[i].classList.contains('anchor')) {
+        return namedElements[i];
+      }
+    }
+    return null;
+  }
+
+  function findHashElement(rawHash) {
+    if (!rawHash) {
+      return null;
+    }
+    var decodedHash = decodeHash(rawHash);
+    var elem =
+      document.getElementById(decodedHash) || findAnchorByName(decodedHash);
+    if (elem || decodedHash === rawHash) {
+      return elem;
+    }
+    return document.getElementById(rawHash) || findAnchorByName(rawHash);
+  }
+
   function getLinkTarget(target) {
     while (target && target.nodeName != 'A') {
       target = target.parentNode
@@ -345,10 +389,30 @@ var instantClick
     return target
   }
 
+  function getLinkTargetFromEvent(e) {
+    if (e && typeof e.composedPath === 'function') {
+      var path = e.composedPath()
+      if (path && path.length > 0) {
+        for (var i = 0; i < path.length; i++) {
+          var node = path[i]
+          if (node && node.nodeName === 'A') {
+            return node
+          }
+        }
+        return null
+      }
+    }
+    return getLinkTarget(e ? e.target : null)
+  }
+
   function isNotPreloadable(elem) {
     do {
-      if (!elem.hasAttribute) { // Parent of <html>
-        break
+      if (!elem.hasAttribute) { // ShadowRoot or Parent of <html>
+        if (elem.host) {
+          elem = elem.host
+        } else {
+          break
+        }
       }
       if (isForemWebview) {
         return true
@@ -426,6 +490,8 @@ var instantClick
       prog.classList.remove("showing");
     }
 
+    var scrollToken = ++$hashScrollToken;
+    var hashToScroll = null;
     if (newUrl) {
       var cleanUrl = newUrl.replace("?samepage=true", "").replace("&samepage=true", "");
       const routeChangeTarget = document.getElementById('route-change-target');
@@ -441,25 +507,23 @@ var instantClick
       }
 
       var hashIndex = newUrl.indexOf('#'),
-          hashElem = hashIndex > -1 && (
-            document.getElementById(newUrl.substr(hashIndex + 1)) ||
-            document.querySelector(`[name=${newUrl.substr(hashIndex + 1)}].anchor`)
-          ),
+          rawHash = hashIndex > -1 ? newUrl.substr(hashIndex + 1) : null,
+          hashElem = rawHash && findHashElement(rawHash),
           offset = 0,
           samePage = newUrl.indexOf("samepage=true") > -1;
 
       if (hashElem) {
-        while (hashElem.offsetParent) {
-          offset += hashElem.offsetTop
-
-          hashElem = hashElem.offsetParent
-        }
+        offset = calculateOffsetTop(hashElem);
       }
       if ($keepScrollPosition) {
         scrollTo(0, currentScrollY)
       }
       else if (!samePage && !$keepScrollPosition){
         scrollTo(0, offset)
+        // Store hash for re-scroll after change event handlers complete
+        if (rawHash) {
+          hashToScroll = rawHash;
+        }
       }
       $keepScrollPosition = false
 
@@ -492,6 +556,25 @@ var instantClick
     }
     else {
       triggerPageEvent('change', false)
+      // Re-scroll to hash after change event handlers have completed
+      // This ensures the DOM is fully updated before calculating scroll position
+      // Using double requestAnimationFrame to ensure layout is complete
+      if (hashToScroll) {
+        requestAnimationFrame(function() {
+          if (scrollToken !== $hashScrollToken) {
+            return;
+          }
+          requestAnimationFrame(function() {
+            if (scrollToken !== $hashScrollToken) {
+              return;
+            }
+            var hashElem = findHashElement(hashToScroll);
+            if (hashElem) {
+              scrollTo(0, calculateOffsetTop(hashElem));
+            }
+          });
+        });
+      }
     }
   }
 
@@ -516,7 +599,7 @@ var instantClick
       return // Otherwise, click doesn't fire
     }
 
-    var a = getLinkTarget(e.target)
+    var a = getLinkTargetFromEvent(e)
 
     if (!a || !isPreloadable(a)) {
       return
@@ -530,7 +613,7 @@ var instantClick
       return // Otherwise, click doesn't fire
     }
 
-    var a = getLinkTarget(e.target)
+    var a = getLinkTargetFromEvent(e)
 
     if (!a || !isPreloadable(a)) {
       return
@@ -550,7 +633,7 @@ var instantClick
 
   function touchstartListener(e) {
     $lastTouchTimestamp = +new Date
-    var a = getLinkTarget(e.target)
+    var a = getLinkTargetFromEvent(e)
 
     if (!a || !isPreloadable(a)) {
       return
@@ -570,7 +653,7 @@ var instantClick
   // It also covers the issue where a user needs to press <return>
   // twice in order to follow a focused link.
   function focusListener(e) {
-    var a = getLinkTarget(e.target)
+    var a = getLinkTargetFromEvent(e)
 
     if (!a || !isPreloadable(a)) {
       return
@@ -588,7 +671,7 @@ var instantClick
 
   function clickListener(e) {
     try{
-      var a = getLinkTarget(e.target)
+      var a = getLinkTargetFromEvent(e)
 
       if (!a || !isPreloadable(a)) {
         return

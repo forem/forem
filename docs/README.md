@@ -21,12 +21,15 @@ For platform-wide guides, getting started tutorials, and API references, please 
 - **[Delegated API Access](delegated_access.md)** - Specification for short-lived RFC 9068 access-token JWTs from trusted delegation services without shared secrets.
 
 ### 📋 Features & Workflows
+- **[Agent Pages & Agent Billboards Guide](agent_pages.md)** - Vendor-agnostic Markdown & slim HTML delivery for AI agents on canonical URLs, Fastly Edge Dictionary agent-by-agent rollout, `?agent_view=` previews, native `agent_post`/`agent_page` Billboards, and optional external ad decision provider integration.
+- **[Billboards: Architecture, Authoring & Programmatic API Guide](billboards.md)** - Source of truth for Forem Billboards: placement areas (including `agent_post` and `agent_page`), targeting, caching, campaign caps & ideal daily impressions pacing, opt-in Shadow DOM & JS sandbox isolation (`isolate_content`), light/dark mode authoring DSL, and REST API workflows.
 - **[Survey Resubmission Feature](survey_resubmission.md)** - Specification, configuration, and model lifecycle methods for the survey resubmission mechanism.
 
 ### ⚡ Performance & Optimizations
 - **[Rust Native Extensions (`forem_native`)](rust_native_extensions.md)** - In-process Rust native extension architecture (`magnus` + `forem_core`), zero-deployment-overhead fallback design, and the 5-step strangler pattern for porting Ruby hot paths.
 - **[Feed Query Optimization](feed_query_optimization.md)** - Query restructuring, eager loading, and performance improvements for home and tag feeds.
 - **[Feed Partial Index Optimization](feed_partial_index_optimization.md)** - Database index optimizations and partial index strategies for feed queries.
+- **[Feed Impression Accounting](analytics/feed_impressions.md)** - Metric contract, deduplication receipts, batch feedback worker pipeline, and admission controls for feed impression events.
 - **[Moderations Performance Optimizations](moderations_performance_optimizations.md)** - Query and indexing optimizations for the `/mod` dashboard to eliminate N+1 queries.
 
 ### 🌐 Internationalization (i18n)

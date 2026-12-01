@@ -1,5 +1,7 @@
 module Articles
   module EnrichImageAttributes
+    INSPECTION_BUDGET_SECONDS = 30
+
     IMAGES_IN_LIQUID_TAGS_SELECTORS = [
       ".liquid-comment img", # CommentTag
       ".ltag-github-readme-tag img", # GithubReadmeTag
@@ -21,44 +23,136 @@ module Articles
       fast_image_headers = { "User-Agent" => "#{Settings::Community.community_name} (#{URL.url})" }
       store_image_if_appropriate(article)
       processed_html = article.processed_html
+
+      if (native_srcs = ForemNative.extract_enrichable_image_srcs(processed_html))
+        return call_with_native_html(article, processed_html, native_srcs, fast_image_headers)
+      end
+
+      legacy_call_with_nokogiri(article, processed_html, fast_image_headers)
+    end
+
+    def self.call_with_native_html(article, processed_html, native_srcs, fast_image_headers)
+      # Use empty? rather than any?: an <img> without src yields [nil], which must
+      # still persist main_image_height like the legacy Nokogiri path does.
+      return if native_srcs.empty? && !article.main_image
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + INSPECTION_BUDGET_SECONDS
+      updated_html = processed_html
+
+      unless native_srcs.empty?
+        enrichments, any_enriched = inspect_native_images(native_srcs, fast_image_headers, deadline)
+        if any_enriched
+          updated_html = ForemNative.enrich_html_image_attributes(processed_html, enrichments) ||
+            legacy_apply_enrichments(processed_html, enrichments)
+        end
+      end
+
+      main_image_timeout = [deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 15].min
+      article.update_columns(
+        processed_html: updated_html,
+        main_image_height: resolve_main_image_height(article, fast_image_headers, timeout: main_image_timeout),
+      )
+    end
+    private_class_method :call_with_native_html
+
+    def self.inspect_native_images(native_srcs, fast_image_headers, deadline)
+      enrichments = Array.new(native_srcs.size)
+      any_enriched = false
+
+      native_srcs.each_with_index do |src, idx|
+        remaining = [deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 10].min
+        break if remaining <= 0
+        next if src.blank?
+
+        parsed_src = parse_image_uri(src)
+        next unless parsed_src
+
+        img_properties = inspect_image(src, parsed_src, fast_image_headers, timeout: remaining)
+        next unless img_properties
+
+        width, height = img_properties.size
+        enrichments[idx] = [width.to_s, height.to_s, img_properties.type == :gif]
+        any_enriched = true
+      end
+
+      [enrichments, any_enriched]
+    end
+    private_class_method :inspect_native_images
+
+    def self.legacy_call_with_nokogiri(article, processed_html, fast_image_headers)
       parsed_html, images = extract_enrichable_images(processed_html)
       return unless images.any? || article.main_image
 
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + INSPECTION_BUDGET_SECONDS
       images.each do |img|
+        remaining = [deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 10].min
+        break if remaining <= 0
+
         src = img.attr("src")
         next if src.blank?
 
-        begin
-          parsed_src = URI.parse(src)
-        rescue URI::InvalidURIError
-          next
-        end
+        parsed_src = parse_image_uri(src)
+        next unless parsed_src
 
-        image = if parsed_src.relative?
-                  retrieve_image_from_uploader_store(src)
-                else
-                  src
-                end
+        img_properties = inspect_image(src, parsed_src, fast_image_headers, timeout: remaining)
+        next unless img_properties
 
-        next if image.blank?
-
-        img_properties = FastImage.new(image, timeout: 10, http_header: fast_image_headers)
         img["width"], img["height"] = img_properties.size
         img["data-animated"] = true if img_properties.type == :gif
       end
 
       updated_html = images.any? ? parsed_html.to_html : processed_html
+      main_image_timeout = [deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 15].min
       article.update_columns(
         processed_html: updated_html,
-        main_image_height: resolve_main_image_height(article, fast_image_headers),
+        main_image_height: resolve_main_image_height(article, fast_image_headers, timeout: main_image_timeout),
       )
     end
+    private_class_method :legacy_call_with_nokogiri
 
-    def self.resolve_main_image_height(article, fast_image_headers)
+    def self.legacy_apply_enrichments(processed_html, enrichments)
+      parsed_html, images = extract_enrichable_images(processed_html)
+      return processed_html unless images.any?
+
+      images.each_with_index do |img, idx|
+        entry = enrichments[idx]
+        next unless entry
+
+        width, height, animated = entry
+        img["width"] = width
+        img["height"] = height
+        img["data-animated"] = true if animated
+      end
+      parsed_html.to_html
+    end
+    private_class_method :legacy_apply_enrichments
+
+    def self.parse_image_uri(src)
+      URI.parse(src)
+    rescue URI::InvalidURIError
+      nil
+    end
+    private_class_method :parse_image_uri
+
+    def self.inspect_image(src, parsed_src, fast_image_headers, timeout: 10)
+      if parsed_src.relative?
+        image, is_local_file = retrieve_image_from_uploader_store(src)
+        return if image.blank?
+
+        return SafeFastImage.from_file(image) if is_local_file
+
+        return SafeFastImage.new(image, timeout: timeout, http_header: fast_image_headers)
+      end
+
+      SafeFastImage.new(src, timeout: timeout, http_header: fast_image_headers)
+    end
+    private_class_method :inspect_image
+
+    def self.resolve_main_image_height(article, fast_image_headers, timeout: 15)
       return 500 if article.main_image&.include?("ytimg.com") # Hardcoded for 1000/500
 
       if article.main_image && Settings::UserExperience.cover_image_fit(subforem_id: article.subforem_id) == "limit"
-        main_image_size = FastImage.size(article.main_image, timeout: 15, http_header: fast_image_headers)
+        main_image_size = SafeFastImage.size(article.main_image, timeout: timeout, http_header: fast_image_headers)
         return (main_image_size[1].to_f / main_image_size[0]) * 1000 if main_image_size
       end
 
@@ -92,11 +186,15 @@ module Articles
       uploader = ArticleImageUploader.new
       uploader.retrieve_from_store!(filename)
 
-      return unless uploader.file.exists?
+      return [nil, false] unless uploader.file.exists?
 
-      # Local storage yields a SanitizedFile whose path FastImage can read directly, but
-      # remote (fog) storage has no local file, so hand FastImage the stored image's URL.
-      uploader.file.is_a?(CarrierWave::SanitizedFile) ? uploader.file.file : uploader.url
+      # Local storage yields a SanitizedFile whose path SafeFastImage.from_file can read directly,
+      # but remote (fog) storage has no local file, so hand SafeFastImage the stored image's URL.
+      if uploader.file.is_a?(CarrierWave::SanitizedFile)
+        [uploader.file.file, true]
+      else
+        [uploader.url, false]
+      end
     end
     private_class_method :retrieve_image_from_uploader_store
 
@@ -123,19 +221,30 @@ module Articles
       filtered_urls = ArticleImageUploader.normalize_external_image_urls(raw_urls, bucket)
       return if filtered_urls.empty?
 
-      images_converted = []
-      filtered_urls.each do |url|
-        store = MediaStore.where(original_url: url).first_or_create
-        images_converted << store.output_url if store&.persisted? && store.created_at&.after?(1.minute.ago)
-      rescue StandardError => e
-        Rails.logger.error("Error storing images: #{e.message}")
-      end
+      existing_stores = preload_existing_media_stores(filtered_urls)
+      images_converted = filtered_urls.filter_map { |url| find_or_create_recent_media_store_url(url, existing_stores) }
       # This just updates the processed HTML based on new state (now has media stores)
       article.evaluate_and_update_column_from_markdown if images_converted.any?
     rescue StandardError => e
       Rails.logger.error("Error storing images: #{e.message}")
     end
     private_class_method :store_image_if_appropriate
+
+    def self.preload_existing_media_stores(filtered_urls)
+      return {} unless filtered_urls.size > 1
+
+      MediaStore.where(original_url: filtered_urls).index_by(&:original_url)
+    end
+    private_class_method :preload_existing_media_stores
+
+    def self.find_or_create_recent_media_store_url(url, existing_stores)
+      store = existing_stores[url] || MediaStore.where(original_url: url).first_or_create
+      store.output_url if store&.persisted? && store.created_at&.after?(1.minute.ago)
+    rescue StandardError => e
+      Rails.logger.error("Error storing images: #{e.message}")
+      nil
+    end
+    private_class_method :find_or_create_recent_media_store_url
 
     def self.legacy_extract_image_urls(markdown_text, stored_image_url)
       markdown_pattern = /!\[.*?\]\((.*?)\)/

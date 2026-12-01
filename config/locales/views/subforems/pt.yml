@@ -223,6 +223,7 @@ pt:
             label: Imagem Social
             description: "Imagem opcional para compartilhamento em mídias sociais (recomendado: 1200x630px)."
             current_image: Imagem social atual
+            remove: Remover imagem social
           create_button: Criar Página
           update_button: Atualizar Página
           cancel_button: Cancelar
