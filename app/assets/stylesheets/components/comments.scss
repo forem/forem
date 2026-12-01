@@ -11,6 +11,7 @@
   &__meta {
     display: flex;
     align-items: flex-start;
+    flex-shrink: 0;
 
     a {
       display: flex;
@@ -21,11 +22,15 @@
   &__metainner {
     color: var(--base-80);
     margin-bottom: var(--su-1);
+    // overflow-wrap: anywhere isn't supported in Safari, in which case this fallback applies
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
 
   &__body {
     padding-left: var(--su-7);
     width: calc(100% - var(--su-7));
+    min-width: 0;
     background: var(--card-tertiary-bg);
     &:hover {
       background: var(--card-tertiary-bg-hover);
@@ -39,6 +44,10 @@
     padding: var(--su-4);
     padding-bottom: var(--su-1);
     .crayons-comment__inner {
+      // overflow-wrap: anywhere isn't supported in Safari, in which case this fallback applies
+      overflow-wrap: break-word;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       .c-embed {
         padding-top: var(--su-3);
         padding-bottom: var(--su-1);
@@ -77,6 +86,7 @@
       li pre.highlight,
       blockquote pre.highlight {
         padding: var(--su-2);
+        word-break: normal;
       }
     }
     .crayons-comment__readmore {

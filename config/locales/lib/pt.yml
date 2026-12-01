@@ -218,6 +218,33 @@ pt:
               other: "Nota: as alterações na interface podem levar até %{count} minutos para entrar em vigor para todos os membros devido ao cache."
           appeal_auto_unflag_threshold:
             description: "Pontuação mínima de confiança da IA (0,0 a 1,0) necessária para aprovar automaticamente um recurso quando a IA recomendar auto_unflag (aplica-se apenas a restrições automatizadas, nunca a bloqueios de moderadores humanos). Defina acima de 1,0 (por ex. 1,01) para desativar a remoção automática de sinalização."
+          agent_pages_enabled:
+            description: "Chave principal para servir páginas em Markdown ou HTML enxuto para agentes de IA ativados. Deixe desmarcada para não alterar o tráfego real enquanto testa com ?agent_view=1."
+          agent_pages_preview_enabled:
+            description: "Permitir pré-visualizar a versão para agentes de qualquer página pública adicionando ?agent_view=1 (Markdown), ?agent_view=md, ?agent_view=html (HTML enxuto) ou ?agent_view=auto. Pré-visualizações usam noindex e nunca contam impressões."
+          agent_pages_enabled_user_agents:
+            description: "Selecione agentes de IA individualmente para lançamento gradual. Apenas os agentes marcados recebem páginas de agente quando a chave principal está ativa. Sincronizado ao vivo com o dicionário Fastly forem_agent_routing."
+          agent_pages_custom_user_agents:
+            description: "Tokens de User-Agent personalizados separados por vírgula para testar novos agentes. Correspondência de substring sem diferenciar maiúsculas no Rails e correspondência exata em minúsculas no Fastly."
+            placeholder: "ex. MyTestAgent/1.0, custom-agent"
+          agent_pages_html_user_agents:
+            description: "Tokens de agentes separados por vírgula que recebem HTML enxuto em vez de Markdown quando não enviam explicitamente Accept text/markdown."
+            placeholder: "ex. google-agent, google-notebooklm, google-gemini-app"
+          agent_pages_allowed_path_prefixes:
+            description: "Prefixos de caminho URL opcionais separados por vírgula para restringir o lançamento a parte do site (ex. /t/javascript, /ben/). Deixe vazio para todas as páginas públicas suportadas."
+            placeholder: "ex. /t/, /ben/"
+          agent_pages_ad_mode:
+            description: "Controla se as páginas de agente inserem Billboards Forem nativos (agent_post / agent_page), chamam um provedor externo opcional, combinam ambos ou são servidas sem anúncios."
+          agent_pages_billboard_insert_after_paragraph:
+            description: "Número de parágrafos após os quais o billboard de agente é inserido (0 insere no topo do corpo; se a página tiver menos parágrafos, insere ao final)."
+          agent_pages_external_decision_url:
+            description: "Endpoint HTTPS opcional de uma API externa de decisão de anúncios para agentes (POST JSON). Deixe em branco para usar apenas Billboards Forem nativos."
+          agent_pages_external_confirm_url:
+            description: "Endpoint HTTPS opcional para confirmação assíncrona de impressões entregues via Sidekiq."
+          agent_pages_external_decision_timeout_ms:
+            description: "Tempo máximo em milissegundos para aguardar uma resposta da API externa antes de continuar sem anúncio (25-2000ms; 150ms recomendado)."
+          agent_pages_external_provider_name:
+            description: "Identificador opcional enviado no cabeçalho X-Forem-Agent-Ad-Source quando um provedor externo fornece um anúncio."
           video:
             description: Video settings
           payment:

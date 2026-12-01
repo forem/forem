@@ -81,6 +81,41 @@ RSpec.describe FastlyConfig::Snippets, type: :service do
           end,
         ),
       )
+      expect(fastly).to have_received(:create).with(
+        Fastly::Snippet,
+        hash_including(
+          name: "Agent page routing",
+          content: satisfy do |vcl|
+            vcl.exclude?("table.lookup(forem_agent_routing") &&
+              vcl.include?('else if ("" == "1"')
+          end,
+        ),
+      )
+      expect(fastly).to have_received(:create).with(
+        Fastly::Snippet,
+        hash_including(
+          name: "Client geolocation",
+          content: include("active_geofencing_regions"),
+        ),
+      )
+    end
+
+    it "preserves forem_agent_routing lookups when the dictionary is planned on the new version" do
+      allow(fastly_version).to receive(:number).and_return(1)
+      allow(fastly).to receive(:get_dictionary).and_raise(Fastly::Error.new('{"msg":"Record not found"}'))
+      allow(fastly).to receive_messages(get_snippet: nil, create: fastly_snippet)
+      allow(fastly_snippet).to receive(:name).and_return("test")
+
+      planned_snippets = described_class.new(fastly, fastly_version, planned_dictionaries: ["forem_agent_routing"])
+      planned_snippets.update(fastly_version)
+
+      expect(fastly).to have_received(:create).with(
+        Fastly::Snippet,
+        hash_including(
+          name: "Agent page routing",
+          content: include('table.lookup(forem_agent_routing, "__enabled__", "")'),
+        ),
+      )
     end
 
     it "logs success messages" do

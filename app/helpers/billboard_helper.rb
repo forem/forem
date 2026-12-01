@@ -56,6 +56,7 @@ module BillboardHelper
 
   def billboard_shadow_isolated?(billboard, allow_embed_passthrough: true)
     return false unless billboard&.raw? && billboard&.isolate_content?
+    return false if allow_embed_passthrough && billboard.agent_placement?
     return false if allow_embed_passthrough && Billboard::EMBEDDED_PLACEMENTS.include?(billboard.placement_area)
 
     true
