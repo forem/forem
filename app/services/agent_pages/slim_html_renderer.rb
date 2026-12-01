@@ -21,6 +21,11 @@ module AgentPages
     URL_ATTRIBUTES = %w[href src].freeze
     ALLOWED_HREF_SCHEMES = %w[http https mailto].freeze
     ALLOWED_SRC_SCHEMES = %w[http https].freeze
+    AD_HTML_SANITIZER = Rails::HTML5::SafeListSanitizer.new
+    AD_HTML_SCRUBBER = Rails::HTML::PermitScrubber.new.tap do |scrubber|
+      scrubber.tags = ALLOWED_AD_TAGS
+      scrubber.attributes = ALLOWED_AD_ATTRIBUTES
+    end.freeze
 
     def self.render(document, ad_unit: nil, preview: false)
       new(document, ad_unit: ad_unit, preview: preview).render
@@ -91,9 +96,10 @@ module AgentPages
     end
 
     def sanitize_slim_html(html)
-      sanitizer = Rails::HTML5::SafeListSanitizer.new
-      cleaned = sanitizer.sanitize(html.to_s, tags: ALLOWED_AD_TAGS, attributes: ALLOWED_AD_ATTRIBUTES)
-      frag = Nokogiri::HTML5.fragment(cleaned.to_s)
+      cleaned = AD_HTML_SANITIZER.sanitize(html.to_s, scrubber: AD_HTML_SCRUBBER).to_s
+      return cleaned.strip unless cleaned.include?("href") || cleaned.include?("src") || cleaned.include?("<pre")
+
+      frag = Nokogiri::HTML5.fragment(cleaned)
       scrub_disallowed_urls!(frag)
       frag.to_html.strip
     end
@@ -126,6 +132,11 @@ module AgentPages
       target = parse_target_paragraph(@ad_unit.placement)
       return "#{ad_html_fragment}\n#{body_html}" if body_html.blank? || target <= 0
 
+      ForemNative.agent_pages_insert_html_ad(body_html, ad_html_fragment, target) ||
+        legacy_insert_ad_html(body_html, target)
+    end
+
+    def legacy_insert_ad_html(body_html, target)
       fragment = Nokogiri::HTML5.fragment(body_html)
       paragraphs = fragment.children.select { |node| node.element? && node.name == "p" && node.text.strip.present? }
 

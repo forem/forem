@@ -15209,4 +15209,440 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".agent_pages_* pipeline kernels" do
+    let(:excluded_prefixes) do
+      %w[
+        /api /admin /assets /packs /rails /sidekiq /users /bb /bb_tabulations /ahoy
+        /search /stories /sidebars /async_info /notifications /reactions /comments
+        /follows /internal /sitemaps /sitemap- /up /health /favicon.ico /robots.txt
+        /llms.txt /manifest.json /serviceworker.js
+      ]
+    end
+    let(:excluded_ext_regex) do
+      /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot|xml|json|txt|rss|atom|map)\z/i
+    end
+
+    let(:legacy_excluded_path) do
+      lambda do |path|
+        return true if path.nil? || path.to_s.strip.empty?
+
+        normalized = path.to_s.downcase
+        return true if excluded_ext_regex.match?(normalized)
+
+        excluded_prefixes.any? do |prefix|
+          if prefix.end_with?("-") || prefix.include?(".")
+            normalized.start_with?(prefix)
+          else
+            normalized == prefix || normalized.start_with?("#{prefix}/")
+          end
+        end
+      end
+    end
+
+    let(:legacy_simplify_liquid_tags) do
+      lambda do |markdown|
+        return markdown unless markdown.include?("{%")
+
+        placeholders = []
+        nonce = "TESTNONCE"
+        store = lambda do |segment|
+          token = "\u0000FOREM_CODE_#{nonce}_#{placeholders.length}\u0000"
+          placeholders << [token, segment]
+          token
+        end
+
+        output = []
+        in_fence = false
+        fence_char = nil
+        fence_len = 0
+        buffer = []
+        markdown.lines.each do |line|
+          if !in_fence && (match = line.match(/\A {0,3}(`{3,}|~{3,})/))
+            fence_char = match[1][0]
+            fence_len = match[1].length
+            if fence_char == "`" && line[match.end(0)..].include?("`")
+              output << line
+              next
+            end
+            in_fence = true
+            buffer = [line]
+          elsif in_fence
+            buffer << line
+            if line.match?(/\A {0,3}#{Regexp.escape(fence_char)}{#{fence_len},}[ \t]*\r?\n?\z/)
+              output << store.call(buffer.join)
+              in_fence = false
+              buffer = []
+            end
+          else
+            output << line
+          end
+        end
+        output << store.call(buffer.join) if in_fence && buffer.any?
+        masked = output.join
+
+        inline_result = +""
+        cursor = 0
+        while (open_match = /`+/.match(masked, cursor))
+          backslashes = 0
+          pos = open_match.begin(0) - 1
+          while pos >= 0 && masked[pos] == "\\"
+            backslashes += 1
+            pos -= 1
+          end
+          if backslashes.odd?
+            inline_result << masked[cursor..open_match.begin(0)]
+            cursor = open_match.begin(0) + 1
+            next
+          end
+
+          ticks = open_match[0]
+          close_match = /(?<!`)#{Regexp.escape(ticks)}(?!`)/.match(masked, open_match.end(0))
+          unless close_match
+            inline_result << masked[cursor...open_match.end(0)]
+            cursor = open_match.end(0)
+            next
+          end
+
+          inline_result << masked[cursor...open_match.begin(0)]
+          inline_result << store.call(masked[open_match.begin(0)...close_match.end(0)])
+          cursor = close_match.end(0)
+        end
+        inline_result << masked[cursor..]
+
+        result = inline_result.dup
+        result.gsub!(/\{%-?\s*cta\s+(\S+?)\s*-?%\}(.*?)\{%-?\s*endcta\s*-?%\}/im) do
+          url = Regexp.last_match(1).delete("\"'")
+          label = Regexp.last_match(2).strip
+          label = url if label.empty?
+          "[#{label}](#{url})"
+        end
+        result.gsub!(/\{%-?\s*details\s+(.*?)\s*-?%\}/i) { "\n**#{Regexp.last_match(1).strip}**\n" }
+        result.gsub!(/\{%-?\s*enddetails\s*-?%\}/i, "\n")
+        result.gsub!(/\{%-?\s*youtube\s+([^\s%]+)\s*-?%\}/i) do
+          id = Regexp.last_match(1).delete("\"'")
+          "[YouTube Video](https://www.youtube.com/watch?v=#{id})"
+        end
+        result.gsub!(/\{%-?\s*github\s+([^\s%]+)\s*-?%\}/i) do
+          repo = Regexp.last_match(1).delete("\"'")
+          url = repo.start_with?("http") ? repo : "https://github.com/#{repo}"
+          "[GitHub: #{repo}](#{url})"
+        end
+        result.gsub!(/\{%-?\s*gist\s+([^\s%]+)\s*-?%\}/i) do
+          gist = Regexp.last_match(1).delete("\"'")
+          url = gist.start_with?("http") ? gist : "https://gist.github.com/#{gist}"
+          "[GitHub Gist](#{url})"
+        end
+        embed_names = %w[
+          embed link podcast vimeo codepen codesandbox slideshare stackblitz
+          twitch twitter tweet bluesky mastodon reddit spotify loom
+        ].join("|")
+        result.gsub!(/\{%-?\s*(?:#{embed_names})\s+([^\s%]+)[^%]*%\}/i) do
+          target = Regexp.last_match(1).delete("\"'")
+          target.start_with?("http://", "https://", "/") ? "[#{target}](#{target})" : target
+        end
+
+        placeholders.reverse_each { |token, segment| result = result.gsub(token) { segment } }
+        result
+      end
+    end
+
+    let(:legacy_tidy_markdown) do
+      lambda do |markdown|
+        markdown
+          .to_s
+          .gsub("\r\n", "\n")
+          .tr("\u00A0", " ")
+          .gsub(/^[ \t]+$/, "")
+          .gsub(/([ \t]+)\n/) { Regexp.last_match(1).end_with?("  ") ? "  \n" : "\n" }
+          .gsub(/\n{3,}/, "\n\n")
+          .strip
+      end
+    end
+
+    let(:legacy_insert_markdown_ad) do
+      lambda do |body_markdown, ad_block, target_paragraph|
+        ad = ad_block.to_s.strip
+        return body_markdown if ad.blank?
+        return ad if body_markdown.to_s.blank?
+        return "#{ad}\n\n#{body_markdown}" if target_paragraph <= 0
+
+        blocks = []
+        current = []
+        fence_char = nil
+        fence_len = 0
+        body_markdown.gsub("\r\n", "\n").each_line do |raw_line|
+          line = raw_line.chomp
+          if fence_char
+            current << line
+            if line.match?(/\A[ \t]*#{Regexp.escape(fence_char)}{#{fence_len},}[ \t]*\z/)
+              fence_char = nil
+              fence_len = 0
+            end
+            next
+          end
+          if (match = /\A[ \t]*(`{3,}|~{3,})/.match(line))
+            fence_char = match[1][0]
+            fence_len = match[1].length
+            current << line
+            next
+          end
+          if line.strip.empty?
+            if current.any?
+              blocks << current.join("\n")
+              current = []
+            end
+          else
+            current << line
+          end
+        end
+        blocks << current.join("\n") if current.any?
+
+        seen = 0
+        insert_idx = blocks.length
+        blocks.each_with_index do |block, idx|
+          trimmed = block.strip
+          next if trimmed.empty? ||
+            trimmed.start_with?("#", "```", "~~~", "<!--") ||
+            trimmed.match?(/\A(?:-{3,}|\*{3,}|_{3,})\z/)
+
+          seen += 1
+          if seen == target_paragraph
+            insert_idx = idx + 1
+            break
+          end
+        end
+        blocks.insert(insert_idx, ad)
+        blocks.join("\n\n")
+      end
+    end
+
+    let(:legacy_insert_html_ad) do
+      lambda do |body_html, ad_html, target_paragraph|
+        fragment = Nokogiri::HTML5.fragment(body_html)
+        paragraphs = fragment.children.select { |n| n.element? && n.name == "p" && n.text.strip.present? }
+        if paragraphs.length >= target_paragraph
+          paragraphs[target_paragraph - 1].add_next_sibling("\n#{ad_html}\n")
+        else
+          fragment.add_child("\n#{ad_html}")
+        end
+        fragment.to_html.strip
+      end
+    end
+
+    it "matches AgentPages::Config.excluded_path? across edge cases and 1,000 randomized paths" do
+      edge_cases = [nil, "", "   \t\n ", "/api/v1/articles", "/API", "/apiary/post",
+                    "/ben/hello.PNG", "/sitemap-posts.xml", "/ben/my-post"]
+      actual_edges = edge_cases.map { |p| described_class.agent_pages_excluded_path(p) }
+      expect(actual_edges).to eq([true, true, true, true, true, false, true, true, false])
+      # Non-ASCII paths defer to Ruby so Unicode case-folding (`K`, `ſ`) matches Ruby's downcase/regex
+      expect(described_class.agent_pages_excluded_path("/pac\u212As/app")).to be_nil
+      expect(described_class.agent_pages_excluded_path("/foo.j\u017F")).to be_nil
+      expect(AgentPages::Config.excluded_path?("/pac\u212As/app")).to be(true)
+      expect(AgentPages::Config.excluded_path?("/foo.j\u017F")).to be(true)
+      expect(AgentPages::Config.respond_to?(:legacy_excluded_path?)).to be(false)
+
+      rng = Random.new(424_248)
+      segments = %w[
+        api admin assets packs users stories bb comments search t ben dev
+        sitemap-0 robots.txt llms.txt favicon.ico post-123 image.png style.CSS
+        data.json feed.rss apiary usersguide
+      ]
+      1_000.times do |i|
+        path = "/#{Array.new(rng.rand(1..3)) { segments.sample(random: rng) }.join('/')}"
+        path = path.upcase if rng.rand < 0.2
+        actual = described_class.agent_pages_excluded_path(path)
+        expected = legacy_excluded_path.call(path)
+        expect(actual).to eq(expected), "excluded_path mismatch on iter #{i}: path=#{path.inspect}"
+      end
+    end
+
+    it "returns original String with zero allocation when simplify_liquid_tags has no Liquid tags" do
+      plain = "Plain article body with `inline code` and 🚀 emoji."
+      result = described_class.agent_pages_simplify_liquid_tags(plain)
+      expect(result).to equal(plain)
+    end
+
+    it "handles details/embed/NUL/CR edge cases and defers out-of-domain Liquid tags to Ruby" do
+      details_nl = "{% details Summary\n%}Body{% enddetails %}"
+      expect(described_class.agent_pages_simplify_liquid_tags(details_nl)).to eq(
+        legacy_simplify_liquid_tags.call(details_nl),
+      )
+
+      nested_cta = "{% cta https://example.com %} Check {% youtube abc %} {% endcta %}"
+      expect(described_class.agent_pages_simplify_liquid_tags(nested_cta)).to be_nil
+      expect(described_class.agent_pages_normalize_markdown_body(nested_cta)).to be_nil
+
+      code_details = "{% details Use `%}` here %}Body{% enddetails %}"
+      expect(described_class.agent_pages_simplify_liquid_tags(code_details)).to be_nil
+      expect(AgentPages::HtmlConverter.normalize_article_markdown(code_details)).to eq(
+        legacy_tidy_markdown.call(legacy_simplify_liquid_tags.call(code_details)),
+      )
+
+      nested_embed = "{% embed https://example.test {% youtube abc %} %}"
+      expect(described_class.agent_pages_simplify_liquid_tags(nested_embed)).to be_nil
+      expect(AgentPages::HtmlConverter.normalize_article_markdown(nested_embed)).to eq(
+        legacy_tidy_markdown.call(legacy_simplify_liquid_tags.call(nested_embed)),
+      )
+
+      long_s_details = "{% detail\u017F Summary %}Body{% enddetails %}"
+      expect(described_class.agent_pages_simplify_liquid_tags(long_s_details)).to be_nil
+      expect(AgentPages::HtmlConverter.normalize_article_markdown(long_s_details)).to eq(
+        legacy_tidy_markdown.call(legacy_simplify_liquid_tags.call(long_s_details)),
+      )
+
+      fence_arg_embed = "{% embed\n```\ncode\n```\n%}"
+      expect(described_class.agent_pages_simplify_liquid_tags(fence_arg_embed)).to be_nil
+      expect(AgentPages::HtmlConverter.normalize_article_markdown(fence_arg_embed)).to eq(
+        legacy_tidy_markdown.call(legacy_simplify_liquid_tags.call(fence_arg_embed)),
+      )
+    end
+
+    it "handles NUL stripping, Unicode front matter, double CR fences, and HTML5 edge cases" do
+      expect(described_class.agent_pages_tidy_markdown("\0Hello\0")).to eq("Hello")
+      unicode_fm = "\u2003---\ntitle: Example\n---\n\nBody text"
+      expect(AgentPages::HtmlConverter.normalize_article_markdown(unicode_fm)).to eq("Body text")
+
+      cr_body = "```rb\nx\r\n```\r\r\n\r\nFirst.\r\n\r\nSecond."
+      expect(described_class.agent_pages_insert_markdown_ad(cr_body, "AD", 1)).to eq(
+        legacy_insert_markdown_ad.call(cr_body, "AD", 1),
+      )
+      expect(described_class.agent_pages_insert_markdown_ad("First.", "\u2003", 1)).to eq(
+        legacy_insert_markdown_ad.call("First.", "\u2003", 1),
+      )
+      expect(described_class.agent_pages_insert_markdown_ad("\u2003", "AD", 1)).to eq(
+        legacy_insert_markdown_ad.call("\u2003", "AD", 1),
+      )
+
+      ad = "<aside data-forem-agent-ad=\"true\">\n<p>Ad</p>\n</aside>"
+      em_space_html = "<p>\u2003</p>\n\n<p>First.</p>\n\n<p>Second.</p>"
+      expect(described_class.agent_pages_insert_html_ad(em_space_html, ad, 1)).to eq(
+        legacy_insert_html_ad.call(em_space_html, ad, 1),
+      )
+
+      out_of_domain = [
+        "<p>Unclosed",
+        "<!-- c --><p>Hi</p>",
+        "<p>Entity &nbsp; here</p>",
+        "<p>Raw\u00A0nbsp</p>",
+        "<p><div>block in p</div></p>",
+        "<table><tr><td>implicit tbody</td></tr></table>",
+        "<table><p>Moved</p><tbody><tr><td>Cell</td></tr></tbody></table><p>First</p>",
+        "<pre>\nleading newline</pre><p>Hi</p>",
+        "<p  class=\"x\">extra attr space</p>",
+        "<p class=\"a\" class=\"b\">dup attr</p>",
+        "<body><p>wrapper</p></body>",
+        "<p>CR\r\n</p>",
+      ]
+      expect(out_of_domain.map { |h| described_class.agent_pages_insert_html_ad(h, ad, 1) }).to all(be_nil)
+      expect(described_class.agent_pages_insert_html_ad("<p>Zero</p>", ad, 0)).to be_nil
+      expect(described_class.agent_pages_insert_html_ad("<p>Hi</p>", "<aside><br/></aside>", 1)).to be_nil
+      expect(
+        described_class.agent_pages_insert_html_ad(
+          "<table><tbody><tr><td>Cell</td></tr></tbody></table><p class=\"a\">First</p>",
+          ad,
+          1,
+        ),
+      ).to eq(
+        legacy_insert_html_ad.call(
+          "<table><tbody><tr><td>Cell</td></tr></tbody></table><p class=\"a\">First</p>",
+          ad,
+          1,
+        ),
+      )
+    end
+
+    it "matches legacy simplify, tidy, and normalize_markdown_body across 1,000 randomized inputs" do
+      rng = Random.new(424_249)
+      chunks = [
+        "Hello world  \nSecond line \nThird\t\n   \n\n\nFourth\u00A0line",
+        "Watch {% youtube dQw4w9WgXcQ %} now!",
+        "{% GITHUB \"forem/forem\" %}",
+        "{% gist 'https://gist.github.com/user/123' %}",
+        "{% cta https://dev.to/challenges %} Join Now {% endcta %}",
+        "{% cta https://dev.to/empty %}   {% endcta %}",
+        "{% details Click to expand %}\nInside details\n{% enddetails %}",
+        "{% embed https://example.com/post extra %}",
+        "{% link /ben/hello %}",
+        "{% twitter 123456 %}",
+        "Inline `{% youtube inline_skip %}` and escaped \\` {% youtube real_id %}",
+        "```ruby\n{% youtube fenced_skip %}\nputs 'hi'\n```",
+        "~~~liquid\n{% github skip/me %}\n~~~",
+        "Unicode 🚀 日本語\r\nTrailing spaces   \r\n\r\n\r\nEnd",
+      ]
+
+      1_000.times do |i|
+        doc = Array.new(rng.rand(1..6)) { chunks.sample(random: rng) }.join("\n\n")
+
+        actual_simplify = described_class.agent_pages_simplify_liquid_tags(doc)
+        expected_simplify = legacy_simplify_liquid_tags.call(doc)
+        expect(actual_simplify).not_to be_nil, "simplify unexpectedly deferred on iter #{i}: doc=#{doc.inspect}"
+        expect(actual_simplify).to eq(expected_simplify), "simplify mismatch on iter #{i}: doc=#{doc.inspect}"
+
+        actual_tidy = described_class.agent_pages_tidy_markdown(doc)
+        expected_tidy = legacy_tidy_markdown.call(doc)
+        expect(actual_tidy).to eq(expected_tidy), "tidy mismatch on iter #{i}: doc=#{doc.inspect}"
+
+        actual_norm = described_class.agent_pages_normalize_markdown_body(doc)
+        expected_norm = legacy_tidy_markdown.call(expected_simplify)
+        expect(actual_norm).not_to be_nil, "normalize unexpectedly deferred on iter #{i}: doc=#{doc.inspect}"
+        expect(actual_norm).to eq(expected_norm), "normalize mismatch on iter #{i}: doc=#{doc.inspect}"
+      end
+    end
+
+    it "matches legacy insert_markdown_ad across 1,000 randomized documents and placements" do
+      rng = Random.new(424_250)
+      blocks = [
+        "## Section Heading",
+        "### Subheading",
+        "First paragraph with **bold** and 🚀.",
+        "Second paragraph\nspanning two lines.",
+        "---",
+        "***",
+        "___",
+        "<!-- html comment -->",
+        "```ruby\ndef hello\n\n  puts 'world'\nend\n```",
+        "~~~\ncode block\n\nstill code\n~~~",
+        "Final paragraph text.",
+      ]
+      ads = ["", "  ", "Sponsored: **Acme**", "Line 1\n\nLine 2"]
+
+      1_000.times do |i|
+        sep = rng.rand < 0.3 ? "\r\n\r\n" : "\n\n"
+        body = Array.new(rng.rand(0..7)) { blocks.sample(random: rng) }.join(sep)
+        ad = ads.sample(random: rng)
+        target = rng.rand(0..5)
+
+        actual = described_class.agent_pages_insert_markdown_ad(body, ad, target)
+        expected = legacy_insert_markdown_ad.call(body, ad, target)
+        expect(actual).to eq(expected), "insert_markdown_ad mismatch on iter #{i}: target=#{target}"
+      end
+    end
+
+    it "matches Nokogiri::HTML5 legacy insert_html_ad across 1,000 randomized HTML documents" do
+      require "nokogiri"
+      rng = Random.new(424_251)
+      elements = [
+        "<h2>Heading</h2>",
+        "<p>Plain paragraph with &quot;quotes&quot; and &#39;apostrophes&#39; &amp; &lt;tags&gt;.</p>",
+        "<p>Second <strong>formatted</strong> <a href=\"https://example.com?a=1&amp;b=2\">link</a>.</p>",
+        "<p><img src=\"https://cdn.example.com/a.png\" alt=\"img\"></p>",
+        "<p>   </p>",
+        "<pre><code class=\"ruby\">puts &quot;hi&quot;\n</code></pre>",
+        "<hr>",
+        "<ul>\n<li>Item 1</li>\n<li>Item 2</li>\n</ul>",
+        "<blockquote>\n<p>Quoted paragraph</p>\n</blockquote>",
+      ]
+      ad_html = "<aside data-forem-agent-ad=\"true\" data-ad-source=\"billboard\">\n<p>Sponsored</p>\n</aside>"
+
+      1_000.times do |i|
+        body_html = Array.new(rng.rand(1..7)) { elements.sample(random: rng) }.join("\n\n")
+        target = rng.rand(1..5)
+
+        actual = described_class.agent_pages_insert_html_ad(body_html, ad_html, target)
+        expected = legacy_insert_html_ad.call(body_html, ad_html, target)
+        expect(actual).to eq(expected), "insert_html_ad mismatch on iter #{i}: target=#{target}"
+      end
+    end
+  end
 end
