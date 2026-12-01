@@ -15,6 +15,10 @@ class OrganizationPolicy < ApplicationPolicy
     user.super_admin? || (user.org_admin?(record) && record.destroyable?)
   end
 
+  def admin_delete?
+    user.super_admin?
+  end
+
   def leave_org?
     part_of_org?
   end
