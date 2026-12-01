@@ -1245,4 +1245,110 @@ RSpec.describe "/admin/member_manager/users" do
       expect(response.body).to include(CGI.escapeHTML(user.name))
     end
   end
+
+  describe "Admin::UsersController#show query bounds and tab scoping" do
+    let(:capture_sql) do
+      lambda do |&block|
+        queries = []
+        subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
+          next if payload[:name] == "SCHEMA"
+
+          queries << payload[:sql]
+        end
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record", &block)
+        queries
+      end
+    end
+
+    it "bounds and memoizes admin delete activity limit checks on show", :aggregate_failures do
+      # A non-super admin evaluates the activity limit in both admin_delete? and the delete form.
+      user.id
+      sign_in create(:user, :admin)
+      queries = capture_sql.call { get admin_user_path(user.id) }
+
+      expect(response).to be_successful
+      article_count_queries = queries.select { |sql| sql.include?('FROM "articles"') && sql.include?("COUNT(*)") }
+      comment_count_queries = queries.select { |sql| sql.include?('FROM "comments"') && sql.include?("COUNT(*)") }
+      expect(article_count_queries.size).to eq(1)
+      expect(article_count_queries.first).to include("LIMIT")
+      expect(comment_count_queries.size).to eq(1)
+      expect(comment_count_queries.first).to include("LIMIT")
+    end
+
+    it "counts valid flags beyond the displayed flag rows on the flags tab", :aggregate_failures do
+      stub_const("Admin::UsersController::TAB_RECORDS_LIMIT", 1)
+      create(:reaction, category: "vomit", reactable: user, user: admin, status: "valid",
+                        created_at: 2.days.ago)
+      create(:reaction, category: "vomit", reactable: user, user: create(:user, :admin), status: "invalid")
+
+      get "#{admin_user_path(user.id)}?tab=flags"
+
+      expect(response).to be_successful
+      flag_card = Nokogiri::HTML(response.body).css("span[title]")
+        .detect { |node| node["title"] == I18n.t("views.moderations.actions.vomit") }
+      expect(flag_card&.at_css(".fs-s")&.text&.strip).to eq("1")
+    end
+
+    it "loads published articles in one published_at-ordered query on the articles tab", :aggregate_failures do
+      published_article = create(:article, user: user, title: "Published Post", published: true, with_tags: false)
+      draft_article = create(:article, user: user, title: "Draft Post", published: false, with_tags: false)
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=articles" }
+
+      expect(response).to be_successful
+      expect(response.body).to include(published_article.title)
+      expect(response.body).not_to include(draft_article.title)
+      article_selects = queries.select { |sql| sql.include?('FROM "articles"') && sql.include?("ORDER BY") }
+      expect(article_selects.size).to eq(1)
+      expect(article_selects.first).to include('"articles"."published_at" DESC')
+    end
+
+    it "loads recent email messages in one column-trimmed query without COUNT(*) on the emails tab",
+       :aggregate_failures do
+      email = create(:email_message, user: user, subject: "Welcome Email", sent_at: 1.day.ago)
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=emails" }
+
+      expect(response).to be_successful
+      expect(response.body).to include(email.subject)
+      email_queries = queries.select { |sql| sql.include?('FROM "ahoy_messages"') }
+      expect(email_queries.size).to eq(1)
+      expect(email_queries.first).not_to include("COUNT(*)")
+      expect(email_queries.first).not_to include('"ahoy_messages".*')
+    end
+
+    it "skips exact COUNT(*) queries when reactions fit on a single page", :aggregate_failures do
+      article = create(:article, title: "Bounded Reaction Post", with_tags: false)
+      create(:reaction, user: user, reactable: article, category: "like", status: "valid")
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=reactions" }
+
+      expect(response).to be_successful
+      expect(response.body).to include("Bounded Reaction Post")
+      reaction_counts = queries.select { |sql| sql.include?('FROM "reactions"') && sql.include?("COUNT(*)") }
+      expect(reaction_counts).to be_empty
+    end
+
+    it "keeps page 41 reachable via lookahead when there are 1,001 reactions", :aggregate_failures do
+      oldest_article = create(:article, title: "Oldest Bounded Reaction", with_tags: false)
+      base_time = 2.hours.ago
+      rows = Array.new(1_001) do |i|
+        {
+          user_id: user.id, reactable_id: oldest_article.id + i, reactable_type: "Article",
+          category: "like", status: "valid", created_at: base_time + i.seconds, updated_at: base_time + i.seconds
+        }
+      end
+      Reaction.insert_all!(rows)
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=reactions&page=40" }
+      expect(response).to be_successful
+      expect(response.body).to include("page=41")
+      expect(queries.select { |sql| sql.include?('FROM "reactions"') && sql.include?("COUNT(*)") }).to be_empty
+
+      get "#{admin_user_path(user.id)}?tab=reactions&page=41"
+      expect(response).to be_successful
+      expect(response.body).to include("Oldest Bounded Reaction")
+      expect(response.body).not_to include("page=42")
+    end
+  end
 end
