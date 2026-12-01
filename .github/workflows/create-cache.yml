@@ -29,7 +29,7 @@ jobs:
           echo "lockfile_hash=$(sha256sum Gemfile.lock | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "os_version=$(. /etc/os-release && echo "$VERSION_ID")" >> "$GITHUB_OUTPUT"
       - name: Check pre-compiled assets cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         id: assetscache-lookup
         with:
           lookup-only: true
@@ -39,7 +39,7 @@ jobs:
             tmp/cache/assets
           key: ${{ runner.os }}-compiled-assets-v4-${{ hashFiles('app/assets/**', '!app/assets/builds/**', 'app/javascript/**', 'esbuild.config.mjs', '**/package.json', '**/yarn.lock') }}
       - name: Check Bundler cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         id: bundlercache-lookup
         with:
           lookup-only: true
@@ -64,7 +64,7 @@ jobs:
         if: steps.assetscache-lookup.outputs.cache-hit != 'true' || steps.bundlercache-lookup.outputs.cache-hit != 'true'
         with:
           bundler-cache: true
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: yarn
