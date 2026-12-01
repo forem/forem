@@ -20,6 +20,16 @@ if honeycomb_api_key
     deliver.action_mailer
   ].freeze
 
+  truncated_sql_names = [
+    "ArticleActivity Recompute",
+    "Notification Badge Achievement Insert",
+    "Notification Bulk Upsert",
+    "Notification Follower Upsert",
+    "Notification Mention Insert",
+    "Notification Milestone Insert",
+    "Notification Reaction Upsert",
+  ].freeze
+
   Honeycomb.configure do |config|
     config.write_key = honeycomb_api_key
 
@@ -40,7 +50,7 @@ if honeycomb_api_key
           fields.delete("sql.active_record.datadog_span")
         end
 
-        if fields["sql.active_record.name"] == "ArticleActivity Recompute" &&
+        if truncated_sql_names.include?(fields["sql.active_record.name"]) &&
             fields["sql.active_record.sql"].is_a?(String) &&
             fields["sql.active_record.sql"].length > 1_000
           fields["sql.active_record.sql"] = "#{fields['sql.active_record.sql'].slice(0, 1_000)}... [truncated]"

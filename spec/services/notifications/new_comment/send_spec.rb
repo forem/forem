@@ -111,4 +111,68 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
       user_ids: [author_comment.user_id],
     )
   end
+
+  it "leaves existing user notifications untouched when the job is redelivered" do
+    described_class.call(child_comment)
+    existing = Notification.where(notifiable_type: "Comment", notifiable_id: child_comment.id, user_id: user.id).first
+    original_created_at = 3.days.ago.change(usec: 0)
+    existing.update_columns(created_at: original_created_at, json_data: { "stale" => true })
+
+    expect do
+      described_class.call(child_comment)
+    end.not_to change(Notification, :count)
+
+    existing.reload
+    expect(existing.created_at).to eq(original_created_at)
+    expect(existing.json_data).to eq({ "stale" => true })
+  end
+
+  it "schedules notification cleanup for recipients of the bulk insert" do
+    allow(Notification).to receive(:schedule_cleanup_for)
+
+    described_class.call(child_comment)
+
+    expect(Notification).to have_received(:schedule_cleanup_for).with(user.id)
+    expect(Notification).to have_received(:schedule_cleanup_for).with(user2.id)
+  end
+
+  it "does not schedule notification cleanup for conflict-skipped replays" do
+    described_class.call(child_comment)
+    allow(Notification).to receive(:schedule_cleanup_for)
+
+    described_class.call(child_comment)
+
+    expect(Notification).not_to have_received(:schedule_cleanup_for)
+  end
+
+  context "when running under UTC with ForemNative bulk upsert" do
+    around do |example|
+      Time.use_zone("UTC") { example.run }
+    end
+
+    it "persists identical json_data via native bulk SQL and legacy Notification.create", :aggregate_failures do
+      allow(Notifications).to receive(:comment_bulk_upsert_sql).and_call_original
+      described_class.call(child_comment)
+      expect(Notifications).to have_received(:comment_bulk_upsert_sql)
+
+      native_json = Notification.find_by!(notifiable: child_comment, user_id: user.id).json_data
+
+      Notification.delete_all
+      allow(Notifications).to receive(:comment_bulk_upsert_sql).and_return(nil)
+      described_class.call(child_comment)
+
+      legacy_json = Notification.find_by!(notifiable: child_comment, user_id: user.id).json_data
+      expect(native_json).to eq(legacy_json)
+    end
+
+    it "recovers when a concurrently deleted recipient triggers a foreign key error", :aggregate_failures do
+      missing_user_id = User.maximum(:id).to_i + 99_999
+      sender = described_class.new(child_comment)
+      allow(sender).to receive(:subscribed_notification_user_ids).and_return([user.id, missing_user_id])
+
+      expect { sender.call }.not_to raise_error
+      notified_ids = Notification.where(notifiable: child_comment).pluck(:user_id)
+      expect(notified_ids).to contain_exactly(user.id, user2.id)
+    end
+  end
 end

@@ -32,17 +32,29 @@ const ASCII_ESCAPE: [u8; 128] = {
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
 /// Appends `s` to `out` as a quoted JSON string, byte-for-byte equal to ActiveSupport's
-/// `s.to_json` (json 2.7 escapes plus the Rails ` ` / ` ` and, when
+/// `s.to_json` (json 2.7 escapes plus the Rails `\u2028` / `\u2029` and, when
 /// `escape_html` is true, `<` / `>` / `&` rewrites).
 pub fn write_json_string(out: &mut String, s: &str, escape_html: bool) {
     write_quoted(out, s, escape_html);
 }
 
+/// Appends the escaped body of `s` (without surrounding quotes) to `out`.
+pub fn write_json_string_inner(out: &mut String, s: &str, escape_html: bool) {
+    write_quoted_inner(out, s, escape_html);
+}
+
 /// Writes `s` as a quoted, ActiveSupport-escaped JSON string into any [`JsonOutput`] sink.
 fn write_quoted<W: JsonOutput>(out: &mut W, s: &str, escape_html: bool) {
-    let bytes = s.as_bytes();
-    out.reserve(bytes.len() + 2);
+    out.reserve(s.len() + 2);
     out.push('"');
+    write_quoted_inner(out, s, escape_html);
+    out.push('"');
+}
+
+/// Writes the escaped inner bytes of `s` (without quotes) into any [`JsonOutput`] sink.
+fn write_quoted_inner<W: JsonOutput>(out: &mut W, s: &str, escape_html: bool) {
+    let bytes = s.as_bytes();
+    out.reserve(bytes.len());
     let mut start = 0;
     let mut i = 0;
     while i < bytes.len() {
@@ -91,7 +103,6 @@ fn write_quoted<W: JsonOutput>(out: &mut W, s: &str, escape_html: bool) {
         start = i;
     }
     out.push_str(&s[start..]);
-    out.push('"');
 }
 
 /// Returns `s` as a quoted, HTML-safe JSON string (ActiveSupport's `s.to_json`).
