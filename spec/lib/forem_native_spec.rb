@@ -14905,4 +14905,308 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe "spam, phishing, obfuscation, and link-domain kernels" do
+    let(:zero_width_regexp) { /[\u200B-\u200D\uFEFF\u00AD\u034F\u2060]/ }
+    let(:obfuscated_regexp) { /[\u{1D400}-\u{1D7FF}\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A\u24B6-\u24E9]/ }
+    let(:mixed_script_regexp) { /[A-Za-z][\p{Cyrillic}\p{Greek}]|[\p{Cyrillic}\p{Greek}][A-Za-z]/ }
+    let(:confusable_chars) do
+      {
+        "А" => "A", "В" => "B", "Е" => "E", "Ѕ" => "S", "І" => "I", "Ј" => "J",
+        "К" => "K", "М" => "M", "Н" => "H", "О" => "O", "Р" => "P", "С" => "C",
+        "Т" => "T", "У" => "Y", "Х" => "X", "а" => "a", "в" => "b", "е" => "e",
+        "ѕ" => "s", "і" => "i", "ј" => "j", "к" => "k", "м" => "m", "н" => "h",
+        "о" => "o", "р" => "p", "с" => "c", "т" => "t", "у" => "y", "х" => "x",
+        "Α" => "A", "Β" => "B", "Ε" => "E", "Ζ" => "Z", "Η" => "H", "Ι" => "I",
+        "Κ" => "K", "Μ" => "M", "Ν" => "N", "Ο" => "O", "Ρ" => "P", "Τ" => "T",
+        "Υ" => "Y", "Χ" => "X", "α" => "a", "ο" => "o", "ρ" => "p", "υ" => "u"
+      }
+    end
+    let(:confusable_regexp) { Regexp.union(confusable_chars.keys) }
+    let(:platform_impersonation_pattern) do
+      /\b(?:
+        (?:dev(?:\.to)?|forem)\s+(?:
+          support|team|staff|admin(?:istrator)?s?|security|mod(?:erator)?s?|official|help\s*desk|verif\w*|bot
+        ) |
+        official\s+(?:account|support|team|staff|bot|notice|verification)\b.*?\b(?:dev|forem|platform|community) |
+        (?:support|security|verification)\s+(?:team|bot|staff|desk)\b
+      )/ix
+    end
+    let(:phishing_or_signup_pattern) do
+      /\b(?:
+        mandatory\s+(?:user\s+|account\s+)?verif\w* |
+        require\s+verif\w*\s+of\s+your\s+account |
+        verif\w*\s+(?:your\s+account|deadline|required|immediately) |
+        failure\s+to\s+verif\w* |
+        restricted\s+access |
+        log\s*in\s+via\s+(?:the\s+)?link |
+        confirm\s+your\s+(?:account|identity|credentials) |
+        sign\s*up\s+(?:
+          now|here|today|via|at|below|link|for\s+free|to\s+(?:claim|get|receive|unlock|verify|continue|access)
+        ) |
+        register\s+(?:now|here|today|via|at|below|your\s+account|to\s+(?:claim|get|receive|unlock|verify)) |
+        create\s+(?:an?\s+)?(?:free\s+)?account\s+(?:now|here|today|via|at|below)
+      )/ix
+    end
+    let(:shortener_link_pattern) do
+      %r{
+        \b(?:https?://)?
+        (?:tr\.ee|bit\.ly|tinyurl\.com|t\.co|rb\.gy|is\.gd|cutt\.ly|rebrand\.ly|shorturl\.at)/[A-Za-z0-9_-]+
+      }ix
+    end
+    let(:linked_signup_cue_pattern) do
+      /\b(?:
+        sign\s*up|signup|register|log\s*in|verif\w*|official|support|claim\s+your|free\s+account
+      )\b/ix
+    end
+    let(:profile_spam_trigger_terms) do
+      [
+        "buy links", "buying links", "backlinks", "link building", "seo services",
+        "casino", "gambling", "betting", "escort", "prostitut",
+        "porn", "onlyfans", "crypto pump", "forex signals", "loan shark"
+      ]
+    end
+
+    it "matches Settings::RateLimit.trigger_spam_for? across edge cases and 1,000 randomized inputs" do
+      expect(described_class.spam_text_matches_any_term_ci(nil, ["spam"])).to be(false)
+      expect(described_class.spam_text_matches_any_term_ci("hello", [])).to be(false)
+      expect(described_class.spam_text_matches_any_term_ci("hello", [""])).to be(true)
+      expect(described_class.spam_text_matches_any_term_ci("café", ["café"])).to be_nil
+      expect(described_class.spam_text_matches_any_term_ci("\u212Aey", ["key"])).to be_nil
+
+      rng = Random.new(424_242)
+      words = %w[ruby rust forem casino backlink dev.to hello world 🚀 — “quote” foo.bar [special]+ $100]
+      1_000.times do |i|
+        text = Array.new(rng.rand(0..12)) { words.sample(random: rng) }.join(" ")
+        terms = Array.new(rng.rand(0..6)) do
+          t = words.select(&:ascii_only?).sample(random: rng)
+          rng.rand(2).zero? ? t.upcase : t.downcase
+        end
+        expected = if terms.empty?
+                     false
+                   else
+                     Regexp.new("(#{terms.map { |t| Regexp.escape(t) }.join('|')})", true).match?(text)
+                   end
+        actual = described_class.spam_text_matches_any_term_ci(text, terms)
+        expect(actual).to eq(expected),
+                          "trigger_spam_for mismatch on iter #{i}: text=#{text.inspect} terms=#{terms.inspect}"
+      end
+    end
+
+    it "matches Ai::PhishingSignupCheck.unicode_obfuscated? across edge cases and 1,000 randomized inputs" do
+      expect(described_class.spam_unicode_obfuscated(nil)).to be(false)
+      expect(described_class.spam_unicode_obfuscated("")).to be(false)
+      expect(described_class.spam_unicode_obfuscated("𝘿𝙚𝙫 𝙎𝙪𝙥𝙥𝙤𝙧𝙩 𝙏𝙚𝙖𝙢")).to be(true)
+      expect(described_class.spam_unicode_obfuscated("Dеar User")).to be(true)
+      expect(described_class.spam_unicode_obfuscated("Docker-контейнер")).to be(false)
+      expect(described_class.spam_unicode_obfuscated("こんにちは，世界")).to be(false)
+
+      rng = Random.new(424_243)
+      tokens = [
+        "Dev", "Team", "123", "-", " ", "контейнер", "е", "о", "α", "Ω",
+        "𝙈", "Ａ", "①", "Ⓐ", "🚀", "日本語", "café", "\u200B"
+      ]
+      1_000.times do |i|
+        text = Array.new(rng.rand(0..10)) { tokens.sample(random: rng) }.join
+        expected = text.match?(obfuscated_regexp) || text.match?(mixed_script_regexp)
+        expect(described_class.spam_unicode_obfuscated(text)).to eq(expected),
+                                                                 "obfuscated mismatch on iter #{i}: #{text.inspect}"
+      end
+    end
+
+    it "matches Ai::PhishingSignupCheck.normalize_obfuscated_text across edge cases and 1,000 randomized inputs" do
+      ascii = "Normal Developer Text"
+      expect(described_class.spam_normalize_obfuscated_text(ascii)).to equal(ascii)
+      expect(described_class.spam_normalize_obfuscated_text("   \t\n ")).to eq("")
+      expect(described_class.spam_normalize_obfuscated_text(nil)).to eq("")
+      expect(described_class.spam_normalize_obfuscated_text("Dеar User, Suрроrt Воt")).to eq("Dear User, Support Bot")
+      expect(described_class.spam_normalize_obfuscated_text("Hel\u200Blo\uFEFF!")).to eq("Hello!")
+      # NFKC-decomposable math italic defers to Ruby
+      expect(described_class.spam_normalize_obfuscated_text("𝙈𝙖𝙣𝙙𝙖𝙩𝙤𝙧𝙮")).to be_nil
+
+      rng = Random.new(424_244)
+      safe_tokens = [
+        "Hello", " ", "\t", "Dev", "Support", "!", "\u200B", "\uFEFF", "\u00AD",
+        "е", "о", "р", "А", "В", "α", "ο", "🚀", "—", "“hi”", "ж"
+      ]
+      1_000.times do |i|
+        text = Array.new(rng.rand(0..12)) { safe_tokens.sample(random: rng) }.join
+        expected = if text.strip.empty?
+                     ""
+                   else
+                     text.gsub(zero_width_regexp, "").unicode_normalize(:nfkc).gsub(confusable_regexp, confusable_chars)
+                   end
+        actual = described_class.spam_normalize_obfuscated_text(text)
+        expect(actual).to eq(expected), "normalize mismatch on iter #{i}: #{text.inspect}"
+      end
+    end
+
+    it "matches Spam::Handler HTML link domain extractors across edge cases and 1,000 randomized inputs" do
+      edge_first = [
+        described_class.spam_extract_first_html_link_domain(nil),
+        described_class.spam_extract_first_html_link_domain("<p>no links</p>"),
+        described_class.spam_extract_first_html_link_domain('<a href="https://Example.COM/x">x</a>'),
+        described_class.spam_extract_first_html_link_domain('<a href="/relative">x</a>'),
+        described_class.spam_extract_first_html_link_domain('<a href="mailto:user@example.com">x</a>'),
+      ]
+      expect(edge_first).to eq([false, false, "Example.COM", false, nil])
+
+      edge_all = [
+        described_class.spam_extract_html_link_domains(nil, 25),
+        described_class.spam_extract_html_link_domains('<A href="https://a.com">x</A>', 25),
+        described_class.spam_extract_html_link_domains('<a href="https://a.com">x</a>', 0),
+        described_class.spam_extract_html_link_domains('<a href="mailto:user@example.com">x</a>', 25),
+      ]
+      expect(edge_all).to eq([[], [], [], nil])
+
+      rng = Random.new(424_245)
+      hrefs = [
+        "https://Example.COM/post?a=1&b=2%203",
+        "http://sub.dev.to:8080/path#sec",
+        "https://github.com/forem/forem",
+        "https://blog.rust-lang.org/2026/01/01/news.html",
+        "/local/article",
+        "#heading-1",
+        "",
+      ]
+      1_000.times do |i|
+        parts = Array.new(rng.rand(0..8)) do
+          href = hrefs.sample(random: rng)
+          case rng.rand(4)
+          when 0 then %(<a href="#{href}">link</a>)
+          when 1 then %(<a class="x" rel="noopener" href='#{href}'>link</a>)
+          when 2 then %(<A HREF="#{href}">upper</A>)
+          else "<p>plain text #{i}</p>"
+          end
+        end
+        html = parts.join(" ")
+
+        # First domain
+        expected_first = begin
+          m = html.match(/<a\s+href="([^"]+)"/i)
+          m ? URI.parse(m[1]).host : nil
+        rescue URI::Error
+          nil
+        end
+        native_first = described_class.spam_extract_first_html_link_domain(html)
+        actual_first = native_first == false ? nil : native_first
+        expect(actual_first).to eq(expected_first), "first domain mismatch on iter #{i}: #{html.inspect}"
+
+        # All domains
+        limit = rng.rand(0..5)
+        expected_all = if html.strip.empty? || html.exclude?("<a") || limit <= 0
+                         []
+                       else
+                         seen = {}
+                         out = []
+                         html.to_enum(:scan, /<a\s+[^>]*href=(['"])(.*?)\1/i).each do
+                           host = begin
+                             URI.parse(Regexp.last_match(2)).host&.downcase
+                           rescue URI::Error
+                             nil
+                           end
+                           next if host.blank? || seen[host]
+
+                           seen[host] = true
+                           out << host
+                           break if out.size >= limit
+                         end
+                         out
+                       end
+        actual_all = described_class.spam_extract_html_link_domains(html, limit)
+        expect(actual_all).to eq(expected_all), "all domains mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches Spam::Handler.text_has_phishing_or_signup_cues? across edge cases and 1,000 randomized inputs" do
+      expect(described_class.spam_text_has_phishing_or_signup_cues(nil, nil)).to be(false)
+      expect(described_class.spam_text_has_phishing_or_signup_cues("   ", "<a href='x'>x</a>")).to be(false)
+      expect(described_class.spam_text_has_phishing_or_signup_cues("𝘿𝙚𝙫 𝙎𝙪𝙥𝙥𝙤𝙧𝙩", nil)).to be(true)
+      expect(described_class.spam_text_has_phishing_or_signup_cues("Official notice\nfor dev", nil)).to be(false)
+      expect(described_class.spam_text_has_phishing_or_signup_cues("Official notice for dev", nil)).to be(true)
+      # Out-of-domain NFKC text (non-obfuscated superscript) defers to Ruby
+      expect(described_class.spam_text_has_phishing_or_signup_cues("x² + y² = z²", nil)).to be_nil
+
+      rng = Random.new(424_246)
+      snippets = [
+        "Hello developer", "Dev", "dev.to", "Forem", "support", "team", "staff", "admins",
+        "help desk", "verification", "official", "account", "community", "mandatory",
+        "require", "of your account", "deadline", "restricted access", "log in via the link",
+        "confirm your identity", "sign up", "now", "for free", "to claim", "register",
+        "create a free account today", "tr.ee/dev-to", "bit.ly/abc_1", "https://example.com",
+        "claim your", "free account", "\n", " ", "normal", "rust", "rails", "Suрроrt"
+      ]
+      htmls = [nil, "", "<p>text</p>", '<p><a href="https://example.com">click</a></p>']
+      1_000.times do |i|
+        text = Array.new(rng.rand(1..7)) { snippets.sample(random: rng) }.join(" ")
+        html = htmls.sample(random: rng)
+
+        expected = if text.strip.empty?
+                     false
+                   elsif text.match?(obfuscated_regexp) || text.match?(mixed_script_regexp)
+                     true
+                   else
+                     norm = text.gsub(zero_width_regexp, "").unicode_normalize(:nfkc)
+                       .gsub(confusable_regexp, confusable_chars)
+                     norm.match?(platform_impersonation_pattern) ||
+                       norm.match?(phishing_or_signup_pattern) ||
+                       norm.match?(shortener_link_pattern) ||
+                       ((html.to_s.include?("<a") || norm.match?(%r{https?://}i)) &&
+                        norm.match?(linked_signup_cue_pattern))
+                   end
+
+        actual = described_class.spam_text_has_phishing_or_signup_cues(text, html)
+        expect(actual).to eq(expected), "phishing cues mismatch on iter #{i}: text=#{text.inspect} html=#{html.inspect}"
+      end
+    end
+
+    it "matches Spam::Handler.profile_spam_trigger_term_match? across edge cases and 1,000 randomized inputs" do
+      edge_results = [
+        described_class.spam_profile_trigger_term_match(nil),
+        described_class.spam_profile_trigger_term_match("   "),
+        described_class.spam_profile_trigger_term_match("Best Casino Deals"),
+        described_class.spam_profile_trigger_term_match("Escorts and casinos"),
+        described_class.spam_profile_trigger_term_match("prostitution ring"),
+        described_class.spam_profile_trigger_term_match("Abetting a friend"),
+        described_class.spam_profile_trigger_term_match("Escorted deployments"),
+        described_class.spam_profile_trigger_term_match("x² developer"),
+        described_class.spam_profile_trigger_term_match("ж\u200Bcasino"),
+        described_class.spam_profile_trigger_term_match("casino\u200Bж"),
+        described_class.spam_text_has_phishing_or_signup_cues("ж\u200Bregister", '<a href="https://ex.com">x</a>'),
+        described_class.spam_extract_first_html_link_domain('<a href="https://example.com/#one#two">x</a>'),
+        described_class.spam_extract_html_link_domains('<a href="https://example.com/#one#two">x</a>', 25),
+        described_class.spam_extract_first_html_link_domain('<a href="https://example.com/#one%23two">x</a>'),
+      ]
+      expect(edge_results).to eq([false, false, true, true, true, false, false, nil, nil, nil, nil, nil, nil,
+                                  "example.com"])
+
+      rng = Random.new(424_247)
+      snippets = [
+        "Senior Engineer", "buy links", "buying links", "backlinks", "link building",
+        "seo services", "casino", "casinos", "gambling", "betting", "abetting",
+        "escort", "escorts", "escorted", "prostitution", "porn", "onlyfans",
+        "crypto pump", "forex signals", "loan shark", "loan sharks",
+        "Dev Support Team", "Official account of community", "security desk",
+        "Girls Who Code", "Suрроrt", "🚀", " ", "\n"
+      ]
+      1_000.times do |i|
+        text = Array.new(rng.rand(1..5)) { snippets.sample(random: rng) }.join(" ")
+        expected = if text.strip.empty?
+                     false
+                   elsif text.match?(obfuscated_regexp) || text.match?(mixed_script_regexp)
+                     true
+                   else
+                     norm = text.gsub(zero_width_regexp, "").unicode_normalize(:nfkc)
+                       .gsub(confusable_regexp, confusable_chars).downcase
+                     norm.match?(platform_impersonation_pattern) ||
+                       profile_spam_trigger_terms.any? do |term|
+                         pat = term == "prostitut" ? /\b#{Regexp.escape(term)}\w*\b/ : /\b#{Regexp.escape(term)}s?\b/
+                         norm.match?(pat)
+                       end
+                   end
+        actual = described_class.spam_profile_trigger_term_match(text)
+        expect(actual).to eq(expected), "profile trigger mismatch on iter #{i}: text=#{text.inspect}"
+      end
+    end
+  end
 end
