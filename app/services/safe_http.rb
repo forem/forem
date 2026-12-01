@@ -63,6 +63,11 @@ class SafeHttp
     request(:head, url, max_redirects: max_redirects, validate_url: validate_url, **options)
   end
 
+  # Issues a POST request to a validated public URL without following redirects.
+  def self.post(url, max_redirects: 0, validate_url: nil, **options, &block)
+    request(:post, url, max_redirects: max_redirects, validate_url: validate_url, **options, &block)
+  end
+
   def self.request(method, url, max_redirects:, validate_url:, **options, &block)
     current_url = url.to_s
     # Cookies set by redirect responses in this chain, keyed by the host that set them.

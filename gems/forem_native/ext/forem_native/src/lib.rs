@@ -10590,6 +10590,218 @@ fn serialize_article_json_ld(
     Some(ruby.str_new(&json))
 }
 
+fn spam_text_matches_any_term_ci(ruby: &Ruby, text: RString, terms: RArray) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let term_vals = collect_array_values(ruby, terms);
+    let mut term_rstrs: Vec<RString> = Vec::with_capacity(term_vals.as_slice().len());
+    for &val in term_vals.as_slice() {
+        let rstr = RString::from_value(val)?;
+        if !rstr.is_utf8_compatible_encoding() {
+            return None;
+        }
+        term_rstrs.push(rstr);
+    }
+
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls while slices are live.
+    let text_str = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    let mut term_slices: Vec<&str> = Vec::with_capacity(term_rstrs.len());
+    for rstr in &term_rstrs {
+        term_slices.push(std::str::from_utf8(unsafe { rstr.as_slice() }).ok()?);
+    }
+    forem_core::spam::text_matches_any_term_ci(text_str, &term_slices)
+}
+
+fn spam_unicode_obfuscated(text: RString) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    Some(forem_core::spam::unicode_obfuscated(s))
+}
+
+fn spam_normalize_obfuscated_text(ruby: &Ruby, text: RString) -> Option<Value> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    enum NormOutcome {
+        Unchanged,
+        Empty,
+        Rewritten(String),
+    }
+    let outcome = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+        match forem_core::spam::normalize_obfuscated_text(s)? {
+            std::borrow::Cow::Borrowed(b) if b.len() == s.len() => NormOutcome::Unchanged,
+            std::borrow::Cow::Borrowed(_) => NormOutcome::Empty,
+            std::borrow::Cow::Owned(owned) => NormOutcome::Rewritten(owned),
+        }
+    };
+    Some(match outcome {
+        NormOutcome::Unchanged => text.as_value(),
+        NormOutcome::Empty => ruby.str_new("").as_value(),
+        NormOutcome::Rewritten(owned) => ruby.str_new(&owned).as_value(),
+    })
+}
+
+fn spam_extract_first_html_link_domain(ruby: &Ruby, html: RString) -> Option<Value> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let result = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::spam::extract_first_html_link_domain(s)?
+    };
+    Some(match result {
+        Some(host) => ruby.str_new(&host).as_value(),
+        None => ruby.qfalse().as_value(),
+    })
+}
+
+fn spam_extract_html_link_domains(ruby: &Ruby, html: RString, limit: i64) -> Option<RArray> {
+    if limit <= 0 {
+        return Some(ruby.ary_new());
+    }
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let limit_usize = usize::try_from(limit).ok()?;
+    let domains = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::spam::extract_html_link_domains(s, limit_usize)?
+    };
+    let out = ruby.ary_new_capa(domains.len());
+    for domain in domains {
+        out.push(ruby.str_new(&domain)).ok()?;
+    }
+    Some(out)
+}
+
+fn spam_text_has_phishing_or_signup_cues(text: RString, html: Option<RString>) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    if let Some(ref h) = html {
+        if !h.is_utf8_compatible_encoding() {
+            return None;
+        }
+    }
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls while slices are live.
+    let text_str = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    let html_str = match html {
+        Some(ref h) => Some(std::str::from_utf8(unsafe { h.as_slice() }).ok()?),
+        None => None,
+    };
+    forem_core::spam::text_has_phishing_or_signup_cues(text_str, html_str)
+}
+
+fn spam_profile_trigger_term_match(text: RString) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    forem_core::spam::profile_spam_trigger_term_match(s)
+}
+
+fn agent_pages_excluded_path(path: RString) -> Option<bool> {
+    if !path.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { path.as_slice() }).ok()?;
+    forem_core::agent_pages::excluded_path(s)
+}
+
+fn agent_pages_simplify_liquid_tags(ruby: &Ruby, markdown: RString) -> Option<RString> {
+    if !markdown.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice is dropped before allocating any Ruby String.
+    let owned = {
+        let s = std::str::from_utf8(unsafe { markdown.as_slice() }).ok()?;
+        match forem_core::agent_pages::simplify_liquid_tags(s)? {
+            std::borrow::Cow::Borrowed(_) => None,
+            std::borrow::Cow::Owned(out) => Some(out),
+        }
+    };
+    Some(match owned {
+        Some(out) => ruby.str_new(&out),
+        None => markdown,
+    })
+}
+
+fn agent_pages_tidy_markdown(ruby: &Ruby, markdown: RString) -> Option<RString> {
+    if !markdown.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice is dropped before allocating Ruby String.
+    let out = {
+        let s = std::str::from_utf8(unsafe { markdown.as_slice() }).ok()?;
+        forem_core::agent_pages::tidy_markdown(s)
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn agent_pages_normalize_markdown_body(ruby: &Ruby, markdown: RString) -> Option<RString> {
+    if !markdown.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice is dropped before allocating Ruby String.
+    let out = {
+        let s = std::str::from_utf8(unsafe { markdown.as_slice() }).ok()?;
+        forem_core::agent_pages::normalize_markdown_body(s)?
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn agent_pages_insert_markdown_ad(
+    ruby: &Ruby,
+    body_markdown: RString,
+    ad_block: RString,
+    target_paragraph: i64,
+) -> Option<RString> {
+    if !body_markdown.is_utf8_compatible_encoding() || !ad_block.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice reads only; slices are dropped before allocating any Ruby String.
+    let owned = {
+        let body = std::str::from_utf8(unsafe { body_markdown.as_slice() }).ok()?;
+        let ad = std::str::from_utf8(unsafe { ad_block.as_slice() }).ok()?;
+        match forem_core::agent_pages::insert_markdown_ad(body, ad, target_paragraph) {
+            std::borrow::Cow::Borrowed(_) => None,
+            std::borrow::Cow::Owned(out) => Some(out),
+        }
+    };
+    Some(match owned {
+        Some(out) => ruby.str_new(&out),
+        None => body_markdown,
+    })
+}
+
+fn agent_pages_insert_html_ad(
+    ruby: &Ruby,
+    body_html: RString,
+    ad_html: RString,
+    target_paragraph: i64,
+) -> Option<RString> {
+    if !body_html.is_utf8_compatible_encoding() || !ad_html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice reads only; slices are dropped before allocating Ruby String.
+    let out = {
+        let body = std::str::from_utf8(unsafe { body_html.as_slice() }).ok()?;
+        let ad = std::str::from_utf8(unsafe { ad_html.as_slice() }).ok()?;
+        forem_core::agent_pages::insert_html_ad(body, ad, target_paragraph)?
+    };
+    Some(ruby.str_new(&out))
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -11428,6 +11640,58 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "build_badge_achievement_notification_insert_sql",
         function!(build_badge_achievement_notification_insert_sql, 6),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_text_matches_any_term_ci",
+        function!(spam_text_matches_any_term_ci, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_unicode_obfuscated",
+        function!(spam_unicode_obfuscated, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_normalize_obfuscated_text",
+        function!(spam_normalize_obfuscated_text, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_extract_first_html_link_domain",
+        function!(spam_extract_first_html_link_domain, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_extract_html_link_domains",
+        function!(spam_extract_html_link_domains, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_text_has_phishing_or_signup_cues",
+        function!(spam_text_has_phishing_or_signup_cues, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_profile_trigger_term_match",
+        function!(spam_profile_trigger_term_match, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_excluded_path",
+        function!(agent_pages_excluded_path, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_simplify_liquid_tags",
+        function!(agent_pages_simplify_liquid_tags, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_tidy_markdown",
+        function!(agent_pages_tidy_markdown, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_normalize_markdown_body",
+        function!(agent_pages_normalize_markdown_body, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_insert_markdown_ad",
+        function!(agent_pages_insert_markdown_ad, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_insert_html_ad",
+        function!(agent_pages_insert_html_ad, 3),
     )?;
     Ok(())
 }

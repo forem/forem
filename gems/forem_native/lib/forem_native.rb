@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :build_badge_achievement_notification_insert_sql
+  LATEST_NATIVE_SYMBOL = :agent_pages_insert_html_ad
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -2959,6 +2959,140 @@ module ForemNative
 
       Native.serialize_article_json_ld(article_fields, root_comments, reply_comments,
                                        escape_html_entities ? true : false)
+    end
+
+    # Case-insensitively checks whether `text` contains any literal term in `terms`.
+    # Returns `true`/`false`, or `nil` when any term is non-ASCII or `text` contains
+    # Unicode characters that Ruby Onigmo `/i` folds to ASCII.
+    def spam_text_matches_any_term_ci(text, terms)
+      return unless Native.respond_to?(:spam_text_matches_any_term_ci)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text) && terms.is_a?(Array)
+
+      Native.spam_text_matches_any_term_ci(text, terms)
+    end
+
+    # Detects mathematical/fullwidth/circled alphanumeric characters or adjacent
+    # mixed-script Latin and Cyrillic/Greek homoglyphs in a single pass.
+    def spam_unicode_obfuscated(text)
+      return unless Native.respond_to?(:spam_unicode_obfuscated)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text)
+
+      Native.spam_unicode_obfuscated(text)
+    end
+
+    # Strips zero-width characters and maps Cyrillic/Greek confusables to ASCII in one pass,
+    # returning the original `String` with zero allocations for non-blank ASCII input and
+    # `nil` when NFKC-decomposable characters require Ruby's `unicode_normalize(:nfkc)`.
+    def spam_normalize_obfuscated_text(text)
+      return unless Native.respond_to?(:spam_normalize_obfuscated_text)
+      return "" if text.nil?
+      return unless utf8_compatible_string?(text)
+
+      Native.spam_normalize_obfuscated_text(text)
+    end
+
+    # Extracts the host of the first `<a href="...">` link in `html` (preserving case).
+    # Returns a host `String`, `false` when definitively no host exists, or `nil` to defer
+    # out-of-domain URIs to Ruby's `URI.parse`.
+    def spam_extract_first_html_link_domain(html)
+      return unless Native.respond_to?(:spam_extract_first_html_link_domain)
+      return false if html.nil?
+      return unless utf8_compatible_string?(html)
+
+      Native.spam_extract_first_html_link_domain(html)
+    end
+
+    # Extracts up to `limit` unique lowercased link hosts from `<a ... href="...">` tags.
+    # Returns an `Array<String>`, or `nil` to defer ambiguous tags or out-of-domain URIs to Ruby.
+    def spam_extract_html_link_domains(html, limit = 25)
+      return unless Native.respond_to?(:spam_extract_html_link_domains)
+      return [] if html.nil?
+      return unless utf8_compatible_string?(html) && valid_i64_integer?(limit)
+
+      Native.spam_extract_html_link_domains(html, limit)
+    end
+
+    # Single-pass fused phishing/impersonation/shortener/linked-signup detector backing
+    # `Spam::Handler.text_has_phishing_or_signup_cues?`. Returns `true`/`false`, or `nil`
+    # when NFKC-decomposable or ASCII-folding Unicode characters require Ruby fallback.
+    def spam_text_has_phishing_or_signup_cues(text, html = nil)
+      return unless Native.respond_to?(:spam_text_has_phishing_or_signup_cues)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text)
+      return unless html.nil? || utf8_compatible_string?(html)
+
+      Native.spam_text_has_phishing_or_signup_cues(text, html)
+    end
+
+    # Single-pass fused profile spam trigger term and impersonation detector backing
+    # `Spam::Handler.profile_spam_trigger_term_match?`. Returns `true`/`false`, or `nil`
+    # when NFKC-decomposable or ASCII-folding Unicode characters require Ruby fallback.
+    def spam_profile_trigger_term_match(text)
+      return unless Native.respond_to?(:spam_profile_trigger_term_match)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text)
+
+      Native.spam_profile_trigger_term_match(text)
+    end
+
+    # Zero-allocation path exclusion check backing `AgentPages::Config.excluded_path?`.
+    def agent_pages_excluded_path(path)
+      return unless Native.respond_to?(:agent_pages_excluded_path)
+      return true if path.nil?
+      return unless utf8_compatible_string?(path)
+
+      Native.agent_pages_excluded_path(path)
+    end
+
+    # Single-pass code-fence and inline-code aware Liquid tag rewriter backing
+    # `AgentPages::HtmlConverter.simplify_liquid_tags`. Returns the original String
+    # with zero allocations when no `{%` is present, or `nil` on out-of-domain inputs.
+    def agent_pages_simplify_liquid_tags(markdown)
+      return unless Native.respond_to?(:agent_pages_simplify_liquid_tags)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_simplify_liquid_tags(markdown)
+    end
+
+    # Single-pass Markdown whitespace and newline normalizer backing
+    # `AgentPages::HtmlConverter.tidy_markdown`.
+    def agent_pages_tidy_markdown(markdown)
+      return unless Native.respond_to?(:agent_pages_tidy_markdown)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_tidy_markdown(markdown)
+    end
+
+    # Fused single-FFI Liquid tag simplification + Markdown tidying kernel backing
+    # `AgentPages::HtmlConverter.normalize_article_markdown`.
+    def agent_pages_normalize_markdown_body(markdown)
+      return unless Native.respond_to?(:agent_pages_normalize_markdown_body)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_normalize_markdown_body(markdown)
+    end
+
+    # Single-pass block/fence-aware Markdown ad inserter backing
+    # `AgentPages::MarkdownInserter#insert`.
+    def agent_pages_insert_markdown_ad(body_markdown, ad_block, target_paragraph)
+      return unless Native.respond_to?(:agent_pages_insert_markdown_ad)
+      return unless utf8_compatible_string?(body_markdown) && utf8_compatible_string?(ad_block)
+      return unless valid_i64_integer?(target_paragraph)
+
+      Native.agent_pages_insert_markdown_ad(body_markdown, ad_block, target_paragraph)
+    end
+
+    # Zero-Nokogiri top-level `<p>` scanner and HTML ad splicer backing
+    # `AgentPages::SlimHtmlRenderer#insert_ad_html`. Returns `nil` for ambiguous
+    # or out-of-domain HTML so the caller transparently falls back to `Nokogiri::HTML5`.
+    def agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
+      return unless Native.respond_to?(:agent_pages_insert_html_ad)
+      return unless utf8_compatible_string?(body_html) && utf8_compatible_string?(ad_html)
+      return unless valid_i64_integer?(target_paragraph)
+
+      Native.agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
     end
 
     private

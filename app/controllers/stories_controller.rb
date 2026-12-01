@@ -218,6 +218,8 @@ class StoriesController < ApplicationController
 
     if @page.template == "json"
       render json: @page.body_json
+    elsif agent_page_request?
+      render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
     else
       render template: "pages/show"
     end
@@ -225,6 +227,22 @@ class StoriesController < ApplicationController
 
   def handle_base_index
     @home_page = true
+    if agent_page_request?
+      unset_cache_control_headers
+      assign_feed_stories(anonymous: true)
+      return render_agent_page(
+        AgentPages::Builders::FeedBuilder.build(
+          stories: @stories,
+          canonical_url: canonical_agent_url,
+          pinned_article: @pinned_article,
+          featured_story: @featured_story,
+          page: @page,
+          timeframe: params[:timeframe],
+          feed_type: params[:feed_type],
+        ),
+      )
+    end
+
     assign_feed_stories unless user_signed_in? # Feed fetched async for signed-in users
     assign_hero_banner
     assign_hero_html
@@ -262,6 +280,12 @@ class StoriesController < ApplicationController
     @list_of = "podcast-episodes"
     @podcast_episodes = @podcast.podcast_episodes
       .reachable.order(published_at: :desc).page(params[:page]).per(30)
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::PodcastBuilder.build_index(podcast: @podcast, episodes: @podcast_episodes),
+      )
+    end
+
     set_surrogate_key_header "podcast_episodes", @podcast.record_key, "podcasts/#{@podcast.slug}",
                              *@podcast_episodes.map(&:record_key)
     render template: "podcast_episodes/index"
@@ -350,6 +374,18 @@ class StoriesController < ApplicationController
 
     @cover_image_url = @organization.cover_image_url if @organization.cover_image.present?
 
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::OrganizationBuilder.build(
+          organization: @organization,
+          org_page: @org_page,
+          pinned_stories: @pinned_stories,
+          stories: @stories,
+          canonical_url: canonical_agent_url,
+        ),
+      )
+    end
+
     if is_readme
       @readme_html = @org_page.processed_html
       @org_readme_show = true
@@ -388,6 +424,17 @@ class StoriesController < ApplicationController
 
     @profile = @user&.profile&.decorate || Profile.create(user: @user)&.decorate
 
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::UserBuilder.build(
+          user: @user,
+          profile: @profile,
+          pinned_stories: @pinned_stories,
+          stories: @stories,
+        ),
+      )
+    end
+
     set_user_json_ld unless internal_navigation? || user_signed_in?
 
     render template: "users/show"
@@ -396,6 +443,12 @@ class StoriesController < ApplicationController
   def handle_podcast_show
     set_surrogate_key_header @episode.record_key, @podcast.record_key, "podcasts/#{@podcast.slug}"
     @episode = @episode.decorate
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::PodcastBuilder.build_episode(podcast: @podcast, episode: @episode),
+      )
+    end
+
     @podcast_episode_show = true
     @comments_to_show_count = 25
     @comment = Comment.new
@@ -467,10 +520,21 @@ class StoriesController < ApplicationController
     redirect_article_to_custom_domain_if_needed
     return if performed?
 
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::ArticleBuilder.build(
+          article: @article,
+          comments_count: @comments_count,
+          collection_articles: @collection_articles,
+        ),
+      )
+    end
+
     render template: "articles/show"
   end
 
-  def assign_feed_stories
+  def assign_feed_stories(anonymous: false)
+    signed_in_feed = !anonymous && user_signed_in?
     if params[:timeframe].in?(Timeframe::FILTER_TIMEFRAMES)
       @stories = Articles::Feeds::Timeframe.call(params[:timeframe])
     elsif params[:feed_type] == "curated"
@@ -480,12 +544,12 @@ class StoriesController < ApplicationController
     elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
       base_relation = Articles::Feeds::Latest.call(minimum_score: Settings::UserExperience.home_feed_minimum_score, page: @page)
       score_minimum = Settings::UserExperience.index_minimum_score
-      author_id = current_user&.id || -1
+      author_id = (signed_in_feed ? current_user&.id : nil) || -1
       @stories = base_relation.where("articles.score >= ? OR articles.user_id = ?", score_minimum, author_id)
     else
       @default_home_feed = true
       feed = Articles::Feeds::LargeForemExperimental.new(page: @page, tag: params[:tag])
-      @featured_story, @stories = feed.featured_story_and_default_home_feed(user_signed_in: user_signed_in?)
+      @featured_story, @stories = feed.featured_story_and_default_home_feed(user_signed_in: signed_in_feed)
       @stories = @stories.to_a
       @stories = @stories.reject { |article| article.title == "[Boost]" }
     end
@@ -498,7 +562,7 @@ class StoriesController < ApplicationController
     feed_stories = [*@stories, @featured_story, @pinned_article].compact
     preload_context_notes(feed_stories)
     preload_reaction_counts(feed_stories)
-    preload_organizations(feed_stories) unless user_signed_in?
+    preload_organizations(feed_stories) unless signed_in_feed
   end
 
   def assign_article_show_variables

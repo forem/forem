@@ -31,7 +31,9 @@ class Billboard < ApplicationRecord
                                post_comments_mid
                                digest_first
                                digest_second
-                               external_feed].freeze
+                               external_feed
+                               agent_post
+                               agent_page].freeze
   ALLOWED_PLACEMENT_AREAS_HUMAN_READABLE = ["Sidebar Left (First Position)",
                                             "Sidebar Left (Second Position)",
                                             "Sidebar Right (Home first position)",
@@ -53,11 +55,17 @@ class Billboard < ApplicationRecord
                                             "Midway through the comment section",
                                             "Digest Email First",
                                             "Digest Email Second",
-                                            "External Feed"].freeze
+                                            "External Feed",
+                                            "Agent Page (Individual Post)",
+                                            "Agent Page (Home, Tag, Profile & General Pages)"].freeze
 
   # Placement areas shown on other sites, which load /bb/:placement_area from one of
   # Billboard.embed_origins and render the billboard in their own markup and styles.
   EMBEDDED_PLACEMENTS = %w[external_feed].freeze
+
+  # Placement areas rendered inline as Markdown or slim HTML inside AI agent pages
+  # (see AgentPages::AdProviders::BillboardProvider and docs/agent_pages.md).
+  AGENT_PLACEMENTS = %w[agent_post agent_page].freeze
 
   HOME_FEED_PLACEMENTS = %w[feed_first feed_second feed_third].freeze
   POST_PLACEMENTS = %w[post_fixed_bottom
@@ -396,6 +404,29 @@ class Billboard < ApplicationRecord
     self.class.human_readable_placement_area(placement_area)
   end
 
+  def agent_placement?
+    AGENT_PLACEMENTS.include?(placement_area)
+  end
+
+  def agent_disclosure_label
+    return custom_display_label.strip if custom_display_label.present?
+    return "Sponsored" if external?
+    if community?
+      return organization&.name.present? ? "From #{organization.name}" : "Community"
+    end
+
+    "Featured"
+  end
+
+  # Appends or updates `?bb=<id>` on Markdown links `[text](url)` so agent page citations
+  # and clicks carry standard Forem billboard attribution without mutating raw body_markdown.
+  def markdown_with_bb_param(markdown = body_markdown)
+    return "" if markdown.blank?
+    return markdown.to_s if id.blank?
+
+    rewrite_markdown_links(markdown.to_s)
+  end
+
   def validate_tag
     # check there are not too many tags
     return errors.add(:tag_list, I18n.t("models.article.too_many_tags")) if tag_list.size > MAX_TAG_LIST_SIZE
@@ -604,6 +635,104 @@ class Billboard < ApplicationRecord
   end
 
   private
+
+  def rewrite_markdown_links(text)
+    result = +""
+    cursor = 0
+    pattern = /(!?\[(?:\\.|[^\[\]]|\[[^\]]*\])*\]\()/
+
+    while (match = pattern.match(text, cursor))
+      result << text[cursor...match.end(0)]
+      cursor = match.end(0)
+      next if match[1].start_with?("!")
+
+      span = parse_markdown_link_destination(text, cursor)
+      next unless span
+
+      href, href_start, href_end = span
+      decoded_href = CGI.unescapeHTML(href)
+      result << text[cursor...href_start]
+      result << (decoded_href.start_with?("http://", "https://", "/") ? append_bb_query_param(decoded_href) : href)
+      cursor = href_end
+    end
+
+    result << text[cursor..]
+    result
+  end
+
+  def parse_markdown_link_destination(text, start_index)
+    i = start_index
+    i += 1 while i < text.length && (text[i] == " " || text[i] == "\t")
+    return if i >= text.length
+
+    if text[i] == "<"
+      parse_angle_link_destination(text, i)
+    else
+      parse_bare_link_destination(text, i)
+    end
+  end
+
+  def parse_angle_link_destination(text, open_index)
+    i = open_index + 1
+    while i < text.length
+      ch = text[i]
+      return if ["\n", "<"].include?(ch)
+
+      if ch == ">"
+        return unless link_closes_after?(text, i + 1)
+
+        return [text[(open_index + 1)...i], open_index + 1, i]
+      end
+
+      i += ch == "\\" && i + 1 < text.length ? 2 : 1
+    end
+    nil
+  end
+
+  def parse_bare_link_destination(text, href_start)
+    i = href_start
+    paren_depth = 0
+
+    while i < text.length
+      ch = text[i]
+      break if ch.match?(/\s/) || (ch == ")" && paren_depth.zero?)
+
+      if ch == "\\" && i + 1 < text.length
+        i += 2
+        next
+      end
+
+      paren_depth += 1 if ch == "("
+      paren_depth -= 1 if ch == ")"
+      i += 1
+    end
+
+    return unless paren_depth.zero? && i > href_start && link_closes_after?(text, i)
+
+    [text[href_start...i], href_start, i]
+  end
+
+  def link_closes_after?(text, index)
+    return false if index >= text.length
+    return true if text[index] == ")"
+
+    text[index..].match?(/\A\s+(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\((?:\\.|[^)])*\))?\s*\)/)
+  end
+
+  def append_bb_query_param(href)
+    uri = URI.parse(href)
+    existing_params = URI.decode_www_form(uri.query || "")
+    bb_index = existing_params.find_index { |param| param[0] == "bb" }
+    if bb_index
+      existing_params[bb_index][1] = id.to_s
+    else
+      existing_params << ["bb", id.to_s]
+    end
+    uri.query = URI.encode_www_form(existing_params)
+    uri.to_s
+  rescue URI::InvalidURIError
+    href
+  end
 
   # Billboards never contain legacy `{% runkit %}` embeds, so `processed_html_final` only applies
   # the Cloudflare Images domain rewrite.

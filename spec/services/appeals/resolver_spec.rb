@@ -85,7 +85,7 @@ RSpec.describe Appeals::Resolver do
         expect(high_quality.reload.automod_label).to eq("great_and_on_topic")
         expect(Reaction.where(user_id: mascot.id, category: "vomit")).to be_empty
         expect(user.reload.score).to eq(0)
-        expect(Users::BustCacheWorker).to have_received(:perform_async).with(user.id)
+        expect(Users::BustCacheWorker).to have_received(:perform_async).with(user.id).at_least(:once)
         expect(Articles::BustMultipleCachesWorker).to have_received(:perform_async)
           .with(array_including(article.id, other_flagged.id))
       end

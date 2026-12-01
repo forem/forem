@@ -113,6 +113,8 @@ namespace :forem_native do
     benchmark_enrich_image_attributes
     benchmark_notifications_reactions_comments
     benchmark_notifications_follow_mention_milestone_badge
+    benchmark_spam_detection
+    benchmark_agent_pages
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4325,6 +4327,144 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
       puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Spam::Handler, Ai::PhishingSignupCheck, and Settings::RateLimit spam detection kernels"
+  task benchmark_spam_detection: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    terms = ["free crypto", "buy backlinks", "forex signals", "instant loan", "gambling bonus"]
+    sample_text = ("Building scalable Ruby & Rust web applications with clean architecture. " * 20).freeze
+    html_links = Array.new(15) { |i| %(<p>See <a href="https://host#{i % 8}.example.com/path/#{i}">link</a></p>) }.join
+    profile_bio = "Senior platform engineer writing about Rust, Ruby on Rails, Postgres, and distributed systems."
+
+    legacy_terms = -> { Settings::RateLimit.__send__(:legacy_trigger_spam_for?, sample_text, terms) }
+    native_terms = -> { ForemNative.spam_text_matches_any_term_ci(sample_text, terms) }
+    raise "RateLimit parity mismatch!" unless native_terms.call == legacy_terms.call
+
+    legacy_obf = -> { Ai::PhishingSignupCheck.__send__(:legacy_unicode_obfuscated?, sample_text) }
+    native_obf = -> { ForemNative.spam_unicode_obfuscated(sample_text) }
+    raise "unicode_obfuscated parity mismatch!" unless native_obf.call == legacy_obf.call
+
+    legacy_norm = -> { Ai::PhishingSignupCheck.__send__(:legacy_normalize_obfuscated_text, sample_text) }
+    native_norm = -> { ForemNative.spam_normalize_obfuscated_text(sample_text) }
+    raise "normalize_obfuscated_text parity mismatch!" unless native_norm.call == legacy_norm.call
+
+    legacy_domains = -> { Spam::Handler.__send__(:legacy_extract_all_domains_from, html_links, limit: 25) }
+    native_domains = -> { ForemNative.spam_extract_html_link_domains(html_links, 25) }
+    raise "extract_html_link_domains parity mismatch!" unless native_domains.call == legacy_domains.call
+
+    legacy_profile = -> { Spam::Handler.__send__(:legacy_profile_spam_trigger_term_match?, profile_bio) }
+    native_profile = -> { ForemNative.spam_profile_trigger_term_match(profile_bio) }
+    raise "profile_spam_trigger_term_match parity mismatch!" unless native_profile.call == legacy_profile.call
+
+    [
+      ["RateLimit.trigger_spam_for?", legacy_terms, native_terms],
+      ["PhishingSignupCheck.unicode_obfuscated? (ASCII)", legacy_obf, native_obf],
+      ["PhishingSignupCheck.normalize_obfuscated_text (ASCII)", legacy_norm, native_norm],
+      ["Spam::Handler.extract_all_domains_from (15 links)", legacy_domains, native_domains],
+      ["Spam::Handler.profile_spam_trigger_term_match?", legacy_profile, native_profile],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark AgentPages path classification, Markdown normalization, and ad insertion kernels"
+  task benchmark_agent_pages: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    paths = %w[/ben/my-post /api/v1/articles /assets/app.js /t/rust /sitemap-0.xml].freeze
+    sample_md = <<~MD * 8
+      ## Architecture Overview
+
+      Watch {% youtube dQw4w9WgXcQ %} and check {% github forem/forem %} for details.
+
+      Inline `{% youtube skip_me %}` stays literal#{'  '}
+      while trailing spaces get cleaned.#{'   '}
+
+      ```ruby
+      {% cta https://example.com %} Literal {% endcta %}
+      puts "hello"
+      ```
+
+      {% details Expand notes %}
+      Hidden details content with\u00A0non-breaking space.
+      {% enddetails %}
+
+      {% cta https://dev.to/challenges %} Join Challenge {% endcta %}
+    MD
+    ad_md = "**Sponsored:** Build faster with Rust."
+    sample_html = Array.new(12) do |i|
+      "<p>Paragraph #{i} with &quot;quotes&quot; and &#39;ticks&#39; &amp; " \
+        "<a href=\"https://example.com/#{i}?a=1&amp;b=2\">link</a>.</p>"
+    end.join("\n\n")
+    ad_html = "<aside data-forem-agent-ad=\"true\" data-ad-source=\"billboard\">\n<p>Sponsored</p>\n</aside>"
+
+    legacy_paths = -> { paths.map { |p| AgentPages::Config.__send__(:legacy_excluded_path?, p) } }
+    native_paths = -> { paths.map { |p| ForemNative.agent_pages_excluded_path(p) } }
+    raise "excluded_path parity mismatch!" unless native_paths.call == legacy_paths.call
+
+    legacy_norm = lambda do
+      simplified = AgentPages::HtmlConverter.__send__(:legacy_simplify_liquid_tags, sample_md)
+      AgentPages::HtmlConverter.__send__(:legacy_tidy_markdown, simplified)
+    end
+    native_norm = -> { ForemNative.agent_pages_normalize_markdown_body(sample_md) }
+    raise "normalize_markdown_body parity mismatch!" unless native_norm.call == legacy_norm.call
+
+    inserter = AgentPages::MarkdownInserter.new(sample_md, ad_md, placement: "after_paragraph:2")
+    legacy_md_ad = -> { inserter.__send__(:legacy_insert) }
+    native_md_ad = -> { ForemNative.agent_pages_insert_markdown_ad(sample_md, ad_md, 2) }
+    raise "insert_markdown_ad parity mismatch!" unless native_md_ad.call == legacy_md_ad.call
+
+    legacy_html_ad = lambda do
+      fragment = Nokogiri::HTML5.fragment(sample_html)
+      paragraphs = fragment.children.select { |n| n.element? && n.name == "p" && n.text.strip.present? }
+      paragraphs[1].add_next_sibling("\n#{ad_html}\n")
+      fragment.to_html.strip
+    end
+    native_html_ad = -> { ForemNative.agent_pages_insert_html_ad(sample_html, ad_html, 2) }
+    raise "insert_html_ad parity mismatch!" unless native_html_ad.call == legacy_html_ad.call
+
+    [
+      ["AgentPages::Config.excluded_path? (5 paths)", legacy_paths, native_paths],
+      ["AgentPages::HtmlConverter.normalize_markdown_body", legacy_norm, native_norm],
+      ["AgentPages::MarkdownInserter#insert", legacy_md_ad, native_md_ad],
+      ["AgentPages::SlimHtmlRenderer#insert_ad_html", legacy_html_ad, native_html_ad],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|

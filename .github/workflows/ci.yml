@@ -79,7 +79,7 @@ jobs:
               --use-compress-program="zstd -T0 -1" \
               -cf /tmp/workspace.tar.zst .
       - name: Upload workspace artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-workspace-${{ github.run_id }}
           path: /tmp/workspace.tar.zst
@@ -239,13 +239,13 @@ jobs:
         id: rspec
         run: bin/knapsack_pro_rspec
       - name: Upload recovered RSpec retries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: ${{ steps.rspec.outcome == 'success' && hashFiles('tmp/rspec-retries/*.csv') != '' }}
         with:
           name: rspec-retries-${{ matrix.ci_node_index }}
           path: tmp/rspec-retries
       - name: Upload RSpec artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: rspec-artifacts-${{ matrix.ci_node_index }}
