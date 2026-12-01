@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :enrich_html_image_attributes
+  LATEST_NATIVE_SYMBOL = :build_comment_notification_bulk_upsert_sql
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -2710,6 +2710,65 @@ module ForemNative
 
       Native.build_article_notification_bulk_upsert_sql(
         user_ids, notifiable_type, subforem_id, action, user_fields, article_fields, org_fields,
+        now_sec, now_usec, returning_id ? true : false
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::Reactions::Send#reaction_json_data`.
+    # Accepts deduplicated reactor `users_flat` (stride 7), `siblings_flat` (stride 4),
+    # `recent_updated_sec`/`recent_updated_ms`, and `reactable_fields` (len 5).
+    def serialize_reaction_notification_json(users_flat, siblings_flat, recent_updated_sec, recent_updated_ms,
+                                             reactable_fields)
+      return unless Native.respond_to?(:serialize_reaction_notification_json)
+      return unless users_flat.is_a?(Array) && siblings_flat.is_a?(Array) && reactable_fields.is_a?(Array)
+
+      Native.serialize_reaction_notification_json(
+        users_flat, siblings_flat, recent_updated_sec, recent_updated_ms, reactable_fields
+      )
+    end
+
+    # Tier 2: Fused single-pass reaction notification JSON serializer + atomic PostgreSQL
+    # `INSERT ... ON CONFLICT DO UPDATE ... RETURNING "id"` SQL builder that preserves `read`
+    # unless `aggregated_siblings` grew.
+    def build_reaction_notification_upsert_sql(receiver_type, receiver_id, subforem_id,
+                                               users_flat, siblings_flat,
+                                               recent_updated_sec, recent_updated_ms,
+                                               reactable_fields, now_sec, now_usec)
+      return unless Native.respond_to?(:build_reaction_notification_upsert_sql)
+      return unless utf8_compatible_string?(receiver_type) && valid_i64_integer?(receiver_id)
+      return unless users_flat.is_a?(Array) && siblings_flat.is_a?(Array) && reactable_fields.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_reaction_notification_upsert_sql(
+        receiver_type, receiver_id, subforem_id,
+        users_flat, siblings_flat,
+        recent_updated_sec, recent_updated_ms,
+        reactable_fields, now_sec, now_usec
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::NewComment::Send`.
+    # Matches `ActiveSupport::JSON.encode({ user: user_data(...), comment: comment_data(...) })`.
+    def serialize_comment_notification_json(user_fields, comment_fields, ancestors_flat)
+      return unless Native.respond_to?(:serialize_comment_notification_json)
+      return unless user_fields.is_a?(Array) && comment_fields.is_a?(Array) && ancestors_flat.is_a?(Array)
+
+      Native.serialize_comment_notification_json(user_fields, comment_fields, ancestors_flat)
+    end
+
+    # Tier 2: Fused single-pass comment notification JSON serializer + PostgreSQL `unnest`
+    # bulk upsert SQL builder (`action IS NULL`) in a single FFI call.
+    def build_comment_notification_bulk_upsert_sql(user_ids, notifiable_type, subforem_id,
+                                                   user_fields, comment_fields, ancestors_flat,
+                                                   now_sec, now_usec, returning_id: false)
+      return unless Native.respond_to?(:build_comment_notification_bulk_upsert_sql)
+      return unless user_ids.is_a?(Array) && utf8_compatible_string?(notifiable_type)
+      return unless user_fields.is_a?(Array) && comment_fields.is_a?(Array) && ancestors_flat.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_comment_notification_bulk_upsert_sql(
+        user_ids, notifiable_type, subforem_id,
+        user_fields, comment_fields, ancestors_flat,
         now_sec, now_usec, returning_id ? true : false
       )
     end

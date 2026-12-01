@@ -206,4 +206,24 @@ RSpec.describe Notifications::Reactions::Send, type: :service do
       expect(notification.notifiable).to eq(article)
     end
   end
+
+  context "when an existing notification was already read" do
+    let!(:existing_notification) do
+      described_class.call(reaction_data(article_reaction), user)
+      Notification.find_by!(user: user, notifiable: article, action: "Reaction").tap do |n|
+        n.update_column(:read, true)
+      end
+    end
+
+    it "keeps read=true when siblings count does not grow" do
+      described_class.call(reaction_data(article_reaction), user)
+      expect(existing_notification.reload.read).to be(true)
+    end
+
+    it "resets read=false when a new sibling reaction is added" do
+      create(:reaction, reactable: article, user: user3)
+      described_class.call(reaction_data(article_reaction), user)
+      expect(existing_notification.reload.read).to be(false)
+    end
+  end
 end

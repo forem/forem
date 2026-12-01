@@ -14226,4 +14226,327 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".serialize_reaction_notification_json and .build_reaction_notification_upsert_sql" do
+    def legacy_reaction_notification_json(users, siblings, recent_updated_at, reactable)
+      build_user = lambda do |u|
+        {
+          id: u[:id],
+          class: { name: "User" },
+          name: u[:name],
+          username: u[:username],
+          path: "/#{u[:username]}",
+          profile_image_90: u[:profile_image_90],
+          comments_count: u[:comments_count],
+          created_at: u[:created_at]
+        }
+      end
+
+      recent = siblings.first
+      recent_user = users[recent[:user_idx]]
+      payload = {
+        user: build_user.call(recent_user),
+        reaction: {
+          category: recent[:category],
+          reactable_type: reactable[:reactable_type],
+          reactable_id: reactable[:id],
+          reactable: {
+            path: reactable[:path],
+            title: reactable[:title],
+            class: { name: reactable[:class_name] }
+          },
+          aggregated_siblings: siblings.map do |s|
+            {
+              category: s[:category],
+              created_at: s[:created_at],
+              user: build_user.call(users[s[:user_idx]])
+            }
+          end,
+          updated_at: recent_updated_at
+        }
+      }
+      ActiveSupport::JSON.encode(payload)
+    end
+
+    def pack_reaction_users(users)
+      flat = []
+      users.each do |u|
+        sec = u[:created_at]&.tv_sec
+        ms = u[:created_at] ? (u[:created_at].nsec / 1_000_000) : nil
+        flat.push(u[:id], u[:name], u[:username], u[:profile_image_90], u[:comments_count], sec, ms)
+      end
+      flat
+    end
+
+    def pack_reaction_siblings(siblings)
+      flat = []
+      siblings.each do |s|
+        sec = s[:created_at]&.tv_sec
+        ms = s[:created_at] ? (s[:created_at].nsec / 1_000_000) : nil
+        flat.push(s[:category], sec, ms, s[:user_idx])
+      end
+      flat
+    end
+
+    it "returns nil for out-of-domain inputs" do
+      users_flat = [1, "Ada", "ada", "https://cdn.example/a.png", 2, 1_700_000_000, 0]
+      siblings_flat = ["like", 1_700_000_100, 0, 0]
+      reactable = [42, "Article", "/u/post", "Post", "Article"]
+
+      expect(described_class.serialize_reaction_notification_json(
+               users_flat, [], 1_700_000_100, 0, reactable
+             )).to be_nil
+      expect(described_class.serialize_reaction_notification_json(
+               users_flat, ["like", 1, 0, 5], 1_700_000_100, 0, reactable
+             )).to be_nil
+      expect(described_class.build_reaction_notification_upsert_sql(
+               "InvalidType", 1, nil, users_flat, siblings_flat, 1_700_000_100, 0, reactable, 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_reaction_notification_upsert_sql(
+               "User", 0, nil, users_flat, siblings_flat, 1_700_000_100, 0, reactable, 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_reaction_notification_upsert_sql(
+               "User", 1, -1, users_flat, siblings_flat, 1_700_000_100, 0, reactable, 1_700_000_200, 0
+             )).to be_nil
+      bad_reactable = [42, "Art\0icle", "/u/post", "Title", "Article"]
+      expect(described_class.build_reaction_notification_upsert_sql(
+               "User", 1, nil, users_flat, siblings_flat, 1_700_000_100, 0, bad_reactable, 1_700_000_200, 0
+             )).to be_nil
+    end
+
+    it "matches ActiveSupport::JSON.encode and builds valid SQL across 1,000 randomized inputs" do
+      rng = Random.new(424_242)
+      categories = %w[like unicorn exploding_head raised_hands fire]
+      names = ["Ada Lovelace", "O'Connor <Admin>", "José & Maria 🚀", "Quote \"Name\"\u2028Line", nil, ""]
+      usernames = %w[ada oconnor jose_dev dev_user]
+      titles = ["Hello <world> & 'friends'", "Comment title 🚀 \"quoted\"", "Plain post", nil]
+      types = %w[Article Comment]
+
+      1_000.times do |i|
+        user_count = rng.rand(1..6)
+        users = Array.new(user_count) do |idx|
+          {
+            id: idx + 1,
+            name: names.sample(random: rng),
+            username: usernames.sample(random: rng),
+            profile_image_90: rng.rand(4).zero? ? nil : "https://cdn.example.com/u/#{idx}.png?w=90&h=90",
+            comments_count: rng.rand(0..500),
+            created_at: if rng.rand(5).zero?
+                          nil
+                        else
+                          Time.at(rng.rand(1_500_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+                        end
+          }
+        end
+
+        sibling_count = rng.rand(1..12)
+        siblings = Array.new(sibling_count) do
+          {
+            category: categories.sample(random: rng),
+            created_at: Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc,
+            user_idx: rng.rand(0...user_count)
+          }
+        end
+
+        recent_updated = Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+        rtype = types.sample(random: rng)
+        reactable = {
+          id: rng.rand(1..100_000),
+          reactable_type: rtype,
+          path: "/user/item-#{i}",
+          title: titles.sample(random: rng),
+          class_name: rtype
+        }
+
+        users_flat = pack_reaction_users(users)
+        siblings_flat = pack_reaction_siblings(siblings)
+        reactable_fields = [
+          reactable[:id], reactable[:reactable_type], reactable[:path], reactable[:title], reactable[:class_name]
+        ]
+
+        actual_json = described_class.serialize_reaction_notification_json(
+          users_flat, siblings_flat, recent_updated.tv_sec, recent_updated.nsec / 1_000_000, reactable_fields
+        )
+        expected_json = legacy_reaction_notification_json(users, siblings, recent_updated, reactable)
+        expect(actual_json).to eq(expected_json), "reaction json mismatch on iteration #{i}"
+
+        receiver_type = rng.rand(2).zero? ? "User" : "Organization"
+        receiver_col = receiver_type == "User" ? "user_id" : "organization_id"
+        subforem_id = rng.rand(3).zero? ? nil : rng.rand(0..5)
+        now_sec = rng.rand(1_700_000_000..1_800_000_000)
+        now_usec = rng.rand(0..999_999)
+
+        sql = described_class.build_reaction_notification_upsert_sql(
+          receiver_type, rng.rand(1..50_000), subforem_id,
+          users_flat, siblings_flat,
+          recent_updated.tv_sec, recent_updated.nsec / 1_000_000,
+          reactable_fields, now_sec, now_usec
+        )
+        expect(sql).to start_with(%{INSERT INTO "notifications" ("#{receiver_col}",})
+        conflict_target = %{ON CONFLICT ("#{receiver_col}","notifiable_id","notifiable_type","action")}
+        expect(sql).to include("#{conflict_target} WHERE (action IS NOT NULL) DO UPDATE SET")
+        expect(sql).to include("CASE WHEN #{sibling_count} > CASE WHEN jsonb_typeof(")
+        expect(sql).to include(expected_json.gsub("'", "''"))
+        expect(sql).to end_with(' RETURNING "id"')
+      end
+    end
+  end
+
+  describe ".serialize_comment_notification_json and .build_comment_notification_bulk_upsert_sql" do
+    def legacy_comment_notification_json(user, comment, ancestors)
+      payload = {
+        user: {
+          id: user[:id],
+          class: { name: "User" },
+          name: user[:name],
+          username: user[:username],
+          path: user[:path],
+          profile_image_90: user[:profile_image_90],
+          comments_count: user[:comments_count],
+          created_at: user[:created_at]
+        },
+        comment: {
+          id: comment[:id],
+          class: { name: "Comment" },
+          path: comment[:path],
+          processed_html: comment[:processed_html],
+          created_at: comment[:created_at],
+          updated_at: comment[:updated_at],
+          ancestry: comment[:ancestry],
+          depth: comment[:depth],
+          ancestors: ancestors.map do |anc|
+            {
+              id: anc[:id],
+              title: anc[:title],
+              path: anc[:path],
+              ancestry: anc[:ancestry],
+              depth: anc[:depth],
+              user: {
+                username: anc[:user_username],
+                name: anc[:user_name]
+              }
+            }
+          end,
+          commentable: {
+            id: comment[:commentable_id],
+            title: comment[:commentable_title],
+            path: comment[:commentable_path],
+            class: { name: comment[:commentable_class_name] }
+          }
+        }
+      }
+      ActiveSupport::JSON.encode(payload)
+    end
+
+    it "returns nil for out-of-domain inputs" do
+      user_fields = [1, "Bob", "bob", "/bob", "https://cdn.example/b.png", 1, 1_700_000_000, 0]
+      comment_fields = [
+        10, "/bob/comment/a", "<p>Hi</p>", 1_700_000_100, 0, 1_700_000_100, 0,
+        nil, 0, 5, "Post", "/a/post", "Article"
+      ]
+
+      expect(described_class.serialize_comment_notification_json([1], comment_fields, [])).to be_nil
+      expect(described_class.serialize_comment_notification_json(user_fields, comment_fields, [1, 2])).to be_nil
+      expect(described_class.build_comment_notification_bulk_upsert_sql(
+               [], "Comment", 1, user_fields, comment_fields, [], 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_comment_notification_bulk_upsert_sql(
+               [1, 0], "Comment", 1, user_fields, comment_fields, [], 1_700_000_200, 0
+             )).to be_nil
+    end
+
+    it "matches ActiveSupport::JSON.encode and builds valid SQL across 1,000 randomized inputs" do
+      rng = Random.new(424_242)
+      html_samples = [
+        "<p>Hello & welcome!</p>",
+        "<p>It's a <code><script>alert('x')</script></code> test 🚀</p>",
+        "<p>Line\u2028break\u2029here &amp; \"quotes\"</p>",
+        "",
+        nil,
+      ]
+      titles = ["Parent <title> & 'quote'", "Simple Title", "Emoji 🎉", nil]
+
+      1_000.times do |i|
+        u_created = if rng.rand(5).zero?
+                      nil
+                    else
+                      Time.at(rng.rand(1_500_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+                    end
+        c_created = Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+        c_updated = Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+
+        user = {
+          id: rng.rand(1..50_000),
+          name: "User #{i} <O'Neil>",
+          username: "user_#{i}",
+          path: "/user_#{i}",
+          profile_image_90: "https://cdn.example.com/#{i}.png",
+          comments_count: rng.rand(0..200),
+          created_at: u_created
+        }
+
+        depth = rng.rand(0..3)
+        ancestors = Array.new(depth) do |d|
+          {
+            id: 100 + d,
+            title: titles.sample(random: rng),
+            path: "/anc_#{d}/comment/#{d}",
+            ancestry: d.zero? ? nil : (100...(100 + d)).to_a.join("/"),
+            depth: d,
+            user_username: "anc_#{d}",
+            user_name: "Ancestor <#{d}>"
+          }
+        end
+
+        comment = {
+          id: 1_000 + i,
+          path: "/user_#{i}/comment/x#{i}",
+          processed_html: html_samples.sample(random: rng),
+          created_at: c_created,
+          updated_at: c_updated,
+          ancestry: depth.zero? ? nil : (100...(100 + depth)).to_a.join("/"),
+          depth: depth,
+          commentable_id: rng.rand(1..10_000),
+          commentable_title: titles.sample(random: rng),
+          commentable_path: "/author/article-#{i}",
+          commentable_class_name: "Article"
+        }
+
+        user_fields = [
+          user[:id], user[:name], user[:username], user[:path],
+          user[:profile_image_90], user[:comments_count],
+          u_created&.tv_sec, u_created ? (u_created.nsec / 1_000_000) : nil
+        ]
+        comment_fields = [
+          comment[:id], comment[:path], comment[:processed_html],
+          c_created.tv_sec, c_created.nsec / 1_000_000,
+          c_updated.tv_sec, c_updated.nsec / 1_000_000,
+          comment[:ancestry], comment[:depth],
+          comment[:commentable_id], comment[:commentable_title],
+          comment[:commentable_path], comment[:commentable_class_name]
+        ]
+        ancestors_flat = []
+        ancestors.each do |a|
+          ancestors_flat.push(a[:id], a[:title], a[:path], a[:ancestry], a[:depth], a[:user_username], a[:user_name])
+        end
+
+        actual_json = described_class.serialize_comment_notification_json(user_fields, comment_fields, ancestors_flat)
+        expected_json = legacy_comment_notification_json(user, comment, ancestors)
+        expect(actual_json).to eq(expected_json), "comment json mismatch on iteration #{i}"
+
+        recipient_ids = Array.new(rng.rand(1..5)) { rng.rand(1..10) }
+        sql = described_class.build_comment_notification_bulk_upsert_sql(
+          recipient_ids, "Comment", rng.rand(3).zero? ? nil : rng.rand(0..5),
+          user_fields, comment_fields, ancestors_flat,
+          rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999),
+          returning_id: rng.rand(2).zero?
+        )
+        expect(sql).to include("FROM unnest(ARRAY[#{recipient_ids.uniq.join(',')}]::bigint[]) AS u_id")
+        expect(sql).to include('ON CONFLICT ("user_id","notifiable_id","notifiable_type") ' \
+                               'WHERE (action IS NULL) DO NOTHING')
+        expect(sql).not_to include("DO UPDATE")
+        expect(sql).to include(expected_json.gsub("'", "''"))
+      end
+    end
+  end
 end

@@ -18,28 +18,33 @@ module Notifications
       def call
         return if comment.score.negative?
 
-        user_ids = Set.new(comment_user_ids + subscribed_user_ids + top_level_user_ids + author_subscriber_user_ids)
+        user_ids = Set.new(comment_user_ids + subscribed_notification_user_ids)
         user_ids.delete(comment.user_id)
 
-        json_data = {
-          user: user_data(comment.user),
-          comment: comment_data(comment)
-        }
-
-        user_ids.each do |user_id|
-          Notification.create(
-            user_id: user_id,
-            notifiable_id: comment.id,
-            notifiable_type: comment.class.name,
-            subforem_id: comment.commentable.subforem_id,
-            action: nil,
-            json_data: json_data,
+        recipient_ids = user_ids.to_a
+        if recipient_ids.any?
+          bulk_sql = Notifications.comment_bulk_upsert_sql(
+            user_ids: recipient_ids,
+            comment: comment,
+            now: Time.current,
           )
+          if bulk_sql
+            result = Notification.connection.exec_query("#{bulk_sql} RETURNING \"user_id\"", "Notification Bulk Upsert")
+            inserted_user_ids = result.rows.map { |row| row[0].to_i }
+            if inserted_user_ids.any?
+              # The raw bulk insert bypasses `after_commit :cleanup_old_notifications`.
+              ActiveRecord.after_all_transactions_commit do
+                inserted_user_ids.each { |user_id| Notification.schedule_cleanup_for(user_id) }
+              end
+            end
+          else
+            legacy_create_user_notifications(recipient_ids)
+          end
         end
 
         # Send PNs using Rpush - respecting users' notification delivery settings
         targets = User.joins(:notification_setting)
-          .where(id: user_ids, notification_setting: { mobile_comment_notifications: true }).ids
+          .where(id: recipient_ids, notification_setting: { mobile_comment_notifications: true }).ids
 
         PushNotifications::Send.call(
           user_ids: targets,
@@ -60,7 +65,7 @@ module Notifications
           notifiable_id: comment.id,
           notifiable_type: comment.class.name,
           action: nil,
-          json_data: json_data,
+          json_data: build_json_data,
         )
         # no push notifications for organizations yet
       end
@@ -69,30 +74,41 @@ module Notifications
 
       attr_reader :comment
 
-      def user_ids_for(config_name)
+      def build_json_data
+        @build_json_data ||= {
+          user: user_data(comment.user),
+          comment: comment_data(comment)
+        }
+      end
+
+      def legacy_create_user_notifications(recipient_ids)
+        json_data = build_json_data
+        recipient_ids.each do |user_id|
+          Notification.create(
+            user_id: user_id,
+            notifiable_id: comment.id,
+            notifiable_type: comment.class.name,
+            subforem_id: comment.commentable.subforem_id,
+            action: nil,
+            json_data: json_data,
+          )
+        end
+      end
+
+      def subscribed_notification_user_ids
+        configs = ["all_comments"]
+        configs << "top_level_comments" if comment.ancestry.blank?
+        configs << "only_author_comments" if comment.user_id == comment.commentable.user_id
+
         NotificationSubscription
-          .where(notifiable_id: comment.commentable_id, notifiable_type: "Article", config: config_name)
+          .where(notifiable_id: comment.commentable_id, notifiable_type: "Article", config: configs)
           .pluck(:user_id)
       end
 
       def comment_user_ids
+        return [] if comment.ancestry.blank?
+
         comment.ancestors.where(receive_notifications: true).pluck(:user_id)
-      end
-
-      def subscribed_user_ids
-        user_ids_for("all_comments")
-      end
-
-      def top_level_user_ids
-        return [] if comment.ancestry.present?
-
-        user_ids_for("top_level_comments")
-      end
-
-      def author_subscriber_user_ids
-        return [] if comment.user_id != comment.commentable.user_id
-
-        user_ids_for("only_author_comments")
       end
     end
   end

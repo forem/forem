@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use crate::api_articles::write_utc_iso8601_millis;
-use crate::json::write_json_string;
+use crate::json::{write_json_string, write_json_string_inner};
 use crate::metal::{push_quoted_nullable_sql_str, push_quoted_utc_timestamp};
 
 /// Flat representation of `Notifications.user_data(user)`.
@@ -76,6 +76,10 @@ pub struct NotificationBulkUpsert<'a> {
     pub now_sec: i64,
     pub now_usec: u32,
     pub returning_id: bool,
+    /// When `true`, emits `ON CONFLICT (...) DO NOTHING` so redelivered jobs leave
+    /// existing rows (and their `created_at` retention age) untouched, matching the
+    /// legacy `Notification.create` uniqueness-validation behavior.
+    pub skip_existing: bool,
 }
 
 #[inline]
@@ -306,7 +310,17 @@ pub fn build_notification_bulk_upsert_sql(params: &NotificationBulkUpsert<'_>) -
         }
     }
 
-    if params.action.is_some() {
+    if params.skip_existing {
+        if params.action.is_some() {
+            out.push_str(
+                "]::bigint[]) AS u_id ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\",\"action\") WHERE (action IS NOT NULL) DO NOTHING",
+            );
+        } else {
+            out.push_str(
+                "]::bigint[]) AS u_id ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING",
+            );
+        }
+    } else if params.action.is_some() {
         out.push_str(
             "]::bigint[]) AS u_id ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\",\"action\") WHERE (action IS NOT NULL) DO UPDATE SET \"subforem_id\"=excluded.\"subforem_id\",\"json_data\"=excluded.\"json_data\",\"created_at\"=excluded.\"created_at\",\"notified_at\"=excluded.\"notified_at\",\"updated_at\"=excluded.\"updated_at\"",
         );
@@ -352,6 +366,381 @@ pub fn build_article_notification_bulk_upsert_sql(
         now_sec,
         now_usec,
         returning_id,
+        skip_existing: false,
+    })
+}
+
+/// Deduplicated reactor user record for `Notifications::Reactions::Send`.
+///
+/// `path` is streamed directly as `"/#{username}"` to avoid allocating per-user path strings.
+#[derive(Debug, Clone, Copy)]
+pub struct ReactionNotificationUser<'a> {
+    pub id: Option<i64>,
+    pub name: Option<&'a str>,
+    pub username: Option<&'a str>,
+    pub profile_image_90: Option<&'a str>,
+    pub comments_count: Option<i64>,
+    pub created_at: Option<(i64, u32)>,
+}
+
+/// Single sibling reaction entry pointing to a deduplicated reactor user by index.
+#[derive(Debug, Clone, Copy)]
+pub struct ReactionNotificationSibling<'a> {
+    pub category: Option<&'a str>,
+    pub created_at: Option<(i64, u32)>,
+    pub user_idx: usize,
+}
+
+/// Reactable metadata (`Article` or `Comment`) for reaction notifications.
+#[derive(Debug, Clone, Copy)]
+pub struct ReactionNotificationReactable<'a> {
+    pub id: i64,
+    pub reactable_type: &'a str,
+    pub path: Option<&'a str>,
+    pub title: Option<&'a str>,
+    pub class_name: &'a str,
+}
+
+/// Combined payload for `Notifications::Reactions::Send`.
+#[derive(Debug, Clone, Copy)]
+pub struct ReactionNotificationPayload<'a> {
+    pub users: &'a [ReactionNotificationUser<'a>],
+    pub siblings: &'a [ReactionNotificationSibling<'a>],
+    pub recent_updated_at: Option<(i64, u32)>,
+    pub reactable: ReactionNotificationReactable<'a>,
+}
+
+#[inline]
+fn write_reaction_user_json(out: &mut String, u: &ReactionNotificationUser<'_>) -> bool {
+    out.push_str("{\"id\":");
+    write_opt_i64(out, u.id);
+    out.push_str(",\"class\":{\"name\":\"User\"},\"name\":");
+    write_opt_str(out, u.name);
+    out.push_str(",\"username\":");
+    write_opt_str(out, u.username);
+    out.push_str(",\"path\":\"/");
+    if let Some(username) = u.username {
+        write_json_string_inner(out, username, true);
+    }
+    out.push_str("\",\"profile_image_90\":");
+    write_opt_str(out, u.profile_image_90);
+    out.push_str(",\"comments_count\":");
+    write_opt_i64(out, u.comments_count);
+    out.push_str(",\"created_at\":");
+    if !write_opt_utc_millis(out, u.created_at) {
+        return false;
+    }
+    out.push('}');
+    true
+}
+
+/// Streams `Notifications::Reactions::Send#reaction_json_data` into `out`.
+///
+/// Returns `false` if `siblings` is empty, any `user_idx` is out of bounds, or any
+/// timestamp is outside the valid UTC millisecond domain.
+pub fn write_reaction_notification_json(
+    out: &mut String,
+    payload: &ReactionNotificationPayload<'_>,
+) -> bool {
+    let Some(recent) = payload.siblings.first() else {
+        return false;
+    };
+    let Some(recent_user) = payload.users.get(recent.user_idx) else {
+        return false;
+    };
+
+    out.push_str("{\"user\":");
+    if !write_reaction_user_json(out, recent_user) {
+        return false;
+    }
+
+    let r = &payload.reactable;
+    out.push_str(",\"reaction\":{\"category\":");
+    write_opt_str(out, recent.category);
+    out.push_str(",\"reactable_type\":");
+    write_json_string(out, r.reactable_type, true);
+    out.push_str(",\"reactable_id\":");
+    let _ = write!(out, "{}", r.id);
+    out.push_str(",\"reactable\":{\"path\":");
+    write_opt_str(out, r.path);
+    out.push_str(",\"title\":");
+    write_opt_str(out, r.title);
+    out.push_str(",\"class\":{\"name\":");
+    write_json_string(out, r.class_name, true);
+    out.push_str("}},\"aggregated_siblings\":[");
+
+    for (idx, sibling) in payload.siblings.iter().enumerate() {
+        let Some(u) = payload.users.get(sibling.user_idx) else {
+            return false;
+        };
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"category\":");
+        write_opt_str(out, sibling.category);
+        out.push_str(",\"created_at\":");
+        if !write_opt_utc_millis(out, sibling.created_at) {
+            return false;
+        }
+        out.push_str(",\"user\":");
+        if !write_reaction_user_json(out, u) {
+            return false;
+        }
+        out.push('}');
+    }
+
+    out.push_str("],\"updated_at\":");
+    if !write_opt_utc_millis(out, payload.recent_updated_at) {
+        return false;
+    }
+    out.push_str("}}");
+    true
+}
+
+/// Tier 1 primitive: serializes `Notifications::Reactions::Send#reaction_json_data`
+/// into a single pre-sized JSON `String` matching `ActiveSupport::JSON.encode`.
+pub fn serialize_reaction_notification_json(
+    payload: &ReactionNotificationPayload<'_>,
+) -> Option<String> {
+    if payload.siblings.is_empty() {
+        return None;
+    }
+    let estimated_cap = 512 + payload.siblings.len().saturating_mul(280);
+    let mut out = String::with_capacity(estimated_cap);
+    if !write_reaction_notification_json(&mut out, payload) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Tier 2 fused single-pass kernel: serializes the reaction notification `json_data`
+/// and constructs a single atomic PostgreSQL `INSERT ... ON CONFLICT (...) DO UPDATE`
+/// statement that updates `read = FALSE` only when `aggregated_siblings` grew, eliminating
+/// `Notification.find_or_initialize_by` and full old-`json_data` deserialization.
+#[allow(clippy::too_many_arguments)]
+pub fn build_reaction_notification_upsert_sql(
+    receiver_type: &str,
+    receiver_id: i64,
+    subforem_id: Option<i64>,
+    payload: &ReactionNotificationPayload<'_>,
+    now_sec: i64,
+    now_usec: u32,
+) -> Option<String> {
+    let receiver_col = match receiver_type {
+        "User" => "user_id",
+        "Organization" => "organization_id",
+        _ => return None,
+    };
+    if receiver_id <= 0 || payload.reactable.id <= 0 || payload.reactable.reactable_type.is_empty()
+    {
+        return None;
+    }
+    if let Some(sid) = subforem_id {
+        if sid < 0 {
+            return None;
+        }
+    }
+    if payload.siblings.is_empty() {
+        return None;
+    }
+
+    let json_data = serialize_reaction_notification_json(payload)?;
+
+    let mut ts_buf = String::with_capacity(30);
+    push_quoted_utc_timestamp(&mut ts_buf, now_sec, now_usec)?;
+
+    let mut out = String::with_capacity(768 + json_data.len());
+    out.push_str("INSERT INTO \"notifications\" (\"");
+    out.push_str(receiver_col);
+    out.push_str(
+        "\",\"notifiable_id\",\"notifiable_type\",\"subforem_id\",\"action\",\"json_data\",\"read\",\"created_at\",\"notified_at\",\"updated_at\") VALUES (",
+    );
+    let _ = write!(out, "{receiver_id}, {}, ", payload.reactable.id);
+    push_quoted_nullable_sql_str(&mut out, Some(payload.reactable.reactable_type))?;
+    out.push_str(", ");
+    match subforem_id {
+        Some(sid) => {
+            let _ = write!(out, "{sid}");
+        }
+        None => out.push_str("NULL"),
+    }
+    out.push_str(", 'Reaction', ");
+    push_quoted_nullable_sql_str(&mut out, Some(&json_data))?;
+    out.push_str("::jsonb, FALSE, ");
+    out.push_str(&ts_buf);
+    out.push_str(", ");
+    out.push_str(&ts_buf);
+    out.push_str(", ");
+    out.push_str(&ts_buf);
+    out.push_str(") ON CONFLICT (\"");
+    out.push_str(receiver_col);
+    out.push_str(
+        "\",\"notifiable_id\",\"notifiable_type\",\"action\") WHERE (action IS NOT NULL) DO UPDATE SET \"subforem_id\"=excluded.\"subforem_id\",\"json_data\"=excluded.\"json_data\",\"notified_at\"=excluded.\"notified_at\",\"updated_at\"=excluded.\"updated_at\",\"read\"=CASE WHEN ",
+    );
+    let _ = write!(out, "{}", payload.siblings.len());
+    out.push_str(
+        " > CASE WHEN jsonb_typeof(\"notifications\".\"json_data\"->'reaction'->'aggregated_siblings') = 'array' THEN jsonb_array_length(\"notifications\".\"json_data\"->'reaction'->'aggregated_siblings') ELSE 0 END THEN FALSE ELSE \"notifications\".\"read\" END RETURNING \"id\"",
+    );
+
+    Some(out)
+}
+
+/// Ancestor comment entry for `Notifications.comment_data`.
+#[derive(Debug, Clone, Copy)]
+pub struct NotificationCommentAncestor<'a> {
+    pub id: Option<i64>,
+    pub title: Option<&'a str>,
+    pub path: Option<&'a str>,
+    pub ancestry: Option<&'a str>,
+    pub depth: Option<i64>,
+    pub user_username: Option<&'a str>,
+    pub user_name: Option<&'a str>,
+}
+
+/// Flat representation of `Notifications.comment_data(comment)`.
+#[derive(Debug, Clone, Copy)]
+pub struct NotificationCommentData<'a> {
+    pub id: Option<i64>,
+    pub path: Option<&'a str>,
+    pub processed_html: Option<&'a str>,
+    pub created_at: Option<(i64, u32)>,
+    pub updated_at: Option<(i64, u32)>,
+    pub ancestry: Option<&'a str>,
+    pub depth: Option<i64>,
+    pub ancestors: &'a [NotificationCommentAncestor<'a>],
+    pub commentable_id: Option<i64>,
+    pub commentable_title: Option<&'a str>,
+    pub commentable_path: Option<&'a str>,
+    pub commentable_class_name: Option<&'a str>,
+}
+
+/// Combined payload for `Notifications::NewComment::Send`.
+#[derive(Debug, Clone, Copy)]
+pub struct CommentNotificationPayload<'a> {
+    pub user: NotificationUserData<'a>,
+    pub comment: NotificationCommentData<'a>,
+}
+
+/// Streams `{ user: ..., comment: ... }` matching `Notifications.user_data` + `Notifications.comment_data`.
+pub fn write_comment_notification_json(
+    out: &mut String,
+    payload: &CommentNotificationPayload<'_>,
+) -> bool {
+    let u = &payload.user;
+    let c = &payload.comment;
+
+    out.push_str("{\"user\":{\"id\":");
+    write_opt_i64(out, u.id);
+    out.push_str(",\"class\":{\"name\":\"User\"},\"name\":");
+    write_opt_str(out, u.name);
+    out.push_str(",\"username\":");
+    write_opt_str(out, u.username);
+    out.push_str(",\"path\":");
+    write_opt_str(out, u.path);
+    out.push_str(",\"profile_image_90\":");
+    write_opt_str(out, u.profile_image_90);
+    out.push_str(",\"comments_count\":");
+    write_opt_i64(out, u.comments_count);
+    out.push_str(",\"created_at\":");
+    if !write_opt_utc_millis(out, u.created_at) {
+        return false;
+    }
+
+    out.push_str("},\"comment\":{\"id\":");
+    write_opt_i64(out, c.id);
+    out.push_str(",\"class\":{\"name\":\"Comment\"},\"path\":");
+    write_opt_str(out, c.path);
+    out.push_str(",\"processed_html\":");
+    write_opt_str(out, c.processed_html);
+    out.push_str(",\"created_at\":");
+    if !write_opt_utc_millis(out, c.created_at) {
+        return false;
+    }
+    out.push_str(",\"updated_at\":");
+    if !write_opt_utc_millis(out, c.updated_at) {
+        return false;
+    }
+    out.push_str(",\"ancestry\":");
+    write_opt_str(out, c.ancestry);
+    out.push_str(",\"depth\":");
+    write_opt_i64(out, c.depth);
+    out.push_str(",\"ancestors\":[");
+
+    for (idx, anc) in c.ancestors.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"id\":");
+        write_opt_i64(out, anc.id);
+        out.push_str(",\"title\":");
+        write_opt_str(out, anc.title);
+        out.push_str(",\"path\":");
+        write_opt_str(out, anc.path);
+        out.push_str(",\"ancestry\":");
+        write_opt_str(out, anc.ancestry);
+        out.push_str(",\"depth\":");
+        write_opt_i64(out, anc.depth);
+        out.push_str(",\"user\":{\"username\":");
+        write_opt_str(out, anc.user_username);
+        out.push_str(",\"name\":");
+        write_opt_str(out, anc.user_name);
+        out.push_str("}}");
+    }
+
+    out.push_str("],\"commentable\":{\"id\":");
+    write_opt_i64(out, c.commentable_id);
+    out.push_str(",\"title\":");
+    write_opt_str(out, c.commentable_title);
+    out.push_str(",\"path\":");
+    write_opt_str(out, c.commentable_path);
+    out.push_str(",\"class\":{\"name\":");
+    write_opt_str(out, c.commentable_class_name);
+    out.push_str("}}}}");
+    true
+}
+
+/// Tier 1 primitive: serializes `{ user: ..., comment: ... }` into a single pre-sized JSON `String`.
+pub fn serialize_comment_notification_json(
+    payload: &CommentNotificationPayload<'_>,
+) -> Option<String> {
+    let html_len = payload.comment.processed_html.map_or(0, str::len);
+    let estimated_cap = 512 + html_len + payload.comment.ancestors.len().saturating_mul(160);
+    let mut out = String::with_capacity(estimated_cap);
+    if !write_comment_notification_json(&mut out, payload) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Tier 2 fused single-pass kernel: serializes the comment notification JSON payload
+/// and constructs the complete PostgreSQL `unnest` bulk-upsert SQL in a single FFI call.
+#[allow(clippy::too_many_arguments)]
+pub fn build_comment_notification_bulk_upsert_sql(
+    user_ids: &[i64],
+    notifiable_type: &str,
+    subforem_id: Option<i64>,
+    payload: &CommentNotificationPayload<'_>,
+    now_sec: i64,
+    now_usec: u32,
+    returning_id: bool,
+) -> Option<String> {
+    let notifiable_id = payload.comment.id?;
+    if user_ids.is_empty() || notifiable_id <= 0 || notifiable_type.is_empty() {
+        return None;
+    }
+
+    let json_data = serialize_comment_notification_json(payload)?;
+    build_notification_bulk_upsert_sql(&NotificationBulkUpsert {
+        user_ids,
+        notifiable_id,
+        notifiable_type,
+        subforem_id,
+        action: None,
+        json_data: &json_data,
+        now_sec,
+        now_usec,
+        returning_id,
+        skip_existing: true,
     })
 }
 
@@ -460,6 +849,7 @@ mod tests {
             now_sec: 1_700_000_000,
             now_usec: 0,
             returning_id: true,
+            skip_existing: false,
         })
         .unwrap();
 
@@ -522,7 +912,205 @@ mod tests {
             now_sec: 1_700_000_000,
             now_usec: 0,
             returning_id: false,
+            skip_existing: false,
         })
         .is_none());
+    }
+
+    #[test]
+    fn serializes_reaction_notification_json_with_deduped_users() {
+        let users = [
+            ReactionNotificationUser {
+                id: Some(10),
+                name: Some("Ada <Lovelace>"),
+                username: Some("ada"),
+                profile_image_90: Some("https://cdn.example.com/ada-90.png"),
+                comments_count: Some(4),
+                created_at: Some((1_700_000_000, 123)),
+            },
+            ReactionNotificationUser {
+                id: Some(11),
+                name: Some("Grace"),
+                username: Some("grace"),
+                profile_image_90: None,
+                comments_count: Some(0),
+                created_at: None,
+            },
+        ];
+        let siblings = [
+            ReactionNotificationSibling {
+                category: Some("unicorn"),
+                created_at: Some((1_700_001_000, 456)),
+                user_idx: 0,
+            },
+            ReactionNotificationSibling {
+                category: Some("like"),
+                created_at: Some((1_700_000_900, 0)),
+                user_idx: 1,
+            },
+            ReactionNotificationSibling {
+                category: Some("fire"),
+                created_at: Some((1_700_000_800, 7)),
+                user_idx: 0,
+            },
+        ];
+        let payload = ReactionNotificationPayload {
+            users: &users,
+            siblings: &siblings,
+            recent_updated_at: Some((1_700_001_000, 789)),
+            reactable: ReactionNotificationReactable {
+                id: 42,
+                reactable_type: "Article",
+                path: Some("/author/post"),
+                title: Some("It's <fast> & \"clean\""),
+                class_name: "Article",
+            },
+        };
+
+        let json = serialize_reaction_notification_json(&payload).unwrap();
+        assert!(json.starts_with("{\"user\":{\"id\":10,\"class\":{\"name\":\"User\"},\"name\":\"Ada \\u003cLovelace\\u003e\",\"username\":\"ada\",\"path\":\"/ada\","));
+        assert!(json.contains("\"reaction\":{\"category\":\"unicorn\",\"reactable_type\":\"Article\",\"reactable_id\":42,\"reactable\":{\"path\":\"/author/post\",\"title\":\"It's \\u003cfast\\u003e \\u0026 \\\"clean\\\"\",\"class\":{\"name\":\"Article\"}},\"aggregated_siblings\":["));
+        assert!(json.contains("\"updated_at\":\"2023-11-14T22:30:00.789Z\"}}"));
+    }
+
+    #[test]
+    fn builds_reaction_notification_upsert_sql_for_user_and_org() {
+        let users = [ReactionNotificationUser {
+            id: Some(10),
+            name: Some("O'Connor"),
+            username: Some("oconnor"),
+            profile_image_90: Some("https://cdn.example.com/o.png"),
+            comments_count: Some(1),
+            created_at: Some((1_700_000_000, 0)),
+        }];
+        let siblings = [ReactionNotificationSibling {
+            category: Some("like"),
+            created_at: Some((1_700_000_100, 5)),
+            user_idx: 0,
+        }];
+        let payload = ReactionNotificationPayload {
+            users: &users,
+            siblings: &siblings,
+            recent_updated_at: Some((1_700_000_100, 5)),
+            reactable: ReactionNotificationReactable {
+                id: 99,
+                reactable_type: "Article",
+                path: Some("/u/post"),
+                title: Some("Post"),
+                class_name: "Article",
+            },
+        };
+
+        let user_sql = build_reaction_notification_upsert_sql(
+            "User",
+            7,
+            Some(2),
+            &payload,
+            1_700_000_200,
+            123_456,
+        )
+        .unwrap();
+        assert!(user_sql.starts_with("INSERT INTO \"notifications\" (\"user_id\","));
+        assert!(user_sql.contains("O''Connor"));
+        assert!(user_sql.contains("ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\",\"action\") WHERE (action IS NOT NULL) DO UPDATE SET"));
+        assert!(user_sql.contains("CASE WHEN 1 > CASE WHEN jsonb_typeof("));
+        assert!(user_sql.ends_with(" RETURNING \"id\""));
+
+        let org_sql = build_reaction_notification_upsert_sql(
+            "Organization",
+            8,
+            None,
+            &payload,
+            1_700_000_200,
+            0,
+        )
+        .unwrap();
+        assert!(org_sql.starts_with("INSERT INTO \"notifications\" (\"organization_id\","));
+        assert!(org_sql.contains("ON CONFLICT (\"organization_id\",\"notifiable_id\",\"notifiable_type\",\"action\") WHERE (action IS NOT NULL) DO UPDATE SET"));
+
+        // Out-of-domain checks
+        assert!(build_reaction_notification_upsert_sql(
+            "Admin",
+            7,
+            None,
+            &payload,
+            1_700_000_200,
+            0
+        )
+        .is_none());
+        assert!(build_reaction_notification_upsert_sql(
+            "User",
+            0,
+            None,
+            &payload,
+            1_700_000_200,
+            0
+        )
+        .is_none());
+        let empty_payload = ReactionNotificationPayload {
+            siblings: &[],
+            ..payload
+        };
+        assert!(serialize_reaction_notification_json(&empty_payload).is_none());
+    }
+
+    #[test]
+    fn serializes_and_builds_comment_notification_bulk_upsert_sql() {
+        let ancestors = [NotificationCommentAncestor {
+            id: Some(50),
+            title: Some("Parent comment"),
+            path: Some("/alice/comment/1y"),
+            ancestry: None,
+            depth: Some(0),
+            user_username: Some("alice"),
+            user_name: Some("Alice"),
+        }];
+        let payload = CommentNotificationPayload {
+            user: NotificationUserData {
+                id: Some(20),
+                name: Some("Bob"),
+                username: Some("bob"),
+                path: Some("/bob"),
+                profile_image_90: Some("https://cdn.example.com/bob.png"),
+                comments_count: Some(3),
+                created_at: Some((1_700_000_000, 0)),
+            },
+            comment: NotificationCommentData {
+                id: Some(51),
+                path: Some("/bob/comment/1z"),
+                processed_html: Some("<p>Hello & welcome</p>"),
+                created_at: Some((1_700_000_500, 12)),
+                updated_at: Some((1_700_000_500, 12)),
+                ancestry: Some("50"),
+                depth: Some(1),
+                ancestors: &ancestors,
+                commentable_id: Some(100),
+                commentable_title: Some("My Post"),
+                commentable_path: Some("/alice/my-post"),
+                commentable_class_name: Some("Article"),
+            },
+        };
+
+        let json = serialize_comment_notification_json(&payload).unwrap();
+        assert!(json.contains("\"comment\":{\"id\":51,\"class\":{\"name\":\"Comment\"},\"path\":\"/bob/comment/1z\",\"processed_html\":\"\\u003cp\\u003eHello \\u0026 welcome\\u003c/p\\u003e\","));
+        assert!(json.contains("\"ancestors\":[{\"id\":50,\"title\":\"Parent comment\",\"path\":\"/alice/comment/1y\",\"ancestry\":null,\"depth\":0,\"user\":{\"username\":\"alice\",\"name\":\"Alice\"}}]"));
+        assert!(json.contains("\"commentable\":{\"id\":100,\"title\":\"My Post\",\"path\":\"/alice/my-post\",\"class\":{\"name\":\"Article\"}}}}"));
+
+        let sql = build_comment_notification_bulk_upsert_sql(
+            &[1, 2, 1],
+            "Comment",
+            Some(1),
+            &payload,
+            1_700_000_600,
+            0,
+            false,
+        )
+        .unwrap();
+        assert!(sql.contains("FROM unnest(ARRAY[1,2]::bigint[]) AS u_id"));
+        // Redelivered comment jobs must leave existing rows (and their retention age) untouched.
+        assert!(sql.ends_with(
+            "ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING"
+        ));
+        assert!(!sql.contains("DO UPDATE"));
     }
 }

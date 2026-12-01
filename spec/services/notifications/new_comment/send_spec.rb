@@ -111,4 +111,37 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
       user_ids: [author_comment.user_id],
     )
   end
+
+  it "leaves existing user notifications untouched when the job is redelivered" do
+    described_class.call(child_comment)
+    existing = Notification.where(notifiable_type: "Comment", notifiable_id: child_comment.id, user_id: user.id).first
+    original_created_at = 3.days.ago.change(usec: 0)
+    existing.update_columns(created_at: original_created_at, json_data: { "stale" => true })
+
+    expect do
+      described_class.call(child_comment)
+    end.not_to change(Notification, :count)
+
+    existing.reload
+    expect(existing.created_at).to eq(original_created_at)
+    expect(existing.json_data).to eq({ "stale" => true })
+  end
+
+  it "schedules notification cleanup for recipients of the bulk insert" do
+    allow(Notification).to receive(:schedule_cleanup_for)
+
+    described_class.call(child_comment)
+
+    expect(Notification).to have_received(:schedule_cleanup_for).with(user.id)
+    expect(Notification).to have_received(:schedule_cleanup_for).with(user2.id)
+  end
+
+  it "does not schedule notification cleanup for conflict-skipped replays" do
+    described_class.call(child_comment)
+    allow(Notification).to receive(:schedule_cleanup_for)
+
+    described_class.call(child_comment)
+
+    expect(Notification).not_to have_received(:schedule_cleanup_for)
+  end
 end
