@@ -589,7 +589,7 @@ fr:
         one: jour
         other: jours
       general: Combien de %{thing} un nouveau membre (%{timeframe} ou moins) peut-il
-        créer sur une période de 5 minutes ?
+        créer pendant la fenêtre de création d'un nouveau membre ?
       published:
         title: Limiter le nombre de postes créés
         description: "Combien de messages peut-on créer pendant la fenêtre de création de messages ?"

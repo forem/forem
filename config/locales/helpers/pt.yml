@@ -554,19 +554,19 @@ pt:
       day:
         one: day
         other: days
-      general: How many %{thing} can a new member (%{timeframe} or less) create within
-        any 5 minute period?
+      general: Quantos %{thing} um novo membro (%{timeframe} ou menos) pode criar dentro
+        da janela de criação para novos membros?
       published:
         title: Limit number of posts created
-        description: "How many posts can someone create within the post creation window?"
+        description: "Quantos posts alguém pode criar dentro da janela de criação de posts?"
       antispam:
         title: Limit number of posts created by a new member
       published_window:
-        title: "Post creation window (seconds)"
-        description: "Length of the window, in seconds, that the post creation limit is counted over (30 by default). Maximum 86400 (24 hours)."
+        title: "Janela de criação de posts (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de criação de posts é contado (30 por padrão). Máximo de 86400 (24 horas)."
       antispam_window:
-        title: "New member post creation window (seconds)"
-        description: "Length of the window, in seconds, that the new member post limit is counted over (300 by default). Maximum 86400 (24 hours)."
+        title: "Janela de criação de posts para novos membros (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de posts para novos membros é contado (300 por padrão). Máximo de 86400 (24 horas)."
       update:
         title: Limit number of updates to a post
         description: How many updates can someone make within any 30 second period?
@@ -620,15 +620,15 @@ pt:
         description: Quantos recursos de moderação alguém pode enviar em qualquer período de 5 minutos?
       comment:
         title: Limit number of comments created
-        description: "How many comments can someone create within the comment creation window?"
+        description: "Quantos comentários alguém pode criar dentro da janela de criação de comentários?"
       comment_antispam:
         title: Limit number of comments created by a new member
       comment_window:
-        title: "Comment creation window (seconds)"
-        description: "Length of the window, in seconds, that the comment creation limit is counted over (30 by default). Maximum 86400 (24 hours)."
+        title: "Janela de criação de comentários (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de criação de comentários é contado (30 por padrão). Máximo de 86400 (24 horas)."
       comment_antispam_window:
-        title: "New member comment creation window (seconds)"
-        description: "Length of the window, in seconds, that the new member comment limit is counted over (300 by default). Maximum 86400 (24 hours)."
+        title: "Janela de criação de comentários para novos membros (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de comentários para novos membros é contado (300 por padrão). Máximo de 86400 (24 horas)."
       mention:
         title: Limit number of @-mentions in a post or comment
         description: How many times can someone @-mention other users in a post or

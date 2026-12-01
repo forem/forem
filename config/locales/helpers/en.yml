@@ -549,7 +549,7 @@ en:
         one: day
         other: days
       general: How many %{thing} can a new member (%{timeframe} or less) create within
-        any 5 minute period?
+        the new member creation window?
       published:
         title: Limit number of posts created
         description: "How many posts can someone create within the post creation window?"
