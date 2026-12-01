@@ -126,16 +126,10 @@ module AgentPages
       def excluded_path?(path)
         return true if path.blank?
 
-        normalized = path.to_s.downcase
-        return true if EXCLUDED_EXTENSION_REGEX.match?(normalized)
+        native = ForemNative.agent_pages_excluded_path(path)
+        return native unless native.nil?
 
-        EXCLUDED_PATH_PREFIXES.any? do |prefix|
-          if prefix.end_with?("-") || prefix.include?(".")
-            normalized.start_with?(prefix)
-          else
-            normalized == prefix || normalized.start_with?("#{prefix}/")
-          end
-        end
+        legacy_excluded_path?(path)
       end
 
       def path_allowed?(path)
@@ -219,6 +213,19 @@ module AgentPages
       end
 
       private
+
+      def legacy_excluded_path?(path)
+        normalized = path.to_s.downcase
+        return true if EXCLUDED_EXTENSION_REGEX.match?(normalized)
+
+        EXCLUDED_PATH_PREFIXES.any? do |prefix|
+          if prefix.end_with?("-") || prefix.include?(".")
+            normalized.start_with?(prefix)
+          else
+            normalized == prefix || normalized.start_with?("#{prefix}/")
+          end
+        end
+      end
 
       def normalize_token_list(raw)
         Array(raw)

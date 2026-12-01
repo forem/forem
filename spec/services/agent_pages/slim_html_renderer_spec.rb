@@ -51,4 +51,26 @@ RSpec.describe AgentPages::SlimHtmlRenderer do
     expect(rendered).to include('href="/offers/7?bb=7"')
     expect(rendered).to include('src="https://cdn.example.com/logo.png"')
   end
+
+  it "inserts ad after the target non-empty paragraph and skips extra DOM scrub when ad has no URLs" do
+    plain_ad = AgentPages::AdUnit.build(source: "partner", html: "<p><strong>Plain Sponsor</strong></p>",
+                                        placement: "after_paragraph:1")
+    output = described_class.render(document, ad_unit: plain_ad)
+
+    expected_aside = <<~HTML.chomp
+      <p>First paragraph.</p>
+      <aside data-forem-agent-ad="true" data-ad-source="partner">
+      <p><strong>Plain Sponsor</strong></p>
+      </aside>
+    HTML
+    expect(output).to include(expected_aside)
+    expect(output.index("Plain Sponsor")).to be < output.index("Second paragraph.")
+  end
+
+  it "preserves double-parse leading newline normalization for <pre> ad HTML" do
+    pre_ad = AgentPages::AdUnit.build(source: "partner", html: "<pre>\n\nX</pre>", placement: "after_paragraph:0")
+    output = described_class.render(document, ad_unit: pre_ad)
+
+    expect(output).to include("<pre>X</pre>")
+  end
 end

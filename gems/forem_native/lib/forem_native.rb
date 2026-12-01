@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :spam_profile_trigger_term_match
+  LATEST_NATIVE_SYMBOL = :agent_pages_insert_html_ad
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3035,6 +3035,64 @@ module ForemNative
       return unless utf8_compatible_string?(text)
 
       Native.spam_profile_trigger_term_match(text)
+    end
+
+    # Zero-allocation path exclusion check backing `AgentPages::Config.excluded_path?`.
+    def agent_pages_excluded_path(path)
+      return unless Native.respond_to?(:agent_pages_excluded_path)
+      return true if path.nil?
+      return unless utf8_compatible_string?(path)
+
+      Native.agent_pages_excluded_path(path)
+    end
+
+    # Single-pass code-fence and inline-code aware Liquid tag rewriter backing
+    # `AgentPages::HtmlConverter.simplify_liquid_tags`. Returns the original String
+    # with zero allocations when no `{%` is present, or `nil` on out-of-domain inputs.
+    def agent_pages_simplify_liquid_tags(markdown)
+      return unless Native.respond_to?(:agent_pages_simplify_liquid_tags)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_simplify_liquid_tags(markdown)
+    end
+
+    # Single-pass Markdown whitespace and newline normalizer backing
+    # `AgentPages::HtmlConverter.tidy_markdown`.
+    def agent_pages_tidy_markdown(markdown)
+      return unless Native.respond_to?(:agent_pages_tidy_markdown)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_tidy_markdown(markdown)
+    end
+
+    # Fused single-FFI Liquid tag simplification + Markdown tidying kernel backing
+    # `AgentPages::HtmlConverter.normalize_article_markdown`.
+    def agent_pages_normalize_markdown_body(markdown)
+      return unless Native.respond_to?(:agent_pages_normalize_markdown_body)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_normalize_markdown_body(markdown)
+    end
+
+    # Single-pass block/fence-aware Markdown ad inserter backing
+    # `AgentPages::MarkdownInserter#insert`.
+    def agent_pages_insert_markdown_ad(body_markdown, ad_block, target_paragraph)
+      return unless Native.respond_to?(:agent_pages_insert_markdown_ad)
+      return unless utf8_compatible_string?(body_markdown) && utf8_compatible_string?(ad_block)
+      return unless valid_i64_integer?(target_paragraph)
+
+      Native.agent_pages_insert_markdown_ad(body_markdown, ad_block, target_paragraph)
+    end
+
+    # Zero-Nokogiri top-level `<p>` scanner and HTML ad splicer backing
+    # `AgentPages::SlimHtmlRenderer#insert_ad_html`. Returns `nil` for ambiguous
+    # or out-of-domain HTML so the caller transparently falls back to `Nokogiri::HTML5`.
+    def agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
+      return unless Native.respond_to?(:agent_pages_insert_html_ad)
+      return unless utf8_compatible_string?(body_html) && utf8_compatible_string?(ad_html)
+      return unless valid_i64_integer?(target_paragraph)
+
+      Native.agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
     end
 
     private

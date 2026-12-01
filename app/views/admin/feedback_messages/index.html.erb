@@ -36,9 +36,10 @@
       <% end %>
     </div>
 
-    <div class="my-4 flex justify-center">
-      <%= paginate @feedback_messages %>
-    </div>
+    <nav class="admin-pagination my-4 flex justify-center gap-2 fs-s items-center" aria-label="Pagination">
+      <%= link_to_previous_page @feedback_messages, t("views.pagination.aria_previous"), class: "c-link c-link--block" %>
+      <%= link_to_next_page @feedback_messages, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+    </nav>
   </div>
 </div>
 
