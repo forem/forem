@@ -140,5 +140,14 @@ sub vcl_fetch {
         set beresp.http.Vary = "X-Forem-Agent-Variant";
       }
     }
+
+    # Never cache variant-marked responses at Fastly (including declined
+    # agent/fetcher/prefix requests that return normal HTML) so an invalid
+    # fetcher key or excluded path prefix cannot poison the variant bucket.
+    set beresp.ttl = 0s;
+    set beresp.grace = 0s;
+    set beresp.stale_while_revalidate = 0s;
+    set beresp.cacheable = false;
+    set beresp.http.Surrogate-Control = "no-store";
   }
 }

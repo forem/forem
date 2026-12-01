@@ -153,6 +153,45 @@ RSpec.describe AgentPages::AdResolver do
 
       expect(unit).to be_nil
     end
+
+    it "keeps page-specific agent_page billboards off unrelated home, tag, and profile pages" do
+      target_page = create(:page)
+      page_billboard = create(
+        :billboard,
+        placement_area: "agent_page",
+        type_of: "in_house",
+        render_mode: "forem_markdown",
+        page_id: target_page.id,
+        approved: true,
+        published: true,
+        body_markdown: "Featured: Page-specific billboard.",
+      )
+
+      tag_doc = AgentPages::Document.build(
+        canonical_url: "https://dev.to/t/ruby",
+        title: "#ruby",
+        content_type: "tag",
+        body_markdown: "Tag list.",
+        tags: %w[ruby],
+      )
+      home_doc = AgentPages::Document.build(
+        canonical_url: "https://dev.to/",
+        title: "Home",
+        content_type: "feed",
+        body_markdown: "Feed list.",
+      )
+      page_doc = AgentPages::Document.build(
+        canonical_url: "https://dev.to/#{target_page.slug}",
+        title: target_page.title,
+        content_type: "page",
+        body_markdown: "Page body.",
+        page_record: target_page,
+      )
+
+      expect(described_class.call(document: tag_doc, context: live_context)).to be_nil
+      expect(described_class.call(document: home_doc, context: live_context)).to be_nil
+      expect(described_class.call(document: page_doc, context: live_context)&.billboard_id).to eq(page_billboard.id)
+    end
   end
 
   describe "vendor-agnostic HttpDecisionProvider and fallback modes" do

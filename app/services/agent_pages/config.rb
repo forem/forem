@@ -157,8 +157,9 @@ module AgentPages
         ua = user_agent.to_s
         ua_downcased = ua.downcase
 
-        custom_match = custom_user_agents.detect { |token| ua_downcased.include?(token) }
-        return custom_match if custom_match
+        # Match exact lowercased User-Agent identically to `table.lookup(forem_agent_routing, "ua:" + ua_lower)`
+        # in `agent_page_routing.vcl` so Fastly and Rails always classify custom UAs identically.
+        return ua_downcased if custom_user_agents.include?(ua_downcased)
 
         enabled_tokens = enabled_user_agents
         return if enabled_tokens.empty?

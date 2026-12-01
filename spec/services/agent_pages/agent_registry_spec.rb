@@ -55,6 +55,12 @@ RSpec.describe AgentPages::AgentRegistry do
       expect(agent_vcl).to include("sub vcl_fetch {")
     end
 
+    it "marks all variant-marked responses uncacheable in vcl_fetch" do
+      expect(agent_vcl).to include("set beresp.ttl = 0s;")
+      expect(agent_vcl).to include("set beresp.cacheable = false;")
+      expect(agent_vcl).to include('set beresp.http.Surrogate-Control = "no-store";')
+    end
+
     it "allows agent_view through safe_params_list.vcl" do
       expect(safe_params_vcl).to include("|agent_view|")
     end

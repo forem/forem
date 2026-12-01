@@ -35,11 +35,13 @@ RSpec.describe AgentPages::Config do
       expect(described_class.matched_enabled_agent_token("Mozilla/5.0 ClaudeBot/1.0")).to be_nil
     end
 
-    it "matches custom user-agent substrings" do
+    it "matches custom user agents by exact case-insensitive string to match Fastly VCL" do
       Settings::General.agent_pages_enabled = true
       Settings::General.agent_pages_custom_user_agents = ["ForemCanary/1.0"]
 
-      expect(described_class.matched_enabled_agent_token("MyClient ForemCanary/1.0")).to eq("foremcanary/1.0")
+      expect(described_class.matched_enabled_agent_token("ForemCanary/1.0")).to eq("foremcanary/1.0")
+      expect(described_class.matched_enabled_agent_token("foremcanary/1.0")).to eq("foremcanary/1.0")
+      expect(described_class.matched_enabled_agent_token("MyClient ForemCanary/1.0")).to be_nil
     end
   end
 

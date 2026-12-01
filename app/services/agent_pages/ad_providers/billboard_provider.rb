@@ -62,6 +62,8 @@ module AgentPages
           return find_test_billboard(@test_billboard_id)
         end
 
+        page_scope = Billboard.where(page_id: @document.page_record&.id)
+
         if @document.article_placement?
           decorated = @document.article.is_a?(ArticleDecorator) ? @document.article : @document.article.decorate
           Billboard.for_display(
@@ -73,7 +75,7 @@ module AgentPages
             user_agent: nil,
           )
         elsif @document.tags.any?
-          Billboard.for_display(
+          page_scope.for_display(
             area: area,
             user_signed_in: false,
             user_tags: @document.tags,
@@ -84,8 +86,8 @@ module AgentPages
           )
         else
           # Scope untagged agent_page billboards on tagless pages (e.g. home, profile, generic pages)
-          # so tag-targeted agent_page creatives only appear on matching tag pages.
-          Billboard.where(cached_tag_list: ["", nil]).for_display(
+          # so tag-targeted and page-specific agent_page creatives only appear on matching pages.
+          page_scope.where(cached_tag_list: ["", nil]).for_display(
             area: area,
             user_signed_in: false,
             page_id: @document.page_record&.id,

@@ -301,6 +301,23 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(AgentPages::Config.enabled_user_agents).to eq([])
       expect(AgentPages::SyncFastlyRoutingWorker).to have_received(:perform_async).once
     end
+
+    it "still enqueues Fastly sync when routing keys persisted before a sibling setting validation failed" do
+      allow(Settings::Upsert).to receive(:call) do |params, _klass|
+        Settings::General.agent_pages_enabled = true
+        Settings::General.agent_pages_enabled_user_agents = Array(params[:agent_pages_enabled_user_agents])
+        instance_double(Settings::Upsert, success?: false, errors: ["Invalid sibling setting"])
+      end
+
+      result = Settings::General::Upsert.call(
+        agent_pages_enabled: true,
+        agent_pages_enabled_user_agents: %w[chatgpt-user],
+        agent_pages_external_decision_timeout_ms: -5,
+      )
+
+      expect(result).not_to be_success
+      expect(AgentPages::SyncFastlyRoutingWorker).to have_received(:perform_async).once
+    end
   end
 
   describe "timeframe tag pagination and template-backed pages" do

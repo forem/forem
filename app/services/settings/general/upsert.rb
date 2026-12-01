@@ -23,13 +23,14 @@ module Settings
         anonymous_tracking_geos = ::Settings::General.geos_with_allowed_anonymous_tracking
         previous_fastly_agent_entries = AgentPages::Config.fastly_dictionary_entries
         result = ::Settings::Upsert.call(cleaned_params, ::Settings::General)
+        # Reconcile persisted Fastly routing changes even if an unrelated key failed validation.
+        sync_fastly_agent_routing_if_needed(cleaned_params, previous_fastly_agent_entries)
         return result unless result.success?
 
         create_tags_if_necessary(settings)
         if ::Settings::General.geos_with_allowed_anonymous_tracking != anonymous_tracking_geos
           purge_billboard_responses
         end
-        sync_fastly_agent_routing_if_needed(cleaned_params, previous_fastly_agent_entries)
         result
       end
 
