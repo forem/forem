@@ -125,21 +125,45 @@ RSpec.describe Moderator::MergeUser, type: :service do
     end
 
     describe "deduplicating conflicting records" do
-      it "deduplicates overlapping reactions while moving unique ones", :aggregate_failures do
+      it "deduplicates overlapping reactions, repairs reactable counters, and schedules cache refresh",
+         :aggregate_failures do
         target_article = create(:article)
         target_comment = create(:comment, commentable: target_article)
         keep_like = create(:reaction, user: keep_user, reactable: target_comment, category: "like")
         duplicate_like = create(:reaction, user: delete_user, reactable: target_comment, category: "like")
-        unique_reaction = create(:reaction, user: delete_user, reactable: target_article, category: "readinglist")
+        create(:reaction, user: keep_user, reactable: target_article, category: "readinglist")
+        duplicate_bookmark = create(:reaction, user: delete_user, reactable: target_article, category: "readinglist")
+        unique_article = create(:article)
+        unique_reaction = create(:reaction, user: delete_user, reactable: unique_article, category: "like")
+
+        expect(target_comment.reload.public_reactions_count).to eq(2)
+        expect(target_article.reload.reactions_count).to eq(2)
+        expect(unique_article.reload.public_reactions_count).to eq(1)
+
+        Reactions::BustReactableCacheWorker.clear
+        Reactions::UpdateRelevantScoresWorker.clear
 
         described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
 
         expect(Reaction.exists?(duplicate_like.id)).to be(false)
+        expect(Reaction.exists?(duplicate_bookmark.id)).to be(false)
         expect(keep_like.reload.user_id).to eq(keep_user.id)
         expect(unique_reaction.reload.user_id).to eq(keep_user.id)
         expect(delete_user.reactions.count).to eq(0)
-        expect(keep_user.reload.reactions_count).to eq(2)
-        expect(keep_user.reactions.count).to eq(2)
+        expect(keep_user.reload.reactions_count).to eq(3)
+        expect(keep_user.reactions.count).to eq(3)
+        expect(target_comment.reload.public_reactions_count).to eq(1)
+        expect(target_article.reload.reactions_count).to eq(1)
+        expect(unique_article.reload.public_reactions_count).to eq(1)
+
+        expect(Reactions::BustReactableCacheWorker.jobs.pluck("args"))
+          .to include([keep_like.id])
+        expect(Reactions::BustReactableCacheWorker.jobs.pluck("args"))
+          .not_to include([unique_reaction.id])
+        expect(Reactions::UpdateRelevantScoresWorker.jobs.pluck("args"))
+          .to include([keep_like.id])
+        expect(Reactions::UpdateRelevantScoresWorker.jobs.pluck("args"))
+          .not_to include([unique_reaction.id])
       end
 
       it "deduplicates follows, drops self-follows, and updates follow counter caches", :aggregate_failures do
@@ -164,6 +188,9 @@ RSpec.describe Moderator::MergeUser, type: :service do
         mutual_follower.follow(delete_user)
         delete_only_follower.follow(delete_user)
 
+        expect(mutual_follower.reload.following_users_count).to eq(2)
+        expect(delete_only_follower.reload.following_users_count).to eq(1)
+
         described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
 
         expect(Follow.where(follower: keep_user, followable: keep_user)).to be_empty
@@ -182,6 +209,8 @@ RSpec.describe Moderator::MergeUser, type: :service do
         expect(keep_user.following_users_count).to eq(2)
         expect(keep_user.following_tags_count).to eq(2)
         expect(keep_user.following_orgs_count).to eq(1)
+        expect(mutual_follower.reload.following_users_count).to eq(1)
+        expect(delete_only_follower.reload.following_users_count).to eq(1)
       end
 
       it "deduplicates overlapping mentions while moving unique ones", :aggregate_failures do
@@ -199,27 +228,56 @@ RSpec.describe Moderator::MergeUser, type: :service do
         expect(delete_user.mentions.count).to eq(0)
       end
 
-      it "skips colliding duplicate reply comments and moves non-duplicate comments", :aggregate_failures do
+      it "reparents descendants of colliding duplicate replies, removes duplicates, and repairs commentable counts",
+         :aggregate_failures do
         target_article = create(:article)
+        third_user = create(:user)
         parent_comment = create(:comment, commentable: target_article)
         keep_reply = create(:comment, user: keep_user, commentable: target_article,
                                       ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
         duplicate_reply = create(:comment, user: delete_user, commentable: target_article,
                                            ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
+        third_user_child = create(:comment, user: third_user, commentable: target_article,
+                                            ancestry: "#{parent_comment.id}/#{duplicate_reply.id}",
+                                            body_markdown: "Third party reply")
+        grandchild = create(:comment, user: third_user, commentable: target_article,
+                                      ancestry: "#{parent_comment.id}/#{duplicate_reply.id}/#{third_user_child.id}",
+                                      body_markdown: "Grandchild reply")
+        delete_user_child = create(:comment, user: delete_user, commentable: target_article,
+                                             ancestry: "#{parent_comment.id}/#{duplicate_reply.id}",
+                                             body_markdown: "Unique child by delete user")
         unique_comment = create(:comment, user: delete_user, commentable: target_article,
                                           body_markdown: "Different comment")
+        target_article.update_column(:displayed_comments_count, 7)
+
+        expect(target_article.reload.comments_count).to eq(7)
 
         described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
 
+        expect(Comment.exists?(duplicate_reply.id)).to be(false)
         expect(keep_reply.reload.user_id).to eq(keep_user.id)
         expect(unique_comment.reload.user_id).to eq(keep_user.id)
-        expect(keep_user.reload.comments_count).to eq(2)
+        expect(delete_user_child.reload.user_id).to eq(keep_user.id)
+        expect(delete_user_child.ancestry).to eq("#{parent_comment.id}/#{keep_reply.id}")
+        expect(third_user_child.reload.ancestry).to eq("#{parent_comment.id}/#{keep_reply.id}")
+        expect(third_user_child.parent).to eq(keep_reply)
+        expect(grandchild.reload.ancestry).to eq("#{parent_comment.id}/#{keep_reply.id}/#{third_user_child.id}")
+        expect(grandchild.parent).to eq(third_user_child)
+        expect(keep_user.reload.comments_count).to eq(3)
+        expect(target_article.reload.comments_count).to eq(6)
+        expect(target_article.displayed_comments_count).to be_nil
+        expect(Comments::BustCommentableCacheWorker.jobs.pluck("args"))
+          .to include(["Article", target_article.id])
 
         sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker)
 
-        expect(Comment.exists?(duplicate_reply.id)).to be(false)
         expect(Comment.exists?(keep_reply.id)).to be(true)
         expect(Comment.exists?(unique_comment.id)).to be(true)
+        expect(Comment.exists?(delete_user_child.id)).to be(true)
+        expect(Comment.exists?(third_user_child.id)).to be(true)
+        expect(Comment.exists?(grandchild.id)).to be(true)
+        expect(keep_reply.reload.children).to contain_exactly(third_user_child, delete_user_child)
+        expect(target_article.reload.comments_count).to eq(6)
       end
 
       it "disambiguates conflicting article slugs instead of failing or dropping articles", :aggregate_failures do
@@ -263,6 +321,13 @@ RSpec.describe Moderator::MergeUser, type: :service do
       identity = create(:identity, user: delete_user, provider: "github")
       delete_user.update!(password: "password-123", password_confirmation: "password-123")
       create(:api_secret, user: delete_user)
+      target_article = create(:article)
+      create(:reaction, user: keep_user, reactable: target_article, category: "like")
+      create(:reaction, user: delete_user, reactable: target_article, category: "like")
+
+      Reactions::BustReactableCacheWorker.clear
+      Reactions::UpdateRelevantScoresWorker.clear
+      Comments::BustCommentableCacheWorker.clear
 
       allow(Follow).to receive(:followable_user).and_raise(ActiveRecord::StatementInvalid, "simulated failure")
 
@@ -274,7 +339,11 @@ RSpec.describe Moderator::MergeUser, type: :service do
       expect(delete_user.reload).not_to be_access_locked
       expect(delete_user.valid_password?("password-123")).to be(true)
       expect(delete_user.api_secrets.count).to eq(1)
+      expect(target_article.reload.public_reactions_count).to eq(2)
       expect(Users::DeleteWorker.jobs).to be_empty
+      expect(Reactions::BustReactableCacheWorker.jobs).to be_empty
+      expect(Reactions::UpdateRelevantScoresWorker.jobs).to be_empty
+      expect(Comments::BustCommentableCacheWorker.jobs).to be_empty
     end
 
     describe "DEV → Core sync events" do

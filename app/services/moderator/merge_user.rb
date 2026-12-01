@@ -15,6 +15,8 @@ module Moderator
     def merge
       raise StandardError, I18n.t("services.moderator.merge_user.same_user") if @delete_user.id == @keep_user.id
 
+      reset_deduplication_state
+
       ActiveRecord::Base.transaction do
         handle_identities
         revoke_delete_user_access
@@ -31,11 +33,20 @@ module Moderator
       Users::DeleteWorker.perform_async(@delete_user.id, true, "merge")
       @keep_user.track!("user_merged", { "merged_forem_user_id" => @delete_user.id })
       Users::MergeSyncWorker.perform_async(@keep_user.id)
+      refresh_deduplicated_caches
 
       EdgeCache::BustUser.call(@keep_user)
     end
 
     private
+
+    def reset_deduplication_state
+      @duplicate_reaction_reactables = []
+      @duplicate_reaction_refresh_ids = []
+      @duplicate_comment_keys = []
+      @duplicate_comment_paths = []
+      @duplicate_comment_commentables = Set.new
+    end
 
     # The merged-away account is deleted in the background, so it's locked
     # first: with a random password (which also invalidates its sessions and
@@ -147,8 +158,29 @@ module Moderator
           )
         SQL
         .update_all(followable_id: @keep_user.id)
+      affected_follower_ids = delete_user_followers
+        .where(follower_type: "User")
+        .where.not(follower_id: @keep_user.id)
+        .distinct
+        .pluck(:follower_id)
       delete_user_followers.delete_all
+      recalculate_following_users_counts(affected_follower_ids) if affected_follower_ids.any?
       true
+    end
+
+    def recalculate_following_users_counts(follower_ids)
+      follower_ids.each_slice(500) do |batch_ids|
+        User.where(id: batch_ids).update_all(<<~SQL.squish)
+          following_users_count = COALESCE(
+            (SELECT COUNT(*)
+             FROM follows
+             WHERE follows.follower_id = users.id
+               AND follows.follower_type = 'User'
+               AND follows.followable_type = 'User'),
+            0
+          )
+        SQL
+      end
     end
 
     def merge_mentions
@@ -169,8 +201,8 @@ module Moderator
     end
 
     def merge_content
-      merge_reactions if @delete_user.reactions.exists?
       merge_comments if @delete_user.comments.exists?
+      merge_reactions if @delete_user.reactions.exists?
       merge_articles if @delete_user.articles.exists?
     end
 
@@ -187,25 +219,221 @@ module Moderator
           )
         SQL
         .update_all(user_id: @keep_user.id)
+
+      duplicate_reactables, user_reactable_deltas = collect_duplicate_reaction_metadata
       @delete_user.reactions.delete_all
       @keep_user.update_column(:reactions_count, @keep_user.reactions.count)
+      recalculate_reactable_reaction_counts(duplicate_reactables, user_reactable_deltas) if duplicate_reactables.any?
+    end
+
+    def collect_duplicate_reaction_metadata
+      duplicate_reactables = @delete_user.reactions.distinct.pluck(:reactable_type, :reactable_id)
+      return [[], {}] if duplicate_reactables.empty?
+
+      user_reactable_deltas = @delete_user.reactions
+        .where(reactable_type: "User")
+        .where.not(reactable_id: [@keep_user.id, @delete_user.id])
+        .group(:reactable_id)
+        .count
+
+      @duplicate_reaction_reactables = duplicate_reactables
+      @duplicate_reaction_refresh_ids = Reaction
+        .where(user_id: @keep_user.id)
+        .where(<<~SQL.squish, delete_user_id: @delete_user.id)
+          EXISTS (
+            SELECT 1
+            FROM reactions AS dup
+            WHERE dup.user_id = :delete_user_id
+              AND dup.reactable_id = reactions.reactable_id
+              AND dup.reactable_type = reactions.reactable_type
+              AND dup.category = reactions.category
+          )
+        SQL
+        .select("DISTINCT ON (reactions.reactable_type, reactions.reactable_id) reactions.id")
+        .order(:reactable_type, :reactable_id, :id)
+        .map(&:id)
+
+      [duplicate_reactables, user_reactable_deltas]
+    end
+
+    def recalculate_reactable_reaction_counts(duplicate_reactables, user_reactable_deltas)
+      public_categories = ReactionCategory.public.map(&:to_s)
+      duplicate_reactables.group_by(&:first).each do |reactable_type, pairs|
+        ids = pairs.map(&:last)
+        case reactable_type
+        when "Article"
+          update_reactable_counts(Article, "Article", ids, public_categories)
+        when "Comment"
+          update_reactable_counts(Comment, "Comment", ids, public_categories)
+        end
+      end
+
+      user_reactable_deltas.each do |user_id, delta|
+        User.where(id: user_id).update_all(["reactions_count = GREATEST(reactions_count - ?, 0)", delta])
+      end
+    end
+
+    def update_reactable_counts(klass, reactable_type, ids, public_categories)
+      table = klass.table_name
+      sql = <<~SQL.squish
+        public_reactions_count = COALESCE(
+          (SELECT COUNT(*) FROM reactions
+           WHERE reactions.reactable_id = #{table}.id
+             AND reactions.reactable_type = ?
+             AND reactions.category IN (?)),
+          0
+        ),
+        reactions_count = COALESCE(
+          (SELECT COUNT(*) FROM reactions
+           WHERE reactions.reactable_id = #{table}.id
+             AND reactions.reactable_type = ?
+             AND reactions.category NOT IN (?)),
+          0
+        )
+      SQL
+
+      ids.each_slice(500) do |batch_ids|
+        klass.where(id: batch_ids).update_all(
+          [sql, reactable_type, public_categories, reactable_type, public_categories],
+        )
+      end
     end
 
     def merge_comments
-      @delete_user.comments
-        .where(<<~SQL.squish, keep_user_id: @keep_user.id)
-          NOT EXISTS (
-            SELECT 1
-            FROM comments AS existing
-            WHERE existing.user_id = :keep_user_id
-              AND digest(existing.body_markdown, 'sha512'::text) = digest(comments.body_markdown, 'sha512'::text)
-              AND existing.ancestry = comments.ancestry
-              AND existing.commentable_id = comments.commentable_id
-              AND existing.commentable_type = comments.commentable_type
+      deduplicate_conflicting_comments
+      @delete_user.comments.update_all(user_id: @keep_user.id)
+      @keep_user.update_column(:comments_count, @keep_user.comments.count)
+      recalculate_commentable_comments_counts if @duplicate_comment_commentables.any?
+    end
+
+    def deduplicate_conflicting_comments
+      loop do
+        pairs = conflicting_comment_pairs
+        break if pairs.empty?
+
+        dup_ids = []
+        pairs.each do |dup_comment, keep_comment_id|
+          reparent_comment_descendants(dup_comment, keep_comment_id)
+          dup_ids << dup_comment.id
+          dup_comment.association(:user).target = @delete_user
+          @duplicate_comment_keys << dup_comment.record_key
+          @duplicate_comment_paths << dup_comment.path
+          if dup_comment.commentable_id
+            @duplicate_comment_commentables << [dup_comment.commentable_type, dup_comment.commentable_id]
+          end
+        end
+
+        delete_duplicate_comments(dup_ids)
+      end
+    end
+
+    def conflicting_comment_pairs
+      quoted_keep_user_id = ActiveRecord::Base.connection.quote(@keep_user.id)
+      rows = Comment
+        .joins(<<~SQL.squish)
+          INNER JOIN comments AS existing
+            ON existing.user_id = #{quoted_keep_user_id}
+           AND digest(existing.body_markdown, 'sha512'::text) = digest(comments.body_markdown, 'sha512'::text)
+           AND existing.ancestry = comments.ancestry
+           AND existing.commentable_id = comments.commentable_id
+           AND existing.commentable_type = comments.commentable_type
+        SQL
+        .where(user_id: @delete_user.id)
+        .select(
+          "comments.id, comments.user_id, comments.ancestry, comments.commentable_type, " \
+          "comments.commentable_id, comments.id_code, existing.id AS keep_comment_id",
+        )
+        .order(Arel.sql("LENGTH(comments.ancestry) ASC, comments.id ASC"))
+        .to_a
+      rows.map { |dup_comment| [dup_comment, dup_comment.keep_comment_id] }
+    end
+
+    def reparent_comment_descendants(dup_comment, keep_comment_id)
+      old_prefix = dup_comment.ancestry.present? ? "#{dup_comment.ancestry}/#{dup_comment.id}" : dup_comment.id.to_s
+      new_prefix = dup_comment.ancestry.present? ? "#{dup_comment.ancestry}/#{keep_comment_id}" : keep_comment_id.to_s
+
+      Comment.where(
+        commentable_type: dup_comment.commentable_type,
+        commentable_id: dup_comment.commentable_id,
+      ).where(
+        "ancestry = :old_prefix OR ancestry LIKE :old_like",
+        old_prefix: old_prefix,
+        old_like: "#{ActiveRecord::Base.sanitize_sql_like(old_prefix)}/%",
+      ).update_all(
+        ["ancestry = ? || substr(ancestry, ?)", new_prefix, old_prefix.length + 1],
+      )
+    end
+
+    def delete_duplicate_comments(dup_ids)
+      Notification.remove_all_without_delay(notifiable_ids: dup_ids, notifiable_type: "Comment")
+      affected_reactor_ids = Reaction.where(reactable_type: "Comment", reactable_id: dup_ids)
+        .where.not(user_id: @delete_user.id)
+        .distinct
+        .pluck(:user_id)
+      Reaction.where(reactable_type: "Comment", reactable_id: dup_ids).delete_all
+      Mention.where(mentionable_type: "Comment", mentionable_id: dup_ids).delete_all
+      NotificationSubscription.where(notifiable_type: "Comment", notifiable_id: dup_ids).delete_all
+      ConceptMembership.where(record_type: "Comment", record_id: dup_ids).delete_all
+      AiAudit.where(affected_content_type: "Comment", affected_content_id: dup_ids)
+        .update_all(affected_content_type: nil, affected_content_id: nil)
+      Comment.where(id: dup_ids).delete_all
+      recalculate_user_reactions_counts(affected_reactor_ids) if affected_reactor_ids.any?
+    end
+
+    def recalculate_user_reactions_counts(user_ids)
+      user_ids.each_slice(500) do |batch_ids|
+        User.where(id: batch_ids).update_all(<<~SQL.squish)
+          reactions_count = COALESCE(
+            (SELECT COUNT(*) FROM reactions WHERE reactions.user_id = users.id),
+            0
           )
         SQL
-        .update_all(user_id: @keep_user.id)
-      @keep_user.update_column(:comments_count, @keep_user.comments.count)
+      end
+    end
+
+    def recalculate_commentable_comments_counts
+      @duplicate_comment_commentables.group_by(&:first).each do |commentable_type, pairs|
+        next unless Comment::COMMENTABLE_TYPES.include?(commentable_type)
+
+        klass = commentable_type.constantize
+        table = klass.table_name
+        ids = pairs.map(&:last)
+        extra_assignment = commentable_type == "Article" ? ", displayed_comments_count = NULL" : ""
+
+        sql = <<~SQL.squish
+          comments_count = COALESCE(
+            (SELECT COUNT(*) FROM comments
+             WHERE comments.commentable_id = #{table}.id
+               AND comments.commentable_type = ?
+               AND comments.deleted IS NOT TRUE),
+            0
+          )#{extra_assignment}
+        SQL
+
+        ids.each_slice(500) do |batch_ids|
+          klass.where(id: batch_ids).update_all([sql, commentable_type])
+        end
+      end
+    end
+
+    def refresh_deduplicated_caches
+      @duplicate_reaction_reactables.each do |reactable_type, reactable_id|
+        Rails.cache.delete("reaction_counts_for_reactable-#{reactable_type}-#{reactable_id}")
+        Rails.cache.delete("count_for_reactable-Article-#{reactable_id}") if reactable_type == "Article"
+      end
+
+      @duplicate_reaction_refresh_ids.each do |reaction_id|
+        Reactions::BustReactableCacheWorker.perform_async(reaction_id)
+        Reactions::UpdateRelevantScoresWorker.perform_async(reaction_id)
+      end
+
+      return if @duplicate_comment_keys.empty?
+
+      delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
+      EdgeCache::PurgeByKeyWorker.perform_in(delay, @duplicate_comment_keys, @duplicate_comment_paths)
+      @duplicate_comment_commentables.each do |commentable_type, commentable_id|
+        Comments::BustCommentableCacheWorker.perform_in(delay, commentable_type, commentable_id)
+      end
     end
 
     def merge_articles
