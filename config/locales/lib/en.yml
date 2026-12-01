@@ -220,6 +220,33 @@ en:
               other: "Note: UI changes may take up to %{count} minutes to take effect for all members due to caching."
           appeal_auto_unflag_threshold:
             description: Minimum AI confidence score (0.0 to 1.0) required to automatically approve an appeal when the AI recommends auto_unflag (only applies to automated restrictions, never human moderator bans). Set above 1.0 (e.g. 1.01) to disable automatic unflagging and route every appeal to human review.
+          agent_pages_enabled:
+            description: Master switch for serving Markdown or slim HTML agent pages to enabled AI user-agents. Keep unchecked to leave all live agent traffic untouched while testing via ?agent_view=1.
+          agent_pages_preview_enabled:
+            description: Allow previewing the agent version of any public page by appending ?agent_view=1 (Markdown), ?agent_view=md, ?agent_view=html (slim HTML), or ?agent_view=auto. Preview responses carry noindex and never record billboard impressions.
+          agent_pages_enabled_user_agents:
+            description: Select individual AI user-agent tokens to roll out gradually. Only checked agents are routed to agent pages when the master switch is enabled. Syncs live to the Fastly forem_agent_routing Edge Dictionary on save.
+          agent_pages_custom_user_agents:
+            description: Comma-separated custom User-Agent tokens for testing or new agents not in the built-in list. Matched as case-insensitive substrings in Rails and as exact lowercase User-Agent strings in Fastly Edge Dictionary.
+            placeholder: 'e.g. MyTestAgent/1.0, custom-agent'
+          agent_pages_html_user_agents:
+            description: Comma-separated agent tokens that receive slim HTML instead of Markdown when they do not explicitly send Accept text/markdown.
+            placeholder: 'e.g. google-agent, google-notebooklm, google-gemini-app'
+          agent_pages_allowed_path_prefixes:
+            description: Optional comma-separated URL path prefixes to limit live agent rollout to part of the site (e.g. /t/javascript, /ben/). Leave empty to allow all supported public pages.
+            placeholder: 'e.g. /t/, /ben/'
+          agent_pages_ad_mode:
+            description: Controls whether agent pages insert native Forem Agent Billboards (agent_post / agent_page), call an optional external decision provider, combine both with fallback, or render ad-free.
+          agent_pages_billboard_insert_after_paragraph:
+            description: Number of body paragraphs after which inline agent billboards are inserted (0 inserts at the top of the body; if a page has fewer paragraphs, inserts at the end of the body).
+          agent_pages_external_decision_url:
+            description: Optional HTTPS endpoint for a vendor-agnostic external agent ad decision API (POST JSON). Leave blank when using native Forem Billboards only.
+          agent_pages_external_confirm_url:
+            description: Optional HTTPS endpoint for asynchronous impression delivery confirmations (POST {"impression_ids":[...]} via Sidekiq).
+          agent_pages_external_decision_timeout_ms:
+            description: Maximum time in milliseconds to wait for an external decision API response before failing open (25-2000ms; 150ms recommended).
+          agent_pages_external_provider_name:
+            description: Optional identifier emitted in X-Forem-Agent-Ad-Source response headers when an external decision provider serves an ad.
           video:
             description: Secret key used to allow AWS video encoding through the VideoStatesController
         rate_limit:

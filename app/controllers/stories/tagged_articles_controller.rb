@@ -23,6 +23,18 @@ module Stories
 
       set_stories(number_of_articles: @number_of_articles, tag: @tag, page: @page)
 
+      if agent_page_request?
+        return render_agent_page(
+          AgentPages::Builders::TagBuilder.build(
+            tag: @tag,
+            stories: @stories,
+            page: @page,
+            timeframe: params[:timeframe],
+            canonical_url: canonical_agent_url,
+          ),
+        )
+      end
+
       set_surrogate_key_header @stories.map(&:record_key), @tag.record_key, tag_feed_surrogate_key
       set_cache_control_headers(86_400,
                                 stale_while_revalidate: 1000,
