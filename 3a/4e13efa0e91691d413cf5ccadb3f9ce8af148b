@@ -1,0 +1,21 @@
+app/models/user.rb
+  s_3fc21c7c616fda::t_3651ee320f5545 1423-1429
+spec/models/user_spec.rb
+  s_3fc21c7c616fda::t_785052dfc49bf7 1949-1992
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a4e13efa0e91691d413cf5ccadb3f9ce8af148b",
+  "prompts": {},
+  "sessions": {
+    "s_3fc21c7c616fda": {
+      "agent_id": {
+        "tool": "github-copilot",
+        "id": "s_3fc21c7c616fda",
+        "model": "unknown"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
