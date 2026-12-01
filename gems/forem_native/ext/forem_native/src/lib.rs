@@ -10590,6 +10590,125 @@ fn serialize_article_json_ld(
     Some(ruby.str_new(&json))
 }
 
+fn spam_text_matches_any_term_ci(ruby: &Ruby, text: RString, terms: RArray) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let term_vals = collect_array_values(ruby, terms);
+    let mut term_rstrs: Vec<RString> = Vec::with_capacity(term_vals.as_slice().len());
+    for &val in term_vals.as_slice() {
+        let rstr = RString::from_value(val)?;
+        if !rstr.is_utf8_compatible_encoding() {
+            return None;
+        }
+        term_rstrs.push(rstr);
+    }
+
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls while slices are live.
+    let text_str = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    let mut term_slices: Vec<&str> = Vec::with_capacity(term_rstrs.len());
+    for rstr in &term_rstrs {
+        term_slices.push(std::str::from_utf8(unsafe { rstr.as_slice() }).ok()?);
+    }
+    forem_core::spam::text_matches_any_term_ci(text_str, &term_slices)
+}
+
+fn spam_unicode_obfuscated(text: RString) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    Some(forem_core::spam::unicode_obfuscated(s))
+}
+
+fn spam_normalize_obfuscated_text(ruby: &Ruby, text: RString) -> Option<Value> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    enum NormOutcome {
+        Unchanged,
+        Empty,
+        Rewritten(String),
+    }
+    let outcome = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+        match forem_core::spam::normalize_obfuscated_text(s)? {
+            std::borrow::Cow::Borrowed(b) if b.len() == s.len() => NormOutcome::Unchanged,
+            std::borrow::Cow::Borrowed(_) => NormOutcome::Empty,
+            std::borrow::Cow::Owned(owned) => NormOutcome::Rewritten(owned),
+        }
+    };
+    Some(match outcome {
+        NormOutcome::Unchanged => text.as_value(),
+        NormOutcome::Empty => ruby.str_new("").as_value(),
+        NormOutcome::Rewritten(owned) => ruby.str_new(&owned).as_value(),
+    })
+}
+
+fn spam_extract_first_html_link_domain(ruby: &Ruby, html: RString) -> Option<Value> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let result = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::spam::extract_first_html_link_domain(s)?
+    };
+    Some(match result {
+        Some(host) => ruby.str_new(&host).as_value(),
+        None => ruby.qfalse().as_value(),
+    })
+}
+
+fn spam_extract_html_link_domains(ruby: &Ruby, html: RString, limit: i64) -> Option<RArray> {
+    if limit <= 0 {
+        return Some(ruby.ary_new());
+    }
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let limit_usize = usize::try_from(limit).ok()?;
+    let domains = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::spam::extract_html_link_domains(s, limit_usize)?
+    };
+    let out = ruby.ary_new_capa(domains.len());
+    for domain in domains {
+        out.push(ruby.str_new(&domain)).ok()?;
+    }
+    Some(out)
+}
+
+fn spam_text_has_phishing_or_signup_cues(text: RString, html: Option<RString>) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    if let Some(ref h) = html {
+        if !h.is_utf8_compatible_encoding() {
+            return None;
+        }
+    }
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls while slices are live.
+    let text_str = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    let html_str = match html {
+        Some(ref h) => Some(std::str::from_utf8(unsafe { h.as_slice() }).ok()?),
+        None => None,
+    };
+    forem_core::spam::text_has_phishing_or_signup_cues(text_str, html_str)
+}
+
+fn spam_profile_trigger_term_match(text: RString) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    forem_core::spam::profile_spam_trigger_term_match(s)
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -11428,6 +11547,34 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "build_badge_achievement_notification_insert_sql",
         function!(build_badge_achievement_notification_insert_sql, 6),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_text_matches_any_term_ci",
+        function!(spam_text_matches_any_term_ci, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_unicode_obfuscated",
+        function!(spam_unicode_obfuscated, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_normalize_obfuscated_text",
+        function!(spam_normalize_obfuscated_text, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_extract_first_html_link_domain",
+        function!(spam_extract_first_html_link_domain, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_extract_html_link_domains",
+        function!(spam_extract_html_link_domains, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_text_has_phishing_or_signup_cues",
+        function!(spam_text_has_phishing_or_signup_cues, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_profile_trigger_term_match",
+        function!(spam_profile_trigger_term_match, 1),
     )?;
     Ok(())
 }

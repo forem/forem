@@ -113,6 +113,7 @@ namespace :forem_native do
     benchmark_enrich_image_attributes
     benchmark_notifications_reactions_comments
     benchmark_notifications_follow_mention_milestone_badge
+    benchmark_spam_detection
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4325,6 +4326,62 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
       puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Spam::Handler, Ai::PhishingSignupCheck, and Settings::RateLimit spam detection kernels"
+  task benchmark_spam_detection: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    terms = ["free crypto", "buy backlinks", "forex signals", "instant loan", "gambling bonus"]
+    sample_text = ("Building scalable Ruby & Rust web applications with clean architecture. " * 20).freeze
+    html_links = Array.new(15) { |i| %(<p>See <a href="https://host#{i % 8}.example.com/path/#{i}">link</a></p>) }.join
+    profile_bio = "Senior platform engineer writing about Rust, Ruby on Rails, Postgres, and distributed systems."
+
+    legacy_terms = -> { Settings::RateLimit.__send__(:legacy_trigger_spam_for?, sample_text, terms) }
+    native_terms = -> { ForemNative.spam_text_matches_any_term_ci(sample_text, terms) }
+    raise "RateLimit parity mismatch!" unless native_terms.call == legacy_terms.call
+
+    legacy_obf = -> { Ai::PhishingSignupCheck.__send__(:legacy_unicode_obfuscated?, sample_text) }
+    native_obf = -> { ForemNative.spam_unicode_obfuscated(sample_text) }
+    raise "unicode_obfuscated parity mismatch!" unless native_obf.call == legacy_obf.call
+
+    legacy_norm = -> { Ai::PhishingSignupCheck.__send__(:legacy_normalize_obfuscated_text, sample_text) }
+    native_norm = -> { ForemNative.spam_normalize_obfuscated_text(sample_text) }
+    raise "normalize_obfuscated_text parity mismatch!" unless native_norm.call == legacy_norm.call
+
+    legacy_domains = -> { Spam::Handler.__send__(:legacy_extract_all_domains_from, html_links, limit: 25) }
+    native_domains = -> { ForemNative.spam_extract_html_link_domains(html_links, 25) }
+    raise "extract_html_link_domains parity mismatch!" unless native_domains.call == legacy_domains.call
+
+    legacy_profile = -> { Spam::Handler.__send__(:legacy_profile_spam_trigger_term_match?, profile_bio) }
+    native_profile = -> { ForemNative.spam_profile_trigger_term_match(profile_bio) }
+    raise "profile_spam_trigger_term_match parity mismatch!" unless native_profile.call == legacy_profile.call
+
+    [
+      ["RateLimit.trigger_spam_for?", legacy_terms, native_terms],
+      ["PhishingSignupCheck.unicode_obfuscated? (ASCII)", legacy_obf, native_obf],
+      ["PhishingSignupCheck.normalize_obfuscated_text (ASCII)", legacy_norm, native_norm],
+      ["Spam::Handler.extract_all_domains_from (15 links)", legacy_domains, native_domains],
+      ["Spam::Handler.profile_spam_trigger_term_match?", legacy_profile, native_profile],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|
