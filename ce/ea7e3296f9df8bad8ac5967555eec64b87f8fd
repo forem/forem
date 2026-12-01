@@ -1,0 +1,40 @@
+app/javascript/__tests__/billboard.test.js
+  h_f968154a99632d 339-378
+app/javascript/packs/application.jsx
+  h_f968154a99632d 25-28,148,152,179,181,195,197
+app/javascript/packs/billboard.js
+  h_f968154a99632d 13,279
+app/javascript/packs/billboardAfterRenderActions.js
+  h_f968154a99632d 8,58-59
+app/javascript/utilities/__tests__/billboardShadowDom.test.js
+  h_f968154a99632d 371-412
+app/javascript/utilities/__tests__/syncStreamEmbedDomains.test.js
+  h_f968154a99632d 1-275
+app/javascript/utilities/billboardShadowDom.js
+  h_f968154a99632d 1-2,826-828
+app/javascript/utilities/syncStreamEmbedDomains.js
+  h_f968154a99632d 1-358
+app/services/events/billboards/live_stream.rb
+  h_f968154a99632d 104,235,325-344,350-380,382-384,386,392,396,400,403-409,412-418
+app/views/admin/events/show.html.erb
+  h_f968154a99632d 564-576
+app/views/events/_stream_player.html.erb
+  h_f968154a99632d 211-249,261-263,270,332-355,407,410-415,419-425
+app/views/events/_sub_events_hero.html.erb
+  h_f968154a99632d 37-38,46-82
+spec/requests/events_spec.rb
+  h_f968154a99632d 130,139-140,144-154
+spec/services/events/billboards/live_stream_spec.rb
+  h_f968154a99632d 41-56,81-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ceea7e3296f9df8bad8ac5967555eec64b87f8fd",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
