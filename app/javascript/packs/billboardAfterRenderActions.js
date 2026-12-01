@@ -5,6 +5,7 @@ import {
   mountBillboardShadowHosts,
   findClosestInEventPath,
 } from '../utilities/billboardShadowDom';
+import { syncAndObserveStreamEmbeds } from '../utilities/syncStreamEmbedDomains';
 
 const billboardClickHandlers = new WeakMap();
 // Billboards whose data-type-of value is rendered as "partner" (the external
@@ -63,6 +64,8 @@ export function executeBBScripts(el) {
     parentNode.removeChild(originalElement);
     parentNode.insertBefore(copyElement, nextSibling);
   }
+
+  syncAndObserveStreamEmbeds(el);
 }
 
 export function implementSpecialBehavior(element) {

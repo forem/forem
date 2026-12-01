@@ -34,7 +34,8 @@
       <% if hero.primary_stream_url.present? %>
         <div class="event-hero-stage__player">
           <div class="event-hero-stage__video-box">
-            <iframe src="<%= event_embed_stream_url(hero, autoplay: true, muted: true) %>"
+            <iframe id="event-hero-stream-iframe-<%= hero.id %>"
+                    src="<%= event_embed_stream_url(hero, autoplay: true, muted: true) %>"
                     title="<%= hero.title %>"
                     allow="autoplay; fullscreen; picture-in-picture"
                     allowfullscreen
@@ -42,6 +43,43 @@
                     scrolling="no"></iframe>
           </div>
         </div>
+        <script>
+          (function() {
+            const iframe = document.getElementById("event-hero-stream-iframe-<%= hero.id %>");
+            if (!iframe || !iframe.src) return;
+            try {
+              const url = new URL(iframe.src);
+              const host = (url.hostname || "").toLowerCase();
+              if (host === "twitch.tv" || host.endsWith(".twitch.tv")) {
+                const parents = [];
+                const addHost = function(h) {
+                  const normalized = (h || "").trim().toLowerCase();
+                  if (normalized && !parents.includes(normalized)) parents.push(normalized);
+                };
+                addHost(window.location.hostname);
+                try {
+                  const ancestors = window.location.ancestorOrigins;
+                  if (ancestors && ancestors.length) {
+                    for (let i = 0; i < ancestors.length; i += 1) {
+                      try { addHost(new URL(ancestors[i]).hostname); } catch (e) {}
+                    }
+                  }
+                } catch (e) {}
+                if (parents.length > 0) {
+                  const currentParents = url.searchParams.getAll("parent").map(function(v) { return v.trim().toLowerCase(); });
+                  const same = currentParents.length === parents.length && currentParents.every(function(v, i) { return v === parents[i]; });
+                  if (!same) {
+                    url.searchParams.delete("parent");
+                    parents.forEach(function(p) { url.searchParams.append("parent", p); });
+                    iframe.src = url.toString();
+                  }
+                }
+              }
+            } catch (e) {
+              // ignore
+            }
+          })();
+        </script>
       <% elsif hero_backdrop.present? %>
         <div class="event-hero-stage__visual">
           <img src="<%= hero_backdrop %>" alt="<%= hero.title %>">

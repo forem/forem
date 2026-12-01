@@ -69,8 +69,9 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
         described_class.call(payload)
       end
 
-      user_selects = queries.select { |sql| sql.start_with?('SELECT "users".* FROM "users"') }
+      user_selects = queries.select { |sql| sql.include?('FROM "users"') }
       expect(user_selects.size).to eq(1)
+      expect(user_selects.first).not_to include('SELECT "users".*')
 
       follow_select = queries.detect { |sql| sql.include?('FROM "follows"') }
       expect(follow_select).to include('"follows"."blocked" IN (')
@@ -194,6 +195,31 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
           unfollow = user.stop_following(user2)
           described_class.call(follow_data(unfollow))
         end.not_to change(Notification, :count)
+      end
+    end
+
+    it "matches legacy upsert json_data and update semantics under UTC for user and organization follows",
+       :aggregate_failures do
+      Time.use_zone("UTC") do
+        allow(Notifications).to receive(:follower_upsert_sql).and_call_original
+        native_first = described_class.call(follow_data(follow))
+        expect(Notifications).to have_received(:follower_upsert_sql)
+        expect(native_first).to be_persisted
+
+        native_updated = described_class.call(follow_data(follow2), is_read: true)
+        expect(native_updated.id).to eq(native_first.id)
+        expect(native_updated.read).to be(true)
+
+        Notification.delete_all
+        allow(Notifications).to receive(:follower_upsert_sql).and_return(nil)
+        legacy = described_class.call(follow_data(follow2), is_read: true)
+        expect(native_updated.json_data).to eq(legacy.json_data)
+
+        org_follow = user.follow(organization)
+        allow(Notifications).to receive(:follower_upsert_sql).and_call_original
+        native_org = described_class.call(follow_data(org_follow))
+        expect(native_org.organization_id).to eq(organization.id)
+        expect(native_org.user_id).to be_nil
       end
     end
   end
