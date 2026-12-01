@@ -127,7 +127,7 @@ RSpec.describe "Events" do
       end
 
       context "when the event has chat_url data" do
-        it "renders the chat iframe and dark mode synchronization script" do
+        it "renders the chat iframe, dark mode sync, and client-side embed domain sync script" do
           published_event.update!(data: { "chat_url" => "https://www.youtube.com/live_chat?v=12345" })
 
           get event_path(published_event.event_name_slug, published_event.event_variation_slug)
@@ -136,7 +136,20 @@ RSpec.describe "Events" do
           expect(response.body).to include("id=\"chat-frame\"")
           expect(response.body).to include("dark_theme")
           expect(response.body).to include("darkpopout")
+          expect(response.body).to include("syncTwitchParentParams")
+          expect(response.body).to include('url.searchParams.set("embed_domain", window.location.hostname)')
         end
+      end
+
+      it "renders client-side Twitch parent resolution in the stream player script" do
+        published_event.update!(primary_stream_url: "https://twitch.tv/mlh")
+
+        get event_path(published_event.event_name_slug, published_event.event_variation_slug)
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("resolveTwitchParents")
+        expect(response.body).to include('url.searchParams.delete("parent")')
+        expect(response.body).to include('url.searchParams.append("parent", parent)')
       end
 
       context "when the event has associated articles via tags" do
