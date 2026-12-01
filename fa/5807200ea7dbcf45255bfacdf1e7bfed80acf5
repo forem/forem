@@ -1,0 +1,20 @@
+app/services/rate_limit_checker.rb
+  h_f968154a99632d 329
+config/locales/helpers/en.yml
+  h_f968154a99632d 552
+config/locales/helpers/fr.yml
+  h_f968154a99632d 592
+config/locales/helpers/pt.yml
+  h_f968154a99632d 557-558,561,565-566,568-569,623,627-628,630-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa5807200ea7dbcf45255bfacdf1e7bfed80acf5",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
