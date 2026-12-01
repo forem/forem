@@ -30,6 +30,9 @@ module Notifications
         return unless receiver.is_a?(User) || receiver.is_a?(Organization)
 
         notification_params = build_notification_params
+        now = Time.current
+        return legacy_upsert_notification(notification_params) unless Notifications.native_bulk_upsert_supported?(now)
+
         sibling_rows = Reaction.public_category
           .where(reactable_id: reaction.reactable_id, reactable_type: reaction.reactable_type)
           .where.not(reactions: { user_id: reaction.reactable_user_id })
@@ -53,7 +56,7 @@ module Notifications
           reactable_type: reaction.reactable_type,
           sibling_rows: sibling_rows,
           users_by_id: users_by_id,
-          now: Time.current,
+          now: now,
         ))
           result = Notification.connection.exec_query(sql, "Notification Reaction Upsert")
           notification_id = result.rows.dig(0, 0).to_i

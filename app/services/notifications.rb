@@ -300,7 +300,6 @@ module Notifications
       ActiveSupport::JSON::Encoding.escape_html_entities_in_json &&
       now.respond_to?(:tv_sec) && now.respond_to?(:usec)
   end
-  private_class_method :native_bulk_upsert_supported?
 
   def self.utc_sec_millis(time)
     return [nil, nil] if time.nil?

@@ -144,4 +144,35 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
 
     expect(Notification).not_to have_received(:schedule_cleanup_for)
   end
+
+  context "when running under UTC with ForemNative bulk upsert" do
+    around do |example|
+      Time.use_zone("UTC") { example.run }
+    end
+
+    it "persists identical json_data via native bulk SQL and legacy Notification.create", :aggregate_failures do
+      allow(Notifications).to receive(:comment_bulk_upsert_sql).and_call_original
+      described_class.call(child_comment)
+      expect(Notifications).to have_received(:comment_bulk_upsert_sql)
+
+      native_json = Notification.find_by!(notifiable: child_comment, user_id: user.id).json_data
+
+      Notification.delete_all
+      allow(Notifications).to receive(:comment_bulk_upsert_sql).and_return(nil)
+      described_class.call(child_comment)
+
+      legacy_json = Notification.find_by!(notifiable: child_comment, user_id: user.id).json_data
+      expect(native_json).to eq(legacy_json)
+    end
+
+    it "recovers when a concurrently deleted recipient triggers a foreign key error", :aggregate_failures do
+      missing_user_id = User.maximum(:id).to_i + 99_999
+      sender = described_class.new(child_comment)
+      allow(sender).to receive(:subscribed_notification_user_ids).and_return([user.id, missing_user_id])
+
+      expect { sender.call }.not_to raise_error
+      notified_ids = Notification.where(notifiable: child_comment).pluck(:user_id)
+      expect(notified_ids).to contain_exactly(user.id, user2.id)
+    end
+  end
 end

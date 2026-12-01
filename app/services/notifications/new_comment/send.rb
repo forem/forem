@@ -22,25 +22,7 @@ module Notifications
         user_ids.delete(comment.user_id)
 
         recipient_ids = user_ids.to_a
-        if recipient_ids.any?
-          bulk_sql = Notifications.comment_bulk_upsert_sql(
-            user_ids: recipient_ids,
-            comment: comment,
-            now: Time.current,
-          )
-          if bulk_sql
-            result = Notification.connection.exec_query("#{bulk_sql} RETURNING \"user_id\"", "Notification Bulk Upsert")
-            inserted_user_ids = result.rows.map { |row| row[0].to_i }
-            if inserted_user_ids.any?
-              # The raw bulk insert bypasses `after_commit :cleanup_old_notifications`.
-              ActiveRecord.after_all_transactions_commit do
-                inserted_user_ids.each { |user_id| Notification.schedule_cleanup_for(user_id) }
-              end
-            end
-          else
-            legacy_create_user_notifications(recipient_ids)
-          end
-        end
+        deliver_user_notifications(recipient_ids) if recipient_ids.any?
 
         # Send PNs using Rpush - respecting users' notification delivery settings
         targets = User.joins(:notification_setting)
@@ -79,6 +61,54 @@ module Notifications
           user: user_data(comment.user),
           comment: comment_data(comment)
         }
+      end
+
+      def deliver_user_notifications(recipient_ids)
+        bulk_sql = Notifications.comment_bulk_upsert_sql(
+          user_ids: recipient_ids,
+          comment: comment,
+          now: Time.current,
+        )
+        return legacy_create_user_notifications(recipient_ids) unless bulk_sql
+
+        inserted_user_ids = execute_bulk_insert_with_fk_retry(recipient_ids, bulk_sql)
+        return if inserted_user_ids.empty?
+
+        # The raw bulk insert bypasses `after_commit :cleanup_old_notifications`.
+        ActiveRecord.after_all_transactions_commit do
+          inserted_user_ids.each do |user_id|
+            Notification.schedule_cleanup_for(user_id)
+          rescue StandardError => e
+            Rails.logger.error("Failed to schedule notification cleanup for user #{user_id}: #{e.message}")
+          end
+        end
+      end
+
+      def execute_bulk_insert_with_fk_retry(recipient_ids, bulk_sql)
+        exec_bulk_insert(bulk_sql)
+      rescue ActiveRecord::InvalidForeignKey
+        valid_ids = User.where(id: recipient_ids).ids
+        return [] if valid_ids.empty?
+
+        retry_sql = Notifications.comment_bulk_upsert_sql(user_ids: valid_ids, comment: comment, now: Time.current)
+        unless retry_sql
+          legacy_create_user_notifications(valid_ids)
+          return []
+        end
+
+        exec_bulk_insert(retry_sql)
+      end
+
+      def exec_bulk_insert(sql)
+        query = "#{sql} RETURNING \"user_id\""
+        result = if Notification.connection.transaction_open?
+                   Notification.transaction(requires_new: true) do
+                     Notification.connection.exec_query(query, "Notification Bulk Upsert")
+                   end
+                 else
+                   Notification.connection.exec_query(query, "Notification Bulk Upsert")
+                 end
+        result.rows.map { |row| row[0].to_i }
       end
 
       def legacy_create_user_notifications(recipient_ids)

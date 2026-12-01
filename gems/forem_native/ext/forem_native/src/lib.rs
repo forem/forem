@@ -9927,14 +9927,11 @@ unsafe fn parse_reaction_notification_siblings<'a>(
     let count = siblings_slice.len() / REACTION_SIBLING_STRIDE;
     let mut siblings = Vec::with_capacity(count);
     for chunk in siblings_slice.chunks_exact(REACTION_SIBLING_STRIDE) {
-        let user_idx = Integer::from_value(chunk[3])?.to_i64().ok()?;
-        if user_idx < 0 {
-            return None;
-        }
+        let user_idx = usize::try_from(Integer::from_value(chunk[3])?.to_i64().ok()?).ok()?;
         siblings.push(forem_core::notifications::ReactionNotificationSibling {
             category: unsafe { borrow_opt_utf8_str(chunk[0]) }?,
             created_at: unsafe { parse_opt_utc_millis(chunk[1], chunk[2]) }?,
-            user_idx: user_idx as usize,
+            user_idx,
         });
     }
     Some(siblings)
