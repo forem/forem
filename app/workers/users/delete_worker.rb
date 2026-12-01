@@ -11,6 +11,9 @@ module Users
       user = User.find_by(id: user_id)
       return unless user
 
+      # the identities go with the user, so read the Customer.io id first
+      customerio_id = Deliverable.customerio_id_for(user)
+
       # These run in the same transaction as the destroy, so if one fails the
       # user is kept and the retry does it all again instead of skipping it.
       Users::Delete.call(user) do
@@ -28,7 +31,7 @@ module Users
         # the user is destroyed by now, so the email gets the data it renders
         # rather than the whole object
         unless admin_delete || user.email.blank?
-          Users::SendAccountDeletedEmailWorker.perform_async(user.name, user.email)
+          Users::SendAccountDeletedEmailWorker.perform_async(user.name, user.email, customerio_id)
         end
       end
     rescue StandardError
