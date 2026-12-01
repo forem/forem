@@ -1,13 +1,14 @@
 require "rails_helper"
 
 RSpec.describe "Api::V1::Users" do
-  let(:api_secret) { create(:api_secret) }
+  let(:api_secret_user) { create(:user, :without_profile, profile_image: nil) }
+  let(:api_secret) { create(:api_secret, user: api_secret_user) }
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:auth_headers) { headers.merge({ "api-key" => api_secret.secret }) }
   let(:listener) { :admin_api }
 
   describe "GET /api/users/:id" do
-    let!(:user) do
+    let(:user) do
       create(:user,
              profile_image: "",
              _skip_creating_profile: true,
@@ -31,9 +32,11 @@ RSpec.describe "Api::V1::Users" do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "returns 200 if the user username is found" do
+    it "returns 200 and badge_ids if the user username is found", :aggregate_failures do
+      achievement = create(:badge_achievement, user: user)
       get api_user_path("by_username"), params: { url: user.username }, headers: headers
       expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["badge_ids"]).to eq([achievement.badge_id])
     end
 
     it "returns unauthenticated if no authentication and the Forem instance is set to private" do
@@ -63,34 +66,21 @@ RSpec.describe "Api::V1::Users" do
       expect(response_user.key?("followers_count")).to be false
     end
 
-    it "doesn't include email for unauthenticated requests even if display_email_on_profile is true" do
-      user.setting.update_column(:display_email_on_profile, true)
-      get api_user_path("by_username"), params: { url: user.username }, headers: headers
-      response_user = response.parsed_body
-      expect(response_user).to have_key("email")
-      expect(response_user["email"]).to be_nil
-    end
-
-    it "includes email for authenticated requests if display_email_on_profile is set to true" do
-      user.setting.update_column(:display_email_on_profile, true)
-      get api_user_path("by_username"), params: { url: user.username }, headers: auth_headers
-      response_user = response.parsed_body
-      expect(response_user["email"]).to eq(user.email)
-    end
-
-    it "doesn't include email if display_email_on_profile is false" do
+    it "enforces email visibility based on authentication and display_email_on_profile", :aggregate_failures do
       get api_user_path("by_username"), params: { url: user.username }, headers: auth_headers
       response_user = response.parsed_body
       expect(response_user.key?("email")).to be true
       expect(response_user["email"]).to be_nil
-    end
 
-    it "includes badge_ids" do
-      achievement = create(:badge_achievement, user: user)
-      badge_ids = [achievement.badge_id]
+      user.setting.update_column(:display_email_on_profile, true)
+
       get api_user_path("by_username"), params: { url: user.username }, headers: headers
       response_user = response.parsed_body
-      expect(response_user["badge_ids"]).to eq(badge_ids)
+      expect(response_user).to have_key("email")
+      expect(response_user["email"]).to be_nil
+
+      get api_user_path("by_username"), params: { url: user.username }, headers: auth_headers
+      expect(response.parsed_body["email"]).to eq(user.email)
     end
 
     it "hydrates joined profile and setting attributes without extra queries" do
@@ -114,47 +104,46 @@ RSpec.describe "Api::V1::Users" do
       let(:owner_secret) { create(:api_secret, user: user) }
       let(:owner_headers) { headers.merge("api-key" => owner_secret.secret) }
 
-      before do
+      it "matches Jbuilder byte-for-byte across caller types and email visibility states", :aggregate_failures do
         user.update!(name: "Ada <Lovelace> & Co.", created_at: Time.utc(2026, 1, 5, 8, 30, 0))
         user.profile.update!(summary: "Line 1\nLine 2 🚀")
         create(:badge_achievement, user: user)
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
-      end
 
-      [
-        [:anonymous, false, false],
-        [:anonymous, true, false],
-        [:other_user, false, false],
-        [:other_user, true, true],
-        [:owner, false, true],
-        [:owner, true, true],
-      ].each do |caller_kind, display_email, expect_email|
-        it "matches Jbuilder byte-for-byte for #{caller_kind} when display_email_on_profile=#{display_email}",
-           :aggregate_failures do
-          user.setting.update_column(:display_email_on_profile, display_email)
-          req_headers = case caller_kind
-                        when :anonymous then headers
-                        when :other_user then auth_headers
-                        when :owner then owner_headers
-                        end
+        caller_headers = { anonymous: headers, other_user: auth_headers, owner: owner_headers }
+        use_native = true
+        native_results = []
+        allow(ForemNative).to receive(:serialize_api_user_json).and_wrap_original do |method, *args, **kwargs|
+          next nil unless use_native
 
-          Time.use_zone("UTC") do
-            native_results = []
-            allow(ForemNative).to receive(:serialize_api_user_json).and_wrap_original do |method, *args, **kwargs|
-              method.call(*args, **kwargs).tap { |res| native_results << res }
-            end
+          method.call(*args, **kwargs).tap { |res| native_results << res }
+        end
 
+        Time.use_zone("UTC") do
+          [
+            [:anonymous, false, false],
+            [:anonymous, true, false],
+            [:other_user, false, false],
+            [:other_user, true, true],
+            [:owner, false, true],
+            [:owner, true, true],
+          ].each do |caller_kind, display_email, expect_email|
+            user.setting.update_column(:display_email_on_profile, display_email)
+            req_headers = caller_headers.fetch(caller_kind)
+            expected_email = expect_email ? user.email : nil
+
+            use_native = true
+            native_results.clear
             get api_user_path(user.id), headers: req_headers
             expect(response).to have_http_status(:ok)
             native_body = response.body
             native_media_type = response.media_type
-            expected_email = expect_email ? user.email : nil
             expect(native_results.length).to eq(1)
             expect(native_results.first).to be_a(String)
             expect(response.parsed_body["email"]).to eq(expected_email)
 
-            allow(ForemNative).to receive(:serialize_api_user_json).and_return(nil)
+            use_native = false
             get api_user_path(user.id), headers: req_headers
             expect(response).to have_http_status(:ok)
             expect(response.media_type).to eq(native_media_type)
@@ -167,6 +156,8 @@ RSpec.describe "Api::V1::Users" do
   end
 
   describe "GET /api/users/me" do
+    let(:api_secret_user) { create(:user, profile_image: nil) }
+
     context "when unauthenticated" do
       it "returns unauthorized" do
         get me_api_users_path, headers: headers
@@ -208,9 +199,11 @@ RSpec.describe "Api::V1::Users" do
     end
 
     context "with delegated Bearer authentication" do
-      let(:signing_key) { OpenSSL::PKey::RSA.generate(2048) }
+      delegated_signing_key = OpenSSL::PKey::RSA.generate(2048)
+
+      let(:signing_key) { delegated_signing_key }
       let(:issuer_user_id) { SecureRandom.uuid }
-      let(:delegated_user) { create(:user) }
+      let(:delegated_user) { create(:user, profile_image: nil) }
       let(:key_id) { "active-key" }
       let(:jwks_client) { instance_double(DelegatedAccess::JwksClient) }
       let(:verifier) do
@@ -262,42 +255,34 @@ RSpec.describe "Api::V1::Users" do
         allow(jwks_client).to receive(:fetch).and_return({ "keys" => [jwk] }.to_json)
       end
 
-      it "returns the delegated user" do
+      it "returns the delegated user and leaves scope authorization to the trusted delegation service",
+         :aggregate_failures do
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
-
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["id"]).to eq(delegated_user.id)
-      end
 
-      it "leaves scope authorization to the trusted delegation service" do
-        claims["scope"] = "articles:read"
-
-        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
-
+        other_scope_token = JWT.encode(claims.merge("scope" => "articles:read"), signing_key, "RS256",
+                                       { kid: key_id, typ: "at+jwt" })
+        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{other_scope_token}")
         expect(response).to have_http_status(:ok)
       end
 
       it "rejects a token whose owner claim does not match the linked Forem user" do
-        claims[delegated_config.owner_claim] = create(:user).id.to_s
+        claims[delegated_config.owner_claim] = create(:user, :without_profile, profile_image: nil).id.to_s
 
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
 
         expect(response).to have_http_status(:unauthorized)
       end
 
-      it "rejects a suspended mapped user" do
-        delegated_user.add_role(:suspended)
-
-        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-
-      it "rejects an unregistered mapped user" do
+      it "rejects unregistered and suspended mapped users", :aggregate_failures do
         delegated_user.update!(registered: false)
-
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
+        expect(response).to have_http_status(:unauthorized)
 
+        delegated_user.update!(registered: true)
+        delegated_user.add_role(:suspended)
+        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
         expect(response).to have_http_status(:unauthorized)
       end
 
@@ -401,26 +386,20 @@ RSpec.describe "Api::V1::Users" do
         expect(response_user["profile_image"]).to eq(user.profile_image_url_for(length: 320))
       end
 
-      it "returns followers_count" do
-        create(:follow, followable: user)
-        get me_api_users_path, headers: auth_headers
-        response_user = response.parsed_body
-        expect(response_user["followers_count"]).to eq(1)
-      end
+      it "returns followers_count excluding spammers", :aggregate_failures do
+        create(:follow, followable: user, follower: create(:user, :without_profile, profile_image: nil))
+        spam_follower = create(:user, :spam, :without_profile, profile_image: nil)
+        create(:follow, followable: user, follower: spam_follower)
 
-      it "doesn't include spammers in followers_count" do
-        follower = create(:user, :spam)
-        create(:follow, followable: user, follower: follower)
         get me_api_users_path, headers: auth_headers
-        response_user = response.parsed_body
-        expect(response_user["followers_count"]).to eq(0)
+        expect(response.parsed_body["followers_count"]).to eq(1)
       end
 
       it "matches Jbuilder byte-for-byte via ForemNative under UTC", :aggregate_failures do
         user.update!(name: "Ada <Me> & Co.", created_at: Time.utc(2026, 1, 5, 8, 30, 0))
         user.setting.update_column(:display_email_on_profile, false)
         create(:badge_achievement, user: user)
-        create(:follow, followable: user)
+        create(:follow, followable: user, follower: create(:user, :without_profile, profile_image: nil))
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
@@ -446,11 +425,11 @@ RSpec.describe "Api::V1::Users" do
   end
 
   describe "GET /api/users/search", :aggregate_failures do
-    let!(:user) { create(:user) }
+    let(:user) { create(:user, profile_image: nil) }
 
     context "when unauthenticated" do
       it "returns unauthorized" do
-        get api_users_search_path(email: user.email),
+        get api_users_search_path(email: "target@example.com"),
             headers: headers
 
         expect(response).to have_http_status(:unauthorized)
@@ -459,14 +438,14 @@ RSpec.describe "Api::V1::Users" do
 
     context "when unauthorized" do
       it "returns unauthorized if api key is invalid" do
-        get api_users_search_path(email: user.email),
+        get api_users_search_path(email: "target@example.com"),
             headers: headers.merge({ "api-key" => "invalid api key" })
 
         expect(response).to have_http_status(:unauthorized)
       end
 
       it "returns unauthorized if api key belongs to non-admin user" do
-        get api_users_search_path(email: user.email),
+        get api_users_search_path(email: "target@example.com"),
             headers: auth_headers
 
         expect(response).to have_http_status(:unauthorized)
@@ -476,12 +455,8 @@ RSpec.describe "Api::V1::Users" do
     context "when request is authenticated" do
       before { api_secret.user.add_role(:super_admin) }
 
-      it "returns 200 when finds a user" do
-        get api_users_search_path(email: user.email), headers: auth_headers
-        expect(response).to have_http_status(:ok)
-      end
-
-      it "finds a user without issuing separate profile or setting queries" do
+      it "returns 200 and finds a user without issuing separate profile or setting queries" do
+        user # create the lazy user (and its profile/setting) before capturing request SQL
         queries = []
         callback = lambda do |_name, _start, _finish, _id, payload|
           queries << payload[:sql] unless payload[:name] == "SCHEMA"
@@ -491,6 +466,7 @@ RSpec.describe "Api::V1::Users" do
           get api_users_search_path(email: user.email), headers: auth_headers
         end
 
+        expect(response).to have_http_status(:ok)
         response_user = response.parsed_body
         expect(response_user["type_of"]).to eq("user")
         %w[id username name twitter_username github_username].each do |attr|
@@ -543,35 +519,25 @@ RSpec.describe "Api::V1::Users" do
   end
 
   describe "PUT /api/users/:id/unpublish", :aggregate_failures do
-    let(:target_user) { create(:user) }
-    let!(:target_articles) { create_list(:article, 3, user: target_user, published: true) }
-    let!(:target_comments) { create_list(:comment, 3, user: target_user) }
+    let(:target_user) { create(:user, :without_profile, profile_image: nil) }
+    let(:target_articles) do
+      create_list(:article, 2, user: target_user, published: true, with_tags: false, with_main_image: false)
+    end
+    let(:target_comments) { create_list(:comment, 2, user: target_user, commentable: target_articles.first) }
 
     before { Audit::Subscribe.listen listener }
 
     after { Audit::Subscribe.forget listener }
 
-    context "when unauthenticated" do
-      it "returns unauthorized" do
-        put api_user_unpublish_path(id: target_user.id),
-            headers: headers
-
+    context "when unauthenticated or unauthorized" do
+      it "returns unauthorized for missing, invalid, or non-admin api keys" do
+        put api_user_unpublish_path(id: 0), headers: headers
         expect(response).to have_http_status(:unauthorized)
-      end
-    end
 
-    context "when unauthorized" do
-      it "returns unauthorized if api key is invalid" do
-        put api_user_unpublish_path(id: target_user.id),
-            headers: headers.merge({ "api-key" => "invalid api key" })
-
+        put api_user_unpublish_path(id: 0), headers: headers.merge({ "api-key" => "invalid api key" })
         expect(response).to have_http_status(:unauthorized)
-      end
 
-      it "returns unauthorized if api key belongs to non-admin user" do
-        put api_user_unpublish_path(id: target_user.id),
-            headers: headers
-
+        put api_user_unpublish_path(id: 0), headers: auth_headers
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -579,65 +545,44 @@ RSpec.describe "Api::V1::Users" do
     context "when request is authenticated" do
       before { api_secret.user.add_role(:super_admin) }
 
-      it "is successful in unpublishing a user's comments and articles", :aggregate_failures do
-        # User's articles are published and comments exist
-        expect(target_articles.map(&:published?)).to contain_exactly(true, true, true)
-        expect(target_comments.map(&:deleted)).to contain_exactly(false, false, false)
+      it "unpublishes articles and comments and records an audit log excluding prior inactive records" do
+        expect(target_articles.map(&:published?)).to contain_exactly(true, true)
+        expect(target_comments.map(&:deleted)).to contain_exactly(false, false)
+
+        # Pre-existing unpublished/deleted resources must not be included in the AuditLog trail.
+        create(:article, user: target_user, published: false, with_tags: false, with_main_image: false)
+        create(:comment, user: target_user, commentable: target_articles.first, deleted: true)
 
         sidekiq_perform_enqueued_jobs(only: Moderator::UnpublishAllArticlesWorker) do
           put api_user_unpublish_path(id: target_user.id), headers: auth_headers
         end
 
         expect(response).to have_http_status(:no_content)
-
-        # Ensure article's aren't published and comments deleted
-        # (with boolean attribute so they can be reverted if needed)
-        expect(target_articles.map { |a| a.reload.published? }).to contain_exactly(false, false, false)
-        expect(target_comments.map { |c| c.reload.deleted }).to contain_exactly(true, true, true)
-      end
-
-      it "creates an audit log of the action taken" do
-        # These deleted comments/articles are important so that the AuditLog trail won't
-        # include previously deleted resources like these in the log. Otherwise the revert
-        # action on these would have unintended consequences, i.e. revert a delete/unpublish
-        # that wasn't affected by the action taken in the API endpoint request.
-        create(:article, user: target_user, published: false)
-        create(:comment, user: target_user, deleted: true)
-
-        sidekiq_perform_enqueued_jobs(only: Moderator::UnpublishAllArticlesWorker) do
-          put api_user_unpublish_path(id: target_user.id), headers: auth_headers
-        end
+        expect(target_articles.map { |a| a.reload.published? }).to contain_exactly(false, false)
+        expect(target_comments.map { |c| c.reload.deleted }).to contain_exactly(true, true)
 
         log = AuditLog.last
         expect(log.category).to eq(AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY)
         expect(log.data["action"]).to eq("api_user_unpublish")
         expect(log.user_id).to eq(api_secret.user.id)
-
-        # These ids match the affected articles/comments and not the ones created above
         expect(log.data["target_article_ids"]).to match_array(target_articles.map(&:id))
         expect(log.data["target_comment_ids"]).to match_array(target_comments.map(&:id))
       end
 
-      it "creates a note when note text is passed" do
-        sidekiq_perform_enqueued_jobs(only: Moderator::UnpublishAllArticlesWorker) do
-          expect do
-            put api_user_unpublish_path(id: target_user.id, note: "hehe"), headers: auth_headers
-          end.to change(Note, :count).by(1)
-        end
-        note = target_user.notes.last
-        expect(note.content).to eq("hehe")
-        expect(note.reason).to eq("unpublish_all_articles")
-      end
+      it "creates a note with custom text or the default text" do
+        expect do
+          put api_user_unpublish_path(id: target_user.id, note: "hehe"), headers: auth_headers
+        end.to change(Note, :count).by(1)
+        custom_note = target_user.notes.last
+        expect(custom_note.content).to eq("hehe")
+        expect(custom_note.reason).to eq("unpublish_all_articles")
 
-      it "creates a note with the default text when note text is not passed" do
-        sidekiq_perform_enqueued_jobs(only: Moderator::UnpublishAllArticlesWorker) do
-          expect do
-            put api_user_unpublish_path(id: target_user.id), headers: auth_headers
-          end.to change(Note, :count).by(1)
-        end
-        note = target_user.notes.last
-        expect(note.content).to eq("#{api_secret.user.username} requested unpublish all articles via API")
-        expect(note.reason).to eq("unpublish_all_articles")
+        expect do
+          put api_user_unpublish_path(id: target_user.id), headers: auth_headers
+        end.to change(Note, :count).by(1)
+        default_note = target_user.notes.last
+        expect(default_note.content).to eq("#{api_secret.user.username} requested unpublish all articles via API")
+        expect(default_note.reason).to eq("unpublish_all_articles")
       end
     end
   end
