@@ -229,7 +229,7 @@ class StoriesController < ApplicationController
     @home_page = true
     if agent_page_request?
       unset_cache_control_headers
-      assign_feed_stories
+      assign_feed_stories(anonymous: true)
       return render_agent_page(
         AgentPages::Builders::FeedBuilder.build(
           stories: @stories,
@@ -533,7 +533,8 @@ class StoriesController < ApplicationController
     render template: "articles/show"
   end
 
-  def assign_feed_stories
+  def assign_feed_stories(anonymous: false)
+    signed_in_feed = !anonymous && user_signed_in?
     if params[:timeframe].in?(Timeframe::FILTER_TIMEFRAMES)
       @stories = Articles::Feeds::Timeframe.call(params[:timeframe])
     elsif params[:feed_type] == "curated"
@@ -543,12 +544,12 @@ class StoriesController < ApplicationController
     elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
       base_relation = Articles::Feeds::Latest.call(minimum_score: Settings::UserExperience.home_feed_minimum_score, page: @page)
       score_minimum = Settings::UserExperience.index_minimum_score
-      author_id = current_user&.id || -1
+      author_id = (signed_in_feed ? current_user&.id : nil) || -1
       @stories = base_relation.where("articles.score >= ? OR articles.user_id = ?", score_minimum, author_id)
     else
       @default_home_feed = true
       feed = Articles::Feeds::LargeForemExperimental.new(page: @page, tag: params[:tag])
-      @featured_story, @stories = feed.featured_story_and_default_home_feed(user_signed_in: user_signed_in?)
+      @featured_story, @stories = feed.featured_story_and_default_home_feed(user_signed_in: signed_in_feed)
       @stories = @stories.to_a
       @stories = @stories.reject { |article| article.title == "[Boost]" }
     end
@@ -561,7 +562,7 @@ class StoriesController < ApplicationController
     feed_stories = [*@stories, @featured_story, @pinned_article].compact
     preload_context_notes(feed_stories)
     preload_reaction_counts(feed_stories)
-    preload_organizations(feed_stories) unless user_signed_in?
+    preload_organizations(feed_stories) unless signed_in_feed
   end
 
   def assign_article_show_variables
