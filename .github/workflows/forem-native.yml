@@ -234,7 +234,7 @@ jobs:
         run: cargo build --release
       - name: Upload macos native binary artifact
         if: matrix.os == 'macos-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: forem-native-macos
           path: gems/forem_native/target/release/libforem_native.dylib
@@ -507,7 +507,7 @@ jobs:
       - name: Build forem_native for linux/${{ matrix.arch }}
         run: scripts/build_forem_native_linux.sh ${{ matrix.arch }}
       - name: Upload ${{ matrix.dir }} native binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: forem-native-${{ matrix.dir }}
           path: gems/forem_native/lib/forem_native/${{ matrix.dir }}/forem_native.so
