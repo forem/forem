@@ -614,7 +614,7 @@ RSpec.describe Notification do
       end
 
       it "does not enqueue a cleanup job" do
-        allow(notification).to receive(:rand).with(10).and_return(0)
+        allow(described_class).to receive(:rand).with(10).and_return(0)
 
         expect do
           notification.__send__(:cleanup_old_notifications)
@@ -629,7 +629,7 @@ RSpec.describe Notification do
       end
 
       it "enqueues a cleanup job 10% of the time and throttles via cache" do
-        allow(notification).to receive(:rand).with(10).and_return(0)
+        allow(described_class).to receive(:rand).with(10).and_return(0)
 
         expect do
           notification.__send__(:cleanup_old_notifications)
@@ -645,7 +645,7 @@ RSpec.describe Notification do
       end
 
       it "does not enqueue a cleanup job 90% of the time" do
-        allow(notification).to receive(:rand).with(10).and_return(1)
+        allow(described_class).to receive(:rand).with(10).and_return(1)
 
         expect do
           notification.__send__(:cleanup_old_notifications)

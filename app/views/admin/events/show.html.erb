@@ -561,7 +561,19 @@
                 overlay.classList.add("hidden");
                 if (!playerContainer.querySelector("iframe")) {
                   const iframe = document.createElement("iframe");
-                  iframe.src = <%= @event.primary_stream_url.to_json.html_safe %>;
+                  let finalSrc = <%= @event.primary_stream_url.to_json.html_safe %>;
+                  try {
+                    const url = new URL(finalSrc);
+                    const host = (url.hostname || "").toLowerCase();
+                    if ((host === "twitch.tv" || host.endsWith(".twitch.tv")) && window.location.hostname) {
+                      url.searchParams.delete("parent");
+                      url.searchParams.append("parent", window.location.hostname);
+                      finalSrc = url.toString();
+                    }
+                  } catch (err) {
+                    // ignore
+                  }
+                  iframe.src = finalSrc;
                   iframe.allowFullscreen = true;
                   playerContainer.appendChild(iframe);
                 }
