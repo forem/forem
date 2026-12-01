@@ -196,8 +196,18 @@ module ArticlesHelper
 
   def comment_tree_includes_youtube?(tree)
     tree.any? do |comment, sub_comments|
-      comment.body_markdown.to_s.include?("youtube") ||
+      comment_has_youtube_markdown?(comment) ||
         (sub_comments.present? && comment_tree_includes_youtube?(sub_comments))
+    end
+  end
+
+  def comment_has_youtube_markdown?(comment)
+    if comment.has_attribute?(:body_markdown)
+      comment.body_markdown.to_s.include?("youtube")
+    elsif comment.has_attribute?(:has_youtube_markdown)
+      ActiveModel::Type::Boolean.new.cast(comment[:has_youtube_markdown]) == true
+    else
+      false
     end
   end
 

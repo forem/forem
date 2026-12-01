@@ -2,13 +2,19 @@ module Comments
   module Tree
     module_function
 
-    # The tree loads every comment on the commentable, so skip the ~3KB TOASTed
-    # vector that rendering never reads.
-    UNRENDERED_COLUMNS = %w[semantic_embedding].freeze
+    # The tree loads every comment on the commentable, so skip the full Markdown
+    # source and ~3KB TOASTed vector that rendering never reads.
+    UNRENDERED_COLUMNS = %w[body_markdown semantic_embedding].freeze
+    # ArticlesHelper#comment_tree_includes_youtube? only checks whether any comment's
+    # body_markdown contains "youtube"; project that boolean in SQL instead.
+    YOUTUBE_MARKDOWN_PROJECTION = Arel.sql(
+      "COALESCE(STRPOS(comments.body_markdown, 'youtube'), 0) > 0",
+      retryable: true,
+    ).as("has_youtube_markdown")
 
     def for_commentable(commentable, limit: 0, order: nil, include_negative: false, preload: true)
       arranged = commentable.comments
-        .select(Comment.column_names - UNRENDERED_COLUMNS)
+        .select(*(Comment.column_names - UNRENDERED_COLUMNS), YOUTUBE_MARKDOWN_PROJECTION)
         .arrange(order: build_sort_query(order))
       record_any_negative_comments(commentable, arranged)
       collection = arranged
