@@ -1,4 +1,10 @@
 module ArticlesHelper
+  MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH = 18
+
+  def stack_mobile_article_actions?(user, organization)
+    organization.present? || user&.name.to_s.length > MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH
+  end
+
   def should_show_latest_spam_suppression?(stories)
     return false if user_signed_in?
     return false unless stories.size > 1
