@@ -33,9 +33,9 @@ within our community. ❤️
 - [Table of Contents](#table-of-contents)
 - [Contributing](#contributing)
 - [Getting Started](#getting-started)
-  - [Local Development with Flox](#local-development-with-flox)
   - [Installation Documentation](#installation-documentation)
   - [Launching in a Cloud Dev Environment](#launching-in-a-cloud-dev-environment)
+  - [Local Development with Flox](#local-development-with-flox)
 - [Developer Documentation](#developer-documentation)
 - [Deployment with Kamal 2](#deployment-with-kamal-2)
 - [Vulnerability Disclosure](#vulnerability-disclosure)
@@ -97,13 +97,6 @@ git clone https://github.com/forem/forem.git && cd forem && flox activate -s
 ```
 
 See [docs/flox.md](docs/flox.md) for prerequisites and day-to-day commands.
-
-### Installation Documentation
-
-Please see our installation guides:
-
-- [macOS, without containers](https://developers.forem.com/getting-started/installation/mac)
-- [Linux, without containers](https://developers.forem.com/getting-started/installation/linux)
 
 
 ## Developer Documentation
