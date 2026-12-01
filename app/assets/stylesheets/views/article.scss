@@ -62,6 +62,48 @@
       padding: var(--content-padding-y) var(--content-padding-x) 0 var(--content-padding-x);
     }
 
+    &__top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--su-2);
+      margin-bottom: var(--su-5);
+
+      &--stacked-mobile {
+        @media (max-width: ($breakpoint-s - 1px)) {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 0;
+
+          .crayons-article__actions {
+            order: 0;
+            width: 100%;
+            margin-left: 0;
+            margin-bottom: var(--su-4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            &:empty {
+              display: none;
+            }
+
+            > a {
+              flex: 1 1 0%;
+              justify-content: center;
+              text-align: center;
+            }
+          }
+        }
+      }
+    }
+
+    &__author {
+      // Leave room for the avatar and wrapping text beside the four-link admin bar.
+      min-width: 5.5rem;
+    }
+
     .quickie-paragraph {
       margin-bottom: var(--su-3);
 
@@ -74,8 +116,15 @@
   &__actions {
     &:empty {
       display: none;
+      visibility: hidden;
     }
 
+    order: 2;
+    align-self: flex-start;
+    margin-left: auto;
+    flex-shrink: 0;
+    width: fit-content;
+    max-width: 100%;
     background: var(--accent-warning-a10);
     border: 1px solid var(--accent-warning-a10);
     border-radius: var(--radius);

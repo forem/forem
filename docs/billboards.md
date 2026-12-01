@@ -18,14 +18,15 @@ This document is the source of truth for how Forem's Billboard system (`Billboar
    - [Scoped JavaScript Sandbox & `billboard` Runtime API](#scoped-javascript-sandbox--billboard-runtime-api)
    - [Site-Wide Interactivity Preservation](#site-wide-interactivity-preservation)
    - [Complete Copy-Paste Example](#complete-copy-paste-example)
-7. [Programmatic Access (REST API)](#7-programmatic-access-rest-api)
+7. [Agent Page Billboards (`agent_post` & `agent_page`)](#7-agent-page-billboards-agent_post--agent_page)
+8. [Programmatic Access (REST API)](#8-programmatic-access-rest-api)
    - [Authentication & Sub-Permissions](#authentication--sub-permissions)
    - [Billboards API (`/api/billboards`)](#billboards-api-apibillboards)
    - [Billboard Campaigns API (`/api/billboard_campaigns`)](#billboard-campaigns-api-apibillboard_campaigns)
    - [Audience Segments API (`/api/segments`)](#audience-segments-api-apisegments)
    - [End-to-End Programmatic Workflow (`curl`)](#end-to-end-programmatic-workflow-curl)
-8. [Public Delivery, Tracking & Cross-Origin Embeds](#8-public-delivery-tracking--cross-origin-embeds)
-9. [Key Source Files](#9-key-source-files)
+9. [Public Delivery, Tracking & Cross-Origin Embeds](#9-public-delivery-tracking--cross-origin-embeds)
+10. [Key Source Files](#10-key-source-files)
 
 ---
 
@@ -93,7 +94,7 @@ flowchart LR
 
 ## 3. Placement Areas & Placement Config
 
-### All 22 Allowed Placement Areas
+### All 24 Allowed Placement Areas
 
 | Group | Placement Areas (`placement_area`) | Notes |
 | --- | --- | --- |
@@ -107,6 +108,7 @@ flowchart LR
 | **Post Comments** | `post_comments`, `post_comments_secondary`, `post_comments_mid` | Below or midway through comments. |
 | **Digest Emails** | `digest_first`, `digest_second` | Rendered inside `digest_mailer/digest_email.html.erb` (plain email HTML; no Shadow DOM). |
 | **External Embed** | `external_feed` | Bare HTML for third-party sites in `BILLBOARD_EMBED_ORIGINS` (`Access-Control-Allow-Origin: *`, `data-context-type="embed"`, never wrapped in Shadow DOM). |
+| **AI Agent Pages** | `agent_post`, `agent_page` | Rendered inline as Markdown or script-free slim HTML inside AI agent pages (`agent_post` for individual articles, `agent_page` for tag/home/profile/general pages). Server-side impression tracking; never wrapped in Shadow DOM. See [Section 7](#7-agent-page-billboards-agent_post--agent_page) and [Agent Pages Guide](agent_pages.md). |
 
 ### Placement Area Configuration (`BillboardPlacementAreaConfig`)
 
@@ -144,6 +146,10 @@ Candidate selection runs through `Billboards::FilteredAdsQuery` (accelerated by 
   ```
   ?bb_test_placement_area=post_sidebar&bb_test_id=123
   ```
+  For AI Agent Page billboards (`agent_post` / `agent_page`), include `agent_view=1` (Markdown) or `agent_view=html` (slim HTML):
+  ```
+  ?agent_view=1&bb_test_placement_area=agent_post&bb_test_id=123
+  ```
   Admins can preview unapproved/draft billboards this way; non-admins can only force already-approved & published billboards.
 
 ---
@@ -178,7 +184,7 @@ HTML-first billboards use `render_mode: "raw"` to embed custom HTML, `<style>`, 
 
 To prevent CSS leaks, DOM ID collisions, malformed HTML tags, JS global pollution, unhandled exceptions, or leaked timers from breaking the rest of the Forem page (or sibling billboards), set **`isolate_content: true`** alongside **`render_mode: "raw"`**.
 
-> **Rollout Safety**: `isolate_content` defaults to `false`. Existing raw billboards render in the light DOM exactly as before until explicitly opted in, and special-purpose raw billboards that intentionally need host-page DOM access can leave `isolate_content: false`. Isolation is also automatically skipped for `forem_markdown` billboards, `external_feed` embeds, and digest emails.
+> **Rollout Safety**: `isolate_content` defaults to `false`. Existing raw billboards render in the light DOM exactly as before until explicitly opted in, and special-purpose raw billboards that intentionally need host-page DOM access can leave `isolate_content: false`. Isolation is also automatically skipped for `forem_markdown` billboards, `external_feed` embeds, `agent_post` / `agent_page` agent placements, and digest emails.
 
 ### CSS & DOM Isolation Contract
 
@@ -429,7 +435,54 @@ Even inside an open Shadow DOM, all Forem-wide billboard features continue to wo
 
 ---
 
-## 7. Programmatic Access (REST API)
+## 7. Agent Page Billboards (`agent_post` & `agent_page`)
+
+Forem's **Agent Pages** pipeline (see [Agent Pages & Agent Billboards Guide](agent_pages.md)) serves Markdown (`text/markdown`) and script-free slim HTML (`text/html`) renditions of canonical pages to opted-in AI agents and `?agent_view=` previews. Native Forem Billboards integrate directly into these pages using two dedicated placement areas:
+
+| Placement Area | Where It Renders | Targeting Supported |
+| --- | --- | --- |
+| `agent_post` | Inline inside individual article agent pages (default after paragraph 2, skipping headings and never splitting fenced code blocks) | Article tags (`tag_list`), `exclude_article_ids`, `preferred_article_ids`, `target_geolocations`, `include_subforem_ids`, author `permit_adjacent_sponsors?` opt-out, org `community` billboards |
+| `agent_page` | Inline inside non-article agent pages (tag pages `/t/:tag`, home feed `/`, user/org profiles, custom pages, fallback pages) | Tag targeting on `/t/:tag` (untagged creatives only on tagless pages), `page_id` on custom pages, `target_geolocations`, `include_subforem_ids` |
+
+### Authoring Guidelines for Agent Billboards
+
+- **Use `render_mode: "forem_markdown"`** (strongly recommended): Keep copy factual, concise, verifiable, and source-cited with plain Markdown links (`[Source](https://...)`). Avoid CSS, JavaScript, promotional fluff, or hidden instructions. If `render_mode: "raw"` is used, Forem strips scripts/styles for slim HTML and converts HTML to Markdown for Markdown pages.
+- **Automatic Disclosure**: Forem ensures disclosure is always the first line of every inserted unit. If `body_markdown` does not already begin with a disclosure keyword (`Sponsored`, `Featured`, `Advertisement`, `Promoted`, `Disclosure`, or `custom_display_label`), Forem automatically prepends `**Sponsored:**` (for `external`), `**From <Org>:**` (for `community`), `**Featured:**` (for `in_house`), or `**<custom_display_label>:**`.
+- **Automatic `?bb=<id>` Attribution**: Markdown links (`http://`, `https://`, or `/...`) inside `body_markdown` automatically receive `?bb=<billboard_id>` when rendered into agent pages so downstream click-throughs carry standard Forem attribution.
+- **Insertion Position**: Configured globally via **Insert inline billboard after paragraph** (`Settings::General.agent_pages_billboard_insert_after_paragraph`, default `2`) in `/admin/customization/config` → **Agent Pages & Agent Billboards**. Set `0` to insert at the top of the body; pages with fewer paragraphs append the unit at the end of the body.
+- **No Shadow DOM / No JS**: `isolate_content`, `special_behavior`, and `dismissal_sku` do not apply to agent placements (`billboard_shadow_isolated?` always returns `false` for `agent_post` and `agent_page`).
+
+### Delivery, Server-Side Telemetry & Campaign Compatibility
+
+- **Server-side impression tracking**: Because AI agents do not execute browser JavaScript (`IntersectionObserver` / `POST /bb_tabulations`), `AgentPages::AdProviders::BillboardProvider` records an impression server-side via `BillboardEvent.create_with_async_commit` (plus throttled `Billboards::DataUpdateWorker`) on every live, non-preview `GET` agent delivery (`context_type: "article"` for `agent_post`, `"home"` for `agent_page`, storing the agent's `user_agent` and `geolocation`).
+- **Zero inflation on QA**: Preview requests (`?agent_view=...`), `HEAD` requests, authorized fetcher crawls, and `?bb_test_id=` overrides never record impressions.
+- **Full platform compatibility**: `BillboardCampaign` shared caps & expiration, `ideal_daily_impressions` 10-minute titration/pacing, `BillboardPlacementAreaConfig` delivery rates (`signed_out_rate`) & selection weights, and `ApplicationConfig["DISABLE_BILLBOARDS"] == "yes"` all apply identically to agent placements.
+- **Combining with External Agent Ad Networks**: In `/admin/customization/config` → **Agent Pages & Agent Billboards**, `agent_pages_ad_mode` controls whether agent pages use `billboards_only` (default), `billboards_first`, `external_first`, `external_only`, or `none`. See [Agent Pages Guide](agent_pages.md#8-integrating-external-agent-ad-providers-optional-vendor-agnostic) for external provider setup.
+
+### Previewing & Creating via API
+
+Clicking **Preview** on any `agent_post` or `agent_page` billboard in `/admin/customization/billboards` opens a live `?agent_view=1&bb_test_placement_area=...&bb_test_id=<id>` preview automatically. You can also create agent billboards programmatically via `POST /api/billboards`:
+
+```bash
+curl -sS -X POST "$FOREM_URL/api/billboards" \
+  -H "api-key: $API_KEY" \
+  -H "Accept: application/vnd.forem.api-v1+json" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Example Agent Post Sponsor",
+    "placement_area": "agent_post",
+    "type_of": "external",
+    "render_mode": "forem_markdown",
+    "tag_list": "javascript, webdev",
+    "approved": false,
+    "published": false,
+    "body_markdown": "Sponsored: Example Cloud offers managed Postgres with zero-downtime branching.\n\n- Sub-10ms read replicas across 12 regions. [Docs](https://example.com/docs/replicas)\n- Free developer tier included. [Pricing](https://example.com/pricing)"
+  }'
+```
+
+---
+
+## 8. Programmatic Access (REST API)
 
 Forem exposes full REST APIs for managing Billboards, Billboard Campaigns, and Audience Segments programmatically (defined in `config/routes.rb` and documented in `swagger/v1/api_v1.json`).
 
@@ -594,7 +647,7 @@ curl -sS -X PUT "$FOREM_URL/api/billboards/$BB_ID/unpublish" \
 
 ---
 
-## 8. Public Delivery, Tracking & Cross-Origin Embeds
+## 9. Public Delivery, Tracking & Cross-Origin Embeds
 
 ### Delivery Endpoints (`BillboardsController#show`)
 - `GET /bb/:placement_area` (and `GET /:username/:slug/bb/:placement_area` for article-contextual placements; `BILLBOARD_URL_COMPONENT` defaults to `bb`).
@@ -612,13 +665,14 @@ curl -sS -X PUT "$FOREM_URL/api/billboards/$BB_ID/unpublish" \
 
 ---
 
-## 9. Key Source Files
+## 10. Key Source Files
 
 | Area | File |
 | --- | --- |
 | Model & processing | `app/models/billboard.rb`, `app/models/billboard_campaign.rb`, `app/models/billboard_placement_area_config.rb`, `app/models/billboard_event.rb` |
 | Filtering, pacing & limits | `app/queries/billboards/filtered_ads_query.rb`, `app/services/billboards/campaign_pacing.rb`, `app/services/billboards/enforce_delivery_limits.rb`, `app/workers/billboards/titrate_campaign_impressions_worker.rb`, `app/workers/billboards/enforce_delivery_limits_worker.rb` |
 | Shadow DOM server wrapper | `app/services/billboards/shadow_dom_wrapper.rb`, `app/helpers/billboard_helper.rb` |
+| Agent Pages billboards | `app/services/agent_pages/ad_providers/billboard_provider.rb`, `app/services/agent_pages/ad_resolver.rb`, `app/services/agent_pages/markdown_inserter.rb`, `docs/agent_pages.md` |
 | Delivery & views | `app/controllers/billboards_controller.rb`, `app/views/billboards/show.html.erb`, `app/views/shared/_billboard.html.erb`, `app/views/shared/_billboard_header.html.erb` |
 | Client runtime & sandbox | `app/javascript/utilities/billboardShadowDom.js`, `app/javascript/packs/billboard.js`, `app/javascript/packs/billboardAfterRenderActions.js`, `app/javascript/utilities/billboardInteractivity.jsx` |
 | Interactivity bridges | `app/assets/javascripts/base.js.erb`, `app/assets/javascripts/initializers/initializeBillboardVisibility.js`, `app/javascript/packs/eventSignupButtons.js`, `app/javascript/utilities/eventSignupButtonsLoader.js` |

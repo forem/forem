@@ -1,16 +1,9 @@
 class EventsController < ApplicationController
-  SHOW_ARTICLE_COLUMNS = %i[id user_id path title cached_tag_list published_at].freeze
-  EVENT_ARTICLE_COLUMNS = %i[
-    id user_id path title type_of cached_tag_list published_at
-    public_reactions_count comments_count reading_time
-  ].freeze
-  SHOW_USER_COLUMNS = %i[id name username profile_image].freeze
   EVENT_ARTICLES_LIMIT = 15
   COMMUNITY_ARTICLES_LIMIT = 15
   PAST_LANDING_LIMIT = 12
   SIBLING_SESSIONS_LIMIT = 4
-  private_constant :SHOW_ARTICLE_COLUMNS, :EVENT_ARTICLE_COLUMNS, :SHOW_USER_COLUMNS,
-                   :EVENT_ARTICLES_LIMIT, :COMMUNITY_ARTICLES_LIMIT, :PAST_LANDING_LIMIT,
+  private_constant :EVENT_ARTICLES_LIMIT, :COMMUNITY_ARTICLES_LIMIT, :PAST_LANDING_LIMIT,
                    :SIBLING_SESSIONS_LIMIT
 
   def index
@@ -77,7 +70,8 @@ class EventsController < ApplicationController
   def render_native_event_view
     if @event.challenge?
       load_event_tagged_articles
-      preload_article_authors(@event_articles)
+      hydrate_status_articles_across(@event_articles)
+      preload_story_card_associations(@event_articles)
       render "challenge"
       return
     end
@@ -232,27 +226,25 @@ class EventsController < ApplicationController
 
   def load_event_tagged_articles
     @event_articles = []
-    @event_article_previews = {}
     return unless @event.articles_visible?
 
     @event_articles = @event.articles.published
-      .select(EVENT_ARTICLE_COLUMNS)
+      .minimal_feed_column_select
       .order(hotness_score: :desc, published_at: :desc)
       .limit(EVENT_ARTICLES_LIMIT)
       .to_a
-    @event_article_previews = load_status_previews(@event_articles)
   end
 
-  def load_status_previews(articles)
-    status_ids = articles.filter_map { |article| article.id if article.status? }
-    return {} if status_ids.empty?
+  # Full-post story cards never read processed_html, so the main queries use
+  # minimal_feed_column_select and only status (quickie) posts hydrate processed_html.
+  def hydrate_status_articles_across(*article_lists)
+    status_ids = article_lists.flatten.filter_map { |article| article.id if article.status? }.uniq
+    return if status_ids.empty?
 
-    Article.select(:id, :type_of, :processed_html)
-      .where(id: status_ids)
-      .each_with_object({}) do |article, previews|
-        preview = article.body_preview
-        previews[article.id] = preview if preview.present? && preview.length > 10
-      end
+    hydrated_by_id = Article.limited_column_select.where(id: status_ids).index_by(&:id)
+    article_lists.each do |list|
+      list.map! { |article| hydrated_by_id[article.id] || article }
+    end
   end
 
   def load_event_articles
@@ -260,21 +252,35 @@ class EventsController < ApplicationController
 
     @primary_tag = @event.tags.select(:id, :name).first
     @tag_name = @primary_tag&.name
-    articles = Article.published.select(SHOW_ARTICLE_COLUMNS)
+    articles = Article.published.minimal_feed_column_select
       .order(hotness_score: :desc)
       .limit(COMMUNITY_ARTICLES_LIMIT)
     articles = articles.cached_tagged_with(@tag_name) if @tag_name.present?
     articles = articles.where.not(id: @event_articles.map(&:id)) if @event_articles.any?
     @articles = articles.to_a
-    preload_article_authors(@event_articles + @articles)
+
+    hydrate_status_articles_across(@event_articles, @articles)
+    preload_story_card_associations(@event_articles + @articles)
   end
 
-  def preload_article_authors(articles)
+  def preload_story_card_associations(articles)
     return if articles.empty?
 
     ActiveRecord::Associations::Preloader.new(
-      records: articles, associations: :user, scope: User.select(SHOW_USER_COLUMNS),
+      records: articles, associations: :context_notes, scope: ContextNote.order(:id),
     ).call
+
+    if !user_signed_in? || RequestStore.store[:custom_domain_org].present?
+      org_articles = articles.select(&:organization_id)
+      if org_articles.any?
+        ActiveRecord::Associations::Preloader.new(
+          records: org_articles, associations: :organization,
+        ).call
+      end
+    end
+
+    articles_with_reactions = articles.select { |article| article.public_reactions_count.to_i.positive? }
+    Article.preload_reaction_counts_for_reactable(articles_with_reactions) if articles_with_reactions.any?
   end
 
   def render_type_landing(type_of)

@@ -115,6 +115,29 @@ RSpec.describe "Admin::Users" do
 
       expect { User.find(user2.id) }.to raise_exception(ActiveRecord::RecordNotFound)
     end
+
+    it "succeeds after removing a duplicate OAuth identity when both accounts share reactions and follows",
+       :aggregate_failures do
+      omniauth_mock_github_payload
+      create(:identity, user: user, provider: "github", uid: "keep-uid")
+      duplicate_identity = create(:identity, user: user2, provider: "github", uid: "dup-uid")
+
+      comment = create(:comment, commentable: article, user: user3)
+      create(:reaction, user: user, reactable: comment, category: "like")
+      create(:reaction, user: user2, reactable: comment, category: "like")
+      user.follow(user3)
+      user2.follow(user3)
+
+      delete remove_identity_admin_user_path(user2.id), params: { user: { identity_id: duplicate_identity.id } }
+
+      sidekiq_assert_enqueued_with(job: Users::DeleteWorker, args: [user2.id, true, "merge"]) do
+        post merge_admin_user_path(user.id), params: { user: { merge_user_id: user2.id } }
+      end
+
+      expect(flash[:danger]).to be_nil
+      expect(user.reactions.where(reactable: comment, category: "like").count).to eq(1)
+      expect(user.follows.where(followable: user3).count).to eq(1)
+    end
   end
 
   context "when managing activity and roles" do

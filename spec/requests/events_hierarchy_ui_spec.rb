@@ -128,7 +128,7 @@ RSpec.describe "Event Hierarchy Public UI and Livestream Experience" do
       )
     end
 
-    it "renders community and event articles inside the main column alongside the sticky sidebar" do
+    it "renders community and event story cards inside the main column alongside the sticky sidebar" do
       conference.update!(tag_list: "aieconf", allow_articles: true)
       author = create(:user)
       create(:article, user: author, title: "Tagged Community Post", tags: "aieconf", published: true)
@@ -140,7 +140,8 @@ RSpec.describe "Event Hierarchy Public UI and Livestream Experience" do
       doc = Nokogiri::HTML(response.body)
       main_col = doc.at_css(".event-detail-columns__main")
       expect(main_col).to be_present
-      expect(main_col.text).to include("Official Event Post", "Tagged Community Post")
+      expect(main_col.css("#event-articles-container.substories .crayons-story").text).to include("Official Event Post")
+      expect(main_col.css("#feed-container.substories .crayons-story").text).to include("Tagged Community Post")
       expect(doc.at_css(".event-detail-columns__aside")).to be_present
     end
 

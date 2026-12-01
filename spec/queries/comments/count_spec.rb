@@ -60,8 +60,8 @@ RSpec.describe Comments::Count do
   end
 
   it "includes soft-deleted parent comments with active replies" do
-    comment.update!(deleted: true)
     create(:comment, commentable: article, parent: comment, score: 10)
+    comment.update!(deleted: true)
     article.reload
     count = described_class.new(article).call
     expect(count).to eq(3) # comment, active reply, and comment2 are displayed
@@ -82,8 +82,11 @@ RSpec.describe Comments::Count do
     comments = [comment, comment2]
     25.times do
       parent = [nil, *comments].sample
-      comments << create(:comment, commentable: article, parent: parent, score: [-500, -401, 0, 10].sample,
-                                   deleted: [true, false, false].sample)
+      comments << create(:comment, commentable: article, parent: parent, score: [-500, -401, 0, 10].sample)
+    end
+    deleted_choices = [true, false, false]
+    comments.drop(2).each do |node|
+      node.update!(deleted: true) if deleted_choices.sample
     end
     create(:comment, commentable: create(:article), parent: nil).update_column(:ancestry, comment.id.to_s)
     legacy_hidden = Comment.count_by_sql(Comment.sanitize_sql([<<~SQL.squish, Comment::HIDE_THRESHOLD, article.id]))

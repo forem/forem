@@ -241,6 +241,19 @@ class Notification < ApplicationRecord
       BulkSqlDelete.delete_in_batches(Notification.sanitize_sql([non_comment_sql, user_id]))
     end
 
+    # Sampled, cache-throttled scheduling of `Notifications::CleanupUserWorker`.
+    # Used by the `after_commit` callback and by raw bulk-insert paths that bypass callbacks.
+    def schedule_cleanup_for(user_id)
+      return unless ENV["ENABLE_USER_NOTIFICATION_CLEANUP"] == "true"
+      return unless user_id
+      return unless rand(10).zero?
+
+      return unless Rails.cache.write("cleanup_user_notifications_#{user_id}", 1, expires_in: 10.minutes,
+                                                                                  unless_exist: true)
+
+      Notifications::CleanupUserWorker.perform_async(user_id)
+    end
+
     private
 
     def reaction_notification_attributes(reaction, receiver)
@@ -261,12 +274,6 @@ class Notification < ApplicationRecord
   end
 
   def cleanup_old_notifications
-    return unless ENV["ENABLE_USER_NOTIFICATION_CLEANUP"] == "true"
-    return unless user_id
-    return unless rand(10).zero?
-
-    return unless Rails.cache.write("cleanup_user_notifications_#{user_id}", 1, expires_in: 10.minutes, unless_exist: true)
-
-    Notifications::CleanupUserWorker.perform_async(user_id)
+    self.class.schedule_cleanup_for(user_id)
   end
 end

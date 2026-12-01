@@ -2451,7 +2451,9 @@
                       "post_comments_mid",
                       "digest_first",
                       "digest_second",
-                      "external_feed"
+                      "external_feed",
+                      "agent_post",
+                      "agent_page"
                     ],
                     "nullable": true
                   },
@@ -8800,7 +8802,9 @@
               "post_comments_mid",
               "digest_first",
               "digest_second",
-              "external_feed"
+              "external_feed",
+              "agent_post",
+              "agent_page"
             ],
             "description": "Identifies which area of site layout the ad can appear in"
           },
