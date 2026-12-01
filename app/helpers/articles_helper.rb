@@ -202,7 +202,10 @@ module ArticlesHelper
   end
 
   def standard_feed_sanitizer?(sanitize_options)
-    sanitize_options[:scrubber].instance_of?(FeedMarkdownScrubber) &&
+    scrubber = sanitize_options[:scrubber]
+    scrubber.instance_of?(FeedMarkdownScrubber) &&
+      scrubber.tags == MarkdownProcessor::AllowedTags::FEED &&
+      scrubber.attributes == MarkdownProcessor::AllowedAttributes::FEED &&
       (sanitize_options.keys - %i[tags attributes scrubber]).empty?
   end
 

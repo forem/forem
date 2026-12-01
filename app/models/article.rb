@@ -2519,6 +2519,9 @@ class Article < ApplicationRecord
       end
   end
 
+  # Uses `AS_HTML` without libxml2's `FORMAT` flag so fallback HTML stays consistent with
+  # `processed_html` (and `ForemNative.strip_highlight_panels`) instead of injecting
+  # pretty-printed newlines into lists, figures, and divs only when a code block is present.
   def legacy_plain_html(html)
     doc = Nokogiri::HTML.fragment(html)
     doc.search(".highlight__panel").each(&:remove)

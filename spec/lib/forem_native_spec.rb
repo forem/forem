@@ -15661,29 +15661,8 @@ RSpec.describe ForemNative do
       require "nokogiri"
       require "rails-html-sanitizer"
 
-      scrubber_class = Class.new(Rails::Html::PermitScrubber) do
-        def initialize
-          super
-          self.tags = %w[
-            a b blockquote br center cite code col colgroup dd del div dl dt em h1 h2
-            h3 h4 h5 h6 i iframe img li ol p pre q small span strong sup table tbody td
-            tfoot th thead time tr u ul
-          ]
-          self.attributes = %w[
-            allow alt class colspan credentialless data-conversation data-lang em height
-            href id ref referrerpolicy rel rowspan sandbox size span src start strong
-            title value width
-          ]
-        end
-
-        def allowed_node?(node)
-          return true if tags.include?(node.name) && node.name != "a"
-
-          node.name == "a" && !node["href"]&.start_with?("#")
-        end
-      end
       sanitizer = Rails::HTML5::SafeListSanitizer.new
-      scrubber = scrubber_class.new
+      scrubber = FeedMarkdownScrubber.new
 
       lambda do |html|
         sanitizer.sanitize(legacy_plain_html.call(html), scrubber: scrubber).to_str
@@ -15706,24 +15685,91 @@ RSpec.describe ForemNative do
       expect(result.object_id).to eq(html.object_id)
     end
 
+    it "matches FeedMarkdownScrubber policy across every allowed tag and attribute" do
+      tag_samples = {
+        "br" => "<br>",
+        "col" => "<table><colgroup><col></colgroup><tbody><tr><td>x</td></tr></tbody></table>",
+        "colgroup" => "<table><colgroup><col></colgroup><tbody><tr><td>x</td></tr></tbody></table>",
+        "dd" => "<dl><dd>x</dd></dl>",
+        "dt" => "<dl><dt>x</dt></dl>",
+        "iframe" => '<iframe src="https://example.com"></iframe>',
+        "img" => '<img src="https://example.com/a.png" alt="a">',
+        "li" => "<ul><li>x</li></ul>",
+        "table" => "<table><tbody><tr><td>x</td></tr></tbody></table>",
+        "tbody" => "<table><tbody><tr><td>x</td></tr></tbody></table>",
+        "td" => "<table><tbody><tr><td>x</td></tr></tbody></table>",
+        "tfoot" => "<table><tfoot><tr><td>x</td></tr></tfoot></table>",
+        "th" => "<table><thead><tr><th>x</th></tr></thead></table>",
+        "thead" => "<table><thead><tr><th>x</th></tr></thead></table>",
+        "tr" => "<table><tbody><tr><td>x</td></tr></tbody></table>"
+      }
+      MarkdownProcessor::AllowedTags::FEED.each do |tag|
+        sample = tag_samples.fetch(tag, "<#{tag}>x</#{tag}>")
+        expect(described_class.sanitize_feed_html(sample)).to eq(legacy_sanitize_feed_html.call(sample)),
+                                                              "tag parity mismatch for <#{tag}>"
+      end
+
+      uri_attrs = %w[href src]
+      MarkdownProcessor::AllowedAttributes::FEED.each do |attr|
+        val = uri_attrs.include?(attr) ? "https://example.com/a" : "ok"
+        sample = %(<a #{attr}="#{val}" data-drop="1">x</a>)
+        expect(described_class.sanitize_feed_html(sample)).to eq(legacy_sanitize_feed_html.call(sample)),
+                                                              "attribute parity mismatch for #{attr}"
+      end
+
+      expect(described_class.sanitize_feed_html('<img src="\u00A0" alt="nbsp">'.gsub("\\u00A0", "\u00A0")))
+        .to eq(legacy_sanitize_feed_html.call("<img src=\"\u00A0\" alt=\"nbsp\">"))
+      expect(described_class.sanitize_feed_html("<img src=\"\x0B\" alt=\"vtab\">"))
+        .to eq(legacy_sanitize_feed_html.call("<img src=\"\x0B\" alt=\"vtab\">"))
+      expect(described_class.sanitize_feed_html("<pre>&#10;code</pre>"))
+        .to eq(legacy_sanitize_feed_html.call("<pre>&#10;code</pre>"))
+      expect(described_class.sanitize_feed_html("<pre>&#x0A;code</pre>"))
+        .to eq(legacy_sanitize_feed_html.call("<pre>&#x0A;code</pre>"))
+      expect(described_class.sanitize_feed_html('<p class="highlight&#95;&#95;panel">Keep me</p>'))
+        .to eq(legacy_sanitize_feed_html.call('<p class="highlight&#95;&#95;panel">Keep me</p>'))
+    end
+
     it "defers out-of-domain HTML constructs to Ruby (returns nil)" do
       out_of_domain = [
         '<a href="javascript:alert(1)">click</a>',
+        '<a href="java`script:alert(1)">backtick</a>',
         '<a href=" #top">space</a>',
         "<script>alert(1)</script>",
         "<table><tr><td>implicit tbody</td></tr></table>",
         "<p>unclosed paragraph",
+        "<p>hi<center>closes p</center></p>",
+        '<p class="highlight__panel"><div>Keep me</div></p>',
+        "<p>One<br.note>Two</p>",
+        "<!-- note --!><p>Keep</p><!-- end -->",
         "<b><i>misnested</b></i>",
         "<p>&mdash; entity</p>",
         "<p>nul\0byte</p>",
         "\uFEFF<p>bom</p>",
         '<iframe src="https://example.com">fallback</iframe>',
+        "<pre><div class=\"highlight__panel\">x</div>\ncode</pre>",
+        '<a href="https://example.com/café">x</a><div class="highlight__panel">y</div>',
+        "<div class=\"a\fhighlight__panel\">y</div>",
+        '<div class="highlight__panel"><iframe></div></iframe></div>',
       ]
 
-      out_of_domain.each do |html|
-        expect(described_class.sanitize_feed_html(html)).to be_nil,
-                                                            "expected nil fallback for #{html.inspect}"
-      end
+      expect(out_of_domain.map { |html| described_class.sanitize_feed_html(html) }).to all(be_nil)
+      expect(
+        described_class.strip_highlight_panels(
+          '<a href="https://example.com/café">x</a><div class="highlight__panel">y</div>',
+        ),
+      ).to be_nil
+      expect(
+        described_class.strip_highlight_panels('<input disabled=""><div class="highlight__panel">x</div>'),
+      ).to be_nil
+      expect(
+        described_class.strip_highlight_panels('<p class="highlight__panel"><div>Keep me</div></p>'),
+      ).to be_nil
+      expect(
+        described_class.strip_highlight_panels('<div><p>a</p><div class="highlight__panel">x</div><p>b</p></div>'),
+      ).to eq(legacy_plain_html.call('<div><p>a</p><div class="highlight__panel">x</div><p>b</p></div>'))
+      expect(
+        described_class.strip_highlight_panels('<p>Keep</p ><div class="highlight__panel">x</div>'),
+      ).to eq(legacy_plain_html.call('<p>Keep</p ><div class="highlight__panel">x</div>'))
     end
 
     it "matches legacy_plain_html across 1,000 randomized code-block HTML documents" do
@@ -15739,7 +15785,7 @@ RSpec.describe ForemNative do
         '<title>Enter fullscreen</title><path d="M16 3h6"></path></svg>' \
         '</div></div></div>',
         '<h2>Heading <a href="https://dev.to/guide">Guide</a></h2>',
-        "<ul><li>Item 1</li><li>Item 2 with <strong>bold</strong></li></ul>",
+        "<ul>\n<li>Item 1</li>\n<li>Item 2 with <strong>bold</strong></li>\n</ul>",
         "<blockquote><p>Quoted text</p></blockquote>",
         '<p><img src="https://media.dev.to/a.png" alt="Diagram"></p>',
       ]
@@ -15748,6 +15794,7 @@ RSpec.describe ForemNative do
         html = Array.new(rng.rand(1..6)) { chunks.sample(random: rng) }.join("\n")
         actual = described_class.strip_highlight_panels(html)
         expected = legacy_plain_html.call(html)
+        expect(actual).not_to be_nil, "strip_highlight_panels unexpectedly deferred on iter #{i}"
         expect(actual).to eq(expected), "strip_highlight_panels mismatch on iter #{i}"
       end
     end
@@ -15771,8 +15818,8 @@ RSpec.describe ForemNative do
         '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1"/><text>ignored</text></svg>',
         "<!-- HTML comment --><section><p>Inside section</p></section>",
         '<iframe src="https://example.com/embed" credentialless sandbox></iframe>',
-        "<table><thead><tr><th>Col A</th><th>Col B</th></tr></thead>" \
-        "<tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+        "<table>\n<thead>\n<tr>\n<th>Col A</th>\n<th>Col B</th>\n</tr>\n</thead>\n" \
+        "<tbody>\n<tr>\n<td>1</td>\n<td>2</td>\n</tr>\n</tbody>\n</table>",
         "<pre>\ncode line 1\r\ncode line 2\n</pre>",
         '<div class="crayons-notice" data-alert="note"><p>Note body</p></div>',
       ]
@@ -15781,6 +15828,7 @@ RSpec.describe ForemNative do
         html = Array.new(rng.rand(0..7)) { chunks.sample(random: rng) }.join("\n")
         actual = described_class.sanitize_feed_html(html)
         expected = legacy_sanitize_feed_html.call(html)
+        expect(actual).not_to be_nil, "sanitize_feed_html unexpectedly deferred on iter #{i}: html=#{html.inspect}"
         expect(actual).to eq(expected), "sanitize_feed_html mismatch on iter #{i}: html=#{html.inspect}"
       end
     end
