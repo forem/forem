@@ -27,6 +27,10 @@ class PagesController < ApplicationController
       render json: @page.body_json
     when "css"
       render plain: @page.body_css, content_type: "text/css"
+    else
+      if agent_page_request?
+        render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
+      end
     end
   end
 
@@ -181,6 +185,7 @@ class PagesController < ApplicationController
 
   def not_found_conditions
     not_found if @page.embed_html?
+    not_found if @page.event_id.present?
     not_found unless FeatureFlag.accessible?(@page.feature_flag_name, current_user)
     not_found if params[:format] == "txt" && @page.template != "txt"
   end

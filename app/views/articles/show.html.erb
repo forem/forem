@@ -148,10 +148,10 @@
             <% end %>
 
             <div class="crayons-article__header__meta">
-              <div class="flex s:items-start flex-col s:flex-row">
-                <div id="action-space" class="crayons-article__actions mb-4 s:mb-0 s:order-last"></div>
-                <div class="flex flex-1 mb-5 items-start">
-                  <div class="relative">
+              <div class="crayons-article__header__top <%= "crayons-article__header__top--stacked-mobile" if stack_mobile_article_actions?(@user, @organization) %>">
+                <div id="action-space" class="crayons-article__actions"></div>
+                <div class="crayons-article__header__author flex flex-1 items-start">
+                  <div class="relative shrink-0">
                     <% if @organization %>
                       <a href="<%= @organization.path %>"><img src="<%= @organization.profile_image_url_for(length: 50) %>" class="radius-default align-middle" width="40" height="40" alt="<%= @organization.name %> profile image"></a>
                       <a href="/<%= @user.username %>" class="absolute -right-2 -bottom-2 radius-full border border-solid border-2 border-base-inverted inline-flex">
@@ -179,7 +179,7 @@
                         <span><%= t("views.articles.#{@article.current_state}_html", date: local_date(@article.published_timestamp, show_year: @article.displayable_published_at.year != Time.current.year)) %></span>
                       <% end %>
                       <% if @article.co_author_ids.present? %>
-                        <span><%= t("views.articles.co_authors_html", names: @article.co_author_name_and_path.html_safe) %></span>
+                        <span><%= t("views.articles.co_authors_html", names: @article.co_author_name_and_path) %></span>
                       <% end %>
 
                       <% if should_show_updated_on?(@article) %>
@@ -251,10 +251,11 @@
                 data-cue-close-label="<%= t("views.articles.comment_cue.close") %>"
               <% end %>
               id="article-body">
-              <% if @article.type_of == "status" && @article.processed_html_final.present? %>
+              <% article_body_html = @article.processed_html_final %>
+              <% if @article.type_of == "status" && article_body_html.present? %>
                 <% if user_signed_in? %>
                   <div class="pt-2">
-                    <%= @article.processed_html_final.html_safe %>
+                    <%= article_body_html.html_safe %>
                   </div>
                 <% else %>
                   <a href="/enter?state=new-user" class="crayons-card p-4 fs-s block mt-2">
@@ -262,7 +263,7 @@
                   </a>
                 <% end %>
               <% else %>
-                <%= @article.processed_html_final.html_safe %>
+                <%= article_body_html.html_safe %>
               <% end %>
             </div>
 
@@ -270,20 +271,36 @@
               <%= series_navigation %>
             <% end %>
             <% if @article.long_markdown? %>
-              <div class="bb-shuffle-group js-bb-shuffle-group">
-                <div class="below-post-bb body-billboard-container" data-async-url="<%= billboard_async_path(:post_body_bottom, article: @article) %>"></div>
-                <div class="below-post-bb body-billboard-container" data-async-url="<%= billboard_async_path(:post_body_bottom_secondary, article: @article) %>"></div>
-              </div>
+              <% show_body_bottom = !@article.billboard_location_hidden?(:post_body_bottom) %>
+              <% show_body_bottom_secondary = !@article.billboard_location_hidden?(:post_body_bottom_secondary) %>
+              <% if show_body_bottom || show_body_bottom_secondary %>
+                <div class="bb-shuffle-group js-bb-shuffle-group">
+                  <% if show_body_bottom %>
+                    <div class="below-post-bb body-billboard-container" data-async-url="<%= billboard_async_path(:post_body_bottom, article: @article) %>"></div>
+                  <% end %>
+                  <% if show_body_bottom_secondary %>
+                    <div class="below-post-bb body-billboard-container" data-async-url="<%= billboard_async_path(:post_body_bottom_secondary, article: @article) %>"></div>
+                  <% end %>
+                </div>
+              <% end %>
             <% end %>
           </div>
           <%= render "articles/full_comment_area" %>
 
         </article>
 
-        <div class="pb-4 crayons-layout__comments-billboard bb-shuffle-group js-bb-shuffle-group">
-          <div class="new-bb-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_comments, article: @article) %>"></div>
-          <div class="new-bb-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_comments_secondary, article: @article) %>"></div>
-        </div>
+        <% show_post_comments = !@article.billboard_location_hidden?(:post_comments) %>
+        <% show_post_comments_secondary = !@article.billboard_location_hidden?(:post_comments_secondary) %>
+        <% if show_post_comments || show_post_comments_secondary %>
+          <div class="pb-4 crayons-layout__comments-billboard bb-shuffle-group js-bb-shuffle-group">
+            <% if show_post_comments %>
+              <div class="new-bb-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_comments, article: @article) %>"></div>
+            <% end %>
+            <% if show_post_comments_secondary %>
+              <div class="new-bb-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_comments_secondary, article: @article) %>"></div>
+            <% end %>
+          </div>
+        <% end %>
 
         <% if ApplicationConfig["SKIP_BOTTOM_CONTENT"] == "yes" %>
           <!-- Bottom content skipped via SKIP_BOTTOM_CONTENT config -->
@@ -351,7 +368,9 @@
       <%== EventTag.script %>
     <% end %>
   </script>
-  <div class="js-billboard-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_fixed_bottom, article: @article) %>"></div>
+  <% unless @article.billboard_location_hidden?(:post_fixed_bottom) %>
+    <div class="js-billboard-container pb-4 crayons-layout__comments-billboard" data-async-url="<%= billboard_async_path(:post_fixed_bottom, article: @article) %>"></div>
+  <% end %>
 
   <% if user_signed_in? %>
     <div id="quickie-wrapper" class="hidden">

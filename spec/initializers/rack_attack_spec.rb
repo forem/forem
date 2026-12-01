@@ -46,6 +46,70 @@ describe Rack, ".attack", throttle: true, type: :request do
         expect(throttled_response).to eq(429)
       end
     end
+
+    it "throttles signed-out /search and /search.json after 4 requests per second", :aggregate_failures do
+      Timecop.freeze do
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+        valid_responses = [
+          get("/search", params: { q: "ruby" }, headers: headers),
+          get("/search", params: { q: "rails" }, headers: headers),
+          get("/search/", params: { q: "ruby" }, headers: headers),
+          get("/search", params: { q: "forem" }, headers: headers),
+        ]
+        throttled_response = get "/search.json", params: { q: "ruby" }, headers: headers
+
+        valid_responses.each { |r| expect(r).not_to eq(429) }
+        expect(throttled_response).to eq(429)
+      end
+    end
+
+    it "throttles signed-out /search after 30 requests per minute", :aggregate_failures do
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+
+        valid_responses = (1..30).map do |i|
+          Timecop.travel(start_time + (i * 1.5).seconds)
+          get "/search", params: { q: "ruby" }, headers: headers
+        end
+        Timecop.travel(start_time + 46.seconds)
+        throttled_response = get "/search", params: { q: "ruby" }, headers: headers
+        new_ip_response = get "/search", params: { q: "ruby" }, headers: { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.2" }
+
+        valid_responses.each { |r| expect(r).not_to eq(429) }
+        expect(throttled_response).to eq(429)
+        expect(new_ip_response).not_to eq(429)
+      end
+    end
+
+    it "does not throttle signed-in users on /search after 30 requests per minute" do
+      sign_in create(:user)
+
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+
+        responses = (1..32).map do |i|
+          Timecop.travel(start_time + (i * 1.5).seconds)
+          get "/search", params: { q: "ruby" }, headers: headers
+        end
+
+        responses.each { |r| expect(r).not_to eq(429) }
+      end
+    end
+
+    it "does not match unrelated paths starting with /search" do
+      create(:user, username: "searching")
+
+      Timecop.freeze do
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+        responses = Array.new(6).map do
+          get "/searching", headers: headers
+        end
+
+        responses.each { |r| expect(r).not_to eq(429) }
+      end
+    end
   end
 
   describe "search_feed_content_throttle" do
@@ -513,6 +577,78 @@ describe Rack, ".attack", throttle: true, type: :request do
         expect(Honeycomb).to have_received(:add_field).with("user_api_key", admin_api_key.secret).exactly(10).times
       end
     end
+
+    it "throttles PATCH api page updates by API key and IP for non-admin org credentials, including path variants",
+       :aggregate_failures do
+      organization = create(:organization)
+      FeatureFlag.add(:org_readme)
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
+      org_admin_one = create(:user).tap do |u|
+        create(:organization_membership, user: u, organization: organization, type_of_user: "admin")
+      end
+      org_admin_two = create(:user).tap do |u|
+        create(:organization_membership, user: u, organization: organization, type_of_user: "admin")
+      end
+      embed_page = create(:page, organization: organization, template: "embed_html", body_markdown: nil,
+                                 body_html: "<p>v1</p>", slug: "#{organization.slug}/embed/widget")
+      key_one = create(:api_secret, user: org_admin_one)
+      key_two = create(:api_secret, user: org_admin_two)
+      base_headers = { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" }
+      params = { body_html: "<p>v2</p>" }.to_json
+
+      Timecop.freeze do
+        first = patch api_page_path(embed_page.id),
+                      params: params,
+                      headers: base_headers.merge("api-key" => key_one.secret, "HTTP_FASTLY_CLIENT_IP" => "10.1.0.1")
+        # Same API key from a different IP hits api_write_key_throttle
+        key_throttled = patch api_page_path(embed_page.id),
+                              params: params,
+                              headers: base_headers.merge("api-key" => key_one.secret,
+                                                          "HTTP_FASTLY_CLIENT_IP" => "10.1.0.2")
+        # Different API key from the same IP hits api_write_throttle
+        ip_throttled = patch api_page_path(embed_page.id),
+                             params: params,
+                             headers: base_headers.merge("api-key" => key_two.secret,
+                                                         "HTTP_FASTLY_CLIENT_IP" => "10.1.0.1")
+        # Locale-prefixed and double-slash variants are also caught by the throttle
+        locale_throttled = patch "/locale/en/api/pages/#{embed_page.id}",
+                                 params: params,
+                                 headers: base_headers.merge("api-key" => key_one.secret,
+                                                             "HTTP_FASTLY_CLIENT_IP" => "10.1.0.3")
+        slash_throttled = patch "//api/pages/#{embed_page.id}",
+                                params: params,
+                                headers: base_headers.merge("api-key" => key_one.secret,
+                                                            "HTTP_FASTLY_CLIENT_IP" => "10.1.0.4")
+
+        expect(first).to eq(200)
+        expect(key_throttled).to eq(429)
+        expect(ip_throttled).to eq(429)
+        expect(locale_throttled).to eq(429)
+        expect(slash_throttled).to eq(429)
+      end
+    ensure
+      FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization])
+    end
+
+    it "keeps site admin API keys exempt from PATCH throttling" do
+      admin_api_key = create(:api_secret, user: create(:user, :admin))
+      page = create(:page)
+      admin_headers = {
+        "api-key" => admin_api_key.secret,
+        "content-type" => "application/json",
+        "Accept" => "application/vnd.forem.api-v1+json",
+        "HTTP_FASTLY_CLIENT_IP" => "10.1.0.5"
+      }
+      params = { title: "Updated" }.to_json
+
+      Timecop.freeze do
+        responses = Array.new(3).map do
+          patch api_page_path(page.id), params: params, headers: admin_headers
+        end
+
+        expect(responses).to all(eq(200))
+      end
+    end
   end
 
   describe "tag_throttle" do
@@ -603,6 +739,99 @@ describe Rack, ".attack", throttle: true, type: :request do
     end
   end
 
+  describe "new_article_throttle" do
+    it "throttles signed-out /new and /new/:template after 10 requests per minute per IP", :aggregate_failures do
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+
+        valid_responses = (1..10).map do |i|
+          Timecop.travel(start_time + i.seconds)
+          path = i.even? ? "/new/loggin" : "/new"
+          get path, headers: headers
+        end
+        Timecop.travel(start_time + 11.seconds)
+        throttled_response = get "/new", headers: headers
+        new_ip_response = get "/new", headers: { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.2" }
+
+        valid_responses.each { |r| expect(r).not_to eq(429) }
+        expect(throttled_response).to eq(429)
+        expect(new_ip_response).not_to eq(429)
+      end
+    end
+
+    it "does not throttle signed-in users on /new" do
+      sign_in create(:user)
+
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+
+        responses = (1..12).map do |i|
+          Timecop.travel(start_time + i.seconds)
+          get "/new", headers: headers
+        end
+
+        responses.each { |r| expect(r).not_to eq(429) }
+      end
+    end
+
+    it "does not match unrelated paths starting with /new" do
+      create(:user, username: "newbie")
+
+      Timecop.freeze do
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+
+        responses = Array.new(12).map do
+          get "/newbie", headers: headers
+        end
+
+        responses.each { |r| expect(r).not_to eq(429) }
+      end
+    end
+  end
+
+  describe "api_users_throttle_per_minute" do
+    let!(:target_user) { create(:user) }
+
+    it "throttles signed-out GET /api/users/* after 10 requests per minute per IP", :aggregate_failures do
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+
+        valid_responses = (1..10).map do |i|
+          Timecop.travel(start_time + (i * 2).seconds)
+          get "/api/users/by_username", params: { url: target_user.username }, headers: headers
+        end
+        Timecop.travel(start_time + 25.seconds)
+        throttled_response = get "/api/users/by_username", params: { url: target_user.username }, headers: headers
+        new_ip_response = get "/api/users/by_username",
+                              params: { url: target_user.username },
+                              headers: { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.2" }
+
+        valid_responses.each { |r| expect(r).not_to eq(429) }
+        expect(throttled_response).to eq(429)
+        expect(new_ip_response).not_to eq(429)
+      end
+    end
+
+    it "does not apply the 10/min signed-out limit to authenticated API key requests" do
+      api_secret = create(:api_secret)
+
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1", "api-key" => api_secret.secret }
+
+        responses = (1..12).map do |i|
+          Timecop.travel(start_time + (i * 2).seconds)
+          get "/api/users/by_username", params: { url: target_user.username }, headers: headers
+        end
+
+        responses.each { |r| expect(r).not_to eq(429) }
+      end
+    end
+  end
+
   describe "edge-cached page throttling removal" do
     it "confirms that edge-cached pages are no longer throttled" do
       # These pages are edge-cached globally, so Rack Attack rules were removed
@@ -636,6 +865,43 @@ describe Rack, ".attack", throttle: true, type: :request do
         latest_responses.each { |r| expect(r).not_to eq(429) }
         article_responses.each { |r| expect(r).not_to eq(429) }
         tag_responses.each { |r| expect(r).not_to eq(429) }
+      end
+    end
+  end
+
+  describe "agent_view_preview_throttle_per_minute" do
+    let!(:article) { create(:article, published: true) }
+
+    it "throttles unauthenticated ?agent_view=1 previews even with spoofed api-key or remember cookie" do
+      Timecop.freeze do
+        headers = {
+          "HTTP_FASTLY_CLIENT_IP" => "198.51.100.77",
+          "HTTP_API_KEY" => "invalid-key",
+          "HTTP_COOKIE" => "remember_user_token=spoofed-token"
+        }
+
+        valid_responses = Array.new(30).map do
+          get "#{article.path}?agent_view=1", headers: headers
+        end
+        throttled_response = get "#{article.path}?agent_view=1", headers: headers
+        encoded_throttled = get "#{article.path}?%61gent_view=md", headers: headers
+
+        valid_responses.each { |r| expect(r).not_to eq(429) }
+        expect(throttled_response).to eq(429)
+        expect(encoded_throttled).to eq(429)
+      end
+    end
+
+    it "does not throttle verified signed-in sessions on ?agent_view=1 previews" do
+      sign_in create(:user)
+
+      Timecop.freeze do
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "198.51.100.78" }
+        responses = Array.new(32).map do
+          get "#{article.path}?agent_view=1", headers: headers
+        end
+
+        responses.each { |r| expect(r).not_to eq(429) }
       end
     end
   end

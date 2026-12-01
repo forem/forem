@@ -115,6 +115,29 @@ RSpec.describe "Admin::Users" do
 
       expect { User.find(user2.id) }.to raise_exception(ActiveRecord::RecordNotFound)
     end
+
+    it "succeeds after removing a duplicate OAuth identity when both accounts share reactions and follows",
+       :aggregate_failures do
+      omniauth_mock_github_payload
+      create(:identity, user: user, provider: "github", uid: "keep-uid")
+      duplicate_identity = create(:identity, user: user2, provider: "github", uid: "dup-uid")
+
+      comment = create(:comment, commentable: article, user: user3)
+      create(:reaction, user: user, reactable: comment, category: "like")
+      create(:reaction, user: user2, reactable: comment, category: "like")
+      user.follow(user3)
+      user2.follow(user3)
+
+      delete remove_identity_admin_user_path(user2.id), params: { user: { identity_id: duplicate_identity.id } }
+
+      sidekiq_assert_enqueued_with(job: Users::DeleteWorker, args: [user2.id, true, "merge"]) do
+        post merge_admin_user_path(user.id), params: { user: { merge_user_id: user2.id } }
+      end
+
+      expect(flash[:danger]).to be_nil
+      expect(user.reactions.where(reactable: comment, category: "like").count).to eq(1)
+      expect(user.follows.where(followable: user3).count).to eq(1)
+    end
   end
 
   context "when managing activity and roles" do
@@ -307,6 +330,24 @@ RSpec.describe "Admin::Users" do
       user.reload
       expect(user.tag_moderator?(tag: tag)).to be false
       expect(user.tag_moderator?(tag: tag2)).to be true
+    end
+
+    it "prevents non-super-admins from removing OrganizationPageManagement even via parameter tampering",
+       :aggregate_failures do
+      protected_role = user.add_role(:single_resource_admin, OrganizationPageManagement)
+      comment_role = user.add_role(:single_resource_admin, Comment)
+      sign_in create(:user, :admin)
+
+      expect do
+        delete admin_user_path(user.id),
+               params: { user_id: user.id, role_id: protected_role.id, resource_type: "OrganizationPageManagement" }
+      end.to raise_error(Pundit::NotAuthorizedError)
+
+      delete admin_user_path(user.id),
+             params: { user_id: user.id, role_id: comment_role.id, resource_type: "OrganizationPageManagement" }
+
+      expect(user.reload.single_resource_admin_for?(OrganizationPageManagement)).to be true
+      expect(user.single_resource_admin_for?(Comment)).to be false
     end
   end
 

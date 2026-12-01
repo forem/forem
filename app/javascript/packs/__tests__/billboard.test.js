@@ -3,6 +3,7 @@ import { setupBillboardInteractivity, ensurePersistentMinimizedBillboardContaine
 import {
   observeBillboards,
   executeBBScripts,
+  initializeBillboardVisibility,
 } from '../billboardAfterRenderActions';
 
 jest.mock('../../utilities/billboardInteractivity', () => ({
@@ -13,6 +14,7 @@ jest.mock('../../utilities/billboardInteractivity', () => ({
 jest.mock('../billboardAfterRenderActions', () => ({
   observeBillboards: jest.fn(),
   executeBBScripts: jest.fn(),
+  initializeBillboardVisibility: jest.fn(),
   implementSpecialBehavior: jest.fn(),
 }));
 
@@ -68,6 +70,24 @@ describe('billboard.js - internal navigation behavior', () => {
     expect(setupBillboardInteractivity).toHaveBeenCalled();
   });
 
+  it('applies the sponsor visibility setting to a billboard loaded after page init', async () => {
+    document.body.innerHTML = `
+      <div id="page-content-inner" data-internal-nav="false"></div>
+      <div class="js-billboard-container" data-async-url="/billboards/post_sidebar"></div>
+    `;
+
+    mockFetch.mockResolvedValue({
+      text: () => Promise.resolve(`
+        <div class="js-billboard" data-display-unit data-type-of="partner">Sponsored</div>
+      `),
+    });
+
+    const element = document.querySelector('.js-billboard-container');
+    await getBillboard();
+
+    expect(initializeBillboardVisibility).toHaveBeenCalledWith(element);
+  });
+
   it('shows minimized version and hides main container when isInternalNav is true and billboard is persistent', async () => {
     // Setup DOM
     document.body.innerHTML = `
@@ -107,6 +127,33 @@ describe('billboard.js - internal navigation behavior', () => {
     expect(executeBBScripts).toHaveBeenCalledWith(mockContainer);
     expect(observeBillboards).toHaveBeenCalled();
     expect(setupBillboardInteractivity).toHaveBeenCalled();
+  });
+
+  it('ignores a persistent billboard response after its page is replaced', async () => {
+    document.body.innerHTML = `
+      <div id="page-content-inner" data-internal-nav="true">
+        <div class="js-billboard-container" data-async-url="/billboards/post_fixed_bottom"></div>
+      </div>
+    `;
+
+    let resolveFetch;
+    mockFetch.mockReturnValueOnce(new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+
+    const loading = getBillboard();
+    document.body.innerHTML = '<div id="page-content-inner" data-internal-nav="true"></div>';
+    resolveFetch({
+      text: async () => `
+        <div class="js-billboard" data-special="persistent">
+          <template class="js-minimized-template">Minimized text</template>
+        </div>
+      `,
+    });
+    await loading;
+
+    expect(ensurePersistentMinimizedBillboardContainer).not.toHaveBeenCalled();
+    expect(executeBBScripts).not.toHaveBeenCalled();
   });
 
   it('hides main container and does not show minimized when isInternalNav is true and billboard is NOT persistent', async () => {

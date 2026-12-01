@@ -196,4 +196,22 @@ describe ArticlesHelper do
       expect(helper.should_show_updated_on?(article)).to be false
     end
   end
+
+  describe "#stack_mobile_article_actions?" do
+    it "returns false for short author names without an organization" do
+      user = build(:user, name: "a" * ArticlesHelper::MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH)
+      expect(helper.stack_mobile_article_actions?(user, nil)).to be false
+    end
+
+    it "returns true when the author name exceeds the inline threshold" do
+      user = build(:user, name: "a" * (ArticlesHelper::MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH + 1))
+      expect(helper.stack_mobile_article_actions?(user, nil)).to be true
+    end
+
+    it "returns true when an organization is present even for a short author name" do
+      user = build(:user, name: "Ada")
+      organization = build(:organization)
+      expect(helper.stack_mobile_article_actions?(user, organization)).to be true
+    end
+  end
 end

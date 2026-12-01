@@ -220,6 +220,33 @@ fr:
               other: "Remarque : les modifications de l'interface peuvent prendre jusqu'à %{count} minutes pour s'appliquer à tous les membres en raison du cache."
           appeal_auto_unflag_threshold:
             description: "Score de confiance minimal de l'IA (de 0,0 à 1,0) requis pour approuver automatiquement un recours lorsque l'IA recommande auto_unflag (s'applique uniquement aux restrictions automatisées, jamais aux suspensions par un modérateur humain). Définissez une valeur supérieure à 1,0 (par ex. 1,01) pour désactiver le désignalement automatique."
+          agent_pages_enabled:
+            description: "Interrupteur principal pour servir des pages Markdown ou HTML allégé aux agents IA activés. Laissez décoché pour ne rien changer au trafic réel tout en prévisualisant avec ?agent_view=1."
+          agent_pages_preview_enabled:
+            description: "Autoriser la prévisualisation de la version agent de toute page publique en ajoutant ?agent_view=1 (Markdown), ?agent_view=md, ?agent_view=html (HTML allégé) ou ?agent_view=auto. Les prévisualisations portent noindex et ne comptent aucune impression."
+          agent_pages_enabled_user_agents:
+            description: "Sélectionnez individuellement les agents IA pour un déploiement progressif. Seuls les agents cochés sont routés lorsque l'interrupteur principal est actif. Synchronisé en direct avec le dictionnaire Fastly forem_agent_routing."
+          agent_pages_custom_user_agents:
+            description: "Jetons User-Agent personnalisés séparés par des virgules pour tester de nouveaux agents. Correspondance par sous-chaîne insensible à la casse dans Rails et correspondance exacte en minuscules dans Fastly."
+            placeholder: "ex. MyTestAgent/1.0, custom-agent"
+          agent_pages_html_user_agents:
+            description: "Jetons d'agents séparés par des virgules recevant du HTML allégé plutôt que du Markdown lorsqu'ils n'envoient pas explicitement Accept text/markdown."
+            placeholder: "ex. google-agent, google-notebooklm, google-gemini-app"
+          agent_pages_allowed_path_prefixes:
+            description: "Préfixes de chemin URL optionnels séparés par des virgules pour limiter le déploiement à une partie du site (ex. /t/javascript, /ben/). Laissez vide pour toutes les pages publiques prises en charge."
+            placeholder: "ex. /t/, /ben/"
+          agent_pages_ad_mode:
+            description: "Contrôle si les pages agents insèrent des Billboards Forem natifs (agent_post / agent_page), appellent un fournisseur externe optionnel, combinent les deux ou s'affichent sans publicité."
+          agent_pages_billboard_insert_after_paragraph:
+            description: "Nombre de paragraphes après lesquels insérer le billboard agent en ligne (0 insère en haut du corps ; si la page a moins de paragraphes, insère à la fin)."
+          agent_pages_external_decision_url:
+            description: "URL HTTPS optionnelle d'une API externe de décision publicitaire pour agents (POST JSON). Laissez vide pour utiliser uniquement les Billboards Forem natifs."
+          agent_pages_external_confirm_url:
+            description: "URL HTTPS optionnelle pour confirmer de manière asynchrone les impressions délivrées via Sidekiq."
+          agent_pages_external_decision_timeout_ms:
+            description: "Délai maximal en millisecondes avant d'ignorer l'API externe sans bloquer la page (25 à 2000 ms ; 150 ms recommandé)."
+          agent_pages_external_provider_name:
+            description: "Identifiant optionnel envoyé dans l'en-tête X-Forem-Agent-Ad-Source lorsqu'un fournisseur externe sert une annonce."
           video:
             description: Secret key used to allow AWS video encoding through the VideoStatesController
         rate_limit:
@@ -301,3 +328,32 @@ fr:
           bottom_of_body_content:
             description: Content that will be appended to the bottom of the body tag on every page (WARNING — This will cache within the page request unevenly. Proceed with care).
             placeholder: 'Leave empty if you do not want to add anything.'
+    sub_permissions:
+      admin:
+        full_access: Accès complet
+        granted_restricted: Accès administrateur %{resource} restreint accordé à %{username}
+        restricted: Restreint
+        restricted_hint: Un accès restreint ne permet que ce qui est coché ci-dessous. Les sous-permissions ajoutées plus tard sont décochées par défaut.
+        save: Enregistrer les sous-permissions
+        summary: Sous-permissions
+        updated: Sous-permissions %{resource} mises à jour pour %{username}
+      baseline_hints:
+        billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
+      clause_descriptions:
+        billboard:
+          approve: Marquer les billboards comme approuvés pour l'affichage.
+          modify_approved: Modifier les attributs ou supprimer des billboards déjà approuvés.
+          publish: Mettre en ligne les billboards afin qu'ils apparaissent aux membres.
+      clauses:
+        billboard:
+          approve: approuver les billboards
+          modify_approved: "modifier ou supprimer les billboards approuvés et les billboards d'événements"
+          publish: publier les billboards
+      errors:
+        malformed: Les sous-permissions %{resource} ne sont pas dans un format reconnu.
+        missing: "Votre accès administrateur %{resource} n'inclut pas : %{clauses}."
+        mode_required: Choisissez Accès complet ou Restreint.
+        no_grant: "L'utilisateur n'a pas d'accès administrateur %{resource} à restreindre."
+        not_configurable: "L'accès administrateur %{resource} n'a pas de sous-permissions."
+        unknown_clauses: 'Sous-permissions %{resource} inconnues : %{clauses}.'
+        unsupported_version: Les sous-permissions %{resource} utilisent une version non prise en charge.
