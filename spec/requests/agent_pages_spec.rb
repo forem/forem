@@ -321,6 +321,25 @@ RSpec.describe "Agent Pages end-to-end delivery" do
   end
 
   describe "timeframe tag pagination and template-backed pages" do
+    it "renders a signed-in user preview of the home, latest, and tag feeds without crashing" do
+      sign_in create(:user)
+      tag = create(:tag, name: "ruby", supported: true)
+      published_story = create(:article, published: true, tags: "ruby", score: 20)
+
+      get "/?agent_view=1", headers: { "User-Agent" => browser_ua, "Accept" => "text/html" }
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["X-Forem-Agent-Page"]).to eq("1")
+      expect(response.body).to include(published_story.title)
+
+      get "/latest?agent_view=1", headers: { "User-Agent" => browser_ua, "Accept" => "text/html" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(published_story.title)
+
+      get "/t/#{tag.name}?agent_view=1", headers: { "User-Agent" => browser_ua, "Accept" => "text/html" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(published_story.title)
+    end
+
     it "preserves tag timeframe in agent pagination links" do
       tag = create(:tag, name: "ruby", supported: true)
       create(:article, published: true, tags: "ruby", score: 10)
