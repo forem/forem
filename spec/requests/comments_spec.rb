@@ -323,6 +323,7 @@ RSpec.describe "Comments" do
       end
 
       it "shows the parent's deleted placeholder title" do
+        child
         comment.update_columns(deleted: true)
         get child.path
         expect(response.body).to include(CGI.escapeHTML(Comment.title_deleted))

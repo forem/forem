@@ -38,6 +38,22 @@ RSpec.describe Events::Billboards::LiveStream do
       )
       expect(html).to include("const playerContainer = document.getElementById(\"player-container-feed-#{event.id}\");")
     end
+
+    it "resolves Twitch parent domains dynamically from window.location for custom domains" do
+      twitch_event = create(:event,
+                            title: "MLH Live",
+                            description: "Watch MLH live.",
+                            event_name_slug: "mlh-live",
+                            event_variation_slug: "2026",
+                            primary_stream_url: "https://twitch.tv/mlh",
+                            start_time: start_time)
+      html = described_class.new(twitch_event).feed_html
+
+      expect(html).to include("addHost(window.location.hostname);")
+      expect(html).to include('url.searchParams.delete("parent");')
+      expect(html).to include('url.searchParams.append("parent", parent);')
+      expect(html).to include('matchesAllowedHost(url.hostname, ["twitch.tv"])')
+    end
   end
 
   describe "#post_html" do
@@ -61,6 +77,46 @@ RSpec.describe Events::Billboards::LiveStream do
         /function update\(\)\s*\{\s*const overlay = document\.getElementById\("overlay-post-#{event.id}"\);/m,
       )
       expect(html).to include("const playerContainer = document.getElementById(\"player-container-post-#{event.id}\");")
+    end
+
+    it "resolves Twitch parent domains dynamically from window.location for custom domains" do
+      twitch_event = create(:event,
+                            title: "MLH Live",
+                            description: "Watch MLH live.",
+                            event_name_slug: "mlh-live-post",
+                            event_variation_slug: "2026",
+                            primary_stream_url: "https://twitch.tv/mlh",
+                            start_time: start_time)
+      html = described_class.new(twitch_event).post_html
+
+      expect(html).to include("addHost(window.location.hostname);")
+      expect(html).to include('url.searchParams.delete("parent");')
+      expect(html).to include('url.searchParams.append("parent", parent);')
+      expect(html).to include('matchesAllowedHost(url.hostname, ["twitch.tv"])')
+    end
+  end
+
+  describe "#minimized_post_html" do
+    it "generates the minimized persistent HTML with client-side domain resolution" do
+      twitch_event = create(:event,
+                            title: "MLH Live",
+                            description: "Watch MLH live.",
+                            event_name_slug: "mlh-live-min",
+                            event_variation_slug: "2026",
+                            primary_stream_url: "https://twitch.tv/mlh",
+                            start_time: start_time)
+      html = described_class.new(twitch_event).minimized_post_html
+
+      expect(html).to include("id=\"overlay-minimized-#{twitch_event.id}\"")
+      expect(html).to include("id=\"player-container-minimized-#{twitch_event.id}\"")
+      expect(html).to include("id=\"live-indicator-minimized-#{twitch_event.id}\"")
+      overlay_id = "overlay-minimized-#{twitch_event.id}"
+      expect(html).to match(
+        /function update\(\)\s*\{\s*const overlay = document\.getElementById\("#{overlay_id}"\);/m,
+      )
+      expect(html).to include("addHost(window.location.hostname);")
+      expect(html).to include('url.searchParams.delete("parent");')
+      expect(html).to include('url.searchParams.append("parent", parent);')
     end
   end
 end

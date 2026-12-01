@@ -156,7 +156,7 @@
 
       <%= render "sub_events_schedule", event: @event, schedule: @sub_event_schedule %>
 
-      <%= render "event_articles", articles: @event_articles, event: @event, previews: @event_article_previews %>
+      <%= render "event_articles", articles: @event_articles, event: @event %>
     </main>
 
     <!-- Sidebar Right Column -->
@@ -171,3 +171,4 @@
 </div>
 
 <%= javascript_include_tag "tagFollows", defer: true %>
+<%= render "story_cards_scripts", articles: @event_articles %>
