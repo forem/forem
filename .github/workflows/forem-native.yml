@@ -70,6 +70,7 @@ on:
       - "app/services/agent_session_renderers/markdown_renderer.rb"
       - "app/services/analytics_service.rb"
       - "app/services/articles/detect_code_block_languages.rb"
+      - "app/services/articles/enrich_image_attributes.rb"
       - "app/services/articles/feeds/custom.rb"
       - "app/services/billboards/shadow_dom_wrapper.rb"
       - "app/services/feed_events/bulk_upsert.rb"
@@ -147,6 +148,7 @@ on:
       - "spec/services/agent_session_renderers/markdown_renderer_spec.rb"
       - "spec/services/analytics_service_spec.rb"
       - "spec/services/articles/detect_code_block_languages_spec.rb"
+      - "spec/services/articles/enrich_image_attributes_spec.rb"
       - "spec/services/articles/feeds/custom_spec.rb"
       - "spec/services/billboards/shadow_dom_wrapper_spec.rb"
       - "spec/services/html/parser_spec.rb"
@@ -397,6 +399,12 @@ jobs:
             raise "Unexpected serialize_article_json_ld!" unless ld_art.is_a?(String) && ld_art.include?("\"@id\":\"#article-discussion-42\"") && ld_art.include?("\"@id\":\"#comment-11\"") && !ld_art.include?("<script>")
             raise "Expected trailing replies mismatch to return nil!" unless ForemNative.serialize_article_json_ld(ld_art_row, nil, ld_reply).nil?
             raise "Unexpected PreEncodedJson!" unless ForemNative::PreEncodedJson.new(ld_art).json == ld_art
+            eia_html = "<div class=\"ltag__user\"><img src=\"https://example.com/u.png\"></div><p><img src=\"https://example.com/a.gif?x=1&amp;y=2\"></p>"
+            raise "Unexpected extract_enrichable_image_srcs!" unless ForemNative.extract_enrichable_image_srcs(eia_html) == ["https://example.com/a.gif?x=1&y=2"]
+            eia_out = ForemNative.enrich_html_image_attributes(eia_html, [[320, 240, true]])
+            raise "Unexpected enrich_html_image_attributes!" unless eia_out == "<div class=\"ltag__user\"><img src=\"https://example.com/u.png\"></div><p><img src=\"https://example.com/a.gif?x=1&amp;y=2\" width=\"320\" height=\"240\" data-animated=\"true\"></p>"
+            raise "Expected already-enriched HTML to borrow original string!" unless ForemNative.enrich_html_image_attributes(eia_out, [[320, 240, true]]).equal?(eia_out)
+            raise "Expected count mismatch to return nil!" unless ForemNative.enrich_html_image_attributes(eia_html, []).nil?
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 

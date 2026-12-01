@@ -110,6 +110,7 @@ namespace :forem_native do
     benchmark_article_activity
     benchmark_article_score
     benchmark_json_ld
+    benchmark_enrich_image_attributes
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -3987,6 +3988,83 @@ namespace :forem_native do
       Benchmark.ips do |x|
         x.config(time: 2, warmup: 1)
         x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Articles::EnrichImageAttributes HTML scanning and rewriting vs Nokogiri"
+  task benchmark_enrich_image_attributes: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+    require "nokogiri"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    selectors = Articles::EnrichImageAttributes::IMAGES_IN_LIQUID_TAGS_SELECTORS
+    prose = "<p>Rust &amp; Ruby HTML pipelines eliminate unnecessary DOM allocations in Sidekiq workers.</p>\n" * 10
+    mixed_html = Nokogiri::HTML.fragment(
+      Array.new(5) do |i|
+        "#{prose}<p><img src=\"https://cdn.example.com/photo-#{i}.#{i.even? ? 'png' : 'gif'}?w=800&amp;fit=crop\" " \
+          "alt=\"img #{i}\"></p>\n" \
+          "<div class=\"ltag__user\"><a href=\"/u#{i}\"><img src=\"https://cdn.example.com/u#{i}.png\"></a></div>\n"
+      end.join,
+    ).to_html
+    liquid_only_html = Nokogiri::HTML.fragment(
+      Array.new(6) do |i|
+        "#{prose}<div class=\"ltag__twitter-tweet\"><p><img src=\"https://cdn.example.com/t#{i}.png\"></p></div>\n"
+      end.join,
+    ).to_html
+    enrichments = Array.new(5) { |i| [800 + i, 600 + i, i.odd?] }
+
+    legacy_extract_and_enrich = lambda do |html, specs|
+      doc = Nokogiri::HTML.fragment(html)
+      all_imgs = doc.css("img")
+      imgs = all_imgs - doc.css(selectors)
+      imgs.each_with_index do |img, idx|
+        entry = specs[idx]
+        next unless entry
+
+        img["width"] = entry[0]
+        img["height"] = entry[1]
+        img["data-animated"] = true if entry[2]
+      end
+      imgs.any? ? doc.to_html : html
+    end
+
+    native_extract_and_enrich = lambda do |html, specs|
+      srcs = ForemNative.extract_enrichable_image_srcs(html)
+      srcs.empty? ? html : ForemNative.enrich_html_image_attributes(html, specs)
+    end
+
+    mixed_parity = native_extract_and_enrich.call(mixed_html, enrichments) ==
+      legacy_extract_and_enrich.call(mixed_html, enrichments)
+    raise "EnrichImageAttributes mixed HTML parity mismatch!" unless mixed_parity
+
+    liquid_parity = native_extract_and_enrich.call(liquid_only_html, []) ==
+      legacy_extract_and_enrich.call(liquid_only_html, [])
+    raise "EnrichImageAttributes liquid-only HTML parity mismatch!" unless liquid_parity
+
+    [
+      ["Mixed HTML (5 regular + 5 liquid <img>)",
+       -> { legacy_extract_and_enrich.call(mixed_html, enrichments) },
+       -> { native_extract_and_enrich.call(mixed_html, enrichments) }],
+      ["Liquid-Only HTML (6 liquid <img>, 0 enrichable)",
+       -> { legacy_extract_and_enrich.call(liquid_only_html, []) },
+       -> { native_extract_and_enrich.call(liquid_only_html, []) }],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby Nokogiri (#{label})") { legacy_fn.call }
         x.report("Rust Magnus (#{label})") { native_fn.call }
         x.compare!
       end
