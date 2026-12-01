@@ -54,9 +54,9 @@ class OrgTeamTag < LiquidTagBase
 
   def parse_role(value)
     # Keep accepting existing markup without exposing membership roles in public output.
-    unless VALID_ROLES.include?(value)
-      raise StandardError, I18n.t("liquid_tags.org_team_tag.invalid_role")
-    end
+    return if VALID_ROLES.include?(value)
+
+    raise StandardError, I18n.t("liquid_tags.org_team_tag.invalid_role")
   end
 end
 
