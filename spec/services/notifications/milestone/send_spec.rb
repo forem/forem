@@ -83,6 +83,15 @@ RSpec.describe Notifications::Milestone::Send, type: :service do
         coll = Notification.where(organization_id: article.organization_id)
         expect { send_milestone_notification_reaction }.to change { coll.count }.by(1)
       end
+
+      it "still notifies the author when the organization milestone already exists" do
+        create(:notification, user: nil, organization: organization, notifiable: article,
+                              action: "Milestone::Reaction::64")
+
+        expect { send_milestone_notification_reaction }
+          .to change { user.notifications.where(action: "Milestone::Reaction::64").count }.by(1)
+          .and(not_change { Notification.where(organization_id: organization.id).count })
+      end
     end
   end
 end

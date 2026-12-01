@@ -140,17 +140,9 @@ fn write_cached_tag_list_json_array(out: &mut String, cached_tag_list: Option<&s
     out.push(']');
 }
 
-/// Streams the article notification `json_data` object into `out`.
-///
-/// Returns `false` if any timestamp is outside the supported UTC millisecond domain.
-pub fn write_article_notification_json(
-    out: &mut String,
-    payload: &ArticleNotificationPayload<'_>,
-) -> bool {
-    let u = &payload.user;
-    let a = &payload.article;
-
-    out.push_str("{\"user\":{\"id\":");
+#[inline]
+fn write_notification_user_json(out: &mut String, u: &NotificationUserData<'_>) -> bool {
+    out.push_str("{\"id\":");
     write_opt_i64(out, u.id);
     out.push_str(",\"class\":{\"name\":\"User\"},\"name\":");
     write_opt_str(out, u.name);
@@ -166,8 +158,13 @@ pub fn write_article_notification_json(
     if !write_opt_utc_millis(out, u.created_at) {
         return false;
     }
+    out.push('}');
+    true
+}
 
-    out.push_str("},\"article\":{\"id\":");
+#[inline]
+fn write_notification_article_json(out: &mut String, a: &NotificationArticleData<'_>) -> bool {
+    out.push_str("{\"id\":");
     write_opt_i64(out, a.id);
     out.push_str(",\"cached_tag_list_array\":");
     write_cached_tag_list_json_array(out, a.cached_tag_list);
@@ -188,6 +185,25 @@ pub fn write_article_notification_json(
     out.push_str(",\"reading_time\":");
     write_opt_i64(out, a.reading_time);
     out.push('}');
+    true
+}
+
+/// Streams the article notification `json_data` object into `out`.
+///
+/// Returns `false` if any timestamp is outside the supported UTC millisecond domain.
+pub fn write_article_notification_json(
+    out: &mut String,
+    payload: &ArticleNotificationPayload<'_>,
+) -> bool {
+    out.push_str("{\"user\":");
+    if !write_notification_user_json(out, &payload.user) {
+        return false;
+    }
+
+    out.push_str(",\"article\":");
+    if !write_notification_article_json(out, &payload.article) {
+        return false;
+    }
 
     if let Some(org) = &payload.organization {
         out.push_str(",\"organization\":{\"id\":");
@@ -744,6 +760,293 @@ pub fn build_comment_notification_bulk_upsert_sql(
     })
 }
 
+/// Tier 1 primitive: serializes `Notifications::NewFollower::Send` `json_data`
+/// (`{ user: <primary>, aggregated_siblings: [<sibling>, ...] }`) into a single pre-sized
+/// JSON `String` matching `ActiveSupport::JSON.encode`.
+///
+/// `users[..sibling_count]` are emitted as `aggregated_siblings` and `users[primary_user_idx]`
+/// is emitted as `user` (allowing the primary follower to be reused from `siblings` without
+/// duplicating its fields across FFI, or appended at index `sibling_count` when unfollowed).
+pub fn serialize_follower_notification_json(
+    users: &[ReactionNotificationUser<'_>],
+    primary_user_idx: usize,
+    sibling_count: usize,
+) -> Option<String> {
+    if sibling_count == 0 || sibling_count > users.len() || primary_user_idx >= users.len() {
+        return None;
+    }
+
+    let primary = &users[primary_user_idx];
+    let estimated_cap = 256 + sibling_count.saturating_mul(220);
+    let mut out = String::with_capacity(estimated_cap);
+
+    out.push_str("{\"user\":");
+    if !write_reaction_user_json(&mut out, primary) {
+        return None;
+    }
+
+    out.push_str(",\"aggregated_siblings\":[");
+    for (idx, u) in users[..sibling_count].iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        if !write_reaction_user_json(&mut out, u) {
+            return None;
+        }
+    }
+    out.push_str("]}");
+    Some(out)
+}
+
+/// Tier 2 fused single-pass kernel: serializes `Notifications::NewFollower::Send` `json_data`
+/// and constructs a single atomic PostgreSQL CTE (`UPDATE` existing `Follow` notification for
+/// `(receiver_col, 'Follow')` or `INSERT` if none exists) that embeds `json_data` once and
+/// returns the persisted notification columns plus `_inserted` in a single round-trip.
+#[allow(clippy::too_many_arguments)]
+pub fn build_follower_notification_upsert_sql(
+    receiver_type: &str,
+    receiver_id: i64,
+    notifiable_id: i64,
+    is_read: bool,
+    users: &[ReactionNotificationUser<'_>],
+    primary_user_idx: usize,
+    sibling_count: usize,
+    now_sec: i64,
+    now_usec: u32,
+) -> Option<String> {
+    let receiver_col = match receiver_type {
+        "User" => "user_id",
+        "Organization" => "organization_id",
+        _ => return None,
+    };
+    if receiver_id <= 0 || notifiable_id <= 0 {
+        return None;
+    }
+
+    let json_data = serialize_follower_notification_json(users, primary_user_idx, sibling_count)?;
+
+    let mut ts_buf = String::with_capacity(30);
+    push_quoted_utc_timestamp(&mut ts_buf, now_sec, now_usec)?;
+
+    let read_sql = if is_read { "TRUE" } else { "FALSE" };
+    let mut sql = String::with_capacity(json_data.len() + 900);
+    sql.push_str("WITH payload AS (SELECT ");
+    push_quoted_nullable_sql_str(&mut sql, Some(&json_data))?;
+    let _ = write!(
+        sql,
+        "::jsonb AS json_data), target AS (SELECT id FROM \"notifications\" WHERE \"{receiver_col}\" = {receiver_id} AND \"action\" = 'Follow' ORDER BY id ASC LIMIT 1), updated AS (UPDATE \"notifications\" SET \"notifiable_id\" = {notifiable_id}, \"notifiable_type\" = 'Follow', \"json_data\" = payload.json_data, \"notified_at\" = {ts_buf}, \"read\" = {read_sql}, \"updated_at\" = {ts_buf} FROM payload WHERE \"notifications\".\"id\" IN (SELECT id FROM target) RETURNING \"notifications\".\"id\", \"notifications\".\"user_id\", \"notifications\".\"organization_id\", \"notifications\".\"notifiable_id\", \"notifications\".\"notifiable_type\", \"notifications\".\"action\", \"notifications\".\"json_data\", \"notifications\".\"notified_at\", \"notifications\".\"read\", \"notifications\".\"read_at\", \"notifications\".\"subforem_id\", \"notifications\".\"created_at\", \"notifications\".\"updated_at\", FALSE AS _inserted), inserted AS (INSERT INTO \"notifications\" (\"{receiver_col}\",\"notifiable_id\",\"notifiable_type\",\"action\",\"json_data\",\"notified_at\",\"read\",\"created_at\",\"updated_at\") SELECT {receiver_id}, {notifiable_id}, 'Follow', 'Follow', payload.json_data, {ts_buf}, {read_sql}, {ts_buf}, {ts_buf} FROM payload WHERE NOT EXISTS (SELECT 1 FROM updated) RETURNING \"id\", \"user_id\", \"organization_id\", \"notifiable_id\", \"notifiable_type\", \"action\", \"json_data\", \"notified_at\", \"read\", \"read_at\", \"subforem_id\", \"created_at\", \"updated_at\", TRUE AS _inserted) SELECT * FROM updated UNION ALL SELECT * FROM inserted"
+    );
+
+    Some(sql)
+}
+
+/// Tier 2 fused kernel for `Notifications::NewMention::Send` when `mentionable` is an `Article`.
+///
+/// Serializes `{ user: ..., article: ... }` (without `organization`) and builds a single
+/// `INSERT ... ON CONFLICT (user_id, notifiable_id, notifiable_type) WHERE (action IS NULL) DO NOTHING RETURNING id`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_article_mention_notification_insert_sql(
+    user_id: i64,
+    mention_id: i64,
+    subforem_id: Option<i64>,
+    payload: &ArticleNotificationPayload<'_>,
+    now_sec: i64,
+    now_usec: u32,
+) -> Option<String> {
+    if user_id <= 0 || mention_id <= 0 || payload.organization.is_some() {
+        return None;
+    }
+
+    let json_data = serialize_article_notification_json(payload)?;
+    build_notification_bulk_upsert_sql(&NotificationBulkUpsert {
+        user_ids: &[user_id],
+        notifiable_id: mention_id,
+        notifiable_type: "Mention",
+        subforem_id,
+        action: None,
+        json_data: &json_data,
+        now_sec,
+        now_usec,
+        returning_id: true,
+        skip_existing: true,
+    })
+}
+
+/// Tier 2 fused kernel for `Notifications::NewMention::Send` when `mentionable` is a `Comment`.
+///
+/// Serializes `{ user: ..., comment: ... }` and builds a single
+/// `INSERT ... ON CONFLICT (user_id, notifiable_id, notifiable_type) WHERE (action IS NULL) DO NOTHING RETURNING id`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_comment_mention_notification_insert_sql(
+    user_id: i64,
+    mention_id: i64,
+    subforem_id: Option<i64>,
+    payload: &CommentNotificationPayload<'_>,
+    now_sec: i64,
+    now_usec: u32,
+) -> Option<String> {
+    if user_id <= 0 || mention_id <= 0 {
+        return None;
+    }
+
+    let json_data = serialize_comment_notification_json(payload)?;
+    build_notification_bulk_upsert_sql(&NotificationBulkUpsert {
+        user_ids: &[user_id],
+        notifiable_id: mention_id,
+        notifiable_type: "Mention",
+        subforem_id,
+        action: None,
+        json_data: &json_data,
+        now_sec,
+        now_usec,
+        returning_id: true,
+        skip_existing: true,
+    })
+}
+
+/// Tier 1 primitive: serializes `Notifications::Milestone::Send#json_data`
+/// (`{ article: ..., gif_id: ... }`) into a single pre-sized JSON `String`.
+pub fn serialize_milestone_notification_json(
+    article: &NotificationArticleData<'_>,
+    gif_id: &str,
+) -> Option<String> {
+    let mut out = String::with_capacity(384);
+    out.push_str("{\"article\":");
+    if !write_notification_article_json(&mut out, article) {
+        return None;
+    }
+    out.push_str(",\"gif_id\":");
+    write_json_string(&mut out, gif_id, true);
+    out.push('}');
+    Some(out)
+}
+
+/// Tier 2 fused kernel for `Notifications::Milestone::Send`: serializes milestone `json_data`
+/// and collapses user + optional organization milestone notifications into a single SQL `INSERT`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_milestone_notification_insert_sql(
+    user_id: i64,
+    organization_id: Option<i64>,
+    action: &str,
+    article: &NotificationArticleData<'_>,
+    user_gif_id: &str,
+    org_gif_id: Option<&str>,
+    now_sec: i64,
+    now_usec: u32,
+) -> Option<String> {
+    let article_id = article.id?;
+    if user_id <= 0 || article_id <= 0 || is_ruby_blank(action) {
+        return None;
+    }
+    if let Some(oid) = organization_id {
+        if oid <= 0 || org_gif_id.is_none() {
+            return None;
+        }
+    }
+
+    let user_json = serialize_milestone_notification_json(article, user_gif_id)?;
+    let org_json = match (organization_id, org_gif_id) {
+        (Some(_), Some(gid)) => Some(serialize_milestone_notification_json(article, gid)?),
+        _ => None,
+    };
+
+    let mut ts_buf = String::with_capacity(30);
+    push_quoted_utc_timestamp(&mut ts_buf, now_sec, now_usec)?;
+
+    let mut sql =
+        String::with_capacity(user_json.len() + org_json.as_ref().map_or(0, String::len) + 320);
+    sql.push_str(
+        "INSERT INTO \"notifications\" (\"user_id\",\"organization_id\",\"notifiable_id\",\"notifiable_type\",\"action\",\"json_data\",\"notified_at\",\"read\",\"created_at\",\"updated_at\") VALUES (",
+    );
+    let _ = write!(sql, "{user_id},NULL,{article_id},'Article',");
+    push_quoted_nullable_sql_str(&mut sql, Some(action))?;
+    sql.push(',');
+    push_quoted_nullable_sql_str(&mut sql, Some(&user_json))?;
+    let _ = write!(sql, "::jsonb,{ts_buf},FALSE,{ts_buf},{ts_buf})");
+
+    if let (Some(oid), Some(oj)) = (organization_id, org_json.as_deref()) {
+        let _ = write!(sql, ",(NULL,{oid},{article_id},'Article',");
+        push_quoted_nullable_sql_str(&mut sql, Some(action))?;
+        sql.push(',');
+        push_quoted_nullable_sql_str(&mut sql, Some(oj))?;
+        let _ = write!(sql, "::jsonb,{ts_buf},FALSE,{ts_buf},{ts_buf})");
+    }
+
+    // An existing row for one recipient (e.g. the organization copy surviving after the
+    // author's notifications were cleaned up) must not roll back delivery to the other.
+    sql.push_str(" ON CONFLICT DO NOTHING RETURNING \"id\"");
+    Some(sql)
+}
+
+/// Combined payload for `Notifications::NewBadgeAchievement::Send`.
+#[derive(Debug, Clone, Copy)]
+pub struct BadgeAchievementNotificationPayload<'a> {
+    pub user: NotificationUserData<'a>,
+    pub badge_id: Option<i64>,
+    pub rewarding_context_message: Option<&'a str>,
+    pub badge_title: Option<&'a str>,
+    pub badge_description: Option<&'a str>,
+    pub badge_image_url: Option<&'a str>,
+    pub credits_awarded: Option<i64>,
+}
+
+/// Tier 1 primitive: serializes `Notifications::NewBadgeAchievement::Send#json_data`
+/// into a single pre-sized JSON `String` matching `ActiveSupport::JSON.encode`.
+pub fn serialize_badge_achievement_notification_json(
+    payload: &BadgeAchievementNotificationPayload<'_>,
+) -> Option<String> {
+    let mut out = String::with_capacity(512);
+    out.push_str("{\"user\":");
+    if !write_notification_user_json(&mut out, &payload.user) {
+        return None;
+    }
+    out.push_str(",\"badge_achievement\":{\"badge_id\":");
+    write_opt_i64(&mut out, payload.badge_id);
+    out.push_str(",\"rewarding_context_message\":");
+    write_opt_str(&mut out, payload.rewarding_context_message);
+    out.push_str(",\"badge\":{\"title\":");
+    write_opt_str(&mut out, payload.badge_title);
+    out.push_str(",\"description\":");
+    write_opt_str(&mut out, payload.badge_description);
+    out.push_str(",\"badge_image_url\":");
+    write_opt_str(&mut out, payload.badge_image_url);
+    out.push_str(",\"credits_awarded\":");
+    write_opt_i64(&mut out, payload.credits_awarded);
+    out.push_str("}}}");
+    Some(out)
+}
+
+/// Tier 2 fused kernel for `Notifications::NewBadgeAchievement::Send`: serializes `json_data`
+/// and constructs a single PostgreSQL `INSERT ... ON CONFLICT DO NOTHING RETURNING ...` query.
+pub fn build_badge_achievement_notification_insert_sql(
+    user_id: i64,
+    badge_achievement_id: i64,
+    payload: &BadgeAchievementNotificationPayload<'_>,
+    now_sec: i64,
+    now_usec: u32,
+) -> Option<String> {
+    if user_id <= 0 || badge_achievement_id <= 0 {
+        return None;
+    }
+
+    let json_data = serialize_badge_achievement_notification_json(payload)?;
+
+    let mut ts_buf = String::with_capacity(30);
+    push_quoted_utc_timestamp(&mut ts_buf, now_sec, now_usec)?;
+
+    let mut sql = String::with_capacity(json_data.len() + 450);
+    let _ = write!(
+        sql,
+        "INSERT INTO \"notifications\" (\"user_id\",\"notifiable_id\",\"notifiable_type\",\"action\",\"json_data\",\"notified_at\",\"read\",\"created_at\",\"updated_at\") VALUES ({user_id},{badge_achievement_id},'BadgeAchievement',NULL,"
+    );
+    push_quoted_nullable_sql_str(&mut sql, Some(&json_data))?;
+    let _ = write!(
+        sql,
+        "::jsonb,{ts_buf},FALSE,{ts_buf},{ts_buf}) ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING RETURNING \"id\", \"user_id\", \"organization_id\", \"notifiable_id\", \"notifiable_type\", \"action\", \"json_data\", \"notified_at\", \"read\", \"read_at\", \"subforem_id\", \"created_at\", \"updated_at\""
+    );
+    Some(sql)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1112,5 +1415,263 @@ mod tests {
             "ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING"
         ));
         assert!(!sql.contains("DO UPDATE"));
+    }
+
+    #[test]
+    fn follower_notification_json_and_upsert_sql() {
+        let users = [
+            ReactionNotificationUser {
+                id: Some(10),
+                name: Some("Alice <Dev>"),
+                username: Some("alice"),
+                profile_image_90: Some("https://cdn.example.com/a.png"),
+                comments_count: Some(3),
+                created_at: Some((1_700_000_000, 12)),
+            },
+            ReactionNotificationUser {
+                id: Some(11),
+                name: Some("Bob O'Reilly"),
+                username: Some("bob"),
+                profile_image_90: Some("https://cdn.example.com/b.png"),
+                comments_count: Some(0),
+                created_at: Some((1_700_000_100, 0)),
+            },
+        ];
+
+        let json = serialize_follower_notification_json(&users, 1, 2).unwrap();
+        assert!(json.starts_with("{\"user\":{\"id\":11,\"class\":{\"name\":\"User\"},\"name\":\"Bob O'Reilly\",\"username\":\"bob\",\"path\":\"/bob\""));
+        assert!(json.contains("\"aggregated_siblings\":[{\"id\":10,\"class\":{\"name\":\"User\"},\"name\":\"Alice \\u003cDev\\u003e\""));
+
+        // External primary user (unfollowed case: sibling_count == 1, primary at index 1)
+        let ext_json = serialize_follower_notification_json(&users, 1, 1).unwrap();
+        assert!(ext_json.starts_with("{\"user\":{\"id\":11,"));
+        assert!(!ext_json.contains("\"aggregated_siblings\":[{\"id\":11,"));
+        assert!(ext_json.contains("\"aggregated_siblings\":[{\"id\":10,"));
+
+        let sql = build_follower_notification_upsert_sql(
+            "User",
+            99,
+            501,
+            true,
+            &users,
+            0,
+            2,
+            1_700_000_600,
+            500,
+        )
+        .unwrap();
+        assert!(sql.starts_with("WITH payload AS (SELECT '"));
+        assert!(sql.contains("Bob O''Reilly"));
+        assert!(sql.contains("WHERE \"user_id\" = 99 AND \"action\" = 'Follow'"));
+        assert!(sql.contains("\"read\" = TRUE"));
+        assert!(sql.contains("FALSE AS _inserted"));
+        assert!(sql.contains("TRUE AS _inserted"));
+
+        // Organization receiver
+        let org_sql = build_follower_notification_upsert_sql(
+            "Organization",
+            77,
+            502,
+            false,
+            &users,
+            0,
+            1,
+            1_700_000_600,
+            0,
+        )
+        .unwrap();
+        assert!(org_sql.contains("WHERE \"organization_id\" = 77 AND \"action\" = 'Follow'"));
+        assert!(org_sql.contains("\"read\" = FALSE"));
+
+        // Out-of-domain guards
+        assert!(serialize_follower_notification_json(&users, 0, 0).is_none());
+        assert!(serialize_follower_notification_json(&users, 2, 2).is_none());
+        assert!(serialize_follower_notification_json(&users, 0, 3).is_none());
+        assert!(build_follower_notification_upsert_sql(
+            "Tag",
+            99,
+            501,
+            false,
+            &users,
+            0,
+            1,
+            1_700_000_600,
+            0,
+        )
+        .is_none());
+        assert!(build_follower_notification_upsert_sql(
+            "User",
+            0,
+            501,
+            false,
+            &users,
+            0,
+            1,
+            1_700_000_600,
+            0,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn mention_notification_insert_sql_for_article_and_comment() {
+        let mut article_payload = sample_payload();
+        article_payload.organization = None;
+
+        let sql = build_article_mention_notification_insert_sql(
+            77,
+            888,
+            Some(2),
+            &article_payload,
+            1_700_000_600,
+            0,
+        )
+        .unwrap();
+        assert!(sql.contains("FROM unnest(ARRAY[77]::bigint[]) AS u_id"));
+        assert!(sql.contains("888, 'Mention', 2, NULL,"));
+        assert!(sql.ends_with(
+            "ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING RETURNING \"id\""
+        ));
+
+        // Rejects article payload with organization attached
+        let with_org = sample_payload();
+        assert!(build_article_mention_notification_insert_sql(
+            77,
+            888,
+            Some(2),
+            &with_org,
+            1_700_000_600,
+            0,
+        )
+        .is_none());
+
+        let comment_payload = CommentNotificationPayload {
+            user: article_payload.user,
+            comment: NotificationCommentData {
+                id: Some(51),
+                path: Some("/ada/comment/1z"),
+                processed_html: Some("<p>@bob hi</p>"),
+                created_at: Some((1_700_000_500, 0)),
+                updated_at: Some((1_700_000_500, 0)),
+                ancestry: None,
+                depth: Some(0),
+                ancestors: &[],
+                commentable_id: Some(100),
+                commentable_title: Some("Post"),
+                commentable_path: Some("/ada/post"),
+                commentable_class_name: Some("Article"),
+            },
+        };
+        let comment_sql = build_comment_mention_notification_insert_sql(
+            77,
+            889,
+            None,
+            &comment_payload,
+            1_700_000_600,
+            0,
+        )
+        .unwrap();
+        assert!(comment_sql.contains("889, 'Mention', NULL, NULL,"));
+        assert!(comment_sql.ends_with("DO NOTHING RETURNING \"id\""));
+    }
+
+    #[test]
+    fn milestone_notification_json_and_insert_sql() {
+        let p = sample_payload();
+        let json = serialize_milestone_notification_json(&p.article, "k2Da0UzLj9aQP").unwrap();
+        assert!(json.starts_with("{\"article\":{\"id\":9001,"));
+        assert!(json.ends_with(",\"gif_id\":\"k2Da0UzLj9aQP\"}"));
+
+        // User-only milestone
+        let single_sql = build_milestone_notification_insert_sql(
+            42,
+            None,
+            "Milestone::View::2048",
+            &p.article,
+            "gifA",
+            None,
+            1_700_000_600,
+            123,
+        )
+        .unwrap();
+        assert!(single_sql.contains("VALUES (42,NULL,9001,'Article','Milestone::View::2048',"));
+        assert!(!single_sql.contains(",(NULL,"));
+        assert!(single_sql.ends_with(" ON CONFLICT DO NOTHING RETURNING \"id\""));
+
+        // User + organization milestone in a single INSERT
+        let dual_sql = build_milestone_notification_insert_sql(
+            42,
+            Some(99),
+            "Milestone::Reaction::64",
+            &p.article,
+            "gifA",
+            Some("gifB"),
+            1_700_000_600,
+            123,
+        )
+        .unwrap();
+        assert!(dual_sql.contains("VALUES (42,NULL,9001,'Article','Milestone::Reaction::64',"));
+        assert!(dual_sql.contains(",(NULL,99,9001,'Article','Milestone::Reaction::64',"));
+        assert!(dual_sql.contains("\"gif_id\":\"gifA\""));
+        assert!(dual_sql.contains("\"gif_id\":\"gifB\""));
+        assert!(dual_sql.ends_with(" ON CONFLICT DO NOTHING RETURNING \"id\""));
+
+        // Out-of-domain guards
+        assert!(build_milestone_notification_insert_sql(
+            42,
+            Some(99),
+            "Milestone::Reaction::64",
+            &p.article,
+            "gifA",
+            None,
+            1_700_000_600,
+            0,
+        )
+        .is_none());
+        assert!(build_milestone_notification_insert_sql(
+            42,
+            None,
+            "   ",
+            &p.article,
+            "gifA",
+            None,
+            1_700_000_600,
+            0,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn badge_achievement_notification_json_and_insert_sql() {
+        let p = sample_payload();
+        let payload = BadgeAchievementNotificationPayload {
+            user: p.user,
+            badge_id: Some(7),
+            rewarding_context_message: Some("Great <work> & 'dedication'!"),
+            badge_title: Some("4-Week Streak"),
+            badge_description: Some("Posted 4 weeks in a row"),
+            badge_image_url: Some("https://cdn.example.com/badge.png"),
+            credits_awarded: Some(5),
+        };
+
+        let json = serialize_badge_achievement_notification_json(&payload).unwrap();
+        assert!(json.contains("\"badge_achievement\":{\"badge_id\":7,\"rewarding_context_message\":\"Great \\u003cwork\\u003e \\u0026 'dedication'!\",\"badge\":{\"title\":\"4-Week Streak\",\"description\":\"Posted 4 weeks in a row\",\"badge_image_url\":\"https://cdn.example.com/badge.png\",\"credits_awarded\":5}}}"));
+
+        let sql =
+            build_badge_achievement_notification_insert_sql(42, 1234, &payload, 1_700_000_600, 999)
+                .unwrap();
+        assert!(sql.contains("VALUES (42,1234,'BadgeAchievement',NULL,'"));
+        assert!(sql.contains("''dedication''!"));
+        assert!(sql.contains("ON CONFLICT (\"user_id\",\"notifiable_id\",\"notifiable_type\") WHERE (action IS NULL) DO NOTHING RETURNING "));
+
+        // Out-of-domain guards
+        assert!(build_badge_achievement_notification_insert_sql(
+            0,
+            1234,
+            &payload,
+            1_700_000_600,
+            0,
+        )
+        .is_none());
     }
 }

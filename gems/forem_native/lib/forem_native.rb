@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :build_comment_notification_bulk_upsert_sql
+  LATEST_NATIVE_SYMBOL = :build_badge_achievement_notification_insert_sql
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -2770,6 +2770,111 @@ module ForemNative
         user_ids, notifiable_type, subforem_id,
         user_fields, comment_fields, ancestors_flat,
         now_sec, now_usec, returning_id ? true : false
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::NewFollower::Send`.
+    # Matches `ActiveSupport::JSON.encode({ user: user_data(...), aggregated_siblings: [...] })`.
+    def serialize_follower_notification_json(users_flat, primary_user_idx, sibling_count)
+      return unless Native.respond_to?(:serialize_follower_notification_json)
+      return unless users_flat.is_a?(Array) &&
+        valid_i64_integer?(primary_user_idx) && valid_i64_integer?(sibling_count)
+
+      Native.serialize_follower_notification_json(users_flat, primary_user_idx, sibling_count)
+    end
+
+    # Tier 2: Fused single-pass follower notification JSON serializer + atomic PostgreSQL CTE
+    # (`UPDATE` existing `Follow` notification or `INSERT` if absent, embedding `json_data` once).
+    def build_follower_notification_upsert_sql(receiver_type, receiver_id, notifiable_id, is_read,
+                                               users_flat, primary_user_idx, sibling_count,
+                                               now_sec, now_usec)
+      return unless Native.respond_to?(:build_follower_notification_upsert_sql)
+      return unless utf8_compatible_string?(receiver_type) &&
+        valid_i64_integer?(receiver_id) && valid_i64_integer?(notifiable_id)
+      return unless users_flat.is_a?(Array) &&
+        valid_i64_integer?(primary_user_idx) && valid_i64_integer?(sibling_count)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_follower_notification_upsert_sql(
+        receiver_type, receiver_id, notifiable_id, is_read ? true : false,
+        users_flat, primary_user_idx, sibling_count, now_sec, now_usec
+      )
+    end
+
+    # Tier 2: Fused single-pass Article mention notification JSON serializer + PostgreSQL
+    # `INSERT ... ON CONFLICT DO NOTHING RETURNING id` SQL builder for `Notifications::NewMention::Send`.
+    def build_article_mention_notification_insert_sql(user_id, mention_id, subforem_id,
+                                                      user_fields, article_fields,
+                                                      now_sec, now_usec)
+      return unless Native.respond_to?(:build_article_mention_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && valid_i64_integer?(mention_id)
+      return unless user_fields.is_a?(Array) && article_fields.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_article_mention_notification_insert_sql(
+        user_id, mention_id, subforem_id, user_fields, article_fields, now_sec, now_usec
+      )
+    end
+
+    # Tier 2: Fused single-pass Comment mention notification JSON serializer + PostgreSQL
+    # `INSERT ... ON CONFLICT DO NOTHING RETURNING id` SQL builder for `Notifications::NewMention::Send`.
+    def build_comment_mention_notification_insert_sql(user_id, mention_id, subforem_id,
+                                                      user_fields, comment_fields, ancestors_flat,
+                                                      now_sec, now_usec)
+      return unless Native.respond_to?(:build_comment_mention_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && valid_i64_integer?(mention_id)
+      return unless user_fields.is_a?(Array) && comment_fields.is_a?(Array) && ancestors_flat.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_comment_mention_notification_insert_sql(
+        user_id, mention_id, subforem_id, user_fields, comment_fields, ancestors_flat, now_sec, now_usec
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::Milestone::Send`.
+    # Matches `ActiveSupport::JSON.encode({ article: article_data(...), gif_id: gif_id })`.
+    def serialize_milestone_notification_json(article_fields, gif_id)
+      return unless Native.respond_to?(:serialize_milestone_notification_json)
+      return unless article_fields.is_a?(Array) && utf8_compatible_string?(gif_id)
+
+      Native.serialize_milestone_notification_json(article_fields, gif_id)
+    end
+
+    # Tier 2: Fused single-pass milestone notification JSON serializer + single multi-row SQL
+    # `INSERT` (collapsing user + optional organization milestone inserts into one round-trip).
+    def build_milestone_notification_insert_sql(user_id, organization_id, action, article_fields,
+                                                user_gif_id, org_gif_id, now_sec, now_usec)
+      return unless Native.respond_to?(:build_milestone_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && utf8_compatible_string?(action)
+      return unless article_fields.is_a?(Array) && utf8_compatible_string?(user_gif_id)
+      return unless org_gif_id.nil? || utf8_compatible_string?(org_gif_id)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_milestone_notification_insert_sql(
+        user_id, organization_id, action, article_fields, user_gif_id, org_gif_id, now_sec, now_usec
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::NewBadgeAchievement::Send`.
+    def serialize_badge_achievement_notification_json(user_fields, badge_fields)
+      return unless Native.respond_to?(:serialize_badge_achievement_notification_json)
+      return unless user_fields.is_a?(Array) && badge_fields.is_a?(Array)
+
+      Native.serialize_badge_achievement_notification_json(user_fields, badge_fields)
+    end
+
+    # Tier 2: Fused single-pass badge achievement notification JSON serializer + PostgreSQL
+    # `INSERT ... ON CONFLICT DO NOTHING RETURNING ...` SQL builder.
+    def build_badge_achievement_notification_insert_sql(user_id, badge_achievement_id,
+                                                        user_fields, badge_fields,
+                                                        now_sec, now_usec)
+      return unless Native.respond_to?(:build_badge_achievement_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && valid_i64_integer?(badge_achievement_id)
+      return unless user_fields.is_a?(Array) && badge_fields.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_badge_achievement_notification_insert_sql(
+        user_id, badge_achievement_id, user_fields, badge_fields, now_sec, now_usec
       )
     end
 

@@ -14549,4 +14549,363 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".serialize_follower_notification_json and .build_follower_notification_upsert_sql" do
+    def legacy_follower_user_hash(user)
+      {
+        id: user[:id],
+        class: { name: "User" },
+        name: user[:name],
+        username: user[:username],
+        path: "/#{user[:username]}",
+        profile_image_90: user[:profile_image_90],
+        comments_count: user[:comments_count],
+        created_at: user[:created_at]
+      }
+    end
+
+    def legacy_follower_notification_json(primary_user, sibling_users)
+      ActiveSupport::JSON.encode(
+        {
+          user: legacy_follower_user_hash(primary_user),
+          aggregated_siblings: sibling_users.map { |u| legacy_follower_user_hash(u) }
+        },
+      )
+    end
+
+    it "returns nil for out-of-domain inputs" do
+      user_fields = [1, "Ada", "ada", "https://cdn.example.com/1.png", 5, 1_700_000_000, 0]
+      expect(described_class.serialize_follower_notification_json([], 0, 0)).to be_nil
+      expect(described_class.serialize_follower_notification_json(user_fields, 0, 0)).to be_nil
+      expect(described_class.serialize_follower_notification_json(user_fields, 1, 1)).to be_nil
+      expect(described_class.serialize_follower_notification_json(user_fields, 0, 2)).to be_nil
+      expect(described_class.build_follower_notification_upsert_sql(
+               "Tag", 10, 20, false, user_fields, 0, 1, 1_700_000_100, 0
+             )).to be_nil
+      expect(described_class.build_follower_notification_upsert_sql(
+               "User", 0, 20, false, user_fields, 0, 1, 1_700_000_100, 0
+             )).to be_nil
+      expect(described_class.build_follower_notification_upsert_sql(
+               "User", 10, 0, false, user_fields, 0, 1, 1_700_000_100, 0
+             )).to be_nil
+    end
+
+    it "matches ActiveSupport::JSON.encode and builds valid CTE upsert SQL across 1,000 randomized inputs" do
+      rng = Random.new(424_246)
+      names = ["Alice <Dev>", "Bob O'Reilly", "José 🚀", "Line\u2028Break", nil]
+
+      1_000.times do |i|
+        sibling_count = rng.rand(1..5)
+        external_primary = rng.rand(4).zero?
+        total_users = external_primary ? sibling_count + 1 : sibling_count
+
+        users = Array.new(total_users) do |idx|
+          created_at = if rng.rand(5).zero?
+                         nil
+                       else
+                         Time.at(rng.rand(1_500_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+                       end
+          {
+            id: 100 + (i * 10) + idx,
+            name: names.sample(random: rng),
+            username: "follower_#{i}_#{idx}",
+            profile_image_90: "https://cdn.example.com/u/#{idx}.png",
+            comments_count: rng.rand(0..500),
+            created_at: created_at
+          }
+        end
+
+        primary_idx = external_primary ? sibling_count : rng.rand(0...sibling_count)
+        users_flat = []
+        users.each do |u|
+          ts = u[:created_at]
+          users_flat.push(
+            u[:id], u[:name], u[:username], u[:profile_image_90],
+            u[:comments_count], ts&.tv_sec, ts ? (ts.nsec / 1_000_000) : nil
+          )
+        end
+
+        actual_json = described_class.serialize_follower_notification_json(users_flat, primary_idx, sibling_count)
+        expected_json = legacy_follower_notification_json(users[primary_idx], users[0...sibling_count])
+        expect(actual_json).to eq(expected_json), "follower json mismatch on iteration #{i}"
+
+        receiver_type = rng.rand(2).zero? ? "User" : "Organization"
+        receiver_col = receiver_type == "User" ? "user_id" : "organization_id"
+        receiver_id = rng.rand(1..10_000)
+        notifiable_id = rng.rand(1..100_000)
+        is_read = rng.rand(2).zero?
+
+        sql = described_class.build_follower_notification_upsert_sql(
+          receiver_type, receiver_id, notifiable_id, is_read,
+          users_flat, primary_idx, sibling_count,
+          rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999)
+        )
+        expect(sql).to include("WHERE \"#{receiver_col}\" = #{receiver_id} AND \"action\" = 'Follow'")
+        expect(sql).to include("\"read\" = #{is_read ? 'TRUE' : 'FALSE'}")
+        expect(sql).to include(expected_json.gsub("'", "''"))
+      end
+    end
+  end
+
+  describe ".build_article_mention_notification_insert_sql and .build_comment_mention_notification_insert_sql" do
+    it "returns nil for out-of-domain inputs" do
+      user_fields = [1, "Ada", "ada", "/ada", "https://cdn.example.com/1.png", 5, 1_700_000_000, 0]
+      article_fields = [10, "ruby, rust", "Title", "/ada/title", 1_700_000_100, 0, 1_700_000_050, 0, "Nov 14", 3]
+      comment_fields = [
+        20, "/ada/c/1", "<p>hi</p>", 1_700_000_100, 0, 1_700_000_100, 0, nil, 0, 10, "Post", "/p", "Article"
+      ]
+
+      expect(described_class.build_article_mention_notification_insert_sql(
+               0, 99, 1, user_fields, article_fields, 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_article_mention_notification_insert_sql(
+               7, 0, 1, user_fields, article_fields, 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_comment_mention_notification_insert_sql(
+               0, 99, 1, user_fields, comment_fields, [], 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_comment_mention_notification_insert_sql(
+               7, 0, 1, user_fields, comment_fields, [], 1_700_000_200, 0
+             )).to be_nil
+    end
+
+    it "matches ActiveSupport::JSON.encode and builds valid mention SQL across 1,000 randomized inputs" do
+      rng = Random.new(424_247)
+      titles = ["It's <fast> & \"clean\"", "Emoji 🚀", "Plain", nil]
+      tag_lists = ["ruby, rust", "", nil, "a, b, "]
+
+      1_000.times do |i|
+        u_ts = Time.at(rng.rand(1_500_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+        t1 = Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+        t2 = Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+
+        user_hash = {
+          id: rng.rand(1..10_000),
+          class: { name: "User" },
+          name: "User <#{i}> 'O'",
+          username: "u#{i}",
+          path: "/u#{i}",
+          profile_image_90: "https://cdn.example.com/#{i}.png",
+          comments_count: rng.rand(0..50),
+          created_at: u_ts
+        }
+        user_fields = [
+          user_hash[:id], user_hash[:name], user_hash[:username], user_hash[:path],
+          user_hash[:profile_image_90], user_hash[:comments_count], u_ts.tv_sec, u_ts.nsec / 1_000_000
+        ]
+
+        uid = rng.rand(1..50_000)
+        mid = rng.rand(1..50_000)
+        subforem_id = rng.rand(3).zero? ? nil : rng.rand(0..5)
+
+        if i.even?
+          raw_tags = tag_lists.sample(random: rng)
+          title = titles.sample(random: rng)
+          article_hash = {
+            id: 500 + i,
+            cached_tag_list_array: (raw_tags || "").split(", "),
+            class: { name: "Article" },
+            title: title,
+            path: "/u#{i}/post-#{i}",
+            updated_at: t1,
+            published_at: t2,
+            readable_publish_date: "Nov 14",
+            reading_time: rng.rand(1..15)
+          }
+          article_fields = [
+            article_hash[:id], raw_tags, title, article_hash[:path],
+            t1.tv_sec, t1.nsec / 1_000_000, t2.tv_sec, t2.nsec / 1_000_000,
+            article_hash[:readable_publish_date], article_hash[:reading_time]
+          ]
+          expected_json = ActiveSupport::JSON.encode({ user: user_hash, article: article_hash })
+          sql = described_class.build_article_mention_notification_insert_sql(
+            uid, mid, subforem_id, user_fields, article_fields,
+            rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999)
+          )
+          expect(sql).to include("FROM unnest(ARRAY[#{uid}]::bigint[]) AS u_id")
+          expect(sql).to include("#{mid}, 'Mention', #{subforem_id.nil? ? 'NULL' : subforem_id}, NULL,")
+          expect(sql).to include(expected_json.gsub("'", "''"))
+        else
+          comment_hash = {
+            id: 900 + i,
+            class: { name: "Comment" },
+            path: "/u#{i}/comment/c#{i}",
+            processed_html: "<p>@mention #{titles.sample(random: rng)}</p>",
+            created_at: t1,
+            updated_at: t2,
+            ancestry: nil,
+            depth: 0,
+            ancestors: [],
+            commentable: {
+              id: 500 + i,
+              title: titles.sample(random: rng),
+              path: "/u#{i}/post-#{i}",
+              class: { name: "Article" }
+            }
+          }
+          comment_fields = [
+            comment_hash[:id], comment_hash[:path], comment_hash[:processed_html],
+            t1.tv_sec, t1.nsec / 1_000_000, t2.tv_sec, t2.nsec / 1_000_000,
+            nil, 0, comment_hash[:commentable][:id], comment_hash[:commentable][:title],
+            comment_hash[:commentable][:path], "Article"
+          ]
+          expected_json = ActiveSupport::JSON.encode({ user: user_hash, comment: comment_hash })
+          sql = described_class.build_comment_mention_notification_insert_sql(
+            uid, mid, subforem_id, user_fields, comment_fields, [],
+            rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999)
+          )
+          expect(sql).to include("FROM unnest(ARRAY[#{uid}]::bigint[]) AS u_id")
+          expect(sql).to include("#{mid}, 'Mention', #{subforem_id.nil? ? 'NULL' : subforem_id}, NULL,")
+          expect(sql).to include(expected_json.gsub("'", "''"))
+        end
+        expect(sql).to end_with('DO NOTHING RETURNING "id"')
+      end
+    end
+  end
+
+  describe ".serialize_milestone_notification_json and .build_milestone_notification_insert_sql" do
+    it "returns nil for out-of-domain inputs" do
+      article_fields = [10, "ruby", "Title", "/ada/title", 1_700_000_100, 0, 1_700_000_050, 0, "Nov 14", 3]
+      expect(described_class.serialize_milestone_notification_json([], "gif1")).to be_nil
+      expect(described_class.build_milestone_notification_insert_sql(
+               0, nil, "Milestone::View::1024", article_fields, "gif1", nil, 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_milestone_notification_insert_sql(
+               1, 99, "Milestone::View::1024", article_fields, "gif1", nil, 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_milestone_notification_insert_sql(
+               1, nil, "   ", article_fields, "gif1", nil, 1_700_000_200, 0
+             )).to be_nil
+    end
+
+    it "matches ActiveSupport::JSON.encode and collapses user+org inserts across 1,000 randomized inputs" do
+      rng = Random.new(424_248)
+      gifs = %w[k2Da0UzLj9aQP 3oEjI6SIIHBdRxXI40 l0MYt5jPR6QX5pnqM]
+      tag_lists = ["ruby, rust, performance", "news", "", nil]
+
+      1_000.times do |i|
+        t1 = Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+        t2 = Time.at(rng.rand(1_600_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+        raw_tags = tag_lists.sample(random: rng)
+        title = "Milestone <#{i}> & 'Quotes' 🎉"
+
+        article_hash = {
+          id: 1_000 + i,
+          cached_tag_list_array: (raw_tags || "").split(", "),
+          class: { name: "Article" },
+          title: title,
+          path: "/ada/m-#{i}",
+          updated_at: t1,
+          published_at: t2,
+          readable_publish_date: "Dec 1",
+          reading_time: rng.rand(1..20)
+        }
+        article_fields = [
+          article_hash[:id], raw_tags, title, article_hash[:path],
+          t1.tv_sec, t1.nsec / 1_000_000, t2.tv_sec, t2.nsec / 1_000_000,
+          article_hash[:readable_publish_date], article_hash[:reading_time]
+        ]
+        user_gif = gifs.sample(random: rng)
+        expected_user_json = ActiveSupport::JSON.encode({ article: article_hash, gif_id: user_gif })
+        actual_json = described_class.serialize_milestone_notification_json(article_fields, user_gif)
+        expect(actual_json).to eq(expected_user_json), "milestone json mismatch on iteration #{i}"
+
+        org_id = rng.rand(2).zero? ? rng.rand(1..5_000) : nil
+        org_gif = org_id ? gifs.sample(random: rng) : nil
+        action = rng.rand(2).zero? ? "Milestone::View::2048" : "Milestone::Reaction::64"
+        sql = described_class.build_milestone_notification_insert_sql(
+          42, org_id, action, article_fields, user_gif, org_gif,
+          rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999)
+        )
+        expect(sql).to include("(42,NULL,#{article_hash[:id]},'Article','#{action}',")
+        expect(sql).to include(expected_user_json.gsub("'", "''"))
+        if org_id
+          expected_org_json = ActiveSupport::JSON.encode({ article: article_hash, gif_id: org_gif })
+          expect(sql).to include(",(NULL,#{org_id},#{article_hash[:id]},'Article','#{action}',")
+          expect(sql).to include(expected_org_json.gsub("'", "''"))
+        else
+          expect(sql).not_to include(",(NULL,")
+        end
+        expect(sql).to end_with(' ON CONFLICT DO NOTHING RETURNING "id"')
+      end
+    end
+  end
+
+  describe ".serialize_badge_achievement_notification_json and .build_badge_achievement_notification_insert_sql" do
+    it "returns nil for out-of-domain inputs" do
+      user_fields = [1, "Ada", "ada", "/ada", "https://cdn.example.com/1.png", 5, 1_700_000_000, 0]
+      badge_fields = [7, "Context", "Title", "Desc", "https://cdn.example.com/b.png", 5]
+      expect(described_class.serialize_badge_achievement_notification_json([], badge_fields)).to be_nil
+      expect(described_class.serialize_badge_achievement_notification_json(user_fields, [])).to be_nil
+      expect(described_class.build_badge_achievement_notification_insert_sql(
+               0, 10, user_fields, badge_fields, 1_700_000_200, 0
+             )).to be_nil
+      expect(described_class.build_badge_achievement_notification_insert_sql(
+               1, 0, user_fields, badge_fields, 1_700_000_200, 0
+             )).to be_nil
+    end
+
+    it "matches ActiveSupport::JSON.encode and builds valid SQL across 1,000 randomized inputs" do
+      rng = Random.new(424_249)
+      messages = ["Great <work> & 'cheers'!", "Emoji 🏆", "", nil]
+
+      1_000.times do |i|
+        u_ts = if rng.rand(5).zero?
+                 nil
+               else
+                 Time.at(rng.rand(1_500_000_000..1_800_000_000), rng.rand(0..999), :millisecond).utc
+               end
+        user_hash = {
+          id: rng.rand(1..10_000),
+          class: { name: "User" },
+          name: "Winner <#{i}>",
+          username: "winner_#{i}",
+          path: "/winner_#{i}",
+          profile_image_90: "https://cdn.example.com/w/#{i}.png",
+          comments_count: rng.rand(0..100),
+          created_at: u_ts
+        }
+        user_fields = [
+          user_hash[:id], user_hash[:name], user_hash[:username], user_hash[:path],
+          user_hash[:profile_image_90], user_hash[:comments_count],
+          u_ts&.tv_sec, u_ts ? (u_ts.nsec / 1_000_000) : nil
+        ]
+
+        badge_id = rng.rand(1..500)
+        ctx = messages.sample(random: rng)
+        title = "Badge ##{i} <Special>"
+        desc = rng.rand(2).zero? ? "Earned for 'consistency' & <effort>" : nil
+        img = "https://cdn.example.com/badges/#{badge_id}.png"
+        credits = rng.rand(0..50)
+        badge_fields = [badge_id, ctx, title, desc, img, credits]
+
+        expected_json = ActiveSupport::JSON.encode(
+          {
+            user: user_hash,
+            badge_achievement: {
+              badge_id: badge_id,
+              rewarding_context_message: ctx,
+              badge: {
+                title: title,
+                description: desc,
+                badge_image_url: img,
+                credits_awarded: credits
+              }
+            }
+          },
+        )
+        actual_json = described_class.serialize_badge_achievement_notification_json(user_fields, badge_fields)
+        expect(actual_json).to eq(expected_json), "badge achievement json mismatch on iteration #{i}"
+
+        sql = described_class.build_badge_achievement_notification_insert_sql(
+          user_hash[:id], 2_000 + i, user_fields, badge_fields,
+          rng.rand(1_700_000_000..1_800_000_000), rng.rand(0..999_999)
+        )
+        expect(sql).to include("VALUES (#{user_hash[:id]},#{2_000 + i},'BadgeAchievement',NULL,")
+        expect(sql).to include(expected_json.gsub("'", "''"))
+        expect(sql).to include('ON CONFLICT ("user_id","notifiable_id","notifiable_type") ' \
+                               'WHERE (action IS NULL) DO NOTHING RETURNING ')
+      end
+    end
+  end
 end

@@ -69,8 +69,9 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
         described_class.call(payload)
       end
 
-      user_selects = queries.select { |sql| sql.start_with?('SELECT "users".* FROM "users"') }
+      user_selects = queries.select { |sql| sql.include?('FROM "users"') }
       expect(user_selects.size).to eq(1)
+      expect(user_selects.first).not_to include('SELECT "users".*')
 
       follow_select = queries.detect { |sql| sql.include?('FROM "follows"') }
       expect(follow_select).to include('"follows"."blocked" IN (')

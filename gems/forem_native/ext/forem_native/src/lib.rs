@@ -10156,6 +10156,294 @@ fn build_comment_notification_bulk_upsert_sql(
     Some(ruby.str_new(&sql))
 }
 
+unsafe fn parse_notification_user_data<'a>(
+    user_slice: &'a [Value],
+) -> Option<forem_core::notifications::NotificationUserData<'a>> {
+    if user_slice.len() != 8 {
+        return None;
+    }
+    Some(forem_core::notifications::NotificationUserData {
+        id: extract_opt_i64(user_slice[0])?,
+        name: unsafe { borrow_opt_utf8_str(user_slice[1]) }?,
+        username: unsafe { borrow_opt_utf8_str(user_slice[2]) }?,
+        path: unsafe { borrow_opt_utf8_str(user_slice[3]) }?,
+        profile_image_90: unsafe { borrow_opt_utf8_str(user_slice[4]) }?,
+        comments_count: extract_opt_i64(user_slice[5])?,
+        created_at: unsafe { parse_opt_utc_millis(user_slice[6], user_slice[7]) }?,
+    })
+}
+
+unsafe fn parse_notification_article_data<'a>(
+    article_slice: &'a [Value],
+) -> Option<forem_core::notifications::NotificationArticleData<'a>> {
+    if article_slice.len() != 10 {
+        return None;
+    }
+    Some(forem_core::notifications::NotificationArticleData {
+        id: extract_opt_i64(article_slice[0])?,
+        cached_tag_list: unsafe { borrow_opt_utf8_str(article_slice[1]) }?,
+        title: unsafe { borrow_opt_utf8_str(article_slice[2]) }?,
+        path: unsafe { borrow_opt_utf8_str(article_slice[3]) }?,
+        updated_at: unsafe { parse_opt_utc_millis(article_slice[4], article_slice[5]) }?,
+        published_at: unsafe { parse_opt_utc_millis(article_slice[6], article_slice[7]) }?,
+        readable_publish_date: unsafe { borrow_opt_utf8_str(article_slice[8]) }?,
+        reading_time: extract_opt_i64(article_slice[9])?,
+    })
+}
+
+unsafe fn parse_badge_achievement_payload<'a>(
+    user_slice: &'a [Value],
+    badge_slice: &'a [Value],
+) -> Option<forem_core::notifications::BadgeAchievementNotificationPayload<'a>> {
+    if badge_slice.len() != 6 {
+        return None;
+    }
+    let user = unsafe { parse_notification_user_data(user_slice) }?;
+    Some(
+        forem_core::notifications::BadgeAchievementNotificationPayload {
+            user,
+            badge_id: extract_opt_i64(badge_slice[0])?,
+            rewarding_context_message: unsafe { borrow_opt_utf8_str(badge_slice[1]) }?,
+            badge_title: unsafe { borrow_opt_utf8_str(badge_slice[2]) }?,
+            badge_description: unsafe { borrow_opt_utf8_str(badge_slice[3]) }?,
+            badge_image_url: unsafe { borrow_opt_utf8_str(badge_slice[4]) }?,
+            credits_awarded: extract_opt_i64(badge_slice[5])?,
+        },
+    )
+}
+
+fn serialize_follower_notification_json(
+    ruby: &Ruby,
+    users_flat: RArray,
+    primary_user_idx: i64,
+    sibling_count: i64,
+) -> Option<RString> {
+    let primary_idx = usize::try_from(primary_user_idx).ok()?;
+    let sib_count = usize::try_from(sibling_count).ok()?;
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let users = unsafe { parse_reaction_notification_users(users_flat.as_slice()) }?;
+        forem_core::notifications::serialize_follower_notification_json(
+            &users,
+            primary_idx,
+            sib_count,
+        )?
+    };
+    Some(ruby.str_new(&json))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_follower_notification_upsert_sql(
+    ruby: &Ruby,
+    receiver_type: RString,
+    receiver_id: i64,
+    notifiable_id: i64,
+    is_read: bool,
+    users_flat: RArray,
+    primary_user_idx: i64,
+    sibling_count: i64,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let primary_idx = usize::try_from(primary_user_idx).ok()?;
+    let sib_count = usize::try_from(sibling_count).ok()?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let rtype = std::str::from_utf8(unsafe { receiver_type.as_slice() }).ok()?;
+        let users = unsafe { parse_reaction_notification_users(users_flat.as_slice()) }?;
+        forem_core::notifications::build_follower_notification_upsert_sql(
+            rtype,
+            receiver_id,
+            notifiable_id,
+            is_read,
+            &users,
+            primary_idx,
+            sib_count,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_article_mention_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    mention_id: i64,
+    subforem_id: Value,
+    user_fields: RArray,
+    article_fields: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let payload = unsafe {
+            parse_article_notification_payload(
+                user_fields.as_slice(),
+                article_fields.as_slice(),
+                None,
+            )
+        }?;
+        forem_core::notifications::build_article_mention_notification_insert_sql(
+            user_id,
+            mention_id,
+            subforem_opt,
+            &payload,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_comment_mention_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    mention_id: i64,
+    subforem_id: Value,
+    user_fields: RArray,
+    comment_fields: RArray,
+    ancestors_flat: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let ancestors = unsafe { parse_comment_notification_ancestors(ancestors_flat.as_slice()) }?;
+        let payload = unsafe {
+            parse_comment_notification_user_and_comment(
+                user_fields.as_slice(),
+                comment_fields.as_slice(),
+                &ancestors,
+            )
+        }?;
+        forem_core::notifications::build_comment_mention_notification_insert_sql(
+            user_id,
+            mention_id,
+            subforem_opt,
+            &payload,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+fn serialize_milestone_notification_json(
+    ruby: &Ruby,
+    article_fields: RArray,
+    gif_id: RString,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let article = unsafe { parse_notification_article_data(article_fields.as_slice()) }?;
+        let gid = std::str::from_utf8(unsafe { gif_id.as_slice() }).ok()?;
+        forem_core::notifications::serialize_milestone_notification_json(&article, gid)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_milestone_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    organization_id: Value,
+    action: RString,
+    article_fields: RArray,
+    user_gif_id: RString,
+    org_gif_id: Value,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let org_id_opt = extract_opt_i64(organization_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let action_str = std::str::from_utf8(unsafe { action.as_slice() }).ok()?;
+        let article = unsafe { parse_notification_article_data(article_fields.as_slice()) }?;
+        let ugid = std::str::from_utf8(unsafe { user_gif_id.as_slice() }).ok()?;
+        let ogid = unsafe { borrow_opt_utf8_str(org_gif_id) }?;
+        forem_core::notifications::build_milestone_notification_insert_sql(
+            user_id,
+            org_id_opt,
+            action_str,
+            &article,
+            ugid,
+            ogid,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+fn serialize_badge_achievement_notification_json(
+    ruby: &Ruby,
+    user_fields: RArray,
+    badge_fields: RArray,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let payload = unsafe {
+            parse_badge_achievement_payload(user_fields.as_slice(), badge_fields.as_slice())
+        }?;
+        forem_core::notifications::serialize_badge_achievement_notification_json(&payload)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn build_badge_achievement_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    badge_achievement_id: i64,
+    user_fields: RArray,
+    badge_fields: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let payload = unsafe {
+            parse_badge_achievement_payload(user_fields.as_slice(), badge_fields.as_slice())
+        }?;
+        forem_core::notifications::build_badge_achievement_notification_insert_sql(
+            user_id,
+            badge_achievement_id,
+            &payload,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
 const JSON_LD_ARTICLE_LEN: usize = 13;
 const JSON_LD_ROOT_COMMENT_STRIDE: usize = 10;
 const JSON_LD_REPLY_COMMENT_STRIDE: usize = 9;
@@ -11108,6 +11396,38 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "build_comment_notification_bulk_upsert_sql",
         function!(build_comment_notification_bulk_upsert_sql, 9),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_follower_notification_json",
+        function!(serialize_follower_notification_json, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "build_follower_notification_upsert_sql",
+        function!(build_follower_notification_upsert_sql, 9),
+    )?;
+    native_mod.define_singleton_method(
+        "build_article_mention_notification_insert_sql",
+        function!(build_article_mention_notification_insert_sql, 7),
+    )?;
+    native_mod.define_singleton_method(
+        "build_comment_mention_notification_insert_sql",
+        function!(build_comment_mention_notification_insert_sql, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_milestone_notification_json",
+        function!(serialize_milestone_notification_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "build_milestone_notification_insert_sql",
+        function!(build_milestone_notification_insert_sql, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_badge_achievement_notification_json",
+        function!(serialize_badge_achievement_notification_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "build_badge_achievement_notification_insert_sql",
+        function!(build_badge_achievement_notification_insert_sql, 6),
     )?;
     Ok(())
 }

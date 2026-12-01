@@ -18,27 +18,46 @@ module Notifications
       def call
         return unless should_send_milestone?
 
-        create_notification(user_id: article.user_id)
-        return unless article.organization_id
+        user_gif_id = Constants::RandomGifs::IDS.sample
+        org_gif_id = article.organization_id ? Constants::RandomGifs::IDS.sample : nil
+        action = "Milestone::#{type}::#{@next_milestone}"
 
-        create_notification(organization_id: article.organization_id)
+        if (sql = Notifications.milestone_insert_sql(
+          article: article,
+          action: action,
+          user_gif_id: user_gif_id,
+          org_gif_id: org_gif_id,
+          now: Time.current,
+        ))
+          Notification.connection.exec_query(sql, "Notification Milestone Insert")
+          Notification.schedule_cleanup_for(article.user_id)
+          return
+        end
+
+        legacy_create_notifications(user_gif_id: user_gif_id, org_gif_id: org_gif_id)
       end
 
       private
 
       attr_reader :type, :article
 
-      def create_notification(hash_id)
+      def legacy_create_notifications(user_gif_id:, org_gif_id:)
+        create_notification({ user_id: article.user_id }, gif_id: user_gif_id)
+        return unless article.organization_id
+
+        create_notification({ organization_id: article.organization_id }, gif_id: org_gif_id)
+      end
+
+      def create_notification(hash_id, gif_id: Constants::RandomGifs::IDS.sample)
         Notification.create!({
           notifiable_id: article.id,
           notifiable_type: "Article",
-          json_data: json_data,
+          json_data: json_data(gif_id: gif_id),
           action: "Milestone::#{type}::#{@next_milestone}"
         }.merge(hash_id))
       end
 
-      def json_data
-        gif_id = Constants::RandomGifs::IDS.sample
+      def json_data(gif_id: Constants::RandomGifs::IDS.sample)
         { article: Notifications.article_data(article), gif_id: gif_id }
       end
 
@@ -47,21 +66,22 @@ module Notifications
       end
 
       def should_send_milestone?
-        return if article_published_behind_time?
+        return false if article_published_behind_time?
 
-        last_milestone_notification = Notification.find_by(
+        threshold_exceeded = case type
+                             when "View"
+                               article.page_views_count > @next_milestone
+                             when "Reaction"
+                               article.public_reactions_count > @next_milestone
+                             end
+        return false unless threshold_exceeded
+
+        !Notification.exists?(
           user_id: article.user_id,
           notifiable_type: "Article",
           notifiable_id: article.id,
           action: "Milestone::#{type}::#{@next_milestone}",
         )
-
-        case type
-        when "View"
-          last_milestone_notification.blank? && article.page_views_count > @next_milestone
-        when "Reaction"
-          last_milestone_notification.blank? && article.public_reactions_count > @next_milestone
-        end
       end
 
       def next_milestone
