@@ -35,6 +35,7 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
   }
 
   beforeEach(() => {
+    jest.useFakeTimers();
     xhrInstances = [];
     registeredWindowListeners = [];
     OriginalXMLHttpRequest = window.XMLHttpRequest;
@@ -124,8 +125,10 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
     window.history.replaceState(null, '', 'http://localhost/');
     document.title = 'Home';
     document.head.innerHTML = '';
-    document.body.className = '';
-    document.body.dataset.locale = 'en';
+    const freshBody = document.createElement('body');
+    freshBody.className = '';
+    freshBody.dataset.locale = 'en';
+    document.documentElement.replaceChild(freshBody, document.body);
     document.body.innerHTML = `
       <div id="navigation-progress"></div>
       <script data-no-instant>
@@ -143,6 +146,7 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     registeredWindowListeners.forEach(({ type, listener, options }) => {
       window.removeEventListener(type, listener, options);
     });
@@ -199,6 +203,9 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
     expect(window.__shellScriptRuns).toBeUndefined();
     // Non-data-no-instant shell script ran once on transition
     expect(window.__topBarRuns).toBe(1);
+
+    // Advance past InstantClick's 100ms post-display preload cooldown
+    jest.advanceTimersByTime(150);
 
     // Navigate 2 (after wrapped addEventListener would previously have attached a second clickListener!):
     const link2 = document.getElementById('next-link');
@@ -296,7 +303,6 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
     }
 
     beforeEach(() => {
-      jest.useFakeTimers();
       originalRaf = window.requestAnimationFrame;
       rafQueue = [];
       window.requestAnimationFrame = jest.fn((cb) => {
@@ -307,7 +313,6 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
 
     afterEach(() => {
       window.requestAnimationFrame = originalRaf;
-      jest.useRealTimers();
     });
 
     it('re-scrolls to ASCII, leading-digit, and percent-encoded non-ASCII anchors after change handlers shift layout', () => {
