@@ -8,6 +8,10 @@ module Admin
     VOMITS_COUNT_CACHE_EXPIRY = 5.minutes
     REPORT_INCLUDES = [{ reporter: :roles, offender: :roles }, :affected].freeze
     REPORTED_ARTICLE_COLUMNS = %i[id title path].freeze
+    LEGACY_SEARCH_KEYS = {
+      reported_url_cont: :reported_url_i_cont,
+      reporter_username_cont: :reporter_username_i_cont
+    }.freeze
 
     def index
       reconcile_ransack_params
@@ -250,6 +254,13 @@ module Admin
 
     def reconcile_ransack_params
       params[:q] ||= {}
+      # Map legacy case-sensitive search keys onto the case-insensitive keys the
+      # search form now uses, so old bookmarked URLs still populate the fields.
+      # An explicitly supplied `_i_cont` value takes precedence.
+      LEGACY_SEARCH_KEYS.each do |legacy_key, key|
+        legacy_value = params[:q].delete(legacy_key)
+        params[:q][key] = legacy_value if params[:q][key].blank? && legacy_value.present?
+      end
       if params[:status].blank? && params.dig(:q, :status_eq).present?
         params[:status] = params[:q][:status_eq]
       end

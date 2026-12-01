@@ -88,7 +88,7 @@ gem "rack-cors", "~> 2.0" # Middleware that will make Rack-based apps CORS compa
 gem "rack-host-redirect", "~> 1.3" # Lean and simple host redirection via Rack middleware
 gem "rack-timeout", "~> 0.7.0" # Rack middleware which aborts requests that have been running for longer than a specified timeout
 gem "rails", "8.0.5" # Ruby on Rails
-gem "ransack", "~> 4.2" # Searching and sorting
+gem "ransack", "~> 6.0.1" # Searching and sorting
 gem "recaptcha", "~> 5.10", require: "recaptcha/rails" # Helpers for the reCAPTCHA API
 gem "redcarpet", "~> 3.5" # A fast, safe and extensible Markdown to (X)HTML parser
 

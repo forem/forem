@@ -814,7 +814,7 @@ GEM
       zeitwerk (~> 2.6)
     rainbow (3.1.1)
     rake (13.4.2)
-    ransack (4.4.1)
+    ransack (6.0.1)
       activerecord (>= 7.2)
       activesupport (>= 7.2)
       i18n
@@ -1261,7 +1261,7 @@ DEPENDENCIES
   rack-timeout (~> 0.7.0)
   rails (= 8.0.5)
   rails-controller-testing (~> 1.0)
-  ransack (~> 4.2)
+  ransack (~> 6.0.1)
   recaptcha (~> 5.10)
   redcarpet (~> 3.5)
   redis (~> 4.7.1)

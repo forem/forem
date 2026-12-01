@@ -164,6 +164,33 @@ RSpec.describe "/admin/moderation/reports" do
       expect(queries.grep(/SELECT COUNT\(\*\) FROM "roles"/)).to be_empty
     end
 
+    it "maps legacy _cont search keys onto the case-insensitive _i_cont form fields", :aggregate_failures do
+      matching = create(:feedback_message, :abuse_report, reported_url: "https://example.com/Legacy-Match",
+                                                          status: "Open")
+      other = create(:feedback_message, :abuse_report, reported_url: "https://example.com/other", status: "Open")
+      sign_in admin
+
+      get admin_reports_path, params: { q: { reported_url_cont: "legacy-match" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[reported_url_i_cont]"]')["value"]).to eq("legacy-match")
+      expect(html.at_css("#edit_feedback_message_#{matching.id}")).to be_present
+      expect(html.at_css("#edit_feedback_message_#{other.id}")).to be_nil
+    end
+
+    it "prefers explicit _i_cont search values over legacy _cont keys", :aggregate_failures do
+      create(:feedback_message, :abuse_report, reported_url: "https://example.com/legacy", status: "Open")
+      newer = create(:feedback_message, :abuse_report, reported_url: "https://example.com/newer", status: "Open")
+      sign_in admin
+
+      get admin_reports_path, params: { q: { reported_url_cont: "legacy", reported_url_i_cont: "NEWER" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[reported_url_i_cont]"]')["value"]).to eq("NEWER")
+      expect(html.css("form[id^='edit_feedback_message_']").pluck("id"))
+        .to contain_exactly("edit_feedback_message_#{newer.id}")
+    end
+
     it "skips the open flag reactions count query on non-Open tabs" do
       sign_in admin
       queries = collect_sql_queries { get admin_reports_path, params: { status: "Resolved" } }
