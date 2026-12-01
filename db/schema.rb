@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_01_190000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_01_192600) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1688,6 +1688,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_01_190000) do
     t.index ["reactable_id", "reactable_type", "category"], name: "index_reactions_on_reactable_id_type_and_category"
     t.index ["reactable_type"], name: "index_reactions_on_reactable_type"
     t.index ["status"], name: "index_reactions_on_status"
+    t.index ["user_id", "created_at"], name: "index_reactions_on_user_id_created_at_for_readinglist", order: { created_at: :desc }, where: "((category)::text = 'readinglist'::text)"
     t.index ["user_id", "reactable_id", "reactable_type", "category"], name: "index_reactions_on_user_id_reactable_id_reactable_type_category", unique: true
   end
 

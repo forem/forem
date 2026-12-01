@@ -170,6 +170,15 @@ RSpec.describe Reaction do
 
       expect(index).to be_present
     end
+
+    it "covers readinglist user ordering with a partial composite index" do
+      index = ActiveRecord::Base.connection.indexes(:reactions).detect do |idx|
+        idx.columns == %w[user_id created_at] && idx.orders == { "created_at" => :desc } &&
+          idx.using == :btree && idx.valid? && idx.where&.include?("readinglist")
+      end
+
+      expect(index).to be_present
+    end
   end
 
   context "when callbacks are called after create" do
