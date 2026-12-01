@@ -1,0 +1,18 @@
+app/helpers/articles_helper.rb
+  h_f968154a99632d 101-104,106-109,115-118,199-218
+app/models/article.rb
+  h_f968154a99632d 1411-1414
+spec/helpers/articles_helper_spec.rb
+  h_f968154a99632d 217-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9887c862c09433d1b41d95eb11c6238d7acf4b94",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
