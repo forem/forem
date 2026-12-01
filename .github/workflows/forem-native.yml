@@ -57,6 +57,7 @@ on:
       - "app/models/billboard.rb"
       - "app/models/billboard_event.rb"
       - "app/models/geolocation.rb"
+      - "app/models/notification.rb"
       - "app/models/page_view.rb"
       - "app/models/feed_config.rb"
       - "app/models/article.rb"
@@ -79,7 +80,9 @@ on:
       - "app/services/markdown_processor/parser.rb"
       - "app/services/notifications.rb"
       - "app/services/notifications/co_author/send.rb"
+      - "app/services/notifications/new_comment/send.rb"
       - "app/services/notifications/notifiable_action/send.rb"
+      - "app/services/notifications/reactions/send.rb"
       - "app/services/search/article.rb"
       - "app/services/search/comment.rb"
       - "app/services/search/organization.rb"
@@ -108,6 +111,7 @@ on:
       - "spec/models/billboard_spec.rb"
       - "spec/models/comment_spec.rb"
       - "spec/models/geolocation_spec.rb"
+      - "spec/models/notification_spec.rb"
       - "spec/models/feed_config_spec.rb"
       - "spec/queries/billboards/filtered_ads_query_spec.rb"
       - "spec/requests/api/v0/analytics_spec.rb"
@@ -155,7 +159,9 @@ on:
       - "spec/services/markdown_processor/parser_spec.rb"
       - "spec/services/markdown_processor/reading_time_spec.rb"
       - "spec/services/notifications/co_author/send_spec.rb"
+      - "spec/services/notifications/new_comment/send_spec.rb"
       - "spec/services/notifications/notifiable_action/send_spec.rb"
+      - "spec/services/notifications/reactions/send_spec.rb"
       - "spec/services/stories/feed_serializer_spec.rb"
       - "spec/services/color/compare_hex_spec.rb"
       - "spec/services/images/**"
@@ -405,6 +411,20 @@ jobs:
             raise "Unexpected enrich_html_image_attributes!" unless eia_out == "<div class=\"ltag__user\"><img src=\"https://example.com/u.png\"></div><p><img src=\"https://example.com/a.gif?x=1&amp;y=2\" width=\"320\" height=\"240\" data-animated=\"true\"></p>"
             raise "Expected already-enriched HTML to borrow original string!" unless ForemNative.enrich_html_image_attributes(eia_out, [[320, 240, true]]).equal?(eia_out)
             raise "Expected count mismatch to return nil!" unless ForemNative.enrich_html_image_attributes(eia_html, []).nil?
+            rxn_users = [42, "Ada", "ada", "/a90.png", 5, 1_700_000_000, 123]
+            rxn_sibs = ["like", 1_700_000_500, 45, 0]
+            rxn_reactable = [99, "Article", "/ada/post", "Post <1>", "Article"]
+            rxn_json = ForemNative.serialize_reaction_notification_json(rxn_users, rxn_sibs, 1_700_000_500, 45, rxn_reactable)
+            raise "Unexpected serialize_reaction_notification_json!" unless rxn_json.is_a?(String) && rxn_json.include?("\"path\":\"/ada\"") && rxn_json.include?("\"aggregated_siblings\":[")
+            rxn_sql = ForemNative.build_reaction_notification_upsert_sql("User", 7, 1, rxn_users, rxn_sibs, 1_700_000_500, 45, rxn_reactable, 1_700_000_600, 0)
+            raise "Unexpected build_reaction_notification_upsert_sql!" unless rxn_sql.is_a?(String) && rxn_sql.include?("jsonb_typeof(") && rxn_sql.end_with?(" RETURNING \"id\"")
+            c_user = [20, "Bob", "bob", "/bob", "/b90.png", 3, 1_700_000_000, 0]
+            c_fields = [51, "/bob/comment/1z", "<p>Hi</p>", 1_700_000_500, 12, 1_700_000_500, 12, "50", 1, 100, "Post", "/ada/post", "Article"]
+            c_anc = [50, "Parent", "/ada/comment/1y", nil, 0, "ada", "Ada"]
+            c_json = ForemNative.serialize_comment_notification_json(c_user, c_fields, c_anc)
+            raise "Unexpected serialize_comment_notification_json!" unless c_json.is_a?(String) && c_json.include?("\"ancestors\":[{\"id\":50,")
+            c_sql = ForemNative.build_comment_notification_bulk_upsert_sql([1, 2, 1], "Comment", 1, c_user, c_fields, c_anc, 1_700_000_600, 0)
+            raise "Unexpected build_comment_notification_bulk_upsert_sql!" unless c_sql.is_a?(String) && c_sql.include?("unnest(ARRAY[1,2]::bigint[])") && c_sql.end_with?("DO NOTHING")
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 

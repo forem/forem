@@ -111,6 +111,7 @@ namespace :forem_native do
     benchmark_article_score
     benchmark_json_ld
     benchmark_enrich_image_attributes
+    benchmark_notifications_reactions_comments
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4065,6 +4066,155 @@ namespace :forem_native do
       Benchmark.ips do |x|
         x.config(time: 2, warmup: 1)
         x.report("Ruby Nokogiri (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Notifications::Reactions and Notifications::NewComment JSON + SQL pipelines"
+  task benchmark_notifications_reactions_comments: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    base_ts = Time.utc(2026, 11, 25, 18, 0, 0, 123_000)
+    now = Time.utc(2026, 12, 1, 12, 0, 0, 456_789)
+
+    users = Array.new(40) do |i|
+      {
+        id: 1000 + i,
+        name: "Reactor #{i} <O'Connor>",
+        username: "reactor_#{i}",
+        profile_image_90: "https://media2.dev.to/u#{i}.png",
+        comments_count: i * 3,
+        created_at: base_ts + i.minutes
+      }
+    end
+    users_flat = users.flat_map do |u|
+      [u[:id], u[:name], u[:username], u[:profile_image_90], u[:comments_count], u[:created_at].tv_sec,
+       u[:created_at].nsec / 1_000_000]
+    end
+    siblings = Array.new(100) do |i|
+      {
+        category: %w[like unicorn readinglist].sample(random: Random.new(i)),
+        created_at: base_ts + (i * 15),
+        user_idx: i % users.size
+      }
+    end
+    siblings_flat = siblings.flat_map do |s|
+      [s[:category], s[:created_at].tv_sec, s[:created_at].nsec / 1_000_000, s[:user_idx]]
+    end
+    reactable_fields = [9001, "Article", "/ada/fast-notifications", "Fast Notifications & <Rust>", "Article"]
+
+    legacy_reaction_json = lambda do
+      format_user = lambda do |u|
+        {
+          id: u[:id],
+          class: { name: "User" },
+          name: u[:name],
+          username: u[:username],
+          path: "/#{u[:username]}",
+          profile_image_90: u[:profile_image_90],
+          comments_count: u[:comments_count],
+          created_at: u[:created_at]
+        }
+      end
+      recent = siblings.first
+      {
+        user: format_user.call(users[recent[:user_idx]]),
+        reaction: {
+          category: recent[:category],
+          reactable_type: "Article",
+          reactable_id: 9001,
+          reactable: {
+            path: "/ada/fast-notifications",
+            title: "Fast Notifications & <Rust>",
+            class: { name: "Article" }
+          },
+          aggregated_siblings: siblings.map do |s|
+            { category: s[:category], created_at: s[:created_at], user: format_user.call(users[s[:user_idx]]) }
+          end,
+          updated_at: base_ts
+        }
+      }.to_json
+    end
+    native_reaction_json = lambda do
+      ForemNative.serialize_reaction_notification_json(
+        users_flat, siblings_flat, base_ts.tv_sec, base_ts.nsec / 1_000_000, reactable_fields
+      )
+    end
+    raise "Reaction notification JSON parity mismatch!" unless native_reaction_json.call == legacy_reaction_json.call
+
+    c_user_fields = [42, "Ada <L>", "ada", "/ada", "https://media2.dev.to/ada.png", 19, base_ts.tv_sec, 123]
+    c_fields = [
+      501, "/ada/comment/dt", "<p>Great post about <b>Rust</b> &amp; Postgres!</p>",
+      base_ts.tv_sec, 123, base_ts.tv_sec, 123, "100/200", 2,
+      9001, "Fast Notifications & <Rust>", "/ada/fast-notifications", "Article"
+    ]
+    ancestors = [
+      { id: 100, title: "Root comment", path: "/u1/comment/3m", ancestry: nil, depth: 0, username: "u1", name: "U1" },
+      { id: 200, title: "Child reply", path: "/u2/comment/7i", ancestry: "100", depth: 1, username: "u2", name: "U2" },
+    ]
+    ancestors_flat = ancestors.flat_map do |a|
+      [a[:id], a[:title], a[:path], a[:ancestry], a[:depth], a[:username], a[:name]]
+    end
+    recipient_ids = (1..50).to_a
+
+    legacy_comment_json = lambda do
+      {
+        user: {
+          id: 42, class: { name: "User" }, name: "Ada <L>", username: "ada", path: "/ada",
+          profile_image_90: "https://media2.dev.to/ada.png", comments_count: 19, created_at: base_ts
+        },
+        comment: {
+          id: 501, class: { name: "Comment" }, path: "/ada/comment/dt",
+          processed_html: "<p>Great post about <b>Rust</b> &amp; Postgres!</p>",
+          created_at: base_ts, updated_at: base_ts, ancestry: "100/200", depth: 2,
+          ancestors: ancestors.map do |a|
+            { id: a[:id], title: a[:title], path: a[:path], ancestry: a[:ancestry], depth: a[:depth],
+              user: { username: a[:username], name: a[:name] } }
+          end,
+          commentable: {
+            id: 9001, title: "Fast Notifications & <Rust>", path: "/ada/fast-notifications",
+            class: { name: "Article" }
+          }
+        }
+      }.to_json
+    end
+    native_comment_json = lambda do
+      ForemNative.serialize_comment_notification_json(c_user_fields, c_fields, ancestors_flat)
+    end
+    raise "Comment notification JSON parity mismatch!" unless native_comment_json.call == legacy_comment_json.call
+
+    native_reaction_sql = lambda do
+      ForemNative.build_reaction_notification_upsert_sql(
+        "User", 7, 1, users_flat, siblings_flat, base_ts.tv_sec, 123, reactable_fields, now.tv_sec, now.usec
+      )
+    end
+    native_comment_sql = lambda do
+      ForemNative.build_comment_notification_bulk_upsert_sql(
+        recipient_ids, "Comment", 1, c_user_fields, c_fields, ancestors_flat, now.tv_sec, now.usec
+      )
+    end
+
+    [
+      ["Reaction Notification JSON + Upsert SQL (100 siblings / 40 users)", legacy_reaction_json, native_reaction_sql],
+      ["Comment Notification Bulk Upsert SQL (50 recipients / 2 ancestors)", legacy_comment_json, native_comment_sql],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
         x.report("Rust Magnus (#{label})") { native_fn.call }
         x.compare!
       end
