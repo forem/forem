@@ -1,0 +1,14 @@
+spec/queries/comments/count_spec.rb
+  h_f968154a99632d 4-30,33-35,37,39-40,42-43,46-52,54-60,62-65,68-72,74-77,79-80,83-91,95-97,99-100,105-106,108,111-115,117-119,130-133,136,140-141,145-152,154-155,157-159,161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "66aec7dbc42bdaaf1310b8d93b0cd0bfe9fc89a8",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
