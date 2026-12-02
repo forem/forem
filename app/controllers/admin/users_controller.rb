@@ -42,6 +42,7 @@ module Admin
     MAX_PAGINATED_USERS = 10_000
     TAB_PER_PAGE = 25
     TAB_RECORDS_LIMIT = 100
+    RELATED_VOMIT_REACTIONS_LIMIT = 15
     EMAIL_MESSAGES_LIMIT = 50
     MAX_TAB_PAGINATED_RECORDS = 1_000
 
@@ -806,27 +807,95 @@ new_email = user_params[:email].to_s.strip.presence
     def set_related_reactions
       return if action_name == "show" && @current_tab != "flags"
 
-      user_article_ids = @user.articles.ids
-      user_comment_ids = @user.comments.ids
-      @related_vomit_reactions = if user_article_ids.empty? && user_comment_ids.empty?
-                                   Reaction.none
-                                 else
-                                   Reaction.where(reactable_type: "Comment", reactable_id: user_comment_ids)
-                                     .or(Reaction.where(reactable_type: "Article", reactable_id: user_article_ids))
-                                     .where("reactions.category || '' = ?", "vomit")
-                                     .includes(:user, :reactable)
-                                     .order(Arel.sql("(reactions.created_at + interval '0 seconds') DESC"))
-                                     .limit(15)
-                                     .load
-                                 end
+      @related_vomit_reactions = load_related_vomit_reactions
 
       user_flags = Reaction.where(reactable_type: "User", reactable_id: @user.id, category: "vomit")
-      @user_vomit_reactions = user_flags.includes(:user)
+      @user_vomit_reactions = user_flags
         .order(created_at: :desc)
         .limit(TAB_RECORDS_LIMIT)
-        .load
-      # Count all non-invalid flags independently so the summary is not truncated by the display limit.
-      @countable_flags = user_flags.where.not(status: "invalid").or(user_flags.where(status: nil)).count
+        .to_a
+      preload_reaction_users(@related_vomit_reactions + @user_vomit_reactions)
+      # Count all non-invalid flags independently when the list hits the display cap.
+      @countable_flags = if @user_vomit_reactions.size < TAB_RECORDS_LIMIT
+                           @user_vomit_reactions.count { |reaction| reaction.status != "invalid" }
+                         else
+                           user_flags.where.not(status: "invalid").or(user_flags.where(status: nil)).count
+                         end
+    end
+
+    def load_related_vomit_reactions
+      article_reactions = Reaction
+        .joins("INNER JOIN articles ON articles.id = reactions.reactable_id")
+        .where(reactable_type: "Article", category: "vomit", articles: { user_id: @user.id })
+        .order(Arel.sql("(reactions.created_at + interval '0 seconds') DESC"))
+        .limit(RELATED_VOMIT_REACTIONS_LIMIT)
+        .to_a
+
+      comment_reactions = Reaction
+        .joins("INNER JOIN comments ON comments.id = reactions.reactable_id")
+        .where(reactable_type: "Comment", category: "vomit", comments: { user_id: @user.id })
+        .order(Arel.sql("(reactions.created_at + interval '0 seconds') DESC"))
+        .limit(RELATED_VOMIT_REACTIONS_LIMIT)
+        .to_a
+
+      reactions = (article_reactions + comment_reactions)
+        .sort { |a, b| [b.created_at, b.id] <=> [a.created_at, a.id] }
+        .first(RELATED_VOMIT_REACTIONS_LIMIT)
+      return [] if reactions.empty?
+
+      preload_related_reactables(reactions)
+      reactions
+    end
+
+    def preload_reaction_users(reactions)
+      return if reactions.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: reactions,
+        associations: :user,
+        scope: User.select(:id, :name),
+      ).call
+    end
+
+    def preload_related_reactables(reactions)
+      grouped = reactions.group_by(&:reactable_type)
+
+      if grouped["Article"].present?
+        ActiveRecord::Associations::Preloader.new(
+          records: grouped["Article"],
+          associations: :reactable,
+          scope: Article.select(:id, :title, :path),
+        ).call
+      end
+
+      return if grouped["Comment"].blank?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: grouped["Comment"],
+        associations: :reactable,
+        scope: Comment.select(:id, :user_id, :commentable_id, :commentable_type),
+      ).call
+
+      comments = grouped["Comment"].filter_map(&:reactable)
+      comments.each { |comment| comment.association(:user).target = @user }
+
+      preload_comment_commentables(comments)
+    end
+
+    def preload_comment_commentables(comments)
+      comments.group_by(&:commentable_type).each do |commentable_type, typed_comments|
+        next if commentable_type.blank?
+
+        scope = case commentable_type
+                when "Article" then Article.select(:id, :title)
+                when "PodcastEpisode" then PodcastEpisode.select(:id, :title)
+                end
+        ActiveRecord::Associations::Preloader.new(
+          records: typed_comments,
+          associations: :commentable,
+          scope: scope,
+        ).call
+      end
     end
 
     def user_params
