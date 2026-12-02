@@ -44,14 +44,14 @@ class StoriesController < ApplicationController
   rescue_from ArgumentError, with: :bad_request
 
   def index
-    @page = (params[:page] || 1).to_i
+    @page = page_number_param
     return handle_user_or_organization_or_podcast_or_page_index if params[:username]
 
     handle_base_index
   end
 
   def custom_domain_index
-    @page = (params[:page] || 1).to_i
+    @page = page_number_param
     @organization = request.env["forem.custom_domain_org"] || Organization.find_by(custom_domain: request.host&.downcase)
     not_found unless @organization
 

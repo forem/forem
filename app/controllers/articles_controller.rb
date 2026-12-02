@@ -33,7 +33,7 @@ class ArticlesController < ApplicationController
     #              do with a comment.
     skip_authorization
 
-    @articles = Article.feed.select(:cached_user_name).order(published_at: :desc).page(params[:page].to_i).per(12)
+    @articles = Article.feed.select(:cached_user_name).order(published_at: :desc).page(page_number_param).per(12)
     @latest = request.path == latest_feed_path
 
     @organization = custom_domain_org

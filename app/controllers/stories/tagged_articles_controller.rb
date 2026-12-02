@@ -16,7 +16,7 @@ module Stories
         return
       end
 
-      @page = (params[:page] || 1).to_i
+      @page = page_number_param
       not_found if @page < 1 || @page > MAX_PAGE
 
       set_number_of_articles(tag: @tag)

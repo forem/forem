@@ -24,6 +24,12 @@ RSpec.describe "Stories::Feeds" do
   end
 
   describe "GET feeds show" do
+    it "treats a non-scalar page param as the first page" do
+      get stories_feed_path, params: { page: [2] }
+
+      expect(response).to have_http_status(:ok)
+    end
+
     let(:response_json) { response.parsed_body }
     let(:response_article) { response_json.first }
 
