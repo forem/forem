@@ -3,7 +3,8 @@ class ArticlesController < ApplicationController
 
   # NOTE: It seems quite odd to not authenticate the user for the :new action.
   before_action :authenticate_user!, except: %i[feed new short_link]
-  before_action :set_article, only: %i[edit manage update destroy stats admin_unpublish admin_featured_toggle]
+  before_action :set_article, only: %i[edit manage update destroy stats admin_unpublish admin_featured_toggle
+                                       admin_mark_as_spam admin_unmark_as_spam]
   # NOTE: Consider pushing this check into the associated Policy.  We could choose to raise a
   #       different error which we could then rescue as part of our exception handling.
   before_action :check_suspended, only: %i[new create update edit manage destroy delete_confirm]
@@ -255,6 +256,44 @@ class ArticlesController < ApplicationController
         noteable: @article.user,
         reason: "unpublish_article",
         content: "#{current_user.username} unpublished post with ID #{@article.id}",
+        author: current_user,
+      )
+
+      render json: { message: "success", path: @article.current_state_path }, status: :ok
+    else
+      render json: { message: @article.errors.full_messages }, status: :unprocessable_entity
+    end
+  end
+
+  def admin_mark_as_spam
+    authorize @article
+
+    result = Articles::MarkAsSpam.call(current_user, @article)
+
+    if result.success
+      Audit::Logger.log(:moderator, current_user, params.dup)
+      Note.create(
+        noteable: @article.user,
+        reason: "mark_article_as_spam",
+        content: "#{current_user.username} marked post with ID #{@article.id} as spam",
+        author: current_user,
+      )
+
+      render json: { message: "success", path: @article.current_state_path }, status: :ok
+    else
+      render json: { message: @article.errors.full_messages }, status: :unprocessable_entity
+    end
+  end
+
+  def admin_unmark_as_spam
+    authorize @article
+
+    if @article.update(marked_as_spam_at: nil)
+      Audit::Logger.log(:moderator, current_user, params.dup)
+      Note.create(
+        noteable: @article.user,
+        reason: "unmark_article_as_spam",
+        content: "#{current_user.username} removed the spam mark from post with ID #{@article.id}",
         author: current_user,
       )
 

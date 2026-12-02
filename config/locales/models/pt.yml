@@ -7,6 +7,7 @@ pt:
       uninferrable: Não foi possível inferir um decorador para %{class}.
     article:
       a_post_by: Um post por %{user_name}
+      marked_as_spam: "Este post foi marcado como spam por um moderador e não pode ser publicado."
       video_unpermitted: não pode ser adicionado por membro sem permissão
       video_processing: não pode ser definido como true se o vídeo ainda estiver sendo processado
       cannot_search_tags_for: 'Não é possível pesquisar tags para: %{tag}'

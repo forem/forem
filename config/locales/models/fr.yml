@@ -7,6 +7,7 @@ fr:
       uninferrable: Impossible de déduire un décorateur pour %{class}.
     article:
       a_post_by: Un article de %{user_name}
+      marked_as_spam: "Cet article a été marqué comme spam par un modérateur et ne peut pas être publié."
       video_unpermitted: ne peut être ajouté par un membre sans autorisation
       video_processing: ne peut pas être mis à true si la vidéo est toujours en cours de traitement
       cannot_search_tags_for: 'Impossible de rechercher les tags pour : %{tag}'

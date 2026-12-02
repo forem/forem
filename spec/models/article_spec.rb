@@ -3992,6 +3992,37 @@ RSpec.describe Article do
     end
   end
 
+  describe "marked as spam" do
+    let(:article) { create(:article) }
+
+    before { Articles::MarkAsSpam.call(create(:user, :super_admin), article) }
+
+    it "cannot be published through frontmatter" do
+      republished_markdown = article.body_markdown.sub("published: false", "published: true")
+
+      expect(article.update(body_markdown: republished_markdown)).to be false
+      expect(article.errors[:base]).to include(I18n.t("models.article.marked_as_spam"))
+      expect(article.reload.published).to be false
+    end
+
+    it "cannot be published without frontmatter" do
+      article.update_column(:body_markdown, "Buy now")
+      plain_article = described_class.find(article.id)
+
+      expect(plain_article.update(published: true)).to be false
+      expect(plain_article.errors[:base]).to include(I18n.t("models.article.marked_as_spam"))
+    end
+
+    it "can still be edited as a draft" do
+      expect(article.update(body_markdown: "#{article.body_markdown}\nEdited")).to be true
+    end
+
+    it "is skipped for indexing" do
+      expect(article.skip_indexing?).to be true
+      expect(article.skip_indexing_reason).to eq("marked_as_spam")
+    end
+  end
+
   describe "#skip_indexing?" do
     context "when the article is unpublished" do
       let(:article) { build(:unpublished_article) }

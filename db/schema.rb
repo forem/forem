@@ -191,6 +191,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_195000) do
     t.string "main_image_background_hex_color", default: "#dddddd"
     t.boolean "main_image_from_frontmatter", default: false
     t.integer "main_image_height", default: 420
+    t.datetime "marked_as_spam_at"
     t.integer "max_score", default: 0
     t.integer "nth_published_by_author", default: 0
     t.integer "organic_page_views_count", default: 0

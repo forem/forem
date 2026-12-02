@@ -169,8 +169,8 @@ module Appeals
 
     # Republishes posts the automatic suspension hid (as recorded by Spam::Handler.suspend!):
     # for an article appeal, only that article (if automation unpublished it); for an account
-    # appeal, all of them. Posts unpublished by a moderator or the author, and drafts (no
-    # published_at), stay unpublished.
+    # appeal, all of them. Posts unpublished by a moderator or the author, posts marked as spam,
+    # and drafts (no published_at), stay unpublished.
     #
     # update_all skips callbacks on purpose: Article's publish callbacks re-run the spam checks
     # (Articles::HandleSpamWorker), which could re-flag the author right after reinstatement.
@@ -182,7 +182,7 @@ module Appeals
             end
       return if ids.empty?
 
-      articles = @user.articles.where(id: ids, published: false).where.not(published_at: nil)
+      articles = @user.articles.where(id: ids, published: false, marked_as_spam_at: nil).where.not(published_at: nil)
       @republished_article_ids = articles.ids
       Article.where(id: @republished_article_ids).update_all(published: true)
     end
