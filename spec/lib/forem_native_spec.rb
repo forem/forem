@@ -16510,4 +16510,225 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".simple_format_html and .sanitized_sidebar" do
+    let(:view_helper) do
+      require "action_view"
+      require "rails-html-sanitizer"
+      ActionView::Helpers::SanitizeHelper.sanitizer_vendor = Rails::HTML5::Sanitizer
+      Class.new do
+        include ActionView::Helpers::TextHelper
+        include ActionView::Helpers::SanitizeHelper
+        include ActionView::Helpers::TagHelper
+        include ActionView::Helpers::OutputSafetyHelper
+      end.new
+    end
+
+    let(:sidebar_tags) { MarkdownProcessor::AllowedTags::SIDEBAR }
+
+    it "matches Rails simple_format and sanitized_sidebar across edge cases and 1,000 randomized inputs",
+       :aggregate_failures do
+      expect(sidebar_tags).to match_array(%w[b br em i p strike strong u])
+      expect(described_class.simple_format_html(nil)).to eq("<p></p>")
+      expect(described_class.sanitized_sidebar(nil)).to eq("<p></p>")
+      expect(described_class.simple_format_html(123)).to be_nil
+      expect(described_class.sanitized_sidebar(123)).to be_nil
+      expect(described_class.simple_format_html((+"hi").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+      expect(described_class.sanitized_sidebar((+"hi").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+
+      # Out-of-domain HTML5 constructs defer cleanly to Ruby
+      expect(described_class.sanitized_sidebar("<p>Nested</p>")).to be_nil
+      expect(described_class.sanitized_sidebar("<b>Bold\n\nSplit</b>")).to be_nil
+      expect(described_class.simple_format_html("<div>unclosed")).to be_nil
+
+      # Canonical fast-path inputs must not silently fall back to nil
+      [
+        "Hello world",
+        "Line 1\nLine 2\n\nPara 2",
+        "Hello <b>bold</b> and <em>italic</em> and <a href=\"https://dev.to\">link</a>",
+        "SafeBuffer <strong>ok</strong>".html_safe,
+      ].each do |fast_input|
+        expect(described_class.simple_format_html(fast_input)).not_to be_nil
+        expect(described_class.sanitized_sidebar(fast_input)).not_to be_nil
+      end
+
+      edge_cases = [
+        "",
+        "   ",
+        "\t\n\r\n",
+        "Hello world",
+        "Line 1\nLine 2",
+        "Para 1\n\nPara 2",
+        "Line 1\r\nLine 2\r\n\r\nPara 2",
+        "Mac\rCR\r\rPara",
+        "\nLeading newline",
+        "Trailing newline\n",
+        "A\n\n\nB",
+        "A\n\n",
+        "\n\nA",
+        "A\n\n   \n\n",
+        "Emoji 🚀 & 日本語\nNext line",
+        "NBSP \u00A0 here",
+        "\u00A0",
+        "5 > 3 and 2 < 4",
+        "Hello <b>bold</b> and <em>italic</em> and <a href=\"https://dev.to\">link</a>",
+        "Hello <script>alert(1)</script> world",
+        "<span class=\"x\">text</span>",
+        "SafeBuffer <strong>ok</strong>".html_safe,
+      ]
+
+      edge_cases.each do |input|
+        expected_sf = view_helper.simple_format(input).to_s
+        actual_sf = described_class.simple_format_html(input)
+        resolved_sf = actual_sf.nil? ? expected_sf : actual_sf
+        expect(resolved_sf).to eq(expected_sf), "simple_format_html mismatch for #{input.inspect}"
+
+        expected_ss = view_helper.sanitize(expected_sf, tags: sidebar_tags).to_s
+        actual_ss = described_class.sanitized_sidebar(input)
+        resolved_ss = actual_ss.nil? ? expected_ss : actual_ss
+        expect(resolved_ss).to eq(expected_ss), "sanitized_sidebar mismatch for #{input.inspect}"
+      end
+
+      rng = Random.new(424_264)
+      fragments = [
+        "Ruby & Rust developer",
+        "San Francisco, CA",
+        "Building open-source tools 🚀",
+        "日本語テキスト",
+        "<b>bold</b>",
+        "<strong>strong</strong>",
+        "<em>emphasis</em>",
+        "<i>italic</i>",
+        "<u>underline</u>",
+        "<strike>old</strike>",
+        "<a href=\"https://dev.to/test\">dev.to</a>",
+        "<a href=\"javascript:alert(1)\">bad</a>",
+        "<span class=\"note\">note</span>",
+        "<div onclick=\"x()\">div text</div>",
+        "<img src=\"https://dev.to/a.png\" alt=\"pic\">",
+        "a &amp; b &gt; c",
+        "5 > 3",
+        "a\u00A0b",
+        "   ",
+        "<br>",
+      ]
+      seps = [" ", "\n", "\r\n", "\r", "\n\n", "\n\n\n", "\r\n\r\n"]
+
+      1_000.times do |i|
+        text = Array.new(rng.rand(1..5)) { fragments.sample(random: rng) }
+          .each_with_index
+          .map { |frag, idx| idx.zero? ? frag : "#{seps.sample(random: rng)}#{frag}" }
+          .join
+        text = "\n#{text}" if rng.rand(8).zero?
+        text = "#{text}\n\n" if rng.rand(8).zero?
+
+        expected_sf = view_helper.simple_format(text).to_s
+        actual_sf = described_class.simple_format_html(text)
+        expect(actual_sf.nil? ? expected_sf : actual_sf)
+          .to eq(expected_sf), "simple_format_html mismatch on iter #{i}: #{text.inspect}"
+
+        expected_ss = view_helper.sanitize(expected_sf, tags: sidebar_tags).to_s
+        actual_ss = described_class.sanitized_sidebar(text)
+        expect(actual_ss.nil? ? expected_ss : actual_ss)
+          .to eq(expected_ss), "sanitized_sidebar mismatch on iter #{i}: #{text.inspect}"
+      end
+    end
+  end
+
+  describe ".sanitize_comment_email" do
+    let(:view_helper) do
+      require "action_view"
+      require "rails-html-sanitizer"
+      ActionView::Helpers::SanitizeHelper.sanitizer_vendor = Rails::HTML5::Sanitizer
+      Class.new { include ActionView::Helpers::SanitizeHelper }.new
+    end
+
+    let(:scrubber_class) { CommentEmailScrubber }
+
+    it "matches CommentEmailScrubber across edge cases, out-of-domain inputs, and 1,000 randomized inputs",
+       :aggregate_failures do
+      scrubber = scrubber_class.new
+      expect(scrubber.tags).to match_array(%w[strong em a p span])
+      expect(scrubber.attributes).to match_array(%w[href])
+      expect(described_class.sanitize_comment_email(nil)).to be_nil
+      expect(described_class.sanitize_comment_email(123)).to be_nil
+      expect(described_class.sanitize_comment_email((+"<p>hi</p>").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+
+      # Out-of-domain HTML5 constructs defer cleanly to Ruby
+      expect(described_class.sanitize_comment_email("<script>alert(1)")).to be_nil
+      expect(described_class.sanitize_comment_email("<script><!-- comment --></script>")).to be_nil
+      expect(described_class.sanitize_comment_email("<style>body{color:red}</style><p>Hi</p>")).to be_nil
+      expect(described_class.sanitize_comment_email("<p>unclosed")).to be_nil
+      expect(described_class.sanitize_comment_email("<p><a href=\"javascript:alert(1)\">bad</a></p>")).to be_nil
+
+      # HTML5 RAWTEXT <iframe> bodies must defer to Ruby so Nokogiri::HTML5 escapes them as inert text
+      iframe_link = "<iframe><a href=\"https://evil.example\">click</a></iframe>"
+      iframe_script = "<iframe><script>alert(1)</script></iframe>"
+      expect(described_class.sanitize_comment_email(iframe_link)).to be_nil
+      expect(described_class.sanitize_comment_email(iframe_script)).to be_nil
+      expect(described_class.sanitize_comment_email("<p><iframe></iframe></p>")).to be_nil
+      expect(view_helper.sanitize(iframe_link, scrubber: scrubber_class.new).to_s)
+        .to eq("&lt;a href=\"https://evil.example\"&gt;click&lt;/a&gt;")
+      expect(view_helper.sanitize(iframe_script, scrubber: scrubber_class.new).to_s)
+        .to eq("&lt;script&gt;alert(1)&lt;/script&gt;")
+
+      edge_cases = [
+        "",
+        "Plain text",
+        "<p>Hello <strong>world</strong> and <a href=\"https://dev.to\">link</a></p>",
+        "<p>Hello</p><script>alert(1)</script>",
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong></strong></p>",
+        "<p><strong></strong>text</p>",
+        "<p><script>alert(1)</script></p>",
+        "<p><img src=\"x.png\"></p>",
+        "<p><br></p>",
+        "<div><p>Inside div</p></div>",
+        "<p><a href=\"https://dev.to\" class=\"foo\" target=\"_blank\">good</a></p>",
+        "<p><span><!-- comment --></span></p>",
+        "<p><span>text</span></p>",
+        "<blockquote><p>Quoted <em>text</em></p></blockquote>",
+        "<pre><code>const x = 1;</code></pre>",
+        "<p>A &amp; B &lt; C &gt; D 🚀 日本語</p>",
+        "<p>SafeBuffer <em>ok</em></p>".html_safe,
+      ]
+
+      edge_cases.each do |html|
+        expected = view_helper.sanitize(html, scrubber: scrubber_class.new).to_s
+        actual = described_class.sanitize_comment_email(html)
+        expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_comment_email mismatch for #{html.inspect}"
+      end
+
+      rng = Random.new(424_265)
+      blocks = [
+        "<p>Hello <strong>world</strong>!</p>",
+        "<p><em>Italic</em> and <span>span</span></p>",
+        "<p><a href=\"https://dev.to/post\" class=\"link\" rel=\"noopener\">Read more</a></p>",
+        "<p><a href=\"javascript:alert(1)\">XSS</a></p>",
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong></strong></p>",
+        "<p><img src=\"https://dev.to/img.png\" alt=\"img\"></p>",
+        "<p><br></p>",
+        "<p><span><!-- hidden --></span></p>",
+        "<script>alert('xss')</script>",
+        "<p><script>evil()</script></p>",
+        "<div><p>Wrapped paragraph</p></div>",
+        "<blockquote><p>Quoted reply</p></blockquote>",
+        "<pre><code>puts 1 + 2</code></pre>",
+        "<ul><li>Item 1</li><li>Item 2</li></ul>",
+        "<p>Entities &amp; &lt; &gt; &quot; 🚀</p>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(1..5)) { blocks.sample(random: rng) }.join("\n")
+        expected = view_helper.sanitize(html, scrubber: scrubber_class.new).to_s
+        actual = described_class.sanitize_comment_email(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "sanitize_comment_email mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
 end
