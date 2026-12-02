@@ -3,7 +3,17 @@ class CollectionsController < ApplicationController
 
   def index
     @user = User.find_by!(username: params[:username])
-    @collections = @user.collections.non_empty.order(created_at: :desc)
+    @collections = @user.collections.non_empty.order(created_at: :desc).to_a
+    # Precompute published article counts in one grouped query instead of running
+    # a COUNT(*) per collection inside collection_link.
+    @collection_article_counts = if @collections.any?
+                                   Article.published.from_subforem
+                                     .where(collection_id: @collections.map(&:id))
+                                     .group(:collection_id)
+                                     .count
+                                 else
+                                   {}
+                                 end
   end
 
   def show
