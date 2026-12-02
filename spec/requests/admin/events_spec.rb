@@ -189,6 +189,24 @@ RSpec.describe "Admin::Events" do
       end
     end
 
+    context "with priority_elevation config" do
+      let(:attributes_with_priority_elevation) { valid_attributes.merge(priority_elevation: true) }
+
+      it "permits priority_elevation, auto-enables elevated, and shows the indicator in admin views",
+         :aggregate_failures do
+        post admin_events_path, params: { event: attributes_with_priority_elevation }
+        created = Event.last
+        expect(created.priority_elevation).to be(true)
+        expect(created.elevated).to be(true)
+
+        get admin_event_path(created)
+        expect(response.body).to include(I18n.t("views.admin.events.show.priority_elevated"))
+
+        get admin_events_path
+        expect(response.body).to include(I18n.t("views.admin.events.index.priority_elevated"))
+      end
+    end
+
     context "with cover_image" do
       let(:image_file) { fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png") }
       let(:attributes_with_cover) { valid_attributes.merge(cover_image: image_file) }

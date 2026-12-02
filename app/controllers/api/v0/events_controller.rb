@@ -173,6 +173,7 @@ module Api
           :primary_stream_url,
           :published,
           :elevated,
+          :priority_elevation,
           :allow_articles,
           :broadcast_config,
           :manual_broadcast_end,
