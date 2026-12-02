@@ -127,21 +127,6 @@ RSpec.describe "Stories::Feeds" do
       end
     end
 
-    it "renders article list as json" do
-      get stories_feed_path
-
-      expect(response.media_type).to eq("application/json")
-      expect(response_article).to include(
-        "id" => article.id,
-        "title" => title,
-        "user_id" => user.id,
-        "user" => hash_including("name" => user.name),
-        "organization_id" => organization.id,
-        "organization" => hash_including("name" => organization.name),
-        "tag_list" => article.decorate.cached_tag_list_array,
-      )
-    end
-
     context "when article belongs to an organization with a custom domain" do
       let(:custom_org) { create(:organization, name: "MLH", slug: "mlh", custom_domain: "blog.mlh.com") }
       let!(:custom_org_article) { create(:article, title: "MLH Post", slug: "mlh-post", organization: custom_org, featured: true) }
@@ -167,61 +152,27 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when there are no params passed (base feed) and user is NOT signed in" do
-      it "returns feed when feed_strategy is basic" do
-        allow(Settings::UserExperience).to receive(:feed_strategy).and_return("basic")
+      it "renders unpinned article json with edge cache headers for every feed strategy", :aggregate_failures do
+        %w[basic large_forem_experimental configured].each do |feed_strategy|
+          allow(Settings::UserExperience).to receive(:feed_strategy).and_return(feed_strategy)
 
-        get stories_feed_path
+          get stories_feed_path
 
-        expect(response_article).to include(
-          "id" => article.id,
-          "title" => title,
-          "user_id" => user.id,
-          "user" => hash_including("name" => user.name),
-          "organization_id" => organization.id,
-          "organization" => hash_including("name" => organization.name),
-          "tag_list" => article.decorate.cached_tag_list_array,
-        )
-      end
-
-      it "returns feed when feed_strategy is large_forem_experimental" do
-        allow(Settings::UserExperience).to receive(:feed_strategy).and_return("large_forem_experimental")
-
-        get stories_feed_path
-
-        expect(response_article).to include(
-          "id" => article.id,
-          "title" => title,
-          "user_id" => user.id,
-          "user" => hash_including("name" => user.name),
-          "organization_id" => organization.id,
-          "organization" => hash_including("name" => organization.name),
-          "tag_list" => article.decorate.cached_tag_list_array,
-        )
-      end
-
-      it "returns feed when feed_strategy is configured" do
-        allow(Settings::UserExperience).to receive(:feed_strategy).and_return("configured")
-
-        get stories_feed_path
-
-        expect(response_article).to include(
-          "id" => article.id,
-          "title" => title,
-          "user_id" => user.id,
-          "user" => hash_including("name" => user.name),
-          "organization_id" => organization.id,
-          "organization" => hash_including("name" => organization.name),
-          "tag_list" => article.decorate.cached_tag_list_array,
-        )
-      end
-
-      it "sets cache control headers for edge caching" do
-        get stories_feed_path
-
-        expect(response.headers["Cache-Control"]).to eq("public, no-cache")
-        expect(response.headers["X-Accel-Expires"]).to eq("60")
-        expect(response.headers["Surrogate-Control"]).to include("max-age=60")
-        expect(response.headers["Surrogate-Control"]).to include("stale-if-error=26400")
+          expect(response.media_type).to eq("application/json")
+          expect(response.parsed_body.first).to include(
+            "id" => article.id,
+            "title" => title,
+            "user_id" => user.id,
+            "user" => hash_including("name" => user.name),
+            "organization_id" => organization.id,
+            "organization" => hash_including("name" => organization.name),
+            "tag_list" => article.decorate.cached_tag_list_array,
+          )
+          expect(response.parsed_body.detect { |item| item["pinned"] == true }).to be_nil
+          expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+          expect(response.headers["X-Accel-Expires"]).to eq("60")
+          expect(response.headers["Surrogate-Control"]).to include("max-age=60", "stale-if-error=26400")
+        end
       end
     end
 
@@ -233,13 +184,6 @@ RSpec.describe "Stories::Feeds" do
 
         pinned_item = response.parsed_body.detect { |item| item["pinned"] == true }
         expect(pinned_item["id"]).to eq(article.id)
-      end
-
-      it "returns pinned set to false in the response for non pinned articles" do
-        get stories_feed_path
-
-        pinned_item = response.parsed_body.detect { |item| item["pinned"] == true }
-        expect(pinned_item).to be_nil
       end
     end
 
@@ -292,29 +236,28 @@ RSpec.describe "Stories::Feeds" do
     context "when timeframe parameter is present" do
       let(:feed_service) { Articles::Feeds::LargeForemExperimental.new(number_of_articles: 1, page: 1, tag: []) }
 
-      it "calls the feed service for a timeframe" do
+      it "calls the timeframe feed service for a timeframe and the latest feed service for latest",
+         :aggregate_failures do
         allow(Articles::Feeds::LargeForemExperimental).to receive(:new).and_return(feed_service)
         allow(Articles::Feeds::Timeframe).to receive(:call).and_call_original
+        allow(Articles::Feeds::Latest).to receive(:call).and_call_original
 
         get timeframe_stories_feed_path(:week)
 
         expect(Articles::Feeds::Timeframe).to have_received(:call).with("week", page: 1, tag: nil)
-      end
-
-      it "calls the feed service for latest" do
-        allow(Articles::Feeds::LargeForemExperimental).to receive(:new).and_return(feed_service)
-        allow(Articles::Feeds::Latest).to receive(:call).and_call_original
+        expect(Articles::Feeds::Latest).not_to have_received(:call)
 
         get timeframe_stories_feed_path(:latest)
 
         expect(Articles::Feeds::Latest).to have_received(:call)
+        expect(Articles::Feeds::Timeframe).to have_received(:call).once
       end
     end
 
     context "when sign in is passed via token" do
       let(:user) { create(:user) }
 
-      it "returns signed in feed" do
+      it "returns signed in feed without edge cache headers", :aggregate_failures do
         payload = {
           user_id: user.id,
           exp: 5.minutes.from_now.to_i # Token expires in 5 minutes
@@ -332,24 +275,12 @@ RSpec.describe "Stories::Feeds" do
           "tag_list" => article.decorate.cached_tag_list_array,
           "current_user_signed_in" => true,
         )
-      end
-
-      it "does not set cache control headers for edge caching" do
-        payload = {
-          user_id: user.id,
-          exp: 5.minutes.from_now.to_i # Token expires in 5 minutes
-        }
-        token = JWT.encode(payload, Rails.application.secret_key_base)
-        get stories_feed_path, headers: { "Authorization" => "Bearer #{token}" }
 
         # Should not have the specific edge caching headers we set for signed out users
         expect(response.headers["X-Accel-Expires"]).to be_nil
         expect(response.headers["Surrogate-Control"]).to be_nil
-
         # Cache-Control might be set by other parts of the system, so we check it doesn't contain our specific values
-        if response.headers["Cache-Control"]
-          expect(response.headers["Cache-Control"]).not_to include("public, no-cache")
-        end
+        expect(response.headers["Cache-Control"].to_s).not_to include("public, no-cache")
       end
     end
 
@@ -358,36 +289,27 @@ RSpec.describe "Stories::Feeds" do
         sign_in user
       end
 
-      it "returns feed when feed_strategy is basic" do
-        allow(Settings::UserExperience).to receive(:feed_strategy).and_return("basic")
+      it "returns feed without edge cache headers for basic and large_forem_experimental strategies",
+         :aggregate_failures do
+        %w[basic large_forem_experimental].each do |feed_strategy|
+          allow(Settings::UserExperience).to receive(:feed_strategy).and_return(feed_strategy)
 
-        get stories_feed_path
+          get stories_feed_path
 
-        expect(response_article).to include(
-          "id" => article.id,
-          "title" => title,
-          "user_id" => user.id,
-          "user" => hash_including("name" => user.name),
-          "organization_id" => organization.id,
-          "organization" => hash_including("name" => organization.name),
-          "tag_list" => article.decorate.cached_tag_list_array,
-        )
-      end
-
-      it "returns feed when feed_strategy is large_forem_experimental" do
-        allow(Settings::UserExperience).to receive(:feed_strategy).and_return("large_forem_experimental")
-
-        get stories_feed_path
-
-        expect(response_article).to include(
-          "id" => article.id,
-          "title" => title,
-          "user_id" => user.id,
-          "user" => hash_including("name" => user.name),
-          "organization_id" => organization.id,
-          "organization" => hash_including("name" => organization.name),
-          "tag_list" => article.decorate.cached_tag_list_array,
-        )
+          expect(response.parsed_body.first).to include(
+            "id" => article.id,
+            "title" => title,
+            "user_id" => user.id,
+            "user" => hash_including("name" => user.name),
+            "organization_id" => organization.id,
+            "organization" => hash_including("name" => organization.name),
+            "tag_list" => article.decorate.cached_tag_list_array,
+          )
+          # Should not have the specific edge caching headers we set for signed out users
+          expect(response.headers["X-Accel-Expires"]).to be_nil
+          expect(response.headers["Surrogate-Control"]).to be_nil
+          expect(response.headers["Cache-Control"].to_s).not_to include("public, no-cache")
+        end
       end
 
       it "excludes articles by blocked authors when feed_strategy is basic", :aggregate_failures do
@@ -401,19 +323,6 @@ RSpec.describe "Stories::Feeds" do
         get stories_feed_path
         expect(response.parsed_body.pluck("id")).to include(article.id)
         expect(response.parsed_body.pluck("id")).not_to include(hot_story.id)
-      end
-
-      it "does not set cache control headers for edge caching" do
-        get stories_feed_path
-
-        # Should not have the specific edge caching headers we set for signed out users
-        expect(response.headers["X-Accel-Expires"]).to be_nil
-        expect(response.headers["Surrogate-Control"]).to be_nil
-
-        # Cache-Control might be set by other parts of the system, so we check it doesn't contain our specific values
-        if response.headers["Cache-Control"]
-          expect(response.headers["Cache-Control"]).not_to include("public, no-cache")
-        end
       end
     end
 
