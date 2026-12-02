@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_124500) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_143000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -300,6 +300,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_124500) do
     t.bigint "user_id"
     t.index ["created_at"], name: "index_audit_logs_on_created_at_brin", using: :brin
     t.index ["data"], name: "index_audit_logs_on_data", using: :gin
+    t.index "((data ->> 'target_user_id'::text))", name: "index_audit_logs_on_unpublish_all_target_user_id", where: "((slug)::text = ANY ((ARRAY['api_user_unpublish'::character varying, 'unpublish_all_articles'::character varying])::text[]))"
     t.index ["user_id"], name: "index_audit_logs_on_user_id"
   end
 
