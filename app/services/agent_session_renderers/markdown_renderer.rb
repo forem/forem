@@ -44,9 +44,9 @@ module AgentSessionRenderers
       # blocks and styles markers together without intermediate HTML strings.
       html = highlight_code_blocks(html, redact: true)
 
-      sanitizer = Rails::HTML5::SafeListSanitizer.new
       # Only mark safe after applying the transcript's fixed tag/attribute allowlist.
-      sanitizer.sanitize(html, tags: ALLOWED_TAGS, attributes: ALLOWED_ATTRS).html_safe # rubocop:disable Rails/OutputSafety
+      sanitized = ForemNative.sanitize_transcript_html(html) || legacy_sanitize_transcript_html(html)
+      sanitized.html_safe # rubocop:disable Rails/OutputSafety
     end
 
     # Take the plain <pre><code class="LANG"> blocks from Redcarpet and run them through Rouge
@@ -90,5 +90,10 @@ module AgentSessionRenderers
       redact ? html.gsub("[REDACTED]", '<span class="agent-session-redacted">[REDACTED]</span>') : html
     end
     private_class_method :legacy_postprocess_transcript_html
+
+    def self.legacy_sanitize_transcript_html(html)
+      Rails::HTML5::SafeListSanitizer.new.sanitize(html, tags: ALLOWED_TAGS, attributes: ALLOWED_ATTRS)
+    end
+    private_class_method :legacy_sanitize_transcript_html
   end
 end

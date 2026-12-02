@@ -256,6 +256,11 @@ module ApplicationHelper
   end
 
   def sanitize_rendered_markdown(processed_html)
+    return if processed_html.nil?
+
+    sanitized = ForemNative.sanitize_rendered_markdown(processed_html.to_s)
+    return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
     ActionController::Base.helpers.sanitize processed_html,
                                             scrubber: RenderedMarkdownScrubber.new
   end

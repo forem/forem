@@ -42,13 +42,13 @@ module MarkdownProcessor
         markdown = Redcarpet::Markdown.new(renderer, Constants::Redcarpet::CONFIG)
         escaped_content = preprocess_for_finalize(@content)
         html = markdown.render(escaped_content)
-        sanitized_content = ActionController::Base.helpers.sanitize html, { scrubber: RenderedMarkdownScrubber.new }
+        sanitized_content = sanitize_rendered_markdown(html)
 
         begin
           # NOTE: [@rhymes] liquid 5.0.0 does not support ActiveSupport::SafeBuffer,
           # a String substitute, hence we force the conversion before passing it to Liquid::Template.
           # See <https://github.com/Shopify/liquid/issues/1390>
-          parsed_liquid = Liquid::Template.parse(sanitized_content.to_str, @liquid_tag_options)
+          parsed_liquid = Liquid::Template.parse(sanitized_content, @liquid_tag_options)
 
           html = markdown.render(parsed_liquid.render)
         rescue NoMethodError => e
@@ -56,7 +56,7 @@ module MarkdownProcessor
 
           # Handle the specific NoMethodError
           Rails.logger.error("Liquid rendering error: #{e.message}")
-          html = sanitized_content.to_str
+          html = sanitized_content
         rescue Liquid::SyntaxError => e
           html = e.message
         end
@@ -119,7 +119,11 @@ module MarkdownProcessor
 
       renderer = Redcarpet::Render::HTMLRouge.new(hard_wrap: true, filter_html: false)
       markdown = Redcarpet::Markdown.new(renderer, Constants::Redcarpet::CONFIG)
-      ActionController::Base.helpers.sanitize(markdown.render(@content),
+      rendered = markdown.render(@content)
+      sanitized = ForemNative.sanitize_html_allowlist(rendered, allowed_tags, allowed_attributes)
+      return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
+      ActionController::Base.helpers.sanitize(rendered,
                                               tags: allowed_tags,
                                               attributes: allowed_attributes)
     end
@@ -441,6 +445,14 @@ module MarkdownProcessor
     end
 
     URI_ATTRIBUTES = %w[href src].freeze
+
+    def sanitize_rendered_markdown(html)
+      ForemNative.sanitize_rendered_markdown(html) || legacy_sanitize_rendered_markdown(html)
+    end
+
+    def legacy_sanitize_rendered_markdown(html)
+      ActionController::Base.helpers.sanitize(html, scrubber: RenderedMarkdownScrubber.new).to_str
+    end
 
     def scrub_unsafe_uris(doc)
       doc.css("[href], [src]").each do |node|

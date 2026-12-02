@@ -1173,4 +1173,43 @@ RSpec.describe MarkdownProcessor::Parser, type: :service do
       expect(output).to include("<a class=\"mentioned-user\"", "/#{user.username}\">@#{user.username}</a>")
     end
   end
+
+  describe "native rendered markdown sanitization parity" do
+    let(:markdown) do
+      <<~MARKDOWN
+        # Heading
+
+        Some **bold** text with a [link](https://example.com) and <span onclick="x()">inline html</span>.
+
+        ```ruby
+        def hello; end
+        ```
+
+        | Left | Center |
+        |:-----|:------:|
+        | a    | b      |
+
+        <a href="javascript:alert(1)">fallback trigger</a>
+      MARKDOWN
+    end
+
+    it "renders the same HTML through #finalize with and without the native sanitizer" do
+      native_html = described_class.new(markdown).finalize
+
+      allow(ForemNative).to receive(:sanitize_rendered_markdown).and_return(nil)
+      legacy_html = described_class.new(markdown).finalize
+
+      expect(native_html).to eq(legacy_html)
+      expect(native_html).not_to include("javascript:", "onclick")
+    end
+
+    it "renders the same HTML through #evaluate_markdown with and without the native allowlist sanitizer" do
+      native_html = described_class.new(markdown).evaluate_markdown
+
+      allow(ForemNative).to receive(:sanitize_html_allowlist).and_return(nil)
+      legacy_html = described_class.new(markdown).evaluate_markdown
+
+      expect(native_html).to eq(legacy_html)
+    end
+  end
 end

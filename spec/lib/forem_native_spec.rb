@@ -15833,4 +15833,195 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".sanitize_rendered_markdown and HTML5 allowlist sanitizers" do
+    before do
+      require "active_support/all"
+      require "rails-html-sanitizer"
+      require File.expand_path("../../app/services/markdown_processor", __dir__)
+      require File.expand_path("../../app/sanitizers/rendered_markdown_scrubber", __dir__)
+    end
+
+    let(:safe_list_sanitizer) { Rails::HTML5::SafeListSanitizer.new }
+    let(:rendered_markdown_scrubber) { RenderedMarkdownScrubber.new }
+    let(:embed_friendly_scrubber) do
+      scrubber = RenderedMarkdownScrubber.new
+      scrubber.tags = MarkdownProcessor::AllowedTags::RENDERED_MARKDOWN_SCRUBBER + %w[div iframe]
+      scrubber.attributes =
+        MarkdownProcessor::AllowedAttributes::RENDERED_MARKDOWN_SCRUBBER + %w[class loading allowfullscreen]
+      scrubber
+    end
+
+    let(:transcript_tags) { AgentSessionRenderers::MarkdownRenderer::ALLOWED_TAGS }
+    let(:transcript_attrs) { AgentSessionRenderers::MarkdownRenderer::ALLOWED_ATTRS }
+
+    it "returns nil for non-UTF-8 or non-String inputs" do
+      expect(described_class.sanitize_rendered_markdown(nil)).to be_nil
+      expect(described_class.sanitize_rendered_markdown(123)).to be_nil
+      expect(described_class.sanitize_rendered_markdown(+"<p>hi</p>".b)).to be_nil
+      expect(described_class.sanitize_embed_friendly_markdown(nil)).to be_nil
+      expect(described_class.sanitize_transcript_html(nil)).to be_nil
+      expect(described_class.sanitize_html_allowlist(nil, %w[p], %w[href])).to be_nil
+      expect(described_class.sanitize_html_allowlist("<p>hi</p>", "p", %w[href])).to be_nil
+    end
+
+    it "matches RenderedMarkdownScrubber on codeblocks, table alignments, liquid attrs, and video tags" do
+      samples = [
+        '<div class="highlight"><pre class="highlight ruby" onclick="alert(1)">' \
+        '<code class="highlight" onmouseover="alert(2)">' \
+        '<span class="k" onclick="alert(3)">def</span></code></pre></div>',
+        '<div class="highlight"> <pre class="highlight ruby"><code>x</code></pre></div>',
+        '<div><div class="highlight"><pre class="highlight"><code>x</code></pre></div></div>',
+        '<code><div><span class="k">x</span></div></code>',
+        '<table><tbody><tr><td style="text-align: center" colspan="2">x</td></tr></tbody></table>',
+        '<table><thead><tr><th colspan="2" style="background: red; text-align: right">h</th></tr></thead></table>',
+        '<table><tbody><tr><td style="text-align: expression(alert(1))">x</td></tr></tbody></table>',
+        '<p style="text-align: center">x</p>',
+        '<pre data-lang="mermaid"><code>graph TD;</code></pre>',
+        '<pre class="mermaid"><code>graph TD;</code></pre>',
+        '<img class="highlight" src="https://example.com/x.png" onerror="alert(1)">',
+        '<pre class="highlight {% cta %}"><code class="highlight"><span class="k {% raw %}">x</span></code></pre>',
+        '<video src="https://example.com/v.mp4" poster="https://example.com/p.jpg" ' \
+        'preload="metadata" controls playsinline muted loop autoplay></video>',
+      ]
+
+      samples.each do |html|
+        expected = safe_list_sanitizer.sanitize(html, scrubber: rendered_markdown_scrubber).to_str
+        actual = described_class.sanitize_rendered_markdown(html)
+        expect(actual).to eq(expected), "mismatch for #{html.inspect}"
+      end
+    end
+
+    it "defers out-of-domain HTML constructs to Ruby (returns nil)" do
+      out_of_domain = [
+        '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>',
+        '<a href="javascript:alert(1)">xss</a>',
+        '<a name="foo bar">anchor</a>',
+        "<script>alert(1)</script>",
+        "<table><tr><td>implicit tbody</td></tr></table>",
+        "<p>unclosed",
+        "<p>&mdash;</p>",
+        "<p>nul\0byte</p>",
+        "\uFEFF<p>bom</p>",
+        '<p fill="url(#x)">svg ref attr</p>',
+        '<p xmlns="http://www.w3.org/1999/xhtml">ns</p>',
+      ]
+
+      expect(out_of_domain.map { |html| described_class.sanitize_rendered_markdown(html) }).to all(be_nil)
+    end
+
+    it "matches RenderedMarkdownScrubber across 1,000 randomized rendered markdown documents" do
+      rng = Random.new(424_254)
+      chunks = [
+        "<p>Hello <strong>world</strong> &amp; &nbsp; \u00A0 &apos;quotes&apos; 🚀</p>",
+        '<div class="highlight"><pre class="highlight ruby" data-lang="ruby">' \
+        '<code class="highlight"><span class="k">def</span> <span class="nf">hi</span>; end</code></pre></div>',
+        '<div class="highlight"> <pre class="highlight"><code>not top-level pre</code></pre></div>',
+        '<div class="wrapper"><p>Stripped div</p></div>',
+        '<table><thead><tr><th style="text-align: left">A</th>' \
+        '<th style="background: red; text-align: center" colspan="2">B</th></tr></thead>' \
+        '<tbody><tr><td style="text-align: right">1</td>' \
+        '<td style="color: blue">2</td><td>3</td></tr></tbody></table>',
+        '<a href="https://dev.to/guide?x=1&amp;y=2" rel="noopener" name="sec-1" target="_blank">Guide</a>',
+        '<img src="https://media.dev.to/img.png" alt="Diagram &amp; &quot;chart&quot;" ' \
+        'width="800" height="400" loading="lazy">',
+        '<video src="https://cdn.example.com/v.mp4" poster="https://cdn.example.com/p.jpg" ' \
+        'preload="none" controls muted></video>',
+        '<blockquote data-alert="note" data-alert-label="Note"><p>Callout</p></blockquote>',
+        '<pre class="highlight {% raw %}"><code class="highlight"><span class="s {% endraw %}">ok</span></code></pre>',
+        "<!-- comment --><hr><br><kbd>Ctrl</kbd>+<mark>C</mark>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..7)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, scrubber: rendered_markdown_scrubber).to_str
+        actual = described_class.sanitize_rendered_markdown(html)
+        expect(actual).not_to be_nil, "sanitize_rendered_markdown unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_rendered_markdown mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches DetailsTag::EmbedFriendlyScrubber across 1,000 randomized embed HTML documents" do
+      rng = Random.new(424_255)
+      chunks = [
+        '<div class="ltag_embed"><p class="lead">Embedded card</p></div>',
+        '<div class="video-wrap"><iframe src="https://www.youtube.com/embed/abc" ' \
+        'loading="lazy" allowfullscreen></iframe></div>',
+        '<div class="highlight"><pre class="highlight js">' \
+        '<code class="highlight"><span class="kd">const</span> x = 1;</code></pre></div>',
+        '<table><tbody><tr><td style="text-align: center" class="cell">ok</td></tr></tbody></table>',
+        '<a href="https://dev.to" class="crayons-link" onclick="evil()">DEV</a>',
+        '<img src="https://media.dev.to/a.png" alt="pic" loading="lazy" class="pic">',
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, scrubber: embed_friendly_scrubber).to_str
+        actual = described_class.sanitize_embed_friendly_markdown(html)
+        expect(actual).not_to be_nil, "embed_friendly unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_embed_friendly_markdown mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches AgentSessionRenderers::MarkdownRenderer allowlist across 1,000 randomized transcript messages" do
+      rng = Random.new(424_256)
+      chunks = [
+        '<h2 id="msg-1-heading">Heading</h2>',
+        '<p>Text with <a href="https://example.com" target="_blank" rel="noopener" data-drop="1">link</a> &amp; 🚀</p>',
+        '<pre class="highlight ruby"><code><span class="k">def</span> <span class="nf">f</span>; ' \
+        '<span class="agent-session-redacted">[REDACTED]</span>; end</code></pre>',
+        '<div class="box"><svg><path d="M0 0"/></svg><span>ok</span></div>',
+        "<table><thead><tr><th>Col</th></tr></thead><tbody><tr><td>Val</td></tr></tbody></table>",
+        "<ul><li>One</li><li><strong>Two</strong></li></ul><hr>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, tags: transcript_tags, attributes: transcript_attrs).to_str
+        actual = described_class.sanitize_transcript_html(html)
+        expect(actual).not_to be_nil, "sanitize_transcript_html unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_transcript_html mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches Rails::HTML5::SafeListSanitizer for custom allowlists via sanitize_html_allowlist" do
+      tags = MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT
+      attrs = MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR
+      html = '<p class="drop">Hello <strong>world</strong> <a href="https://dev.to" target="_blank">link</a> ' \
+             '<img src="https://media.dev.to/a.png" alt="a" width="100"></p><div>hoisted</div>'
+      expected = safe_list_sanitizer.sanitize(html, tags: tags, attributes: attrs).to_str
+      expect(described_class.sanitize_html_allowlist(html, tags, attrs)).to eq(expected)
+    end
+
+    it "matches Rails::HTML5::SafeListSanitizer across 1,000 randomized documents and allowlists" do
+      rng = Random.new(424_257)
+      allowlists = [
+        [MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT,
+         MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR],
+        [MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_LIMITED, []],
+        [MarkdownProcessor::AllowedTags::EMAIL_SURVEY,
+         MarkdownProcessor::AllowedAttributes::EMAIL_SURVEY],
+        [[], []],
+      ]
+      chunks = [
+        '<p class="lead">Hello <strong>world</strong> &amp; <em>friends</em> 🚀</p>',
+        '<a href="https://example.com/a?x=1&amp;y=2" target="_blank" rel="noopener" title="t">link</a>',
+        '<img src="https://example.com/a.png" alt="pic" width="100" onerror="x()">',
+        '<div class="box"><span data-x="1">nested</span> <code>code()</code></div>',
+        "<ul><li>One</li><li><b>Two</b> <i>three</i> <u>four</u></li></ul>",
+        "<blockquote><p>Quote</p></blockquote><br><hr>",
+        "<h2>Heading</h2><!-- comment --><del>gone</del> <strike>old</strike>",
+      ]
+
+      1_000.times do |i|
+        tags, attrs = allowlists.sample(random: rng)
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, tags: tags, attributes: attrs).to_str
+        actual = described_class.sanitize_html_allowlist(html, tags, attrs)
+        expect(actual).not_to be_nil, "sanitize_html_allowlist unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_html_allowlist mismatch on iter #{i} (tags=#{tags.inspect}): " \
+                                        "#{html.inspect}"
+      end
+    end
+  end
 end

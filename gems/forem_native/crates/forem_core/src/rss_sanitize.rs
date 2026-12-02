@@ -116,7 +116,7 @@ const ALLOWED_FEED_ATTRS: [&str; 24] = [
     "width",
 ];
 
-const MAX_NESTING_DEPTH: usize = 256;
+pub(crate) const MAX_NESTING_DEPTH: usize = 256;
 
 #[inline]
 fn is_allowed_feed_tag(lower_name: &str) -> bool {
@@ -129,7 +129,7 @@ fn is_allowed_feed_attr(lower_name: &str) -> bool {
 }
 
 #[inline]
-fn is_void_html_tag(lower_name: &str) -> bool {
+pub(crate) fn is_void_html_tag(lower_name: &str) -> bool {
     matches!(
         lower_name,
         "area"
@@ -150,7 +150,7 @@ fn is_void_html_tag(lower_name: &str) -> bool {
 }
 
 #[inline]
-fn is_deferred_special_tag(lower_name: &str) -> bool {
+pub(crate) fn is_deferred_special_tag(lower_name: &str) -> bool {
     matches!(
         lower_name,
         "script"
@@ -191,7 +191,7 @@ fn is_deferred_special_tag(lower_name: &str) -> bool {
 }
 
 #[inline]
-fn is_foreign_breakout_tag(lower_name: &str) -> bool {
+pub(crate) fn is_foreign_breakout_tag(lower_name: &str) -> bool {
     matches!(
         lower_name,
         "b" | "big"
@@ -242,7 +242,7 @@ fn is_foreign_breakout_tag(lower_name: &str) -> bool {
 }
 
 #[inline]
-fn closes_open_paragraph(lower_name: &str) -> bool {
+pub(crate) fn closes_open_paragraph(lower_name: &str) -> bool {
     matches!(
         lower_name,
         "address"
@@ -287,7 +287,7 @@ fn closes_open_paragraph(lower_name: &str) -> bool {
 }
 
 #[inline]
-fn is_heading_tag(lower_name: &str) -> bool {
+pub(crate) fn is_heading_tag(lower_name: &str) -> bool {
     matches!(lower_name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
@@ -300,12 +300,12 @@ fn is_table_structure_tag(lower_name: &str) -> bool {
 }
 
 #[inline]
-fn is_html_space(b: u8) -> bool {
+pub(crate) fn is_html_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0C)
 }
 
 #[inline]
-fn is_tag_name_start(b: u8) -> bool {
+pub(crate) fn is_tag_name_start(b: u8) -> bool {
     b.is_ascii_alphabetic()
 }
 
@@ -463,7 +463,7 @@ fn push_html5_text_char(out: &mut String, ch: char) {
 }
 
 #[inline]
-fn push_html5_attr_char(out: &mut String, ch: char) {
+pub(crate) fn push_html5_attr_char(out: &mut String, ch: char) {
     match ch {
         '&' => out.push_str("&amp;"),
         '"' => out.push_str("&quot;"),
@@ -474,7 +474,7 @@ fn push_html5_attr_char(out: &mut String, ch: char) {
 
 /// Decodes an HTML attribute value (normalizing `\r\n`/`\r` to `\n` and decoding entities).
 /// Returns `None` if any character reference requires Ruby's full HTML5 entity table.
-fn decode_attr_value(raw: &str) -> Option<String> {
+pub(crate) fn decode_attr_value(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     let mut out = String::with_capacity(raw.len());
     let mut i = 0;
@@ -513,7 +513,11 @@ fn decode_attr_value(raw: &str) -> Option<String> {
 /// - `Some(true)`: keep URI attribute unchanged.
 /// - `Some(false)`: remove URI attribute (specifically blank/whitespace-only `src`).
 /// - `None`: defer the entire document to Ruby (`Loofah::HTML5::Scrub`).
-fn check_fast_path_uri(attr_name: &str, decoded: &str, has_highlight_panel: bool) -> Option<bool> {
+pub(crate) fn check_fast_path_uri(
+    attr_name: &str,
+    decoded: &str,
+    has_highlight_panel: bool,
+) -> Option<bool> {
     // Matches `PermitScrubber#scrub_attribute`: `attr_node.value !~ /[^[:space:]]/` (Unicode whitespace).
     if attr_name == "src" && decoded.chars().all(|c| c.is_whitespace()) {
         return Some(false);
@@ -582,23 +586,23 @@ fn contains_ascii_ci(haystack: &[u8], needle_lower: &[u8]) -> bool {
     })
 }
 
-struct ParsedAttr<'a> {
-    name_lower: String,
-    raw_value: &'a str,
+pub(crate) struct ParsedAttr<'a> {
+    pub(crate) name_lower: String,
+    pub(crate) raw_value: &'a str,
     quote: Option<u8>,
     had_equals: bool,
 }
 
-struct ParsedStartTag<'a> {
+pub(crate) struct ParsedStartTag<'a> {
     name_raw: &'a str,
-    name_lower: String,
-    attrs: Vec<ParsedAttr<'a>>,
-    self_closing: bool,
-    end_pos: usize,
+    pub(crate) name_lower: String,
+    pub(crate) attrs: Vec<ParsedAttr<'a>>,
+    pub(crate) self_closing: bool,
+    pub(crate) end_pos: usize,
 }
 
 /// Parses an HTML start tag starting at `bytes[lt_pos] == b'<'` where `bytes[lt_pos + 1]` is ASCII alpha.
-fn parse_start_tag(html: &str, lt_pos: usize) -> Option<ParsedStartTag<'_>> {
+pub(crate) fn parse_start_tag(html: &str, lt_pos: usize) -> Option<ParsedStartTag<'_>> {
     let bytes = html.as_bytes();
     let len = bytes.len();
     let mut i = lt_pos + 1;
@@ -716,7 +720,7 @@ fn parse_start_tag(html: &str, lt_pos: usize) -> Option<ParsedStartTag<'_>> {
 }
 
 /// Parses an HTML end tag `</name>` starting at `bytes[lt_pos] == b'<'` and `bytes[lt_pos + 1] == b'/'`.
-fn parse_end_tag(html: &str, lt_pos: usize) -> Option<(&str, usize)> {
+pub(crate) fn parse_end_tag(html: &str, lt_pos: usize) -> Option<(&str, usize)> {
     let bytes = html.as_bytes();
     let len = bytes.len();
     let mut i = lt_pos + 2;
@@ -742,7 +746,7 @@ fn parse_end_tag(html: &str, lt_pos: usize) -> Option<(&str, usize)> {
 
 /// Parses a well-formed HTML comment `<!-- ... -->` starting at `bytes[lt_pos] == b'<'`.
 /// Rejects abrupt comments (`<!-->`, `<!--->`) and unclosed comments.
-fn parse_comment(bytes: &[u8], lt_pos: usize) -> Option<usize> {
+pub(crate) fn parse_comment(bytes: &[u8], lt_pos: usize) -> Option<usize> {
     if !bytes[lt_pos..].starts_with(b"<!--") {
         return None;
     }
@@ -773,7 +777,7 @@ fn parse_comment(bytes: &[u8], lt_pos: usize) -> Option<usize> {
 }
 
 /// Validates table nesting when opening `lower_name` given the current open element stack.
-fn validate_table_open(stack: &[OpenFrame], lower_name: &str) -> bool {
+pub(crate) fn validate_table_open(stack: &[OpenFrame], lower_name: &str) -> bool {
     let parent = stack.last().map(|f| f.tag.as_str());
     match lower_name {
         "table" => !matches!(
@@ -792,16 +796,21 @@ fn validate_table_open(stack: &[OpenFrame], lower_name: &str) -> bool {
 }
 
 #[derive(Clone, Debug)]
-struct OpenFrame {
-    tag: String,
-    emitted: bool,
-    pruned_panel: bool,
-    pruned_foreign: bool,
+pub(crate) struct OpenFrame {
+    pub(crate) tag: String,
+    pub(crate) emitted: bool,
+    pub(crate) pruned_panel: bool,
+    pub(crate) pruned_foreign: bool,
 }
 
 impl OpenFrame {
     #[inline]
-    fn new(tag: String, emitted: bool, pruned_panel: bool, pruned_foreign: bool) -> Self {
+    pub(crate) fn new(
+        tag: String,
+        emitted: bool,
+        pruned_panel: bool,
+        pruned_foreign: bool,
+    ) -> Self {
         Self {
             tag,
             emitted,
@@ -818,7 +827,11 @@ fn is_html5_only_void_tag(lower_name: &str) -> bool {
 
 /// Writes sanitized text chunk `text` to `out` (normalizing `\r\n`/`\r` -> `\n` and decoding
 /// character references), returning `None` if an out-of-domain entity is encountered.
-fn write_sanitized_text(text: &str, out: &mut String, strip_leading_nl: bool) -> Option<()> {
+pub(crate) fn write_sanitized_text(
+    text: &str,
+    out: &mut String,
+    strip_leading_nl: bool,
+) -> Option<()> {
     let bytes = text.as_bytes();
     let mut i = 0;
 
@@ -883,7 +896,7 @@ fn write_sanitized_text(text: &str, out: &mut String, strip_leading_nl: bool) ->
 /// Checks whether a text segment inside a pruned subtree contains any out-of-domain construct
 /// (currently just validates no NUL bytes, already checked globally).
 #[inline]
-fn text_is_whitespace_only(text: &str) -> bool {
+pub(crate) fn text_is_whitespace_only(text: &str) -> bool {
     text.bytes().all(is_html_space)
 }
 
@@ -1240,7 +1253,7 @@ fn write_allowed_start_tag(
     Some(())
 }
 
-fn has_open_p_in_scope(stack: &[OpenFrame]) -> bool {
+pub(crate) fn has_open_p_in_scope(stack: &[OpenFrame]) -> bool {
     for frame in stack.iter().rev() {
         if frame.tag == "p" {
             return true;
@@ -1255,7 +1268,7 @@ fn has_open_p_in_scope(stack: &[OpenFrame]) -> bool {
     false
 }
 
-fn has_open_in_list_scope(stack: &[OpenFrame], target: &str) -> bool {
+pub(crate) fn has_open_in_list_scope(stack: &[OpenFrame], target: &str) -> bool {
     for frame in stack.iter().rev() {
         if frame.tag == target {
             return true;
@@ -1270,7 +1283,7 @@ fn has_open_in_list_scope(stack: &[OpenFrame], target: &str) -> bool {
     false
 }
 
-fn has_open_in_dl_scope(stack: &[OpenFrame]) -> bool {
+pub(crate) fn has_open_in_dl_scope(stack: &[OpenFrame]) -> bool {
     for frame in stack.iter().rev() {
         if frame.tag == "dt" || frame.tag == "dd" {
             return true;
