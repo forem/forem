@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_144000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1260,6 +1260,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_144000) do
     t.string "noteable_type"
     t.string "reason"
     t.datetime "updated_at", precision: nil, null: false
+    t.index ["author_id"], name: "index_notes_on_author_id", where: "(author_id IS NOT NULL)"
+    t.index ["noteable_type", "noteable_id", "created_at"], name: "index_notes_on_noteable_type_noteable_id_and_created_at", order: { created_at: :desc }
   end
 
   create_table "notification_subscriptions", force: :cascade do |t|
