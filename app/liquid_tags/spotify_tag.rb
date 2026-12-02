@@ -19,11 +19,14 @@ class SpotifyTag < LiquidTagBase
     show: 232
   }.freeze
   VIDEO_HEIGHT = 351
+  START_TIME_REGEXP = /[?&;]t=(?<seconds>\d+)/
 
   def initialize(_tag_name, input, _parse_context)
     super
-    @type, @id, video = parse_input(strip_tags(input))
+    stripped_input = strip_tags(input)
+    @type, @id, video = parse_input(stripped_input)
     @video = video.present? && @type == "episode"
+    @start_time = stripped_input[START_TIME_REGEXP, :seconds] if @type == "episode"
     @height = @video ? VIDEO_HEIGHT : TYPE_HEIGHT[@type.to_sym]
   end
 
@@ -34,7 +37,8 @@ class SpotifyTag < LiquidTagBase
         type: @type,
         id: @id,
         height: @height,
-        video: @video
+        video: @video,
+        start_time: @start_time
       },
     )
   end

@@ -1,5 +1,5 @@
 <iframe
-  src="https://open.spotify.com/embed/<%= type %>/<%= id %><%= "/video" if video %>"
+  src="https://open.spotify.com/embed/<%= type %>/<%= id %><%= "/video" if video %><%= "?t=#{start_time}" if start_time %>"
   width="100%"
   height="<%= height %>px"
   frameborder="0"
