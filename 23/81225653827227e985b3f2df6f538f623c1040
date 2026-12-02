@@ -1,0 +1,26 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 497-500
+app/models/article.rb
+  h_f968154a99632d 2053
+gems/forem_native/crates/forem_core/src/comment_html.rs
+  h_f968154a99632d 15-16,313-319,345-354,372-373,398-403,405,416-446,448-457,462-465,475-476,481-483,501-506,510,564,582-589,597,618,626,632,657,660-664,684-685,690-692,850-897
+gems/forem_native/lib/forem_native.rb
+  h_f968154a99632d 13
+lib/tasks/forem_native.rake
+  h_f968154a99632d 120,4649-4740
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 16091-16092,16249-16258
+spec/models/comment_spec.rb
+  h_f968154a99632d 471,478-488,490-498,502,505-509
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2381225653827227e985b3f2df6f538f623c1040",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
