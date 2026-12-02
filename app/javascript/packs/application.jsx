@@ -22,6 +22,10 @@ import {
   mountBillboardShadowHosts,
   cleanupDisconnectedBillboardSandboxes,
 } from '../utilities/billboardShadowDom';
+import {
+  syncAndObserveStreamEmbeds,
+  cleanupDisconnectedStreamEmbedObservers,
+} from '../utilities/syncStreamEmbedDomains';
 
 Document.prototype.ready = new Promise((resolve) => {
   if (document.readyState !== 'loading') {
@@ -141,9 +145,11 @@ if (document.location.pathname.startsWith('/dashboard')) {
 
 maybeInitializeMediaPlayback();
 mountBillboardShadowHosts(document);
+syncAndObserveStreamEmbeds(document);
 maybeLoadEventSignupButtons();
 document.ready.then(() => {
   mountBillboardShadowHosts(document);
+  syncAndObserveStreamEmbeds(document);
   initializeSlides();
 });
 function updateSearchPlaceholder() {
@@ -170,7 +176,9 @@ InstantClick.on('change', () => {
 
   maybeInitializeMediaPlayback();
   cleanupDisconnectedBillboardSandboxes();
+  cleanupDisconnectedStreamEmbedObservers();
   mountBillboardShadowHosts(document);
+  syncAndObserveStreamEmbeds(document);
   maybeLoadEventSignupButtons();
   initializeSlides();
   trackCreateAccountClicks('sidebar-wrapper-left');
@@ -184,7 +192,9 @@ InstantClick.on('change', () => {
 
 InstantClick.on('restore', () => {
   cleanupDisconnectedBillboardSandboxes();
+  cleanupDisconnectedStreamEmbedObservers();
   mountBillboardShadowHosts(document);
+  syncAndObserveStreamEmbeds(document);
   updateSearchPlaceholder();
 });
 

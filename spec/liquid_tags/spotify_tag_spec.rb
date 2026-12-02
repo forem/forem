@@ -49,6 +49,75 @@ RSpec.describe SpotifyTag, type: :liquid_tag do
       expect(result).to include('height="380px"')
     end
 
+    context "with a web url" do
+      let(:track_id) { "64csu9GsP563GpjaSvU17w" }
+
+      it "embeds a plain track url" do
+        result = generate_tag("https://open.spotify.com/track/#{track_id}?si=eaac508fe9394a93").render
+        expect(result).to include(generate_iframe("track", track_id, 80))
+      end
+
+      it "embeds a url with a locale prefix", :aggregate_failures do
+        %w[intl-de intl-pt intl-pt-br].each do |locale|
+          result = generate_tag("https://open.spotify.com/#{locale}/track/#{track_id}?si=eaac508fe9394a93").render
+          expect(result).to include(generate_iframe("track", track_id, 80))
+        end
+      end
+
+      it "keeps the content height for a locale prefixed playlist" do
+        result = generate_tag("https://open.spotify.com/intl-fr/playlist/37i9dQZF1E36t2Deh8frhL").render
+        expect(result).to include(generate_iframe("playlist", "37i9dQZF1E36t2Deh8frhL", 380))
+      end
+
+      it "embeds a url copied from an embed code" do
+        result = generate_tag("https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj?utm_source=generator").render
+        expect(result).to include(generate_iframe("episode", "3fLyjTYjIdHxC0kdKMpbGj", 232))
+      end
+
+      it "embeds a legacy user playlist url" do
+        result = generate_tag("https://open.spotify.com/user/spotify/playlist/37i9dQZF1E36t2Deh8frhL").render
+        expect(result).to include(generate_iframe("playlist", "37i9dQZF1E36t2Deh8frhL", 380))
+      end
+
+      it "embeds the video player for a video episode url", :aggregate_failures do
+        result = generate_tag("https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video?utm_source=generator").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video"')
+        expect(result).to include('height="351px"')
+        expect(result).to include('allow="encrypted-media; fullscreen; picture-in-picture"')
+      end
+
+      it "embeds the video player for a shared video episode url" do
+        result = generate_tag("https://open.spotify.com/episode/3fLyjTYjIdHxC0kdKMpbGj/video?si=5f45e5032cd5450a").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video"')
+      end
+
+      it "starts a video episode at the time from an embed code url" do
+        result = generate_tag("https://open.spotify.com/embed/episode/0GlbqAml8agmRaVJOkGnP9/video?utm_source=generator&t=399&si=6f341959bfe84243").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/0GlbqAml8agmRaVJOkGnP9/video?t=399"')
+      end
+
+      it "starts an audio episode at the time from a share url" do
+        result = generate_tag("https://open.spotify.com/episode/3fLyjTYjIdHxC0kdKMpbGj?si=5f45e5032cd5450a&t=120").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj?t=120"')
+      end
+
+      it "ignores a start time on types other than episodes" do
+        result = generate_tag("https://open.spotify.com/track/#{track_id}?t=120").render
+        expect(result).to include(generate_iframe("track", track_id, 80))
+      end
+
+      it "ignores a video suffix on types without a video player" do
+        result = generate_tag("https://open.spotify.com/track/#{track_id}/video").render
+        expect(result).to include(generate_iframe("track", track_id, 80))
+      end
+
+      it "still rejects a url from another host" do
+        expect do
+          generate_tag("https://example.com/intl-de/track/#{track_id}")
+        end.to raise_error(StandardError, "Invalid Spotify URI or URL.")
+      end
+    end
+
     it "raises an error if the uri is invalid" do
       message = "Invalid Spotify URI or URL."
       expect do

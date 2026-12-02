@@ -71,6 +71,7 @@
 
     <% if @article.type_of == "fullscreen_embed" %>
       <%= render "articles/fullscreen_embed" %>
+      <%= render "moderations/modals/mark_spam_post_modal" if user_signed_in? %>
 <% else %>
   <div class="crayons-layout crayons-layout--3-cols crayons-layout--article">
     <aside class="crayons-layout__sidebar-left" aria-label="<%= t("views.articles.actions.aria_label") %>">
@@ -148,10 +149,10 @@
             <% end %>
 
             <div class="crayons-article__header__meta">
-              <div class="flex s:items-start flex-col s:flex-row">
-                <div id="action-space" class="crayons-article__actions mb-4 s:mb-0 s:order-last"></div>
-                <div class="flex flex-1 mb-5 items-start">
-                  <div class="relative">
+              <div class="crayons-article__header__top <%= "crayons-article__header__top--stacked-mobile" if stack_mobile_article_actions?(@user, @organization) %>">
+                <div id="action-space" class="crayons-article__actions"></div>
+                <div class="crayons-article__header__author flex flex-1 items-start">
+                  <div class="relative shrink-0">
                     <% if @organization %>
                       <a href="<%= @organization.path %>"><img src="<%= @organization.profile_image_url_for(length: 50) %>" class="radius-default align-middle" width="40" height="40" alt="<%= @organization.name %> profile image"></a>
                       <a href="/<%= @user.username %>" class="absolute -right-2 -bottom-2 radius-full border border-solid border-2 border-base-inverted inline-flex">
@@ -251,10 +252,11 @@
                 data-cue-close-label="<%= t("views.articles.comment_cue.close") %>"
               <% end %>
               id="article-body">
-              <% if @article.type_of == "status" && @article.processed_html_final.present? %>
+              <% article_body_html = @article.processed_html_final %>
+              <% if @article.type_of == "status" && article_body_html.present? %>
                 <% if user_signed_in? %>
                   <div class="pt-2">
-                    <%= @article.processed_html_final.html_safe %>
+                    <%= article_body_html.html_safe %>
                   </div>
                 <% else %>
                   <a href="/enter?state=new-user" class="crayons-card p-4 fs-s block mt-2">
@@ -262,7 +264,7 @@
                   </a>
                 <% end %>
               <% else %>
-                <%= @article.processed_html_final.html_safe %>
+                <%= article_body_html.html_safe %>
               <% end %>
             </div>
 
@@ -326,6 +328,7 @@
     <%= render "moderations/modals/unsuspend_user_modal" %>
     <%= render "moderations/modals/unpublish_all_posts" %>
     <%= render "moderations/modals/unpublish_post_modal" %>
+    <%= render "moderations/modals/mark_spam_post_modal" %>
     <%= render "moderations/modals/flag_user_modal" %>
     <%= render "moderations/modals/unflag_user_modal" %>
   <% end %>

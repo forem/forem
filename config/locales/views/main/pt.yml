@@ -81,6 +81,9 @@ pt:
             conference: "Conferência"
             other: "Evento"
           live_badge: "AO VIVO"
+          hosted_by: "Organizado por %{name}"
+          watch_full_stream: "Participar da transmissão"
+          view_all: "Ver todos os eventos"
         listings:
           heading: Anúncios
           all: Ver todos

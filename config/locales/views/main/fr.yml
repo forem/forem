@@ -80,6 +80,9 @@ fr:
             conference: "Conférence"
             other: "Événement"
           live_badge: "EN DIRECT"
+          hosted_by: "Organisé par %{name}"
+          watch_full_stream: "Rejoindre le direct"
+          view_all: "Voir tous les événements"
         listings:
           heading: Listings
           all: Tout voir

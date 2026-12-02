@@ -215,10 +215,11 @@ class SubforemsController < ApplicationController
     allowed_params = if @page.is_top_level_path
                        # For top-level pages, mods can update title, description, body_markdown, and social_image
                        # but cannot change slug, template, or is_top_level_path
-                       page_params.slice(:title, :description, :body_markdown, :social_image)
+                       update_page_params.slice(:title, :description, :body_markdown, :social_image,
+                                                :remove_social_image)
                      else
                        # For subforem pages, allow full markdown editing
-                       params_to_use = page_params
+                       params_to_use = update_page_params
                        # Force markdown-only, no HTML/JSON/CSS for subforem moderators
                        params_to_use = params_to_use.except(:body_html, :body_json, :body_css)
                        params_to_use.merge(template: "contained", is_top_level_path: false)
@@ -291,6 +292,14 @@ class SubforemsController < ApplicationController
 
   def page_params
     params.require(:page).permit(:title, :slug, :description, :body_markdown, :social_image)
+  end
+
+  def update_page_params
+    permitted = params.require(:page).permit(:title, :slug, :description, :body_markdown, :social_image,
+                                             :remove_social_image)
+    # CarrierWave discards a newly cached file when the remove flag is set, so a replacement wins.
+    permitted.delete(:remove_social_image) if permitted[:social_image].present?
+    permitted
   end
 
   def admin_params

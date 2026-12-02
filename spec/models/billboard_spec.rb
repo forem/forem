@@ -884,6 +884,25 @@ RSpec.describe Billboard do
         billboard.processed_html = "Content with no images or domains."
         expect(billboard.processed_html_final).to eq("Content with no images or domains.")
       end
+
+      it "returns the stored processed_html without copying it when the prior domain is absent" do
+        billboard.processed_html = "Content with no images or domains."
+        expect(billboard.processed_html_final).to equal(billboard.processed_html)
+      end
+
+      it "falls back to String#gsub when the new domain contains a backslash" do
+        backslash_domain = "https://new.cdn.com/\\0"
+        allow(ApplicationConfig).to receive(:[]).with("CLOUDFLARE_IMAGES_DOMAIN").and_return(backslash_domain)
+        html = "<img src='#{prior_domain}/image1.jpg'>"
+        billboard.processed_html = html
+        expect(billboard.processed_html_final).to eq(html.gsub(prior_domain, backslash_domain))
+      end
+
+      it "leaves legacy runkit markup untouched" do
+        html = "<div class='runkit-element'><code>pre</code><code>body</code></div> #{prior_domain}/a.png"
+        billboard.processed_html = html
+        expect(billboard.processed_html_final).to eq(html.gsub(prior_domain, new_domain))
+      end
     end
 
     context "when the application configuration for the domains is blank" do
@@ -1163,11 +1182,36 @@ RSpec.describe Billboard do
       expect { billboard.check_and_handle_delivery_limits }.to change { billboard.reload.approved }.from(true).to(false)
     end
 
-    it "takes the billboard down once its campaign's billboards together reach the campaign cap" do
+    it "takes the billboard and its approved campaign siblings down once the campaign reaches its cap",
+       :aggregate_failures do
       campaign = BillboardCampaign.create!(name: "Launch", max_impressions_count: 150)
       billboard.update_columns(billboard_campaign_id: campaign.id, impressions_count: 100)
-      create(:billboard, billboard_campaign: campaign).update_column(:impressions_count, 50)
-      expect { billboard.check_and_handle_delivery_limits }.to change { billboard.reload.approved }.from(true).to(false)
+      sibling = create(:billboard, billboard_campaign: campaign, approved: true, published: true)
+      sibling.update_column(:impressions_count, 50)
+
+      expect { billboard.check_and_handle_delivery_limits }
+        .to change { billboard.reload.approved }.from(true).to(false)
+        .and change { sibling.reload.approved }.from(true).to(false)
+    end
+
+    it "immediately takes down an approved billboard when its own cap is lowered below its current counts",
+       :aggregate_failures do
+      billboard.update_column(:impressions_count, 200)
+
+      expect(billboard.update(max_impressions_count: 150)).to be(true)
+      expect(billboard.approved).to be(false)
+      expect(billboard.reload.approved).to be(false)
+    end
+
+    it "immediately takes down approved campaign siblings when a joining billboard pushes the campaign over cap",
+       :aggregate_failures do
+      campaign = BillboardCampaign.create!(name: "Launch", max_impressions_count: 100)
+      billboard.update_columns(billboard_campaign_id: campaign.id, impressions_count: 60)
+      joining = create(:billboard, approved: false, published: false)
+      joining.update_column(:impressions_count, 50)
+
+      expect(joining.update(billboard_campaign: campaign)).to be(true)
+      expect(billboard.reload.approved).to be(false)
     end
 
     it "does not allow approving a billboard that has reached its cap" do
@@ -1219,6 +1263,19 @@ RSpec.describe Billboard do
       it "includes billboards with no expiration or future expiration and excludes expired ones", :aggregate_failures do
         expect(described_class.approved_and_published).to include(active_billboard, future_expiry_billboard)
         expect(described_class.approved_and_published).not_to include(expired_billboard)
+      end
+
+      it "excludes billboards whose campaign has expired while including active campaign billboards",
+         :aggregate_failures do
+        expired_campaign = BillboardCampaign.create!(name: "Ended", expires_at: 1.minute.ago)
+        active_campaign = BillboardCampaign.create!(name: "Active", expires_at: 1.day.from_now)
+
+        expired_campaign_bb = create(:billboard, approved: true, published: true)
+        expired_campaign_bb.update_column(:billboard_campaign_id, expired_campaign.id)
+        active_campaign_bb = create(:billboard, approved: true, published: true, billboard_campaign: active_campaign)
+
+        expect(described_class.approved_and_published).to include(active_billboard, active_campaign_bb)
+        expect(described_class.approved_and_published).not_to include(expired_campaign_bb)
       end
     end
   end
@@ -1736,6 +1793,32 @@ RSpec.describe Billboard do
 
       billboard.update!(expires_at: 2.days.from_now)
       expect(billboard.reload.processed_html).to include("Extended Campaign Title")
+    end
+  end
+
+  describe "#markdown_with_bb_param" do
+    let(:billboard) { build_stubbed(:billboard, id: 42, placement_area: "agent_post") }
+
+    it "preserves balanced parentheses, titles, angle-bracket destinations, and skips images" do
+      markdown = [
+        "[Offer](https://example.com/a_(b))",
+        '[Titled](https://example.com/a_(b_(c)) "Promo Title")',
+        "[Angle](<https://example.com/a_(b)>)",
+        "[Query](https://example.com/path?x=1#section)",
+        "[Entities](https://example.com/?a=1&amp;b=2)",
+        "![Logo](https://example.com/logo.png)",
+        "[Mail](mailto:info@example.com)",
+      ].join(" | ")
+
+      result = billboard.markdown_with_bb_param(markdown)
+
+      expect(result).to include("[Offer](https://example.com/a_(b)?bb=42)")
+      expect(result).to include('[Titled](https://example.com/a_(b_(c))?bb=42 "Promo Title")')
+      expect(result).to include("[Angle](<https://example.com/a_(b)?bb=42>)")
+      expect(result).to include("[Query](https://example.com/path?x=1&bb=42#section)")
+      expect(result).to include("[Entities](https://example.com/?a=1&b=2&bb=42)")
+      expect(result).to include("![Logo](https://example.com/logo.png)")
+      expect(result).to include("[Mail](mailto:info@example.com)")
     end
   end
 end

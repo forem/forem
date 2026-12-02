@@ -67,6 +67,37 @@ describe('billboardShadowDom', () => {
     expect(host.shadowRoot.getElementById('counter').textContent).toBe('1');
   });
 
+  it('keeps the base styles as the first stylesheet so author cascade layers are ordered after the base layer', () => {
+    document.body.innerHTML = `
+      ${createShadowHostHtml({
+        id: '11',
+        innerHtml: '<style>@layer promo { p { margin: 0; } }</style><p>Hi</p>',
+      })}
+      <div class="billboard-shadow-host" data-billboard-shadow-host="true" data-billboard-id="12">
+        <template shadowrootmode="open">
+          <style data-billboard-base-styles="true">:host { display: block; }</style>
+          <style>@layer promo { p { margin: 0; } }</style>
+          <p>Unwrapped</p>
+        </template>
+      </div>
+    `;
+
+    mountBillboardShadowHosts(document);
+
+    ['11', '12'].forEach((id) => {
+      const { shadowRoot } = document.querySelector(
+        `[data-billboard-id="${id}"]`,
+      );
+      const styles = shadowRoot.querySelectorAll('style');
+      expect(shadowRoot.firstElementChild).toBe(styles[0]);
+      expect(styles[0].hasAttribute('data-billboard-base-styles')).toBe(true);
+      expect(styles[1].textContent).toContain('@layer promo');
+      expect(
+        shadowRoot.querySelector('.billboard-shadow-body p'),
+      ).not.toBeNull();
+    });
+  });
+
   it('isolates DOM queries and window globals across multiple billboards and from the host page', () => {
     document.body.innerHTML = `
       <h1 id="title">Host Page Title</h1>
@@ -333,6 +364,48 @@ describe('billboardShadowDom', () => {
     const iframe = host.shadowRoot.querySelector('#player-container-feed-9 iframe');
     expect(iframe).not.toBeNull();
     expect(iframe.src).toContain('youtube.com/embed/abc');
+
+    cleanupBillboardShadowHost(host);
+  });
+
+  it('rewrites hardcoded Twitch parent domains inside Shadow DOM live stream billboards', async () => {
+    const startTimeIso = new Date(Date.now() + 1000).toISOString();
+    document.body.innerHTML = createShadowHostHtml({
+      id: '71',
+      innerHtml: `
+        <div class="overlay-post" id="overlay-post-19">
+          <div id="countdown-post-19">--:--:--</div>
+        </div>
+        <div class="player-container-post" id="player-container-post-19"></div>
+        <script type="application/x-forem-billboard-script" data-billboard-script="true">
+          (function() {
+            const TARGET_TIME = new Date(${JSON.stringify(startTimeIso)}).getTime();
+            function update() {
+              const playerContainer = document.getElementById("player-container-post-19");
+              if (Date.now() >= TARGET_TIME && playerContainer && !playerContainer.querySelector("iframe")) {
+                const iframe = document.createElement("iframe");
+                iframe.src = "https://player.twitch.tv/?channel=mlh&parent=dev.to&autoplay=true&muted=true";
+                playerContainer.appendChild(iframe);
+              }
+            }
+            setInterval(update, 1000);
+            update();
+          })();
+        </script>
+      `,
+    });
+
+    const host = document.querySelector('[data-billboard-shadow-host="true"]');
+    mountBillboardShadowHost(host);
+
+    jest.advanceTimersByTime(1000);
+    await Promise.resolve();
+
+    const iframe = host.shadowRoot.querySelector('#player-container-post-19 iframe');
+    expect(iframe).not.toBeNull();
+    expect(new URL(iframe.getAttribute('src')).searchParams.getAll('parent')).toEqual([
+      window.location.hostname,
+    ]);
 
     cleanupBillboardShadowHost(host);
   });

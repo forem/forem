@@ -137,6 +137,7 @@ Rails.application.routes.draw do
 
         resources :organizations, only: %i[index create update destroy]
         get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
+        get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"
 
         scope("/users/:id") do
           constraints(role: /suspend|suspended|limited|spam|trusted|base_subscriber/) do
@@ -189,7 +190,11 @@ Rails.application.routes.draw do
 
       scope module: :v0, constraints: ApiConstraints.new(version: 0, default: true) do
         post "/auth/mobile_exchange", to: "mobile_auth#create"
-        resources :events, only: %i[index show create update destroy]
+        resources :events, only: %i[index show create update destroy] do
+          resources :memberships,
+                    only: %i[index create update destroy],
+                    controller: "event_memberships"
+        end
         draw :api
       end
     end
@@ -211,6 +216,8 @@ Rails.application.routes.draw do
     resources :messages, only: [:create]
     resources :articles, only: %i[update create destroy] do
       patch "/admin_unpublish", to: "articles#admin_unpublish"
+      patch "/admin_mark_as_spam", to: "articles#admin_mark_as_spam"
+      patch "/admin_unmark_as_spam", to: "articles#admin_unmark_as_spam"
       patch "/admin_featured_toggle", to: "articles#admin_featured_toggle"
     end
     resources :events, only: %i[index]

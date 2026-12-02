@@ -232,6 +232,8 @@ module ApplicationHelper
   # JSON-LD embeds the rendered article and comment HTML, so ActiveSupport's whole-document
   # HTML-entity escaping passes are a measurable share of signed-out article renders.
   def structured_data_json(data)
+    return data.json if data.is_a?(ForemNative::PreEncodedJson)
+
     native_structured_data_json(data) || legacy_structured_data_json(data)
   end
 
@@ -254,6 +256,11 @@ module ApplicationHelper
   end
 
   def sanitize_rendered_markdown(processed_html)
+    return if processed_html.nil?
+
+    sanitized = ForemNative.sanitize_rendered_markdown(processed_html.to_s)
+    return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
     ActionController::Base.helpers.sanitize processed_html,
                                             scrubber: RenderedMarkdownScrubber.new
   end

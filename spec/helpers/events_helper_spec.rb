@@ -183,4 +183,222 @@ RSpec.describe EventsHelper do
       expect(helper.sidebar_event_type_label(build_stubbed(:event, type_of: "other"))).to eq("Event")
     end
   end
+
+  describe "#event_time_slot_label" do
+    it "shows distinct zone abbreviations when an event spans a DST transition" do
+      zone = ActiveSupport::TimeZone["America/New_York"]
+      event = build_stubbed(
+        :event,
+        start_time: zone.local(2026, 11, 1, 0, 30),
+        end_time: zone.local(2026, 11, 1, 2, 30),
+        data: { "time_zone" => "America/New_York" },
+      )
+
+      expect(helper.event_time_slot_label(event)).to eq("12:30 AM EDT – 2:30 AM EST")
+    end
+
+    it "shows a single trailing zone abbreviation when start and end share the same zone" do
+      zone = ActiveSupport::TimeZone["America/New_York"]
+      event = build_stubbed(
+        :event,
+        start_time: zone.local(2026, 11, 10, 10, 0),
+        end_time: zone.local(2026, 11, 10, 11, 30),
+        data: { "time_zone" => "America/New_York" },
+      )
+
+      expect(helper.event_time_slot_label(event)).to eq("10:00 AM – 11:30 AM EST")
+    end
+  end
+
+  describe "#event_embed_stream_url" do
+    it "only injects autoplay params for exact allowed streaming domains" do
+      yt = build_stubbed(:event, primary_stream_url: "https://www.youtube.com/embed/abcdefghijk")
+      spoof = build_stubbed(:event, primary_stream_url: "https://evil-youtube.com/embed/abcdefghijk")
+
+      expect(helper.event_embed_stream_url(yt, autoplay: true, muted: true)).to include("autoplay=1", "mute=1")
+      expect(helper.event_embed_stream_url(spoof, autoplay: true, muted: true)).to eq(
+        "https://evil-youtube.com/embed/abcdefghijk",
+      )
+    end
+  end
+
+  describe "#event_banner_image_url" do
+    it "routes external banner_image_url through optimized_image_url without random fallback" do
+      event = build_stubbed(:event, data: { "banner_image_url" => "https://images.unsplash.com/photo-123" })
+      allow(helper).to receive(:optimized_image_url)
+        .with("https://images.unsplash.com/photo-123", width: 1200, random_fallback: false)
+        .and_return("https://media.dev.to/cdn-cgi/image/width=1200/https://images.unsplash.com/photo-123")
+
+      expect(helper.event_banner_image_url(event, width: 1200)).to eq(
+        "https://media.dev.to/cdn-cgi/image/width=1200/https://images.unsplash.com/photo-123",
+      )
+    end
+
+    it "returns nil for unsafe banner URLs" do
+      event = build_stubbed(:event, data: { "banner_image_url" => "javascript:alert(1)" })
+
+      expect(helper.event_banner_image_url(event)).to be_nil
+    end
+
+    it "keeps cover_image distinct from banner_image unless fallback_to_cover is true" do
+      image = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
+      event = create(:event, cover_image: image)
+
+      expect(helper.event_banner_image_url(event)).to be_nil
+      expect(helper.event_banner_image_url(event, fallback_to_cover: true)).to be_present
+    end
+
+    it "prefers uploaded banner_image over data banner_image_url and cover_image" do
+      event = create(
+        :event,
+        cover_image: fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png"),
+        banner_image: fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png"),
+        data: { "banner_image_url" => "https://images.unsplash.com/photo-fallback" },
+      )
+
+      expect(helper.event_banner_image_url(event)).to include("banner_image")
+      expect(helper.event_card_image_url(event)).to include("cover_image")
+    end
+  end
+
+  describe "#event_card_image_url" do
+    it "falls back to banner_image_url when no cover_image is uploaded" do
+      event = build_stubbed(:event, data: { "banner_image_url" => "https://images.unsplash.com/photo-wide" })
+      allow(helper).to receive(:optimized_image_url)
+        .with("https://images.unsplash.com/photo-wide", width: 640, random_fallback: false)
+        .and_return("https://media.dev.to/cdn-cgi/image/width=640/https://images.unsplash.com/photo-wide")
+
+      expect(helper.event_card_image_url(event, width: 640)).to eq(
+        "https://media.dev.to/cdn-cgi/image/width=640/https://images.unsplash.com/photo-wide",
+      )
+    end
+  end
+
+  describe "#event_host_path" do
+    it "returns organization.path when organization is present and user.path otherwise" do
+      org = build_stubbed(:organization, slug: "devteam")
+      user = build_stubbed(:user, username: "ben")
+
+      expect(helper.event_host_path(build_stubbed(:event, organization: org, user: user))).to eq("/devteam")
+      expect(helper.event_host_path(build_stubbed(:event, organization: nil, user: user))).to eq("/ben")
+      expect(helper.event_host_path(build_stubbed(:event, organization: nil, user: nil))).to be_nil
+    end
+  end
+
+  describe "#sidebar_event_visual" do
+    it "prefers wide banner_image over cover_image and labels it as :banner", :aggregate_failures do
+      event = create(
+        :event,
+        cover_image: fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png"),
+        banner_image: fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png"),
+      )
+
+      visual = helper.sidebar_event_visual(event)
+      expect(visual[:variant]).to eq(:banner)
+      expect(visual[:url]).to include("banner_image")
+    end
+
+    it "uses data banner_image_url with :banner variant when no banner_image is uploaded", :aggregate_failures do
+      event = build_stubbed(:event, data: { "banner_image_url" => "https://images.unsplash.com/wide-banner" })
+      allow(helper).to receive(:optimized_image_url)
+        .with("https://images.unsplash.com/wide-banner", width: 800, random_fallback: false)
+        .and_return("https://cdn.example/wide-banner")
+
+      visual = helper.sidebar_event_visual(event)
+      expect(visual).to eq({ url: "https://cdn.example/wide-banner", variant: :banner })
+    end
+
+    it "falls back to cover_image with :cover variant when no banner is set", :aggregate_failures do
+      event = create(
+        :event,
+        cover_image: fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png"),
+      )
+
+      visual = helper.sidebar_event_visual(event)
+      expect(visual[:variant]).to eq(:cover)
+      expect(visual[:url]).to include("cover_image")
+    end
+
+    it "returns nil when no valid banner or cover is present" do
+      event = build_stubbed(:event, data: { "banner_image_url" => "javascript:alert(1)" })
+      expect(helper.sidebar_event_visual(event)).to be_nil
+    end
+  end
+
+  describe "#sidebar_event_stream_embed_url" do
+    it "returns muted autoplay URLs for allowlisted live_stream embeds and updates Twitch parent host",
+       :aggregate_failures do
+      yt = build_stubbed(:event, type_of: "live_stream", primary_stream_url: "https://www.youtube.com/embed/abcdefghijk")
+      twitch = build_stubbed(
+        :event,
+        type_of: "live_stream",
+        primary_stream_url: "https://player.twitch.tv/?channel=forem&parent=dev.to",
+      )
+      streamyard = build_stubbed(:event, type_of: "live_stream", primary_stream_url: "https://streamyard.com/e/abc123")
+
+      expect(helper.sidebar_event_stream_embed_url(yt)).to include("autoplay=1", "mute=1")
+      twitch_url = helper.sidebar_event_stream_embed_url(twitch, parent_host: "community.example.com:3000")
+      expect(twitch_url).to include("autoplay=true", "muted=true", "parent=community.example.com")
+      expect(helper.sidebar_event_stream_embed_url(streamyard)).to eq("https://streamyard.com/e/abc123")
+    end
+
+    it "returns nil for non-live_stream events, unsafe hosts, or non-https schemes", :aggregate_failures do
+      challenge = build_stubbed(
+        :event,
+        type_of: "challenge",
+        primary_stream_url: "https://www.youtube.com/embed/abcdefghijk",
+      )
+      spoof = build_stubbed(
+        :event,
+        type_of: "live_stream",
+        primary_stream_url: "https://evil-youtube.com/embed/abcdefghijk",
+      )
+      insecure = build_stubbed(
+        :event,
+        type_of: "live_stream",
+        primary_stream_url: "http://www.youtube.com/embed/abcdefghijk",
+      )
+
+      expect(helper.sidebar_event_stream_embed_url(challenge)).to be_nil
+      expect(helper.sidebar_event_stream_embed_url(spoof)).to be_nil
+      expect(helper.sidebar_event_stream_embed_url(insecure)).to be_nil
+    end
+  end
+
+  describe "#sidebar_event_location" do
+    it "returns custom locations and gathering defaults while omitting default digital locations",
+       :aggregate_failures do
+      custom = build_stubbed(:event, type_of: "live_stream", data: { "location" => "Austin, TX" })
+      meetup = build_stubbed(:event, type_of: "meetup", data: {})
+      stream = build_stubbed(:event, type_of: "live_stream", data: {})
+
+      expect(helper.sidebar_event_location(custom)).to eq("Austin, TX")
+      expect(helper.sidebar_event_location(meetup)).to eq("Everywhere, Worldwide")
+      expect(helper.sidebar_event_location(stream)).to be_nil
+    end
+  end
+
+  describe "#sidebar_event_schedule_label" do
+    let(:zone) { ActiveSupport::TimeZone["America/New_York"] }
+
+    it "shows time slot for live same-day events, date range for live multi-day, and start time for upcoming",
+       :aggregate_failures do
+      same_day = build_stubbed(
+        :event,
+        start_time: zone.local(2026, 11, 10, 10, 0),
+        end_time: zone.local(2026, 11, 10, 11, 30),
+        data: { "time_zone" => "America/New_York" },
+      )
+      multi_day = build_stubbed(
+        :event,
+        start_time: zone.local(2026, 11, 10, 10, 0),
+        end_time: zone.local(2026, 11, 15, 18, 0),
+        data: { "time_zone" => "America/New_York" },
+      )
+
+      expect(helper.sidebar_event_schedule_label(same_day, is_live: true)).to eq("10:00 AM – 11:30 AM EST")
+      expect(helper.sidebar_event_schedule_label(multi_day, is_live: true)).to eq(multi_day.formatted_date_range)
+      expect(helper.sidebar_event_schedule_label(same_day, is_live: false)).to eq("Nov 10, 10:00 AM EST")
+    end
+  end
 end

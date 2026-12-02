@@ -82,13 +82,64 @@ RSpec.describe "/admin/moderation/reports" do
     end
 
     context "when there are more than 25 reports" do
-      it "paginates the reports" do
+      it "paginates the reports without running a COUNT(*) query", :aggregate_failures do
         create_list(:feedback_message, 26, :abuse_report, status: "Open") # rubocop:disable FactoryBot/ExcessiveCreateList
         sign_in admin
-        get admin_reports_path
+
+        queries = collect_sql_queries { get admin_reports_path }
+
         expect(response).to have_http_status :ok
         expect(response.body.scan(/id="accordion-\d+/).length).to eq(25)
+        expect(response.body).to include('rel="next"')
+        expect(queries.grep(/SELECT COUNT\(\*\) FROM "feedback_messages"/)).to be_empty
+
+        get admin_reports_path, params: { page: 2 }
+
+        expect(response).to have_http_status :ok
+        expect(response.body.scan(/id="accordion-\d+/).length).to eq(1)
+        expect(response.body).to include('rel="prev"')
       end
+    end
+
+    it "caches the open flag reactions count across requests", :aggregate_failures do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      user.update!(score: 0)
+      create(:reaction, category: "vomit", reactable: user, user: trusted_user, created_at: 1.week.ago)
+      sign_in admin
+
+      first_queries = collect_sql_queries { get admin_reports_path }
+      expect(response.body).to include("(1)")
+      expect(first_queries.grep(/reactable_articles/).size).to eq(1)
+
+      second_queries = collect_sql_queries { get admin_reports_path }
+      expect(response.body).to include("(1)")
+      expect(second_queries.grep(/reactable_articles/)).to be_empty
+    end
+
+    it "skips email and note queries when no reports match", :aggregate_failures do
+      sign_in admin
+      queries = collect_sql_queries { get admin_reports_path, params: { status: "Resolved" } }
+
+      expect(response).to have_http_status :ok
+      expect(queries.grep(/FROM "ahoy_messages"/)).to be_empty
+      expect(queries.grep(/FROM "notes"/)).to be_empty
+    end
+
+    it "trims heavy columns when preloading reported articles", :aggregate_failures do
+      article = create(:article, user: user, main_image: nil)
+      create(:feedback_message, :abuse_report,
+             reporter: trusted_user, offender: user, reported: article,
+             reported_url: article.path, status: "Open")
+      sign_in admin
+
+      queries = collect_sql_queries { get admin_reports_path }
+      article_preload_queries = queries.grep(/FROM "articles" WHERE "articles"\."id"/)
+
+      expect(response).to have_http_status :ok
+      expect(response.body).to include(article.title)
+      expect(article_preload_queries).not_to be_empty
+      expect(article_preload_queries.grep(/body_markdown|processed_html|\*/)).to be_empty
     end
 
     it "preloads user roles and reported comment authors without per-report N+1 queries" do
@@ -111,6 +162,33 @@ RSpec.describe "/admin/moderation/reports" do
       expect(response.body).to include("Warned")
       expect(response.body).to include(comment.path)
       expect(queries.grep(/SELECT COUNT\(\*\) FROM "roles"/)).to be_empty
+    end
+
+    it "maps legacy _cont search keys onto the case-insensitive _i_cont form fields", :aggregate_failures do
+      matching = create(:feedback_message, :abuse_report, reported_url: "https://example.com/Legacy-Match",
+                                                          status: "Open")
+      other = create(:feedback_message, :abuse_report, reported_url: "https://example.com/other", status: "Open")
+      sign_in admin
+
+      get admin_reports_path, params: { q: { reported_url_cont: "legacy-match" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[reported_url_i_cont]"]')["value"]).to eq("legacy-match")
+      expect(html.at_css("#edit_feedback_message_#{matching.id}")).to be_present
+      expect(html.at_css("#edit_feedback_message_#{other.id}")).to be_nil
+    end
+
+    it "prefers explicit _i_cont search values over legacy _cont keys", :aggregate_failures do
+      create(:feedback_message, :abuse_report, reported_url: "https://example.com/legacy", status: "Open")
+      newer = create(:feedback_message, :abuse_report, reported_url: "https://example.com/newer", status: "Open")
+      sign_in admin
+
+      get admin_reports_path, params: { q: { reported_url_cont: "legacy", reported_url_i_cont: "NEWER" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[reported_url_i_cont]"]')["value"]).to eq("NEWER")
+      expect(html.css("form[id^='edit_feedback_message_']").pluck("id"))
+        .to contain_exactly("edit_feedback_message_#{newer.id}")
     end
 
     it "skips the open flag reactions count query on non-Open tabs" do
@@ -178,6 +256,20 @@ RSpec.describe "/admin/moderation/reports" do
         expect(response.body).to include(comment.path)
         expect(queries.grep(/SELECT COUNT\(\*\) FROM "roles"/)).to be_empty
         expect(queries.grep(/SELECT 1 AS one FROM "reactions"/)).to be_empty
+      end
+
+      it "trims heavy columns when preloading flagged articles", :aggregate_failures do
+        article = create(:article, user: user, main_image: nil, score: 0)
+        create(:reaction, category: "vomit", status: "valid", reactable: article,
+                          user: trusted_user, created_at: 1.week.ago)
+
+        queries = collect_sql_queries { get flag_reactions_admin_reports_path, params: { status: "Open" } }
+        article_preload_queries = queries.grep(/FROM "articles" WHERE "articles"\."id"/)
+
+        expect(response).to have_http_status :ok
+        expect(response.body).to include(article.title)
+        expect(article_preload_queries).not_to be_empty
+        expect(article_preload_queries.grep(/body_markdown|processed_html|\*/)).to be_empty
       end
     end
   end

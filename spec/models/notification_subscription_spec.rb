@@ -79,4 +79,13 @@ RSpec.describe NotificationSubscription do
       have_received(:perform_async)
       .with(123, "Article")
   end
+
+  describe "database indexes" do
+    it "has a covering index for user_id id-sum lookups" do
+      index = described_class.connection.indexes(:notification_subscriptions)
+        .detect { |idx| idx.name == "index_notification_subscriptions_on_user_id_and_id" }
+
+      expect(index).to have_attributes(columns: %w[user_id id])
+    end
+  end
 end

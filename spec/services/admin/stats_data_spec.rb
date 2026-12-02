@@ -97,5 +97,69 @@ RSpec.describe Admin::StatsData do
       expect(stats[:new_users]).to eq(1)
       expect(queries.last).to include("created_at >=")
     end
+
+    it "caches completed historical days and only re-queries today on subsequent calls", :aggregate_failures do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+
+      article_past = create(:article, :past, past_published_at: 3.days.ago, user: user)
+      create(:comment, commentable: article_past, created_at: 2.days.ago, user: user)
+      create(:reaction, reactable: article_past, created_at: 2.days.ago, category: "like", user: user)
+      create(:user, created_at: 2.days.ago, registered_at: 2.days.ago)
+
+      first_stats = described_class.new(7).call
+      expect(first_stats).to eq(
+        published_posts: 1,
+        comments: 1,
+        public_reactions: 1,
+        new_users: 1,
+        period: 7,
+      )
+
+      article_today = create(:article, :past, past_published_at: Time.current, user: user)
+      create(:comment, commentable: article_today, created_at: Time.current, user: user)
+      create(:reaction, reactable: article_today, created_at: Time.current, category: "like", user: user)
+      create(:user, created_at: Time.current, registered_at: Time.current)
+
+      queries = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        queries << payload[:sql] if payload[:sql].include?("COUNT(*)")
+      end
+
+      second_stats = described_class.new(7).call
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+
+      expect(second_stats).to eq(
+        published_posts: 2,
+        comments: 2,
+        public_reactions: 2,
+        new_users: 2,
+        period: 7,
+      )
+      expect(queries.size).to eq(4)
+    end
+
+    it "does not double-count records at the beginning_of_day boundary", :aggregate_failures do
+      boundary = Time.current.beginning_of_day
+      create(:article, :past, past_published_at: boundary, user: user)
+      create(:user, created_at: boundary, registered_at: boundary)
+
+      stats = described_class.new(7).call
+
+      expect(stats[:published_posts]).to eq(1)
+      expect(stats[:new_users]).to eq(1)
+    end
+
+    it "counts users created shortly before midnight who register today" do
+      Timecop.freeze(Time.zone.local(2026, 6, 15, 12, 0, 0)) do
+        boundary = Time.current.beginning_of_day
+        create(:user, created_at: boundary - 5.minutes, registered_at: boundary + 5.minutes)
+
+        stats = described_class.new(7).call
+
+        expect(stats[:new_users]).to eq(1)
+      end
+    end
   end
 end

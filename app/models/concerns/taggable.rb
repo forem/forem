@@ -14,7 +14,11 @@ module Taggable
           # word" and "end of word", respectively. They're similar to `\b` in Perl-
           # compatible regexes (PCRE), but that matches at either end of a word.
           # They're more comparable to how vim's `\<` and `\>` work.
-          where("cached_tag_list ~ ?", "[[:<:]]#{tag}[[:>:]]")
+          #
+          # The tag comes straight from request params in several places, so anything that is
+          # not a letter or digit is escaped to keep it from being read as regex syntax.
+          escaped_tag = tag.to_s.gsub(/[^[:alnum:]]/) { |char| "\\#{char}" }
+          where("cached_tag_list ~ ?", "[[:<:]]#{escaped_tag}[[:>:]]")
         end
       when Array
         tag.reduce(self) { |acc, elem| acc.cached_tagged_with(elem) }

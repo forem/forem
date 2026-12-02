@@ -1,3 +1,5 @@
+import { syncAndObserveStreamEmbeds } from './syncStreamEmbedDomains';
+
 const SHADOW_HOST_SELECTOR = '[data-billboard-shadow-host="true"]';
 const SHADOW_SCRIPT_SELECTOR = 'script[data-billboard-script="true"]';
 const STATE_KEY = '__foremBillboardShadowState';
@@ -821,6 +823,9 @@ export function mountBillboardShadowHost(host) {
   state.activeHosts.add(host);
 
   executeShadowScripts(controller);
+  syncAndObserveStreamEmbeds(shadowRoot, {
+    registerObserver: (observer) => controller.observers.add(observer),
+  });
   return controller;
 }
 

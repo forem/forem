@@ -1,4 +1,10 @@
 module ArticlesHelper
+  MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH = 18
+
+  def stack_mobile_article_actions?(user, organization)
+    organization.present? || user&.name.to_s.length > MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH
+  end
+
   def should_show_latest_spam_suppression?(stories)
     return false if user_signed_in?
     return false unless stories.size > 1
@@ -92,20 +98,28 @@ module ArticlesHelper
     t("views.articles.comment_cue.#{bucket}")
   end
 
-  # Sanitizing an article body for RSS (a Nokogiri parse in plain_html plus a Loofah
-  # scrub of every node) costs several ms per item, and the result depends only on
-  # processed_html, so it is cached per distinct body and fetched in one round-trip.
+  # Sanitizing an article body for RSS uses a single-pass ForemNative Rust kernel that
+  # strips `.highlight__panel` subtrees and applies FeedMarkdownScrubber without Nokogiri
+  # or Loofah DOM parses, falling back to `sanitize(article.plain_html, ...)` for
+  # out-of-domain HTML. Non-empty bodies are cached per distinct body via fetch_multi
+  # while empty bodies return "" directly.
   def feed_item_descriptions(articles, **sanitize_options)
-    keys_by_article_id = articles.to_h do |article|
-      [article.id, "rss_feed_description/v1/#{Digest::MD5.hexdigest(article.processed_html.to_s)}"]
-    end
-    articles_by_key = articles.index_by { |article| keys_by_article_id[article.id] }
+    return {} if articles.blank?
 
+    keys_by_article_id, articles_by_key, result = partition_feed_description_keys(articles)
+    return result if articles_by_key.empty?
+
+    use_native = standard_feed_sanitizer?(sanitize_options)
     descriptions = Rails.cache.fetch_multi(*articles_by_key.keys, expires_in: 6.hours) do |key|
-      sanitize(articles_by_key[key].plain_html, **sanitize_options).to_str
+      article = articles_by_key[key]
+      (use_native && ForemNative.sanitize_feed_html(article.processed_html.to_s)) ||
+        sanitize(article.plain_html, **sanitize_options).to_str
     end
 
-    keys_by_article_id.transform_values { |key| descriptions[key] }
+    keys_by_article_id.each do |article_id, key|
+      result[article_id] = descriptions[key]
+    end
+    result
   end
 
   # Builds the /api/v0/articles index payload directly as Hashes so Jbuilder avoids
@@ -182,8 +196,46 @@ module ArticlesHelper
 
   def comment_tree_includes_youtube?(tree)
     tree.any? do |comment, sub_comments|
-      comment.body_markdown.to_s.include?("youtube") ||
+      comment_has_youtube_markdown?(comment) ||
         (sub_comments.present? && comment_tree_includes_youtube?(sub_comments))
     end
+  end
+
+  def comment_has_youtube_markdown?(comment)
+    if comment.has_attribute?(:body_markdown)
+      comment.body_markdown.to_s.include?("youtube")
+    elsif comment.has_attribute?(:has_youtube_markdown)
+      ActiveModel::Type::Boolean.new.cast(comment[:has_youtube_markdown]) == true
+    else
+      false
+    end
+  end
+
+  def standard_feed_sanitizer?(sanitize_options)
+    scrubber = sanitize_options[:scrubber]
+    scrubber.instance_of?(FeedMarkdownScrubber) &&
+      scrubber.tags == MarkdownProcessor::AllowedTags::FEED &&
+      scrubber.attributes == MarkdownProcessor::AllowedAttributes::FEED &&
+      (sanitize_options.keys - %i[tags attributes scrubber]).empty?
+  end
+
+  def partition_feed_description_keys(articles)
+    keys_by_article_id = {}
+    articles_by_key = {}
+    result = {}
+
+    articles.each do |article|
+      html = article.processed_html.to_s
+      if html.empty?
+        result[article.id] = ""
+        next
+      end
+
+      key = "rss_feed_description/v1/#{Digest::MD5.hexdigest(html)}"
+      keys_by_article_id[article.id] = key
+      articles_by_key[key] ||= article
+    end
+
+    [keys_by_article_id, articles_by_key, result]
   end
 end

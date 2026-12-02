@@ -2,10 +2,15 @@ module Admin
   class EmailsController < Admin::ApplicationController
     layout "admin"
 
+    INDEX_COLUMNS = %i[
+      id type_of drip_day status subject body created_at
+      audience_segment_id user_query_id event_id
+    ].freeze
+
     before_action :ensure_no_customerio_cutover, only: %i[new edit create update]
 
     def index
-      @emails = Email.includes(%i[audience_segment user_query event]).order("id DESC")
+      @emails = Email.select(*INDEX_COLUMNS).order(id: :desc)
 
       # Apply filters
       @emails = @emails.where(type_of: params[:type_of]) if params[:type_of].present?
@@ -15,7 +20,8 @@ module Admin
                                 "%#{params[:search]}%")
       end
 
-      @emails = @emails.page(params[:page] || 1).per(25)
+      @emails = @emails.page(params[:page] || 1).per(25).load
+      preload_index_associations(@emails)
     end
 
     def show
@@ -68,9 +74,30 @@ module Admin
     private
 
     def load_form_dependencies
-      @audience_segments = AudienceSegment.including_user_counts.order(:name, :type_of, :id)
-      @user_queries = UserQuery.active.order(:name)
-      @events = Event.order(start_time: :desc)
+      @audience_segments = AudienceSegment.with_cached_user_counts
+      @user_queries = UserQuery.active.select(:id, :name).order(:name).load
+      @events = Event.select(:id, :title, :start_time).order(start_time: :desc).load
+    end
+
+    def preload_index_associations(emails)
+      records = emails.to_a
+      return if records.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: records,
+        associations: :audience_segment,
+        scope: AudienceSegment.select(:id, :name, :type_of),
+      ).call
+      ActiveRecord::Associations::Preloader.new(
+        records: records,
+        associations: :user_query,
+        scope: UserQuery.select(:id, :name),
+      ).call
+      ActiveRecord::Associations::Preloader.new(
+        records: records,
+        associations: :event,
+        scope: Event.select(:id, :title),
+      ).call
     end
 
     def ensure_no_customerio_cutover

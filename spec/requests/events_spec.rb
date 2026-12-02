@@ -1,11 +1,26 @@
 require "rails_helper"
 
 RSpec.describe "Events" do
-  let!(:published_event) { create(:event, title: "Super Cool Launch Event", published: true) }
-  let!(:draft_event)     { create(:event, title: "Secret Internal Test", published: false) }
+  let(:default_author)  { create(:user) }
+  let(:published_event) { create(:event, title: "Super Cool Launch Event", published: true) }
+  let(:draft_event)     { create(:event, title: "Secret Internal Test", published: false) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:user] ||= default_author unless options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super
+  end
 
   describe "GET /events" do
-    it "renders the index successfully, displaying only published events" do
+    it "renders the index successfully, displaying only published events and gradient fallback", :aggregate_failures do
+      published_event
+      draft_event
+
       get events_path
 
       expect(response).to have_http_status(:success)
@@ -16,9 +31,11 @@ RSpec.describe "Events" do
       expect(response.body).to include(calendar_path)
       expect(response.body).to include(meetups_path)
       expect(response.body).to include(conferences_path)
+      expect(response.body).to include("linear-gradient(135deg,")
     end
 
     it "filters by type_of when a valid type_of param is given" do
+      published_event
       meetup = create(:event, title: "Ruby Meetup", type_of: :meetup, published: true)
 
       get events_path(type_of: "meetup")
@@ -26,11 +43,6 @@ RSpec.describe "Events" do
       expect(response).to have_http_status(:success)
       expect(response.body).to include(meetup.title)
       expect(response.body).not_to include(published_event.title)
-    end
-
-    it "renders gradient background for events without cover image" do
-      get events_path
-      expect(response.body).to include("linear-gradient(135deg,")
     end
 
     it "renders cover image when an event has one attached" do
@@ -106,39 +118,36 @@ RSpec.describe "Events" do
 
   describe "GET /events/:id" do
     context "when requesting a published event" do
-      it "renders the show view successfully with og:image meta tags" do
+      it "renders og:image tags, chat/stream embed scripts, and forced_live mode", :aggregate_failures do
+        published_event.update!(
+          primary_stream_url: "https://twitch.tv/mlh",
+          data: { "chat_url" => "https://www.youtube.com/live_chat?v=12345" },
+        )
+
         # `event_path` natively uses the overloaded `to_param` (slug) we built!
         get event_path(published_event.event_name_slug, published_event.event_variation_slug)
 
         expect(response).to have_http_status(:success)
         expect(response.body).to include(published_event.title)
-        expect(response.body).to include("property=\"og:image\"")
-        expect(response.body).to include("name=\"twitter:image:src\"")
+        expect(response.body).to include('property="og:image"')
+        expect(response.body).to include('name="twitter:image:src"')
+        expect(response.body).to include('id="chat-frame"')
+        expect(response.body).to include("dark_theme")
+        expect(response.body).to include("darkpopout")
+        expect(response.body).to include("syncTwitchParentParams")
+        expect(response.body).to include('url.searchParams.set("embed_domain", window.location.hostname)')
+        expect(response.body).to include("resolveTwitchParents")
+        expect(response.body).to include('url.searchParams.delete("parent")')
+        expect(response.body).to include('url.searchParams.append("parent", parent)')
+
+        get event_path(published_event.event_name_slug, published_event.event_variation_slug),
+            params: { state: "forced_live" }
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("IS_FORCED_LIVE = true;")
       end
 
-      context "when forced_live state is passed" do
-        it "renders the show view indicating that forced live mode is enabled" do
-          get event_path(published_event.event_name_slug, published_event.event_variation_slug),
-              params: { state: "forced_live" }
-
-          expect(response).to have_http_status(:success)
-          expect(response.body).to include("IS_FORCED_LIVE = true;")
-        end
-      end
-
-      context "when the event has chat_url data" do
-        it "renders the chat iframe and dark mode synchronization script" do
-          published_event.update!(data: { "chat_url" => "https://www.youtube.com/live_chat?v=12345" })
-
-          get event_path(published_event.event_name_slug, published_event.event_variation_slug)
-
-          expect(response).to have_http_status(:success)
-          expect(response.body).to include("id=\"chat-frame\"")
-          expect(response.body).to include("dark_theme")
-          expect(response.body).to include("darkpopout")
-        end
-      end
-
+      # rubocop:disable RSpec/NestedGroups
       context "when the event has associated articles via tags" do
         let(:tag) { create(:tag, name: "awstest") }
         let(:article) { create(:article, title: "A Custom Event Article", tag_list: tag.name, published: true) }
@@ -148,19 +157,24 @@ RSpec.describe "Events" do
           article # force article creation in DB so it can be queried
         end
 
-        it "renders the articles with their tags successfully without throwing NoMethodError" do
+        it "renders the articles as native crayons-story cards with their tags without throwing NoMethodError" do
           get event_path(published_event.event_name_slug, published_event.event_variation_slug)
 
           expect(response).to have_http_status(:success)
-          expect(response.body).to include("A Custom Event Article")
-          expect(response.body).to include(article.path)
-          expect(response.body).to include("##{tag.name}")
+          doc = Nokogiri::HTML(response.body)
+          story_card = doc.at_css("#feed-container.substories .crayons-story")
+          expect(story_card).to be_present
+          expect(story_card.text).to include("A Custom Event Article", "##{tag.name}")
+          expect(story_card.at_css("a[href='#{article.path}'], a[href$='#{article.path}']")).to be_present
+          expect(story_card.at_css("a[href='/t/#{tag.name}']")).to be_present
+          expect(response.body).to include("feedPreviewCards", "localizeArticleDates")
+          expect(response.body).not_to include("articleModerationTools")
         end
 
-        it "batches article authors, skips unrendered article columns, and avoids duplicate tag/signup queries" do
+        it "batches story card associations, skips body columns, and avoids duplicate tag/signup queries" do
           second_author = create(:user)
           second_article = create(
-            :article, user: second_author, title: "Second Event Article", tag_list: tag.name, published: true,
+            :article, user: second_author, title: "Second Event Article", tag_list: tag.name, published: true
           )
           viewer = create(:user)
           login_as(viewer)
@@ -179,20 +193,42 @@ RSpec.describe "Events" do
           expect(response.body).to include(
             CGI.escapeHTML(article.user.name),
             CGI.escapeHTML(second_article.user.name),
+            "articleModerationTools",
           )
 
           article_queries = queries.grep(/FROM "articles"/)
           expect(article_queries.size).to eq(1)
-          expect(article_queries.first).not_to include("body_markdown", "processed_html", "SELECT \"articles\".*")
+          expect(article_queries.first).not_to include("body_markdown", "processed_html", 'SELECT "articles".*')
 
-          author_queries = queries.grep(/FROM "users" WHERE "users"\."id" IN/)
-          expect(author_queries.size).to eq(1)
-          expect(queries.grep(/FROM "users" WHERE "users"\."id" = \$1 LIMIT/)).to be_empty
-
+          expect(queries.grep(/FROM "users" WHERE "users"\."id" IN/)).to be_empty
+          expect(queries.grep(/FROM "context_notes"/).size).to eq(1)
           expect(queries.grep(/FROM "tags" INNER JOIN "taggings"/).size).to eq(1)
           expect(queries.grep(/FROM "event_signups"/).size).to eq(1)
         end
+
+        it "renders organization metadata and preloads organizations in a single batch when signed out" do
+          org_one = create(:organization, name: "Event Org One")
+          org_two = create(:organization, name: "Event Org Two")
+          create(:article, organization: org_one, title: "Org One Post", tag_list: tag.name, published: true)
+          create(:article, organization: org_two, title: "Org Two Post", tag_list: tag.name, published: true)
+
+          queries = []
+          callback = lambda { |_name, _start, _finish, _id, payload|
+            sql = payload[:sql].to_s
+            queries << sql unless payload[:name] == "SCHEMA" || sql.match?(/\A(BEGIN|COMMIT|SAVEPOINT|RELEASE)/)
+          }
+
+          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+            get event_path(published_event.event_name_slug, published_event.event_variation_slug)
+          end
+
+          expect(response).to have_http_status(:success)
+          expect(response.body).to include("Event Org One", "Event Org Two")
+          expect(queries.grep(/FROM "organizations" WHERE "organizations"\."id" IN/).size).to eq(1)
+          expect(queries.grep(/FROM "organizations" WHERE "organizations"\."id" = \$1/)).to be_empty
+        end
       end
+      # rubocop:enable RSpec/NestedGroups
     end
 
     context "when an event allows tagged articles" do
@@ -227,15 +263,14 @@ RSpec.describe "Events" do
                                     start_time: 1.hour.ago, end_time: 1.hour.from_now)
         live_event.tags << tag
 
-        event_author = create(:user)
-        tagged_low = create(:article, user: event_author, event: live_event, title: "Tagged Lower Score",
+        tagged_low = create(:article, event: live_event, title: "Tagged Lower Score",
                                       tag_list: tag.name, published: true, hotness_score: 10)
-        tagged_high = create(:article, user: create(:user), event: live_event, title: "Tagged Top Score",
+        tagged_high = create(:article, event: live_event, title: "Tagged Top Score",
                                        published: true, hotness_score: 100)
-        create(:article, user: event_author, event: live_event, title: "Unpublished Event Draft", published: false)
-        create(:article, user: event_author, event: live_event, title: "Scheduled Future Event Post",
+        create(:article, event: live_event, title: "Unpublished Event Draft", published: false)
+        create(:article, event: live_event, title: "Scheduled Future Event Post",
                          published: true, published_at: 2.hours.from_now)
-        create(:article, user: create(:user), title: "General Community Post", tag_list: tag.name, published: true)
+        create(:article, title: "General Community Post", tag_list: tag.name, published: true)
 
         get event_path(live_event.event_name_slug, live_event.event_variation_slug)
 
@@ -243,14 +278,16 @@ RSpec.describe "Events" do
         body = response.body
         doc = Nokogiri::HTML(body)
         expect(body.index("event-articles-container")).to be < body.index("feed-container")
-        expect(doc.at_css("#event-articles-container").css(".article-title").map(&:text)).to eq(
-          [tagged_high.title, tagged_low.title],
-        )
-        expect(doc.at_css("#feed-container").css(".article-title").map(&:text)).to eq(["General Community Post"])
+        event_titles = doc.at_css("#event-articles-container.substories")
+          .css(".crayons-story__title").map { |el| el.text.strip }
+        community_titles = doc.at_css("#feed-container.substories")
+          .css(".crayons-story__title").map { |el| el.text.strip }
+        expect(event_titles).to eq([tagged_high.title, tagged_low.title])
+        expect(community_titles).to eq(["General Community Post"])
         expect(body).not_to include("Unpublished Event Draft", "Scheduled Future Event Post")
       end
 
-      it "renders quickie (status) posts in tweet-style feed cards alongside full articles" do
+      it "renders quickie (status) posts in native crayons-story cards alongside full articles" do
         live_event = create(:event, published: true, allow_articles: true, title: "Quickie Event",
                                     start_time: 1.hour.ago, end_time: 1.hour.from_now)
         quickie_author = create(:user, username: "quickiedev", name: "Quickie Dev")
@@ -268,16 +305,19 @@ RSpec.describe "Events" do
 
         expect(response).to have_http_status(:success)
         doc = Nokogiri::HTML(response.body)
-        status_card = doc.at_css(".event-feed-item--status")
-        article_card = doc.at_css(".event-feed-item--article")
+        cards = doc.css("#event-articles-container.substories .crayons-story")
+        status_card = cards.detect { |card| card.at_css(".crayons-story__body-status") }
+        article_card = cards.detect { |card| card.at_css(".crayons-story__body-full_post") }
 
-        expect(status_card.text).to include("@quickiedev", "Keynote just kicked off!", "Loving the live demo.")
-        expect(status_card.at_css(".event-feed-item__preview img")["src"]).to include("demo.png")
-        expect(status_card.at_css(".event-feed-item__tags")).to be_nil
-        expect(article_card.text).to include("@longformdev", "Deep Dive Recap", "#ruby", "Article")
+        expect(status_card.text).to include("Quickie Dev", "Keynote just kicked off!", "Loving the live demo.")
+        expect(status_card.at_css("a[href='/quickiedev']")).to be_present
+        expect(status_card.at_css(".crayons-story__contentpreview img")["src"]).to include("demo.png")
+        expect(status_card.at_css(".crayons-story__tags")).to be_nil
+        expect(article_card.text).to include("Longform Dev", "Deep Dive Recap", "#ruby")
+        expect(article_card.at_css(".crayons-story__tags a[href='/t/ruby']")).to be_present
       end
 
-      it "batches authors across event and community articles without loading body columns" do
+      it "batches story card associations across event and community articles without loading body columns" do
         live_event = create(:event, published: true, allow_articles: true, title: "Batched Summit",
                                     start_time: 1.hour.ago, end_time: 1.hour.from_now)
         live_event.tags << tag
@@ -295,8 +335,9 @@ RSpec.describe "Events" do
         end
 
         expect(response).to have_http_status(:success)
-        expect(queries.grep(/FROM "users" WHERE "users"\."id" IN/).size).to eq(1)
+        expect(queries.grep(/FROM "users" WHERE "users"\."id" IN/)).to be_empty
         expect(queries.grep(/FROM "users" WHERE "users"\."id" = \$1 LIMIT/)).to be_empty
+        expect(queries.grep(/FROM "context_notes"/).size).to eq(1)
         expect(queries.grep(/FROM "articles"/).join("\n")).not_to include(
           "body_markdown", "processed_html", 'SELECT "articles".*'
         )
@@ -344,7 +385,7 @@ RSpec.describe "Events" do
 
     context "when requesting an event that delegates to a page" do
       let(:delegated_page) { create(:page, slug: "delegated-page") }
-      let!(:delegated_event) { create(:event, published: true, delegate_to_page: true, page: delegated_page) }
+      let(:delegated_event) { create(:event, published: true, delegate_to_page: true, page: delegated_page) }
 
       it "redirects to the delegated page's path" do
         get event_path(delegated_event.event_name_slug, delegated_event.event_variation_slug)
@@ -353,40 +394,34 @@ RSpec.describe "Events" do
     end
 
     context "when requesting a challenge event" do
-      let!(:challenge_event) { create(:event, published: true, type_of: :challenge, title: "Game Jam Challenge") }
+      let(:challenge_event) { create(:event, published: true, type_of: :challenge, title: "Game Jam Challenge") }
 
-      it "renders legacy data body_markdown when the body column is blank" do
+      it "renders the challenge template and prefers body_markdown over legacy data", :aggregate_failures do
         challenge_event.update!(data: { "body_markdown" => "Legacy **rules**" })
         get event_path(challenge_event.event_name_slug, challenge_event.event_variation_slug)
-        expect(response.body).to include("<strong>rules</strong>")
-      end
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include(
+          "Challenges", challenge_event.title, "Challenge Status:", "<strong>rules</strong>"
+        )
 
-      it "prefers the body_markdown column over legacy data" do
-        challenge_event.update!(body_markdown: "New **agenda**", data: { "body_markdown" => "Legacy **rules**" })
-        get event_path(challenge_event.event_name_slug, challenge_event.event_variation_slug)
-        expect(response.body).to include("<strong>agenda</strong>")
-        expect(response.body).not_to include("Legacy")
-      end
-
-      it "renders the challenge template" do
+        challenge_event.update!(body_markdown: "New **agenda**")
         get event_path(challenge_event.event_name_slug, challenge_event.event_variation_slug)
         expect(response).to have_http_status(:success)
-        expect(response.body).to include("Challenges")
-        expect(response.body).to include(challenge_event.title)
-        expect(response.body).to include("Challenge Status:")
+        expect(response.body).to include("<strong>agenda</strong>")
+        expect(response.body).not_to include("Legacy")
       end
     end
 
     context "when requesting a meetup or conference event" do
       let(:org) { create(:organization, name: "Dev Community Org") }
-      let!(:meetup_event) do
+      let(:meetup_event) do
         create(:event, published: true, type_of: :meetup, title: "Boston Builders Meetup",
                        primary_stream_url: nil, organization: org,
                        body_markdown: "## Agenda\n\nNetworking and lightning talks.",
                        data: { "location" => "Boston, MA", "format" => "in-person",
                                "registration_url" => "https://example.com/rsvp" })
       end
-      let!(:conference_event) do
+      let(:conference_event) do
         create(:event, published: true, type_of: :conference, title: "Global Dev Summit",
                        primary_stream_url: "https://youtube.com/watch?v=abcdefghijk",
                        data: { "location" => "Austin, TX", "website_url" => "javascript:alert(1)" })
@@ -417,21 +452,22 @@ RSpec.describe "Events" do
     end
 
     context "when an event has owned pages and optional showcase" do
-      let!(:stream_event) do
+      let(:stream_event) do
         create(:event, published: true, type_of: :live_stream, title: "Stream Event",
                        event_name_slug: "stream-evt", event_variation_slug: "2026")
       end
-      let!(:challenge_event) do
+      let(:challenge_event) do
         create(:event, published: true, type_of: :challenge, title: "Challenge Event",
                        event_name_slug: "challenge-evt", event_variation_slug: "2026")
       end
-      let!(:conf_event) do
+      let(:conf_event) do
         create(:event, published: true, type_of: :conference, title: "Conf Event",
                        event_name_slug: "conf-evt", event_variation_slug: "2026",
                        description: "Conference summary")
       end
 
-      it "renders custom pages as tabs past the first Overview view without altering the default view" do
+      it "renders custom pages as tabs without altering Overview and serves hidden pages directly",
+         :aggregate_failures do
         schedule = create(:page, event: conf_event, slug: conf_event.page_slug_for("schedule"),
                                  title: "Schedule", body_markdown: "## Day 1 Schedule", position: 1)
         create(:page, event: conf_event, slug: conf_event.page_slug_for("hidden"),
@@ -453,11 +489,6 @@ RSpec.describe "Events" do
         expect(response).to have_http_status(:success)
         expect(response.body).to include("Day 1 Schedule", schedule.title, conf_event.title)
         expect(response.body).not_to include("aria-current=&quot;page&quot;")
-      end
-
-      it "serves hidden non-navigation event pages directly at their custom path" do
-        create(:page, event: conf_event, slug: conf_event.page_slug_for("hidden"),
-                      title: "Hidden Notes", body_markdown: "Internal agenda", show_in_navigation: false)
 
         get event_custom_page_path(conf_event.event_name_slug, conf_event.event_variation_slug, "hidden")
         expect(response).to have_http_status(:success)
@@ -468,7 +499,7 @@ RSpec.describe "Events" do
         [
           [stream_event, "Live Stream", "player-container-post-#{stream_event.id}"],
           [challenge_event, "Challenge Details", "Challenge Status:"],
-          [conf_event, "Event Details", I18n.t("views.events.gathering.register_heading")],
+          [conf_event, "Event Details", "Conference summary"],
         ].each do |evt, expected_native_tab, expected_native_marker|
           create(:page, event: evt, slug: evt.page_slug_for("readme"), title: "Event Showcase",
                         body_markdown: "## Welcome Showcase for #{evt.title}", position: 0)
@@ -547,74 +578,57 @@ RSpec.describe "Events" do
     end
 
     context "when requesting a draft event" do
-      context "as a logged out user" do
-        it "raises a 404 RoutingError as if it does not exist" do
-          expect do
-            get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
-          end.to raise_error(ActionController::RoutingError, "Not Found")
-        end
-      end
-
-      context "as a regular logged in user" do
-        let(:regular_user) { create(:user) }
-
-        before { login_as(regular_user) }
-
-        it "raises a 404 RoutingError to maintain draft secrecy" do
-          expect do
-            get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
-          end.to raise_error(ActionController::RoutingError, "Not Found")
-        end
-      end
-
-      context "as an admin" do
-        let(:admin) { create(:user, :super_admin) }
-
-        before { login_as(admin) }
-
-        it "renders the show view with an unpublished warning banner" do
+      it "returns 404 to signed-out and regular users and renders an unpublished warning banner to admins",
+         :aggregate_failures do
+        expect do
           get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
+        end.to raise_error(ActionController::RoutingError, "Not Found")
 
-          expect(response).to have_http_status(:success)
-          expect(response.body).to include("This event is not published!")
-          expect(response.body).to include("Edit Event")
-        end
+        login_as(create(:user))
+        expect do
+          get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
+        end.to raise_error(ActionController::RoutingError, "Not Found")
+
+        login_as(create(:user, :super_admin))
+        get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("This event is not published!")
+        expect(response.body).to include("Edit Event")
       end
     end
 
     context "when an event does not exist" do
-      context "and a matching page does not exist" do
-        it "raises an ActiveRecord::RecordNotFound implicitly handled as a 404" do
-          expect do
-            get "/events/does-not-exist/version"
-          end.to raise_error(ActiveRecord::RecordNotFound)
-        end
+      let(:fallback_page) do
+        create(:page, slug: "events/midnight/april-2-2026", body_markdown: "This is the fallback midnight event page")
       end
 
-      context "and a matching page exists" do
-        let!(:fallback_page) do
-          create(:page, slug: "events/midnight/april-2-2026", body_markdown: "This is the fallback midnight event page")
-        end
+      it "raises ActiveRecord::RecordNotFound when no matching fallback page exists" do
+        expect do
+          get "/events/does-not-exist/version"
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
 
-        it "renders the page instead of raising a 404" do
-          get "/events/midnight/april-2-2026"
+      it "renders a matching fallback page instead of raising a 404" do
+        fallback_page
 
-          expect(response).to have_http_status(:success)
-          expect(response.body).to include("This is the fallback midnight event page")
-        end
+        get "/events/midnight/april-2-2026"
 
-        it "blocks fallback pages belonging to an unpublished event for non-admins" do
-          draft_owner = create(:event, published: false, event_name_slug: "draft-fb", event_variation_slug: "2026")
-          fallback_page.update_columns(event_id: draft_owner.id, slug: "events/hidden-slug/2026")
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("This is the fallback midnight event page")
+      end
 
-          expect do
-            get "/events/hidden-slug/2026"
-          end.to raise_error(ActionController::RoutingError, "Not Found")
+      it "blocks fallback pages belonging to an unpublished event for non-admins" do
+        draft_owner = create(:event, published: false, event_name_slug: "draft-fb", event_variation_slug: "2026")
+        fallback_page.update_columns(event_id: draft_owner.id, slug: "events/hidden-slug/2026")
 
-          login_as(create(:user, :super_admin))
+        expect do
           get "/events/hidden-slug/2026"
-          expect(response).to have_http_status(:success)
-        end
+        end.to raise_error(ActionController::RoutingError, "Not Found")
+
+        login_as(create(:user, :super_admin))
+        get "/events/hidden-slug/2026"
+        expect(response).to have_http_status(:success)
       end
     end
   end

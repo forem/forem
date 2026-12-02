@@ -118,4 +118,44 @@ RSpec.describe AgentSessionRenderers::MarkdownRenderer do
       end.to raise_error(ArgumentError, /invalid byte sequence/)
     end
   end
+
+  describe "native transcript sanitization parity" do
+    let(:transcript_markdown) do
+      <<~MARKDOWN
+        ## Result
+
+        Text with a [link](https://example.com) and <span data-drop="1" onclick="x()">inline</span> [REDACTED].
+
+        ```ruby
+        def f; end
+        ```
+
+        <svg><path d="M0 0"/></svg>
+      MARKDOWN
+    end
+
+    it "renders the same HTML with and without the native sanitizer" do
+      native_html = described_class.render(transcript_markdown)
+
+      allow(ForemNative).to receive(:sanitize_transcript_html).and_return(nil)
+      legacy_html = described_class.render(transcript_markdown)
+
+      expect(native_html).to be_html_safe
+      expect(native_html.to_str).to eq(legacy_html.to_str)
+      fragment = Nokogiri::HTML.fragment(native_html)
+      expect(fragment.css("[onclick], [data-drop], svg")).to be_empty
+      expect(native_html).to include('&lt;span data-drop="1" onclick="x()"&gt;')
+    end
+
+    it "strips unsafe link protocols identically with and without the native sanitizer" do
+      native_html = described_class.render("[bad](javascript:alert(1))")
+
+      allow(ForemNative).to receive(:sanitize_transcript_html).and_return(nil)
+      legacy_html = described_class.render("[bad](javascript:alert(1))")
+
+      expect(native_html).to be_html_safe
+      expect(native_html.to_str).to eq(legacy_html.to_str)
+      expect(native_html).not_to include("javascript:")
+    end
+  end
 end

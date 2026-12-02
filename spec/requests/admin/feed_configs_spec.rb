@@ -131,19 +131,115 @@ RSpec.describe "/admin/advanced/feed_configs" do
         expect(response.body).to include("##{top_config.id}</a>")
       end
 
-      it "batches bucket stats and pool queries without N+1 or pagination COUNT(*) queries", :aggregate_failures do
+      it "batches bucket stats and pool queries without N+1, SELECT *, or pagination COUNT(*) queries",
+         :aggregate_failures do
         stub_const("Admin::FeedConfigsController::PER_PAGE", 2)
         create(:feed_config, targeting_bucket: FeedConfig::BUCKET_DIGEST, feed_success_score: 12.0)
 
         queries = collect_feed_config_queries { get admin_feed_configs_path }
 
         expect(response).to have_http_status(:ok)
-        expect(queries.size).to eq(4)
+        expect(queries.size).to eq(3)
         expect(queries.grep(/SELECT COUNT\(\*\) FROM/i)).to be_empty
+        expect(queries.grep(/SELECT "feed_configs"\.\*/i)).to be_empty
         expect(response.body).to include("page=2")
       end
 
-      it "skips active pool queries when mode=archived", :aggregate_failures do
+      it "caches dashboard summary across index filters/sorts and show, invalidating on create and destroy",
+         :aggregate_failures do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+        version_key = Admin::FeedConfigsController::DASHBOARD_SUMMARY_VERSION_CACHE_KEY
+        key_prefix = Admin::FeedConfigsController::DASHBOARD_SUMMARY_CACHE_KEY_PREFIX
+
+        cold_queries = collect_feed_config_queries { get admin_feed_configs_path }
+        expect(response).to have_http_status(:ok)
+        expect(cold_queries.size).to eq(3)
+        initial_version = memory_cache.read(version_key)
+        expect(memory_cache.exist?("#{key_prefix}/#{initial_version}")).to be(true)
+
+        warm_index_queries = collect_feed_config_queries do
+          get admin_feed_configs_path(filter: top_config.targeting_bucket, sort: "newest")
+        end
+        expect(response).to have_http_status(:ok)
+        expect(warm_index_queries.size).to eq(1)
+        expect(response.body).to include("Feed Config ##{top_config.id}")
+
+        warm_show_queries = collect_feed_config_queries { get admin_feed_config_path(top_config) }
+        expect(response).to have_http_status(:ok)
+        expect(warm_show_queries.size).to eq(1)
+        expect(response.body).to include("Best in #{top_config.targeting_bucket}")
+
+        post_resource
+        created_version = memory_cache.read(version_key)
+        expect(created_version).not_to eq(initial_version)
+        expect(collect_feed_config_queries { get admin_feed_configs_path }.size).to eq(3)
+
+        delete admin_feed_config_path(other_config)
+        destroyed_version = memory_cache.read(version_key)
+        expect(destroyed_version).not_to eq(created_version)
+        # Simulate a late cache fill from an earlier generation; current generation must still miss.
+        memory_cache.write("#{key_prefix}/#{created_version}", { stale: true })
+        expect(collect_feed_config_queries { get admin_feed_configs_path }.size).to eq(3)
+        expect(response.body).not_to include("##{other_config.id}</a>")
+
+        # Verify unauthorized users remain blocked on index and show even when the summary cache is warm.
+        sign_out super_admin
+        sign_in create(:user)
+        expect { get admin_feed_configs_path }.to raise_error(Pundit::NotAuthorizedError)
+        expect { get admin_feed_config_path(top_config) }.to raise_error(Pundit::NotAuthorizedError)
+      end
+
+      it "invalidates cached summary counts when archive_stale_configs! crosses a page boundary",
+         :aggregate_failures do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+        stub_const("Admin::FeedConfigsController::PER_PAGE", 1)
+        stub_const("FeedConfig::ARCHIVE_TOP_LIMIT", 0)
+        create(:feed_config, archived: true, feed_success_score: 40.0)
+        stale_config = create(:feed_config, created_at: 3.days.ago, feed_success_score: 10.0)
+
+        get admin_feed_configs_path(mode: "archived")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("page=2")
+
+        FeedConfig.archive_stale_configs!
+
+        get admin_feed_configs_path(mode: "archived")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("page=2")
+
+        get admin_feed_configs_path(mode: "archived", page: 2)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("##{stale_config.id}</a>")
+      end
+
+      it "invalidates cached summary counts when model-level creation crosses a page boundary",
+         :aggregate_failures do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+        stub_const("Admin::FeedConfigsController::PER_PAGE", 2)
+        FeedConfig.where(id: [top_config.id, other_config.id]).update_all(
+          targeting_bucket: FeedConfig.targeting_buckets.fetch(FeedConfig::BUCKET_FEED_CASUAL_USER),
+        )
+
+        get admin_feed_configs_path(mode: "all")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("page=2")
+
+        created_config = FeedConfig.select_for_feed(targeting_bucket: FeedConfig::BUCKET_DIGEST)
+        expect(created_config.targeting_bucket).to eq(FeedConfig::BUCKET_DIGEST)
+
+        get admin_feed_configs_path(mode: "all")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("page=2")
+
+        get admin_feed_configs_path(mode: "all", page: 2)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("##{created_config.id}</a>")
+      end
+
+      it "skips active pool badges when mode=archived", :aggregate_failures do
         create(:feed_config, archived: true, feed_success_score: 80.0, feed_impressions_count: 500)
 
         queries = collect_feed_config_queries { get admin_feed_configs_path(mode: "archived") }

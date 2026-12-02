@@ -12,8 +12,8 @@ RSpec.describe Deliverable do
     end)
   end
 
-  def built_message(to:, customerio_options: nil)
-    DeliverableTestMailer.with(to: to, customerio_options: customerio_options).test_email.message
+  def built_message(to:, customerio_options: nil, **params)
+    DeliverableTestMailer.with(to: to, customerio_options: customerio_options, **params).test_email.message
   end
 
   context "when CUSTOMERIO_APP_KEY is not configured" do
@@ -112,6 +112,14 @@ RSpec.describe Deliverable do
       message = built_message(to: "stranger@example.com")
       expect(message.delivery_method).to be_a(DeliveryMethods::CustomerIo)
       expect(message.delivery_method.settings[:identifiers]).to eq(email: "stranger@example.com")
+    end
+
+    it "keys a recipient who is no longer a user by the Customer.io id passed in" do
+      FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG)
+
+      message = built_message(to: "deleted@example.com", customerio_id: "core-42")
+
+      expect(message.delivery_method.settings[:identifiers]).to eq(id: "core-42")
     end
 
     it "matches the recipient user case-insensitively" do

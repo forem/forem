@@ -156,6 +156,7 @@ document.ready.then(() => {
     'post_sidebar',
     'post_sidebar_secondary',
     'post_fixed_bottom',
+    'agent_post',
   ];
   const targetedTagPlacements = [
     'post_fixed_bottom',
@@ -169,6 +170,8 @@ document.ready.then(() => {
     'feed_first',
     'feed_second',
     'feed_third',
+    'agent_post',
+    'agent_page',
   ];
 
   if (targetedTagPlacements.includes(select.value)) {

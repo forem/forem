@@ -58,6 +58,7 @@ RSpec.describe "/admin/content_manager/tags" do
       expect(role_queries.size).to eq(1)
       expect(user_role_join_queries).to be_empty
       expect(tag_row_queries.size).to eq(1)
+      expect(queries.grep(/SELECT COUNT\(\*\) FROM "tags"/i)).to be_empty
 
       rows = Nokogiri::HTML(response.body).css("tbody tr").to_h do |tr|
         cells = tr.css("td").map { |td| td.text.strip }
@@ -80,6 +81,76 @@ RSpec.describe "/admin/content_manager/tags" do
       end
       expect(rows[tag_a.name]).to eq("true")
       expect(rows[tag_b.name]).to eq("true")
+    end
+
+    it "filters tags case-insensitively using the i_cont predicate" do
+      create(:tag, name: "ruby")
+      create(:tag, name: "python")
+
+      get admin_tags_path, params: { q: { name_i_cont: "RuBy" } }
+
+      expect(response).to have_http_status(:ok)
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[name_i_cont]"]')).to be_present
+      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
+      expect(tag_names).to contain_exactly("ruby")
+    end
+
+    it "maps the legacy name_cont key onto name_i_cont so old URLs keep the filter" do
+      create(:tag, name: "ruby")
+      create(:tag, name: "python")
+
+      get admin_tags_path, params: { q: { name_cont: "RuBy" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[name_i_cont]"]')["value"]).to eq("RuBy")
+      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
+      expect(tag_names).to contain_exactly("ruby")
+    end
+
+    it "prefers an explicit name_i_cont over the legacy name_cont key" do
+      create(:tag, name: "ruby")
+      create(:tag, name: "python")
+
+      get admin_tags_path, params: { q: { name_cont: "ruby", name_i_cont: "PYTHON" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[name_i_cont]"]')["value"]).to eq("PYTHON")
+      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
+      expect(tag_names).to contain_exactly("python")
+    end
+
+    it "paginates without COUNT(*) queries and preserves filter params across pages" do
+      stub_const("Admin::TagsController::PER_PAGE", 2)
+      create(:tag, name: "rubya", taggings_count: 30)
+      create(:tag, name: "rubyb", taggings_count: 20)
+      create(:tag, name: "rubyc", taggings_count: 10)
+
+      queries = []
+      callback = lambda do |_name, _start, _finish, _id, payload|
+        next if payload[:name] == "SCHEMA" || payload[:cached]
+
+        queries << payload[:sql]
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get admin_tags_path, params: { q: { name_i_cont: "ruby", s: "taggings_count desc" } }
+      end
+
+      expect(queries.grep(/SELECT COUNT\(\*\) FROM "tags"/i)).to be_empty
+
+      page1_html = Nokogiri::HTML(response.body)
+      expect(page1_html.css("tbody tr td:first-child").map { |td| td.text.strip }).to eq(%w[rubya rubyb])
+      next_link = page1_html.at_css('nav.admin-pagination a[rel="next"]')
+      expect(next_link["href"]).to include("page=2").and include("name_i_cont")
+      expect(page1_html.at_css('nav.admin-pagination a[rel="prev"]')).to be_nil
+
+      get next_link["href"]
+
+      page2_html = Nokogiri::HTML(response.body)
+      expect(page2_html.css("tbody tr td:first-child").map { |td| td.text.strip }).to eq(%w[rubyc])
+      expect(page2_html.at_css('nav.admin-pagination a[rel="prev"]')).to be_present
+      expect(page2_html.at_css('nav.admin-pagination a[rel="next"]')).to be_nil
     end
   end
 

@@ -1,11 +1,5 @@
 require "rails_helper"
 
-RSpec.shared_examples "#delivers_via_smtp_by_default" do
-  it "uses SMTP delivery when Customer.io is not configured" do
-    expect(email.message.delivery_method).not_to be_a(DeliveryMethods::CustomerIo)
-  end
-end
-
 RSpec.describe NotifyMailer do
   let(:user)      { create(:user, :without_profile) }
   let(:user2)     { create(:user, :without_profile) }
@@ -13,20 +7,49 @@ RSpec.describe NotifyMailer do
   let(:organization) { create(:organization) }
   let(:comment) { create(:comment, user_id: user.id, commentable: article) }
   let(:token) { "secret" }
+  let(:from_email_address) { "custom_noreply@example.com" }
+  let(:reply_to_email_address) { "custom_reply@example.com" }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+    return super(:article, *traits, with_main_image: false, **options) if name == :article
+
+    super
+  end
+
+  before do
+    allow(Settings::SMTP).to receive_messages(
+      provided_minimum_settings?: true,
+      from_email_address: from_email_address,
+      reply_to_email_address: reply_to_email_address,
+    )
+  end
+
+  def expect_default_email_headers_and_smtp(mail, unsubscribe: false)
+    expect(mail.from).to eq([from_email_address])
+    expected_from = "#{Settings::Community.community_name} <#{from_email_address}>"
+    expect(mail["from"].value).to eq(expected_from)
+    expect(mail["reply_to"].value).to eq(reply_to_email_address)
+    expect(mail.message.delivery_method).not_to be_a(DeliveryMethods::CustomerIo)
+
+    return unless unsubscribe
+
+    list_unsubscribe = mail["List-Unsubscribe"].value
+    expect(list_unsubscribe).to start_with("<")
+    expect(list_unsubscribe).to end_with(">")
+    expect(list_unsubscribe).to include("/email_subscriptions/unsubscribe?ut=")
+    expect(mail["List-Unsubscribe-Post"].value).to eq("List-Unsubscribe=One-Click")
+  end
 
   describe "#new_reply_email" do
     let(:email) { described_class.with(comment: comment).new_reply_email }
 
-    include_examples "#renders_proper_email_headers"
-    include_examples "#renders_one_click_unsubscribe_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, unsubscribe headers, subject, receiver, and uses SMTP", :aggregate_failures do
       expected_subject = "#{comment.user.name} replied to your #{comment.parent_type}"
+      expect_default_email_headers_and_smtp(email, unsubscribe: true)
       expect(email.subject).to eq(expected_subject)
       expect(email.to).to eq([comment.user.email])
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -58,15 +81,11 @@ RSpec.describe NotifyMailer do
 
     before { user2.follow(user) }
 
-    include_examples "#renders_proper_email_headers"
-    include_examples "#renders_one_click_unsubscribe_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, unsubscribe headers, subject, receiver, and uses SMTP", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email, unsubscribe: true)
       expect(email.subject).to eq("#{user2.name} just followed you on #{Settings::Community.community_name}")
       expect(email.to).to eq([user.email])
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -97,25 +116,19 @@ RSpec.describe NotifyMailer do
       let(:comment_mention) { create(:mention, user: user2, mentionable: comment) }
       let(:email) { described_class.with(mention: comment_mention).new_mention_email }
 
-      include_examples "#renders_proper_email_headers"
-      include_examples "#renders_one_click_unsubscribe_headers"
-
-      it "renders proper subject and receiver", :aggregate_failures do
+      it "renders proper headers, unsubscribe headers, subject, receiver, and uses SMTP", :aggregate_failures do
+        expect_default_email_headers_and_smtp(email, unsubscribe: true)
         expect(email.subject).to eq("#{comment.user.name} just mentioned you in their comment")
         expect(email.to).to eq([user2.email])
       end
-
-      include_examples "#delivers_via_smtp_by_default"
     end
 
     context "when mentioning in an article" do
       let(:article_mention) { create(:mention, user: user2, mentionable: article) }
       let(:email) { described_class.with(mention: article_mention).new_mention_email }
 
-      include_examples "#renders_proper_email_headers"
-      include_examples "#renders_one_click_unsubscribe_headers"
-
-      it "renders proper subject and receiver", :aggregate_failures do
+      it "renders proper headers, unsubscribe headers, subject, receiver, and uses SMTP", :aggregate_failures do
+        expect_default_email_headers_and_smtp(email, unsubscribe: true)
         expect(email.subject).to eq("#{article.user.name} just mentioned you in their post")
         expect(email.to).to eq([user2.email])
       end
@@ -153,15 +166,11 @@ RSpec.describe NotifyMailer do
   describe "#unread_notifications_email" do
     let(:email) { described_class.with(user: user).unread_notifications_email }
 
-    include_examples "#renders_proper_email_headers"
-    include_examples "#renders_one_click_unsubscribe_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, unsubscribe headers, subject, receiver, and uses SMTP", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email, unsubscribe: true)
       expect(email.subject).to eq("🔥 You have 0 unread notifications on #{Settings::Community.community_name}")
       expect(email.to).to eq([user.email])
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -211,14 +220,11 @@ RSpec.describe NotifyMailer do
   describe "#video_upload_complete_email" do
     let(:email) { described_class.with(article: article).video_upload_complete_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("Your video upload is complete")
       expect(email.to).to eq([article.user.email])
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -246,11 +252,8 @@ RSpec.describe NotifyMailer do
 
     before { article.update_columns(favorited_by_user_id: leader.id, favorited_at: Time.current) }
 
-    include_examples "#renders_proper_email_headers"
-    include_examples "#renders_one_click_unsubscribe_headers"
-    include_examples "#delivers_via_smtp_by_default"
-
-    it "renders proper subject, receiver, gem explanation, and pass-it-on invitation", :aggregate_failures do
+    it "renders proper headers, subject, receiver, gem details, and uses SMTP", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email, unsubscribe: true)
       expect(email.subject).to eq("💎 Your post was picked as a gem")
       expect(email.to).to eq([user.email])
       expect(email.html_part.body).to include("Gems are rare")
@@ -352,15 +355,18 @@ RSpec.describe NotifyMailer do
       )
     end
 
-    include_examples "#renders_proper_email_headers"
-    include_examples "#renders_one_click_unsubscribe_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, body, and uses SMTP", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email, unsubscribe: true)
       expect(email.subject).to eq("You just got a badge")
       expect(email.to).to eq([user.email])
+      expect(email.html_part.body).to include("/#{user.username}")
+      expect(email.html_part.body).to include("/hey?ahoy_click=true&t=")
+      expect(email.html_part.body).to include("Hello <a")
+      expect(email.html_part.body).to include("/hey")
+      expect(email.text_part.body).to include(URL.user(user))
+      expect(email.text_part.body).to include("Hello Yoho")
+      expect(email.text_part.body).not_to include("/hey")
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -386,47 +392,21 @@ RSpec.describe NotifyMailer do
       end
     end
 
-    context "when rendering the HTML email for badge w/o credits" do
-      it "includes the user URL, click tracking parameters, and rewarding_context_message in the email",
-         :aggregate_failures do
-        expect(email.html_part.body).to include("/#{user.username}")
-        expect(email.html_part.body).to include("/hey?ahoy_click=true&t=")
-        expect(email.html_part.body).to include("Hello <a")
-        expect(email.html_part.body).to include("/hey")
-      end
-
-      it "does not include the nil rewarding_context_message in the email" do
+    context "when rewarding_context_message is blank" do
+      it "omits a nil rewarding_context_message from HTML and text emails", :aggregate_failures do
         allow(badge_achievement).to receive(:rewarding_context_message).and_return(nil)
 
         expect(email.html_part.body).not_to include("Hello <a")
         expect(email.html_part.body).not_to include("/hey")
-      end
-
-      it "does not include the empty rewarding_context_message in the email" do
-        allow(badge_achievement).to receive(:rewarding_context_message).and_return("")
-
-        expect(email.html_part.body).not_to include("Hello <a")
-        expect(email.html_part.body).not_to include("/hey")
-      end
-    end
-
-    context "when rendering the text email" do
-      it "includes the user URL and rewarding_context_message in the email", :aggregate_failures do
-        expect(email.text_part.body).to include(URL.user(user))
-        expect(email.text_part.body).to include("Hello Yoho")
-        expect(email.text_part.body).not_to include("/hey")
-      end
-
-      it "does not include the nil rewarding_context_message in the email" do
-        allow(badge_achievement).to receive(:rewarding_context_message).and_return(nil)
-
         expect(email.text_part.body).not_to include("Hello Yoho")
         expect(email.text_part.body).not_to include("/hey")
       end
 
-      it "does not include the empty rewarding_context_message in the email" do
+      it "omits an empty rewarding_context_message from HTML and text emails", :aggregate_failures do
         allow(badge_achievement).to receive(:rewarding_context_message).and_return("")
 
+        expect(email.html_part.body).not_to include("Hello <a")
+        expect(email.html_part.body).not_to include("/hey")
         expect(email.text_part.body).not_to include("Hello Yoho")
         expect(email.text_part.body).not_to include("/hey")
       end
@@ -440,7 +420,7 @@ RSpec.describe NotifyMailer do
         badge_achievement.save!
       end
 
-      it "processes internal links correctly in the HTML email" do
+      it "processes internal and external links without adding UTM parameters to internal links", :aggregate_failures do
         doc = Nokogiri::HTML(email.html_part.body.to_s)
         internal_link = doc.at_xpath("//a[contains(text(), 'Internal Link')]")
         expect(internal_link).not_to be_nil
@@ -451,10 +431,11 @@ RSpec.describe NotifyMailer do
         expect(href).to include("s=")
         expect(href).to include("u=")
         expect(href).not_to include("/ahoy/click")
-      end
 
-      it "processes external links correctly in the HTML email" do
-        doc = Nokogiri::HTML(email.html_part.body.to_s)
+        uri = Addressable::URI.parse(href)
+        query_params = uri.query_values || {}
+        expect(query_params.keys).not_to include("utm_source", "utm_medium", "utm_campaign")
+
         external_link = doc.at_xpath("//a[contains(text(), 'External Link')]")
         expect(external_link).not_to be_nil
         href = external_link["href"]
@@ -464,15 +445,6 @@ RSpec.describe NotifyMailer do
         expect(href).to include("u=")
         expect(href).to include(CGI.escape("https://externaldomain.com/path"))
         expect(href).not_to eq("https://externaldomain.com/path")
-      end
-
-      it "does not add UTM parameters to internal links" do
-        doc = Nokogiri::HTML(email.html_part.body.to_s)
-        internal_link = doc.at_xpath("//a[contains(text(), 'Internal Link')]")
-        href = internal_link["href"]
-        uri = Addressable::URI.parse(href)
-        query_params = uri.query_values || {}
-        expect(query_params.keys).not_to include("utm_source", "utm_medium", "utm_campaign")
       end
     end
   end
@@ -490,15 +462,12 @@ RSpec.describe NotifyMailer do
     end
     let(:email) { described_class.with(email_params).feedback_message_resolution_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, tracks feedback metadata, and uses SMTP", :aggregate_failures do
+      user # Instantiate user to pre-generate welcome email
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("#{Settings::Community.community_name} Report Status Update")
       expect(email.to).to eq([user.email])
-    end
 
-    it "tracks the feedback message ID and email_type as the UTM campaign after delivery", :aggregate_failures do
-      user # Instantiate user to pre-generate welcome email
       allow(ForemInstance).to receive(:smtp_enabled?).and_return(true)
       assert_emails 1 do
         email.deliver_now
@@ -508,8 +477,6 @@ RSpec.describe NotifyMailer do
       expect(last_message.feedback_message_id).to eq(feedback_message.id)
       expect(last_message.utm_campaign).to eq("Reporter")
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -533,15 +500,12 @@ RSpec.describe NotifyMailer do
   describe "#feedback_response_email" do
     let(:email) { described_class.with(email_to: user.email).feedback_response_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject, receiver, and body", :aggregate_failures do
+    it "renders proper headers, subject, receiver, body, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("Thanks for your report on #{Settings::Community.community_name}")
       expect(email.to).to eq([user.email])
       expect(email.html_part.body).to include("Thank you for flagging content")
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -572,14 +536,11 @@ RSpec.describe NotifyMailer do
     end
     let(:email) { described_class.with(email_params).user_contact_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("Buddy")
       expect(email.to).to eq([user.email])
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -603,9 +564,8 @@ RSpec.describe NotifyMailer do
   describe "#account_deleted_email" do
     let(:email) { described_class.with(name: user.name, email: user.email).account_deleted_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject, receiver, and contact email", :aggregate_failures do
+    it "renders proper headers, subject, receiver, contact email, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("#{Settings::Community.community_name} - Account Deletion Confirmation")
       expect(email.to).to eq([user.email])
       expect(email.html_part.body).to include(ForemInstance.contact_email)
@@ -637,8 +597,6 @@ RSpec.describe NotifyMailer do
       end
     end
 
-    include_examples "#delivers_via_smtp_by_default"
-
     context "when routed through Customer.io" do
       before do
         allow(ApplicationConfig).to receive(:[]).and_call_original
@@ -664,13 +622,10 @@ RSpec.describe NotifyMailer do
       described_class.with(user: user, token: token).account_deletion_requested_email
     end
 
-    include_examples "#renders_proper_email_headers"
-
-    it "includes contact email" do
+    it "renders proper headers, includes contact email, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.html_part.body).to include(ForemInstance.contact_email)
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -698,15 +653,12 @@ RSpec.describe NotifyMailer do
       described_class.with(name: user.name, email: user.email, org_name: organization.name).organization_deleted_email
     end
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject, receiver, and contact email", :aggregate_failures do
+    it "renders proper headers, subject, receiver, contact email, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("#{Settings::Community.community_name} - Organization Deletion Confirmation")
       expect(email.to).to eq([user.email])
       expect(email.html_part.body).to include(ForemInstance.contact_email)
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -732,9 +684,8 @@ RSpec.describe NotifyMailer do
   describe "#export_email" do
     let(:email) { described_class.with(email: user.email, attachment: "attachment").export_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject, receiver, zip attachment, and no one-click unsubscribe headers", :aggregate_failures do
+    it "renders proper headers, subject, receiver, zip attachment, and uses SMTP", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email["List-Unsubscribe"]).to be_nil
       expect(email["List-Unsubscribe-Post"]).to be_nil
       expect(email.subject).to include("export of your content is ready")
@@ -743,8 +694,6 @@ RSpec.describe NotifyMailer do
       expected_filename = "devto-export-#{Date.current.iso8601}.zip"
       expect(email.attachments[0].filename).to eq(expected_filename)
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -774,14 +723,11 @@ RSpec.describe NotifyMailer do
       described_class.with(user: user, tag: tag, channel_slug: "javascript-4l67").tag_moderator_confirmation_email
     end
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("Congrats! You're now a moderator for ##{tag.name}")
       expect(email.to).to eq([user.email])
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -811,14 +757,11 @@ RSpec.describe NotifyMailer do
       described_class.with(user: user, subforem: subforem).subforem_moderator_confirmation_email
     end
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("Congrats! You're now a moderator for #{subforem.domain}")
       expect(email.to).to eq([user.email])
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -845,9 +788,8 @@ RSpec.describe NotifyMailer do
   describe "#trusted_role_email" do
     let(:email) { described_class.with(user: user).trusted_role_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expected_subject = "Congrats! You're now a \"trusted\" user on #{Settings::Community.community_name}!"
       expect(email.subject).to eq(expected_subject)
       expect(email.to).to eq([user.email])
@@ -877,8 +819,6 @@ RSpec.describe NotifyMailer do
         expect(email.body.encoded).to include(subforem.domain)
       end
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do
@@ -921,9 +861,8 @@ RSpec.describe NotifyMailer do
   describe "#base_subscriber_role_email" do
     let(:email) { described_class.with(user: user).base_subscriber_role_email }
 
-    include_examples "#renders_proper_email_headers"
-
-    it "renders proper subject and receiver", :aggregate_failures do
+    it "renders proper headers, subject, receiver, and uses SMTP by default", :aggregate_failures do
+      expect_default_email_headers_and_smtp(email)
       expected_subject = "Congrats! You're now subscribed to DEV++"
       expect(email.subject).to eq(expected_subject)
       expect(email.to).to eq([user.email])
@@ -949,8 +888,6 @@ RSpec.describe NotifyMailer do
         expect(email.body.encoded).to include(subforem.domain)
       end
     end
-
-    include_examples "#delivers_via_smtp_by_default"
 
     context "when routed through Customer.io" do
       before do

@@ -2139,7 +2139,7 @@
         "tags": [
           "billboard_campaigns"
         ],
-        "description": "Update a billboard campaign's name, caps, end date, or `ideal_daily_impressions` titration target.\n        Modifying a campaign that governs an approved or Event-owned billboard requires the `modify_approved`\n        Billboard sub-permission.",
+        "description": "Update a billboard campaign's name, caps, end date, or `ideal_daily_impressions` titration target.\n        Modifying a campaign that governs an approved or Event-owned billboard requires the `modify_approved`\n        Billboard sub-permission. Saving an already-expired `expires_at` or a cap already reached by the\n        campaign's billboards immediately unapproves all approved member billboards and purges affected caches.",
         "parameters": [
 
         ],
@@ -2451,7 +2451,9 @@
                       "post_comments_mid",
                       "digest_first",
                       "digest_second",
-                      "external_feed"
+                      "external_feed",
+                      "agent_post",
+                      "agent_page"
                     ],
                     "nullable": true
                   },
@@ -3208,7 +3210,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).",
+        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.",
         "operationId": "getEvents",
         "parameters": [
           {
@@ -3226,6 +3228,45 @@
                 "meetup",
                 "conference"
               ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Set to `top_level` to return only root events.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "top_level"
+              ]
+            }
+          },
+          {
+            "name": "members",
+            "in": "query",
+            "required": false,
+            "description": "Set to `true` to expand `sub_events`, `parent_events`, and `schedule`.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "parent_event_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter to sub-events belonging to the given parent event ID.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "child_event_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter to parent events containing the given sub-event ID.",
+            "schema": {
+              "type": "integer"
             }
           }
         ],
@@ -3250,7 +3291,7 @@
         "tags": [
           "events"
         ],
-        "description": "Create a new event. Requires administrator privileges.\n\nSuccessful writes log `api_event_create` with the actor and target ids in the admin API audit log.",
+        "description": "Create a new event. Requires administrator privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to link hierarchy relationships atomically.\n\nSuccessful writes log `api_event_create` with the actor and target ids in the admin API audit log.",
         "operationId": "createEvent",
         "parameters": [
 
@@ -3288,7 +3329,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a single event by ID.",
+        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.",
         "operationId": "getEventById",
         "parameters": [
           {
@@ -3319,7 +3360,7 @@
         "tags": [
           "events"
         ],
-        "description": "Update an existing event. Requires administrator privileges.\n\nSuccessful writes log `api_event_update` with the actor and target ids in the admin API audit log.",
+        "description": "Update an existing event. Requires administrator privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to synchronize hierarchy relationships atomically.\n\nSuccessful writes log `api_event_update` with the actor and target ids in the admin API audit log.",
         "operationId": "updateEvent",
         "parameters": [
           {
@@ -3376,6 +3417,168 @@
         "responses": {
           "204": {
             "description": "Event deleted"
+          }
+        }
+      }
+    },
+    "/api/events/{event_id}/memberships": {
+      "get": {
+        "summary": "Retrieve event hierarchy memberships and schedule",
+        "tags": [
+          "events"
+        ],
+        "security": [
+
+        ],
+        "description": "Retrieve an event's parent events, sub-events, and live/upcoming/past schedule hero resolution.",
+        "operationId": "getEventMemberships",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event hierarchy memberships",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventMembershipsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Attach a sub-event to a parent event",
+        "tags": [
+          "events"
+        ],
+        "description": "Attach an existing event as a sub-event of the given parent event. Requires administrator privileges.\nEnforces self-reference, duplicate, cycle, and maximum depth safeguards.\n\nSuccessful writes log `api_event_membership_create` in the admin API audit log.",
+        "operationId": "createEventMembership",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the parent event.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Event membership created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventMembership"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventMembershipInput"
+              }
+            }
+          },
+          "description": "Sub-event membership attributes."
+        }
+      }
+    },
+    "/api/events/{event_id}/memberships/{id}": {
+      "patch": {
+        "summary": "Update a sub-event membership",
+        "tags": [
+          "events"
+        ],
+        "description": "Update ordering, track/role label, or featured flag on a sub-event membership. Requires administrator privileges.\n\nSuccessful writes log `api_event_membership_update` in the admin API audit log.",
+        "operationId": "updateEventMembership",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the parent event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event membership.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event membership updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventMembership"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventMembershipInput"
+              }
+            }
+          },
+          "description": "Updated membership attributes."
+        }
+      },
+      "delete": {
+        "summary": "Detach a sub-event from a parent event",
+        "tags": [
+          "events"
+        ],
+        "description": "Remove the membership link between a parent event and a sub-event without deleting either event. Requires administrator privileges.\n\nSuccessful writes log `api_event_membership_destroy` in the admin API audit log.",
+        "operationId": "deleteEventMembership",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the parent event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event membership.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Event membership deleted"
           }
         }
       }
@@ -4067,6 +4270,138 @@
           },
           "404": {
             "description": "Organization not found"
+          }
+        }
+      }
+    },
+    "/api/organizations/{organization_id}/article_reactions": {
+      "get": {
+        "summary": "List reactions on an organization's articles",
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "getOrganizationArticleReactions",
+        "description": "Requires the org_article_reactions organization feature and organization admin access. Lists public reactions on the organization's published articles in the current subforem, newest first (created_at, then id). Reading list saves and privileged moderation reactions are never included. Results reflect current reactions, not an event log: removed reactions and reactions from deleted users disappear. Page size is capped at 100 (blank or non-positive values use 30); pages past 1000 return an empty array. Responses are never cached.",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "article_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Only reactions on this article; must be a positive integer, otherwise 422. Articles outside the organization return no results."
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only reactions created at or after this RFC 3339 timestamp, which must include a UTC offset (for example 2026-11-18T00:00:00Z)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Article reactions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "article_id",
+                      "category",
+                      "created_at",
+                      "user"
+                    ],
+                    "properties": {
+                      "article_id": {
+                        "type": "integer"
+                      },
+                      "category": {
+                        "type": "string"
+                      },
+                      "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "user": {
+                        "type": "object",
+                        "required": [
+                          "user_id",
+                          "username",
+                          "name",
+                          "github_username",
+                          "twitter_username"
+                        ],
+                        "properties": {
+                          "user_id": {
+                            "type": "integer"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "github_username": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "twitter_username": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Organization admin access or feature access required"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid since timestamp or article_id"
           }
         }
       }
@@ -8599,7 +8934,9 @@
               "post_comments_mid",
               "digest_first",
               "digest_second",
-              "external_feed"
+              "external_feed",
+              "agent_post",
+              "agent_page"
             ],
             "description": "Identifies which area of site layout the ad can appear in"
           },
@@ -9810,6 +10147,352 @@
           "cover_image_url"
         ]
       },
+      "EventSummary": {
+        "description": "Compact event summary with hierarchy membership metadata",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "membership_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "event_name_slug": {
+            "type": "string"
+          },
+          "event_variation_slug": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "type_of": {
+            "type": "string",
+            "enum": [
+              "live_stream",
+              "takeover",
+              "other",
+              "challenge",
+              "meetup",
+              "conference"
+            ]
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "primary_stream_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "bg_color_hex": {
+            "type": "string",
+            "nullable": true
+          },
+          "cover_image_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "banner_image_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "live",
+              "upcoming",
+              "ended"
+            ]
+          },
+          "position": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
+          },
+          "featured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "event_name_slug",
+          "event_variation_slug",
+          "path",
+          "type_of",
+          "start_time",
+          "end_time",
+          "published",
+          "status"
+        ]
+      },
+      "EventScheduleSummary": {
+        "description": "Live and upcoming sub-event schedule summary for a parent event",
+        "type": "object",
+        "properties": {
+          "hero_state": {
+            "type": "string",
+            "enum": [
+              "live",
+              "upcoming",
+              "past",
+              "empty"
+            ]
+          },
+          "hero_sub_event": {
+            "$ref": "#/components/schemas/EventSummary",
+            "nullable": true
+          },
+          "live_count": {
+            "type": "integer"
+          },
+          "upcoming_count": {
+            "type": "integer"
+          },
+          "past_count": {
+            "type": "integer"
+          },
+          "total_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hero_state",
+          "live_count",
+          "upcoming_count",
+          "past_count",
+          "total_count"
+        ]
+      },
+      "EventMembership": {
+        "description": "Many-to-many parent/child relationship between two events",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "parent_event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "child_event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "child_event": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "title": {
+                "type": "string"
+              },
+              "event_name_slug": {
+                "type": "string"
+              },
+              "event_variation_slug": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "nullable": true
+              },
+              "type_of": {
+                "type": "string",
+                "enum": [
+                  "live_stream",
+                  "takeover",
+                  "other",
+                  "challenge",
+                  "meetup",
+                  "conference"
+                ]
+              },
+              "start_time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end_time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "primary_stream_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "bg_color_hex": {
+                "type": "string",
+                "nullable": true
+              },
+              "cover_image_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "banner_image_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "upcoming",
+                  "ended"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "parent_event_id",
+          "child_event_id",
+          "position",
+          "featured",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "EventMembershipInput": {
+        "description": "Parameters to attach or update a sub-event membership",
+        "type": "object",
+        "properties": {
+          "event_membership": {
+            "type": "object",
+            "properties": {
+              "child_event_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "position": {
+                "type": "integer",
+                "description": "Ordering index within the parent event. On POST, omitting position appends after existing sub-events; on PATCH, omitting position preserves the existing order."
+              },
+              "role": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 64
+              },
+              "featured": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        },
+        "required": [
+          "event_membership"
+        ]
+      },
+      "EventMembershipsResponse": {
+        "description": "Full hierarchy and categorized sub-event schedule for an event",
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hero_state": {
+            "type": "string",
+            "enum": [
+              "live",
+              "upcoming",
+              "past",
+              "empty"
+            ]
+          },
+          "hero_sub_event": {
+            "$ref": "#/components/schemas/EventSummary",
+            "nullable": true
+          },
+          "live_sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "upcoming_sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "past_sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "parent_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          }
+        },
+        "required": [
+          "event_id",
+          "hero_state",
+          "live_sub_events",
+          "upcoming_sub_events",
+          "past_sub_events",
+          "sub_events",
+          "parent_events"
+        ]
+      },
       "Event": {
         "description": "Representation of an event",
         "type": "object",
@@ -9858,6 +10541,12 @@
           "published": {
             "type": "boolean"
           },
+          "elevated": {
+            "type": "boolean"
+          },
+          "priority_elevation": {
+            "type": "boolean"
+          },
           "allow_articles": {
             "type": "boolean"
           },
@@ -9868,6 +10557,16 @@
           "bg_color_hex": {
             "type": "string",
             "nullable": true
+          },
+          "banner_image_url": {
+            "type": "string",
+            "nullable": true,
+            "description": "Wide page banner image URL (1600x320, 5:1)."
+          },
+          "social_image_url": {
+            "type": "string",
+            "nullable": true,
+            "description": "Social sharing (og:image) and event card image URL (1200x630, 1.91:1)."
           },
           "broadcast_config": {
             "type": "string",
@@ -9911,6 +10610,35 @@
             "type": "string",
             "nullable": true
           },
+          "parent_event_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "sub_event_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "parent_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/EventScheduleSummary"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -9953,6 +10681,10 @@
                 "type": "string",
                 "nullable": true
               },
+              "body_markdown": {
+                "type": "string",
+                "nullable": true
+              },
               "full_details": {
                 "type": "string",
                 "nullable": true,
@@ -9966,9 +10698,22 @@
                 "type": "boolean",
                 "default": false
               },
+              "elevated": {
+                "type": "boolean",
+                "default": false
+              },
+              "priority_elevation": {
+                "type": "boolean",
+                "default": false,
+                "description": "Prioritize this event first (chronologically) in the elevated homepage sidebar section. Setting this to true also marks the event as elevated."
+              },
               "allow_articles": {
                 "type": "boolean",
                 "default": false
+              },
+              "bg_color_hex": {
+                "type": "string",
+                "nullable": true
               },
               "start_time": {
                 "type": "string",
@@ -9993,9 +10738,60 @@
                 "type": "integer",
                 "nullable": true
               },
+              "cover_image": {
+                "type": "string",
+                "format": "binary",
+                "nullable": true,
+                "description": "Social sharing (og:image) and event card image upload (1200x630, 1.91:1; multipart/form-data)."
+              },
+              "banner_image": {
+                "type": "string",
+                "format": "binary",
+                "nullable": true,
+                "description": "Wide page banner image upload (1600x320, 5:1; multipart/form-data)."
+              },
               "tag_list": {
                 "type": "string",
                 "nullable": true
+              },
+              "parent_event_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "sub_event_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "sub_event_memberships": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "child_event_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "role": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "featured": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "child_event_id"
+                  ]
+                }
               },
               "data": {
                 "type": "object",

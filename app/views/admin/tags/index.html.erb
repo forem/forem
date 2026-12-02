@@ -15,7 +15,7 @@
 
   <div class="m-auto">
     <%= search_form_for(@q, url: admin_tags_path, class: "inline-flex") do |f| %>
-      <%= f.search_field(:name_cont, aria: { label: "Search" }, class: "crayons-textfield") %>
+      <%= f.search_field(:name_i_cont, aria: { label: "Search" }, class: "crayons-textfield") %>
       <% if params.dig(:q, :supported_eq) %>
         <%= f.hidden_field(:supported_eq) %>
       <% else %>
@@ -30,7 +30,7 @@
   </div>
 </div>
 
-<%= paginate @tags %>
+<%= render "pagination" %>
 
 <table class="crayons-table" width="100%">
   <thead>
@@ -55,4 +55,4 @@
   </tbody>
 </table>
 
-<%= paginate @tags %>
+<%= render "pagination" %>
