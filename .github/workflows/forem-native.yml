@@ -47,6 +47,7 @@ on:
       - "app/views/articles/show.html.erb"
       - "app/views/comments/delete_confirm.html.erb"
       - "app/views/comments/index.html.erb"
+      - "app/views/layouts/_main_nav.html.erb"
       - "app/views/organizations/_header.html.erb"
       - "app/views/shared/_billboard.html.erb"
       - "app/views/sitemaps/**"
@@ -72,6 +73,7 @@ on:
       - "app/queries/billboards/filtered_ads_query.rb"
       - "app/sanitizers/feed_markdown_scrubber.rb"
       - "app/sanitizers/rendered_markdown_scrubber.rb"
+      - "app/sanitizers/svg_icon_scrubber.rb"
       - "app/serializers/homepage/article_serializer.rb"
       - "app/services/agent_pages/config.rb"
       - "app/services/agent_pages/html_converter.rb"
@@ -168,6 +170,7 @@ on:
       - "spec/requests/stories/feeds_spec.rb"
       - "spec/requests/user/user_show_spec.rb"
       - "spec/sanitizers/rendered_markdown_scrubber_spec.rb"
+      - "spec/sanitizers/svg_icon_scrubber_spec.rb"
       - "spec/serializers/homepage/article_serializer_spec.rb"
       - "spec/services/agent_pages/**"
       - "spec/services/agent_session_parsers/redaction_metadata_spec.rb"
@@ -498,6 +501,9 @@ jobs:
             raise "Unexpected shorten_comment_urls!" unless ForemNative.shorten_comment_urls("<p><a href=\"https://example.com\">https://example.com</a></p>") == "<p><a href=\"https://example.com\">example.com</a></p>"
             raise "Unexpected comment_html_has_content!" unless ForemNative.comment_html_has_content("<p>Hi</p>") == true && ForemNative.comment_html_has_content("<p>   </p>") == false && ForemNative.comment_html_has_content("<p>\u00A0</p>").nil? && ForemNative.comment_html_has_content("<p title=\"<img src=x>\"></p>").nil?
             raise "Unexpected count_mentioned_user_links!" unless ForemNative.count_mentioned_user_links("<p><a class=\"mentioned-user\" href=\"/a\">@a</a></p>") == 1 && ForemNative.count_mentioned_user_links("<p>none</p>") == 0 && ForemNative.count_mentioned_user_links("<p>x</p><body class=\"mentioned-user\"></body>").nil?
+            raise "Unexpected svg_safe_attribute_value!" unless ForemNative.svg_safe_attribute_value("xmlns", "http://www.w3.org/2000/svg") == true && ForemNative.svg_safe_attribute_value("fill", "javascript:alert(1)") == false && ForemNative.svg_safe_attribute_value("fill", "caféjavascript:alert(1)").nil?
+            raise "Unexpected sanitize_svg_icon!" unless ForemNative.sanitize_svg_icon("<svg viewbox=\"0 0 24 24\" onload=\"1\"><clippath id=\"c\"><path d=\"M0 0\"/></clippath></svg>") == "<svg viewBox=\"0 0 24 24\"><clipPath id=\"c\"><path d=\"M0 0\"></path></clipPath></svg>" && ForemNative.sanitize_svg_icon("<svg><path.foo/></svg>").nil?
+            raise "Unexpected valid_svg_icon!" unless ForemNative.valid_svg_icon("<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0\"/></svg>") == true && ForemNative.valid_svg_icon("<svg onload=\"1\"></svg>") == false && ForemNative.valid_svg_icon("<svg></svg>&#32;").nil? && ForemNative.valid_svg_icon("<body><svg></svg></body>").nil?
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 

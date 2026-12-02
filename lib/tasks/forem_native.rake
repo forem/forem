@@ -118,6 +118,7 @@ namespace :forem_native do
     benchmark_rss_sanitize
     benchmark_rendered_markdown_sanitize
     benchmark_comment_article_html
+    benchmark_svg_icon_sanitize
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4728,6 +4729,59 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
       puts "\n=== #{label} (50 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark SvgIconScrubber (sanitize_svg_icon, valid_svg_icon, svg_safe_attribute_value)"
+  task benchmark_svg_icon_sanitize: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    repo_svgs = Dir[Rails.root.join("app/assets/images/twemoji/*.svg").to_s].first(25).map { |p| File.read(p) }
+    raise "No repository SVG icons found!" if repo_svgs.empty?
+
+    legacy_sanitize = lambda do |svg|
+      fragment = Loofah.html5_fragment(svg)
+      fragment.children.each { |child| child.remove unless child.element? && child.name == "svg" }
+      fragment.scrub!(SvgIconScrubber.new)
+      fragment.to_html.strip
+    end
+    legacy_valid = lambda do |svg|
+      SvgIconScrubber.__send__(:legacy_valid_svg?, svg)
+    end
+
+    benchmarks = [
+      [
+        "sanitize_svg_icon (25 sidebar SVG icons)",
+        -> { repo_svgs.map { |svg| legacy_sanitize.call(svg) } },
+        -> { repo_svgs.map { |svg| ForemNative.sanitize_svg_icon(svg) } },
+      ],
+      [
+        "valid_svg_icon (25 sidebar SVG icons)",
+        -> { repo_svgs.map { |svg| legacy_valid.call(svg) } },
+        -> { repo_svgs.map { |svg| ForemNative.valid_svg_icon(svg) } },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|

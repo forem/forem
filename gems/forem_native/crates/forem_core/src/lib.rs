@@ -51,6 +51,7 @@ pub mod spam;
 pub mod stories_feed;
 pub mod story_card;
 pub mod svg;
+pub mod svg_sanitize;
 pub mod syntax;
 pub(crate) mod syntax_data;
 pub mod text;

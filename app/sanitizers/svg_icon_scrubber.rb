@@ -34,24 +34,41 @@ class SvgIconScrubber < Loofah::Scrubber
   def self.sanitize(svg)
     return "" if svg.blank?
 
-    fragment = Loofah.html5_fragment(svg.to_s)
+    raw = svg.to_s
+    (defined?(ForemNative) && ForemNative.sanitize_svg_icon(raw)) || legacy_sanitize(raw)
+  end
+
+  def self.legacy_sanitize(raw)
+    fragment = Loofah.html5_fragment(raw)
     fragment.children.each do |child|
       child.remove unless child.element? && child.name == "svg"
     end
     fragment.scrub!(new)
     fragment.to_html.strip
   end
+  private_class_method :legacy_sanitize
 
   def self.valid_svg?(svg)
     return false if svg.blank?
 
-    fragment = Loofah.html5_fragment(svg.to_s)
+    raw = svg.to_s
+    if defined?(ForemNative)
+      native = ForemNative.valid_svg_icon(raw)
+      return native unless native.nil?
+    end
+
+    legacy_valid_svg?(raw)
+  end
+
+  def self.legacy_valid_svg?(raw)
+    fragment = Loofah.html5_fragment(raw)
     element_children = fragment.children.select(&:element?)
     return false unless element_children.size == 1 && element_children.first.name == "svg"
     return false if fragment.children.any? { |child| child.text? && child.text.strip.present? }
 
     valid_subtree?(element_children.first)
   end
+  private_class_method :legacy_valid_svg?
 
   def self.valid_subtree?(root)
     root.traverse do |node|
@@ -82,6 +99,15 @@ class SvgIconScrubber < Loofah::Scrubber
   private_class_method :qualified_attribute_name
 
   def self.safe_attribute_value?(name, value)
+    if defined?(ForemNative)
+      native = ForemNative.svg_safe_attribute_value(name.to_s, value.to_s)
+      return native unless native.nil?
+    end
+
+    legacy_safe_attribute_value?(name, value)
+  end
+
+  def self.legacy_safe_attribute_value?(name, value)
     normalized = value.to_s.strip
     return normalized == SVG_NAMESPACE if name == "xmlns"
 
@@ -91,6 +117,7 @@ class SvgIconScrubber < Loofah::Scrubber
 
     true
   end
+  private_class_method :legacy_safe_attribute_value?
 
   def initialize
     super

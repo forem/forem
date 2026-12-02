@@ -10958,6 +10958,37 @@ fn count_mentioned_user_links(html: RString) -> Option<usize> {
     forem_core::comment_html::count_mentioned_user_links(text)
 }
 
+fn svg_safe_attribute_value(name: RString, value: RString) -> Option<bool> {
+    if !name.is_utf8_compatible_encoding() || !value.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls during borrow.
+    let name_str = std::str::from_utf8(unsafe { name.as_slice() }).ok()?;
+    let value_str = std::str::from_utf8(unsafe { value.as_slice() }).ok()?;
+    forem_core::svg_sanitize::svg_safe_attribute_value(name_str, value_str)
+}
+
+fn sanitize_svg_icon(ruby: &Ruby, svg: RString) -> Option<RString> {
+    if !svg.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let sanitized = {
+        // SAFETY: Pure Rust slice read only; dropped before allocating Ruby string.
+        let text = std::str::from_utf8(unsafe { svg.as_slice() }).ok()?;
+        forem_core::svg_sanitize::sanitize_svg_icon(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn valid_svg_icon(svg: RString) -> Option<bool> {
+    if !svg.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls during borrow.
+    let text = std::str::from_utf8(unsafe { svg.as_slice() }).ok()?;
+    forem_core::svg_sanitize::valid_svg_icon(text)
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -11884,5 +11915,11 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         "count_mentioned_user_links",
         function!(count_mentioned_user_links, 1),
     )?;
+    native_mod.define_singleton_method(
+        "svg_safe_attribute_value",
+        function!(svg_safe_attribute_value, 2),
+    )?;
+    native_mod.define_singleton_method("sanitize_svg_icon", function!(sanitize_svg_icon, 1))?;
+    native_mod.define_singleton_method("valid_svg_icon", function!(valid_svg_icon, 1))?;
     Ok(())
 }
