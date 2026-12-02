@@ -187,5 +187,5 @@ group :test do
   gem "zonebie", "~> 0.6.1" # Runs your tests in a random timezone
 end
 
-gem "neighbor", "~> 0.5.2"
+gem "neighbor", "~> 1.2"
 gem "forem_native", path: "gems/forem_native"
