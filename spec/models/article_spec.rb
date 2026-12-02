@@ -1084,6 +1084,12 @@ RSpec.describe Article do
                                             published: true)
         expect(long_title_article.slug.length).to be <= 106
       end
+
+      it "keeps the title text in the slug when the first 100 characters have no space" do
+        long_word_article = build(:article, title: "#{'a' * 110} tail", published: true)
+        long_word_article.validate
+        expect(long_word_article.slug).to start_with("a" * 100)
+      end
     end
 
     describe "#tag" do
