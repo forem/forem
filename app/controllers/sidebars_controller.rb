@@ -38,18 +38,27 @@ class SidebarsController < ApplicationController
 
       Event.published.elevated.includes(:page, :organization, :user)
         .where("end_time >= ?", now)
+        .order(priority_elevation: :desc)
         .order(Arel.sql(live_stream_priority), start_time: :asc, id: :asc)
         .limit(UPCOMING_EVENTS_LIMIT + 1)
         .to_a
     end
 
     active_events = cached_events.select { |event| event.end_time.blank? || event.end_time >= now }
-    @featured_live_stream = active_events.detect do |event|
-      event.live_stream? && event.live?(now) && helpers.sidebar_event_stream_embed_url(event).present?
+    embeddable_live_ids = active_events.each_with_object({}) do |event, map|
+      if event.live_stream? && event.live?(now) && helpers.sidebar_event_stream_embed_url(event).present?
+        map[event.id] = true
+      end
     end
-    if @featured_live_stream
-      active_events = [@featured_live_stream] + active_events.reject { |event| event.id == @featured_live_stream.id }
+    active_events = active_events.sort_by do |event|
+      [
+        event.priority_elevation? ? 0 : 1,
+        embeddable_live_ids[event.id] ? 0 : 1,
+        event.start_time || Time.zone.at(0),
+        event.id,
+      ]
     end
+    @featured_live_stream = active_events.detect { |event| embeddable_live_ids[event.id] }
     @has_more_upcoming_events = active_events.size > UPCOMING_EVENTS_LIMIT
     @upcoming_events = active_events.first(UPCOMING_EVENTS_LIMIT)
   end

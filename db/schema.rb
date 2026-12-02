@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_202600) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -859,6 +859,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_202600) do
     t.bigint "organization_id"
     t.bigint "page_id"
     t.string "primary_stream_url"
+    t.boolean "priority_elevation", default: false, null: false
     t.text "processed_html"
     t.boolean "published", default: false
     t.datetime "start_time", null: false

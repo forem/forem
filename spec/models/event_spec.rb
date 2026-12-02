@@ -209,6 +209,35 @@ RSpec.describe Event do
     end
   end
 
+  describe "priority_elevation and elevated flag synchronization" do
+    it "automatically enables elevated when priority_elevation is set to true", :aggregate_failures do
+      event = create(:event, elevated: false, priority_elevation: true)
+
+      expect(event.priority_elevation).to be(true)
+      expect(event.elevated).to be(true)
+      expect(described_class.priority_elevated).to include(event)
+      expect(described_class.elevated).to include(event)
+    end
+
+    it "clears priority_elevation when elevated is explicitly disabled", :aggregate_failures do
+      event = create(:event, elevated: true, priority_elevation: true)
+
+      event.update!(elevated: false)
+
+      expect(event.reload.elevated).to be(false)
+      expect(event.priority_elevation).to be(false)
+    end
+
+    it "keeps elevated true when only priority_elevation is disabled", :aggregate_failures do
+      event = create(:event, elevated: true, priority_elevation: true)
+
+      event.update!(priority_elevation: false)
+
+      expect(event.reload.elevated).to be(true)
+      expect(event.priority_elevation).to be(false)
+    end
+  end
+
   describe "#bust_upcoming_events_cache" do
     let(:memory_store) { ActiveSupport::Cache.lookup_store(:memory_store) }
 

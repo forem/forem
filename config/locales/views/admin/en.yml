@@ -796,6 +796,7 @@ en:
             one: "+1 nested (view event)"
             other: "+%{count} nested (view event)"
           featured: "Featured"
+          priority_elevated: "Priority Elevated"
           shared_parents:
             one: "In 1 parent"
             other: "Shared in %{count} parents"
@@ -816,6 +817,8 @@ en:
           current_organization: "Currently linked: %{name} (/%{slug})"
           allow_articles: "Allow Articles"
           allow_articles_description: "Allow articles to be tagged directly to this event and displayed on the event page once the event starts."
+          priority_elevation: "Priority Elevation"
+          priority_elevation_description: "Shows this event first (chronologically) in the elevated homepage sidebar above regular elevated events. Automatically enables Elevated."
           time_zone: "Display Time Zone"
           time_zone_description: "Optional IANA zone (e.g. 'America/New_York', 'UTC')."
           registration_url: "External Registration URL"
@@ -873,6 +876,9 @@ en:
           jump_billboards: "Billboards"
           jump_signups: "Signups"
           allow_articles: "Allow Articles"
+          sidebar_elevation: "Sidebar Elevation"
+          priority_elevated: "Priority Elevated"
+          elevated: "Elevated"
           enabled: "Enabled"
           disabled: "Disabled"
           tagged_articles_count:
