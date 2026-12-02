@@ -2203,15 +2203,19 @@ body.dark-theme {
         max-height: calc(100vh - 2 * var(--layout-padding));
       }
 
-      .sidebar-events-card__header {
+      .sidebar-events-card__header,
+      .sidebar-events-card__footer {
         flex-shrink: 0;
       }
 
       .sidebar-events-card__list {
         overflow-y: auto;
         min-height: 0;
-        border-bottom-left-radius: var(--radius-auto);
-        border-bottom-right-radius: var(--radius-auto);
+
+        &:last-child {
+          border-bottom-left-radius: var(--radius-auto);
+          border-bottom-right-radius: var(--radius-auto);
+        }
       }
     }
   }
@@ -2231,6 +2235,37 @@ body.dark-theme {
     flex-shrink: 0;
     animation: pulse 2s infinite;
   }
+
+  &__list:not(:last-child) .crayons-link--contentful:last-child {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  &__footer {
+    border-top: 1px solid var(--body-bg);
+    border-bottom-left-radius: var(--radius-auto);
+    border-bottom-right-radius: var(--radius-auto);
+  }
+
+  &__more-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--su-1);
+    padding: var(--su-3) var(--su-4);
+    font-size: var(--fs-s);
+    font-weight: var(--fw-medium);
+    color: var(--link-branded-color, var(--accent-brand));
+    text-decoration: none;
+    border-bottom-left-radius: var(--radius-auto);
+    border-bottom-right-radius: var(--radius-auto);
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    &:hover {
+      background: var(--link-bg-hover-alt);
+      color: var(--link-branded-color-hover, var(--accent-brand-darker));
+    }
+  }
 }
 
 .sidebar-event-item {
@@ -2241,6 +2276,14 @@ body.dark-theme {
   text-decoration: none;
   transition: background-color 0.15s ease;
 
+  &--live-stream {
+    border-bottom: 1px solid var(--body-bg);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+
   &__cover {
     width: 100%;
     aspect-ratio: 1200 / 630;
@@ -2250,6 +2293,13 @@ body.dark-theme {
     background: var(--base-10);
     box-shadow: inset 0 0 0 1px var(--card-border);
     margin-bottom: var(--su-1);
+
+    &--banner {
+      aspect-ratio: 5 / 1;
+      min-height: 52px;
+      max-height: 84px;
+      border-bottom: 3px solid var(--event-brand-color, var(--accent-brand));
+    }
   }
 
   &__cover-img {
@@ -2260,8 +2310,25 @@ body.dark-theme {
     transition: transform 0.25s ease;
   }
 
-  &:hover &__cover-img {
+  &:not(&--live-stream):hover &__cover-img {
     transform: scale(1.02);
+  }
+
+  &__player {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: #000;
+    box-shadow: inset 0 0 0 1px var(--card-border);
+  }
+
+  &__iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
   }
 
   &__badges {
@@ -2341,8 +2408,32 @@ body.dark-theme {
     transition: color 0.15s ease;
   }
 
-  &:hover &__title {
+  &__title-link {
+    text-decoration: none;
+
+    &:hover {
+      color: var(--link-color-hover);
+    }
+  }
+
+  &:not(&--live-stream):hover &__title {
     color: var(--link-color-hover);
+  }
+
+  &__description {
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+    color: var(--base-70);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  &__meta {
+    display: flex;
+    flex-direction: column;
+    gap: var(--su-1);
   }
 
   .crayons-link__secondary.sidebar-event-item__secondary {
@@ -2352,11 +2443,35 @@ body.dark-theme {
     padding-top: 0;
     font-size: var(--fs-xs);
     color: var(--card-color-tertiary);
+    min-width: 0;
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  &__host-avatar {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
   }
 
   &__icon {
     flex-shrink: 0;
     opacity: 0.8;
+  }
+
+  &__cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--su-1);
+    width: 100%;
+    margin-top: var(--su-1);
   }
 }
 

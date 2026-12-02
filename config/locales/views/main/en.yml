@@ -82,6 +82,9 @@ en:
             conference: "Conference"
             other: "Event"
           live_badge: "LIVE"
+          hosted_by: "Hosted by %{name}"
+          watch_full_stream: "Join full stream"
+          view_all: "View all events"
         listings:
           heading: Listings
           all: See all
