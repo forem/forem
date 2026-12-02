@@ -81,6 +81,43 @@ RSpec.describe "/admin/content_manager/tags" do
       expect(rows[tag_a.name]).to eq("true")
       expect(rows[tag_b.name]).to eq("true")
     end
+
+    it "filters tags case-insensitively using the i_cont predicate" do
+      create(:tag, name: "ruby")
+      create(:tag, name: "python")
+
+      get admin_tags_path, params: { q: { name_i_cont: "RuBy" } }
+
+      expect(response).to have_http_status(:ok)
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[name_i_cont]"]')).to be_present
+      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
+      expect(tag_names).to contain_exactly("ruby")
+    end
+
+    it "maps the legacy name_cont key onto name_i_cont so old URLs keep the filter" do
+      create(:tag, name: "ruby")
+      create(:tag, name: "python")
+
+      get admin_tags_path, params: { q: { name_cont: "RuBy" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[name_i_cont]"]')["value"]).to eq("RuBy")
+      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
+      expect(tag_names).to contain_exactly("ruby")
+    end
+
+    it "prefers an explicit name_i_cont over the legacy name_cont key" do
+      create(:tag, name: "ruby")
+      create(:tag, name: "python")
+
+      get admin_tags_path, params: { q: { name_cont: "ruby", name_i_cont: "PYTHON" } }
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css('input[name="q[name_i_cont]"]')["value"]).to eq("PYTHON")
+      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
+      expect(tag_names).to contain_exactly("python")
+    end
   end
 
   describe "GET /admin/content_manager/tags/:id" do
