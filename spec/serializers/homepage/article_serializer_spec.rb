@@ -204,6 +204,23 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
       end
     end
 
+    it "preserves mixed ai_disclosure_level values bit-for-bit on the native fast path", :aggregate_failures do
+      Time.use_zone("UTC") do
+        some_ai_article = create(:article, user: user, ai_disclosure_level: :some_ai)
+        auto_ai_article = create(:article, user: user, ai_disclosure_level: :fully_autonomous)
+        ids = [article.id, some_ai_article.id, auto_ai_article.id]
+
+        expected = {
+          result: described_class.serialized_collection_from(relation: Article.where(id: ids).order(:id))
+        }.to_json
+        actual = described_class.serialized_json_from(relation: Article.where(id: ids).order(:id)).to_str
+
+        expect(actual).to eq(expected)
+        expect(JSON.parse(actual)["result"].pluck("ai_disclosure_level"))
+          .to eq(%w[not_disclosed some_ai fully_autonomous])
+      end
+    end
+
     it "falls back transparently for status articles, non-English locales, non-UTC zones, and eager-loading joins",
        :aggregate_failures do
       allow(ForemNative).to receive(:serialize_homepage_articles_json).and_call_original

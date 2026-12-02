@@ -19,7 +19,11 @@ module Homepage
       published_at
       crossposted_at
       type_of
+      ai_disclosure_level
     ].freeze
+    NATIVE_CLASS_NAME_PREFIX = '{"class_name":"Article",'.freeze
+    NATIVE_DEFAULT_AI_PREFIX = '{"ai_disclosure_level":"not_disclosed","class_name":"Article",'.freeze
+    VALID_AI_DISCLOSURE_LEVELS = AiDisclosable::LEVELS.keys.to_set(&:to_s).freeze
 
     # Thin wrapper signaling that a payload is already encoded as `{"result":[...]}` JSON.
     EncodedJson = Struct.new(:json) do
@@ -90,7 +94,9 @@ module Homepage
       end
 
       def serialize_rows_natively(rows)
-        return if rows.any? { |row| row[15] == "status" }
+        return if rows.any? do |row|
+          row[15] == "status" || (row[16] && VALID_AI_DISCLOSURE_LEVELS.exclude?(row[16]))
+        end
 
         users_flat, user_idx_by_id = native_users_payload(rows)
         return unless users_flat
@@ -102,7 +108,7 @@ module Homepage
         reaction_counts_flat, reaction_counts_lens = native_reaction_counts_payload(rows)
         return unless reaction_counts_flat
 
-        ForemNative.serialize_homepage_articles_json(
+        json = ForemNative.serialize_homepage_articles_json(
           articles_flat,
           users_flat,
           orgs_flat,
@@ -112,6 +118,20 @@ module Homepage
           reaction_counts_lens,
           native_config_payload,
         )
+        splice_ai_disclosure_levels(json, rows) if json
+      end
+
+      def splice_ai_disclosure_levels(json, rows)
+        if rows.all? { |row| row[16] == "not_disclosed" }
+          return ForemNative.gsub_literal(json, NATIVE_CLASS_NAME_PREFIX, NATIVE_DEFAULT_AI_PREFIX)
+        end
+
+        idx = -1
+        json.gsub(NATIVE_CLASS_NAME_PREFIX) do
+          level = rows[idx += 1][16]
+          level_json = level ? "\"#{level}\"" : "null"
+          "{\"ai_disclosure_level\":#{level_json},\"class_name\":\"Article\","
+        end
       end
 
       def native_users_payload(rows)
