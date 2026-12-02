@@ -158,10 +158,11 @@ module Deliverable
   end
 
   # People in Customer.io are keyed by MLH Core user id (DEV profiles were
-  # stitched via the dev:<id> anonymous id). Users are never keyed by email --
+  # stitched via the dev:<id> anonymous id). Users are not keyed by email --
   # hold_until_linked waits for the id instead -- so email identifies
-  # recipients who are not users, plus the one email-change case below. A deleted user's mail is keyed by the
-  # id captured before deletion (params[:customerio_id]) when there is one.
+  # recipients who are not users, plus the one email-change case below. A
+  # deleted user's mail is keyed by the id captured before deletion
+  # (params[:customerio_id]) when there is one.
   def customerio_identifiers
     customerio_mlh_uid ? { id: customerio_mlh_uid } : { email: Array(mail.to).first }
   end
