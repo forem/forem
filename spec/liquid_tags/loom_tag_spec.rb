@@ -12,6 +12,9 @@ RSpec.describe LoomTag, type: :liquid_tag do
   let(:loom_url_with_query) do
     "https://loom.com/share/12fb674d39dd4fe281becee7cdbc3cd1?sharedAppSource=personal_library"
   end
+  let(:loom_url_with_timestamp) do
+    "https://www.loom.com/share/12fb674d39dd4fe281becee7cdbc3cd1?t=45&sid=0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+  end
   let(:expected_link) { "https://loom.com/embed/12fb674d39dd4fe281becee7cdbc3cd1" }
 
   let(:invalid_loom_urls) do
@@ -59,6 +62,14 @@ RSpec.describe LoomTag, type: :liquid_tag do
     it "returns Loom embed for valid Loom www URL" do
       stub_network_request(url: www_loom_url)
       embed = generate_embed(www_loom_url).render
+
+      expect(embed).to include("<iframe")
+      expect(embed).to include("src=\"#{expected_link}\"")
+    end
+
+    it "returns Loom embed for a share URL with several query parameters" do
+      stub_network_request(url: loom_url_with_timestamp)
+      embed = generate_embed(loom_url_with_timestamp).render
 
       expect(embed).to include("<iframe")
       expect(embed).to include("src=\"#{expected_link}\"")

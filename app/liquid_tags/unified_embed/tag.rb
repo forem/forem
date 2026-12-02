@@ -42,7 +42,7 @@ module UnifiedEmbed
     end
 
     def self.parse_embed_input(input)
-      stripped_input = ActionController::Base.helpers.strip_tags(input).strip
+      stripped_input = CGI.unescape_html(ActionController::Base.helpers.strip_tags(input)).strip
       parts = stripped_input.split(/\s+/)
       minimal_mode = parts.include?("minimal")
       non_minimal_parts = parts.reject { |part| part == "minimal" }
