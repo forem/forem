@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_174000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_195000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1233,6 +1233,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_174000) do
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "user_id"
     t.index ["mentionable_id", "mentionable_type"], name: "index_mentions_on_mentionable_id_and_mentionable_type"
+    t.index ["mentionable_type", "created_at", "mentionable_id"], name: "index_mentions_on_mentionable_type_created_at_mentionable_id"
     t.index ["user_id", "mentionable_id", "mentionable_type"], name: "index_mentions_on_user_id_and_mentionable_id_mentionable_type", unique: true
   end
 
