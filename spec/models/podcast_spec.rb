@@ -204,6 +204,16 @@ RSpec.describe Podcast do
       expect(podcast.existing_episode(item)).to eq(episode)
     end
 
+    it "doesn't match an episode with the same title from another podcast" do
+      create(:podcast_episode, podcast: create(:podcast), title: "lightalloy's podcast")
+      expect(podcast.existing_episode(item)).to be_nil
+    end
+
+    it "doesn't match an episode with the same website_url from another podcast" do
+      create(:podcast_episode, podcast: create(:podcast), website_url: "https://litealloy.ru")
+      expect(podcast.existing_episode(item)).to be_nil
+    end
+
     it "doesn't determine existing episode if episode link is empty" do
       create(:podcast_episode, podcast: podcast, website_url: "")
       no_link_item = build(:podcast_episode_rss_item, item_attributes.merge(link: ""))
