@@ -2,6 +2,8 @@ module Admin
   class TagsController < Admin::ApplicationController
     layout "admin"
 
+    PER_PAGE = 50
+
     ALLOWED_PARAMS = %i[
       id supported rules_markdown short_summary pretty_name bg_color_hex
       text_color_hex user_id alias_for badge_id requires_approval
@@ -18,8 +20,9 @@ module Admin
     def index
       normalize_legacy_search_params
       @q = Tag.ransack(params[:q])
-      @tags = @q.result.select(:id, :name, :alias_for, :taggings_count).page(params[:page]).per(50).load
-      @moderated_tag_ids = moderated_tag_ids(@tags.map(&:id))
+      @tags = @q.result.select(:id, :name, :alias_for, :taggings_count)
+        .page(params[:page]).per(PER_PAGE).without_count.load
+      @moderated_tag_ids = moderated_tag_ids(@tags.to_a.map(&:id))
     end
 
     def new
