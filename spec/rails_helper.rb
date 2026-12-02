@@ -9,6 +9,7 @@ require "simplecov_json_formatter"
 if ENV["CI"]
   SimpleCov.formatter = SimpleCov::Formatter::JSONFormatter
 end
+SimpleCov.start("rails") unless ENV["COVERAGE"] == "false"
 KnapsackPro::Adapters::RSpecAdapter.bind
 KnapsackPro::Hooks::Queue.before_queue do |_queue_id|
   SimpleCov.command_name("rspec_ci_node_#{KnapsackPro::Config::Env.ci_node_index}")
