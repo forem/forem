@@ -31,7 +31,7 @@ RSpec.describe Mention do
       end
     end
 
-    context "when mentionable is not persisted" do
+    context "when mentionable is invalid" do
       let(:comment) { build(:comment, commentable: nil) }
 
       it "is invalid" do

@@ -169,7 +169,9 @@ RSpec.describe Mentions::CreateAll, type: :service do
 
   it_behaves_like "notifiable failing unrelated validations and has mentions" do
     let(:notifiable) { create(:comment, body_markdown: mention_markdown, user_id: user2.id, commentable: article) }
-    let(:invalidate_notifiable) { ->(record) { record.update_column(:body_markdown, "") } }
+    let(:invalidate_notifiable) do
+      ->(record) { record.update_column(:body_markdown, "#{record.body_markdown}\n\n#{'x' * 25_001}") }
+    end
   end
 
   it_behaves_like "valid notifiable and no mentions" do
@@ -212,6 +214,20 @@ RSpec.describe Mentions::CreateAll, type: :service do
 
       expect { described_class.call(notifiable) }.not_to change(Notification, :count)
       expect(Rails.logger).to have_received(:warn).with(/could not create mention for user #{user.id}/)
+    end
+
+    it "skips notification and keeps surrounding transactions usable on concurrent duplicate inserts",
+       :aggregate_failures do
+      create(:mention, user: user, mentionable: notifiable)
+      allow(Mention).to receive(:exists?).and_return(false)
+      allow(Mention).to receive(:create) do |attrs|
+        Mention.insert!(attrs.merge(created_at: Time.current, updated_at: Time.current))
+      end
+
+      ActiveRecord::Base.transaction do
+        expect { described_class.call(notifiable) }.not_to change(Notification, :count)
+        expect(Mention.where(user: user, mentionable: notifiable).count).to eq(1)
+      end
     end
   end
 

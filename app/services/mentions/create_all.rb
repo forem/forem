@@ -121,8 +121,8 @@ module Mentions
                                 mentionable_type: notifiable.class.name)
 
       # The mentionable_type is the model that created the mention, the user is the user to be mentioned.
-      mention = Mention.create(user_id: user.id, mentionable_id: notifiable.id,
-                               mentionable_type: notifiable.class.name)
+      mention = persist_mention_for(user)
+      return unless mention
 
       # Never send a notification for a mention that failed to save; log it so failures are visible.
       unless mention.persisted?
@@ -144,6 +144,15 @@ module Mentions
       end
 
       mention
+    end
+
+    def persist_mention_for(user)
+      Mention.transaction(requires_new: true) do
+        Mention.create(user_id: user.id, mentionable_id: notifiable.id,
+                       mentionable_type: notifiable.class.name)
+      end
+    rescue ActiveRecord::RecordNotUnique
+      nil
     end
 
     attr_reader :notifiable
