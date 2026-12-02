@@ -376,6 +376,11 @@ class Comment < ApplicationRecord
   end
 
   def shorten_urls!
+    shortened = ForemNative.shorten_comment_urls(processed_html) || legacy_shorten_urls
+    self.processed_html = shortened.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  def legacy_shorten_urls
     doc = Nokogiri::HTML.fragment(processed_html)
     doc.css("a").each do |anchor|
       next if anchor.inner_html.include?("<img")
@@ -387,7 +392,7 @@ class Comment < ApplicationRecord
       end
       anchor.inner_html = anchor.inner_html.sub(/#{Regexp.escape(anchor.content)}/, anchor_content)
     end
-    self.processed_html = doc.to_html.html_safe # rubocop:disable Rails/OutputSafety
+    doc.to_html
   end
 
   def after_create_checks
@@ -569,19 +574,25 @@ class Comment < ApplicationRecord
     return if body_markdown.blank?
     return if processed_html.blank?
 
+    native = ForemNative.comment_html_has_content(processed_html)
+    return if native == true
+    return if native.nil? && legacy_body_has_content?
+
+    errors.add(:body_markdown, I18n.t("models.comment.cannot_be_empty"))
+  end
+
+  def legacy_body_has_content?
     # Allow comments with media content (images, videos, iframes, etc.)
     # Note: hr (horizontal rule) is not included as it's not meaningful content
     media_tags = %w[img iframe video audio object embed script]
 
-    return if processed_html.match?(/<(#{media_tags.join('|')})(>|\s)/i)
+    return true if processed_html.match?(/<(#{media_tags.join('|')})(>|\s)/i)
 
     # Strip HTML tags and unescape HTML entities to check for actual text content
     text_content = ActionController::Base.helpers.strip_tags(processed_html)
     text_content = CGI.unescapeHTML(text_content).strip
 
-    return if text_content.present?
-
-    errors.add(:body_markdown, I18n.t("models.comment.cannot_be_empty"))
+    text_content.present?
   end
 
   def record_field_test_event
@@ -621,12 +632,15 @@ class Comment < ApplicationRecord
   NON_APOSTROPHE_NUMERIC_ENTITY_REGEX = /&#(?!39;)/
   private_constant :NON_APOSTROPHE_NUMERIC_ENTITY_REGEX
 
-  # Counts `.mentioned-user` links (added by Html::Parser#user_link_if_exists). Most comments
-  # mention nobody, so skip building a full libxml2 document unless the class name (or a numeric
-  # character reference other than `&#39;` that could spell it inside an attribute) appears in the
-  # HTML at all.
+  # Counts `.mentioned-user` links (added by Html::Parser#user_link_if_exists) via the
+  # single-pass ForemNative kernel, falling back to Nokogiri on entity-encoded classes or
+  # malformed HTML.
   def mentioned_user_link_count
     html = processed_html.to_s
+    ForemNative.count_mentioned_user_links(html) || legacy_mentioned_user_link_count(html)
+  end
+
+  def legacy_mentioned_user_link_count(html)
     unless html.include?("mentioned-user") ||
         (html.include?("&#") && html.match?(NON_APOSTROPHE_NUMERIC_ENTITY_REGEX))
       return 0

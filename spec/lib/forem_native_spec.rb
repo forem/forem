@@ -16027,4 +16027,257 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe "Comment & Article HTML save/validation kernels" do
+    let(:legacy_strip_url) do
+      lambda do |url|
+        copy = url.dup
+        copy.sub!(%r{https://}, "") if copy.include?("https://")
+        copy.sub!(%r{http://}, "")  if copy.include?("http://")
+        copy.sub!(/www./, "")       if copy.include?("www.")
+        copy = copy.truncate(37) unless copy.include?(" ")
+        copy
+      end
+    end
+
+    let(:legacy_shorten_urls) do
+      uri_regexp = %r{\A(?:https?://)?.+?(?::\d+)?\z}x
+      lambda do |html|
+        doc = Nokogiri::HTML.fragment(html)
+        doc.css("a").each do |anchor|
+          next if anchor.inner_html.include?("<img")
+
+          urls = anchor.content.scan(uri_regexp).flatten
+          anchor_content = anchor.content
+          urls.each do |url|
+            anchor_content.sub!(/#{Regexp.escape(url)}/, legacy_strip_url.call(url))
+          end
+          anchor.inner_html = anchor.inner_html.sub(/#{Regexp.escape(anchor.content)}/, anchor_content)
+        end
+        doc.to_html
+      end
+    end
+
+    let(:legacy_body_has_content) do
+      media_regex = /<(img|iframe|video|audio|object|embed|script)(>|\s)/i
+      full_sanitizer = Rails::HTML5::FullSanitizer.new
+      lambda do |html|
+        next true if html.match?(media_regex)
+
+        text_content = full_sanitizer.sanitize(html)
+        text_content = CGI.unescapeHTML(text_content).strip
+        text_content.present?
+      end
+    end
+
+    let(:legacy_count_mentioned_user_links) do
+      lambda do |html|
+        Nokogiri::HTML(html).css(".mentioned-user").size
+      end
+    end
+
+    it "matches Comment#strip_url across edge cases and 1,000 randomized URLs", :aggregate_failures do
+      edge_cases = [
+        "",
+        "https://example.com",
+        "http://www.example.com/path",
+        "https://www.longdomain.example.com/#{'a' * 60}",
+        "wwwXwww.example.com",
+        "https://www\nwww.example.com",
+        "https://http://www.example.com",
+        "httphttps://://example.com",
+        "Does not truncate text with spaces #{'x' * 80}",
+        "#{'a' * 34}😀bbbbb",
+        "a" * 37,
+        "a" * 38,
+        "https://",
+      ]
+
+      edge_cases.each do |url|
+        expect(described_class.shorten_comment_url_text(url)).to eq(legacy_strip_url.call(url))
+      end
+
+      rng = Random.new(424_258)
+      prefixes = ["", "https://", "http://", "https://www.", "http://www.", "www.", "wwwXwww.", "https://http://"]
+      bodies = [
+        "example.com", "dev.to/posts/123", "longurl.com/#{'x' * 50}", "a b c #{'y' * 50}",
+        "#{'z' * 30}🚀#{'q' * 10}", "日本語.jp/#{'あ' * 40}", "path?a=1&b=2", ""
+      ]
+
+      1_000.times do |i|
+        url = "#{prefixes.sample(random: rng)}#{bodies.sample(random: rng)}"
+        expected = legacy_strip_url.call(url)
+        actual = described_class.shorten_comment_url_text(url)
+        expect(actual).to eq(expected), "shorten_comment_url_text mismatch on iter #{i}: #{url.inspect}"
+      end
+
+      expect(described_class.shorten_comment_url_text(nil)).to be_nil
+      expect(described_class.shorten_comment_url_text("abc".b)).to be_nil
+    end
+
+    it "matches Comment#shorten_urls! across edge cases, out-of-domain deferrals, and 1,000 randomized fragments",
+       :aggregate_failures do
+      long_url = "https://longurl.com/#{'x' * 80}?#{'y' * 40}"
+      samples = [
+        "",
+        "<p>No links here at all.</p>\n",
+        "<p>Hello <a href=\"#{long_url}\" rel=\"nofollow\">#{long_url}</a></p>\n",
+        "<p>Hello <a href=\"#{long_url}\" rel=\"nofollow\"><strong>#{long_url}</strong></a></p>\n",
+        "<p><a href=\"#{long_url}\">Does not truncate text with spaces #{'x' * 80}</a></p>\n",
+        "<p><a href=\"#{long_url}\"><img src=\"https://example.com/a.png\" alt=\"a\"></a></p>\n",
+        "<p><a href=\"/alice\" class=\"mentioned-user\">@alice</a></p>\n",
+        "<p><a href=\"https://example.com\">line1\nline2</a></p>\n",
+        "<p><a href=\"https://example.com\"><b>https://</b>longurl.com/#{'z' * 50}</a></p>\n",
+        ActiveSupport::SafeBuffer.new("<p>Safe <a href=\"#{long_url}\">#{long_url}</a></p>\n"),
+      ]
+
+      samples.each do |html|
+        actual = described_class.shorten_comment_urls(html)
+        expect(actual).not_to be_nil, "unexpectedly deferred: #{html.inspect}"
+        expect(actual).to eq(legacy_shorten_urls.call(html))
+      end
+
+      # Out-of-domain inputs defer cleanly to Ruby Nokogiri
+      expect(described_class.shorten_comment_urls("<p><a href='https://example.com'>https://example.com</a></p>"))
+        .to be_nil
+      expect(described_class.shorten_comment_urls("<p>unclosed")).to be_nil
+      expect(described_class.shorten_comment_urls("<ul><li>Item 1</li><li>Item 2</li></ul>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">https://example.com/a\\b</a></p>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">a\\\\b</a></p>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">a\\\\b\nc</a></p>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">https://example.com/a&amp;b</a></p>")).to be_nil
+
+      rng = Random.new(424_259)
+      chunks = [
+        "<p>Plain comment text with <strong>bold</strong> and <code>code</code>.</p>",
+        "<p>Link: <a href=\"#{long_url}\" rel=\"nofollow\">#{long_url}</a></p>",
+        "<p>Formatted: <a href=\"#{long_url}\" rel=\"nofollow\"><em>#{long_url}</em></a></p>",
+        "<p>Short: <a href=\"https://dev.to\" rel=\"nofollow\">https://dev.to</a></p>",
+        "<p>Spaces: <a href=\"https://dev.to\" rel=\"nofollow\">Read the full article here #{'a' * 50}</a></p>",
+        "<p>Image link: <a href=\"https://dev.to\"><img src=\"https://dev.to/a.png\" alt=\"pic\"></a></p>",
+        "<p>Mention: <a class=\"mentioned-user\" href=\"/alice\">@alice</a> 🚀</p>",
+        "<p>Unicode: <a href=\"https://example.com\" rel=\"nofollow\">https://www.日本語.jp/#{'あ' * 40}</a></p>",
+        "<ul>\n<li>Item 1</li>\n<li><a href=\"https://www.example.com/abc\">https://www.example.com/abc</a></li>\n</ul>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..5)) { chunks.sample(random: rng) }.join("\n")
+        expected = legacy_shorten_urls.call(html)
+        actual = described_class.shorten_comment_urls(html)
+        expect(actual).not_to be_nil, "shorten_comment_urls unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "shorten_comment_urls mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches Comment#body_has_content across edge cases, out-of-domain deferrals, and 1,000 randomized inputs",
+       :aggregate_failures do
+      exact_cases = [
+        ["", false],
+        ["<p></p>", false],
+        ["<p>   \n\t  </p>", false],
+        ["<hr>", false],
+        ["<p><strong> </strong></p>", false],
+        ["<p>Hello world</p>", true],
+        ["<p><strong>Bold</strong></p>", true],
+        ["<p><img src=\"https://example.com/a.png\"></p>", true],
+        ["<p><IFRAME src=\"https://example.com\"></IFRAME></p>", true],
+        ["<p><video controls></video></p>", true],
+        ["<p>🚀</p>", true],
+        [ActiveSupport::SafeBuffer.new("<p>Safe buffer content</p>"), true],
+      ]
+
+      exact_cases.each do |html, expected|
+        expect(described_class.comment_html_has_content(html)).to eq(expected)
+        expect(legacy_body_has_content.call(html)).to eq(expected)
+      end
+
+      # Out-of-domain inputs defer cleanly to Ruby
+      expect(described_class.comment_html_has_content("<p>&nbsp;</p>")).to be_nil
+      expect(described_class.comment_html_has_content("<p>&#32;</p>")).to be_nil
+      expect(described_class.comment_html_has_content("<style>body { color: red; }</style>")).to be_nil
+      expect(described_class.comment_html_has_content("<!-- hidden -->")).to be_nil
+
+      rng = Random.new(424_260)
+      fragments = [
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong> </strong></p>",
+        "<hr>",
+        "<br>",
+        "<p>Hello world!</p>",
+        "<p><em>Italic</em> text 🚀</p>",
+        "<p><img src=\"https://example.com/x.png\" alt=\"\"></p>",
+        "<p><video src=\"x.mp4\"></video></p>",
+        "<p><audio src=\"x.mp3\"></audio></p>",
+        "<p><a href=\"https://dev.to\" title=\"a > b\"></a></p>",
+        "<p>&nbsp;</p>",
+        "<p>&#32;</p>",
+        "<!-- comment -->",
+        "<style>.x{}</style>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..5)) { fragments.sample(random: rng) }.join("\n")
+        expected = legacy_body_has_content.call(html)
+        actual = described_class.comment_html_has_content(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "comment_html_has_content mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches Nokogiri .mentioned-user counting across edge cases and 1,000 randomized HTML documents",
+       :aggregate_failures do
+      exact_cases = [
+        ["", 0],
+        ["<p>No mentions here, don&#39;t parse!</p>", 0],
+        ["<p>Literal mentioned-user text</p>", 0],
+        ['<p><a class="MENTIONED-USER" href="/x">@x</a></p>', 0],
+        ['<p><a class="mentioned-user" href="/alice">@alice</a></p>', 1],
+        ["<p><a class='foo mentioned-user bar' href='/bob'>@bob</a></p>", 1],
+        ['<details><summary>Open</summary><a class="mentioned-user" href="/a">@a</a></details>', 1],
+        [ActiveSupport::SafeBuffer.new('<p><a class="mentioned-user" href="/a">@a</a></p>'), 1],
+      ]
+
+      exact_cases.each do |html, expected|
+        expect(described_class.count_mentioned_user_links(html)).to eq(expected)
+        expect(legacy_count_mentioned_user_links.call(html)).to eq(expected)
+      end
+
+      # Out-of-domain inputs defer cleanly to Nokogiri
+      expect(described_class.count_mentioned_user_links('<a class="mentioned&#45;user" href="/x">@x</a>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<!-- <a class="mentioned-user"></a> -->')).to be_nil
+      expect(described_class.count_mentioned_user_links('<a class=mentioned-user href="/x">@x</a>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<script><a class="mentioned-user"></a></script>')).to be_nil
+      expect(described_class.count_mentioned_user_links("<a class=\"foo\fmentioned-user\">x</a>")).to be_nil
+      expect(described_class.count_mentioned_user_links("<a\vclass=\"mentioned-user\">x</a>")).to be_nil
+      expect(described_class.count_mentioned_user_links('<a.foo class="mentioned-user">x</a.foo>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<p>x</p><body class="mentioned-user">y</body>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<p>x</p><html class="mentioned-user">y</html>')).to be_nil
+      expect(described_class.count_mentioned_user_links("<a class=\"mentioned-user\0\">x</a>")).to be_nil
+      expect(described_class.comment_html_has_content("<p>\u00A0</p>")).to be_nil
+      expect(described_class.comment_html_has_content("\uFEFF<p></p>")).to be_nil
+      expect(described_class.comment_html_has_content('<p title="<img src=x>"></p>')).to be_nil
+      expect(described_class.comment_html_has_content('<p a=1"b>hi<p c=2">')).to be_nil
+
+      rng = Random.new(424_261)
+      chunks = [
+        "<p>Regular paragraph with <code>don&#39;t</code> and <strong>bold</strong>.</p>",
+        '<p>Hi <a class="mentioned-user" href="/alice">@alice</a>!</p>',
+        "<p>CC <a class='crayons-link mentioned-user extra' href='/bob'>@bob</a></p>",
+        '<p>Not a match <a class="not-mentioned-user" href="/c">@c</a></p>',
+        '<div class="liquid-comment"><a class="mentioned-user" href="/d">@d</a></div>',
+        '<details><summary>Info</summary><span class="mentioned-user">@e</span></details>',
+        "<p>Plain text mentioning mentioned-user without any tag</p>",
+        '<a class="mentioned&#45;user" href="/f">@f</a>',
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = legacy_count_mentioned_user_links.call(html)
+        actual = described_class.count_mentioned_user_links(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "count_mentioned_user_links mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
 end

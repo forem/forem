@@ -18,6 +18,7 @@ pub mod article_score;
 pub mod billboard_html;
 pub mod calendar;
 pub mod color;
+pub mod comment_html;
 pub mod comment_tree;
 pub mod emoji;
 pub(crate) mod emoji_data;
