@@ -4,6 +4,12 @@
 base_locale: en
 ## All available locales are inferred from the data by default. Alternatively, specify them explicitly:
 # locales: [es, fr]
+# `ja` is excluded while its translation is in progress (only the core
+# `config/locales/ja.yml` exists so far); untranslated keys fall back to `en`
+# at runtime via `config.i18n.fallbacks`. `spec/i18n_spec.rb` checks the keys
+# and interpolations that `ja.yml` does ship. Add `ja` here once all
+# `config/locales/**/ja.yml` files exist.
+locales: [en, fr, pt]
 ## Reporting locale, default: en. Available: en, ru.
 # internal_locale: en
 
