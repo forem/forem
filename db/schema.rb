@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_01_201500) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_124500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -315,6 +315,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_01_201500) do
     t.bigint "user_id", null: false
     t.index ["rewarder_id"], name: "index_badge_achievements_on_rewarder_id", where: "(rewarder_id IS NOT NULL)"
     t.index ["user_id", "badge_id"], name: "index_badge_achievements_on_user_id_and_badge_id"
+    t.index ["user_id", "id", "badge_id"], name: "index_badge_achievements_on_user_id_id_desc_and_badge_id", order: { id: :desc }
   end
 
   create_table "badges", force: :cascade do |t|
