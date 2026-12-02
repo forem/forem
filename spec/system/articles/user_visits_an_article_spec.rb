@@ -250,4 +250,50 @@ RSpec.describe "Views an article" do
     # Requests without the preview password (author redirect, 404 for logged-out
     # and non-authorized users) are covered in spec/requests/stories_show_spec.rb.
   end
+
+  it "keeps article body headings readable even when an unscoped heading style is present",
+     :aggregate_failures, :js do
+    article_with_headings = create(
+      :article,
+      user: user,
+      body_markdown: <<~MARKDOWN,
+        ---
+        title: Article With Headings
+        published: true
+        ---
+
+        ## Overview
+
+        Introductory paragraph text.
+
+        ### First Detail
+
+        Body text under the subsection heading.
+      MARKDOWN
+    )
+
+    visit article_with_headings.path
+    expect(page).to have_css(".crayons-article__body > h3", text: "First Detail")
+
+    colors = page.evaluate_script(<<~JS)
+      (() => {
+        const style = document.createElement('style');
+        style.textContent = 'h3 { color: rgb(255, 255, 255); }';
+        document.head.appendChild(style);
+        try {
+          const body = document.querySelector('.crayons-article__body');
+          const heading = body.querySelector(':scope > h3');
+          return {
+            bodyColor: getComputedStyle(body).color,
+            headingColor: getComputedStyle(heading).color,
+          };
+        } finally {
+          style.remove();
+        }
+      })()
+    JS
+
+    expect(colors["headingColor"]).to eq(colors["bodyColor"])
+    expect(colors["headingColor"]).not_to eq("rgb(255, 255, 255)")
+  end
 end

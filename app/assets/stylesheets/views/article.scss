@@ -145,6 +145,28 @@
 
   &__body {
     overflow-wrap: break-word;
+
+    // Explicitly bind article heading color so unscoped element selectors (e.g. from
+    // non-isolated billboards) cannot override inherited text color and make headings
+    // invisible against the card background.
+    > h1,
+    > h2,
+    > h3,
+    > h4,
+    > h5 {
+      color: var(--card-color);
+    }
+
+    > blockquote,
+    > details {
+      > h1,
+      > h2,
+      > h3,
+      > h4,
+      > h5 {
+        color: var(--card-color);
+      }
+    }
   }
 
   .reaction-button[disabled] {
