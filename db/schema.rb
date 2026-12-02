@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_160000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_174000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1512,6 +1512,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_160000) do
     t.index ["guid"], name: "index_podcast_episodes_on_guid", unique: true
     t.index ["media_url"], name: "index_podcast_episodes_on_media_url", unique: true
     t.index ["podcast_id"], name: "index_podcast_episodes_on_podcast_id"
+    t.index ["published_at"], name: "index_podcast_episodes_on_published_at", order: :desc
     t.index ["title"], name: "index_podcast_episodes_on_title"
     t.index ["website_url"], name: "index_podcast_episodes_on_website_url"
   end
