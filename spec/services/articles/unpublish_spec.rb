@@ -27,6 +27,7 @@ RSpec.describe Articles::Unpublish, type: :service do
     "published: 'true'",
     "published: True",
     "published: true # going live",
+    "\"published\": true",
   ].each do |published_line|
     it "unpublishes article with frontmatter that says #{published_line}" do
       article = create(:article, body_markdown: frontmatter.sub("published: true", published_line))

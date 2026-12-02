@@ -1,7 +1,7 @@
 module Articles
   module Unpublish
     FRONT_MATTER = /\A\s*---\s*\n.*?\n---/m
-    FRONT_MATTER_PUBLISHED = /^published:.*$/
+    FRONT_MATTER_PUBLISHED = /^["']?published["']?\s*:.*$/
 
     module_function
 
