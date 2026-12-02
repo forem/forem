@@ -364,10 +364,14 @@ RSpec.describe UnifiedEmbed::Registry do
         https://www.twitter.com/aritdeveloper/status/1483614684884484099
         https://mobile.twitter.com/aritdeveloper/status/1483614684884484099
         https://www.x.com/aritdeveloper/status/1483614684884484099
+        https://mobile.x.com/aritdeveloper/status/1483614684884484099
         https://twitter.com/i/web/status/1483614684884484099
       ].each do |url|
         expect(described_class.find_liquid_tag_for(link: url)).to eq(TweetTag)
       end
+
+      nested_url = "https://example.com/?next=https://www.twitter.com/aritdeveloper/status/1483614684884484099"
+      expect(described_class.find_liquid_tag_for(link: nested_url)).not_to eq(TweetTag)
     end
 
     it "returns TweetTag for an x.com url" do

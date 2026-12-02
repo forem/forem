@@ -5,7 +5,9 @@ module UnifiedEmbed
   class Tag < LiquidTagBase
     MAX_REDIRECTION_COUNT = 3
     MINIMAL_ALLOWLIST = [LinkTag].freeze
-    SKIP_VALIDATION_HOSTS = %w[twitter.com www.twitter.com mobile.twitter.com x.com www.x.com bsky.app].freeze
+    SKIP_VALIDATION_HOSTS = %w[
+      twitter.com www.twitter.com mobile.twitter.com x.com www.x.com mobile.x.com bsky.app
+    ].freeze
 
     # Additional blocked ranges beyond what Ruby's IPAddr#private?, #loopback?,
     # and #link_local? cover. Hoisted to frozen constants to avoid allocating

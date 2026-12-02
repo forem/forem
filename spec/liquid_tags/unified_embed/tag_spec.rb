@@ -345,7 +345,8 @@ RSpec.describe UnifiedEmbed::Tag, type: :liquid_tag do
       it "bypasses link validation for www and mobile Twitter hosts", :aggregate_failures do
         %w[https://www.twitter.com/user/status/1483614684884484099
            https://mobile.twitter.com/user/status/1483614684884484099
-           https://www.x.com/user/status/1483614684884484099].each do |link|
+           https://www.x.com/user/status/1483614684884484099
+           https://mobile.x.com/user/status/1483614684884484099].each do |link|
           expect(described_class.validate_link(input: link)).to eq(link)
         end
       end
