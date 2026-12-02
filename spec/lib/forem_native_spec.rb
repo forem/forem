@@ -16280,4 +16280,234 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe "SVG icon sanitization and validation" do
+    before do
+      require "loofah"
+      require "active_support/core_ext/object/blank"
+      require "active_support/core_ext/enumerable"
+      require_relative "../../app/sanitizers/svg_icon_scrubber"
+    end
+
+    let(:legacy_safe_attr) do
+      lambda do |name, value|
+        SvgIconScrubber.__send__(:legacy_safe_attribute_value?, name, value)
+      end
+    end
+
+    # Pure-Ruby reference oracle independent of ForemNative.svg_safe_attribute_value so
+    # differential specs catch shared regressions between the native and Loofah paths.
+    let(:with_pure_ruby_attr_check) do
+      lambda do |&block|
+        allow(described_class).to receive(:svg_safe_attribute_value).and_return(nil)
+        begin
+          block.call
+        ensure
+          allow(described_class).to receive(:svg_safe_attribute_value).and_call_original
+        end
+      end
+    end
+
+    let(:legacy_sanitize_svg) do
+      lambda do |svg|
+        return "" if svg.blank?
+
+        with_pure_ruby_attr_check.call { SvgIconScrubber.__send__(:legacy_sanitize, svg.to_s) }
+      end
+    end
+
+    let(:legacy_valid_svg) do
+      lambda do |svg|
+        return false if svg.blank?
+
+        with_pure_ruby_attr_check.call { SvgIconScrubber.__send__(:legacy_valid_svg?, svg.to_s) }
+      end
+    end
+
+    it "matches SvgIconScrubber.safe_attribute_value? across edge cases and 1,000 randomized inputs",
+       :aggregate_failures do
+      exact_cases = [
+        ["xmlns", "http://www.w3.org/2000/svg", true],
+        ["xmlns", "  http://www.w3.org/2000/svg\n", true],
+        ["xmlns", "http://example.com/svg", false],
+        ["XMLNS", "http://example.com/svg", true],
+        ["fill", "url(#clip0)", true],
+        ["clip-path", "url('#clip_0-1:2.3')", true],
+        ["fill", 'url( "#grad1" )', true],
+        ["fill", "url(https://evil.com/x)", false],
+        ["fill", "url(#bad id)", false],
+        ["fill", "javascript:alert(1)", false],
+        ["fill", "java\tscript:alert(1)", false],
+        ["fill", "java\uFFFDscript:alert(1)", false],
+        ["fill", "vbscript:msgbox(1)", false],
+        ["fill", "data:image/svg+xml,hi", false],
+        ["fill", "metadata:ok", true],
+        ["d", "M0 0h24v24H0z", true],
+        ["class", "crayons-icon emoji 🔥", true],
+      ]
+
+      exact_cases.each do |name, value, expected|
+        expect(described_class.svg_safe_attribute_value(name, value)).to eq(expected)
+        expect(legacy_safe_attr.call(name, value)).to eq(expected)
+      end
+
+      # Non-ASCII word/punctuation boundary immediately before URI schemes defers to Ruby Onigmo `\b`
+      ["caféjavascript:alert(1)", "αvbscript:1", "—javascript:alert(1)"].each do |val|
+        expect(described_class.svg_safe_attribute_value("fill", val)).to be_nil
+        expect(SvgIconScrubber.safe_attribute_value?("fill", val)).to eq(legacy_safe_attr.call("fill", val))
+      end
+
+      rng = Random.new(424_262)
+      names = %w[xmlns fill stroke clip-path mask filter d class viewBox id]
+      values = [
+        "http://www.w3.org/2000/svg",
+        " http://www.w3.org/2000/svg ",
+        "http://evil.example/svg",
+        "#FFAC33",
+        "none",
+        "url(#clip0)",
+        "url('#paint0_linear_1:2')",
+        'url("#id-1.2")',
+        "url(https://evil.example/x.svg#a)",
+        "url(javascript:alert(1))",
+        "javascript:alert(1)",
+        "JaVa\tScRiPt:alert(1)",
+        "vbscript:foo",
+        "data:text/html,hi",
+        "mydata:safe",
+        "M18.364 15.536 16.95 14.12",
+        "translate(4 4)",
+        "",
+      ]
+
+      1_000.times do |i|
+        name = names.sample(random: rng)
+        value = values.sample(random: rng)
+        expected = legacy_safe_attr.call(name, value)
+        actual = described_class.svg_safe_attribute_value(name, value)
+        expect(actual).to eq(expected),
+                          "svg_safe_attribute_value mismatch on iter #{i}: #{name.inspect}=#{value.inspect}"
+      end
+    end
+
+    it "matches SvgIconScrubber.sanitize and .valid_svg? on all repository SVG icons and 1,000 randomized SVGs",
+       :aggregate_failures do
+      repo_svgs = Dir[File.expand_path("../../app/assets/images/twemoji/*.svg", __dir__)] +
+        [
+          File.expand_path("../../app/assets/images/link.svg", __dir__),
+          File.expand_path("../../app/assets/images/rainbowdev.svg", __dir__),
+        ]
+      expect(repo_svgs).not_to be_empty
+
+      repo_svgs.each do |path|
+        raw = File.read(path)
+        expected_san = legacy_sanitize_svg.call(raw)
+        expected_val = legacy_valid_svg.call(raw)
+
+        native_san = described_class.sanitize_svg_icon(raw)
+        native_val = described_class.valid_svg_icon(raw)
+
+        expect(native_san).not_to be_nil, "expected native fast path for sanitize_svg_icon on #{path}"
+        expect(native_val).not_to be_nil, "expected native fast path for valid_svg_icon on #{path}"
+        expect(native_san).to eq(expected_san), "sanitize_svg_icon mismatch on #{path}"
+        expect(native_val).to eq(expected_val), "valid_svg_icon mismatch on #{path}"
+      end
+
+      # Out-of-domain inputs defer cleanly to Loofah while SvgIconScrubber preserves parity
+      wide_attrs = Array.new(401) { |idx| "a#{idx}=\"1\"" }.join(" ")
+      wide_svg = "<svg><path #{wide_attrs}/></svg>"
+      expect(described_class.sanitize_svg_icon(wide_svg)).to be_nil
+      expect(described_class.valid_svg_icon(wide_svg)).to be_nil
+      expect { SvgIconScrubber.sanitize(wide_svg) }.to raise_error(ArgumentError)
+      expect { SvgIconScrubber.valid_svg?(wide_svg) }.to raise_error(ArgumentError)
+
+      deferred_cases = [
+        "<svg viewBox='0 0 24 24'><script>1</script><path d='M0 0'/></svg>",
+        "<svg fill='java&#x09;script:alert(1)'></svg>",
+        "<svg><title>a\u00A0b</title></svg>",
+        "<svg foo='bar'>",
+        "text <svg viewBox='0 0 24 24'></svg>",
+        "<svg><path d=\"M0 0\"/></svg>\r\n",
+        "<svg><path.foo/></svg>",
+        "<svg><title><clipPath/></title></svg>",
+        "<svg><desc><path d=\"M0 0\"/></desc></svg>",
+        "\uFEFF<svg></svg>",
+        "<svg><path fill=\"caféjavascript:alert(1)\"/></svg>",
+        "<body><svg></svg></body>",
+        "<svg><body></svg>",
+        "<svg></svg>&#32;",
+        "<svg></svg>&nbsp;",
+      ]
+      deferred_cases.each do |svg|
+        snippet = svg[0, 80].inspect
+        expect(described_class.sanitize_svg_icon(svg)).to be_nil, "expected sanitize_svg_icon nil for #{snippet}"
+        expect(SvgIconScrubber.sanitize(svg)).to eq(legacy_sanitize_svg.call(svg)), "sanitize mismatch for #{snippet}"
+        expect(SvgIconScrubber.valid_svg?(svg)).to eq(legacy_valid_svg.call(svg)), "valid_svg? mismatch for #{snippet}"
+      end
+      [
+        "<svg><path.foo/></svg>",
+        "<svg><title><clipPath/></title></svg>",
+        "\uFEFF<svg></svg>",
+        "<svg><path fill=\"caféjavascript:alert(1)\"/></svg>",
+        "<body><svg></svg></body>",
+        "<svg><body></svg>",
+        "<svg></svg>&#32;",
+        "<svg></svg>&nbsp;",
+      ].each do |svg|
+        expect(described_class.valid_svg_icon(svg)).to be_nil, "expected valid_svg_icon nil for #{svg[0, 80].inspect}"
+      end
+
+      rng = Random.new(424_263)
+      root_attrs = [
+        'xmlns="http://www.w3.org/2000/svg"',
+        'viewBox="0 0 24 24"',
+        "viewbox='0 0 44 44'",
+        'width="24" height="24"',
+        'class="nc-icon-wrapper"',
+        'preserveAspectRatio="xMinYMin meet"',
+        'onload="alert(1)"',
+        'foo="bar"',
+        'data-action="click->x#y"',
+        'xml:base="https://example.com/"',
+        'xmlns="http://evil.example/svg"',
+        'd="a" d="b"',
+        "fill",
+      ]
+      children = [
+        '<path d="M0 0h24v24H0z" fill="#FFAC33"/>',
+        '<circle cx="12" cy="12" r="10" stroke="#000" stroke-width="2"/>',
+        '<defs><clippath id="c0"><rect width="24" height="24"/></clippath></defs>',
+        '<g clip-path="url(\'#c0\')"><path d="M1 2" fill="url(#g1)"/></g>',
+        '<lineargradient id="g1" gradientunits="userSpaceOnUse"><stop offset="0" stop-color="#fff"/></lineargradient>',
+        '<filter id="f1"><fegaussianblur stddeviation="2"/></filter>',
+        "<title>Icon &amp; Label &gt; 0</title>",
+        "<!-- comment -->",
+        '<path d="M0 0" fill="url(https://evil.example/x)"/>',
+        '<path d="M0 0" onclick="1"/>',
+        "<script>alert(1)</script>",
+        "<foreignObject><div>hi</div></foreignObject>",
+        "<animate attributeName='fill' to='red'/>",
+      ]
+
+      1_000.times do |i|
+        selected_attrs = Array.new(rng.rand(0..4)) { root_attrs.sample(random: rng) }.join(" ")
+        selected_children = Array.new(rng.rand(0..4)) { children.sample(random: rng) }.join("\n  ")
+        prefix = rng.rand(8).zero? ? "  \n" : ""
+        suffix = rng.rand(8).zero? ? "\n  " : ""
+        svg = "#{prefix}<svg #{selected_attrs}>#{selected_children}</svg>#{suffix}"
+
+        expected_san = legacy_sanitize_svg.call(svg)
+        actual_san = described_class.sanitize_svg_icon(svg)
+        resolved_san = actual_san.nil? ? expected_san : actual_san
+        expect(resolved_san).to eq(expected_san), "sanitize_svg_icon mismatch on iter #{i}: #{svg.inspect}"
+        expect(SvgIconScrubber.sanitize(svg)).to eq(expected_san)
+
+        expected_val = legacy_valid_svg.call(svg)
+        actual_val = described_class.valid_svg_icon(svg)
+        resolved_val = actual_val.nil? ? expected_val : actual_val
+        expect(resolved_val).to eq(expected_val), "valid_svg_icon mismatch on iter #{i}: #{svg.inspect}"
+        expect(SvgIconScrubber.valid_svg?(svg)).to eq(expected_val)
+      end
+    end
+  end
 end

@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :count_mentioned_user_links
+  LATEST_NATIVE_SYMBOL = :sanitize_svg_icon
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3195,6 +3195,37 @@ module ForemNative
       return unless utf8_compatible_html_string?(html)
 
       Native.count_mentioned_user_links(html)
+    end
+
+    # Tier 1: SVG attribute value safety predicate matching
+    # `SvgIconScrubber.safe_attribute_value?(name, value)` without Ruby regex/string
+    # allocations.
+    def svg_safe_attribute_value(name, value)
+      return unless Native.respond_to?(:svg_safe_attribute_value)
+      return unless utf8_compatible_string?(name) && utf8_compatible_string?(value)
+
+      Native.svg_safe_attribute_value(name, value)
+    end
+
+    # Tier 2: Single-pass SVG icon sanitizer matching `SvgIconScrubber.sanitize(svg)`
+    # without `Loofah.html5_fragment` / `libxml2` DOM parses. Returns `nil` for
+    # out-of-domain markup (disallowed elements, attribute entities, unclosed tags,
+    # NBSP, CR/NUL, CDATA/PI) so `SvgIconScrubber` falls back to Loofah.
+    def sanitize_svg_icon(svg)
+      return unless Native.respond_to?(:sanitize_svg_icon)
+      return unless utf8_compatible_html_string?(svg)
+
+      Native.sanitize_svg_icon(svg)
+    end
+
+    # Tier 2: Single-pass SVG icon validator matching `SvgIconScrubber.valid_svg?(svg)`
+    # without `Loofah.html5_fragment` / `libxml2` DOM parses. Returns `nil` for
+    # out-of-domain markup so `SvgIconScrubber` falls back to Loofah.
+    def valid_svg_icon(svg)
+      return unless Native.respond_to?(:valid_svg_icon)
+      return unless utf8_compatible_html_string?(svg)
+
+      Native.valid_svg_icon(svg)
     end
 
     private
