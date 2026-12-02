@@ -218,6 +218,14 @@ RSpec.describe Comment do
         subject.body_markdown = "![image](https://example.com/image.png)"
         expect(subject).to be_valid
       end
+
+      it "validates standard comment HTML without calling ActionController::Base.helpers.strip_tags" do
+        allow(ActionController::Base.helpers).to receive(:strip_tags).and_call_original
+        subject.body_markdown = "This is a standard comment"
+
+        expect(subject).to be_valid
+        expect(ActionController::Base.helpers).not_to have_received(:strip_tags)
+      end
     end
 
     describe "commentable_type" do
@@ -331,6 +339,40 @@ RSpec.describe Comment do
 
         expect(candidate.__send__(:mentioned_user_link_count)).to eq(1)
       end
+
+      it "counts standard mention links in ForemNative without invoking Nokogiri" do
+        candidate = described_class.new(
+          processed_html: '<p>Hi <a class="mentioned-user" href="/a">@a</a> and ' \
+                          '<a class="mentioned-user" href="/b">@b</a>!</p>',
+        )
+        allow(Nokogiri).to receive(:HTML).and_call_original
+
+        expect(candidate.__send__(:mentioned_user_link_count)).to eq(2)
+        expect(Nokogiri).not_to have_received(:HTML)
+      end
+
+      it "matches legacy Nokogiri mention-limit decisions at the threshold for rendered Markdown and embeds",
+         :aggregate_failures do
+        limit = Settings::RateLimit.mention_creation
+        embed = "{% link #{URL.url(article.path)} %}"
+
+        [limit, limit + 1].each do |count|
+          mentions = "hi @#{user.username}! " * count
+          markdown = "#{mentions}\n\n#{embed}"
+
+          allow(ForemNative).to receive(:count_mentioned_user_links).and_call_original
+          native_comment = build(:comment, user: user, commentable: article, body_markdown: markdown)
+          native_valid = native_comment.valid?
+
+          allow(ForemNative).to receive(:count_mentioned_user_links).and_return(nil)
+          legacy_comment = build(:comment, user: user, commentable: article, body_markdown: markdown)
+          legacy_valid = legacy_comment.valid?
+
+          expect(native_valid).to eq(legacy_valid)
+          expect(native_valid).to eq(count <= limit)
+          expect(native_comment.errors[:base]).to eq(legacy_comment.errors[:base])
+        end
+      end
     end
     # rubocop:enable RSpec/NamedSubject
 
@@ -420,6 +462,56 @@ RSpec.describe Comment do
       it "shortens urls for article link previews" do
         comment.body_markdown = "{% link #{URL.url(article.path)} %}"
         expect { comment.validate! }.not_to raise_error
+      end
+
+      it "matches legacy Nokogiri URL shortening and preserves link attributes across rendered Markdown and embeds",
+         :aggregate_failures do
+        long_url = "https://www.example.com/#{'a' * 50}?ref=test"
+        image_url = "https://example.com/preview.png"
+        plain_markdown = <<~MD
+          Check #{long_url} and [**#{long_url}**](#{long_url})
+
+          [![Alt](#{image_url})](https://example.com/target)
+
+          Hi @#{user.username}
+        MD
+        embed_markdown = "#{plain_markdown}\n{% link #{URL.url(article.path)} %}\n"
+
+        # In-domain rendered Markdown exercises the native fast path directly.
+        native_results = []
+        allow(ForemNative).to receive(:shorten_comment_urls).and_wrap_original do |method, *args|
+          method.call(*args).tap { |res| native_results << res }
+        end
+        native_plain = build(:comment, user: user, commentable: article, body_markdown: plain_markdown)
+        native_plain.validate!
+        expect(native_results).not_to be_empty
+        expect(native_results).to all(be_a(String))
+
+        allow(ForemNative).to receive(:shorten_comment_urls).and_return(nil)
+        legacy_plain = build(:comment, user: user, commentable: article, body_markdown: plain_markdown)
+        legacy_plain.validate!
+        expect(native_plain.processed_html).to eq(legacy_plain.processed_html)
+
+        # Rendered Markdown with a {% link %} embed matches legacy output identically
+        # (ignoring per-render random SVG icon title IDs).
+        allow(ForemNative).to receive(:shorten_comment_urls).and_call_original
+        native_comment = build(:comment, user: user, commentable: article, body_markdown: embed_markdown)
+        native_comment.validate!
+
+        allow(ForemNative).to receive(:shorten_comment_urls).and_return(nil)
+        legacy_comment = build(:comment, user: user, commentable: article, body_markdown: embed_markdown)
+        legacy_comment.validate!
+
+        normalize_svg_ids = lambda do |html|
+          html.gsub(/(?:aria-labelledby|id)="[a-z0-9]{20,}"/, 'id="SVG_ID"')
+        end
+        expect(normalize_svg_ids.call(native_comment.processed_html))
+          .to eq(normalize_svg_ids.call(legacy_comment.processed_html))
+        native_anchors = Nokogiri::HTML.fragment(native_comment.processed_html).css("a")
+        legacy_anchors = Nokogiri::HTML.fragment(legacy_comment.processed_html).css("a")
+        expect(native_anchors).not_to be_empty
+        expect(native_anchors.map { |a| [a["href"], a.attributes.transform_values(&:value)] })
+          .to eq(legacy_anchors.map { |a| [a["href"], a.attributes.transform_values(&:value)] })
       end
 
       it "adds timestamp url if commentable has video and timestamp", :aggregate_failures do

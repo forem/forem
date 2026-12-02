@@ -91,6 +91,21 @@ RSpec.describe SpotifyTag, type: :liquid_tag do
         expect(result).to include('src="https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video"')
       end
 
+      it "starts a video episode at the time from an embed code url" do
+        result = generate_tag("https://open.spotify.com/embed/episode/0GlbqAml8agmRaVJOkGnP9/video?utm_source=generator&t=399&si=6f341959bfe84243").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/0GlbqAml8agmRaVJOkGnP9/video?t=399"')
+      end
+
+      it "starts an audio episode at the time from a share url" do
+        result = generate_tag("https://open.spotify.com/episode/3fLyjTYjIdHxC0kdKMpbGj?si=5f45e5032cd5450a&t=120").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj?t=120"')
+      end
+
+      it "ignores a start time on types other than episodes" do
+        result = generate_tag("https://open.spotify.com/track/#{track_id}?t=120").render
+        expect(result).to include(generate_iframe("track", track_id, 80))
+      end
+
       it "ignores a video suffix on types without a video player" do
         result = generate_tag("https://open.spotify.com/track/#{track_id}/video").render
         expect(result).to include(generate_iframe("track", track_id, 80))

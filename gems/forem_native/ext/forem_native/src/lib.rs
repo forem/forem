@@ -10910,6 +10910,54 @@ fn sanitize_transcript_html(ruby: &Ruby, html: RString) -> Option<RString> {
     Some(ruby.str_new(&sanitized))
 }
 
+fn shorten_comment_url_text(ruby: &Ruby, url: RString) -> Option<RString> {
+    if !url.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let shortened = {
+        let text = std::str::from_utf8(unsafe { url.as_slice() }).ok()?;
+        match forem_core::comment_html::shorten_comment_url_text(text) {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(s) => Some(s),
+        }
+    };
+    Some(shortened.map_or_else(|| RString::new_shared(url), |s| ruby.str_new(&s)))
+}
+
+fn shorten_comment_urls(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let shortened = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        match forem_core::comment_html::shorten_comment_urls(text)? {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(s) => Some(s),
+        }
+    };
+    Some(shortened.map_or_else(|| RString::new_shared(html), |s| ruby.str_new(&s)))
+}
+
+fn comment_html_has_content(html: RString) -> Option<bool> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls during borrow.
+    let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+    forem_core::comment_html::comment_html_has_content(text)
+}
+
+fn count_mentioned_user_links(html: RString) -> Option<usize> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls during borrow.
+    let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+    forem_core::comment_html::count_mentioned_user_links(text)
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -11821,6 +11869,20 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "sanitize_transcript_html",
         function!(sanitize_transcript_html, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "shorten_comment_url_text",
+        function!(shorten_comment_url_text, 1),
+    )?;
+    native_mod
+        .define_singleton_method("shorten_comment_urls", function!(shorten_comment_urls, 1))?;
+    native_mod.define_singleton_method(
+        "comment_html_has_content",
+        function!(comment_html_has_content, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "count_mentioned_user_links",
+        function!(count_mentioned_user_links, 1),
     )?;
     Ok(())
 }

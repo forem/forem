@@ -117,6 +117,7 @@ namespace :forem_native do
     benchmark_agent_pages
     benchmark_rss_sanitize
     benchmark_rendered_markdown_sanitize
+    benchmark_comment_article_html
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4635,6 +4636,98 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
       puts "\n=== #{label} (20 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Comment & Article HTML save/validation kernels (shorten_urls, body_has_content, mentioned-user count)"
+  task benchmark_comment_article_html: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    long_url = "https://www.example.com/articles/#{'x' * 60}?ref=forem"
+    comment_with_urls = <<~HTML
+      <p>Great post! Check out <a href="#{long_url}" rel="nofollow">#{long_url}</a> and <a href="https://dev.to">https://dev.to</a>.</p>
+      <p>Thanks <a class="mentioned-user" href="/alice">@alice</a>!</p>
+    HTML
+    comment_no_links = "<p>Thanks for writing this clear breakdown! Very helpful.</p>\n"
+    article_para = "<p>Paragraph with <strong>markdown</strong>, <code>don&#39;t</code>, " \
+                   "and <a href=\"/x\">links</a>.</p>\n"
+    article_html = "#{article_para * 160}" \
+                   "<p>Shoutout to <a class=\"mentioned-user\" href=\"/alice\">@alice</a> and " \
+                   "<a class=\"mentioned-user\" href=\"/bob\">@bob</a>!</p>\n"
+
+    uri_regexp = Comment::URI_REGEXP
+    legacy_strip = lambda do |url|
+      copy = url.dup
+      copy.sub!(%r{https://}, "") if copy.include?("https://")
+      copy.sub!(%r{http://}, "") if copy.include?("http://")
+      copy.sub!(/www./, "") if copy.include?("www.")
+      copy = copy.truncate(37) unless copy.include?(" ")
+      copy
+    end
+    legacy_shorten = lambda do |html|
+      doc = Nokogiri::HTML.fragment(html)
+      doc.css("a").each do |anchor|
+        next if anchor.inner_html.include?("<img")
+
+        urls = anchor.content.scan(uri_regexp).flatten
+        anchor_content = anchor.content
+        urls.each { |url| anchor_content.sub!(/#{Regexp.escape(url)}/, legacy_strip.call(url)) }
+        anchor.inner_html = anchor.inner_html.sub(/#{Regexp.escape(anchor.content)}/, anchor_content)
+      end
+      doc.to_html
+    end
+    media_re = /<(img|iframe|video|audio|object|embed|script)(>|\s)/i
+    full_sanitizer = Rails::HTML5::FullSanitizer.new
+    legacy_has_content = lambda do |html|
+      return true if html.match?(media_re)
+
+      CGI.unescapeHTML(full_sanitizer.sanitize(html)).strip.present?
+    end
+    legacy_mentions = ->(html) { Nokogiri::HTML(html).css(".mentioned-user").size }
+
+    benchmarks = [
+      [
+        "shorten_comment_urls (with long URLs)",
+        -> { legacy_shorten.call(comment_with_urls) },
+        -> { ForemNative.shorten_comment_urls(comment_with_urls) },
+      ],
+      [
+        "shorten_comment_urls (no links)",
+        -> { legacy_shorten.call(comment_no_links) },
+        -> { ForemNative.shorten_comment_urls(comment_no_links) },
+      ],
+      [
+        "comment_html_has_content",
+        -> { legacy_has_content.call(comment_with_urls) },
+        -> { ForemNative.comment_html_has_content(comment_with_urls) },
+      ],
+      [
+        "count_mentioned_user_links (15 KB article)",
+        -> { legacy_mentions.call(article_html) },
+        -> { ForemNative.count_mentioned_user_links(article_html) },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
+      puts "\n=== #{label} (50 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|
