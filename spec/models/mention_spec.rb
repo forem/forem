@@ -46,6 +46,7 @@ RSpec.describe Mention do
     it { is_expected.to belong_to(:user) }
     it { is_expected.to belong_to(:mentionable) }
     it { is_expected.to have_db_index(%i[mentionable_id mentionable_type]) }
+    it { is_expected.to have_db_index(%i[mentionable_type created_at mentionable_id]) }
   end
 
   describe "callbacks" do
