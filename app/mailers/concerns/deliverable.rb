@@ -20,6 +20,12 @@ module Deliverable
   # Backoff is 2^n seconds capped at 5 minutes, so 20 holds span ~1 hour.
   CUSTOMERIO_LINK_HOLD_ATTEMPTS = 20
 
+  # A user's Customer.io id. Callers that mail someone after destroying their
+  # user capture it first and pass it on as params[:customerio_id].
+  def self.customerio_id_for(user)
+    user.identities.where(provider: "mlh").pick(:uid)
+  end
+
   included do
     before_action :set_perform_deliveries
     after_action  :set_delivery_options
@@ -152,11 +158,12 @@ module Deliverable
   end
 
   # People in Customer.io are keyed by MLH Core user id (DEV profiles were
-  # stitched via the dev:<id> anonymous id). Users are not keyed by email --
+  # stitched via the dev:<id> anonymous id). Users are never keyed by email --
   # hold_until_linked waits for the id instead -- so email identifies
-  # recipients who are not users, plus the one email-change case below.
+  # recipients who are not users, plus the one email-change case below. A deleted user's mail is keyed by the
+  # id captured before deletion (params[:customerio_id]) when there is one.
   def customerio_identifiers
-    customerio_mlh_uid.present? ? { id: customerio_mlh_uid } : { email: Array(mail.to).first }
+    customerio_mlh_uid ? { id: customerio_mlh_uid } : { email: Array(mail.to).first }
   end
 
   def hold_for_link?
@@ -181,7 +188,8 @@ module Deliverable
   def customerio_mlh_uid
     return @customerio_mlh_uid if defined?(@customerio_mlh_uid)
 
-    @customerio_mlh_uid = customerio_recipient&.identities&.where(provider: "mlh")&.pick(:uid)
+    @customerio_mlh_uid =
+      customerio_recipient ? Deliverable.customerio_id_for(customerio_recipient) : params.to_h[:customerio_id]
   end
 
   # A new user's mlh identity lands seconds after signup (76% within 5s, 97%

@@ -1946,6 +1946,50 @@ RSpec.describe User do
         user.update!(last_comment_at: Time.current)
       end
     end
+
+    it "busts the full profile cache and updates the user cache version when a base subscriber role is added",
+       :aggregate_failures do
+      original_updated_at = user.updated_at
+
+      Timecop.travel(1.second.from_now) do
+        sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
+          user.add_role(:base_subscriber)
+        end
+      end
+
+      expect(user.reload.updated_at).to be > original_updated_at
+    end
+
+    it "busts the full profile cache and updates the user cache version when a role is removed",
+       :aggregate_failures do
+      user.add_role(:trusted)
+      user.reload
+      original_updated_at = user.updated_at
+
+      Timecop.travel(1.second.from_now) do
+        sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
+          user.remove_role(:trusted)
+        end
+      end
+
+      expect(user.reload.updated_at).to be > original_updated_at
+    end
+
+    it "does not bust the profile cache or touch the user when a role change rolls back",
+       :aggregate_failures do
+      original_updated_at = user.reload.updated_at
+
+      Timecop.travel(1.second.from_now) do
+        sidekiq_assert_no_enqueued_jobs(only: Users::BustCacheWorker) do
+          described_class.transaction(requires_new: true) do
+            user.add_role(:base_subscriber)
+            raise ActiveRecord::Rollback
+          end
+        end
+      end
+
+      expect(user.reload.updated_at).to eq(original_updated_at)
+    end
   end
 
   describe "profile spam checks" do

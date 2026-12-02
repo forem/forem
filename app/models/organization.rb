@@ -55,6 +55,7 @@ class Organization < ApplicationRecord
   has_many :collections, dependent: :nullify
   has_many :credits, dependent: :restrict_with_error
   has_many :billboards, class_name: "Billboard", dependent: :destroy
+  has_many :events, dependent: :nullify
   has_many :listings, dependent: :destroy
   has_many :notifications, dependent: :delete_all
   has_many :lead_forms, class_name: "OrganizationLeadForm", dependent: :destroy

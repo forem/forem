@@ -10,7 +10,23 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :serialize_sitemap_urlset_xml
+  LATEST_NATIVE_SYMBOL = :sanitize_feed_html
+
+  # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
+  # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
+  # re-encoding, while plain String inputs continue to be JSON-quoted as strings.
+  class PreEncodedJson
+    attr_reader :json
+
+    def initialize(json)
+      @json = json
+    end
+
+    def to_s
+      @json
+    end
+    alias to_str to_s
+  end
   PROFILE_AVATAR_PALETTE_KEYS = %i[bg halo sparkle shadow body shirt trim accent cheek].freeze
   PROFILE_AVATAR_STYLE_KEYS = %i[
     backdrop outfit arm head topper eyes accessory cheeks mouth
@@ -417,6 +433,19 @@ module ForemNative
       return unless strings.all?(String)
 
       Native.inline_svg_icon(svg, class_name, width, height, aria_hidden, title, title_id)
+    end
+
+    # `haystack.gsub(needle, replacement)` for literal Strings, used by
+    # `ProcessedHtmlFinalizable#processed_html_final`. Returns `haystack` itself (no copy) when
+    # `needle` does not occur, a new String when it does, and nil outside the fast-path domain
+    # (non-String arguments or String subclasses such as `ActiveSupport::SafeBuffer`, a non-UTF-8 or
+    # invalid `haystack`, an empty `needle`, or a backslash in `replacement`, which `gsub`
+    # interprets as a back-reference) so callers can fall back to `String#gsub`.
+    def gsub_literal(haystack, needle, replacement)
+      return unless Native.respond_to?(:gsub_literal)
+      return unless haystack.instance_of?(String) && needle.instance_of?(String) && replacement.instance_of?(String)
+
+      Native.gsub_literal(haystack, needle, replacement)
     end
 
     # Strips HTML tags, comments, and doctypes while decoding character references and re-escaping
@@ -886,6 +915,28 @@ module ForemNative
       return unless html.instance_of?(String) && html.encoding == Encoding::UTF_8
 
       Native.extract_mentioned_usernames(html)
+    end
+
+    # Extracts decoded `src` strings (or `nil` when an `<img>` lacks `src`) for every `<img>`
+    # outside Liquid tag containers on canonical HTML fragments, matching
+    # `Articles::EnrichImageAttributes.extract_enrichable_images`.
+    def extract_enrichable_image_srcs(html)
+      return [] if html.nil?
+      return unless Native.respond_to?(:extract_enrichable_image_srcs)
+      return unless html.instance_of?(String) && html.encoding == Encoding::UTF_8
+
+      Native.extract_enrichable_image_srcs(html)
+    end
+
+    # Applies `[width, height, animated]` tuples to enrichable `<img>` elements (outside Liquid
+    # tag containers) in a single streaming pass over canonical HTML fragments, matching
+    # `Articles::EnrichImageAttributes`.
+    def enrich_html_image_attributes(html, enrichments)
+      return unless Native.respond_to?(:enrich_html_image_attributes)
+      return unless html.instance_of?(String) && html.encoding == Encoding::UTF_8
+      return unless enrichments.is_a?(Array)
+
+      Native.enrich_html_image_attributes(html, enrichments)
     end
 
     # Scrubs unsafe `href`/`src` URIs and adds `target="_blank"` + `rel="noopener noreferrer"`
@@ -2444,6 +2495,624 @@ module ForemNative
       return unless rows.instance_of?(Array)
 
       Native.serialize_sitemap_urlset_xml(base_url, path_prefix, rows)
+    end
+
+    # Single-pass Rust aggregator over raw `article_activities` JSONB text columns for
+    # `AnalyticsService#totals_from_activities`. Returns a 12-element Array or `nil` on
+    # out-of-domain JSON types so the caller transparently falls back to Ruby.
+    def analytics_aggregate_totals(pv_jsons, rx_jsons, cm_jsons, start_iso: nil, end_iso: nil)
+      return unless Native.respond_to?(:analytics_aggregate_totals)
+      return unless pv_jsons.instance_of?(Array) && rx_jsons.instance_of?(Array) && cm_jsons.instance_of?(Array)
+
+      Native.analytics_aggregate_totals(pv_jsons, rx_jsons, cm_jsons, start_iso, end_iso)
+    end
+
+    # Single-pass Rust aggregator over raw `daily_referrers` JSONB text columns for
+    # `AnalyticsService#referrers_from_activities`. Returns `[[domain, count], ...]` or `nil`.
+    def analytics_aggregate_referrers(ref_jsons, start_iso: nil, end_iso: nil, top: 20)
+      return unless Native.respond_to?(:analytics_aggregate_referrers)
+      return unless ref_jsons.instance_of?(Array) && valid_i64_integer?(top)
+
+      Native.analytics_aggregate_referrers(ref_jsons, start_iso, end_iso, top)
+    end
+
+    # Single-pass Rust daily/weekly bucket aggregator for `AnalyticsService#grouped_by_day_from_activities`.
+    # Returns the nested Hash `{ "YYYY-MM-DD" => { comments:, follows:, reactions:, page_views: } }` or `nil`.
+    def analytics_aggregate_grouped_by_day(pv_jsons, rx_jsons, cm_jsons, follows_by_iso,
+                                           start_iso:, end_iso:, weekly_bucketing: false,
+                                           weekly_start_iso: nil, cutoff_iso: nil)
+      return unless Native.respond_to?(:analytics_aggregate_grouped_by_day)
+      return unless pv_jsons.instance_of?(Array) && rx_jsons.instance_of?(Array) && cm_jsons.instance_of?(Array)
+      return unless follows_by_iso.nil? || follows_by_iso.instance_of?(Hash)
+
+      Native.analytics_aggregate_grouped_by_day(
+        pv_jsons, rx_jsons, cm_jsons, follows_by_iso,
+        start_iso, end_iso, weekly_bucketing ? true : false, weekly_start_iso, cutoff_iso
+      )
+    end
+
+    # Single-pass Rust streaming JSON serializer for `AnalyticsService#grouped_by_day_json`.
+    def analytics_grouped_by_day_json(pv_jsons, rx_jsons, cm_jsons, follows_by_iso,
+                                      start_iso:, end_iso:, weekly_bucketing: false,
+                                      weekly_start_iso: nil, cutoff_iso: nil)
+      return unless Native.respond_to?(:analytics_grouped_by_day_json)
+      return unless pv_jsons.instance_of?(Array) && rx_jsons.instance_of?(Array) && cm_jsons.instance_of?(Array)
+      return unless follows_by_iso.nil? || follows_by_iso.instance_of?(Hash)
+
+      Native.analytics_grouped_by_day_json(
+        pv_jsons, rx_jsons, cm_jsons, follows_by_iso,
+        start_iso, end_iso, weekly_bucketing ? true : false, weekly_start_iso, cutoff_iso
+      )
+    end
+
+    # Tier 2 fused kernel: scans raw `article_activities` JSONB columns once to compute
+    # `historical`, all-time `totals`, and `referrers` simultaneously, streaming the full
+    # `/api/analytics/dashboard` JSON payload into a single pre-sized UTF-8 String.
+    def analytics_dashboard_json(activity_columns, follows_by_iso:, follows_total:, window:,
+                                 top_contributors_json:, follower_engagement_json:,
+                                 start_date_floor_iso:, top_referrers: 20)
+      return unless Native.respond_to?(:analytics_dashboard_json)
+      return unless activity_columns.instance_of?(Array) && activity_columns.size == 4
+      return unless window.instance_of?(Array) && window.size == 5
+      return unless follows_by_iso.nil? || follows_by_iso.instance_of?(Hash)
+      return unless valid_i64_integer?(follows_total) && valid_i64_integer?(top_referrers)
+
+      Native.analytics_dashboard_json(
+        activity_columns, follows_by_iso, follows_total, window, top_referrers,
+        top_contributors_json, follower_engagement_json, start_date_floor_iso
+      )
+    end
+
+    # Splices per-request tail fields (`url`, `current_user_signed_in`, `feed_config`)
+    # onto a pre-serialized cached story JSON object fragment (`{...}`) without parsing
+    # JSON or allocating intermediate Ruby hashes.
+    def splice_stories_feed_item_json(cached_fragment, url, current_user_signed_in,
+                                      feed_config_id = nil, escape_html_entities: true)
+      return unless Native.respond_to?(:splice_stories_feed_item_json)
+      return unless valid_utf8_string?(cached_fragment) && valid_utf8_string?(url)
+      return unless feed_config_id.nil? || valid_i64_integer?(feed_config_id)
+
+      Native.splice_stories_feed_item_json(
+        cached_fragment,
+        url,
+        current_user_signed_in ? true : false,
+        feed_config_id,
+        escape_html_entities ? true : false,
+      )
+    end
+
+    # Streams the complete `Stories::FeedsController#show` JSON array (`[{...}, ...]`)
+    # in a single pass across mixed cached fragments and uncached story payloads.
+    # Returns `[full_json_string, newly_serialized_fragments]` or `nil` on out-of-domain input.
+    def serialize_stories_feed_json(entries_flat, uncached_items_flat, comments_flat, comment_lens,
+                                    reaction_counts_flat, reaction_counts_lens,
+                                    reaction_categories_flat, config)
+      return unless Native.respond_to?(:serialize_stories_feed_json)
+      return unless entries_flat.is_a?(Array) && uncached_items_flat.is_a?(Array) &&
+        comments_flat.is_a?(Array) && comment_lens.is_a?(Array) &&
+        reaction_counts_flat.is_a?(Array) && reaction_counts_lens.is_a?(Array) &&
+        reaction_categories_flat.is_a?(Array) && config.is_a?(Array) && config.size == 10
+
+      Native.serialize_stories_feed_json(
+        entries_flat,
+        uncached_items_flat,
+        comments_flat,
+        comment_lens,
+        reaction_counts_flat,
+        reaction_counts_lens,
+        reaction_categories_flat,
+        config,
+      )
+    end
+
+    # Streams `{"result":[...],"total":N}` for `Search::ReadingList` / `SearchController#reactions`.
+    def serialize_search_reading_list_json(items_flat, users_flat, total, current_year, escape_html: true)
+      return unless Native.respond_to?(:serialize_search_reading_list_json)
+      return unless items_flat.is_a?(Array) && users_flat.is_a?(Array) &&
+        valid_i64_integer?(total) && valid_i64_integer?(current_year)
+
+      Native.serialize_search_reading_list_json(
+        items_flat,
+        users_flat,
+        total,
+        current_year,
+        escape_html ? true : false,
+      )
+    end
+
+    # Streams `{"result":[...]}` for `Search::Comment` / `SearchController#feed_content`.
+    def serialize_search_comments_json(comments_flat, users_flat, current_year, escape_html: true)
+      return unless Native.respond_to?(:serialize_search_comments_json)
+      return unless comments_flat.is_a?(Array) && users_flat.is_a?(Array) && valid_i64_integer?(current_year)
+
+      Native.serialize_search_comments_json(
+        comments_flat,
+        users_flat,
+        current_year,
+        escape_html ? true : false,
+      )
+    end
+
+    # Streams `{"result":[...]}` for `Search::Organization` / `SearchController#feed_content`.
+    def serialize_search_organizations_json(orgs_flat, escape_html: true)
+      return unless Native.respond_to?(:serialize_search_organizations_json)
+      return unless orgs_flat.is_a?(Array)
+
+      Native.serialize_search_organizations_json(orgs_flat, escape_html ? true : false)
+    end
+
+    # Streams `{"result":[...]}` for `Search::PodcastEpisode` / `SearchController#feed_content`.
+    def serialize_search_podcast_episodes_json(episodes_flat, escape_html: true)
+      return unless Native.respond_to?(:serialize_search_podcast_episodes_json)
+      return unless episodes_flat.is_a?(Array)
+
+      Native.serialize_search_podcast_episodes_json(episodes_flat, escape_html ? true : false)
+    end
+
+    # Streams `{"result":[...]}` for `Search::Tag` / `SearchController#tags` & `feed_content`.
+    def serialize_search_tags_json(tags_flat, escape_html: true)
+      return unless Native.respond_to?(:serialize_search_tags_json)
+      return unless tags_flat.is_a?(Array)
+
+      Native.serialize_search_tags_json(tags_flat, escape_html ? true : false)
+    end
+
+    # Streams `{"result":[...]}` for `Search::User` (`Search::SimpleUserSerializer`).
+    def serialize_search_users_json(users_flat, escape_html: true)
+      return unless Native.respond_to?(:serialize_search_users_json)
+      return unless users_flat.is_a?(Array)
+
+      Native.serialize_search_users_json(users_flat, escape_html ? true : false)
+    end
+
+    # Streams `{"result":[...]}` for `Search::Username` (`Search::NestedUserSerializer`).
+    def serialize_search_usernames_json(users_flat, escape_html: true)
+      return unless Native.respond_to?(:serialize_search_usernames_json)
+      return unless users_flat.is_a?(Array)
+
+      Native.serialize_search_usernames_json(users_flat, escape_html ? true : false)
+    end
+
+    # Streams `{user:...,article:...,organization?:...}` JSON for article notifications.
+    def serialize_article_notification_json(user_fields, article_fields, org_fields = nil)
+      return unless Native.respond_to?(:serialize_article_notification_json)
+      return unless user_fields.is_a?(Array) && article_fields.is_a?(Array)
+      return unless org_fields.nil? || org_fields.is_a?(Array)
+
+      Native.serialize_article_notification_json(user_fields, article_fields, org_fields)
+    end
+
+    # Builds a single-statement PostgreSQL `unnest` bulk upsert SQL query for `notifications`.
+    def build_notification_bulk_upsert_sql(user_ids, notifiable_id, notifiable_type, subforem_id,
+                                           action, json_data, now_sec, now_usec, returning_id: false)
+      return unless Native.respond_to?(:build_notification_bulk_upsert_sql)
+      return unless user_ids.is_a?(Array) && valid_i64_integer?(notifiable_id)
+      return unless utf8_compatible_string?(notifiable_type) && utf8_compatible_string?(json_data)
+      return unless action.nil? || utf8_compatible_string?(action)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_notification_bulk_upsert_sql(
+        user_ids, notifiable_id, notifiable_type, subforem_id, action, json_data,
+        now_sec, now_usec, returning_id ? true : false
+      )
+    end
+
+    # Fused Tier 2 kernel: serializes article notification JSON and builds the bulk upsert SQL in one FFI call.
+    def build_article_notification_bulk_upsert_sql(user_ids, notifiable_type, subforem_id, action,
+                                                   user_fields, article_fields, org_fields,
+                                                   now_sec, now_usec, returning_id: false)
+      return unless Native.respond_to?(:build_article_notification_bulk_upsert_sql)
+      return unless user_ids.is_a?(Array) && utf8_compatible_string?(notifiable_type)
+      return unless action.nil? || utf8_compatible_string?(action)
+      return unless user_fields.is_a?(Array) && article_fields.is_a?(Array)
+      return unless org_fields.nil? || org_fields.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_article_notification_bulk_upsert_sql(
+        user_ids, notifiable_type, subforem_id, action, user_fields, article_fields, org_fields,
+        now_sec, now_usec, returning_id ? true : false
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::Reactions::Send#reaction_json_data`.
+    # Accepts deduplicated reactor `users_flat` (stride 7), `siblings_flat` (stride 4),
+    # `recent_updated_sec`/`recent_updated_ms`, and `reactable_fields` (len 5).
+    def serialize_reaction_notification_json(users_flat, siblings_flat, recent_updated_sec, recent_updated_ms,
+                                             reactable_fields)
+      return unless Native.respond_to?(:serialize_reaction_notification_json)
+      return unless users_flat.is_a?(Array) && siblings_flat.is_a?(Array) && reactable_fields.is_a?(Array)
+
+      Native.serialize_reaction_notification_json(
+        users_flat, siblings_flat, recent_updated_sec, recent_updated_ms, reactable_fields
+      )
+    end
+
+    # Tier 2: Fused single-pass reaction notification JSON serializer + atomic PostgreSQL
+    # `INSERT ... ON CONFLICT DO UPDATE ... RETURNING "id"` SQL builder that preserves `read`
+    # unless `aggregated_siblings` grew.
+    def build_reaction_notification_upsert_sql(receiver_type, receiver_id, subforem_id,
+                                               users_flat, siblings_flat,
+                                               recent_updated_sec, recent_updated_ms,
+                                               reactable_fields, now_sec, now_usec)
+      return unless Native.respond_to?(:build_reaction_notification_upsert_sql)
+      return unless utf8_compatible_string?(receiver_type) && valid_i64_integer?(receiver_id)
+      return unless users_flat.is_a?(Array) && siblings_flat.is_a?(Array) && reactable_fields.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_reaction_notification_upsert_sql(
+        receiver_type, receiver_id, subforem_id,
+        users_flat, siblings_flat,
+        recent_updated_sec, recent_updated_ms,
+        reactable_fields, now_sec, now_usec
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::NewComment::Send`.
+    # Matches `ActiveSupport::JSON.encode({ user: user_data(...), comment: comment_data(...) })`.
+    def serialize_comment_notification_json(user_fields, comment_fields, ancestors_flat)
+      return unless Native.respond_to?(:serialize_comment_notification_json)
+      return unless user_fields.is_a?(Array) && comment_fields.is_a?(Array) && ancestors_flat.is_a?(Array)
+
+      Native.serialize_comment_notification_json(user_fields, comment_fields, ancestors_flat)
+    end
+
+    # Tier 2: Fused single-pass comment notification JSON serializer + PostgreSQL `unnest`
+    # bulk upsert SQL builder (`action IS NULL`) in a single FFI call.
+    def build_comment_notification_bulk_upsert_sql(user_ids, notifiable_type, subforem_id,
+                                                   user_fields, comment_fields, ancestors_flat,
+                                                   now_sec, now_usec, returning_id: false)
+      return unless Native.respond_to?(:build_comment_notification_bulk_upsert_sql)
+      return unless user_ids.is_a?(Array) && utf8_compatible_string?(notifiable_type)
+      return unless user_fields.is_a?(Array) && comment_fields.is_a?(Array) && ancestors_flat.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_comment_notification_bulk_upsert_sql(
+        user_ids, notifiable_type, subforem_id,
+        user_fields, comment_fields, ancestors_flat,
+        now_sec, now_usec, returning_id ? true : false
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::NewFollower::Send`.
+    # Matches `ActiveSupport::JSON.encode({ user: user_data(...), aggregated_siblings: [...] })`.
+    def serialize_follower_notification_json(users_flat, primary_user_idx, sibling_count)
+      return unless Native.respond_to?(:serialize_follower_notification_json)
+      return unless users_flat.is_a?(Array) &&
+        valid_i64_integer?(primary_user_idx) && valid_i64_integer?(sibling_count)
+
+      Native.serialize_follower_notification_json(users_flat, primary_user_idx, sibling_count)
+    end
+
+    # Tier 2: Fused single-pass follower notification JSON serializer + atomic PostgreSQL CTE
+    # (`UPDATE` existing `Follow` notification or `INSERT` if absent, embedding `json_data` once).
+    def build_follower_notification_upsert_sql(receiver_type, receiver_id, notifiable_id, is_read,
+                                               users_flat, primary_user_idx, sibling_count,
+                                               now_sec, now_usec)
+      return unless Native.respond_to?(:build_follower_notification_upsert_sql)
+      return unless utf8_compatible_string?(receiver_type) &&
+        valid_i64_integer?(receiver_id) && valid_i64_integer?(notifiable_id)
+      return unless users_flat.is_a?(Array) &&
+        valid_i64_integer?(primary_user_idx) && valid_i64_integer?(sibling_count)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_follower_notification_upsert_sql(
+        receiver_type, receiver_id, notifiable_id, is_read ? true : false,
+        users_flat, primary_user_idx, sibling_count, now_sec, now_usec
+      )
+    end
+
+    # Tier 2: Fused single-pass Article mention notification JSON serializer + PostgreSQL
+    # `INSERT ... ON CONFLICT DO NOTHING RETURNING id` SQL builder for `Notifications::NewMention::Send`.
+    def build_article_mention_notification_insert_sql(user_id, mention_id, subforem_id,
+                                                      user_fields, article_fields,
+                                                      now_sec, now_usec)
+      return unless Native.respond_to?(:build_article_mention_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && valid_i64_integer?(mention_id)
+      return unless user_fields.is_a?(Array) && article_fields.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_article_mention_notification_insert_sql(
+        user_id, mention_id, subforem_id, user_fields, article_fields, now_sec, now_usec
+      )
+    end
+
+    # Tier 2: Fused single-pass Comment mention notification JSON serializer + PostgreSQL
+    # `INSERT ... ON CONFLICT DO NOTHING RETURNING id` SQL builder for `Notifications::NewMention::Send`.
+    def build_comment_mention_notification_insert_sql(user_id, mention_id, subforem_id,
+                                                      user_fields, comment_fields, ancestors_flat,
+                                                      now_sec, now_usec)
+      return unless Native.respond_to?(:build_comment_mention_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && valid_i64_integer?(mention_id)
+      return unless user_fields.is_a?(Array) && comment_fields.is_a?(Array) && ancestors_flat.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_comment_mention_notification_insert_sql(
+        user_id, mention_id, subforem_id, user_fields, comment_fields, ancestors_flat, now_sec, now_usec
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::Milestone::Send`.
+    # Matches `ActiveSupport::JSON.encode({ article: article_data(...), gif_id: gif_id })`.
+    def serialize_milestone_notification_json(article_fields, gif_id)
+      return unless Native.respond_to?(:serialize_milestone_notification_json)
+      return unless article_fields.is_a?(Array) && utf8_compatible_string?(gif_id)
+
+      Native.serialize_milestone_notification_json(article_fields, gif_id)
+    end
+
+    # Tier 2: Fused single-pass milestone notification JSON serializer + single multi-row SQL
+    # `INSERT` (collapsing user + optional organization milestone inserts into one round-trip).
+    def build_milestone_notification_insert_sql(user_id, organization_id, action, article_fields,
+                                                user_gif_id, org_gif_id, now_sec, now_usec)
+      return unless Native.respond_to?(:build_milestone_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && utf8_compatible_string?(action)
+      return unless article_fields.is_a?(Array) && utf8_compatible_string?(user_gif_id)
+      return unless org_gif_id.nil? || utf8_compatible_string?(org_gif_id)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_milestone_notification_insert_sql(
+        user_id, organization_id, action, article_fields, user_gif_id, org_gif_id, now_sec, now_usec
+      )
+    end
+
+    # Tier 1: Single-pass streaming JSON serializer for `Notifications::NewBadgeAchievement::Send`.
+    def serialize_badge_achievement_notification_json(user_fields, badge_fields)
+      return unless Native.respond_to?(:serialize_badge_achievement_notification_json)
+      return unless user_fields.is_a?(Array) && badge_fields.is_a?(Array)
+
+      Native.serialize_badge_achievement_notification_json(user_fields, badge_fields)
+    end
+
+    # Tier 2: Fused single-pass badge achievement notification JSON serializer + PostgreSQL
+    # `INSERT ... ON CONFLICT DO NOTHING RETURNING ...` SQL builder.
+    def build_badge_achievement_notification_insert_sql(user_id, badge_achievement_id,
+                                                        user_fields, badge_fields,
+                                                        now_sec, now_usec)
+      return unless Native.respond_to?(:build_badge_achievement_notification_insert_sql)
+      return unless valid_i64_integer?(user_id) && valid_i64_integer?(badge_achievement_id)
+      return unless user_fields.is_a?(Array) && badge_fields.is_a?(Array)
+      return unless valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+
+      Native.build_badge_achievement_notification_insert_sql(
+        user_id, badge_achievement_id, user_fields, badge_fields, now_sec, now_usec
+      )
+    end
+
+    # Tier 1: folds `ArticleActivity` aggregate rows into the encoded `daily_*` jsonb documents.
+    # Returns `[page_views_json, reactions_json, comments_json, referrers_json,
+    # total_page_views, total_reactions, total_comments]`, or nil outside the fast-path domain.
+    def article_activity_rollup_json(page_view_rows, reaction_rows, comment_rows)
+      return unless Native.respond_to?(:article_activity_rollup_json)
+      return unless page_view_rows.is_a?(Array) && reaction_rows.is_a?(Array) && comment_rows.is_a?(Array)
+
+      Native.article_activity_rollup_json(page_view_rows, reaction_rows, comment_rows)
+    end
+
+    # Tier 2: builds the single `UPDATE "article_activities"` statement for `ArticleActivity#recompute_all!`.
+    def article_activity_recompute_sql(id, page_view_rows, reaction_rows, comment_rows, now_sec, now_usec)
+      return unless Native.respond_to?(:article_activity_recompute_sql)
+      return unless valid_i64_integer?(id) && valid_i64_integer?(now_sec) && valid_i64_integer?(now_usec)
+      return unless page_view_rows.is_a?(Array) && reaction_rows.is_a?(Array) && comment_rows.is_a?(Array)
+
+      Native.article_activity_recompute_sql(id, page_view_rows, reaction_rows, comment_rows, now_sec, now_usec)
+    end
+
+    # Tier 2: the single aggregate `SELECT` behind `Article#update_score`. Returns nil
+    # for non-Integer ids or category slugs outside `[a-z0-9_]+`.
+    def article_score_aggregates_sql(article_id, user_id, organization_id, privileged_categories)
+      return unless Native.respond_to?(:article_score_aggregates_sql)
+      return unless valid_i64_integer?(article_id) && valid_i64_integer?(user_id)
+      return unless organization_id.nil? || valid_i64_integer?(organization_id)
+      return unless privileged_categories.is_a?(Array) && privileged_categories.all? { |c| c.instance_of?(String) }
+
+      Native.article_score_aggregates_sql(article_id, user_id, organization_id, privileged_categories)
+    end
+
+    # Tier 2: `[score, comment_score]` for `Article#update_score` from its 16 flat
+    # inputs. Returns nil outside the exact-arithmetic domain (non-finite floats,
+    # magnitudes over 2**40, nil max scores, negative badge sums, ...).
+    def article_update_score(inputs)
+      return unless Native.respond_to?(:article_update_score)
+      return unless inputs.is_a?(Array) && inputs.size == 16
+
+      Native.article_update_score(inputs)
+    end
+
+    # Tier 1: `BlackBox.article_hotness_score` for a published article. Times are
+    # integer nanoseconds since the epoch; `now_ns` must come from a UTC zone.
+    def article_hotness_score(published_at_ns, crossposted_at_ns, now_ns, our_epoch, score, comment_score, featured,
+                              favorited, cached_tag_list)
+      return unless Native.respond_to?(:article_hotness_score)
+      return unless cached_tag_list.nil? || cached_tag_list.instance_of?(String)
+
+      Native.article_hotness_score(published_at_ns, crossposted_at_ns, now_ns, our_epoch, score, comment_score,
+                                   featured, favorited, cached_tag_list)
+    end
+
+    # Tier 1: Streams Schema.org `Person` JSON-LD matching `StoriesController#set_user_json_ld`
+    # (including `.compact_blank` semantics). Returns nil outside the fast UTF-8 / ASCII-blank
+    # domain so callers can fall back to the legacy Hash + `structured_data_json` path.
+    def serialize_user_json_ld(url, twitter_username, github_username, website_url, image, name, description,
+                               escape_html_entities: true)
+      return unless Native.respond_to?(:serialize_user_json_ld)
+
+      Native.serialize_user_json_ld(url, twitter_username, github_username, website_url, image, name, description,
+                                    escape_html_entities ? true : false)
+    end
+
+    # Tier 1: Streams Schema.org `Organization` JSON-LD matching
+    # `StoriesController#set_organization_json_ld`.
+    def serialize_organization_json_ld(url, image, name, description, escape_html_entities: true)
+      return unless Native.respond_to?(:serialize_organization_json_ld)
+
+      Native.serialize_organization_json_ld(url, image, name, description, escape_html_entities ? true : false)
+    end
+
+    # Tier 2: Single-pass streaming Schema.org `Article` (+ optional `DiscussionForumPosting`
+    # and nested `Comment` threads) JSON-LD matching `StoriesController#build_article_json_ld`
+    # + `ApplicationHelper#structured_data_json`. Returns nil outside the fast domain (non-UTC
+    # timestamps, non-numeric ancestry, non-UTF-8 strings) so callers fall back transparently.
+    def serialize_article_json_ld(article_fields, root_comments = nil, reply_comments = nil,
+                                  escape_html_entities: true)
+      return unless Native.respond_to?(:serialize_article_json_ld)
+      return unless article_fields.is_a?(Array) && article_fields.size == 13
+
+      Native.serialize_article_json_ld(article_fields, root_comments, reply_comments,
+                                       escape_html_entities ? true : false)
+    end
+
+    # Case-insensitively checks whether `text` contains any literal term in `terms`.
+    # Returns `true`/`false`, or `nil` when any term is non-ASCII or `text` contains
+    # Unicode characters that Ruby Onigmo `/i` folds to ASCII.
+    def spam_text_matches_any_term_ci(text, terms)
+      return unless Native.respond_to?(:spam_text_matches_any_term_ci)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text) && terms.is_a?(Array)
+
+      Native.spam_text_matches_any_term_ci(text, terms)
+    end
+
+    # Detects mathematical/fullwidth/circled alphanumeric characters or adjacent
+    # mixed-script Latin and Cyrillic/Greek homoglyphs in a single pass.
+    def spam_unicode_obfuscated(text)
+      return unless Native.respond_to?(:spam_unicode_obfuscated)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text)
+
+      Native.spam_unicode_obfuscated(text)
+    end
+
+    # Strips zero-width characters and maps Cyrillic/Greek confusables to ASCII in one pass,
+    # returning the original `String` with zero allocations for non-blank ASCII input and
+    # `nil` when NFKC-decomposable characters require Ruby's `unicode_normalize(:nfkc)`.
+    def spam_normalize_obfuscated_text(text)
+      return unless Native.respond_to?(:spam_normalize_obfuscated_text)
+      return "" if text.nil?
+      return unless utf8_compatible_string?(text)
+
+      Native.spam_normalize_obfuscated_text(text)
+    end
+
+    # Extracts the host of the first `<a href="...">` link in `html` (preserving case).
+    # Returns a host `String`, `false` when definitively no host exists, or `nil` to defer
+    # out-of-domain URIs to Ruby's `URI.parse`.
+    def spam_extract_first_html_link_domain(html)
+      return unless Native.respond_to?(:spam_extract_first_html_link_domain)
+      return false if html.nil?
+      return unless utf8_compatible_string?(html)
+
+      Native.spam_extract_first_html_link_domain(html)
+    end
+
+    # Extracts up to `limit` unique lowercased link hosts from `<a ... href="...">` tags.
+    # Returns an `Array<String>`, or `nil` to defer ambiguous tags or out-of-domain URIs to Ruby.
+    def spam_extract_html_link_domains(html, limit = 25)
+      return unless Native.respond_to?(:spam_extract_html_link_domains)
+      return [] if html.nil?
+      return unless utf8_compatible_string?(html) && valid_i64_integer?(limit)
+
+      Native.spam_extract_html_link_domains(html, limit)
+    end
+
+    # Single-pass fused phishing/impersonation/shortener/linked-signup detector backing
+    # `Spam::Handler.text_has_phishing_or_signup_cues?`. Returns `true`/`false`, or `nil`
+    # when NFKC-decomposable or ASCII-folding Unicode characters require Ruby fallback.
+    def spam_text_has_phishing_or_signup_cues(text, html = nil)
+      return unless Native.respond_to?(:spam_text_has_phishing_or_signup_cues)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text)
+      return unless html.nil? || utf8_compatible_string?(html)
+
+      Native.spam_text_has_phishing_or_signup_cues(text, html)
+    end
+
+    # Single-pass fused profile spam trigger term and impersonation detector backing
+    # `Spam::Handler.profile_spam_trigger_term_match?`. Returns `true`/`false`, or `nil`
+    # when NFKC-decomposable or ASCII-folding Unicode characters require Ruby fallback.
+    def spam_profile_trigger_term_match(text)
+      return unless Native.respond_to?(:spam_profile_trigger_term_match)
+      return false if text.nil?
+      return unless utf8_compatible_string?(text)
+
+      Native.spam_profile_trigger_term_match(text)
+    end
+
+    # Zero-allocation path exclusion check backing `AgentPages::Config.excluded_path?`.
+    def agent_pages_excluded_path(path)
+      return unless Native.respond_to?(:agent_pages_excluded_path)
+      return true if path.nil?
+      return unless utf8_compatible_string?(path)
+
+      Native.agent_pages_excluded_path(path)
+    end
+
+    # Single-pass code-fence and inline-code aware Liquid tag rewriter backing
+    # `AgentPages::HtmlConverter.simplify_liquid_tags`. Returns the original String
+    # with zero allocations when no `{%` is present, or `nil` on out-of-domain inputs.
+    def agent_pages_simplify_liquid_tags(markdown)
+      return unless Native.respond_to?(:agent_pages_simplify_liquid_tags)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_simplify_liquid_tags(markdown)
+    end
+
+    # Single-pass Markdown whitespace and newline normalizer backing
+    # `AgentPages::HtmlConverter.tidy_markdown`.
+    def agent_pages_tidy_markdown(markdown)
+      return unless Native.respond_to?(:agent_pages_tidy_markdown)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_tidy_markdown(markdown)
+    end
+
+    # Fused single-FFI Liquid tag simplification + Markdown tidying kernel backing
+    # `AgentPages::HtmlConverter.normalize_article_markdown`.
+    def agent_pages_normalize_markdown_body(markdown)
+      return unless Native.respond_to?(:agent_pages_normalize_markdown_body)
+      return unless utf8_compatible_string?(markdown)
+
+      Native.agent_pages_normalize_markdown_body(markdown)
+    end
+
+    # Single-pass block/fence-aware Markdown ad inserter backing
+    # `AgentPages::MarkdownInserter#insert`.
+    def agent_pages_insert_markdown_ad(body_markdown, ad_block, target_paragraph)
+      return unless Native.respond_to?(:agent_pages_insert_markdown_ad)
+      return unless utf8_compatible_string?(body_markdown) && utf8_compatible_string?(ad_block)
+      return unless valid_i64_integer?(target_paragraph)
+
+      Native.agent_pages_insert_markdown_ad(body_markdown, ad_block, target_paragraph)
+    end
+
+    # Zero-Nokogiri top-level `<p>` scanner and HTML ad splicer backing
+    # `AgentPages::SlimHtmlRenderer#insert_ad_html`. Returns `nil` for ambiguous
+    # or out-of-domain HTML so the caller transparently falls back to `Nokogiri::HTML5`.
+    def agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
+      return unless Native.respond_to?(:agent_pages_insert_html_ad)
+      return unless utf8_compatible_string?(body_html) && utf8_compatible_string?(ad_html)
+      return unless valid_i64_integer?(target_paragraph)
+
+      Native.agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
+    end
+
+    # Tier 1: Strips `.highlight__panel` elements matching `Article#plain_html` without
+    # constructing a `Nokogiri::HTML.fragment` DOM tree. Returns the original String when
+    # `"highlight__panel"` is absent, or `nil` for out-of-domain HTML so Ruby falls back.
+    def strip_highlight_panels(html)
+      return unless Native.respond_to?(:strip_highlight_panels)
+      return unless utf8_compatible_string?(html)
+
+      Native.strip_highlight_panels(html)
+    end
+
+    # Tier 2: Single-pass fused `.highlight__panel` stripper and RSS feed HTML5 allowlist
+    # sanitizer matching `sanitize(article.plain_html, scrubber: FeedMarkdownScrubber.new)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_feed_html(html)
+      return unless Native.respond_to?(:sanitize_feed_html)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_feed_html(html)
     end
 
     private

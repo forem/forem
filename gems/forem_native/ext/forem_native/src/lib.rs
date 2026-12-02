@@ -564,6 +564,39 @@ fn inline_svg_icon(
     }
 }
 
+/// `haystack.gsub(needle, replacement)` for literal Strings (`ProcessedHtmlFinalizable`).
+/// Returns `haystack` itself when nothing matches (no copy), a new UTF-8 String when something
+/// does, and `nil` outside the fast-path domain (non-UTF-8 `haystack`, invalid UTF-8, empty
+/// `needle`, or a backslash in `replacement`) so the caller falls back to `String#gsub`.
+fn gsub_literal(ruby: &Ruby, haystack: RString, needle: RString, replacement: RString) -> Value {
+    if haystack.enc_get() != ruby.utf8_encindex()
+        || !needle.is_utf8_compatible_encoding()
+        || !replacement.is_utf8_compatible_encoding()
+    {
+        return ruby.qnil().as_value();
+    }
+    // SAFETY: Zero-copy `RString` borrows; `forem_core` never calls into Ruby, and the borrows
+    // end before we allocate the result. `test_as_str` reuses Ruby's cached coderange and
+    // returns `None` for invalid UTF-8, which we defer to `String#gsub` (and its errors).
+    let outcome = unsafe {
+        match (
+            haystack.test_as_str(),
+            needle.test_as_str(),
+            replacement.test_as_str(),
+        ) {
+            (Some(h), Some(n), Some(r)) => forem_core::processed_html::gsub_literal(h, n, r),
+            _ => None,
+        }
+    };
+    match outcome {
+        None => ruby.qnil().as_value(),
+        Some(forem_core::processed_html::LiteralGsub::Unchanged) => haystack.as_value(),
+        Some(forem_core::processed_html::LiteralGsub::Replaced(out)) => {
+            ruby.str_new(&out).as_value()
+        }
+    }
+}
+
 fn full_sanitize(html: RString) -> Option<String> {
     if !html.is_utf8_compatible_encoding() {
         return None;
@@ -2663,6 +2696,93 @@ fn extract_mentioned_usernames(ruby: &Ruby, html: RString) -> Option<RArray> {
         ary.push(ruby.str_new(&username)).ok()?;
     }
     Some(ary)
+}
+
+fn extract_enrichable_image_srcs(ruby: &Ruby, html: RString) -> Option<RArray> {
+    // SAFETY: Zero-copy `RString` borrow; `forem_core` never calls into Ruby, and all
+    // owned Strings are collected before allocating Ruby values.
+    let srcs = {
+        let text = unsafe { html.test_as_str() }?;
+        forem_core::html::extract_enrichable_image_srcs(text)?
+    };
+    let ary = ruby.ary_new_capa(srcs.len());
+    for src in srcs {
+        match src {
+            Some(s) => ary.push(ruby.str_new(&s)).ok()?,
+            None => ary.push(ruby.qnil()).ok()?,
+        }
+    }
+    Some(ary)
+}
+
+fn extract_dimension_value(val: Value) -> Option<String> {
+    if val.is_nil() {
+        return Some(String::new());
+    }
+    if let Some(rstr) = RString::from_value(val) {
+        // SAFETY: `test_as_str()` borrows bytes only for the immediate `.to_owned()` copy.
+        return unsafe { rstr.test_as_str() }.map(str::to_owned);
+    }
+    if let Ok(int_val) = i64::try_convert(val) {
+        return Some(int_val.to_string());
+    }
+    None
+}
+
+fn enrich_html_image_attributes(
+    ruby: &Ruby,
+    html: RString,
+    enrichments_ary: RArray,
+) -> Option<RString> {
+    // Read each handle from the live (GC-rooted) Ruby arrays by index instead of copying
+    // `Value`s into Rust-heap vectors, so a compaction triggered by a conversion callback
+    // can never leave a stale handle in use.
+    let len = enrichments_ary.len();
+    let mut enrichments: Vec<Option<forem_core::html::ImageEnrichment>> = Vec::with_capacity(len);
+    let qtrue = ruby.qtrue().as_raw();
+    let qfalse = ruby.qfalse().as_raw();
+
+    for idx in 0..len {
+        let item: Value = enrichments_ary.entry(isize::try_from(idx).ok()?).ok()?;
+        if item.is_nil() {
+            enrichments.push(None);
+            continue;
+        }
+        let tuple = RArray::from_value(item)?;
+        if tuple.len() != 3 {
+            return None;
+        }
+        let width = extract_dimension_value(tuple.entry(0).ok()?)?;
+        let height = extract_dimension_value(tuple.entry(1).ok()?)?;
+        // Identity comparison against the `true`/`false` immediates (no Ruby `==` dispatch).
+        let animated_raw = tuple.entry::<Value>(2).ok()?.as_raw();
+        let animated = if animated_raw == qtrue {
+            true
+        } else if animated_raw == qfalse {
+            false
+        } else {
+            return None;
+        };
+        enrichments.push(Some(forem_core::html::ImageEnrichment {
+            width,
+            height,
+            animated,
+        }));
+    }
+
+    // SAFETY: Zero-copy `RString` borrow; `forem_core` never calls into Ruby.
+    let owned_result: Option<String> = {
+        let text = unsafe { html.test_as_str() }?;
+        match forem_core::html::enrich_html_image_attributes(text, &enrichments)? {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(s) => Some(s),
+        }
+    };
+
+    match owned_result {
+        None => Some(html),
+        Some(s) => Some(ruby.str_new(&s)),
+    }
 }
 
 // Containers nested deeper than this are left to ActiveSupport (which recurses without limit).
@@ -8403,6 +8523,2312 @@ fn serialize_sitemap_urlset_xml(
     Ok(xml.map(|s| ruby.str_new(&s)))
 }
 
+/// Borrows UTF-8 `&str` slices directly from a Ruby `Array` of UTF-8-compatible `String`s.
+///
+/// # Safety
+/// - `val` (and every `RString` element inside it) must remain rooted on the Ruby stack for the
+///   entire lifetime `'a` of the returned slices (e.g. a direct FFI argument or an element of a
+///   rooted container argument).
+/// - The caller must hold the Ruby GVL and must not invoke any Ruby VM allocation, GC, or method
+///   call while any returned `&str` slice is alive, so GC compaction cannot move or mutate the
+///   backing buffers.
+unsafe fn borrow_rarray_utf8_slices<'a>(val: &'a Value) -> Option<Vec<&'a str>> {
+    let arr = RArray::from_value(*val)?;
+    let slice = arr.as_slice();
+    let mut out = Vec::with_capacity(slice.len());
+    for &v in slice {
+        let s = RString::from_value(v)?;
+        if !s.is_utf8_compatible_encoding() {
+            return None;
+        }
+        let raw = s.as_slice();
+        // SAFETY: `s` is rooted inside `*val` for `'a`; caller holds the GVL and makes no Ruby
+        // VM calls while the returned slices are alive.
+        let bytes: &'a [u8] = std::slice::from_raw_parts(raw.as_ptr(), raw.len());
+        let st = std::str::from_utf8(bytes).ok()?;
+        out.push(st);
+    }
+    Some(out)
+}
+
+fn collect_follows_map(ruby: &Ruby, val: Value) -> Option<std::collections::HashMap<String, i64>> {
+    let mut out = std::collections::HashMap::new();
+    if val.is_nil() {
+        return Some(out);
+    }
+    let hash = RHash::from_value(val)?;
+    let pairs = collect_hash_pairs(ruby, hash)?;
+    let slice = pairs.as_slice();
+    out.reserve(slice.len());
+    for &(k, v) in slice {
+        let ks = RString::from_value(k)?;
+        if !ks.is_utf8_compatible_encoding() {
+            return None;
+        }
+        let key_str = std::str::from_utf8(unsafe { ks.as_slice() })
+            .ok()?
+            .to_owned();
+        let count = Integer::from_value(v)?.to_i64().ok()?;
+        out.insert(key_str, count);
+    }
+    Some(out)
+}
+
+fn extract_opt_utf8_string(val: Value) -> Option<Option<String>> {
+    if val.is_nil() {
+        return Some(None);
+    }
+    let s = RString::from_value(val)?;
+    if !s.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let st = std::str::from_utf8(unsafe { s.as_slice() })
+        .ok()?
+        .to_owned();
+    Some(Some(st))
+}
+
+fn analytics_aggregate_totals(
+    ruby: &Ruby,
+    pv_val: Value,
+    rx_val: Value,
+    cm_val: Value,
+    start_val: Value,
+    end_val: Value,
+) -> Option<RArray> {
+    let start_iso = extract_opt_utf8_string(start_val)?;
+    let end_iso = extract_opt_utf8_string(end_val)?;
+
+    let res = {
+        // SAFETY: `pv_val`, `rx_val`, and `cm_val` are rooted FFI arguments; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let pv_slices = unsafe { borrow_rarray_utf8_slices(&pv_val) }?;
+        let rx_slices = unsafe { borrow_rarray_utf8_slices(&rx_val) }?;
+        let cm_slices = unsafe { borrow_rarray_utf8_slices(&cm_val) }?;
+        forem_core::analytics::analytics_aggregate_totals(
+            &pv_slices,
+            &rx_slices,
+            &cm_slices,
+            start_iso.as_deref(),
+            end_iso.as_deref(),
+        )?
+    };
+
+    let arr = ruby.ary_new_capa(12);
+    arr.push(res.comments_total).ok()?;
+    arr.push(res.reactions.total).ok()?;
+    arr.push(res.reactions.like).ok()?;
+    arr.push(res.reactions.readinglist).ok()?;
+    arr.push(res.reactions.unicorn).ok()?;
+    arr.push(res.reactions.exploding_head).ok()?;
+    arr.push(res.reactions.raised_hands).ok()?;
+    arr.push(res.reactions.fire).ok()?;
+    arr.push(res.reactions.unique_reactors).ok()?;
+    arr.push(res.page_views.total).ok()?;
+    arr.push(res.page_views.average_read_time_in_seconds).ok()?;
+    arr.push(res.page_views.total_read_time_in_seconds).ok()?;
+    Some(arr)
+}
+
+fn analytics_aggregate_referrers(
+    ruby: &Ruby,
+    ref_val: Value,
+    start_val: Value,
+    end_val: Value,
+    top_val: Value,
+) -> Option<RArray> {
+    let start_iso = extract_opt_utf8_string(start_val)?;
+    let end_iso = extract_opt_utf8_string(end_val)?;
+    let top_i64 = Integer::from_value(top_val)?.to_i64().ok()?;
+    if top_i64 < 0 {
+        return None;
+    }
+    let top = usize::try_from(top_i64).ok()?;
+
+    let ranked = {
+        // SAFETY: `ref_val` is a rooted FFI argument; we hold the GVL and perform no Ruby VM
+        // calls or allocations within this block.
+        let ref_slices = unsafe { borrow_rarray_utf8_slices(&ref_val) }?;
+        forem_core::analytics::analytics_aggregate_referrers(
+            &ref_slices,
+            start_iso.as_deref(),
+            end_iso.as_deref(),
+            top,
+        )?
+    };
+
+    let out = ruby.ary_new_capa(ranked.len());
+    for (domain, count) in ranked {
+        let pair = ruby.ary_new_capa(2);
+        pair.push(ruby.str_new(&domain)).ok()?;
+        pair.push(count).ok()?;
+        out.push(pair).ok()?;
+    }
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn analytics_aggregate_grouped_by_day(
+    ruby: &Ruby,
+    pv_val: Value,
+    rx_val: Value,
+    cm_val: Value,
+    follows_val: Value,
+    start_val: Value,
+    end_val: Value,
+    weekly_bucketing: bool,
+    weekly_start_val: Value,
+    cutoff_val: Value,
+) -> Option<RHash> {
+    let follows_owned = collect_follows_map(ruby, follows_val)?;
+    let start_iso = extract_opt_utf8_string(start_val)??;
+    let end_iso = extract_opt_utf8_string(end_val)??;
+    let weekly_start_iso = extract_opt_utf8_string(weekly_start_val)?;
+    let cutoff_iso = extract_opt_utf8_string(cutoff_val)?;
+
+    let buckets = {
+        // SAFETY: `pv_val`, `rx_val`, and `cm_val` are rooted FFI arguments; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let pv_slices = unsafe { borrow_rarray_utf8_slices(&pv_val) }?;
+        let rx_slices = unsafe { borrow_rarray_utf8_slices(&rx_val) }?;
+        let cm_slices = unsafe { borrow_rarray_utf8_slices(&cm_val) }?;
+        let follows_ref: std::collections::HashMap<&str, i64> = follows_owned
+            .iter()
+            .map(|(k, &v)| (k.as_str(), v))
+            .collect();
+        forem_core::analytics::analytics_aggregate_grouped_by_day(
+            &pv_slices,
+            &rx_slices,
+            &cm_slices,
+            &follows_ref,
+            &start_iso,
+            &end_iso,
+            weekly_bucketing,
+            weekly_start_iso.as_deref(),
+            cutoff_iso.as_deref(),
+        )?
+    };
+
+    let sym_comments = ruby.to_symbol("comments");
+    let sym_follows = ruby.to_symbol("follows");
+    let sym_reactions = ruby.to_symbol("reactions");
+    let sym_page_views = ruby.to_symbol("page_views");
+    let sym_total = ruby.to_symbol("total");
+    let sym_like = ruby.to_symbol("like");
+    let sym_readinglist = ruby.to_symbol("readinglist");
+    let sym_unicorn = ruby.to_symbol("unicorn");
+    let sym_exploding_head = ruby.to_symbol("exploding_head");
+    let sym_raised_hands = ruby.to_symbol("raised_hands");
+    let sym_fire = ruby.to_symbol("fire");
+    let sym_unique_reactors = ruby.to_symbol("unique_reactors");
+    let sym_avg_read = ruby.to_symbol("average_read_time_in_seconds");
+    let sym_total_read = ruby.to_symbol("total_read_time_in_seconds");
+
+    let out = ruby.hash_new_capa(buckets.len());
+    for b in buckets {
+        let cm_hash = ruby.hash_new_capa(1);
+        cm_hash.aset(sym_total, b.comments_total).ok()?;
+
+        let fl_hash = ruby.hash_new_capa(1);
+        fl_hash.aset(sym_total, b.follows_total).ok()?;
+
+        let rx_hash = ruby.hash_new_capa(8);
+        rx_hash.aset(sym_total, b.reactions.total).ok()?;
+        rx_hash.aset(sym_like, b.reactions.like).ok()?;
+        rx_hash
+            .aset(sym_readinglist, b.reactions.readinglist)
+            .ok()?;
+        rx_hash.aset(sym_unicorn, b.reactions.unicorn).ok()?;
+        rx_hash
+            .aset(sym_exploding_head, b.reactions.exploding_head)
+            .ok()?;
+        rx_hash
+            .aset(sym_raised_hands, b.reactions.raised_hands)
+            .ok()?;
+        rx_hash.aset(sym_fire, b.reactions.fire).ok()?;
+        rx_hash
+            .aset(sym_unique_reactors, b.reactions.unique_reactors)
+            .ok()?;
+
+        let pv_hash = ruby.hash_new_capa(3);
+        pv_hash.aset(sym_total, b.page_views.total).ok()?;
+        pv_hash
+            .aset(sym_avg_read, b.page_views.average_read_time_in_seconds)
+            .ok()?;
+        pv_hash
+            .aset(sym_total_read, b.page_views.total_read_time_in_seconds)
+            .ok()?;
+
+        let day_hash = ruby.hash_new_capa(4);
+        day_hash.aset(sym_comments, cm_hash).ok()?;
+        day_hash.aset(sym_follows, fl_hash).ok()?;
+        day_hash.aset(sym_reactions, rx_hash).ok()?;
+        day_hash.aset(sym_page_views, pv_hash).ok()?;
+
+        out.aset(ruby.str_new(&b.iso), day_hash).ok()?;
+    }
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn analytics_grouped_by_day_json(
+    ruby: &Ruby,
+    pv_val: Value,
+    rx_val: Value,
+    cm_val: Value,
+    follows_val: Value,
+    start_val: Value,
+    end_val: Value,
+    weekly_bucketing: bool,
+    weekly_start_val: Value,
+    cutoff_val: Value,
+) -> Option<RString> {
+    let follows_owned = collect_follows_map(ruby, follows_val)?;
+    let start_iso = extract_opt_utf8_string(start_val)??;
+    let end_iso = extract_opt_utf8_string(end_val)??;
+    let weekly_start_iso = extract_opt_utf8_string(weekly_start_val)?;
+    let cutoff_iso = extract_opt_utf8_string(cutoff_val)?;
+
+    let json = {
+        // SAFETY: `pv_val`, `rx_val`, and `cm_val` are rooted FFI arguments; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let pv_slices = unsafe { borrow_rarray_utf8_slices(&pv_val) }?;
+        let rx_slices = unsafe { borrow_rarray_utf8_slices(&rx_val) }?;
+        let cm_slices = unsafe { borrow_rarray_utf8_slices(&cm_val) }?;
+        let follows_ref: std::collections::HashMap<&str, i64> = follows_owned
+            .iter()
+            .map(|(k, &v)| (k.as_str(), v))
+            .collect();
+        forem_core::analytics::analytics_grouped_by_day_json(
+            &pv_slices,
+            &rx_slices,
+            &cm_slices,
+            &follows_ref,
+            &start_iso,
+            &end_iso,
+            weekly_bucketing,
+            weekly_start_iso.as_deref(),
+            cutoff_iso.as_deref(),
+        )?
+    };
+
+    Some(ruby.str_new(&json))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn analytics_dashboard_json(
+    ruby: &Ruby,
+    activity_columns_val: Value,
+    follows_val: Value,
+    follows_total_val: Value,
+    window_val: Value,
+    top_referrers_val: Value,
+    top_contributors_json_val: Value,
+    follower_engagement_json_val: Value,
+    start_date_floor_iso_val: Value,
+) -> Option<RString> {
+    let cols_arr = RArray::from_value(activity_columns_val)?;
+    if cols_arr.len() != 4 {
+        return None;
+    }
+
+    let follows_owned = collect_follows_map(ruby, follows_val)?;
+    let follows_total = Integer::from_value(follows_total_val)?.to_i64().ok()?;
+
+    let win_arr = RArray::from_value(window_val)?;
+    if win_arr.len() != 5 {
+        return None;
+    }
+    let start_iso = extract_opt_utf8_string(win_arr.entry(0).ok()?)??;
+    let end_iso = extract_opt_utf8_string(win_arr.entry(1).ok()?)??;
+    let weekly_bucketing = win_arr.entry::<Value>(2).ok()?.to_bool();
+    let weekly_start_iso = extract_opt_utf8_string(win_arr.entry(3).ok()?)?;
+    let cutoff_iso = extract_opt_utf8_string(win_arr.entry(4).ok()?)?;
+
+    let top_i64 = Integer::from_value(top_referrers_val)?.to_i64().ok()?;
+    if top_i64 < 0 {
+        return None;
+    }
+    let top_referrers = usize::try_from(top_i64).ok()?;
+
+    let top_contributors_json = extract_opt_utf8_string(top_contributors_json_val)??;
+    let follower_engagement_json = extract_opt_utf8_string(follower_engagement_json_val)??;
+    let start_date_floor_iso = extract_opt_utf8_string(start_date_floor_iso_val)??;
+
+    let json = {
+        // SAFETY: `activity_columns_val` and its nested column arrays/strings are rooted FFI
+        // arguments; we hold the GVL and perform no Ruby VM calls or allocations within this block.
+        let pv_col: Value = cols_arr.entry(0).ok()?;
+        let rx_col: Value = cols_arr.entry(1).ok()?;
+        let cm_col: Value = cols_arr.entry(2).ok()?;
+        let ref_col: Value = cols_arr.entry(3).ok()?;
+        let pv_slices = unsafe { borrow_rarray_utf8_slices(&pv_col) }?;
+        let rx_slices = unsafe { borrow_rarray_utf8_slices(&rx_col) }?;
+        let cm_slices = unsafe { borrow_rarray_utf8_slices(&cm_col) }?;
+        let ref_slices = unsafe { borrow_rarray_utf8_slices(&ref_col) }?;
+        let follows_ref: std::collections::HashMap<&str, i64> = follows_owned
+            .iter()
+            .map(|(k, &v)| (k.as_str(), v))
+            .collect();
+        forem_core::analytics::analytics_dashboard_json(
+            &pv_slices,
+            &rx_slices,
+            &cm_slices,
+            &ref_slices,
+            &follows_ref,
+            follows_total,
+            &start_iso,
+            &end_iso,
+            weekly_bucketing,
+            weekly_start_iso.as_deref(),
+            cutoff_iso.as_deref(),
+            top_referrers,
+            &top_contributors_json,
+            &follower_engagement_json,
+            &start_date_floor_iso,
+        )?
+    };
+
+    Some(ruby.str_new(&json))
+}
+
+fn splice_stories_feed_item_json(
+    ruby: &Ruby,
+    cached_fragment: RString,
+    url: RString,
+    current_user_signed_in: bool,
+    feed_config_id: Option<i64>,
+    escape_html_entities: bool,
+) -> Option<RString> {
+    if !cached_fragment.is_utf8_compatible_encoding() || !url.is_utf8_compatible_encoding() {
+        return None;
+    }
+
+    let out = {
+        // SAFETY: No Ruby VM calls or allocations occur while these borrowed slices are live.
+        unsafe {
+            let frag_str = cached_fragment.test_as_str()?;
+            let url_str = url.test_as_str()?;
+            forem_core::stories_feed::splice_stories_feed_item_json(
+                frag_str,
+                url_str,
+                current_user_signed_in,
+                feed_config_id,
+                escape_html_entities,
+            )?
+        }
+    };
+
+    Some(ruby.str_new(&out))
+}
+
+#[inline]
+fn extract_opt_i64(val: Value) -> Option<Option<i64>> {
+    if val.is_nil() {
+        return Some(None);
+    }
+    Some(Some(Integer::from_value(val)?.to_i64().ok()?))
+}
+
+#[inline]
+fn extract_opt_f64(val: Value) -> Option<Option<f64>> {
+    if val.is_nil() {
+        return Some(None);
+    }
+    let f = magnus::Float::from_value(val)?;
+    Some(Some(f.to_f64()))
+}
+
+#[inline]
+fn extract_opt_bool(ruby: &Ruby, val: Value) -> Option<Option<bool>> {
+    if val.is_nil() {
+        return Some(None);
+    }
+    let raw = val.as_raw();
+    if raw == ruby.qtrue().as_raw() {
+        Some(Some(true))
+    } else if raw == ruby.qfalse().as_raw() {
+        Some(Some(false))
+    } else {
+        None
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn serialize_stories_feed_json(
+    ruby: &Ruby,
+    entries_flat: RArray,
+    uncached_items_flat: RArray,
+    comments_flat: RArray,
+    comment_lens_arr: RArray,
+    reaction_counts_flat: RArray,
+    reaction_counts_lens_arr: RArray,
+    reaction_categories_flat: RArray,
+    config_arr: RArray,
+) -> Option<RArray> {
+    use forem_core::api_articles::ImageOptimizerMode;
+    use forem_core::homepage_articles::PublicReactionCategory;
+    use forem_core::stories_feed::{
+        StoriesFeedCachedEntity, StoriesFeedComment, StoriesFeedConfig, StoriesFeedEntry,
+        StoriesFeedFlareTag, StoriesFeedItem,
+    };
+
+    let (json, fragments) = {
+        // SAFETY: No Ruby VM calls or allocations happen inside this block while
+        // borrowed `RArray` / `RString` slices are live.
+        unsafe {
+            let entries_slice = entries_flat.as_slice();
+            let items_slice = uncached_items_flat.as_slice();
+            let comments_slice = comments_flat.as_slice();
+            let comment_lens_slice = comment_lens_arr.as_slice();
+            let reaction_counts_slice = reaction_counts_flat.as_slice();
+            let reaction_lens_slice = reaction_counts_lens_arr.as_slice();
+            let reaction_cats_slice = reaction_categories_flat.as_slice();
+            let config_slice = config_arr.as_slice();
+
+            if entries_slice.len() % 4 != 0
+                || items_slice.len() % 53 != 0
+                || comments_slice.len() % 8 != 0
+                || reaction_counts_slice.len() % 2 != 0
+                || reaction_cats_slice.len() % 4 != 0
+                || config_slice.len() != 10
+            {
+                return None;
+            }
+
+            let current_year = Integer::from_value(config_slice[0])?.to_i64().ok()?;
+            let optimizer_mode = match Integer::from_value(config_slice[1])?.to_i64().ok()? {
+                0 => ImageOptimizerMode::Passthrough,
+                1 => ImageOptimizerMode::Cloudflare,
+                _ => return None,
+            };
+            let config = StoriesFeedConfig {
+                current_year,
+                optimizer_mode,
+                cloudflare_domain: borrow_opt_utf8_str(config_slice[2])?,
+                cloudflare_directory: borrow_req_utf8_str(config_slice[3])?,
+                escape_html_entities: config_slice[4].to_bool(),
+                ai_disclosure_labels: [
+                    borrow_req_utf8_str(config_slice[5])?,
+                    borrow_req_utf8_str(config_slice[6])?,
+                    borrow_req_utf8_str(config_slice[7])?,
+                    borrow_req_utf8_str(config_slice[8])?,
+                ],
+                capture_fragments: config_slice[9].to_bool(),
+            };
+
+            let mut entries = Vec::with_capacity(entries_slice.len() / 4);
+            for chunk in entries_slice.chunks_exact(4) {
+                entries.push(StoriesFeedEntry {
+                    cached_fragment: borrow_opt_utf8_str(chunk[0])?,
+                    url: borrow_req_utf8_str(chunk[1])?,
+                    current_user_signed_in: chunk[2].to_bool(),
+                    feed_config_id: extract_opt_i64(chunk[3])?,
+                });
+            }
+
+            let mut items = Vec::with_capacity(items_slice.len() / 53);
+            for c in items_slice.chunks_exact(53) {
+                let edited_at_utc = match extract_opt_i64(c[10])? {
+                    Some(secs) => {
+                        let millis_i64 = Integer::from_value(c[11])?.to_i64().ok()?;
+                        let millis = u32::try_from(millis_i64).ok()?;
+                        Some((secs, millis))
+                    }
+                    None => None,
+                };
+
+                let user = StoriesFeedCachedEntity {
+                    name: borrow_opt_utf8_str(c[19])?,
+                    username: borrow_opt_utf8_str(c[20])?,
+                    slug: borrow_opt_utf8_str(c[21])?,
+                    profile_image_90: borrow_opt_utf8_str(c[22])?,
+                    profile_image_url: borrow_opt_utf8_str(c[23])?,
+                    cached_base_subscriber: extract_opt_bool(ruby, c[24])?,
+                    cached_community_leader: extract_opt_bool(ruby, c[25])?,
+                };
+
+                let organization = if c[26].to_bool() {
+                    Some(StoriesFeedCachedEntity {
+                        name: borrow_opt_utf8_str(c[27])?,
+                        username: borrow_opt_utf8_str(c[28])?,
+                        slug: borrow_opt_utf8_str(c[29])?,
+                        profile_image_90: borrow_opt_utf8_str(c[30])?,
+                        profile_image_url: borrow_opt_utf8_str(c[31])?,
+                        cached_base_subscriber: extract_opt_bool(ruby, c[32])?,
+                        cached_community_leader: extract_opt_bool(ruby, c[33])?,
+                    })
+                } else {
+                    None
+                };
+
+                let flare_tag = if c[40].to_bool() {
+                    Some(StoriesFeedFlareTag {
+                        name: borrow_opt_utf8_str(c[41])?,
+                        bg_color_hex: borrow_opt_utf8_str(c[42])?,
+                        text_color_hex: borrow_opt_utf8_str(c[43])?,
+                    })
+                } else {
+                    None
+                };
+
+                items.push(StoriesFeedItem {
+                    title: borrow_opt_utf8_str(c[0])?,
+                    path: borrow_opt_utf8_str(c[1])?,
+                    id: Integer::from_value(c[2])?.to_i64().ok()?,
+                    user_id: extract_opt_i64(c[3])?,
+                    comments_count: extract_opt_i64(c[4])?,
+                    public_reactions_count: extract_opt_i64(c[5])?,
+                    organization_id: extract_opt_i64(c[6])?,
+                    reading_time: extract_opt_i64(c[7])?,
+                    video_thumbnail_url: borrow_opt_utf8_str(c[8])?,
+                    video: borrow_opt_utf8_str(c[9])?,
+                    edited_at_utc,
+                    experience_level_rating: extract_opt_f64(c[12])?,
+                    experience_level_rating_distribution: extract_opt_f64(c[13])?,
+                    main_image_height: extract_opt_i64(c[14])?,
+                    type_of: borrow_opt_utf8_str(c[15])?,
+                    subforem_id: extract_opt_i64(c[16])?,
+                    favorited_by_user_id: extract_opt_i64(c[17])?,
+                    ai_disclosure_level: borrow_opt_utf8_str(c[18])?,
+                    user,
+                    organization,
+                    pinned: c[34].to_bool(),
+                    main_image: borrow_opt_utf8_str(c[35])?,
+                    cached_tag_list: borrow_opt_utf8_str(c[36])?,
+                    body_preview: borrow_opt_utf8_str(c[37])?,
+                    title_finalized_for_feed: borrow_opt_utf8_str(c[38])?,
+                    title_for_metadata: borrow_opt_utf8_str(c[39])?,
+                    flare_tag,
+                    class_name: borrow_req_utf8_str(c[44])?,
+                    published: c[45].to_bool(),
+                    published_at_int: Integer::from_value(c[46])?.to_i64().ok()?,
+                    displayable_published_at_sec: extract_opt_i64(c[47])?,
+                    main_image_background_hex_color: borrow_opt_utf8_str(c[48])?,
+                    readable_publish_date_override: borrow_opt_utf8_str(c[49])?,
+                    video_duration_in_seconds: extract_opt_i64(c[50])?,
+                    subforem_logo: borrow_opt_utf8_str(c[51])?,
+                    context_note: borrow_opt_utf8_str(c[52])?,
+                });
+            }
+
+            let mut comments = Vec::with_capacity(comments_slice.len() / 8);
+            for c in comments_slice.chunks_exact(8) {
+                comments.push(StoriesFeedComment {
+                    comment_id: Integer::from_value(c[0])?.to_i64().ok()?,
+                    user_id: extract_opt_i64(c[1])?,
+                    created_at_sec: extract_opt_i64(c[2])?,
+                    safe_processed_html: borrow_opt_utf8_str(c[3])?,
+                    path: borrow_opt_utf8_str(c[4])?,
+                    username: borrow_opt_utf8_str(c[5])?,
+                    name: borrow_opt_utf8_str(c[6])?,
+                    profile_image_90: borrow_opt_utf8_str(c[7])?,
+                });
+            }
+
+            let mut comment_lens = Vec::with_capacity(comment_lens_slice.len());
+            for &val in comment_lens_slice {
+                let len = usize::try_from(Integer::from_value(val)?.to_i64().ok()?).ok()?;
+                comment_lens.push(len);
+            }
+
+            let mut reaction_counts = Vec::with_capacity(reaction_counts_slice.len() / 2);
+            for c in reaction_counts_slice.chunks_exact(2) {
+                reaction_counts.push((
+                    borrow_req_utf8_str(c[0])?,
+                    Integer::from_value(c[1])?.to_i64().ok()?,
+                ));
+            }
+
+            let mut reaction_lens = Vec::with_capacity(reaction_lens_slice.len());
+            for &val in reaction_lens_slice {
+                let len = usize::try_from(Integer::from_value(val)?.to_i64().ok()?).ok()?;
+                reaction_lens.push(len);
+            }
+
+            let mut reaction_categories = Vec::with_capacity(reaction_cats_slice.len() / 4);
+            for c in reaction_cats_slice.chunks_exact(4) {
+                reaction_categories.push(PublicReactionCategory {
+                    slug: borrow_req_utf8_str(c[0])?,
+                    name: borrow_opt_utf8_str(c[1])?,
+                    icon: borrow_opt_utf8_str(c[2])?,
+                    position: Integer::from_value(c[3])?.to_i64().ok()?,
+                });
+            }
+
+            forem_core::stories_feed::serialize_stories_feed_json(
+                &entries,
+                &items,
+                &comments,
+                &comment_lens,
+                &reaction_counts,
+                &reaction_lens,
+                &reaction_categories,
+                &config,
+            )?
+        }
+    };
+
+    let frag_arr = ruby.ary_new_capa(fragments.len());
+    for frag in fragments {
+        frag_arr.push(ruby.str_new(&frag)).ok()?;
+    }
+
+    let out = ruby.ary_new_capa(2);
+    out.push(ruby.str_new(&json)).ok()?;
+    out.push(frag_arr).ok()?;
+    Some(out)
+}
+
+unsafe fn parse_search_nested_users<'a>(
+    users_slice: &'a [Value],
+) -> Option<Vec<forem_core::search_results::SearchNestedUser<'a>>> {
+    if users_slice.len() % 3 != 0 {
+        return None;
+    }
+    let mut users = Vec::with_capacity(users_slice.len() / 3);
+    for chunk in users_slice.chunks_exact(3) {
+        users.push(forem_core::search_results::SearchNestedUser {
+            name: unsafe { borrow_opt_utf8_str(chunk[0]) }?,
+            profile_image_90: unsafe { borrow_opt_utf8_str(chunk[1]) }?,
+            username: unsafe { borrow_opt_utf8_str(chunk[2]) }?,
+        });
+    }
+    Some(users)
+}
+
+fn serialize_search_reading_list_json(
+    ruby: &Ruby,
+    items_flat: RArray,
+    users_flat: RArray,
+    total: i64,
+    current_year: i64,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows of `items_flat` and `users_flat`; `forem_core` never calls
+        // into Ruby, and all borrows end before `ruby.str_new` allocates.
+        let items_slice = unsafe { items_flat.as_slice() };
+        let users_slice = unsafe { users_flat.as_slice() };
+        if items_slice.len() % 9 != 0 {
+            return None;
+        }
+        let users = unsafe { parse_search_nested_users(users_slice) }?;
+        let mut items = Vec::with_capacity(items_slice.len() / 9);
+        for chunk in items_slice.chunks_exact(9) {
+            let user_idx_i64 = Integer::from_value(chunk[8])?.to_i64().ok()?;
+            let user_idx = usize::try_from(user_idx_i64).ok()?;
+            items.push(forem_core::search_results::SearchReadingListItem {
+                reaction_id: Integer::from_value(chunk[0])?.to_i64().ok()?,
+                reaction_user_id: Integer::from_value(chunk[1])?.to_i64().ok()?,
+                path: unsafe { borrow_opt_utf8_str(chunk[2]) }?,
+                published_at_sec: extract_opt_i64(chunk[3])?,
+                crossposted_at_sec: extract_opt_i64(chunk[4])?,
+                reading_time: extract_opt_i64(chunk[5])?,
+                cached_tag_list: unsafe { borrow_opt_utf8_str(chunk[6]) }?,
+                title: unsafe { borrow_opt_utf8_str(chunk[7]) }?,
+                user_idx,
+            });
+        }
+        forem_core::search_results::serialize_search_reading_list_json(
+            &items,
+            &users,
+            total,
+            current_year,
+            escape_html,
+        )?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn serialize_search_comments_json(
+    ruby: &Ruby,
+    comments_flat: RArray,
+    users_flat: RArray,
+    current_year: i64,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows of `comments_flat` and `users_flat`; `forem_core` never calls
+        // into Ruby, and all borrows end before `ruby.str_new` allocates.
+        let comments_slice = unsafe { comments_flat.as_slice() };
+        let users_slice = unsafe { users_flat.as_slice() };
+        if comments_slice.len() % 10 != 0 {
+            return None;
+        }
+        let users = unsafe { parse_search_nested_users(users_slice) }?;
+        let mut comments = Vec::with_capacity(comments_slice.len() / 10);
+        for chunk in comments_slice.chunks_exact(10) {
+            let millis_i64 = Integer::from_value(chunk[7])?.to_i64().ok()?;
+            let created_at_millis = u32::try_from(millis_i64).ok()?;
+            if created_at_millis > 999 {
+                return None;
+            }
+            let user_idx_raw = Integer::from_value(chunk[9])?.to_i64().ok()?;
+            let user_idx = if user_idx_raw < 0 {
+                None
+            } else {
+                Some(usize::try_from(user_idx_raw).ok()?)
+            };
+            comments.push(forem_core::search_results::SearchCommentItem {
+                id: Integer::from_value(chunk[0])?.to_i64().ok()?,
+                public_reactions_count: Integer::from_value(chunk[1])?.to_i64().ok()?,
+                body_text: unsafe { borrow_opt_utf8_str(chunk[2]) }?,
+                has_highlight: extract_opt_bool(ruby, chunk[3])??,
+                highlight_body_text: unsafe { borrow_opt_utf8_str(chunk[4]) }?,
+                hotness_score: extract_opt_i64(chunk[5])?,
+                created_at_sec: Integer::from_value(chunk[6])?.to_i64().ok()?,
+                created_at_millis,
+                title: unsafe { borrow_opt_utf8_str(chunk[8]) }?,
+                user_idx,
+            });
+        }
+        forem_core::search_results::serialize_search_comments_json(
+            &comments,
+            &users,
+            current_year,
+            escape_html,
+        )?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn serialize_search_organizations_json(
+    ruby: &Ruby,
+    orgs_flat: RArray,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows of `orgs_flat`; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let slice = unsafe { orgs_flat.as_slice() };
+        if slice.len() % 6 != 0 {
+            return None;
+        }
+        let mut orgs = Vec::with_capacity(slice.len() / 6);
+        for chunk in slice.chunks_exact(6) {
+            orgs.push(forem_core::search_results::SearchOrganizationItem {
+                id: Integer::from_value(chunk[0])?.to_i64().ok()?,
+                name: unsafe { borrow_opt_utf8_str(chunk[1]) }?,
+                summary: unsafe { borrow_opt_utf8_str(chunk[2]) }?,
+                profile_image_url: unsafe { borrow_opt_utf8_str(chunk[3]) }?,
+                twitter_username: unsafe { borrow_opt_utf8_str(chunk[4]) }?,
+                slug: unsafe { borrow_opt_utf8_str(chunk[5]) }?,
+            });
+        }
+        forem_core::search_results::serialize_search_organizations_json(&orgs, escape_html)
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn serialize_search_podcast_episodes_json(
+    ruby: &Ruby,
+    episodes_flat: RArray,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows of `episodes_flat`; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let slice = unsafe { episodes_flat.as_slice() };
+        if slice.len() % 14 != 0 {
+            return None;
+        }
+        let mut episodes = Vec::with_capacity(slice.len() / 14);
+        for chunk in slice.chunks_exact(14) {
+            let millis_i64 = Integer::from_value(chunk[6])?.to_i64().ok()?;
+            let published_at_millis = u32::try_from(millis_i64).ok()?;
+            if published_at_millis > 999 {
+                return None;
+            }
+            episodes.push(forem_core::search_results::SearchPodcastEpisodeItem {
+                id: Integer::from_value(chunk[0])?.to_i64().ok()?,
+                body_text: unsafe { borrow_opt_utf8_str(chunk[1]) }?,
+                comments_count: extract_opt_i64(chunk[2])?,
+                slug: unsafe { borrow_opt_utf8_str(chunk[3]) }?,
+                podcast_slug: unsafe { borrow_opt_utf8_str(chunk[4]) }?,
+                published_at_sec: extract_opt_i64(chunk[5])?,
+                published_at_millis,
+                quote: unsafe { borrow_opt_utf8_str(chunk[7]) }?,
+                reactions_count: extract_opt_i64(chunk[8])?,
+                subtitle: unsafe { borrow_opt_utf8_str(chunk[9]) }?,
+                summary: unsafe { borrow_opt_utf8_str(chunk[10]) }?,
+                title: unsafe { borrow_opt_utf8_str(chunk[11]) }?,
+                website_url: unsafe { borrow_opt_utf8_str(chunk[12]) }?,
+                podcast_image_url: unsafe { borrow_opt_utf8_str(chunk[13]) }?,
+            });
+        }
+        forem_core::search_results::serialize_search_podcast_episodes_json(&episodes, escape_html)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn serialize_search_tags_json(
+    ruby: &Ruby,
+    tags_flat: RArray,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows of `tags_flat`; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let slice = unsafe { tags_flat.as_slice() };
+        if slice.len() % 9 != 0 {
+            return None;
+        }
+        let mut tags = Vec::with_capacity(slice.len() / 9);
+        for chunk in slice.chunks_exact(9) {
+            tags.push(forem_core::search_results::SearchTagItem {
+                id: Integer::from_value(chunk[0])?.to_i64().ok()?,
+                name: unsafe { borrow_opt_utf8_str(chunk[1]) }?,
+                hotness_score: extract_opt_i64(chunk[2])?,
+                supported: extract_opt_bool(ruby, chunk[3])?,
+                short_summary: unsafe { borrow_opt_utf8_str(chunk[4]) }?,
+                rules_html: unsafe { borrow_opt_utf8_str(chunk[5]) }?,
+                bg_color_hex: unsafe { borrow_opt_utf8_str(chunk[6]) }?,
+                has_badge: extract_opt_bool(ruby, chunk[7])??,
+                badge_image_url: unsafe { borrow_opt_utf8_str(chunk[8]) }?,
+            });
+        }
+        forem_core::search_results::serialize_search_tags_json(&tags, escape_html)
+    };
+    Some(ruby.str_new(&json))
+}
+
+unsafe fn parse_search_user_items<'a>(
+    slice: &'a [Value],
+) -> Option<Vec<forem_core::search_results::SearchUserItem<'a>>> {
+    if slice.len() % 4 != 0 {
+        return None;
+    }
+    let mut users = Vec::with_capacity(slice.len() / 4);
+    for chunk in slice.chunks_exact(4) {
+        users.push(forem_core::search_results::SearchUserItem {
+            id: Integer::from_value(chunk[0])?.to_i64().ok()?,
+            name: unsafe { borrow_opt_utf8_str(chunk[1]) }?,
+            profile_image_90: unsafe { borrow_opt_utf8_str(chunk[2]) }?,
+            username: unsafe { borrow_opt_utf8_str(chunk[3]) }?,
+        });
+    }
+    Some(users)
+}
+
+fn serialize_search_users_json(
+    ruby: &Ruby,
+    users_flat: RArray,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows of `users_flat`; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let slice = unsafe { users_flat.as_slice() };
+        let users = unsafe { parse_search_user_items(slice) }?;
+        forem_core::search_results::serialize_search_users_json(&users, escape_html)
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn serialize_search_usernames_json(
+    ruby: &Ruby,
+    users_flat: RArray,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows of `users_flat`; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let slice = unsafe { users_flat.as_slice() };
+        let users = unsafe { parse_search_user_items(slice) }?;
+        forem_core::search_results::serialize_search_usernames_json(&users, escape_html)
+    };
+    Some(ruby.str_new(&json))
+}
+
+unsafe fn parse_opt_utc_millis(sec_val: Value, millis_val: Value) -> Option<Option<(i64, u32)>> {
+    let sec = extract_opt_i64(sec_val)?;
+    let millis = extract_opt_i64(millis_val)?;
+    match (sec, millis) {
+        (None, None) => Some(None),
+        (Some(s), Some(m)) if (0..1000).contains(&m) => Some(Some((s, m as u32))),
+        _ => None,
+    }
+}
+
+unsafe fn parse_article_notification_payload<'a>(
+    user_slice: &'a [Value],
+    article_slice: &'a [Value],
+    org_slice: Option<&'a [Value]>,
+) -> Option<forem_core::notifications::ArticleNotificationPayload<'a>> {
+    if user_slice.len() != 8 || article_slice.len() != 10 {
+        return None;
+    }
+
+    let user = forem_core::notifications::NotificationUserData {
+        id: extract_opt_i64(user_slice[0])?,
+        name: unsafe { borrow_opt_utf8_str(user_slice[1]) }?,
+        username: unsafe { borrow_opt_utf8_str(user_slice[2]) }?,
+        path: unsafe { borrow_opt_utf8_str(user_slice[3]) }?,
+        profile_image_90: unsafe { borrow_opt_utf8_str(user_slice[4]) }?,
+        comments_count: extract_opt_i64(user_slice[5])?,
+        created_at: unsafe { parse_opt_utc_millis(user_slice[6], user_slice[7]) }?,
+    };
+
+    let article = forem_core::notifications::NotificationArticleData {
+        id: extract_opt_i64(article_slice[0])?,
+        cached_tag_list: unsafe { borrow_opt_utf8_str(article_slice[1]) }?,
+        title: unsafe { borrow_opt_utf8_str(article_slice[2]) }?,
+        path: unsafe { borrow_opt_utf8_str(article_slice[3]) }?,
+        updated_at: unsafe { parse_opt_utc_millis(article_slice[4], article_slice[5]) }?,
+        published_at: unsafe { parse_opt_utc_millis(article_slice[6], article_slice[7]) }?,
+        readable_publish_date: unsafe { borrow_opt_utf8_str(article_slice[8]) }?,
+        reading_time: extract_opt_i64(article_slice[9])?,
+    };
+
+    let organization = match org_slice {
+        None => None,
+        Some(os) => {
+            if os.len() != 5 {
+                return None;
+            }
+            Some(forem_core::notifications::NotificationOrganizationData {
+                id: extract_opt_i64(os[0])?,
+                name: unsafe { borrow_opt_utf8_str(os[1]) }?,
+                slug: unsafe { borrow_opt_utf8_str(os[2]) }?,
+                path: unsafe { borrow_opt_utf8_str(os[3]) }?,
+                profile_image_90: unsafe { borrow_opt_utf8_str(os[4]) }?,
+            })
+        }
+    };
+
+    Some(forem_core::notifications::ArticleNotificationPayload {
+        user,
+        article,
+        organization,
+    })
+}
+
+fn serialize_article_notification_json(
+    ruby: &Ruby,
+    user_fields: RArray,
+    article_fields: RArray,
+    org_fields: Value,
+) -> Option<RString> {
+    let org_arr = if org_fields.is_nil() {
+        None
+    } else {
+        Some(RArray::from_value(org_fields)?)
+    };
+    let json = {
+        // SAFETY: Zero-copy borrows of flat arrays; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let user_slice = unsafe { user_fields.as_slice() };
+        let article_slice = unsafe { article_fields.as_slice() };
+        let org_slice = org_arr.as_ref().map(|a| unsafe { a.as_slice() });
+        let payload =
+            unsafe { parse_article_notification_payload(user_slice, article_slice, org_slice) }?;
+        forem_core::notifications::serialize_article_notification_json(&payload)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+/// Borrows a Ruby `Array` row of exactly `len` elements in place.
+///
+/// # Safety
+/// The returned slice must not outlive any Ruby VM call or GC-triggering allocation.
+unsafe fn borrow_exact_row<'a>(val: Value, len: usize) -> Option<&'a [Value]> {
+    let arr = RArray::from_value(val)?;
+    let slice = arr.as_slice();
+    if slice.len() != len {
+        return None;
+    }
+    Some(std::mem::transmute::<&[Value], &'a [Value]>(slice))
+}
+
+#[inline]
+fn fixnum_i64(val: Value) -> Option<i64> {
+    Fixnum::from_value(val).map(|f| f.to_i64())
+}
+
+/// Folds the plucked `ArticleActivity` aggregate rows into the encoded rollup.
+///
+/// Rows: page views `[iso, domain|nil, total, sum_read_seconds, logged_in_count]`,
+/// reactions `[iso, total, like, readinglist, unicorn, exploding_head, raised_hands, fire,
+/// reactor_ids|nil]`, comments `[iso, count]`. Any non-`Fixnum` count, non-UTF-8 string,
+/// or malformed row returns `None` so Ruby falls back to the legacy builder.
+fn compute_article_activity_rollup(
+    page_views: RArray,
+    reactions: RArray,
+    comments: RArray,
+) -> Option<forem_core::article_activity::ArticleActivityRollup> {
+    use forem_core::article_activity::{
+        build_article_activity_rollup, CommentRollupRow, PageViewRollupRow, ReactionRollupRow,
+    };
+
+    // SAFETY: Every borrow below (outer/inner `RArray` slices and `RString` bytes) is used
+    // only by pure Rust code; nothing calls into the Ruby VM or allocates Ruby objects until
+    // the owned rollup is returned, so no borrow can be invalidated by GC or mutation.
+    unsafe {
+        let pv_slice = page_views.as_slice();
+        let mut pv_rows = Vec::with_capacity(pv_slice.len());
+        for &row in pv_slice {
+            let r = borrow_exact_row(row, 5)?;
+            pv_rows.push(PageViewRollupRow {
+                iso: borrow_utf8_rstr(r[0])?,
+                domain: borrow_opt_utf8_rstr(r[1])?,
+                total: fixnum_i64(r[2])?,
+                sum_read_seconds: fixnum_i64(r[3])?,
+                logged_in_count: fixnum_i64(r[4])?,
+            });
+        }
+
+        let rx_slice = reactions.as_slice();
+        let mut reactor_ids: Vec<i64> = Vec::new();
+        let mut rx_meta = Vec::with_capacity(rx_slice.len());
+        for &row in rx_slice {
+            let r = borrow_exact_row(row, 9)?;
+            let iso = borrow_utf8_rstr(r[0])?;
+            let total = fixnum_i64(r[1])?;
+            let mut categories = [0i64; 6];
+            for (slot, &val) in categories.iter_mut().zip(&r[2..8]) {
+                *slot = fixnum_i64(val)?;
+            }
+            let start = reactor_ids.len();
+            if !r[8].is_nil() {
+                for &id in RArray::from_value(r[8])?.as_slice() {
+                    reactor_ids.push(fixnum_i64(id)?);
+                }
+            }
+            rx_meta.push((iso, total, categories, start..reactor_ids.len()));
+        }
+        let rx_rows: Vec<ReactionRollupRow<'_>> = rx_meta
+            .into_iter()
+            .map(|(iso, total, categories, range)| ReactionRollupRow {
+                iso,
+                total,
+                categories,
+                reactor_ids: &reactor_ids[range],
+            })
+            .collect();
+
+        let cm_slice = comments.as_slice();
+        let mut cm_rows = Vec::with_capacity(cm_slice.len());
+        for &row in cm_slice {
+            let r = borrow_exact_row(row, 2)?;
+            cm_rows.push(CommentRollupRow {
+                iso: borrow_utf8_rstr(r[0])?,
+                count: fixnum_i64(r[1])?,
+            });
+        }
+
+        build_article_activity_rollup(&pv_rows, &rx_rows, &cm_rows)
+    }
+}
+
+fn article_activity_rollup_json(
+    ruby: &Ruby,
+    page_views: RArray,
+    reactions: RArray,
+    comments: RArray,
+) -> Option<RArray> {
+    let rollup = compute_article_activity_rollup(page_views, reactions, comments)?;
+    let out = ruby.ary_new_capa(7);
+    out.push(ruby.str_new(&rollup.daily_page_views)).ok()?;
+    out.push(ruby.str_new(&rollup.daily_reactions)).ok()?;
+    out.push(ruby.str_new(&rollup.daily_comments)).ok()?;
+    out.push(ruby.str_new(&rollup.daily_referrers)).ok()?;
+    out.push(rollup.total_page_views).ok()?;
+    out.push(rollup.total_reactions).ok()?;
+    out.push(rollup.total_comments).ok()?;
+    Some(out)
+}
+
+fn article_activity_recompute_sql(
+    ruby: &Ruby,
+    id: i64,
+    page_views: RArray,
+    reactions: RArray,
+    comments: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let rollup = compute_article_activity_rollup(page_views, reactions, comments)?;
+    let sql = forem_core::article_activity::article_activity_recompute_sql(
+        id,
+        &rollup,
+        now_sec,
+        now_usec as u32,
+    )?;
+    Some(ruby.str_new(&sql))
+}
+
+// --- Article#update_score / BlackBox.article_hotness_score ---------------------
+
+fn extract_strict_bool(val: Value) -> Option<bool> {
+    if Qtrue::from_value(val).is_some() {
+        Some(true)
+    } else if Qfalse::from_value(val).is_some() {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn extract_score_num(val: Value) -> Option<forem_core::article_score::ScoreNum> {
+    use forem_core::article_score::ScoreNum;
+    if let Some(int) = Integer::from_value(val) {
+        return Some(ScoreNum::Int(int.to_i64().ok()?));
+    }
+    // Only exact `Float` instances; anything else (BigDecimal, Rational, nil) defers.
+    let float = magnus::Float::from_value(val)?;
+    Some(ScoreNum::Float(float.to_f64()))
+}
+
+fn extract_score_int(val: Value) -> Option<i64> {
+    Integer::from_value(val)?.to_i64().ok()
+}
+
+fn article_update_score(ruby: &Ruby, inputs: RArray) -> Option<RArray> {
+    use forem_core::article_score::ArticleScoreInputs;
+    if inputs.len() != 16 {
+        return None;
+    }
+    // Copy the handles out first so no `as_slice` borrow is held across Ruby calls.
+    let mut v = [ruby.qnil().as_value(); 16];
+    {
+        // SAFETY: Short-lived borrow, copied into a stack array before any VM call.
+        let slice = unsafe { inputs.as_slice() };
+        v.copy_from_slice(slice);
+    }
+    let parsed = ArticleScoreInputs {
+        reaction_points: extract_score_num(v[0])?,
+        spam_adjustment: extract_score_num(v[1])?,
+        user_reaction_points: extract_score_num(v[2])?,
+        base_subscriber_adjustment: extract_score_num(v[3])?,
+        featured_count: extract_score_int(v[4])?,
+        negative_count: extract_score_int(v[5])?,
+        context_note_count: extract_score_num(v[6])?,
+        automod_adjustment: extract_score_num(v[7])?,
+        badge_bonus_weight_sum: extract_score_int(v[8])?,
+        organization_baseline_score: extract_score_num(v[9])?,
+        established_user_adjustment: extract_score_num(v[10])?,
+        favorited: extract_strict_bool(v[11])?,
+        max_score: extract_score_int(v[12])?,
+        user_max_score: extract_score_int(v[13])?,
+        baseline_score: extract_score_int(v[14])?,
+        comment_score_sum: extract_score_int(v[15])?,
+    };
+    let (score, comment_score) = forem_core::article_score::article_update_score(&parsed)?;
+    let out = ruby.ary_new_capa(2);
+    out.push(score).ok()?;
+    out.push(comment_score).ok()?;
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn article_hotness_score(
+    ruby: &Ruby,
+    published_at_ns: Value,
+    crossposted_at_ns: Value,
+    now_ns: Value,
+    our_epoch: Value,
+    score: Value,
+    comment_score: Value,
+    featured: Value,
+    favorited: Value,
+    cached_tag_list: Value,
+) -> Option<i64> {
+    use forem_core::article_score::{article_hotness_score, tag_list_includes, HotnessInputs};
+    let watercooler = if cached_tag_list.is_nil() {
+        false
+    } else {
+        let list = RString::from_value(cached_tag_list)?;
+        let enc = list.enc_get();
+        if enc != ruby.utf8_encindex() && enc != ruby.usascii_encindex() {
+            return None;
+        }
+        // SAFETY: Zero-copy borrow; the scan never calls into Ruby.
+        let bytes = unsafe { list.as_slice() };
+        if std::str::from_utf8(bytes).is_err() {
+            return None;
+        }
+        tag_list_includes(bytes, b"watercooler")
+    };
+    let inputs = HotnessInputs {
+        published_at_ns: extract_score_int(published_at_ns)?,
+        crossposted_at_ns: extract_opt_i64(crossposted_at_ns)?,
+        now_ns: extract_score_int(now_ns)?,
+        our_epoch: extract_score_int(our_epoch)?,
+        score: extract_score_int(score)?,
+        comment_score: extract_score_int(comment_score)?,
+        featured: extract_strict_bool(featured)?,
+        favorited: extract_strict_bool(favorited)?,
+        watercooler,
+    };
+    article_hotness_score(&inputs)
+}
+
+fn article_score_aggregates_sql(
+    ruby: &Ruby,
+    article_id: Value,
+    user_id: Value,
+    organization_id: Value,
+    privileged_categories: RArray,
+) -> Option<RString> {
+    let article_id = extract_score_int(article_id)?;
+    let user_id = extract_score_int(user_id)?;
+    let organization_id = extract_opt_i64(organization_id)?;
+    let handles: Vec<Value> = privileged_categories.into_iter().collect();
+    let mut owned = Vec::with_capacity(handles.len());
+    for handle in handles {
+        let rstr = RString::from_value(handle)?;
+        owned.push(rstr.to_string().ok()?);
+    }
+    let categories: Vec<&str> = owned.iter().map(String::as_str).collect();
+    let sql = forem_core::article_score::article_score_aggregates_sql(
+        article_id,
+        user_id,
+        organization_id,
+        &categories,
+    )?;
+    Some(ruby.str_new(&sql))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_notification_bulk_upsert_sql(
+    ruby: &Ruby,
+    user_ids: RArray,
+    notifiable_id: i64,
+    notifiable_type: RString,
+    subforem_id: Value,
+    action: Value,
+    json_data: RString,
+    now_sec: i64,
+    now_usec: i64,
+    returning_id: bool,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let id_slice = unsafe { user_ids.as_slice() };
+        let mut ids = Vec::with_capacity(id_slice.len());
+        for &val in id_slice {
+            ids.push(Integer::from_value(val)?.to_i64().ok()?);
+        }
+        let ntype = std::str::from_utf8(unsafe { notifiable_type.as_slice() }).ok()?;
+        let action_opt = unsafe { borrow_opt_utf8_str(action) }?;
+        let json_str = std::str::from_utf8(unsafe { json_data.as_slice() }).ok()?;
+        forem_core::notifications::build_notification_bulk_upsert_sql(
+            &forem_core::notifications::NotificationBulkUpsert {
+                user_ids: &ids,
+                notifiable_id,
+                notifiable_type: ntype,
+                subforem_id: subforem_opt,
+                action: action_opt,
+                json_data: json_str,
+                now_sec,
+                now_usec: now_usec as u32,
+                returning_id,
+                skip_existing: false,
+            },
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_article_notification_bulk_upsert_sql(
+    ruby: &Ruby,
+    user_ids: RArray,
+    notifiable_type: RString,
+    subforem_id: Value,
+    action: Value,
+    user_fields: RArray,
+    article_fields: RArray,
+    org_fields: Value,
+    now_sec: i64,
+    now_usec: i64,
+    returning_id: bool,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let org_arr = if org_fields.is_nil() {
+        None
+    } else {
+        Some(RArray::from_value(org_fields)?)
+    };
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let id_slice = unsafe { user_ids.as_slice() };
+        let mut ids = Vec::with_capacity(id_slice.len());
+        for &val in id_slice {
+            ids.push(Integer::from_value(val)?.to_i64().ok()?);
+        }
+        let ntype = std::str::from_utf8(unsafe { notifiable_type.as_slice() }).ok()?;
+        let action_opt = unsafe { borrow_opt_utf8_str(action) }?;
+        let user_slice = unsafe { user_fields.as_slice() };
+        let article_slice = unsafe { article_fields.as_slice() };
+        let org_slice = org_arr.as_ref().map(|a| unsafe { a.as_slice() });
+        let payload =
+            unsafe { parse_article_notification_payload(user_slice, article_slice, org_slice) }?;
+        forem_core::notifications::build_article_notification_bulk_upsert_sql(
+            &ids,
+            ntype,
+            subforem_opt,
+            action_opt,
+            &payload,
+            now_sec,
+            now_usec as u32,
+            returning_id,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+const REACTION_USER_STRIDE: usize = 7;
+const REACTION_SIBLING_STRIDE: usize = 4;
+const REACTION_REACTABLE_LEN: usize = 5;
+const COMMENT_FIELDS_LEN: usize = 13;
+const COMMENT_ANCESTOR_STRIDE: usize = 7;
+
+unsafe fn parse_reaction_notification_users<'a>(
+    users_slice: &'a [Value],
+) -> Option<Vec<forem_core::notifications::ReactionNotificationUser<'a>>> {
+    if users_slice.len() % REACTION_USER_STRIDE != 0 {
+        return None;
+    }
+    let count = users_slice.len() / REACTION_USER_STRIDE;
+    let mut users = Vec::with_capacity(count);
+    for chunk in users_slice.chunks_exact(REACTION_USER_STRIDE) {
+        users.push(forem_core::notifications::ReactionNotificationUser {
+            id: extract_opt_i64(chunk[0])?,
+            name: unsafe { borrow_opt_utf8_str(chunk[1]) }?,
+            username: unsafe { borrow_opt_utf8_str(chunk[2]) }?,
+            profile_image_90: unsafe { borrow_opt_utf8_str(chunk[3]) }?,
+            comments_count: extract_opt_i64(chunk[4])?,
+            created_at: unsafe { parse_opt_utc_millis(chunk[5], chunk[6]) }?,
+        });
+    }
+    Some(users)
+}
+
+unsafe fn parse_reaction_notification_siblings<'a>(
+    siblings_slice: &'a [Value],
+) -> Option<Vec<forem_core::notifications::ReactionNotificationSibling<'a>>> {
+    if siblings_slice.is_empty() || siblings_slice.len() % REACTION_SIBLING_STRIDE != 0 {
+        return None;
+    }
+    let count = siblings_slice.len() / REACTION_SIBLING_STRIDE;
+    let mut siblings = Vec::with_capacity(count);
+    for chunk in siblings_slice.chunks_exact(REACTION_SIBLING_STRIDE) {
+        let user_idx = usize::try_from(Integer::from_value(chunk[3])?.to_i64().ok()?).ok()?;
+        siblings.push(forem_core::notifications::ReactionNotificationSibling {
+            category: unsafe { borrow_opt_utf8_str(chunk[0]) }?,
+            created_at: unsafe { parse_opt_utc_millis(chunk[1], chunk[2]) }?,
+            user_idx,
+        });
+    }
+    Some(siblings)
+}
+
+unsafe fn parse_reaction_notification_reactable<'a>(
+    reactable_slice: &'a [Value],
+) -> Option<forem_core::notifications::ReactionNotificationReactable<'a>> {
+    if reactable_slice.len() != REACTION_REACTABLE_LEN {
+        return None;
+    }
+    let id = Integer::from_value(reactable_slice[0])?.to_i64().ok()?;
+    let reactable_type = unsafe { borrow_opt_utf8_str(reactable_slice[1]) }??;
+    let path = unsafe { borrow_opt_utf8_str(reactable_slice[2]) }?;
+    let title = unsafe { borrow_opt_utf8_str(reactable_slice[3]) }?;
+    let class_name = unsafe { borrow_opt_utf8_str(reactable_slice[4]) }??;
+    Some(forem_core::notifications::ReactionNotificationReactable {
+        id,
+        reactable_type,
+        path,
+        title,
+        class_name,
+    })
+}
+
+fn serialize_reaction_notification_json(
+    ruby: &Ruby,
+    users_flat: RArray,
+    siblings_flat: RArray,
+    recent_updated_sec: Value,
+    recent_updated_ms: Value,
+    reactable_fields: RArray,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let users = unsafe { parse_reaction_notification_users(users_flat.as_slice()) }?;
+        let siblings = unsafe { parse_reaction_notification_siblings(siblings_flat.as_slice()) }?;
+        let recent_updated_at =
+            unsafe { parse_opt_utc_millis(recent_updated_sec, recent_updated_ms) }?;
+        let reactable =
+            unsafe { parse_reaction_notification_reactable(reactable_fields.as_slice()) }?;
+        let payload = forem_core::notifications::ReactionNotificationPayload {
+            users: &users,
+            siblings: &siblings,
+            recent_updated_at,
+            reactable,
+        };
+        forem_core::notifications::serialize_reaction_notification_json(&payload)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_reaction_notification_upsert_sql(
+    ruby: &Ruby,
+    receiver_type: RString,
+    receiver_id: i64,
+    subforem_id: Value,
+    users_flat: RArray,
+    siblings_flat: RArray,
+    recent_updated_sec: Value,
+    recent_updated_ms: Value,
+    reactable_fields: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let rtype = std::str::from_utf8(unsafe { receiver_type.as_slice() }).ok()?;
+        let users = unsafe { parse_reaction_notification_users(users_flat.as_slice()) }?;
+        let siblings = unsafe { parse_reaction_notification_siblings(siblings_flat.as_slice()) }?;
+        let recent_updated_at =
+            unsafe { parse_opt_utc_millis(recent_updated_sec, recent_updated_ms) }?;
+        let reactable =
+            unsafe { parse_reaction_notification_reactable(reactable_fields.as_slice()) }?;
+        let payload = forem_core::notifications::ReactionNotificationPayload {
+            users: &users,
+            siblings: &siblings,
+            recent_updated_at,
+            reactable,
+        };
+        forem_core::notifications::build_reaction_notification_upsert_sql(
+            rtype,
+            receiver_id,
+            subforem_opt,
+            &payload,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+unsafe fn parse_comment_notification_ancestors<'a>(
+    ancestors_slice: &'a [Value],
+) -> Option<Vec<forem_core::notifications::NotificationCommentAncestor<'a>>> {
+    if ancestors_slice.len() % COMMENT_ANCESTOR_STRIDE != 0 {
+        return None;
+    }
+    let count = ancestors_slice.len() / COMMENT_ANCESTOR_STRIDE;
+    let mut ancestors = Vec::with_capacity(count);
+    for chunk in ancestors_slice.chunks_exact(COMMENT_ANCESTOR_STRIDE) {
+        ancestors.push(forem_core::notifications::NotificationCommentAncestor {
+            id: extract_opt_i64(chunk[0])?,
+            title: unsafe { borrow_opt_utf8_str(chunk[1]) }?,
+            path: unsafe { borrow_opt_utf8_str(chunk[2]) }?,
+            ancestry: unsafe { borrow_opt_utf8_str(chunk[3]) }?,
+            depth: extract_opt_i64(chunk[4])?,
+            user_username: unsafe { borrow_opt_utf8_str(chunk[5]) }?,
+            user_name: unsafe { borrow_opt_utf8_str(chunk[6]) }?,
+        });
+    }
+    Some(ancestors)
+}
+
+unsafe fn parse_comment_notification_user_and_comment<'a>(
+    user_slice: &'a [Value],
+    comment_slice: &'a [Value],
+    ancestors: &'a [forem_core::notifications::NotificationCommentAncestor<'a>],
+) -> Option<forem_core::notifications::CommentNotificationPayload<'a>> {
+    if user_slice.len() != 8 || comment_slice.len() != COMMENT_FIELDS_LEN {
+        return None;
+    }
+    let user = forem_core::notifications::NotificationUserData {
+        id: extract_opt_i64(user_slice[0])?,
+        name: unsafe { borrow_opt_utf8_str(user_slice[1]) }?,
+        username: unsafe { borrow_opt_utf8_str(user_slice[2]) }?,
+        path: unsafe { borrow_opt_utf8_str(user_slice[3]) }?,
+        profile_image_90: unsafe { borrow_opt_utf8_str(user_slice[4]) }?,
+        comments_count: extract_opt_i64(user_slice[5])?,
+        created_at: unsafe { parse_opt_utc_millis(user_slice[6], user_slice[7]) }?,
+    };
+    let comment = forem_core::notifications::NotificationCommentData {
+        id: extract_opt_i64(comment_slice[0])?,
+        path: unsafe { borrow_opt_utf8_str(comment_slice[1]) }?,
+        processed_html: unsafe { borrow_opt_utf8_str(comment_slice[2]) }?,
+        created_at: unsafe { parse_opt_utc_millis(comment_slice[3], comment_slice[4]) }?,
+        updated_at: unsafe { parse_opt_utc_millis(comment_slice[5], comment_slice[6]) }?,
+        ancestry: unsafe { borrow_opt_utf8_str(comment_slice[7]) }?,
+        depth: extract_opt_i64(comment_slice[8])?,
+        ancestors,
+        commentable_id: extract_opt_i64(comment_slice[9])?,
+        commentable_title: unsafe { borrow_opt_utf8_str(comment_slice[10]) }?,
+        commentable_path: unsafe { borrow_opt_utf8_str(comment_slice[11]) }?,
+        commentable_class_name: unsafe { borrow_opt_utf8_str(comment_slice[12]) }?,
+    };
+    Some(forem_core::notifications::CommentNotificationPayload { user, comment })
+}
+
+fn serialize_comment_notification_json(
+    ruby: &Ruby,
+    user_fields: RArray,
+    comment_fields: RArray,
+    ancestors_flat: RArray,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let ancestors = unsafe { parse_comment_notification_ancestors(ancestors_flat.as_slice()) }?;
+        let payload = unsafe {
+            parse_comment_notification_user_and_comment(
+                user_fields.as_slice(),
+                comment_fields.as_slice(),
+                &ancestors,
+            )
+        }?;
+        forem_core::notifications::serialize_comment_notification_json(&payload)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_comment_notification_bulk_upsert_sql(
+    ruby: &Ruby,
+    user_ids: RArray,
+    notifiable_type: RString,
+    subforem_id: Value,
+    user_fields: RArray,
+    comment_fields: RArray,
+    ancestors_flat: RArray,
+    now_sec: i64,
+    now_usec: i64,
+    returning_id: bool,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let id_slice = unsafe { user_ids.as_slice() };
+        let mut ids = Vec::with_capacity(id_slice.len());
+        for &val in id_slice {
+            ids.push(Integer::from_value(val)?.to_i64().ok()?);
+        }
+        let ntype = std::str::from_utf8(unsafe { notifiable_type.as_slice() }).ok()?;
+        let ancestors = unsafe { parse_comment_notification_ancestors(ancestors_flat.as_slice()) }?;
+        let payload = unsafe {
+            parse_comment_notification_user_and_comment(
+                user_fields.as_slice(),
+                comment_fields.as_slice(),
+                &ancestors,
+            )
+        }?;
+        forem_core::notifications::build_comment_notification_bulk_upsert_sql(
+            &ids,
+            ntype,
+            subforem_opt,
+            &payload,
+            now_sec,
+            now_usec as u32,
+            returning_id,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+unsafe fn parse_notification_user_data<'a>(
+    user_slice: &'a [Value],
+) -> Option<forem_core::notifications::NotificationUserData<'a>> {
+    if user_slice.len() != 8 {
+        return None;
+    }
+    Some(forem_core::notifications::NotificationUserData {
+        id: extract_opt_i64(user_slice[0])?,
+        name: unsafe { borrow_opt_utf8_str(user_slice[1]) }?,
+        username: unsafe { borrow_opt_utf8_str(user_slice[2]) }?,
+        path: unsafe { borrow_opt_utf8_str(user_slice[3]) }?,
+        profile_image_90: unsafe { borrow_opt_utf8_str(user_slice[4]) }?,
+        comments_count: extract_opt_i64(user_slice[5])?,
+        created_at: unsafe { parse_opt_utc_millis(user_slice[6], user_slice[7]) }?,
+    })
+}
+
+unsafe fn parse_notification_article_data<'a>(
+    article_slice: &'a [Value],
+) -> Option<forem_core::notifications::NotificationArticleData<'a>> {
+    if article_slice.len() != 10 {
+        return None;
+    }
+    Some(forem_core::notifications::NotificationArticleData {
+        id: extract_opt_i64(article_slice[0])?,
+        cached_tag_list: unsafe { borrow_opt_utf8_str(article_slice[1]) }?,
+        title: unsafe { borrow_opt_utf8_str(article_slice[2]) }?,
+        path: unsafe { borrow_opt_utf8_str(article_slice[3]) }?,
+        updated_at: unsafe { parse_opt_utc_millis(article_slice[4], article_slice[5]) }?,
+        published_at: unsafe { parse_opt_utc_millis(article_slice[6], article_slice[7]) }?,
+        readable_publish_date: unsafe { borrow_opt_utf8_str(article_slice[8]) }?,
+        reading_time: extract_opt_i64(article_slice[9])?,
+    })
+}
+
+unsafe fn parse_badge_achievement_payload<'a>(
+    user_slice: &'a [Value],
+    badge_slice: &'a [Value],
+) -> Option<forem_core::notifications::BadgeAchievementNotificationPayload<'a>> {
+    if badge_slice.len() != 6 {
+        return None;
+    }
+    let user = unsafe { parse_notification_user_data(user_slice) }?;
+    Some(
+        forem_core::notifications::BadgeAchievementNotificationPayload {
+            user,
+            badge_id: extract_opt_i64(badge_slice[0])?,
+            rewarding_context_message: unsafe { borrow_opt_utf8_str(badge_slice[1]) }?,
+            badge_title: unsafe { borrow_opt_utf8_str(badge_slice[2]) }?,
+            badge_description: unsafe { borrow_opt_utf8_str(badge_slice[3]) }?,
+            badge_image_url: unsafe { borrow_opt_utf8_str(badge_slice[4]) }?,
+            credits_awarded: extract_opt_i64(badge_slice[5])?,
+        },
+    )
+}
+
+fn serialize_follower_notification_json(
+    ruby: &Ruby,
+    users_flat: RArray,
+    primary_user_idx: i64,
+    sibling_count: i64,
+) -> Option<RString> {
+    let primary_idx = usize::try_from(primary_user_idx).ok()?;
+    let sib_count = usize::try_from(sibling_count).ok()?;
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let users = unsafe { parse_reaction_notification_users(users_flat.as_slice()) }?;
+        forem_core::notifications::serialize_follower_notification_json(
+            &users,
+            primary_idx,
+            sib_count,
+        )?
+    };
+    Some(ruby.str_new(&json))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_follower_notification_upsert_sql(
+    ruby: &Ruby,
+    receiver_type: RString,
+    receiver_id: i64,
+    notifiable_id: i64,
+    is_read: bool,
+    users_flat: RArray,
+    primary_user_idx: i64,
+    sibling_count: i64,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let primary_idx = usize::try_from(primary_user_idx).ok()?;
+    let sib_count = usize::try_from(sibling_count).ok()?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let rtype = std::str::from_utf8(unsafe { receiver_type.as_slice() }).ok()?;
+        let users = unsafe { parse_reaction_notification_users(users_flat.as_slice()) }?;
+        forem_core::notifications::build_follower_notification_upsert_sql(
+            rtype,
+            receiver_id,
+            notifiable_id,
+            is_read,
+            &users,
+            primary_idx,
+            sib_count,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_article_mention_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    mention_id: i64,
+    subforem_id: Value,
+    user_fields: RArray,
+    article_fields: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let payload = unsafe {
+            parse_article_notification_payload(
+                user_fields.as_slice(),
+                article_fields.as_slice(),
+                None,
+            )
+        }?;
+        forem_core::notifications::build_article_mention_notification_insert_sql(
+            user_id,
+            mention_id,
+            subforem_opt,
+            &payload,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_comment_mention_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    mention_id: i64,
+    subforem_id: Value,
+    user_fields: RArray,
+    comment_fields: RArray,
+    ancestors_flat: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let subforem_opt = extract_opt_i64(subforem_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let ancestors = unsafe { parse_comment_notification_ancestors(ancestors_flat.as_slice()) }?;
+        let payload = unsafe {
+            parse_comment_notification_user_and_comment(
+                user_fields.as_slice(),
+                comment_fields.as_slice(),
+                &ancestors,
+            )
+        }?;
+        forem_core::notifications::build_comment_mention_notification_insert_sql(
+            user_id,
+            mention_id,
+            subforem_opt,
+            &payload,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+fn serialize_milestone_notification_json(
+    ruby: &Ruby,
+    article_fields: RArray,
+    gif_id: RString,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let article = unsafe { parse_notification_article_data(article_fields.as_slice()) }?;
+        let gid = std::str::from_utf8(unsafe { gif_id.as_slice() }).ok()?;
+        forem_core::notifications::serialize_milestone_notification_json(&article, gid)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_milestone_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    organization_id: Value,
+    action: RString,
+    article_fields: RArray,
+    user_gif_id: RString,
+    org_gif_id: Value,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let org_id_opt = extract_opt_i64(organization_id)?;
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let action_str = std::str::from_utf8(unsafe { action.as_slice() }).ok()?;
+        let article = unsafe { parse_notification_article_data(article_fields.as_slice()) }?;
+        let ugid = std::str::from_utf8(unsafe { user_gif_id.as_slice() }).ok()?;
+        let ogid = unsafe { borrow_opt_utf8_str(org_gif_id) }?;
+        forem_core::notifications::build_milestone_notification_insert_sql(
+            user_id,
+            org_id_opt,
+            action_str,
+            &article,
+            ugid,
+            ogid,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+fn serialize_badge_achievement_notification_json(
+    ruby: &Ruby,
+    user_fields: RArray,
+    badge_fields: RArray,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let payload = unsafe {
+            parse_badge_achievement_payload(user_fields.as_slice(), badge_fields.as_slice())
+        }?;
+        forem_core::notifications::serialize_badge_achievement_notification_json(&payload)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn build_badge_achievement_notification_insert_sql(
+    ruby: &Ruby,
+    user_id: i64,
+    badge_achievement_id: i64,
+    user_fields: RArray,
+    badge_fields: RArray,
+    now_sec: i64,
+    now_usec: i64,
+) -> Option<RString> {
+    if !(0..1_000_000).contains(&now_usec) {
+        return None;
+    }
+    let sql = {
+        // SAFETY: Zero-copy borrows; `forem_core` never calls into Ruby,
+        // and all borrows end before `ruby.str_new` allocates.
+        let payload = unsafe {
+            parse_badge_achievement_payload(user_fields.as_slice(), badge_fields.as_slice())
+        }?;
+        forem_core::notifications::build_badge_achievement_notification_insert_sql(
+            user_id,
+            badge_achievement_id,
+            &payload,
+            now_sec,
+            now_usec as u32,
+        )?
+    };
+    Some(ruby.str_new(&sql))
+}
+
+const JSON_LD_ARTICLE_LEN: usize = 13;
+const JSON_LD_ROOT_COMMENT_STRIDE: usize = 10;
+const JSON_LD_REPLY_COMMENT_STRIDE: usize = 9;
+
+#[allow(clippy::too_many_arguments)]
+fn serialize_user_json_ld(
+    ruby: &Ruby,
+    url_val: Value,
+    twitter_val: Value,
+    github_val: Value,
+    website_val: Value,
+    image_val: Value,
+    name_val: Value,
+    description_val: Value,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: All Value arguments are rooted on the Ruby stack; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let user = unsafe {
+            forem_core::json_ld::UserJsonLd {
+                url: borrow_opt_utf8_rstr(url_val)?,
+                twitter_username: borrow_opt_utf8_rstr(twitter_val)?,
+                github_username: borrow_opt_utf8_rstr(github_val)?,
+                website_url: borrow_opt_utf8_rstr(website_val)?,
+                image: borrow_opt_utf8_rstr(image_val)?,
+                name: borrow_opt_utf8_rstr(name_val)?,
+                description: borrow_opt_utf8_rstr(description_val)?,
+            }
+        };
+        forem_core::json_ld::serialize_user_json_ld(&user, escape_html)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn serialize_organization_json_ld(
+    ruby: &Ruby,
+    url_val: Value,
+    image_val: Value,
+    name_val: Value,
+    description_val: Value,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: All Value arguments are rooted on the Ruby stack; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let org = unsafe {
+            forem_core::json_ld::OrganizationJsonLd {
+                url: borrow_opt_utf8_rstr(url_val)?,
+                image: borrow_opt_utf8_rstr(image_val)?,
+                name: borrow_opt_utf8_rstr(name_val)?,
+                description: borrow_opt_utf8_rstr(description_val)?,
+            }
+        };
+        forem_core::json_ld::serialize_organization_json_ld(&org, escape_html)
+    };
+    Some(ruby.str_new(&json))
+}
+
+unsafe fn parse_json_ld_comment<'a>(
+    c: &[Value],
+    reply_start: usize,
+    reply_count: usize,
+) -> Option<forem_core::json_ld::CommentJsonLd<'a>> {
+    Some(forem_core::json_ld::CommentJsonLd {
+        id: extract_i64_val(c[0])?,
+        text: unsafe { borrow_opt_utf8_rstr(c[1]) }?,
+        author_name: unsafe { borrow_opt_utf8_rstr(c[2]) }?,
+        author_url: unsafe { borrow_opt_utf8_rstr(c[3]) }?,
+        created_at_sec: extract_i64_val(c[4])?,
+        edited_at_sec: extract_opt_i64_val(c[5])?,
+        url: unsafe { borrow_opt_utf8_rstr(c[6]) }?,
+        public_reactions_count: extract_i64_val(c[7])?,
+        ancestry: unsafe { borrow_opt_utf8_rstr(c[8]) }?,
+        reply_start,
+        reply_count,
+    })
+}
+
+fn serialize_article_json_ld(
+    ruby: &Ruby,
+    article_val: Value,
+    roots_val: Value,
+    replies_val: Value,
+    escape_html: bool,
+) -> Option<RString> {
+    let json = {
+        // SAFETY: All Value arguments are rooted on the Ruby stack; we hold the GVL
+        // and perform no Ruby VM calls or allocations within this block.
+        let article_row = unsafe { borrow_exact_row(article_val, JSON_LD_ARTICLE_LEN) }?;
+        let images_arr = RArray::from_value(article_row[2])?;
+        let images_slice = unsafe { images_arr.as_slice() };
+        let mut images = Vec::with_capacity(images_slice.len());
+        for &img_val in images_slice {
+            images.push(unsafe { borrow_opt_utf8_rstr(img_val) }?);
+        }
+
+        let article = forem_core::json_ld::ArticleJsonLd {
+            id: extract_i64_val(article_row[0])?,
+            url: unsafe { borrow_opt_utf8_rstr(article_row[1]) }?,
+            images: &images,
+            publisher_name: unsafe { borrow_utf8_rstr(article_row[3]) }?,
+            logo_url: unsafe { borrow_opt_utf8_rstr(article_row[4]) }?,
+            headline: unsafe { borrow_opt_utf8_rstr(article_row[5]) }?,
+            author_url: unsafe { borrow_opt_utf8_rstr(article_row[6]) }?,
+            author_name: unsafe { borrow_opt_utf8_rstr(article_row[7]) }?,
+            date_published: unsafe { borrow_opt_utf8_rstr(article_row[8]) }?,
+            edited_at_sec: extract_opt_i64_val(article_row[9])?,
+            comments_count: extract_i64_val(article_row[10])?,
+            processed_html_final: unsafe { borrow_opt_utf8_rstr(article_row[11]) }?,
+            public_reactions_count: extract_i64_val(article_row[12])?,
+        };
+
+        let mut roots = Vec::new();
+        let mut replies = Vec::new();
+        let mut expected_replies = 0usize;
+        if !roots_val.is_nil() {
+            let roots_arr = RArray::from_value(roots_val)?;
+            let roots_slice = unsafe { roots_arr.as_slice() };
+            let root_chunks = exact_stride_chunks(roots_slice, JSON_LD_ROOT_COMMENT_STRIDE)?;
+            roots.reserve(root_chunks.len());
+            for c in root_chunks {
+                let reply_count_i64 = extract_i64_val(c[9])?;
+                let reply_count = usize::try_from(reply_count_i64).ok()?;
+                roots.push(unsafe { parse_json_ld_comment(c, expected_replies, reply_count) }?);
+                expected_replies = expected_replies.checked_add(reply_count)?;
+            }
+        }
+        if !replies_val.is_nil() {
+            let replies_arr = RArray::from_value(replies_val)?;
+            let replies_slice = unsafe { replies_arr.as_slice() };
+            let reply_chunks = exact_stride_chunks(replies_slice, JSON_LD_REPLY_COMMENT_STRIDE)?;
+            replies.reserve(reply_chunks.len());
+            for c in reply_chunks {
+                replies.push(unsafe { parse_json_ld_comment(c, 0, 0) }?);
+            }
+        }
+        if expected_replies != replies.len() {
+            return None;
+        }
+
+        forem_core::json_ld::serialize_article_json_ld(&article, &roots, &replies, escape_html)?
+    };
+    Some(ruby.str_new(&json))
+}
+
+fn spam_text_matches_any_term_ci(ruby: &Ruby, text: RString, terms: RArray) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let term_vals = collect_array_values(ruby, terms);
+    let mut term_rstrs: Vec<RString> = Vec::with_capacity(term_vals.as_slice().len());
+    for &val in term_vals.as_slice() {
+        let rstr = RString::from_value(val)?;
+        if !rstr.is_utf8_compatible_encoding() {
+            return None;
+        }
+        term_rstrs.push(rstr);
+    }
+
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls while slices are live.
+    let text_str = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    let mut term_slices: Vec<&str> = Vec::with_capacity(term_rstrs.len());
+    for rstr in &term_rstrs {
+        term_slices.push(std::str::from_utf8(unsafe { rstr.as_slice() }).ok()?);
+    }
+    forem_core::spam::text_matches_any_term_ci(text_str, &term_slices)
+}
+
+fn spam_unicode_obfuscated(text: RString) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    Some(forem_core::spam::unicode_obfuscated(s))
+}
+
+fn spam_normalize_obfuscated_text(ruby: &Ruby, text: RString) -> Option<Value> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    enum NormOutcome {
+        Unchanged,
+        Empty,
+        Rewritten(String),
+    }
+    let outcome = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+        match forem_core::spam::normalize_obfuscated_text(s)? {
+            std::borrow::Cow::Borrowed(b) if b.len() == s.len() => NormOutcome::Unchanged,
+            std::borrow::Cow::Borrowed(_) => NormOutcome::Empty,
+            std::borrow::Cow::Owned(owned) => NormOutcome::Rewritten(owned),
+        }
+    };
+    Some(match outcome {
+        NormOutcome::Unchanged => text.as_value(),
+        NormOutcome::Empty => ruby.str_new("").as_value(),
+        NormOutcome::Rewritten(owned) => ruby.str_new(&owned).as_value(),
+    })
+}
+
+fn spam_extract_first_html_link_domain(ruby: &Ruby, html: RString) -> Option<Value> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let result = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::spam::extract_first_html_link_domain(s)?
+    };
+    Some(match result {
+        Some(host) => ruby.str_new(&host).as_value(),
+        None => ruby.qfalse().as_value(),
+    })
+}
+
+fn spam_extract_html_link_domains(ruby: &Ruby, html: RString, limit: i64) -> Option<RArray> {
+    if limit <= 0 {
+        return Some(ruby.ary_new());
+    }
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let limit_usize = usize::try_from(limit).ok()?;
+    let domains = {
+        // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::spam::extract_html_link_domains(s, limit_usize)?
+    };
+    let out = ruby.ary_new_capa(domains.len());
+    for domain in domains {
+        out.push(ruby.str_new(&domain)).ok()?;
+    }
+    Some(out)
+}
+
+fn spam_text_has_phishing_or_signup_cues(text: RString, html: Option<RString>) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    if let Some(ref h) = html {
+        if !h.is_utf8_compatible_encoding() {
+            return None;
+        }
+    }
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls while slices are live.
+    let text_str = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    let html_str = match html {
+        Some(ref h) => Some(std::str::from_utf8(unsafe { h.as_slice() }).ok()?),
+        None => None,
+    };
+    forem_core::spam::text_has_phishing_or_signup_cues(text_str, html_str)
+}
+
+fn spam_profile_trigger_term_match(text: RString) -> Option<bool> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+    forem_core::spam::profile_spam_trigger_term_match(s)
+}
+
+fn agent_pages_excluded_path(path: RString) -> Option<bool> {
+    if !path.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls while slice is live.
+    let s = std::str::from_utf8(unsafe { path.as_slice() }).ok()?;
+    forem_core::agent_pages::excluded_path(s)
+}
+
+fn agent_pages_simplify_liquid_tags(ruby: &Ruby, markdown: RString) -> Option<RString> {
+    if !markdown.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice is dropped before allocating any Ruby String.
+    let owned = {
+        let s = std::str::from_utf8(unsafe { markdown.as_slice() }).ok()?;
+        match forem_core::agent_pages::simplify_liquid_tags(s)? {
+            std::borrow::Cow::Borrowed(_) => None,
+            std::borrow::Cow::Owned(out) => Some(out),
+        }
+    };
+    Some(match owned {
+        Some(out) => ruby.str_new(&out),
+        None => markdown,
+    })
+}
+
+fn agent_pages_tidy_markdown(ruby: &Ruby, markdown: RString) -> Option<RString> {
+    if !markdown.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice is dropped before allocating Ruby String.
+    let out = {
+        let s = std::str::from_utf8(unsafe { markdown.as_slice() }).ok()?;
+        forem_core::agent_pages::tidy_markdown(s)
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn agent_pages_normalize_markdown_body(ruby: &Ruby, markdown: RString) -> Option<RString> {
+    if !markdown.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice is dropped before allocating Ruby String.
+    let out = {
+        let s = std::str::from_utf8(unsafe { markdown.as_slice() }).ok()?;
+        forem_core::agent_pages::normalize_markdown_body(s)?
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn agent_pages_insert_markdown_ad(
+    ruby: &Ruby,
+    body_markdown: RString,
+    ad_block: RString,
+    target_paragraph: i64,
+) -> Option<RString> {
+    if !body_markdown.is_utf8_compatible_encoding() || !ad_block.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice reads only; slices are dropped before allocating any Ruby String.
+    let owned = {
+        let body = std::str::from_utf8(unsafe { body_markdown.as_slice() }).ok()?;
+        let ad = std::str::from_utf8(unsafe { ad_block.as_slice() }).ok()?;
+        match forem_core::agent_pages::insert_markdown_ad(body, ad, target_paragraph) {
+            std::borrow::Cow::Borrowed(_) => None,
+            std::borrow::Cow::Owned(out) => Some(out),
+        }
+    };
+    Some(match owned {
+        Some(out) => ruby.str_new(&out),
+        None => body_markdown,
+    })
+}
+
+fn agent_pages_insert_html_ad(
+    ruby: &Ruby,
+    body_html: RString,
+    ad_html: RString,
+    target_paragraph: i64,
+) -> Option<RString> {
+    if !body_html.is_utf8_compatible_encoding() || !ad_html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice reads only; slices are dropped before allocating Ruby String.
+    let out = {
+        let body = std::str::from_utf8(unsafe { body_html.as_slice() }).ok()?;
+        let ad = std::str::from_utf8(unsafe { ad_html.as_slice() }).ok()?;
+        forem_core::agent_pages::insert_html_ad(body, ad, target_paragraph)?
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn strip_highlight_panels(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let stripped = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        match forem_core::rss_sanitize::strip_highlight_panels(text)? {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(owned) => Some(owned),
+        }
+    };
+    Some(stripped.map_or(html, |s| ruby.str_new(&s)))
+}
+
+fn sanitize_feed_html(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rss_sanitize::sanitize_feed_html(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -8503,6 +10929,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method("original_host_valid", function!(original_host_valid, 1))?;
     native_mod.define_singleton_method("inline_svg_icon", function!(inline_svg_icon, 7))?;
     native_mod.define_singleton_method("full_sanitize", function!(full_sanitize, 1))?;
+    native_mod.define_singleton_method("gsub_literal", function!(gsub_literal, 3))?;
     native_mod.define_singleton_method(
         "sanitize_strip_all_tags",
         function!(sanitize_strip_all_tags, 1),
@@ -9089,5 +11516,214 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         "serialize_sitemap_urlset_xml",
         function!(serialize_sitemap_urlset_xml, 3),
     )?;
+    native_mod.define_singleton_method(
+        "analytics_aggregate_totals",
+        function!(analytics_aggregate_totals, 5),
+    )?;
+    native_mod.define_singleton_method(
+        "analytics_aggregate_referrers",
+        function!(analytics_aggregate_referrers, 4),
+    )?;
+    native_mod.define_singleton_method(
+        "analytics_aggregate_grouped_by_day",
+        function!(analytics_aggregate_grouped_by_day, 9),
+    )?;
+    native_mod.define_singleton_method(
+        "analytics_grouped_by_day_json",
+        function!(analytics_grouped_by_day_json, 9),
+    )?;
+    native_mod.define_singleton_method(
+        "analytics_dashboard_json",
+        function!(analytics_dashboard_json, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "splice_stories_feed_item_json",
+        function!(splice_stories_feed_item_json, 5),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_stories_feed_json",
+        function!(serialize_stories_feed_json, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_search_reading_list_json",
+        function!(serialize_search_reading_list_json, 5),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_search_comments_json",
+        function!(serialize_search_comments_json, 4),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_search_organizations_json",
+        function!(serialize_search_organizations_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_search_podcast_episodes_json",
+        function!(serialize_search_podcast_episodes_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_search_tags_json",
+        function!(serialize_search_tags_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_search_users_json",
+        function!(serialize_search_users_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_search_usernames_json",
+        function!(serialize_search_usernames_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_article_notification_json",
+        function!(serialize_article_notification_json, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "build_notification_bulk_upsert_sql",
+        function!(build_notification_bulk_upsert_sql, 9),
+    )?;
+    native_mod.define_singleton_method(
+        "build_article_notification_bulk_upsert_sql",
+        function!(build_article_notification_bulk_upsert_sql, 10),
+    )?;
+    native_mod.define_singleton_method(
+        "article_activity_rollup_json",
+        function!(article_activity_rollup_json, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "article_activity_recompute_sql",
+        function!(article_activity_recompute_sql, 6),
+    )?;
+    native_mod
+        .define_singleton_method("article_update_score", function!(article_update_score, 1))?;
+    native_mod
+        .define_singleton_method("article_hotness_score", function!(article_hotness_score, 9))?;
+    native_mod.define_singleton_method(
+        "article_score_aggregates_sql",
+        function!(article_score_aggregates_sql, 4),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_user_json_ld",
+        function!(serialize_user_json_ld, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_organization_json_ld",
+        function!(serialize_organization_json_ld, 5),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_article_json_ld",
+        function!(serialize_article_json_ld, 4),
+    )?;
+    native_mod.define_singleton_method(
+        "extract_enrichable_image_srcs",
+        function!(extract_enrichable_image_srcs, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "enrich_html_image_attributes",
+        function!(enrich_html_image_attributes, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_reaction_notification_json",
+        function!(serialize_reaction_notification_json, 5),
+    )?;
+    native_mod.define_singleton_method(
+        "build_reaction_notification_upsert_sql",
+        function!(build_reaction_notification_upsert_sql, 10),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_comment_notification_json",
+        function!(serialize_comment_notification_json, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "build_comment_notification_bulk_upsert_sql",
+        function!(build_comment_notification_bulk_upsert_sql, 9),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_follower_notification_json",
+        function!(serialize_follower_notification_json, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "build_follower_notification_upsert_sql",
+        function!(build_follower_notification_upsert_sql, 9),
+    )?;
+    native_mod.define_singleton_method(
+        "build_article_mention_notification_insert_sql",
+        function!(build_article_mention_notification_insert_sql, 7),
+    )?;
+    native_mod.define_singleton_method(
+        "build_comment_mention_notification_insert_sql",
+        function!(build_comment_mention_notification_insert_sql, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_milestone_notification_json",
+        function!(serialize_milestone_notification_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "build_milestone_notification_insert_sql",
+        function!(build_milestone_notification_insert_sql, 8),
+    )?;
+    native_mod.define_singleton_method(
+        "serialize_badge_achievement_notification_json",
+        function!(serialize_badge_achievement_notification_json, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "build_badge_achievement_notification_insert_sql",
+        function!(build_badge_achievement_notification_insert_sql, 6),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_text_matches_any_term_ci",
+        function!(spam_text_matches_any_term_ci, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_unicode_obfuscated",
+        function!(spam_unicode_obfuscated, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_normalize_obfuscated_text",
+        function!(spam_normalize_obfuscated_text, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_extract_first_html_link_domain",
+        function!(spam_extract_first_html_link_domain, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_extract_html_link_domains",
+        function!(spam_extract_html_link_domains, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_text_has_phishing_or_signup_cues",
+        function!(spam_text_has_phishing_or_signup_cues, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "spam_profile_trigger_term_match",
+        function!(spam_profile_trigger_term_match, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_excluded_path",
+        function!(agent_pages_excluded_path, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_simplify_liquid_tags",
+        function!(agent_pages_simplify_liquid_tags, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_tidy_markdown",
+        function!(agent_pages_tidy_markdown, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_normalize_markdown_body",
+        function!(agent_pages_normalize_markdown_body, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_insert_markdown_ad",
+        function!(agent_pages_insert_markdown_ad, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_insert_html_ad",
+        function!(agent_pages_insert_html_ad, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "strip_highlight_panels",
+        function!(strip_highlight_panels, 1),
+    )?;
+    native_mod.define_singleton_method("sanitize_feed_html", function!(sanitize_feed_html, 1))?;
     Ok(())
 }

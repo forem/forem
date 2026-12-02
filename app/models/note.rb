@@ -8,6 +8,8 @@ class Note < ApplicationRecord
   validates :content, :reason, presence: true
 
   def self.find_for_reports(feedback_message_ids)
-    includes(:author).where(noteable_id: feedback_message_ids).order(:created_at)
+    return none if feedback_message_ids.blank?
+
+    includes(:author).where(noteable_type: "FeedbackMessage", noteable_id: feedback_message_ids).order(:created_at)
   end
 end

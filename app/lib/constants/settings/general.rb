@@ -165,6 +165,52 @@ module Constants
           appeal_auto_unflag_threshold: {
             description: I18n.t("lib.constants.settings.general.appeal_auto_unflag_threshold.description"),
             placeholder: 1.01
+          },
+          agent_pages_enabled: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_enabled.description")
+          },
+          agent_pages_preview_enabled: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_preview_enabled.description")
+          },
+          agent_pages_enabled_user_agents: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_enabled_user_agents.description")
+          },
+          agent_pages_custom_user_agents: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_custom_user_agents.description"),
+            placeholder: I18n.t("lib.constants.settings.general.agent_pages_custom_user_agents.placeholder")
+          },
+          agent_pages_html_user_agents: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_html_user_agents.description"),
+            placeholder: I18n.t("lib.constants.settings.general.agent_pages_html_user_agents.placeholder")
+          },
+          agent_pages_allowed_path_prefixes: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_allowed_path_prefixes.description"),
+            placeholder: I18n.t("lib.constants.settings.general.agent_pages_allowed_path_prefixes.placeholder")
+          },
+          agent_pages_ad_mode: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_ad_mode.description")
+          },
+          agent_pages_billboard_insert_after_paragraph: {
+            description: I18n.t(
+              "lib.constants.settings.general.agent_pages_billboard_insert_after_paragraph.description",
+            ),
+            placeholder: "2"
+          },
+          agent_pages_external_decision_url: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_external_decision_url.description"),
+            placeholder: "https://partner.example.com/v1/decision"
+          },
+          agent_pages_external_confirm_url: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_external_confirm_url.description"),
+            placeholder: "https://partner.example.com/v1/confirm"
+          },
+          agent_pages_external_decision_timeout_ms: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_external_decision_timeout_ms.description"),
+            placeholder: "150"
+          },
+          agent_pages_external_provider_name: {
+            description: I18n.t("lib.constants.settings.general.agent_pages_external_provider_name.description"),
+            placeholder: "partner"
           }
         }
       end

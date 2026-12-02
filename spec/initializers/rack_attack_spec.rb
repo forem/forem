@@ -868,4 +868,41 @@ describe Rack, ".attack", throttle: true, type: :request do
       end
     end
   end
+
+  describe "agent_view_preview_throttle_per_minute" do
+    let!(:article) { create(:article, published: true) }
+
+    it "throttles unauthenticated ?agent_view=1 previews even with spoofed api-key or remember cookie" do
+      Timecop.freeze do
+        headers = {
+          "HTTP_FASTLY_CLIENT_IP" => "198.51.100.77",
+          "HTTP_API_KEY" => "invalid-key",
+          "HTTP_COOKIE" => "remember_user_token=spoofed-token"
+        }
+
+        valid_responses = Array.new(30).map do
+          get "#{article.path}?agent_view=1", headers: headers
+        end
+        throttled_response = get "#{article.path}?agent_view=1", headers: headers
+        encoded_throttled = get "#{article.path}?%61gent_view=md", headers: headers
+
+        valid_responses.each { |r| expect(r).not_to eq(429) }
+        expect(throttled_response).to eq(429)
+        expect(encoded_throttled).to eq(429)
+      end
+    end
+
+    it "does not throttle verified signed-in sessions on ?agent_view=1 previews" do
+      sign_in create(:user)
+
+      Timecop.freeze do
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "198.51.100.78" }
+        responses = Array.new(32).map do
+          get "#{article.path}?agent_view=1", headers: headers
+        end
+
+        responses.each { |r| expect(r).not_to eq(429) }
+      end
+    end
+  end
 end

@@ -44,5 +44,13 @@ describe BulkSqlDelete, type: :service do
       result = described_class.delete_in_batches(sql)
       expect(result).to eq(5)
     end
+
+    it "rolls back cleanly on PostgreSQL errors without leaving the connection in a failed transaction" do
+      allow(logger).to receive(:error)
+      invalid_sql = "DELETE FROM notifications WHERE id = 'not-a-bigint'"
+
+      expect { described_class.delete_in_batches(invalid_sql) }.to raise_error(ActiveRecord::StatementInvalid)
+      expect(ActiveRecord::Base.connection.select_value("SELECT 1")).to eq(1)
+    end
   end
 end

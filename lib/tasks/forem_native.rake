@@ -102,6 +102,20 @@ namespace :forem_native do
     benchmark_billboard_html
     benchmark_redcarpet_pipeline
     benchmark_sitemap_xml
+    benchmark_analytics_activity
+    benchmark_stories_feed
+    benchmark_processed_html_final
+    benchmark_search_results
+    benchmark_notifications_bulk_upsert
+    benchmark_article_activity
+    benchmark_article_score
+    benchmark_json_ld
+    benchmark_enrich_image_attributes
+    benchmark_notifications_reactions_comments
+    benchmark_notifications_follow_mention_milestone_badge
+    benchmark_spam_detection
+    benchmark_agent_pages
+    benchmark_rss_sanitize
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -2980,6 +2994,1565 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { legacy_fn.call }
       rust_mem = MemoryProfiler.report { native_fn.call }
       puts "\n=== #{label} ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark AnalyticsService activity aggregation & streaming JSON (ForemNative vs legacy Ruby)"
+  task benchmark_analytics_activity: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    rng = Random.new(24_932)
+    start_d = Date.new(2025, 11, 25)
+    end_d = Date.new(2026, 11, 25)
+    start_iso = start_d.iso8601
+    end_iso = end_d.iso8601
+    cutoff_d = end_d - AnalyticsService::DAILY_HISTORY_DAYS
+    weekly_start_d = start_d.beginning_of_week
+    weekly_start_iso = weekly_start_d.iso8601
+    cutoff_iso = cutoff_d.iso8601
+    domains_pool = %w[google.com dev.to github.com t.co reddit.com news.ycombinator.com sub.example.org]
+    reaction_categories = ArticleActivity::REACTION_CATEGORIES
+
+    activities = Array.new(50) do
+      pv = {}
+      rx = {}
+      cm = {}
+      rf = {}
+      60.times do
+        day = (start_d + rng.rand(0..365)).iso8601
+        pv[day] = {
+          "total" => rng.rand(5..400),
+          "sum_read_seconds" => rng.rand(30..5_000),
+          "logged_in_count" => rng.rand(1..30)
+        }
+        counts = reaction_categories.index_with { rng.rand(0..8) }
+        counts["total"] = counts.values.sum
+        counts["reactor_ids"] = Array.new(rng.rand(1..6)) { rng.rand(1..500) }
+        rx[day] = counts
+        cm[day] = rng.rand(0..10)
+        rf[day] = { domains_pool[rng.rand(domains_pool.size)] => rng.rand(1..50) }
+      end
+      { daily_page_views: pv, daily_reactions: rx, daily_comments: cm, daily_referrers: rf }
+    end
+
+    pv_jsons = activities.map { |a| JSON.generate(a[:daily_page_views]) }
+    rx_jsons = activities.map { |a| JSON.generate(a[:daily_reactions]) }
+    cm_jsons = activities.map { |a| JSON.generate(a[:daily_comments]) }
+    ref_jsons = activities.map { |a| JSON.generate(a[:daily_referrers]) }
+    follows_by_iso = { weekly_start_iso => 4, end_iso => 2 }
+    follows_total = 42
+    window = [start_iso, end_iso, true, weekly_start_iso, cutoff_iso]
+    engagement_hash = { total_followers: 42, engaged_followers: 10, ratio: 23.8 }
+    engagement_json = engagement_hash.to_json
+
+    legacy_grouped = lambda do
+      parsed = pv_jsons.each_index.map do |i|
+        {
+          daily_page_views: JSON.parse(pv_jsons[i]),
+          daily_reactions: JSON.parse(rx_jsons[i]),
+          daily_comments: JSON.parse(cm_jsons[i])
+        }
+      end
+      pv_raw = Hash.new { |h, k| h[k] = { "total" => 0, "sum_read_seconds" => 0, "logged_in_count" => 0 } }
+      rx_raw = Hash.new do |h, k|
+        h[k] = { "total" => 0, "like" => 0, "readinglist" => 0, "unicorn" => 0,
+                 "exploding_head" => 0, "raised_hands" => 0, "fire" => 0, "reactor_ids" => [] }
+      end
+      cm_raw = Hash.new(0)
+      parsed.each do |a|
+        a[:daily_page_views].each do |iso, raw|
+          next unless iso >= start_iso && iso <= end_iso
+
+          pv_raw[iso]["total"] += raw["total"].to_i
+          pv_raw[iso]["sum_read_seconds"] += raw["sum_read_seconds"].to_i
+          pv_raw[iso]["logged_in_count"] += raw["logged_in_count"].to_i
+        end
+        a[:daily_reactions].each do |iso, raw|
+          next unless iso >= start_iso && iso <= end_iso
+
+          reaction_categories.each { |c| rx_raw[iso][c] += raw[c].to_i }
+          rx_raw[iso]["total"] += raw["total"].to_i
+          rx_raw[iso]["reactor_ids"].concat(Array(raw["reactor_ids"]))
+        end
+        a[:daily_comments].each do |iso, n|
+          cm_raw[iso] += n.to_i if iso >= start_iso && iso <= end_iso
+        end
+      end
+      bucket_dates = []
+      week = weekly_start_d
+      while week < cutoff_d
+        bucket_dates << week
+        week += 7
+      end
+      bucket_dates.concat(([cutoff_d, start_d].max..end_d).to_a)
+      stats = {}
+      bucket_dates.each do |date|
+        iso = date.iso8601
+        keys = if date < cutoff_d
+                 ([date, start_d].max..[date + 6, cutoff_d - 1, end_d].min).map(&:iso8601)
+               else
+                 [iso]
+               end
+        rset = Set.new
+        rx_b = { total: 0, like: 0, readinglist: 0, unicorn: 0,
+                 exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 0 }
+        pv_t = 0
+        pv_s = 0
+        pv_l = 0
+        keys.each do |d|
+          if (sub = rx_raw[d]).present?
+            rx_b[:total] += sub["total"].to_i
+            reaction_categories.each { |c| rx_b[c.to_sym] += sub[c].to_i }
+            sub["reactor_ids"].each { |uid| rset << uid }
+          end
+          sub = pv_raw[d]
+          next if sub.blank?
+
+          pv_t += sub["total"].to_i
+          pv_s += sub["sum_read_seconds"].to_i
+          pv_l += sub["logged_in_count"].to_i
+        end
+        rx_b[:unique_reactors] = rset.size
+        pv_avg = pv_l.positive? ? (pv_s.to_f / pv_l).round : 0
+        stats[iso] = {
+          comments: { total: keys.sum { |d| cm_raw[d].to_i } },
+          follows: { total: follows_by_iso[iso] || 0 },
+          reactions: rx_b,
+          page_views: { total: pv_t, average_read_time_in_seconds: pv_avg,
+                        total_read_time_in_seconds: pv_t * pv_avg }
+        }
+      end
+      stats
+    end
+
+    legacy_grouped_json = -> { legacy_grouped.call.to_json }
+    native_grouped_json = lambda do
+      ForemNative.analytics_grouped_by_day_json(
+        pv_jsons, rx_jsons, cm_jsons, follows_by_iso,
+        start_iso: start_iso, end_iso: end_iso,
+        weekly_bucketing: true, weekly_start_iso: weekly_start_iso, cutoff_iso: cutoff_iso
+      )
+    end
+
+    legacy_dashboard_json = lambda do
+      historical = legacy_grouped.call
+      ref_counts = Hash.new(0)
+      ref_jsons.each do |raw|
+        JSON.parse(raw).each do |iso, day_hash|
+          next unless iso >= start_iso && iso <= end_iso
+
+          day_hash.each { |domain, n| ref_counts[domain] += n.to_i }
+        end
+      end
+      pv_t = 0
+      pv_s = 0
+      pv_l = 0
+      pv_jsons.each do |raw|
+        JSON.parse(raw).each_value do |day|
+          pv_t += day["total"].to_i
+          pv_s += day["sum_read_seconds"].to_i
+          pv_l += day["logged_in_count"].to_i
+        end
+      end
+      pv_avg = pv_l.positive? ? (pv_s.to_f / pv_l).round : 0
+      rx_t = { total: 0, like: 0, readinglist: 0, unicorn: 0,
+               exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 0 }
+      rset = Set.new
+      rx_jsons.each do |raw|
+        JSON.parse(raw).each_value do |day|
+          rx_t[:total] += day["total"].to_i
+          reaction_categories.each { |c| rx_t[c.to_sym] += day[c].to_i }
+          Array(day["reactor_ids"]).each { |uid| rset << uid }
+        end
+      end
+      rx_t[:unique_reactors] = rset.size
+      cm_t = cm_jsons.sum { |raw| JSON.parse(raw).values.sum(&:to_i) }
+      domains = ref_counts.each_with_index
+        .sort_by { |(_, n), idx| [-n, idx] }
+        .first(20)
+        .map { |(d, n), _| { domain: d, count: n } }
+      {
+        historical: historical,
+        totals: {
+          comments: { total: cm_t },
+          follows: { total: follows_total },
+          reactions: rx_t,
+          page_views: { total: pv_t, average_read_time_in_seconds: pv_avg,
+                        total_read_time_in_seconds: pv_t * pv_avg }
+        },
+        referrers: { domains: domains },
+        top_contributors: [],
+        follower_engagement: engagement_hash,
+        start_date_floor: start_iso
+      }.to_json
+    end
+
+    native_dashboard_json = lambda do
+      ForemNative.analytics_dashboard_json(
+        [pv_jsons, rx_jsons, cm_jsons, ref_jsons],
+        follows_by_iso: follows_by_iso,
+        follows_total: follows_total,
+        window: window,
+        top_referrers: 20,
+        top_contributors_json: "[]",
+        follower_engagement_json: engagement_json,
+        start_date_floor_iso: start_iso,
+      )
+    end
+
+    [
+      ["analytics_grouped_by_day_json (50 articles, 366d)", legacy_grouped_json, native_grouped_json],
+      ["analytics_dashboard_json (50 articles, 366d)", legacy_dashboard_json, native_dashboard_json],
+    ].each do |label, legacy_fn, native_fn|
+      raise "Parity mismatch for #{label}!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { legacy_fn.call }
+      rust_mem = MemoryProfiler.report { native_fn.call }
+      puts "\n=== #{label} ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Stories::FeedsController streaming JSON & cached fragment splicing"
+  task benchmark_stories_feed: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    cats_flat = [
+      "like", "Like", "heart", 1,
+      "unicorn", "Unicorn", "unicorn", 2,
+      "fire", "Fire", "fire", 3
+    ]
+    ai_labels = ["Assisted by AI", "Autonomous AI", "Human-written", "Not disclosed"]
+    config = [2026, 0, nil, "cdn-cgi", true, *ai_labels, false]
+    pub_sec = 1_795_000_000
+
+    uncached_entries = []
+    items_flat = []
+    comments_flat = []
+    comment_lens = []
+    r_counts_flat = []
+    r_counts_lens = []
+    ruby_hashes = []
+
+    35.times do |i|
+      url = "https://dev.to/alice/post-#{i}"
+      uncached_entries.push(nil, url, true, 12)
+      items_flat.push(
+        "Hello Rust & Ruby #{i}", "/alice/post-#{i}", 1000 + i, 7, 2, 15, nil, 5, nil, nil,
+        pub_sec, 123, 5.0, 4.25, 420, "full_post", 1, nil, "no_ai",
+        "Alice <Dev>", "alice", "alice", "https://img.example/a90.png", "https://img.example/a.png", true, false,
+        false, nil, nil, nil, nil, nil, nil, nil,
+        i.zero?, "https://img.example/cover.png", "rust, ruby, discuss", nil, nil, nil,
+        true, "discuss", "#000000", "#ffffff",
+        "Article", true, pub_sec, pub_sec, "#dddddd", nil, 125, "https://img.example/logo.png", nil
+      )
+      2.times do |c|
+        comments_flat.push(
+          2000 + (i * 2) + c, 8 + c, pub_sec, "<p>Comment #{c}</p>",
+          "/bob/comment/#{i}_#{c}", "bob#{c}", "Bob #{c}", "https://img.example/b#{c}.png"
+        )
+      end
+      comment_lens << 2
+      r_counts_flat.push("like", 10, "unicorn", 3, "fire", 2)
+      r_counts_lens << 3
+
+      ruby_hashes << {
+        "title" => "Hello Rust & Ruby #{i}", "path" => "/alice/post-#{i}", "id" => 1000 + i,
+        "user_id" => 7, "comments_count" => 2, "public_reactions_count" => 15, "organization_id" => nil,
+        "reading_time" => 5, "video_thumbnail_url" => nil, "video" => nil,
+        "edited_at" => Time.at(pub_sec, 123_000).utc.iso8601(3),
+        "experience_level_rating" => 5.0, "experience_level_rating_distribution" => 4.25,
+        "main_image_height" => 420, "type_of" => "full_post", "subforem_id" => 1,
+        "favorited_by_user_id" => nil, "ai_disclosure_level" => "no_ai",
+        "user" => {
+          "name" => "Alice <Dev>", "username" => "alice", "slug" => "alice",
+          "profile_image_90" => "https://img.example/a90.png", "profile_image_url" => "https://img.example/a.png",
+          "cached_base_subscriber?" => true, "cached_community_leader?" => false,
+          "cached_base_subscriber" => true, "cached_community_leader" => false
+        },
+        "pinned" => i.zero?, "main_image" => "https://img.example/cover.png",
+        "tag_list" => %w[rust ruby discuss],
+        "flare_tag" => { "name" => "discuss", "bg_color_hex" => "#000000", "text_color_hex" => "#ffffff" },
+        "class_name" => "Article", "cloudinary_video_url" => nil, "published_at_int" => pub_sec,
+        "published_timestamp" => Time.at(pub_sec).utc.iso8601, "main_image_background_hex_color" => "#dddddd",
+        "public_reaction_categories" => [
+          { "slug" => "like", "name" => "Like", "icon" => "heart", "position" => 1 },
+          { "slug" => "unicorn", "name" => "Unicorn", "icon" => "unicorn", "position" => 2 },
+          { "slug" => "fire", "name" => "Fire", "icon" => "fire", "position" => 3 },
+        ],
+        "readable_publish_date" => Time.at(pub_sec).utc.strftime("%b %-d"),
+        "video_duration_in_minutes" => "02:05", "ai_disclosure_label" => "Human-written",
+        "top_comments" => Array.new(2) do |c|
+          {
+            "comment_id" => 2000 + (i * 2) + c, "user_id" => 8 + c,
+            "published_timestamp" => Time.at(pub_sec).utc.iso8601, "published_at_int" => pub_sec,
+            "safe_processed_html" => "<p>Comment #{c}</p>", "path" => "/bob/comment/#{i}_#{c}",
+            "username" => "bob#{c}", "name" => "Bob #{c}", "profile_image_90" => "https://img.example/b#{c}.png"
+          }
+        end,
+        "subforem_logo" => "https://img.example/logo.png", "context_note" => nil
+      }
+    end
+
+    cached_frags = ruby_hashes.map { |h| ActiveSupport::JSON.encode(h) }
+    cached_entries = []
+    cached_frags.each_with_index do |frag, i|
+      cached_entries.push(frag, "https://dev.to/alice/post-#{i}", true, 12)
+    end
+    marshaled_hashes = ruby_hashes.map { |h| Marshal.dump(h) }
+
+    legacy_cached = lambda do
+      arr = marshaled_hashes.each_with_index.map do |blob, i|
+        Marshal.load(blob).merge( # rubocop:disable Security/MarshalLoad
+          "url" => "https://dev.to/alice/post-#{i}", "current_user_signed_in" => true, "feed_config" => 12,
+        )
+      end
+      ActiveSupport::JSON.encode(arr)
+    end
+    native_cached = lambda do
+      ForemNative.serialize_stories_feed_json(cached_entries, [], [], [], [], [], [], config)[0]
+    end
+
+    legacy_uncached = lambda do
+      arr = ruby_hashes.each_with_index.map do |h, i|
+        h.merge("url" => "https://dev.to/alice/post-#{i}", "current_user_signed_in" => true, "feed_config" => 12)
+      end
+      ActiveSupport::JSON.encode(arr)
+    end
+    native_uncached = lambda do
+      ForemNative.serialize_stories_feed_json(
+        uncached_entries, items_flat, comments_flat, comment_lens,
+        r_counts_flat, r_counts_lens, cats_flat, config
+      )[0]
+    end
+
+    [
+      ["stories_feed cached splice (35 stories)", legacy_cached, native_cached],
+      ["stories_feed uncached stream (35 stories)", legacy_uncached, native_uncached],
+    ].each do |label, legacy_fn, native_fn|
+      raise "Parity mismatch for #{label}!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { legacy_fn.call }
+      rust_mem = MemoryProfiler.report { native_fn.call }
+      puts "\n=== #{label} ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark ProcessedHtmlFinalizable Cloudflare domain rewrite (ForemNative.gsub_literal vs String#gsub)"
+  task benchmark_processed_html_final: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    prior = "media2.dev.to"
+    current = "media.dev.to"
+    paragraph = "<p>Writing fast Ruby extensions in Rust keeps tail latency predictable across articles.</p>\n"
+    article_no_match = paragraph * 180
+    article_with_matches = (
+      (paragraph * 20) +
+      "<p><img src=\"https://#{prior}/dynamic/image/width=800/a.png\" loading=\"lazy\"></p>\n"
+    ) * 8
+    comment_with_match = "<p>Nice post! <img src=\"https://#{prior}/c.png\"></p>" + (paragraph * 10)
+
+    [
+      ["17 KB article (no match)", article_no_match],
+      ["17 KB article (8 matches)", article_with_matches],
+      ["1 KB comment (1 match)", comment_with_match],
+    ].each do |label, html|
+      legacy_fn = -> { html.gsub(prior, current) }
+      native_fn = -> { ForemNative.gsub_literal(html, prior, current) }
+      raise "Parity mismatch for #{label}!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 100.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 100.times { native_fn.call } }
+      puts "\n=== #{label} (100 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby String#gsub (#{label})") { legacy_fn.call }
+        x.report("Rust ForemNative.gsub_literal (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark SearchController & Search::* streaming JSON serializers"
+  task benchmark_search_results: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    current_year = 2026
+    base_sec = 1_772_323_200
+    users = Array.new(12) do |i|
+      { name: "Author <#{i}> & Co", profile_image_90: "https://media2.dev.to/90/#{i}.png", username: "author_#{i}" }
+    end
+    users_flat = users.flat_map { |u| [u[:name], u[:profile_image_90], u[:username]] }
+
+    rl_rows = Array.new(60) do |i|
+      {
+        id: 1000 + i, user_id: 42, path: "/author_#{i % 12}/post-#{i}",
+        published_at_sec: base_sec + (i * 3600), crossposted_at_sec: nil,
+        reading_time: 3 + (i % 7), cached_tag_list: "rust, ruby, performance",
+        title: "Search Reading List Item ##{i} <2026>", user_idx: i % 12
+      }
+    end
+    rl_flat = rl_rows.flat_map do |r|
+      [r[:id], r[:user_id], r[:path], r[:published_at_sec], r[:crossposted_at_sec],
+       r[:reading_time], r[:cached_tag_list], r[:title], r[:user_idx]]
+    end
+    legacy_rl = lambda do
+      items = rl_rows.map do |r|
+        t = Time.at(r[:published_at_sec]).utc
+        u = users[r[:user_idx]]
+        tags = r[:cached_tag_list].split(", ")
+        {
+          id: r[:id], user_id: r[:user_id],
+          reactable: {
+            path: r[:path],
+            readable_publish_date_string: t.year == current_year ? t.strftime("%b %-d") : t.strftime("%b %-d '%y"),
+            reading_time: r[:reading_time],
+            tag_list: tags,
+            tags: tags.map { |tag| { name: tag } },
+            title: r[:title],
+            user: { name: u[:name], profile_image_90: u[:profile_image_90], username: u[:username] }
+          }
+        }
+      end
+      ActiveSupport::JSON.encode({ result: items, total: 120 }, escape_html_entities: true)
+    end
+    native_rl = lambda do
+      ForemNative.serialize_search_reading_list_json(rl_flat, users_flat, 120, current_year, escape_html: true)
+    end
+
+    cm_rows = Array.new(60) do |i|
+      {
+        id: 5000 + i, reactions: i % 15, body: "Comment body ##{i} about Rails & <Rust>",
+        has_hl: false, hl: nil, score: i * 2, sec: base_sec + (i * 60), millis: (i * 17) % 1000,
+        title: "Article Title ##{i}", user_idx: i % 12
+      }
+    end
+    cm_flat = cm_rows.flat_map do |r|
+      [r[:id], r[:reactions], r[:body], r[:has_hl], r[:hl], r[:score], r[:sec], r[:millis], r[:title], r[:user_idx]]
+    end
+    legacy_cm = lambda do
+      items = cm_rows.map do |r|
+        t = Time.at(r[:sec]).utc
+        u = users[r[:user_idx]]
+        {
+          id: "comment_#{r[:id]}",
+          path: "/#{u[:username]}/comment/#{r[:id].to_s(26)}",
+          public_reactions_count: r[:reactions],
+          body_text: r[:body],
+          class_name: "Comment",
+          highlight: { body_text: [] },
+          hotness_score: r[:score],
+          published: true,
+          published_at: "#{t.strftime('%Y-%m-%dT%H:%M:%S')}.#{r[:millis].to_s.rjust(3, '0')}Z",
+          readable_publish_date_string: t.year == current_year ? t.strftime("%b %-d") : t.strftime("%b %-d '%y"),
+          title: r[:title],
+          user: { name: u[:name], profile_image_90: u[:profile_image_90], username: u[:username] }
+        }
+      end
+      ActiveSupport::JSON.encode({ result: items }, escape_html_entities: true)
+    end
+    native_cm = lambda do
+      ForemNative.serialize_search_comments_json(cm_flat, users_flat, current_year, escape_html: true)
+    end
+
+    tag_rows = Array.new(60) do |i|
+      {
+        id: 200 + i, name: "tag_#{i}", hotness_score: 1000 - i, supported: i.even?,
+        summary: "Short summary for tag <#{i}> & friends", rules_html: "<p>Be kind & helpful</p>",
+        bg: "#3b49df", has_badge: i.even?, badge_url: i.even? ? "/badges/#{i}.png" : nil
+      }
+    end
+    tag_flat = tag_rows.flat_map do |r|
+      [r[:id], r[:name], r[:hotness_score], r[:supported], r[:summary], r[:rules_html], r[:bg], r[:has_badge],
+       r[:badge_url]]
+    end
+    legacy_tags = lambda do
+      items = tag_rows.map do |r|
+        {
+          class_name: "Tag", id: r[:id], name: r[:name], hotness_score: r[:hotness_score],
+          supported: r[:supported], short_summary: r[:summary], rules_html: r[:rules_html],
+          bg_color_hex: r[:bg],
+          badge: r[:has_badge] ? { badge_image: { url: r[:badge_url] } } : nil
+        }
+      end
+      ActiveSupport::JSON.encode({ result: items }, escape_html_entities: true)
+    end
+    native_tags = -> { ForemNative.serialize_search_tags_json(tag_flat, escape_html: true) }
+
+    [
+      ["search reading_list (60 items)", legacy_rl, native_rl],
+      ["search comments (60 items)", legacy_cm, native_cm],
+      ["search tags (60 items)", legacy_tags, native_tags],
+    ].each do |label, legacy_fn, native_fn|
+      raise "Parity mismatch for #{label}!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { legacy_fn.call }
+      rust_mem = MemoryProfiler.report { native_fn.call }
+      puts "\n=== #{label} ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Notifications article JSON serialization and bulk upsert SQL generation (1,000 followers)"
+  task benchmark_notifications_bulk_upsert: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    follower_ids = (1..1_000).to_a
+    now = Time.utc(2026, 11, 25, 18, 0, 0, 123_456)
+    user_created = Time.utc(2023, 11, 14, 22, 13, 20, 123_000)
+    art_updated = Time.utc(2026, 11, 25, 17, 59, 0, 45_000)
+    art_published = Time.utc(2026, 11, 25, 17, 58, 0, 0)
+
+    user_fields = [42, "Ada Lovelace", "ada", "/ada", "https://media2.dev.to/90/ada.png", 17,
+                   user_created.tv_sec, user_created.nsec / 1_000_000]
+    article_fields = [9001, "rust, ruby, performance", "O'Reilly's <Fast> & \"Clean\" 🚀 Guide",
+                      "/ada/fast-and-clean", art_updated.tv_sec, art_updated.nsec / 1_000_000,
+                      art_published.tv_sec, art_published.nsec / 1_000_000, "Nov 25", 5]
+    org_fields = [7, "Forem Core", "forem", "/forem", "https://media2.dev.to/90/forem.png"]
+
+    legacy_json_fn = lambda do
+      ActiveSupport::JSON.encode(
+        {
+          user: {
+            id: 42, class: { name: "User" }, name: "Ada Lovelace", username: "ada", path: "/ada",
+            profile_image_90: "https://media2.dev.to/90/ada.png", comments_count: 17, created_at: user_created
+          },
+          article: {
+            id: 9001, cached_tag_list_array: "rust, ruby, performance".split(", "),
+            class: { name: "Article" }, title: "O'Reilly's <Fast> & \"Clean\" 🚀 Guide",
+            path: "/ada/fast-and-clean", updated_at: art_updated, published_at: art_published,
+            readable_publish_date: "Nov 25", reading_time: 5
+          },
+          organization: {
+            id: 7, class: { name: "Organization" }, name: "Forem Core", slug: "forem",
+            path: "/forem", profile_image_90: "https://media2.dev.to/90/forem.png"
+          }
+        },
+        escape_html_entities: true,
+      )
+    end
+    native_json_fn = -> { ForemNative.serialize_article_notification_json(user_fields, article_fields, org_fields) }
+
+    raise "Notification JSON parity mismatch!" unless native_json_fn.call == legacy_json_fn.call
+
+    # Simulates ActiveRecord InsertAll encoding json_data and quoting values per follower row.
+    legacy_bulk_fn = lambda do
+      ts = "'#{now.utc.strftime('%Y-%m-%d %H:%M:%S.%6N')}'"
+      values = follower_ids.map do |uid|
+        encoded = legacy_json_fn.call.gsub("'", "''")
+        "(#{uid},9001,'Article',1,'Published','#{encoded}',#{ts},#{ts},#{ts})"
+      end
+      "INSERT INTO \"notifications\" (\"user_id\",\"notifiable_id\",\"notifiable_type\",\"subforem_id\"," \
+        "\"action\",\"json_data\",\"created_at\",\"notified_at\",\"updated_at\") VALUES #{values.join(',')}"
+    end
+    native_bulk_fn = lambda do
+      ForemNative.build_article_notification_bulk_upsert_sql(
+        follower_ids, "Article", 1, "Published", user_fields, article_fields, org_fields,
+        now.tv_sec, now.usec
+      )
+    end
+
+    [
+      ["article notification JSON payload", legacy_json_fn, native_json_fn],
+      ["1,000-follower bulk upsert SQL", legacy_bulk_fn, native_bulk_fn],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { legacy_fn.call }
+      rust_mem = MemoryProfiler.report { native_fn.call }
+      puts "\n=== #{label} ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark ArticleActivity#recompute_all! rollup encoding and SQL generation"
+  task benchmark_article_activity: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    isos = Array.new(90) { |i| (Date.new(2026, 1, 1) + i).iso8601 }
+    domains = [
+      nil, "google.com", "dev.to", "t.co", "github.com",
+      "o'neil.example", "reddit.com", "news.ycombinator.com"
+    ]
+    page_view_rows = isos.flat_map.with_index do |iso, d_idx|
+      domains.map.with_index do |domain, idx|
+        [iso, domain, 5 + ((d_idx + idx) % 40), 120 + (idx * 15), 2 + (idx % 5)]
+      end
+    end
+    reaction_rows = isos.map.with_index do |iso, d_idx|
+      ids = Array.new(20) { |k| (d_idx * 100) + k + 1 }
+      [iso, 20, 10, 4, 2, 1, 1, 2, ids]
+    end
+    comment_rows = isos.map.with_index { |iso, d_idx| [iso, 1 + (d_idx % 8)] }
+    now = Time.utc(2026, 11, 25, 22, 0, 0, 123_456)
+
+    legacy_rollup = lambda do
+      pv, rf = ArticleActivity.legacy_page_views_and_referrers(page_view_rows)
+      rx = ArticleActivity.legacy_reactions(reaction_rows)
+      cm = comment_rows.to_h
+      [
+        JSON.generate(pv.as_json),
+        JSON.generate(rx.as_json),
+        JSON.generate(cm.as_json),
+        JSON.generate(rf.as_json),
+        pv.values.sum { |v| v["total"].to_i },
+        rx.values.sum { |v| v["total"].to_i },
+        cm.values.sum(&:to_i),
+      ]
+    end
+    native_rollup = -> { ForemNative.article_activity_rollup_json(page_view_rows, reaction_rows, comment_rows) }
+
+    raise "ArticleActivity rollup parity mismatch!" unless native_rollup.call == legacy_rollup.call
+
+    legacy_sql = lambda do
+      pv_json, rx_json, cm_json, rf_json, pv_tot, rx_tot, cm_tot = legacy_rollup.call
+      quote = ->(s) { "'#{s.gsub("'", "''")}'" }
+      ts = "'#{now.utc.strftime('%Y-%m-%d %H:%M:%S.%6N')}'"
+      "UPDATE \"article_activities\" SET " \
+        "\"daily_page_views\" = #{quote.call(pv_json)}::jsonb, " \
+        "\"daily_reactions\" = #{quote.call(rx_json)}::jsonb, " \
+        "\"daily_comments\" = #{quote.call(cm_json)}::jsonb, " \
+        "\"daily_referrers\" = #{quote.call(rf_json)}::jsonb, " \
+        "\"total_page_views\" = #{pv_tot}, \"total_reactions\" = #{rx_tot}, \"total_comments\" = #{cm_tot}, " \
+        "\"last_aggregated_at\" = #{ts}, \"updated_at\" = #{ts} WHERE \"article_activities\".\"id\" = 42"
+    end
+    native_sql = lambda do
+      ForemNative.article_activity_recompute_sql(42, page_view_rows, reaction_rows, comment_rows, now.to_i, now.usec)
+    end
+
+    [
+      ["ArticleActivity rollup JSON (90 days x 8 domains)", legacy_rollup, native_rollup],
+      ["ArticleActivity recompute SQL (90 days x 8 domains)", legacy_sql, native_sql],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { legacy_fn.call }
+      rust_mem = MemoryProfiler.report { native_fn.call }
+      puts "\n=== #{label} ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Article#update_score formula and BlackBox.article_hotness_score"
+  task benchmark_article_score: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    now = Time.utc(2026, 11, 25, 18, 0, 0)
+    published_at = now - 6.hours
+    article_stub = Struct.new(:published_at, :crossposted_at, :score, :comment_score, :featured, :favorited_by_user_id,
+                              :cached_tag_list) do
+      def favorited? = favorited_by_user_id.present?
+      def decorate = Struct.new(:cached_tag_list_array).new((cached_tag_list || "").split(", "))
+    end.new(published_at, nil, 145, 32, true, 99, "ruby, rust, watercooler")
+
+    legacy_hotness = -> { BlackBox.__send__(:legacy_article_hotness_score, article_stub, now) }
+    native_hotness = -> { BlackBox.__send__(:native_article_hotness_score, article_stub, now) }
+    raise "BlackBox hotness parity mismatch!" unless native_hotness.call == legacy_hotness.call
+
+    score_inputs = [145.5, 0, -4.0, 2, 12, 1, 2, 0, 25, 5, 10, true, 500, 300, 10, 42]
+    legacy_score = lambda do
+      reaction_points, spam, user_rx, base_sub, feat, neg, notes, automod, badges, org_base, est, fav, max_s,
+        user_max, base_s, comment_sum = score_inputs
+      feat_adj = ([feat, 10].min + Math.log(feat + 1)).to_i
+      neg_adj = neg.positive? ? -([neg, 3].min + Math.log(neg + 1)).to_i : 0
+      badge_bonus = Math.sqrt(badges).to_i
+      s = (reaction_points + spam + user_rx + base_sub + feat_adj + neg_adj + notes + automod + badge_bonus +
+           org_base + est).to_i
+      s = (s * 1.1).to_i + 10 if fav
+      accepted_max = [max_s, user_max].min
+      accepted_max = [max_s, user_max].max if accepted_max.zero?
+      s = base_s if base_s.positive? && s < base_s
+      s = accepted_max if accepted_max.positive? && s > accepted_max
+      cs = accepted_max.positive? && accepted_max < comment_sum ? accepted_max : comment_sum
+      [s, cs]
+    end
+    native_score = -> { ForemNative.article_update_score(score_inputs) }
+    raise "Article score formula parity mismatch!" unless native_score.call == legacy_score.call
+
+    [
+      ["BlackBox.article_hotness_score", legacy_hotness, native_hotness],
+      ["Article#update_score formula", legacy_score, native_score],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 100.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 100.times { native_fn.call } }
+      puts "\n=== #{label} (100 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark StoriesController JSON-LD streaming (User, Organization, Article + nested Comments)"
+  task benchmark_json_ld: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    user_url = "https://dev.to/ada"
+    image_url = "https://media2.dev.to/dynamic/image/width=320/ada.png"
+    user_desc = "Building fast Ruby & Rust systems <script>safe</script>."
+
+    legacy_user = lambda do
+      same_as = [
+        "https://twitter.com/ada_tw",
+        "https://github.com/ada_gh",
+        "https://ada.dev/?a=1&b=2",
+      ].compact_blank
+      {
+        "@context": "http://schema.org",
+        "@type": "Person",
+        mainEntityOfPage: { "@type": "WebPage", "@id": user_url },
+        url: user_url,
+        sameAs: same_as,
+        image: image_url,
+        name: "Ada <Lovelace>",
+        description: user_desc
+      }.compact_blank.to_json
+    end
+    native_user = lambda do
+      ForemNative.serialize_user_json_ld(
+        user_url, "ada_tw", "ada_gh", "https://ada.dev/?a=1&b=2",
+        image_url, "Ada <Lovelace>", user_desc, escape_html_entities: true
+      )
+    end
+    raise "User JSON-LD parity mismatch!" unless native_user.call == legacy_user.call
+
+    org_url = "https://dev.to/forem"
+    legacy_org = lambda do
+      {
+        "@context": "http://schema.org",
+        "@type": "Organization",
+        mainEntityOfPage: { "@type": "WebPage", "@id": org_url },
+        url: org_url,
+        image: image_url,
+        name: "Forem & Co",
+        description: "Open-source community platform <dev>."
+      }.to_json
+    end
+    native_org = lambda do
+      ForemNative.serialize_organization_json_ld(
+        org_url, image_url, "Forem & Co", "Open-source community platform <dev>.",
+        escape_html_entities: true
+      )
+    end
+    raise "Organization JSON-LD parity mismatch!" unless native_org.call == legacy_org.call
+
+    base_epoch = 1_772_323_200
+    article_edited = Time.at(base_epoch + 3600).utc
+    article_images = [
+      "https://media2.dev.to/dynamic/image/width=1080,height=1080/cover.png",
+      "https://media2.dev.to/dynamic/image/width=1280,height=720/cover.png",
+      "https://media2.dev.to/dynamic/image/width=1600,height=900/cover.png",
+    ]
+    article_html = "<p>Streaming Schema.org JSON-LD directly in Rust &amp; Magnus.</p>\n" * 12
+    article_fields = [
+      9001, "https://dev.to/ada/fast-json-ld", article_images, "DEV Community",
+      "https://media2.dev.to/dynamic/image/width=192/logo.png", "Fast JSON-LD & <Schema.org>",
+      user_url, "Ada Lovelace", "2026-03-01T00:00:00Z", article_edited.tv_sec,
+      30, article_html, 128
+    ]
+
+    comment_tree = Array.new(10) do |i|
+      root_id = 1000 + i
+      created_at = Time.at(base_epoch + (i * 120)).utc
+      edited_at = i.even? ? Time.at(created_at.tv_sec + 300).utc : nil
+      replies = Array.new(2) do |j|
+        r_created = Time.at(created_at.tv_sec + ((j + 1) * 60)).utc
+        {
+          id: (root_id * 10) + j + 1,
+          text: "<p>Reply #{j + 1} to root #{i} with &amp; <b>HTML</b>.</p>",
+          author_name: "Responder #{j}",
+          author_url: "https://dev.to/responder_#{j}",
+          created_at: r_created,
+          edited_at: nil,
+          url: "https://dev.to/responder_#{j}/comment/#{(root_id * 10) + j + 1}",
+          public_reactions_count: j + 1,
+          ancestry: root_id.to_s
+        }
+      end
+      {
+        id: root_id,
+        text: "<p>Root comment #{i} discussing Rust &amp; Ruby serialization.</p>",
+        author_name: "Commenter #{i}",
+        author_url: "https://dev.to/commenter_#{i}",
+        created_at: created_at,
+        edited_at: edited_at,
+        url: "https://dev.to/commenter_#{i}/comment/#{root_id}",
+        public_reactions_count: i + 3,
+        ancestry: nil,
+        replies: replies
+      }
+    end
+    root_flat = []
+    reply_flat = []
+    comment_tree.each do |root|
+      root_flat.push(
+        root[:id], root[:text], root[:author_name], root[:author_url],
+        root[:created_at].tv_sec, root[:edited_at]&.tv_sec, root[:url],
+        root[:public_reactions_count], root[:ancestry], root[:replies].size
+      )
+      root[:replies].each do |reply|
+        reply_flat.push(
+          reply[:id], reply[:text], reply[:author_name], reply[:author_url],
+          reply[:created_at].tv_sec, reply[:edited_at]&.tv_sec, reply[:url],
+          reply[:public_reactions_count], reply[:ancestry]
+        )
+      end
+    end
+
+    build_comment = lambda do |c|
+      created_iso = c[:created_at].iso8601
+      data = {
+        "@type": "Comment",
+        "@id": "#comment-#{c[:id]}",
+        text: c[:text],
+        author: { "@type": "Person", name: c[:author_name], url: c[:author_url] },
+        datePublished: created_iso,
+        dateModified: c[:edited_at]&.iso8601 || created_iso,
+        url: c[:url],
+        interactionStatistic: [
+          {
+            "@type": "InteractionCounter",
+            interactionType: "https://schema.org/LikeAction",
+            userInteractionCount: c[:public_reactions_count]
+          },
+        ]
+      }
+      if c[:ancestry].present?
+        data[:parentItem] = { "@type": "Comment", "@id": "#comment-#{c[:ancestry].split('/').last.to_i}" }
+      end
+      data
+    end
+
+    legacy_article = lambda do
+      date_mod = article_edited.iso8601
+      comments = comment_tree.map do |root|
+        entry = build_comment.call(root)
+        entry[:comment] = root[:replies].map { |reply| build_comment.call(reply) } if root[:replies].any?
+        entry
+      end
+      {
+        "@context": "http://schema.org",
+        "@type": "Article",
+        mainEntityOfPage: { "@type": "WebPage", "@id": article_fields[1] },
+        url: article_fields[1],
+        image: article_images,
+        publisher: {
+          "@context": "http://schema.org",
+          "@type": "Organization",
+          name: article_fields[3],
+          logo: {
+            "@context": "http://schema.org",
+            "@type": "ImageObject",
+            url: article_fields[4],
+            width: "192",
+            height: "192"
+          }
+        },
+        headline: article_fields[5],
+        author: { "@context": "http://schema.org", "@type": "Person", url: user_url, name: article_fields[7] },
+        datePublished: article_fields[8],
+        dateModified: date_mod,
+        mainEntity: {
+          "@type": "DiscussionForumPosting",
+          "@id": "#article-discussion-9001",
+          headline: article_fields[5],
+          text: article_html,
+          author: { "@type": "Person", name: article_fields[7], url: user_url },
+          datePublished: article_fields[8],
+          dateModified: date_mod,
+          url: article_fields[1],
+          interactionStatistic: [
+            {
+              "@type": "InteractionCounter",
+              interactionType: "https://schema.org/CommentAction",
+              userInteractionCount: 30
+            },
+            {
+              "@type": "InteractionCounter",
+              interactionType: "https://schema.org/LikeAction",
+              userInteractionCount: 128
+            },
+          ],
+          comment: comments
+        }
+      }.to_json
+    end
+    native_article = lambda do
+      ForemNative.serialize_article_json_ld(article_fields, root_flat, reply_flat, escape_html_entities: true)
+    end
+    raise "Article JSON-LD parity mismatch!" unless native_article.call == legacy_article.call
+
+    [
+      ["User JSON-LD", legacy_user, native_user],
+      ["Organization JSON-LD", legacy_org, native_org],
+      ["Article + 30 Comments JSON-LD", legacy_article, native_article],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Articles::EnrichImageAttributes HTML scanning and rewriting vs Nokogiri"
+  task benchmark_enrich_image_attributes: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+    require "nokogiri"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    selectors = Articles::EnrichImageAttributes::IMAGES_IN_LIQUID_TAGS_SELECTORS
+    prose = "<p>Rust &amp; Ruby HTML pipelines eliminate unnecessary DOM allocations in Sidekiq workers.</p>\n" * 10
+    mixed_html = Nokogiri::HTML.fragment(
+      Array.new(5) do |i|
+        "#{prose}<p><img src=\"https://cdn.example.com/photo-#{i}.#{i.even? ? 'png' : 'gif'}?w=800&amp;fit=crop\" " \
+          "alt=\"img #{i}\"></p>\n" \
+          "<div class=\"ltag__user\"><a href=\"/u#{i}\"><img src=\"https://cdn.example.com/u#{i}.png\"></a></div>\n"
+      end.join,
+    ).to_html
+    liquid_only_html = Nokogiri::HTML.fragment(
+      Array.new(6) do |i|
+        "#{prose}<div class=\"ltag__twitter-tweet\"><p><img src=\"https://cdn.example.com/t#{i}.png\"></p></div>\n"
+      end.join,
+    ).to_html
+    enrichments = Array.new(5) { |i| [800 + i, 600 + i, i.odd?] }
+
+    legacy_extract_and_enrich = lambda do |html, specs|
+      doc = Nokogiri::HTML.fragment(html)
+      all_imgs = doc.css("img")
+      imgs = all_imgs - doc.css(selectors)
+      imgs.each_with_index do |img, idx|
+        entry = specs[idx]
+        next unless entry
+
+        img["width"] = entry[0]
+        img["height"] = entry[1]
+        img["data-animated"] = true if entry[2]
+      end
+      imgs.any? ? doc.to_html : html
+    end
+
+    native_extract_and_enrich = lambda do |html, specs|
+      srcs = ForemNative.extract_enrichable_image_srcs(html)
+      srcs.empty? ? html : ForemNative.enrich_html_image_attributes(html, specs)
+    end
+
+    mixed_parity = native_extract_and_enrich.call(mixed_html, enrichments) ==
+      legacy_extract_and_enrich.call(mixed_html, enrichments)
+    raise "EnrichImageAttributes mixed HTML parity mismatch!" unless mixed_parity
+
+    liquid_parity = native_extract_and_enrich.call(liquid_only_html, []) ==
+      legacy_extract_and_enrich.call(liquid_only_html, [])
+    raise "EnrichImageAttributes liquid-only HTML parity mismatch!" unless liquid_parity
+
+    [
+      ["Mixed HTML (5 regular + 5 liquid <img>)",
+       -> { legacy_extract_and_enrich.call(mixed_html, enrichments) },
+       -> { native_extract_and_enrich.call(mixed_html, enrichments) }],
+      ["Liquid-Only HTML (6 liquid <img>, 0 enrichable)",
+       -> { legacy_extract_and_enrich.call(liquid_only_html, []) },
+       -> { native_extract_and_enrich.call(liquid_only_html, []) }],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby Nokogiri (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Notifications::Reactions and Notifications::NewComment JSON + SQL pipelines"
+  task benchmark_notifications_reactions_comments: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    base_ts = Time.utc(2026, 11, 25, 18, 0, 0, 123_000)
+    now = Time.utc(2026, 12, 1, 12, 0, 0, 456_789)
+
+    users = Array.new(40) do |i|
+      {
+        id: 1000 + i,
+        name: "Reactor #{i} <O'Connor>",
+        username: "reactor_#{i}",
+        profile_image_90: "https://media2.dev.to/u#{i}.png",
+        comments_count: i * 3,
+        created_at: base_ts + i.minutes
+      }
+    end
+    users_flat = users.flat_map do |u|
+      [u[:id], u[:name], u[:username], u[:profile_image_90], u[:comments_count], u[:created_at].tv_sec,
+       u[:created_at].nsec / 1_000_000]
+    end
+    siblings = Array.new(100) do |i|
+      {
+        category: %w[like unicorn readinglist].sample(random: Random.new(i)),
+        created_at: base_ts + (i * 15),
+        user_idx: i % users.size
+      }
+    end
+    siblings_flat = siblings.flat_map do |s|
+      [s[:category], s[:created_at].tv_sec, s[:created_at].nsec / 1_000_000, s[:user_idx]]
+    end
+    reactable_fields = [9001, "Article", "/ada/fast-notifications", "Fast Notifications & <Rust>", "Article"]
+
+    legacy_reaction_json = lambda do
+      format_user = lambda do |u|
+        {
+          id: u[:id],
+          class: { name: "User" },
+          name: u[:name],
+          username: u[:username],
+          path: "/#{u[:username]}",
+          profile_image_90: u[:profile_image_90],
+          comments_count: u[:comments_count],
+          created_at: u[:created_at]
+        }
+      end
+      recent = siblings.first
+      {
+        user: format_user.call(users[recent[:user_idx]]),
+        reaction: {
+          category: recent[:category],
+          reactable_type: "Article",
+          reactable_id: 9001,
+          reactable: {
+            path: "/ada/fast-notifications",
+            title: "Fast Notifications & <Rust>",
+            class: { name: "Article" }
+          },
+          aggregated_siblings: siblings.map do |s|
+            { category: s[:category], created_at: s[:created_at], user: format_user.call(users[s[:user_idx]]) }
+          end,
+          updated_at: base_ts
+        }
+      }.to_json
+    end
+    native_reaction_json = lambda do
+      ForemNative.serialize_reaction_notification_json(
+        users_flat, siblings_flat, base_ts.tv_sec, base_ts.nsec / 1_000_000, reactable_fields
+      )
+    end
+    raise "Reaction notification JSON parity mismatch!" unless native_reaction_json.call == legacy_reaction_json.call
+
+    c_user_fields = [42, "Ada <L>", "ada", "/ada", "https://media2.dev.to/ada.png", 19, base_ts.tv_sec, 123]
+    c_fields = [
+      501, "/ada/comment/dt", "<p>Great post about <b>Rust</b> &amp; Postgres!</p>",
+      base_ts.tv_sec, 123, base_ts.tv_sec, 123, "100/200", 2,
+      9001, "Fast Notifications & <Rust>", "/ada/fast-notifications", "Article"
+    ]
+    ancestors = [
+      { id: 100, title: "Root comment", path: "/u1/comment/3m", ancestry: nil, depth: 0, username: "u1", name: "U1" },
+      { id: 200, title: "Child reply", path: "/u2/comment/7i", ancestry: "100", depth: 1, username: "u2", name: "U2" },
+    ]
+    ancestors_flat = ancestors.flat_map do |a|
+      [a[:id], a[:title], a[:path], a[:ancestry], a[:depth], a[:username], a[:name]]
+    end
+    recipient_ids = (1..50).to_a
+
+    legacy_comment_json = lambda do
+      {
+        user: {
+          id: 42, class: { name: "User" }, name: "Ada <L>", username: "ada", path: "/ada",
+          profile_image_90: "https://media2.dev.to/ada.png", comments_count: 19, created_at: base_ts
+        },
+        comment: {
+          id: 501, class: { name: "Comment" }, path: "/ada/comment/dt",
+          processed_html: "<p>Great post about <b>Rust</b> &amp; Postgres!</p>",
+          created_at: base_ts, updated_at: base_ts, ancestry: "100/200", depth: 2,
+          ancestors: ancestors.map do |a|
+            { id: a[:id], title: a[:title], path: a[:path], ancestry: a[:ancestry], depth: a[:depth],
+              user: { username: a[:username], name: a[:name] } }
+          end,
+          commentable: {
+            id: 9001, title: "Fast Notifications & <Rust>", path: "/ada/fast-notifications",
+            class: { name: "Article" }
+          }
+        }
+      }.to_json
+    end
+    native_comment_json = lambda do
+      ForemNative.serialize_comment_notification_json(c_user_fields, c_fields, ancestors_flat)
+    end
+    raise "Comment notification JSON parity mismatch!" unless native_comment_json.call == legacy_comment_json.call
+
+    native_reaction_sql = lambda do
+      ForemNative.build_reaction_notification_upsert_sql(
+        "User", 7, 1, users_flat, siblings_flat, base_ts.tv_sec, 123, reactable_fields, now.tv_sec, now.usec
+      )
+    end
+    native_comment_sql = lambda do
+      ForemNative.build_comment_notification_bulk_upsert_sql(
+        recipient_ids, "Comment", 1, c_user_fields, c_fields, ancestors_flat, now.tv_sec, now.usec
+      )
+    end
+
+    [
+      ["Reaction Notification JSON + Upsert SQL (100 siblings / 40 users)", legacy_reaction_json, native_reaction_sql],
+      ["Comment Notification Bulk Upsert SQL (50 recipients / 2 ancestors)", legacy_comment_json, native_comment_sql],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark NewFollower, NewMention, Milestone, and NewBadgeAchievement notification pipelines"
+  task benchmark_notifications_follow_mention_milestone_badge: :environment do
+    require "active_support/json"
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    base_ts = Time.utc(2026, 11, 25, 18, 0, 0, 123_000)
+    now = Time.utc(2026, 12, 1, 12, 0, 0, 456_789)
+
+    followers = Array.new(5) do |i|
+      {
+        id: 100 + i, name: "Follower #{i} <Dev>", username: "follower_#{i}",
+        profile_image_90: "https://media2.dev.to/f#{i}.png", comments_count: i * 2,
+        created_at: base_ts + i.minutes
+      }
+    end
+    followers_flat = followers.flat_map do |u|
+      [u[:id], u[:name], u[:username], u[:profile_image_90], u[:comments_count], u[:created_at].tv_sec, 123]
+    end
+    format_user = lambda do |u|
+      {
+        id: u[:id], class: { name: "User" }, name: u[:name], username: u[:username],
+        path: "/#{u[:username]}", profile_image_90: u[:profile_image_90],
+        comments_count: u[:comments_count], created_at: u[:created_at]
+      }
+    end
+
+    legacy_follower = lambda do
+      { user: format_user.call(followers.first), aggregated_siblings: followers.map(&format_user) }.to_json
+    end
+    native_follower_json = -> { ForemNative.serialize_follower_notification_json(followers_flat, 0, 5) }
+    raise "Follower JSON parity mismatch!" unless native_follower_json.call == legacy_follower.call
+
+    native_follower_sql = lambda do
+      ForemNative.build_follower_notification_upsert_sql(
+        "User", 99, 501, false, followers_flat, 0, 5, now.tv_sec, now.usec
+      )
+    end
+
+    art_fields = [
+      9001, "rust, ruby, performance", "Fast <Notifications> & SQL", "/ada/fast",
+      base_ts.tv_sec, 123, base_ts.tv_sec, 123, "Nov 25", 4
+    ]
+    legacy_milestone = lambda do
+      {
+        article: {
+          id: 9001, cached_tag_list_array: %w[rust ruby performance], class: { name: "Article" },
+          title: "Fast <Notifications> & SQL", path: "/ada/fast", updated_at: base_ts,
+          published_at: base_ts, readable_publish_date: "Nov 25", reading_time: 4
+        },
+        gif_id: "gif123"
+      }.to_json
+    end
+    native_milestone_json = -> { ForemNative.serialize_milestone_notification_json(art_fields, "gif123") }
+    raise "Milestone JSON parity mismatch!" unless native_milestone_json.call == legacy_milestone.call
+
+    native_milestone_sql = lambda do
+      ForemNative.build_milestone_notification_insert_sql(
+        42, 99, "Milestone::Reaction::64", art_fields, "gifA", "gifB", now.tv_sec, now.usec
+      )
+    end
+
+    user_fields = [42, "Ada <L>", "ada", "/ada", "https://media2.dev.to/ada.png", 19, base_ts.tv_sec, 123]
+    badge_fields = [7, "Great <work> & 'dedication'!", "4-Week Streak", "Posted 4 weeks", "https://cdn.example/b.png",
+                    5]
+    legacy_badge = lambda do
+      {
+        user: {
+          id: 42, class: { name: "User" }, name: "Ada <L>", username: "ada", path: "/ada",
+          profile_image_90: "https://media2.dev.to/ada.png", comments_count: 19, created_at: base_ts
+        },
+        badge_achievement: {
+          badge_id: 7,
+          rewarding_context_message: "Great <work> & 'dedication'!",
+          badge: {
+            title: "4-Week Streak", description: "Posted 4 weeks",
+            badge_image_url: "https://cdn.example/b.png", credits_awarded: 5
+          }
+        }
+      }.to_json
+    end
+    native_badge_json = -> { ForemNative.serialize_badge_achievement_notification_json(user_fields, badge_fields) }
+    raise "BadgeAchievement JSON parity mismatch!" unless native_badge_json.call == legacy_badge.call
+
+    native_badge_sql = lambda do
+      ForemNative.build_badge_achievement_notification_insert_sql(
+        42, 1234, user_fields, badge_fields, now.tv_sec, now.usec
+      )
+    end
+
+    [
+      ["Follower JSON + CTE Upsert SQL (5 siblings)", legacy_follower, native_follower_sql],
+      ["Milestone JSON + Dual Insert SQL (User + Org)", legacy_milestone, native_milestone_sql],
+      ["BadgeAchievement JSON + Insert SQL", legacy_badge, native_badge_sql],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Spam::Handler, Ai::PhishingSignupCheck, and Settings::RateLimit spam detection kernels"
+  task benchmark_spam_detection: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    terms = ["free crypto", "buy backlinks", "forex signals", "instant loan", "gambling bonus"]
+    sample_text = ("Building scalable Ruby & Rust web applications with clean architecture. " * 20).freeze
+    html_links = Array.new(15) { |i| %(<p>See <a href="https://host#{i % 8}.example.com/path/#{i}">link</a></p>) }.join
+    profile_bio = "Senior platform engineer writing about Rust, Ruby on Rails, Postgres, and distributed systems."
+
+    legacy_terms = -> { Settings::RateLimit.__send__(:legacy_trigger_spam_for?, sample_text, terms) }
+    native_terms = -> { ForemNative.spam_text_matches_any_term_ci(sample_text, terms) }
+    raise "RateLimit parity mismatch!" unless native_terms.call == legacy_terms.call
+
+    legacy_obf = -> { Ai::PhishingSignupCheck.__send__(:legacy_unicode_obfuscated?, sample_text) }
+    native_obf = -> { ForemNative.spam_unicode_obfuscated(sample_text) }
+    raise "unicode_obfuscated parity mismatch!" unless native_obf.call == legacy_obf.call
+
+    legacy_norm = -> { Ai::PhishingSignupCheck.__send__(:legacy_normalize_obfuscated_text, sample_text) }
+    native_norm = -> { ForemNative.spam_normalize_obfuscated_text(sample_text) }
+    raise "normalize_obfuscated_text parity mismatch!" unless native_norm.call == legacy_norm.call
+
+    legacy_domains = -> { Spam::Handler.__send__(:legacy_extract_all_domains_from, html_links, limit: 25) }
+    native_domains = -> { ForemNative.spam_extract_html_link_domains(html_links, 25) }
+    raise "extract_html_link_domains parity mismatch!" unless native_domains.call == legacy_domains.call
+
+    legacy_profile = -> { Spam::Handler.__send__(:legacy_profile_spam_trigger_term_match?, profile_bio) }
+    native_profile = -> { ForemNative.spam_profile_trigger_term_match(profile_bio) }
+    raise "profile_spam_trigger_term_match parity mismatch!" unless native_profile.call == legacy_profile.call
+
+    [
+      ["RateLimit.trigger_spam_for?", legacy_terms, native_terms],
+      ["PhishingSignupCheck.unicode_obfuscated? (ASCII)", legacy_obf, native_obf],
+      ["PhishingSignupCheck.normalize_obfuscated_text (ASCII)", legacy_norm, native_norm],
+      ["Spam::Handler.extract_all_domains_from (15 links)", legacy_domains, native_domains],
+      ["Spam::Handler.profile_spam_trigger_term_match?", legacy_profile, native_profile],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark AgentPages path classification, Markdown normalization, and ad insertion kernels"
+  task benchmark_agent_pages: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    paths = %w[/ben/my-post /api/v1/articles /assets/app.js /t/rust /sitemap-0.xml].freeze
+    sample_md = <<~MD * 8
+      ## Architecture Overview
+
+      Watch {% youtube dQw4w9WgXcQ %} and check {% github forem/forem %} for details.
+
+      Inline `{% youtube skip_me %}` stays literal#{'  '}
+      while trailing spaces get cleaned.#{'   '}
+
+      ```ruby
+      {% cta https://example.com %} Literal {% endcta %}
+      puts "hello"
+      ```
+
+      {% details Expand notes %}
+      Hidden details content with\u00A0non-breaking space.
+      {% enddetails %}
+
+      {% cta https://dev.to/challenges %} Join Challenge {% endcta %}
+    MD
+    ad_md = "**Sponsored:** Build faster with Rust."
+    sample_html = Array.new(12) do |i|
+      "<p>Paragraph #{i} with &quot;quotes&quot; and &#39;ticks&#39; &amp; " \
+        "<a href=\"https://example.com/#{i}?a=1&amp;b=2\">link</a>.</p>"
+    end.join("\n\n")
+    ad_html = "<aside data-forem-agent-ad=\"true\" data-ad-source=\"billboard\">\n<p>Sponsored</p>\n</aside>"
+
+    legacy_paths = -> { paths.map { |p| AgentPages::Config.__send__(:legacy_excluded_path?, p) } }
+    native_paths = -> { paths.map { |p| ForemNative.agent_pages_excluded_path(p) } }
+    raise "excluded_path parity mismatch!" unless native_paths.call == legacy_paths.call
+
+    legacy_norm = lambda do
+      simplified = AgentPages::HtmlConverter.__send__(:legacy_simplify_liquid_tags, sample_md)
+      AgentPages::HtmlConverter.__send__(:legacy_tidy_markdown, simplified)
+    end
+    native_norm = -> { ForemNative.agent_pages_normalize_markdown_body(sample_md) }
+    raise "normalize_markdown_body parity mismatch!" unless native_norm.call == legacy_norm.call
+
+    inserter = AgentPages::MarkdownInserter.new(sample_md, ad_md, placement: "after_paragraph:2")
+    legacy_md_ad = -> { inserter.__send__(:legacy_insert) }
+    native_md_ad = -> { ForemNative.agent_pages_insert_markdown_ad(sample_md, ad_md, 2) }
+    raise "insert_markdown_ad parity mismatch!" unless native_md_ad.call == legacy_md_ad.call
+
+    legacy_html_ad = lambda do
+      fragment = Nokogiri::HTML5.fragment(sample_html)
+      paragraphs = fragment.children.select { |n| n.element? && n.name == "p" && n.text.strip.present? }
+      paragraphs[1].add_next_sibling("\n#{ad_html}\n")
+      fragment.to_html.strip
+    end
+    native_html_ad = -> { ForemNative.agent_pages_insert_html_ad(sample_html, ad_html, 2) }
+    raise "insert_html_ad parity mismatch!" unless native_html_ad.call == legacy_html_ad.call
+
+    [
+      ["AgentPages::Config.excluded_path? (5 paths)", legacy_paths, native_paths],
+      ["AgentPages::HtmlConverter.normalize_markdown_body", legacy_norm, native_norm],
+      ["AgentPages::MarkdownInserter#insert", legacy_md_ad, native_md_ad],
+      ["AgentPages::SlimHtmlRenderer#insert_ad_html", legacy_html_ad, native_html_ad],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark RSS feed HTML sanitization and Article#plain_html highlight panel stripping"
+  task benchmark_rss_sanitize: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    code_block = "<div class=\"highlight js-code-highlight\">" \
+                 "<pre class=\"highlight ruby\"><code><span class=\"k\">def</span> foo(x); x + 1; " \
+                 "<span class=\"k\">end</span></code></pre>" \
+                 "<div class=\"highlight__panel js-actions-panel\">" \
+                 "<div class=\"highlight__panel-action js-fullscreen-code-action\">" \
+                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20px\" height=\"20px\" viewBox=\"0 0 24 24\">" \
+                 "<title>Enter fullscreen mode</title><path d=\"M16 3h6v6\"></path></svg>" \
+                 "</div></div></div>\n"
+    plain_sample_html = <<~HTML * 6
+      <h2>Section Heading</h2>
+      <p>Hello <em>world</em> &amp; <a href="https://dev.to/guide" target="_blank" data-lang="en">guide</a> 🚀</p>
+      <a href="#section"><h3>Anchor</h3></a>
+      #{code_block}
+      <ul>
+      <li>Item 1</li>
+      <li>Item 2</li>
+      </ul>
+    HTML
+    sample_html = <<~HTML * 6
+      <h2>Section Heading</h2>
+      <p>Hello <em>world</em> &amp; <a href="https://dev.to/guide" target="_blank" data-lang="en">guide</a> 🚀</p>
+      <a href="#section"><h3>Anchor</h3></a>
+      #{code_block}
+      <figure><picture><source srcset="x.webp"><img src="https://cdn.example.com/1.png" alt="Diagram" loading="lazy"></picture><figcaption>Caption</figcaption></figure>
+      <table>
+      <thead>
+      <tr>
+      <th>A</th>
+      <th>B</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td>1</td>
+      <td>2</td>
+      </tr>
+      </tbody>
+      </table>
+    HTML
+
+    sanitizer = Rails::HTML5::SafeListSanitizer.new
+    scrubber = FeedMarkdownScrubber.new
+
+    legacy_plain = lambda do
+      doc = Nokogiri::HTML.fragment(plain_sample_html)
+      doc.search(".highlight__panel").each(&:remove)
+      doc.to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_HTML)
+    end
+    native_plain = -> { ForemNative.strip_highlight_panels(plain_sample_html) }
+    raise "strip_highlight_panels parity mismatch!" unless native_plain.call == legacy_plain.call
+
+    legacy_san = lambda do
+      doc = Nokogiri::HTML.fragment(sample_html)
+      doc.search(".highlight__panel").each(&:remove)
+      sanitizer.sanitize(doc.to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_HTML), scrubber: scrubber).to_str
+    end
+    native_san = -> { ForemNative.sanitize_feed_html(sample_html) }
+    raise "sanitize_feed_html parity mismatch!" unless native_san.call == legacy_san.call
+
+    [
+      ["Article#plain_html (strip_highlight_panels)", legacy_plain, native_plain],
+      ["RSS Feed sanitize_feed_html (fused)", legacy_san, native_san],
+    ].each do |label, legacy_fn, native_fn|
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|

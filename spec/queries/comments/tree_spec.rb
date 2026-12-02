@@ -23,18 +23,37 @@ RSpec.describe Comments::Tree do
       expect(described_class.for_commentable(article, limit: 1)).to eq(comment => { child_comment => {} })
     end
 
-    it "does not hydrate the semantic embedding on tree comments", :aggregate_failures do
+    it "does not hydrate body_markdown or semantic_embedding and projects has_youtube_markdown", :aggregate_failures do
+      youtube_comment = create(
+        :comment,
+        commentable: article,
+        parent: comment,
+        user: user,
+        body_markdown: "Watch https://www.youtube.com/watch?v=example123",
+      )
       sql = []
       callback = ->(*, payload) { sql << payload[:sql] if payload[:sql].include?('FROM "comments"') }
       comments = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         described_class.for_commentable(article, preload: false)
       end
 
-      expect(sql).to all(exclude('"comments".*').and(exclude("semantic_embedding")))
+      expect(sql).to all(
+        exclude('"comments".*').and(exclude("semantic_embedding")).and(exclude('"comments"."body_markdown"')),
+      )
       nodes = Comment.flatten_arranged_nodes(comments)
-      expect(nodes).to contain_exactly(comment, child_comment, other_comment)
-      expect(nodes).to all(satisfy { |node| !node.has_attribute?(:semantic_embedding) })
+      expect(nodes).to contain_exactly(comment, child_comment, other_comment, youtube_comment)
+      expect(nodes).to all(
+        satisfy { |node| !node.has_attribute?(:semantic_embedding) && !node.has_attribute?(:body_markdown) },
+      )
       expect(nodes.map(&:processed_html)).to all(be_present)
+
+      by_id = nodes.index_by(&:id)
+      expect(by_id[youtube_comment.id][:has_youtube_markdown]).to be(true)
+      expect(by_id[comment.id][:has_youtube_markdown]).to be(false)
+
+      helper = Class.new { include ArticlesHelper }.new
+      expect(helper.__send__(:comment_tree_includes_youtube?, comments)).to be(true)
+      expect(helper.__send__(:comment_tree_includes_youtube?, { by_id[other_comment.id] => {} })).to be(false)
     end
 
     it "reuses the passed article and its loaded user instead of re-fetching them" do

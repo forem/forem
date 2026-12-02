@@ -1,5 +1,7 @@
 module Organizations
   class Delete
+    NOTIFICATIONS_BATCH_SIZE = 10_000
+
     def self.call(...)
       new(...).call
     end
@@ -10,9 +12,11 @@ module Organizations
     end
 
     def call
-      delete_notifications
-      org.destroy
-      articles_sync
+      delete_notifications unless org.credits.exists?
+      Organization.transaction do
+        org.destroy!
+        articles_sync
+      end
     end
 
     private
@@ -26,6 +30,7 @@ module Organizations
           SELECT notifications.id
           FROM notifications
           WHERE organization_id = ?
+          LIMIT #{NOTIFICATIONS_BATCH_SIZE}
         )
       SQL
       notification_sql = Notification.sanitize_sql([sql, org.id])
@@ -33,6 +38,8 @@ module Organizations
     end
 
     def articles_sync
+      return if article_ids.empty?
+
       # Syncs article cached organization
       Article.where(id: article_ids).update_all(cached_organization: nil)
     end

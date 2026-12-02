@@ -6,8 +6,7 @@
   is_live = !is_upcoming && !is_ended
   chat_url = event.data&.dig("chat_url") || event.data&.dig(:chat_url)
   has_chat = chat_url.present?
-  backdrop_image = event.cover_image.presence&.url || event.data&.dig("banner_image_url")
-  safe_backdrop = safe_event_url(backdrop_image)
+  safe_backdrop = event_banner_image_url(event, width: 1200, fallback_to_cover: true)
   stream_wrapper_classes = ["stream-stage"]
   stream_wrapper_classes << "stream-stage--live" if is_live
   stream_wrapper_classes << "stream-stage--upcoming" if is_upcoming
@@ -209,6 +208,45 @@
             });
           }
 
+          function resolveTwitchParents() {
+            const parents = [];
+            function addHost(host) {
+              const normalized = (host || "").trim().toLowerCase();
+              if (normalized && !parents.includes(normalized)) parents.push(normalized);
+            }
+            addHost(window.location.hostname);
+            try {
+              const ancestors = window.location.ancestorOrigins;
+              if (ancestors && ancestors.length) {
+                for (let i = 0; i < ancestors.length; i += 1) {
+                  try {
+                    addHost(new URL(ancestors[i]).hostname);
+                  } catch (e) {
+                    // ignore invalid ancestor origin
+                  }
+                }
+              }
+            } catch (e) {
+              // ignore cross-origin access errors
+            }
+            return parents;
+          }
+
+          function syncTwitchParentParams(url) {
+            const parents = resolveTwitchParents();
+            if (parents.length === 0) return;
+            const currentParents = url.searchParams.getAll("parent").map(function(value) {
+              return value.trim().toLowerCase();
+            });
+            const isSame = currentParents.length === parents.length &&
+              currentParents.every(function(value, index) { return value === parents[index]; });
+            if (isSame) return;
+            url.searchParams.delete("parent");
+            parents.forEach(function(parent) {
+              url.searchParams.append("parent", parent);
+            });
+          }
+
           function applyThemeToChatUrl() {
             try {
               const url = new URL(chatFrame.src);
@@ -220,12 +258,16 @@
                 } else {
                   url.searchParams.delete("dark_theme");
                 }
+                if (url.searchParams.has("embed_domain") && window.location.hostname) {
+                  url.searchParams.set("embed_domain", window.location.hostname);
+                }
               } else if (matchesAllowedHost(url.hostname, ["twitch.tv"])) {
                 if (dark) {
                   url.searchParams.set("darkpopout", "");
                 } else {
                   url.searchParams.delete("darkpopout");
                 }
+                syncTwitchParentParams(url);
               }
 
               if (url.toString() !== chatFrame.src) {
@@ -287,6 +329,30 @@
         });
       }
 
+      function resolveTwitchParents() {
+        const parents = [];
+        function addHost(host) {
+          const normalized = (host || "").trim().toLowerCase();
+          if (normalized && !parents.includes(normalized)) parents.push(normalized);
+        }
+        addHost(window.location.hostname);
+        try {
+          const ancestors = window.location.ancestorOrigins;
+          if (ancestors && ancestors.length) {
+            for (let i = 0; i < ancestors.length; i += 1) {
+              try {
+                addHost(new URL(ancestors[i]).hostname);
+              } catch (e) {
+                // ignore invalid ancestor origin
+              }
+            }
+          }
+        } catch (e) {
+          // ignore cross-origin access errors
+        }
+        return parents;
+      }
+
       function update() {
         const overlay = document.getElementById("overlay-post-" + EVENT_ID);
         const countdownEl = document.getElementById("countdown-post-" + EVENT_ID);
@@ -338,12 +404,25 @@
             let finalSrc = IFRAME_SRC;
             try {
               const url = new URL(finalSrc);
-              if (matchesAllowedHost(url.hostname, ["youtube.com", "youtu.be"])) {
+              if (matchesAllowedHost(url.hostname, ["youtube.com", "youtu.be", "youtube-nocookie.com"])) {
                 url.searchParams.set("autoplay", isReplay ? "0" : "1");
                 if (!isReplay) url.searchParams.set("mute", "1");
+                if (url.searchParams.has("origin") && window.location.origin && window.location.origin !== "null") {
+                  url.searchParams.set("origin", window.location.origin);
+                }
+                if (url.searchParams.has("embed_domain") && window.location.hostname) {
+                  url.searchParams.set("embed_domain", window.location.hostname);
+                }
               } else if (matchesAllowedHost(url.hostname, ["twitch.tv"])) {
                 url.searchParams.set("autoplay", isReplay ? "false" : "true");
                 if (!isReplay) url.searchParams.set("muted", "true");
+                const parents = resolveTwitchParents();
+                if (parents.length > 0) {
+                  url.searchParams.delete("parent");
+                  parents.forEach(function(parent) {
+                    url.searchParams.append("parent", parent);
+                  });
+                }
               }
               finalSrc = url.toString();
             } catch (e) {

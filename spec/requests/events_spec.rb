@@ -127,7 +127,7 @@ RSpec.describe "Events" do
       end
 
       context "when the event has chat_url data" do
-        it "renders the chat iframe and dark mode synchronization script" do
+        it "renders the chat iframe, dark mode sync, and client-side embed domain sync script" do
           published_event.update!(data: { "chat_url" => "https://www.youtube.com/live_chat?v=12345" })
 
           get event_path(published_event.event_name_slug, published_event.event_variation_slug)
@@ -136,7 +136,20 @@ RSpec.describe "Events" do
           expect(response.body).to include("id=\"chat-frame\"")
           expect(response.body).to include("dark_theme")
           expect(response.body).to include("darkpopout")
+          expect(response.body).to include("syncTwitchParentParams")
+          expect(response.body).to include('url.searchParams.set("embed_domain", window.location.hostname)')
         end
+      end
+
+      it "renders client-side Twitch parent resolution in the stream player script" do
+        published_event.update!(primary_stream_url: "https://twitch.tv/mlh")
+
+        get event_path(published_event.event_name_slug, published_event.event_variation_slug)
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("resolveTwitchParents")
+        expect(response.body).to include('url.searchParams.delete("parent")')
+        expect(response.body).to include('url.searchParams.append("parent", parent)')
       end
 
       context "when the event has associated articles via tags" do
@@ -148,19 +161,24 @@ RSpec.describe "Events" do
           article # force article creation in DB so it can be queried
         end
 
-        it "renders the articles with their tags successfully without throwing NoMethodError" do
+        it "renders the articles as native crayons-story cards with their tags without throwing NoMethodError" do
           get event_path(published_event.event_name_slug, published_event.event_variation_slug)
 
           expect(response).to have_http_status(:success)
-          expect(response.body).to include("A Custom Event Article")
-          expect(response.body).to include(article.path)
-          expect(response.body).to include("##{tag.name}")
+          doc = Nokogiri::HTML(response.body)
+          story_card = doc.at_css("#feed-container.substories .crayons-story")
+          expect(story_card).to be_present
+          expect(story_card.text).to include("A Custom Event Article", "##{tag.name}")
+          expect(story_card.at_css("a[href='#{article.path}'], a[href$='#{article.path}']")).to be_present
+          expect(story_card.at_css("a[href='/t/#{tag.name}']")).to be_present
+          expect(response.body).to include("feedPreviewCards", "localizeArticleDates")
+          expect(response.body).not_to include("articleModerationTools")
         end
 
-        it "batches article authors, skips unrendered article columns, and avoids duplicate tag/signup queries" do
+        it "batches story card associations, skips body columns, and avoids duplicate tag/signup queries" do
           second_author = create(:user)
           second_article = create(
-            :article, user: second_author, title: "Second Event Article", tag_list: tag.name, published: true,
+            :article, user: second_author, title: "Second Event Article", tag_list: tag.name, published: true
           )
           viewer = create(:user)
           login_as(viewer)
@@ -179,18 +197,39 @@ RSpec.describe "Events" do
           expect(response.body).to include(
             CGI.escapeHTML(article.user.name),
             CGI.escapeHTML(second_article.user.name),
+            "articleModerationTools",
           )
 
           article_queries = queries.grep(/FROM "articles"/)
           expect(article_queries.size).to eq(1)
-          expect(article_queries.first).not_to include("body_markdown", "processed_html", "SELECT \"articles\".*")
+          expect(article_queries.first).not_to include("body_markdown", "processed_html", 'SELECT "articles".*')
 
-          author_queries = queries.grep(/FROM "users" WHERE "users"\."id" IN/)
-          expect(author_queries.size).to eq(1)
-          expect(queries.grep(/FROM "users" WHERE "users"\."id" = \$1 LIMIT/)).to be_empty
-
+          expect(queries.grep(/FROM "users" WHERE "users"\."id" IN/)).to be_empty
+          expect(queries.grep(/FROM "context_notes"/).size).to eq(1)
           expect(queries.grep(/FROM "tags" INNER JOIN "taggings"/).size).to eq(1)
           expect(queries.grep(/FROM "event_signups"/).size).to eq(1)
+        end
+
+        it "renders organization metadata and preloads organizations in a single batch when signed out" do
+          org_one = create(:organization, name: "Event Org One")
+          org_two = create(:organization, name: "Event Org Two")
+          create(:article, organization: org_one, title: "Org One Post", tag_list: tag.name, published: true)
+          create(:article, organization: org_two, title: "Org Two Post", tag_list: tag.name, published: true)
+
+          queries = []
+          callback = lambda { |_name, _start, _finish, _id, payload|
+            sql = payload[:sql].to_s
+            queries << sql unless payload[:name] == "SCHEMA" || sql.match?(/\A(BEGIN|COMMIT|SAVEPOINT|RELEASE)/)
+          }
+
+          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+            get event_path(published_event.event_name_slug, published_event.event_variation_slug)
+          end
+
+          expect(response).to have_http_status(:success)
+          expect(response.body).to include("Event Org One", "Event Org Two")
+          expect(queries.grep(/FROM "organizations" WHERE "organizations"\."id" IN/).size).to eq(1)
+          expect(queries.grep(/FROM "organizations" WHERE "organizations"\."id" = \$1/)).to be_empty
         end
       end
     end
@@ -243,14 +282,16 @@ RSpec.describe "Events" do
         body = response.body
         doc = Nokogiri::HTML(body)
         expect(body.index("event-articles-container")).to be < body.index("feed-container")
-        expect(doc.at_css("#event-articles-container").css(".article-title").map(&:text)).to eq(
-          [tagged_high.title, tagged_low.title],
-        )
-        expect(doc.at_css("#feed-container").css(".article-title").map(&:text)).to eq(["General Community Post"])
+        event_titles = doc.at_css("#event-articles-container.substories")
+          .css(".crayons-story__title").map { |el| el.text.strip }
+        community_titles = doc.at_css("#feed-container.substories")
+          .css(".crayons-story__title").map { |el| el.text.strip }
+        expect(event_titles).to eq([tagged_high.title, tagged_low.title])
+        expect(community_titles).to eq(["General Community Post"])
         expect(body).not_to include("Unpublished Event Draft", "Scheduled Future Event Post")
       end
 
-      it "renders quickie (status) posts in tweet-style feed cards alongside full articles" do
+      it "renders quickie (status) posts in native crayons-story cards alongside full articles" do
         live_event = create(:event, published: true, allow_articles: true, title: "Quickie Event",
                                     start_time: 1.hour.ago, end_time: 1.hour.from_now)
         quickie_author = create(:user, username: "quickiedev", name: "Quickie Dev")
@@ -268,16 +309,19 @@ RSpec.describe "Events" do
 
         expect(response).to have_http_status(:success)
         doc = Nokogiri::HTML(response.body)
-        status_card = doc.at_css(".event-feed-item--status")
-        article_card = doc.at_css(".event-feed-item--article")
+        cards = doc.css("#event-articles-container.substories .crayons-story")
+        status_card = cards.detect { |card| card.at_css(".crayons-story__body-status") }
+        article_card = cards.detect { |card| card.at_css(".crayons-story__body-full_post") }
 
-        expect(status_card.text).to include("@quickiedev", "Keynote just kicked off!", "Loving the live demo.")
-        expect(status_card.at_css(".event-feed-item__preview img")["src"]).to include("demo.png")
-        expect(status_card.at_css(".event-feed-item__tags")).to be_nil
-        expect(article_card.text).to include("@longformdev", "Deep Dive Recap", "#ruby", "Article")
+        expect(status_card.text).to include("Quickie Dev", "Keynote just kicked off!", "Loving the live demo.")
+        expect(status_card.at_css("a[href='/quickiedev']")).to be_present
+        expect(status_card.at_css(".crayons-story__contentpreview img")["src"]).to include("demo.png")
+        expect(status_card.at_css(".crayons-story__tags")).to be_nil
+        expect(article_card.text).to include("Longform Dev", "Deep Dive Recap", "#ruby")
+        expect(article_card.at_css(".crayons-story__tags a[href='/t/ruby']")).to be_present
       end
 
-      it "batches authors across event and community articles without loading body columns" do
+      it "batches story card associations across event and community articles without loading body columns" do
         live_event = create(:event, published: true, allow_articles: true, title: "Batched Summit",
                                     start_time: 1.hour.ago, end_time: 1.hour.from_now)
         live_event.tags << tag
@@ -295,8 +339,9 @@ RSpec.describe "Events" do
         end
 
         expect(response).to have_http_status(:success)
-        expect(queries.grep(/FROM "users" WHERE "users"\."id" IN/).size).to eq(1)
+        expect(queries.grep(/FROM "users" WHERE "users"\."id" IN/)).to be_empty
         expect(queries.grep(/FROM "users" WHERE "users"\."id" = \$1 LIMIT/)).to be_empty
+        expect(queries.grep(/FROM "context_notes"/).size).to eq(1)
         expect(queries.grep(/FROM "articles"/).join("\n")).not_to include(
           "body_markdown", "processed_html", 'SELECT "articles".*'
         )
@@ -468,7 +513,7 @@ RSpec.describe "Events" do
         [
           [stream_event, "Live Stream", "player-container-post-#{stream_event.id}"],
           [challenge_event, "Challenge Details", "Challenge Status:"],
-          [conf_event, "Event Details", I18n.t("views.events.gathering.register_heading")],
+          [conf_event, "Event Details", "Conference summary"],
         ].each do |evt, expected_native_tab, expected_native_marker|
           create(:page, event: evt, slug: evt.page_slug_for("readme"), title: "Event Showcase",
                         body_markdown: "## Welcome Showcase for #{evt.title}", position: 0)

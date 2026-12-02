@@ -8,7 +8,7 @@
     hero = hero_membership.child_event
     other_live = schedule.other_live_memberships
     hero_host = hero.organization || hero.user
-    hero_backdrop = safe_event_url(hero.cover_image.presence&.url || hero.data&.dig("banner_image_url"))
+    hero_backdrop = event_banner_image_url(hero, width: 1000, fallback_to_cover: true)
   %>
   <section class="event-hero-stage event-hero-stage--live crayons-card mb-6" aria-label="<%= t("views.events.hierarchy.live_hero_aria") %>">
     <div class="event-hero-stage__topbar">
@@ -34,7 +34,8 @@
       <% if hero.primary_stream_url.present? %>
         <div class="event-hero-stage__player">
           <div class="event-hero-stage__video-box">
-            <iframe src="<%= event_embed_stream_url(hero, autoplay: true, muted: true) %>"
+            <iframe id="event-hero-stream-iframe-<%= hero.id %>"
+                    src="<%= event_embed_stream_url(hero, autoplay: true, muted: true) %>"
                     title="<%= hero.title %>"
                     allow="autoplay; fullscreen; picture-in-picture"
                     allowfullscreen
@@ -42,6 +43,43 @@
                     scrolling="no"></iframe>
           </div>
         </div>
+        <script>
+          (function() {
+            const iframe = document.getElementById("event-hero-stream-iframe-<%= hero.id %>");
+            if (!iframe || !iframe.src) return;
+            try {
+              const url = new URL(iframe.src);
+              const host = (url.hostname || "").toLowerCase();
+              if (host === "twitch.tv" || host.endsWith(".twitch.tv")) {
+                const parents = [];
+                const addHost = function(h) {
+                  const normalized = (h || "").trim().toLowerCase();
+                  if (normalized && !parents.includes(normalized)) parents.push(normalized);
+                };
+                addHost(window.location.hostname);
+                try {
+                  const ancestors = window.location.ancestorOrigins;
+                  if (ancestors && ancestors.length) {
+                    for (let i = 0; i < ancestors.length; i += 1) {
+                      try { addHost(new URL(ancestors[i]).hostname); } catch (e) {}
+                    }
+                  }
+                } catch (e) {}
+                if (parents.length > 0) {
+                  const currentParents = url.searchParams.getAll("parent").map(function(v) { return v.trim().toLowerCase(); });
+                  const same = currentParents.length === parents.length && currentParents.every(function(v, i) { return v === parents[i]; });
+                  if (!same) {
+                    url.searchParams.delete("parent");
+                    parents.forEach(function(p) { url.searchParams.append("parent", p); });
+                    iframe.src = url.toString();
+                  }
+                }
+              }
+            } catch (e) {
+              // ignore
+            }
+          })();
+        </script>
       <% elsif hero_backdrop.present? %>
         <div class="event-hero-stage__visual">
           <img src="<%= hero_backdrop %>" alt="<%= hero.title %>">
@@ -138,14 +176,16 @@
     <div class="event-hero-stage__upcoming-inner">
       <div class="event-hero-stage__upcoming-main">
         <div class="flex items-center flex-wrap gap-2 mb-2">
-          <span class="event-status-badge event-status-badge--upcoming-subtle">
+          <span class="event-status-badge event-status-badge--upcoming-subtle event-status-badge--xs">
             <span class="event-status-badge__dot" aria-hidden="true"></span>
             <%= t("views.events.hierarchy.up_next") %>
           </span>
           <% if next_membership.role.present? %>
-            <span class="event-role-chip"><%= next_membership.role %></span>
+            <span class="event-role-chip event-role-chip--xs"><%= next_membership.role %></span>
           <% end %>
-          <span class="event-pill <%= event_pill_class(next_event) %>"><%= next_event.format_pill_label %></span>
+          <% unless next_event.live_stream? %>
+            <span class="event-pill <%= event_pill_class(next_event) %>"><%= next_event.format_pill_label %></span>
+          <% end %>
           <% unless next_event.published? %>
             <span class="event-draft-chip"><%= t("views.events.hierarchy.draft") %></span>
           <% end %>

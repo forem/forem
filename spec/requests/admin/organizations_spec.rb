@@ -194,4 +194,39 @@ RSpec.describe "/admin/content_manager/organizations" do
       expect(flash[:error]).to include("Name")
     end
   end
+
+  describe "DELETE /admin/content_manager/organizations/:id" do
+    it "schedules deletion and redirects super admins to the organizations index", :aggregate_failures do
+      sidekiq_assert_enqueued_with(job: Organizations::DeleteWorker, args: [organization.id, admin.id, false]) do
+        delete admin_organization_path(organization)
+      end
+
+      expect(response).to redirect_to(admin_organizations_path)
+      expect(flash[:success]).to eq(
+        I18n.t("admin.organizations_controller.deletion_scheduled", organization_name: organization.name),
+      )
+    end
+
+    it "deletes an orphaned organization with notifications when the enqueued job runs" do
+      create_list(:notification, 3, organization_id: organization.id)
+
+      delete admin_organization_path(organization)
+      sidekiq_perform_enqueued_jobs(only: Organizations::DeleteWorker)
+
+      expect(Organization.exists?(id: organization.id)).to be(false)
+      expect(Notification.where(organization_id: organization.id)).to be_empty
+    end
+
+    context "when signed in as a non-super admin" do
+      let(:regular_admin) { create(:user, :without_profile, :admin, profile_image: nil) }
+
+      before { sign_in(regular_admin) }
+
+      it "forbids deletion and does not enqueue DeleteWorker" do
+        sidekiq_assert_not_enqueued_with(job: Organizations::DeleteWorker) do
+          expect { delete admin_organization_path(organization) }.to raise_error(Pundit::NotAuthorizedError)
+        end
+      end
+    end
+  end
 end

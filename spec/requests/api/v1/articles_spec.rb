@@ -1035,7 +1035,7 @@ RSpec.describe "Api::V1::Articles" do
 
       it "returns a 429 status code if the rate limit is reached" do
         rate_limit_checker = instance_double(RateLimitChecker)
-        retry_after_val = RateLimitChecker::ACTION_LIMITERS.dig(:published_article_creation, :retry_after)
+        retry_after_val = Settings::RateLimit.published_article_creation_window_seconds
         rate_limit_error = RateLimitChecker::LimitReached.new(retry_after_val)
         allow(RateLimitChecker).to receive(:new).and_return(rate_limit_checker)
         allow(rate_limit_checker).to receive(:check_limit!).and_raise(rate_limit_error)
@@ -1875,6 +1875,33 @@ RSpec.describe "Api::V1::Articles" do
 
         expect(response).to have_http_status(:ok)
         expect(article.reload.organization).to eq(organization)
+      end
+
+      it "does not move the article to an organization the editor does not administer", :aggregate_failures do
+        other_organization = create(:organization)
+        create(:organization_membership, user: author, organization: other_organization)
+
+        put_article(body_markdown: new_body, organization_id: other_organization.id)
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload.organization).to eq(organization)
+
+        create(:organization_membership, user: user, organization: other_organization, type_of_user: "member")
+        put_article(body_markdown: new_body, organization_id: other_organization.id)
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload.organization).to eq(organization)
+      end
+
+      it "moves the article when the editor administers the target organization and the author belongs to it" do
+        other_organization = create(:organization)
+        create(:organization_membership, user: author, organization: other_organization)
+        create(:organization_membership, user: user, organization: other_organization, type_of_user: "admin")
+
+        put_article(body_markdown: new_body, organization_id: other_organization.id)
+
+        expect(response).to have_http_status(:ok)
+        expect(article.reload.organization).to eq(other_organization)
       end
 
       it "does not create an audit log when the update fails" do

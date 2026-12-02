@@ -27,6 +27,10 @@ class PagesController < ApplicationController
       render json: @page.body_json
     when "css"
       render plain: @page.body_css, content_type: "text/css"
+    else
+      if agent_page_request?
+        render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
+      end
     end
   end
 

@@ -218,18 +218,143 @@ RSpec.describe "Sidebars" do
       end
     end
 
-    context "when upcoming elevated events exist" do
+    context "when upcoming elevated events exist and the feature flag is absent (default)" do
+      let(:user) { create(:user) }
+
+      before do
+        create(
+          :event,
+          title: "Elevated Upcoming Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+      end
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      it "hides elevated events and skips Event queries for signed-out and signed-in users", :aggregate_failures do
+        expect(FeatureFlag.exist?(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)).to be(false)
+        allow(Event).to receive(:published).and_call_original
+
+        get "/sidebars/home"
+        expect(response.body).not_to include("upcoming-events")
+        expect(response.body).not_to include("Elevated Upcoming Event")
+
+        sign_in user
+        get "/sidebars/home"
+        expect(response.body).not_to include("upcoming-events")
+        expect(response.body).not_to include("Elevated Upcoming Event")
+        expect(Event).not_to have_received(:published)
+      end
+
+      it "keeps the third billboard sticky when elevated events are hidden", :aggregate_failures do
+        create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+        sign_in user
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.at_css("#upcoming-events")).to be_nil
+        sticky_billboard = doc.at_css("#sticky-billboard")
+        expect(sticky_billboard).to be_present
+        expect(sticky_billboard["class"].to_s.split).to include("sidebar-sticky-element")
+      end
+    end
+
+    context "when upcoming elevated events exist and the feature flag is enabled for a single user" do
+      let(:enabled_user) { create(:user) }
+      let(:other_user) { create(:user) }
+
+      before do
+        create(
+          :event,
+          title: "Elevated Upcoming Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+      end
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      it "renders elevated events only for the user enabled via FeatureFlag::Actor", :aggregate_failures do
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG, FeatureFlag::Actor[enabled_user])
+
+        sign_in enabled_user
+        get "/sidebars/home"
+        expect(response.body).to include("Elevated Upcoming Event")
+
+        sign_in other_user
+        get "/sidebars/home"
+        expect(response.body).not_to include("Elevated Upcoming Event")
+
+        sign_out other_user
+        get "/sidebars/home"
+        expect(response.body).not_to include("Elevated Upcoming Event")
+      end
+
+      it "renders elevated events only for the user enabled directly via the User actor", :aggregate_failures do
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG, enabled_user)
+
+        sign_in enabled_user
+        get "/sidebars/home"
+        expect(response.body).to include("Elevated Upcoming Event")
+
+        sign_in other_user
+        get "/sidebars/home"
+        expect(response.body).not_to include("Elevated Upcoming Event")
+      end
+    end
+
+    context "when upcoming elevated events exist and the feature flag is enabled globally" do
       let!(:elevated_upcoming_event) do
-        create(:event, title: "Elevated Upcoming Event", elevated: true, published: true, start_time: 1.hour.from_now, end_time: 2.hours.from_now)
+        create(
+          :event,
+          title: "Elevated Upcoming Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
       end
-      let!(:non_elevated_upcoming_event) do
-        create(:event, title: "Non-Elevated Upcoming Event", elevated: false, published: true, start_time: 1.hour.from_now, end_time: 2.hours.from_now)
+
+      before do
+        create(
+          :event,
+          title: "Non-Elevated Upcoming Event",
+          elevated: false,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+        create(
+          :event,
+          title: "Elevated Past Event",
+          elevated: true,
+          published: true,
+          start_time: 2.days.ago,
+          end_time: 1.day.ago,
+        )
+        create(
+          :event,
+          title: "Unpublished Elevated Event",
+          elevated: true,
+          published: false,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
       end
-      let!(:elevated_past_event) do
-        create(:event, title: "Elevated Past Event", elevated: true, published: true, start_time: 2.days.ago, end_time: 1.day.ago)
-      end
-      let!(:unpublished_elevated_event) do
-        create(:event, title: "Unpublished Elevated Event", elevated: true, published: false, start_time: 1.hour.from_now, end_time: 2.hours.from_now)
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
       end
 
       it "includes elevated upcoming event" do
@@ -289,6 +414,38 @@ RSpec.describe "Sidebars" do
         expect(response.body).to include("Challenge")
         expect(response.body).to include("Live Stream")
       end
+
+      it "places the events card last in the sidebar and makes it the sticky element", :aggregate_failures do
+        create(:tag, name: "rubymagoo")
+        allow(Settings::General).to receive(:sidebar_tags).and_return(["rubymagoo"])
+        create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        aside = doc.at_css("aside#sidebar-additional")
+        children = aside.element_children
+        expect(children.last["id"]).to eq("upcoming-events")
+        expect(children.last["class"].to_s.split).to include("sidebar-sticky-element")
+
+        sticky_billboard = doc.at_css("#sticky-billboard")
+        expect(sticky_billboard).to be_present
+        expect(sticky_billboard["class"].to_s.split).not_to include("sidebar-sticky-element")
+      end
+
+      it "keeps the third billboard sticky when the flag is enabled but no upcoming elevated events exist",
+         :aggregate_failures do
+        elevated_upcoming_event.destroy!
+        create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.at_css("#upcoming-events")).to be_nil
+        sticky_billboard = doc.at_css("#sticky-billboard")
+        expect(sticky_billboard).to be_present
+        expect(sticky_billboard["class"].to_s.split).to include("sidebar-sticky-element")
+      end
     end
 
     context "with query caching enabled" do
@@ -298,25 +455,34 @@ RSpec.describe "Sidebars" do
         allow(Rails).to receive(:cache).and_return(memory_store)
         allow(memory_store).to receive(:fetch).and_call_original
         Rails.cache.clear
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
       end
 
       after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
         Rails.cache.clear
       end
 
-      it "caches upcoming elevated events and does not query database repeatedly" do
-        create(:event, title: "Cached Elevated Event", elevated: true, published: true, start_time: 1.hour.from_now, end_time: 2.hours.from_now)
+      it "caches upcoming elevated events and does not query database repeatedly", :aggregate_failures do
+        create(
+          :event,
+          title: "Cached Elevated Event",
+          elevated: true,
+          published: true,
+          start_time: 1.hour.from_now,
+          end_time: 2.hours.from_now,
+        )
 
         # First hit should call the block and query DB
-        expect(Rails.cache).to receive(:fetch).with("upcoming_elevated_events", expires_in: 5.minutes).and_call_original
         get "/sidebars/home"
+        expect(memory_store).to have_received(:fetch).with("upcoming_elevated_events", expires_in: 5.minutes).once
         expect(response.body).to include("Cached Elevated Event")
 
         # Second hit should fetch from cache and avoid DB hit
-        expect(Rails.cache).to receive(:fetch).with("upcoming_elevated_events", expires_in: 5.minutes).and_call_original
-        # Spy on Event query to verify database is not queried
-        expect(Event).not_to receive(:published)
+        allow(Event).to receive(:published).and_call_original
         get "/sidebars/home"
+        expect(memory_store).to have_received(:fetch).with("upcoming_elevated_events", expires_in: 5.minutes).twice
+        expect(Event).not_to have_received(:published)
         expect(response.body).to include("Cached Elevated Event")
       end
     end
