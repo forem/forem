@@ -82,7 +82,8 @@ pt:
     top_contributors_empty: Nenhum contribuidor encontrado para este período.
     top_contributors_reactions: reações
     top_contributors_comments: comentários
-    top_contributors_weight_note: Comentários têm mais peso
+    top_contributors_gems: joias
+    top_contributors_weight_note: Joias e comentários têm mais peso
     follower_engagement_ratio: "%{ratio}% dos seguidores engajados"
     follower_engagement_detail: "(%{engaged} de %{total})"
     dashboard_analytics_no_data: Nenhum dado disponível para este período

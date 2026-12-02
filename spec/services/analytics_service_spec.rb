@@ -171,7 +171,7 @@ RSpec.describe AnalyticsService, type: :service do
       it "returns zeroed stats when there are no public category reactions", :aggregate_failures do
         expect(described_class.new(user).totals[:reactions]).to eq(
           total: 0, like: 0, readinglist: 0, unicorn: 0,
-          exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 0
+          exploding_head: 0, raised_hands: 0, fire: 0, gem: 0, unique_reactors: 0
         )
         reaction = create(:reaction, reactable: article, user: user)
         reaction.update_columns(category: "thumbsdown")
@@ -182,7 +182,7 @@ RSpec.describe AnalyticsService, type: :service do
         create(:reaction, reactable: article, category: :like, user: user)
         expect(described_class.new(user).totals[:reactions]).to eq(
           total: 1, like: 1, readinglist: 0, unicorn: 0,
-          exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 1
+          exploding_head: 0, raised_hands: 0, fire: 0, gem: 0, unique_reactors: 1
         )
 
         Reaction.where(reactable: article).delete_all
@@ -194,7 +194,22 @@ RSpec.describe AnalyticsService, type: :service do
         end
         expect(analytics_service.totals[:reactions]).to eq(
           total: 5, like: 0, readinglist: 1, unicorn: 1,
-          exploding_head: 1, raised_hands: 1, fire: 1, unique_reactors: 1
+          exploding_head: 1, raised_hands: 1, fire: 1, gem: 0, unique_reactors: 1
+        )
+      end
+
+      it "includes gems in total and deduplicates gem givers in unique_reactors", :aggregate_failures do
+        curator = create(:user, :without_profile, profile_image: nil)
+        article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.current)
+        create(:reaction, reactable: article, category: :like, user: curator)
+
+        expect(described_class.new(user).totals[:reactions]).to include(
+          total: 2, like: 1, gem: 1, unique_reactors: 1,
+        )
+
+        ArticleActivity.find_or_create_by!(article_id: article.id).recompute_all!
+        expect(described_class.new(user).totals[:reactions]).to include(
+          total: 2, like: 1, gem: 1, unique_reactors: 1,
         )
       end
 
@@ -311,7 +326,9 @@ RSpec.describe AnalyticsService, type: :service do
 
       it "returns zeroed stats when there are no public category reactions", :aggregate_failures do
         stats = described_class.new(user, start_date: "2019-04-01").grouped_by_day["2019-04-01"][:reactions]
-        expect(stats.keys).to eq(%i[total like readinglist unicorn exploding_head raised_hands fire unique_reactors])
+        expect(stats.keys).to eq(
+          %i[total like readinglist unicorn exploding_head raised_hands fire gem unique_reactors],
+        )
         reaction = create(:reaction, reactable: article, user: user)
         reaction.update_columns(category: "thumbsdown")
         date = format_date(reaction.created_at)
@@ -516,13 +533,22 @@ RSpec.describe AnalyticsService, type: :service do
       expect(comment_only.first).to include(reactions_count: 0, comments_count: 1, score: 6)
     end
 
-    it "orders by score descending and respects the limit parameter", :aggregate_failures do
+    it "orders by score descending with gems at 8x, comments at 6x, and reactions at 1x", :aggregate_failures do
       user_b = create(:user)
-      create(:reaction, reactable: article, category: :like, user: contributor)
+      user_c = create(:user)
+      gem_article = create(:article, user: user, published: true)
+      gem_article.update_columns(favorited_by_user_id: user_c.id, favorited_at: Time.current)
+
+      create(:reaction, reactable: article, category: :like, user: contributor) # score 1
       create(:comment, commentable: article, user: user_b, score: 1) # score 6
+
       result = analytics_service.top_contributors
-      expect(result.pluck(:username)).to eq([user_b.username, contributor.username])
-      expect(analytics_service.top_contributors(limit: 1).pluck(:username)).to eq([user_b.username])
+      expect(result.pluck(:username)).to eq([user_c.username, user_b.username, contributor.username])
+      expect(result.first).to include(gems_count: 1, comments_count: 0, reactions_count: 0, score: 8)
+      expect(analytics_service.top_contributors(limit: 1).pluck(:username)).to eq([user_c.username])
+
+      create(:comment, commentable: article, user: user_b, score: 1) # 2 comments = 12 > 1 gem = 8
+      expect(analytics_service.top_contributors.first[:username]).to eq(user_b.username)
     end
 
     it "works with organization owner" do
@@ -591,6 +617,10 @@ RSpec.describe AnalyticsService, type: :service do
 
       create_list(:follow, 2, followable: user, blocked: false)
       expect(analytics_service.follower_engagement).to eq(total_followers: 3, engaged_followers: 1, ratio: 33.3)
+
+      gem_follower = Follow.where(followable: user).where.not(follower_id: follower.id).first.follower
+      article.update_columns(favorited_by_user_id: gem_follower.id, favorited_at: Time.current)
+      expect(analytics_service.follower_engagement).to eq(total_followers: 3, engaged_followers: 2, ratio: 66.7)
     end
 
     it "works with organization owner" do
@@ -635,6 +665,9 @@ RSpec.describe AnalyticsService, type: :service do
           }
         },
       )
+
+      curator = create(:user)
+      article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.zone.parse("2019-04-01T15:00:00Z"))
 
       service = described_class.new(user, start_date: "2019-04-01", end_date: "2019-04-02")
       expected_grouped = service.grouped_by_day
