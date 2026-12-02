@@ -5,6 +5,7 @@ module UnifiedEmbed
   class Tag < LiquidTagBase
     MAX_REDIRECTION_COUNT = 3
     MINIMAL_ALLOWLIST = [LinkTag].freeze
+    SKIP_VALIDATION_HOSTS = %w[twitter.com www.twitter.com mobile.twitter.com x.com www.x.com bsky.app].freeze
 
     # Additional blocked ranges beyond what Ruby's IPAddr#private?, #loopback?,
     # and #link_local? cover. Hoisted to frozen constants to avoid allocating
@@ -82,7 +83,7 @@ module UnifiedEmbed
         raise StandardError, I18n.t("liquid_tags.unified_embed.tag.invalid_url")
       end
 
-      return input if uri.host == "twitter.com" || uri.host == "x.com" || uri.host == "bsky.app"
+      return input if SKIP_VALIDATION_HOSTS.include?(uri.host)
 
       # Prevent SSRF and DNS-rebinding attacks by resolving once and pinning the IP
       resolved_ip = resolve_public_ip(uri.hostname)
