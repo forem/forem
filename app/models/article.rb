@@ -339,6 +339,7 @@ class Article < ApplicationRecord
   validate :validate_co_authors_belong_to_organization,
            unless: -> { co_author_ids.blank? || organization_id.blank? }
   validate :validate_hidden_billboard_locations, if: :will_save_change_to_hidden_billboard_locations?
+  validate :marked_as_spam_cannot_be_published, if: -> { published && marked_as_spam? }
 
   before_validation :extract_url_from_status_title, if: :status?
   before_validation :set_markdown_from_body_url, if: :body_url?
@@ -1089,17 +1090,23 @@ class Article < ApplicationRecord
     end
   end
 
+  def marked_as_spam?
+    marked_as_spam_at.present?
+  end
+
   def skip_indexing?
     # should the article be skipped indexed by crawlers?
     # true if unpublished, or spammy,
     # or low score, and not featured
-    !published ||
+    marked_as_spam? ||
+      !published ||
       (score < Settings::UserExperience.index_minimum_score && !featured) ||
       published_at.to_i < Settings::UserExperience.index_minimum_date.to_i ||
       score < -1
   end
 
   def skip_indexing_reason
+    return "marked_as_spam" if marked_as_spam?
     return "unpublished" unless published
     return "negative_score" if score < -1
     return "below_minimum_score" if score < Settings::UserExperience.index_minimum_score && !featured
@@ -1638,6 +1645,10 @@ class Article < ApplicationRecord
   def replace_blank_title_for_status
     # Get content within H2 tags via regex
     self.title = "[Boost]" if title.blank? && type_of == "status"
+  end
+
+  def marked_as_spam_cannot_be_published
+    errors.add(:base, I18n.t("models.article.marked_as_spam"))
   end
 
   def restrict_attributes_with_status_types

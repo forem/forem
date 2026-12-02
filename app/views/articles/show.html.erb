@@ -71,6 +71,7 @@
 
     <% if @article.type_of == "fullscreen_embed" %>
       <%= render "articles/fullscreen_embed" %>
+      <%= render "moderations/modals/mark_spam_post_modal" if user_signed_in? %>
 <% else %>
   <div class="crayons-layout crayons-layout--3-cols crayons-layout--article">
     <aside class="crayons-layout__sidebar-left" aria-label="<%= t("views.articles.actions.aria_label") %>">
@@ -327,6 +328,7 @@
     <%= render "moderations/modals/unsuspend_user_modal" %>
     <%= render "moderations/modals/unpublish_all_posts" %>
     <%= render "moderations/modals/unpublish_post_modal" %>
+    <%= render "moderations/modals/mark_spam_post_modal" %>
     <%= render "moderations/modals/flag_user_modal" %>
     <%= render "moderations/modals/unflag_user_modal" %>
   <% end %>

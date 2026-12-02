@@ -17,6 +17,7 @@ fr:
             below_minimum_score: En dessous du score d'indexation minimum et non présenté
             below_minimum_date: Publié avant la date d'indexation minimale
             negative_score: Note négative
+            marked_as_spam: "Marqué comme spam"
             unknown: Inconnue
       comments:
         flags:

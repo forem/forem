@@ -2,6 +2,16 @@
 pt:
   views:
     admin:
+      articles:
+        noindex:
+          reason: "Não indexado nos mecanismos de busca: "
+          reasons:
+            unpublished: Não publicado
+            below_minimum_score: Abaixo da pontuação mínima de indexação e não destacado
+            below_minimum_date: Publicado antes da data mínima de indexação
+            negative_score: Pontuação negativa
+            marked_as_spam: "Marcado como spam"
+            unknown: Desconhecido
       dashboard:
         title: Painel de Administração
         welcome: Bem-vindo ao painel de administração

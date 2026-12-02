@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_195000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_202600) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -191,6 +191,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_195000) do
     t.string "main_image_background_hex_color", default: "#dddddd"
     t.boolean "main_image_from_frontmatter", default: false
     t.integer "main_image_height", default: 420
+    t.datetime "marked_as_spam_at"
     t.integer "max_score", default: 0
     t.integer "nth_published_by_author", default: 0
     t.integer "organic_page_views_count", default: 0
@@ -282,6 +283,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_195000) do
     t.check_constraint "previous_public_reactions_count >= 0", name: "check_articles_previous_public_reactions_count_non_negative"
     t.check_constraint "public_reactions_count >= 0", name: "check_articles_public_reactions_count_non_negative"
   end
+
+  add_check_constraint "articles", "marked_as_spam_at IS NULL OR published = false", name: "check_articles_marked_as_spam_unpublished", validate: false
 
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
