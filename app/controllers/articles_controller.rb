@@ -271,13 +271,8 @@ class ArticlesController < ApplicationController
     result = Articles::MarkAsSpam.call(current_user, @article)
 
     if result.success
-      Audit::Logger.log(:moderator, current_user, params.dup)
-      Note.create(
-        noteable: @article.user,
-        reason: "mark_article_as_spam",
-        content: "#{current_user.username} marked post with ID #{@article.id} as spam",
-        author: current_user,
-      )
+      record_spam_moderation(reason: "mark_article_as_spam",
+                             content: "#{current_user.username} marked post with ID #{@article.id} as spam")
 
       render json: { message: "success", path: @article.current_state_path }, status: :ok
     else
@@ -289,13 +284,8 @@ class ArticlesController < ApplicationController
     authorize @article
 
     if @article.update(marked_as_spam_at: nil)
-      Audit::Logger.log(:moderator, current_user, params.dup)
-      Note.create(
-        noteable: @article.user,
-        reason: "unmark_article_as_spam",
-        content: "#{current_user.username} removed the spam mark from post with ID #{@article.id}",
-        author: current_user,
-      )
+      record_spam_moderation(reason: "unmark_article_as_spam",
+                             content: "#{current_user.username} removed the spam mark from post with ID #{@article.id}")
 
       render json: { message: "success", path: @article.current_state_path }, status: :ok
     else
@@ -497,6 +487,12 @@ class ArticlesController < ApplicationController
       idx += 8
     end
     items_flat
+  end
+
+  def record_spam_moderation(reason:, content:)
+    Audit::Logger.log(:moderator, current_user,
+                      { "controller" => controller_name, "action" => action_name, "article_id" => @article.id })
+    Note.create(noteable: @article.user, reason: reason, content: content, author: current_user)
   end
 
   def set_article

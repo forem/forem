@@ -284,6 +284,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_195000) do
     t.check_constraint "public_reactions_count >= 0", name: "check_articles_public_reactions_count_non_negative"
   end
 
+  add_check_constraint "articles", "marked_as_spam_at IS NULL OR published = false", name: "check_articles_marked_as_spam_unpublished", validate: false
+
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "name"

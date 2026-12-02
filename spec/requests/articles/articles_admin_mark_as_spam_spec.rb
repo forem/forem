@@ -30,6 +30,16 @@ RSpec.describe "ArticlesAdminMarkAsSpam" do
         expect(article).to be_marked_as_spam
       end
 
+      it "records the moderator action against the article" do
+        Audit::Subscribe.listen(:moderator)
+        patch "/articles/#{article.id}/admin_mark_as_spam", params: { id: article.id, title: "unrelated" }
+
+        log = AuditLog.find_by(slug: "admin_mark_as_spam")
+        expect(log.data).to eq("controller" => "articles", "action" => "admin_mark_as_spam", "article_id" => article.id)
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
+
       it "leaves a note on the author" do
         expect do
           patch "/articles/#{article.id}/admin_mark_as_spam", params: { id: article.id }

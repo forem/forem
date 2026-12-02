@@ -5,8 +5,10 @@ module Articles
     module_function
 
     def call(moderator, article)
-      article.marked_as_spam_at = Time.current
-      Articles::Unpublish.call(moderator, article)
+      article.with_lock do
+        article.marked_as_spam_at = Time.current
+        Articles::Unpublish.call(moderator, article)
+      end
     end
   end
 end

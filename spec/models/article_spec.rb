@@ -4013,6 +4013,11 @@ RSpec.describe Article do
       expect(plain_article.errors[:base]).to include(I18n.t("models.article.marked_as_spam"))
     end
 
+    it "is kept unpublished by the database even when validations are skipped" do
+      expect { article.update_columns(published: true) }
+        .to raise_error(ActiveRecord::StatementInvalid, /marked_as_spam/)
+    end
+
     it "can still be edited as a draft" do
       expect(article.update(body_markdown: "#{article.body_markdown}\nEdited")).to be true
     end

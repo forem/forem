@@ -21,4 +21,42 @@ RSpec.describe Articles::Unpublish, type: :service do
       described_class.call(user, frontmatter_article)
     end.to change(frontmatter_article, :published?).from(true).to(false)
   end
+
+  [
+    "published: \"true\"",
+    "published: 'true'",
+    "published: True",
+    "published: true # going live",
+  ].each do |published_line|
+    it "unpublishes article with frontmatter that says #{published_line}" do
+      article = create(:article, body_markdown: frontmatter.sub("published: true", published_line))
+      expect(article).to be_published
+
+      described_class.call(user, article)
+
+      expect(article.reload).not_to be_published
+      expect(article.body_markdown).to include("\npublished: false\n")
+    end
+  end
+
+  it "unpublishes article with frontmatter that has no published key" do
+    article = create(:article, body_markdown: frontmatter.sub("published: true\n", ""))
+    article.update_column(:published, true)
+
+    described_class.call(user, described_class_fresh(article))
+
+    expect(article.reload).not_to be_published
+  end
+
+  it "only rewrites the published key inside the frontmatter" do
+    article = create(:article, body_markdown: "#{frontmatter}\n\npublished: true\n\nmore text")
+
+    described_class.call(user, article)
+
+    expect(article.reload.body_markdown).to end_with("published: true\n\nmore text")
+  end
+
+  def described_class_fresh(article)
+    Article.find(article.id)
+  end
 end

@@ -182,7 +182,8 @@ module Appeals
             end
       return if ids.empty?
 
-      articles = @user.articles.where(id: ids, published: false, marked_as_spam_at: nil).where.not(published_at: nil)
+      articles = @user.articles.where(id: ids, published: false, marked_as_spam_at: nil)
+        .where.not(published_at: nil).order(:id).lock
       @republished_article_ids = articles.ids
       Article.where(id: @republished_article_ids).update_all(published: true)
     end
