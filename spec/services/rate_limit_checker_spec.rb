@@ -1,9 +1,22 @@
 require "rails_helper"
 
 RSpec.describe RateLimitChecker, type: :service do
-  let(:user) { create(:user) }
+  let(:user) { build_stubbed(:user, profile_image: nil) }
   let(:article) { create(:article, user: user) }
   let(:rate_limit_checker) { described_class.new(user) }
+
+  def create(name, *traits, **options)
+    case name
+    when :user
+      return super(:user, :without_profile, *traits, profile_image: nil, **options)
+    when :article
+      options = { with_tags: false, with_main_image: false }.merge(options)
+    when :published_article
+      options = { tag_list: "" }.merge(options)
+    end
+
+    super
+  end
 
   def cache_key(action)
     rate_limit_checker.__send__(:limit_cache_key, action)
@@ -14,41 +27,38 @@ RSpec.describe RateLimitChecker, type: :service do
       expect(rate_limit_checker.limit_by_action("random-nothing")).to be(false)
     end
 
-    it "will limit action by ip_address if present" do
+    it "limits action by ip_address if present" do
       action = described_class::ACTION_LIMITERS.keys.first
-      limiter = described_class.new(build(:user, ip_address: "1.1.1.1"))
+      limiter = described_class.new(build(:user, ip_address: "1.1.1.1", profile_image: nil))
       expect { limiter.limit_by_action(action) }.not_to raise_error
     end
 
     it "raises an error if no unique component is present for a cache key" do
       action = described_class::ACTION_LIMITERS.keys.first
-      limiter = described_class.new(build(:user))
+      limiter = described_class.new(build(:user, profile_image: nil))
       expect { limiter.limit_by_action(action) }
         .to raise_error("Invalid Cache Key: no unique component present")
     end
 
     # We check the excepted limits against the database, rather than our cache.
-    described_class::ACTION_LIMITERS
-      .except(:published_article_creation,
-              :published_article_antispam_creation,
-              :comment_creation,
-              :comment_antispam_creation,
-              :mention_creation,
-              :mention_antispam_creation).each do |action, _options|
-      it "returns true if #{action} limit has been reached" do
-        allow(Rails.cache).to receive(:read).with(
-          cache_key(action), raw: true
-        ).and_return(Settings::RateLimit.public_send(action) + 1)
+    it "checks all cache-backed ACTION_LIMITERS when the limit is reached and not reached", :aggregate_failures do
+      cache_backed_actions = described_class::ACTION_LIMITERS.except(
+        :published_article_creation,
+        :published_article_antispam_creation,
+        :comment_creation,
+        :comment_antispam_creation,
+        :mention_creation,
+        :mention_antispam_creation,
+      )
 
-        expect(rate_limit_checker.limit_by_action(action)).to be(true)
-      end
+      cache_backed_actions.each_key do |action|
+        limit = Settings::RateLimit.public_send(action)
 
-      it "returns false if #{action} limit has NOT been reached" do
-        allow(Rails.cache).to receive(:read).with(
-          cache_key(action), raw: true
-        ).and_return(Settings::RateLimit.public_send(action))
+        allow(Rails.cache).to receive(:read).with(cache_key(action), raw: true).and_return(limit + 1)
+        expect(rate_limit_checker.limit_by_action(action)).to be(true), "expected #{action} to be limited"
 
-        expect(rate_limit_checker.limit_by_action(action)).to be(false)
+        allow(Rails.cache).to receive(:read).with(cache_key(action), raw: true).and_return(limit)
+        expect(rate_limit_checker.limit_by_action(action)).to be(false), "expected #{action} not to be limited"
       end
     end
 
@@ -69,30 +79,36 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     context "when creating comments" do
+      let(:user) { create(:user) }
+
       before do
-        allow(Settings::RateLimit).to receive(:comment_creation).and_return(1)
+        allow(Settings::RateLimit).to receive(:comment_creation).and_return(0)
       end
 
-      it "returns true if too many comments at once" do
-        create_list(:comment, 2, user_id: user.id, commentable: article)
+      it "enforces comment_creation only once the limit is exceeded", :aggregate_failures do
+        expect(rate_limit_checker.limit_by_action("comment_creation")).to be(false)
+
+        create(:comment, user_id: user.id, commentable: article)
         expect(rate_limit_checker.limit_by_action("comment_creation")).to be(true)
       end
+    end
 
-      it "returns false if allowed comment" do
-        expect(rate_limit_checker.limit_by_action("comment_creation")).to be(false)
+    context "when creating published articles" do
+      let(:user) { create(:user) }
+
+      it "enforces published_article_creation and antispam limits only once exceeded", :aggregate_failures do
+        allow(Settings::RateLimit).to receive_messages(
+          published_article_creation: 0,
+          published_article_antispam_creation: 0,
+        )
+
+        expect(rate_limit_checker.limit_by_action("published_article_creation")).to be(false)
+        expect(rate_limit_checker.limit_by_action("published_article_antispam_creation")).to be(false)
+
+        create(:article, user_id: user.id, published: true)
+        expect(rate_limit_checker.limit_by_action("published_article_creation")).to be(true)
+        expect(rate_limit_checker.limit_by_action("published_article_antispam_creation")).to be(true)
       end
-    end
-
-    it "returns true if too many published articles at once and potentially spammy" do
-      allow(Settings::RateLimit).to receive(:published_article_antispam_creation).and_return(1)
-      create_list(:article, 2, user_id: user.id, published: true)
-      expect(rate_limit_checker.limit_by_action("published_article_antispam_creation")).to be(true)
-    end
-
-    it "returns true if too many published articles at once" do
-      allow(Settings::RateLimit).to receive(:published_article_creation).and_return(1)
-      create_list(:article, 2, user_id: user.id, published: true)
-      expect(rate_limit_checker.limit_by_action("published_article_creation")).to be(true)
     end
 
     it "returns true if a user has followed more than <daily_limit> accounts today" do
@@ -117,14 +133,6 @@ RSpec.describe RateLimitChecker, type: :service do
         .and_return(Settings::RateLimit.follow_count_daily)
 
       expect(rate_limit_checker.limit_by_action("follow_account")).to be(false)
-    end
-
-    it "returns false if published articles antispam limit has not been reached" do
-      expect(described_class.new(user).limit_by_action("published_article_antispam_creation")).to be(false)
-    end
-
-    it "returns false if published articles limit has not been reached" do
-      expect(described_class.new(user).limit_by_action("published_article_creation")).to be(false)
     end
 
     it "logs a rate limit hit to datadog" do
@@ -199,20 +207,23 @@ RSpec.describe RateLimitChecker, type: :service do
       )
     end
 
-    describe "comment_creation" do
-      before do
-        allow(Settings::RateLimit).to receive(:comment_creation).and_return(1)
-        create_list(:comment, 2, user_id: user.id, commentable: article, created_at: two_minutes_ago)
-      end
+    describe "comment_creation and comment_antispam_creation" do
+      it "respects default and configured windows when counting comments", :aggregate_failures do
+        persisted_user = create(:user)
+        persisted_article = create(:article, user: persisted_user)
+        checker = described_class.new(persisted_user)
+        allow(Settings::RateLimit).to receive_messages(comment_creation: 0, comment_antispam_creation: 0)
+        create(:comment, user_id: persisted_user.id, commentable: persisted_article, created_at: two_minutes_ago)
 
-      it "ignores comments older than the default window" do
-        expect(rate_limit_checker.limit_by_action(:comment_creation)).to be(false)
-      end
+        expect(checker.limit_by_action(:comment_creation)).to be(false)
+        expect(checker.limit_by_action(:comment_antispam_creation)).to be(true)
 
-      it "counts comments inside a longer window" do
-        allow(Settings::RateLimit).to receive(:comment_creation_window_seconds).and_return(600)
-
-        expect(rate_limit_checker.limit_by_action(:comment_creation)).to be(true)
+        allow(Settings::RateLimit).to receive_messages(
+          comment_creation_window_seconds: 600,
+          comment_antispam_creation_window_seconds: 60,
+        )
+        expect(checker.limit_by_action(:comment_creation)).to be(true)
+        expect(checker.limit_by_action(:comment_antispam_creation)).to be(false)
       end
 
       it "reports the configured window as the retry time" do
@@ -224,54 +235,25 @@ RSpec.describe RateLimitChecker, type: :service do
       end
     end
 
-    describe "comment_antispam_creation" do
-      before do
-        allow(Settings::RateLimit).to receive(:comment_antispam_creation).and_return(1)
-        create_list(:comment, 2, user_id: user.id, commentable: article, created_at: 2.minutes.ago)
-      end
+    describe "published_article_creation and published_article_antispam_creation" do
+      it "respects default and configured windows when counting articles", :aggregate_failures do
+        persisted_user = create(:user)
+        checker = described_class.new(persisted_user)
+        allow(Settings::RateLimit).to receive_messages(
+          published_article_creation: 0,
+          published_article_antispam_creation: 0,
+        )
+        create(:article, user_id: persisted_user.id, published: true, created_at: two_minutes_ago)
 
-      it "counts comments inside the default window" do
-        expect(rate_limit_checker.limit_by_action(:comment_antispam_creation)).to be(true)
-      end
+        expect(checker.limit_by_action(:published_article_creation)).to be(false)
+        expect(checker.limit_by_action(:published_article_antispam_creation)).to be(true)
 
-      it "ignores comments older than a shorter window" do
-        allow(Settings::RateLimit).to receive(:comment_antispam_creation_window_seconds).and_return(60)
-
-        expect(rate_limit_checker.limit_by_action(:comment_antispam_creation)).to be(false)
-      end
-    end
-
-    describe "published_article_creation" do
-      before do
-        allow(Settings::RateLimit).to receive(:published_article_creation).and_return(1)
-        create_list(:article, 2, user_id: user.id, published: true, created_at: two_minutes_ago)
-      end
-
-      it "ignores articles older than the default window" do
-        expect(rate_limit_checker.limit_by_action(:published_article_creation)).to be(false)
-      end
-
-      it "counts articles inside a longer window" do
-        allow(Settings::RateLimit).to receive(:published_article_creation_window_seconds).and_return(600)
-
-        expect(rate_limit_checker.limit_by_action(:published_article_creation)).to be(true)
-      end
-    end
-
-    describe "published_article_antispam_creation" do
-      before do
-        allow(Settings::RateLimit).to receive(:published_article_antispam_creation).and_return(1)
-        create_list(:article, 2, user_id: user.id, published: true, created_at: two_minutes_ago)
-      end
-
-      it "counts articles inside the default window" do
-        expect(rate_limit_checker.limit_by_action(:published_article_antispam_creation)).to be(true)
-      end
-
-      it "ignores articles older than a shorter window" do
-        allow(Settings::RateLimit).to receive(:published_article_antispam_creation_window_seconds).and_return(60)
-
-        expect(rate_limit_checker.limit_by_action(:published_article_antispam_creation)).to be(false)
+        allow(Settings::RateLimit).to receive_messages(
+          published_article_creation_window_seconds: 600,
+          published_article_antispam_creation_window_seconds: 60,
+        )
+        expect(checker.limit_by_action(:published_article_creation)).to be(true)
+        expect(checker.limit_by_action(:published_article_antispam_creation)).to be(false)
       end
 
       it "reports the configured window as the retry time" do
@@ -372,7 +354,7 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "applies strict per-post and hourly limits to brand-new or 0-badge users" do
-      new_user = create(:user, created_at: 1.hour.ago, badge_achievements_count: 0)
+      new_user = build_stubbed(:user, profile_image: nil, created_at: 1.hour.ago, badge_achievements_count: 0)
       checker = described_class.new(new_user)
 
       expect(checker.untrusted_mentioner?).to be(true)
@@ -381,7 +363,7 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "applies intermediate per-post and hourly limits to low-trust users (1-3 badges, not new)" do
-      low_trust = create(:user, created_at: 10.days.ago, badge_achievements_count: 2)
+      low_trust = build_stubbed(:user, profile_image: nil, created_at: 10.days.ago, badge_achievements_count: 2)
       checker = described_class.new(low_trust)
 
       expect(checker.low_trust_mentioner?).to be(true)
@@ -390,7 +372,7 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "applies standard limits to established users (4-6 badges, not new)" do
-      established = create(:user, created_at: 10.days.ago, badge_achievements_count: 4)
+      established = build_stubbed(:user, profile_image: nil, created_at: 10.days.ago, badge_achievements_count: 4)
       checker = described_class.new(established)
 
       expect(checker.established_mentioner?).to be(true)
@@ -454,17 +436,16 @@ RSpec.describe RateLimitChecker, type: :service do
       new_user = create(:user, created_at: 30.minutes.ago, badge_achievements_count: 0)
       mentioned_a = create(:user)
       mentioned_b = create(:user)
-      mentioned_c = create(:user)
       article = create(:published_article, user: new_user)
       unpublished = create(:article, user: new_user, published: false)
       comment = create(:comment, user: new_user, commentable: article)
-      other_comment = create(:comment, commentable: article)
+      other_comment = create(:comment, user: mentioned_a, commentable: article)
 
       create(:mention, user: mentioned_a, mentionable: article, created_at: 10.minutes.ago)
-      create(:mention, user: mentioned_b, mentionable: comment, created_at: 10.minutes.ago)
-      create(:mention, user: mentioned_c, mentionable: comment, created_at: 2.hours.ago)
-      create(:mention, user: mentioned_c, mentionable: unpublished, created_at: 10.minutes.ago)
-      create(:mention, user: mentioned_c, mentionable: other_comment, created_at: 10.minutes.ago)
+      create(:mention, user: mentioned_a, mentionable: comment, created_at: 10.minutes.ago)
+      create(:mention, user: mentioned_b, mentionable: comment, created_at: 2.hours.ago)
+      create(:mention, user: mentioned_b, mentionable: unpublished, created_at: 10.minutes.ago)
+      create(:mention, user: mentioned_b, mentionable: other_comment, created_at: 10.minutes.ago)
 
       checker = described_class.new(new_user)
 
