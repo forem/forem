@@ -79,6 +79,23 @@ RSpec.describe SpotifyTag, type: :liquid_tag do
         expect(result).to include(generate_iframe("playlist", "37i9dQZF1E36t2Deh8frhL", 380))
       end
 
+      it "embeds the video player for a video episode url", :aggregate_failures do
+        result = generate_tag("https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video?utm_source=generator").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video"')
+        expect(result).to include('height="351px"')
+        expect(result).to include('allow="encrypted-media; fullscreen; picture-in-picture"')
+      end
+
+      it "embeds the video player for a shared video episode url" do
+        result = generate_tag("https://open.spotify.com/episode/3fLyjTYjIdHxC0kdKMpbGj/video?si=5f45e5032cd5450a").render
+        expect(result).to include('src="https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video"')
+      end
+
+      it "ignores a video suffix on types without a video player" do
+        result = generate_tag("https://open.spotify.com/track/#{track_id}/video").render
+        expect(result).to include(generate_iframe("track", track_id, 80))
+      end
+
       it "still rejects a url from another host" do
         expect do
           generate_tag("https://example.com/intl-de/track/#{track_id}")

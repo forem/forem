@@ -89,6 +89,7 @@ RSpec.describe UnifiedEmbed::Registry do
       "https://open.spotify.com/intl-de/track/64csu9GsP563GpjaSvU17w?si=eaac508fe9394a93",
       "https://open.spotify.com/intl-pt-br/album/3YA5DdB3wSz4pdfEXoMyRd",
       "https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj?utm_source=generator",
+      "https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video?utm_source=generator",
       "https://open.spotify.com/user/spotify/playlist/37i9dQZF1E36t2Deh8frhL",
     ]
 
