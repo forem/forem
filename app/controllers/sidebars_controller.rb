@@ -1,6 +1,7 @@
 class SidebarsController < ApplicationController
   ACTIVE_DISCUSSION_LIMIT = 8
   RECENTLY_VIEWED_ARTICLE_LIMIT = 30
+  UPCOMING_EVENTS_LIMIT = 5
   ELEVATED_EVENTS_SIDEBAR_FLAG = :elevated_events_sidebar
   layout false
 
@@ -24,13 +25,33 @@ class SidebarsController < ApplicationController
   end
 
   def get_upcoming_events
-    @upcoming_events = Rails.cache.fetch("upcoming_elevated_events", expires_in: 5.minutes) do
-      Event.published.elevated.includes(:page)
-        .where("end_time >= ?", Time.current)
-        .order(start_time: :asc)
-        .limit(5)
+    now = Time.current
+    cached_events = Rails.cache.fetch("upcoming_elevated_events", expires_in: 5.minutes) do
+      live_stream_priority = ActiveRecord::Base.sanitize_sql_array(
+        [
+          "CASE WHEN type_of = ? AND start_time <= ? AND primary_stream_url IS NOT NULL " \
+          "AND primary_stream_url <> '' THEN 0 ELSE 1 END ASC",
+          Event.type_ofs[:live_stream],
+          now,
+        ],
+      )
+
+      Event.published.elevated.includes(:page, :organization, :user)
+        .where("end_time >= ?", now)
+        .order(Arel.sql(live_stream_priority), start_time: :asc, id: :asc)
+        .limit(UPCOMING_EVENTS_LIMIT + 1)
         .to_a
     end
+
+    active_events = cached_events.select { |event| event.end_time.blank? || event.end_time >= now }
+    @featured_live_stream = active_events.detect do |event|
+      event.live_stream? && event.live?(now) && helpers.sidebar_event_stream_embed_url(event).present?
+    end
+    if @featured_live_stream
+      active_events = [@featured_live_stream] + active_events.reject { |event| event.id == @featured_live_stream.id }
+    end
+    @has_more_upcoming_events = active_events.size > UPCOMING_EVENTS_LIMIT
+    @upcoming_events = active_events.first(UPCOMING_EVENTS_LIMIT)
   end
 
   def get_active_discussions

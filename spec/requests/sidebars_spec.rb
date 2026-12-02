@@ -393,7 +393,163 @@ RSpec.describe "Sidebars" do
         )
         get "/sidebars/home"
         expect(response.body).to include("sidebar-event-item__cover")
+        expect(response.body).not_to include("sidebar-event-item__cover--banner")
         expect(response.body).to include(elevated_upcoming_event.cover_image.url)
+      end
+
+      it "prefers the wide banner image over cover image and renders rich event details", :aggregate_failures do
+        org = create(:organization, name: "DEV Community")
+        elevated_upcoming_event.update!(
+          organization: org,
+          description: "Deep dive into building resilient Rails apps together.",
+          data: { "location" => "New York, NY" },
+          cover_image: Rack::Test::UploadedFile.new(
+            Rails.root.join("spec/fixtures/files/800x600.png"),
+            "image/png",
+          ),
+          banner_image: Rack::Test::UploadedFile.new(
+            Rails.root.join("spec/fixtures/files/800x600.png"),
+            "image/png",
+          ),
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        banner_container = doc.at_css("#upcoming-events .sidebar-event-item__cover--banner")
+        expect(banner_container).to be_present
+        expect(banner_container.at_css("img")["src"]).to include("banner_image")
+        expect(response.body).to include("Deep dive into building resilient Rails apps together.")
+        expect(response.body).to include("Hosted by DEV Community")
+        expect(response.body).to include("New York, NY")
+      end
+
+      it "embeds a muted autoplay video feed for a live stream happening now and promotes it first",
+         :aggregate_failures do
+        create(
+          :event,
+          title: "Week-long Challenge",
+          type_of: "challenge",
+          elevated: true,
+          published: true,
+          start_time: 2.days.ago,
+          end_time: 3.days.from_now,
+        )
+        create(
+          :event,
+          title: "Happening Now Stream",
+          type_of: "live_stream",
+          elevated: true,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=abcdefghijk",
+          start_time: 15.minutes.ago,
+          end_time: 45.minutes.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        items = doc.css("#upcoming-events .sidebar-event-item")
+        expect(items.first["data-live-stream-embed"]).to eq("true")
+        expect(items.first.name).to eq("div")
+        expect(items.first.text).to include("Happening Now Stream")
+
+        iframes = doc.css("#upcoming-events iframe.sidebar-event-item__iframe")
+        expect(iframes.size).to eq(1)
+        expect(iframes.first["src"]).to include("youtube.com/embed/abcdefghijk", "autoplay=1", "mute=1")
+        expect(response.body).to include(I18n.t("views.main.side.events.watch_full_stream"))
+      end
+
+      it "only embeds a video feed for one live stream at a time when multiple live streams are live",
+         :aggregate_failures do
+        create(
+          :event,
+          title: "First Live Stream",
+          type_of: "live_stream",
+          elevated: true,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=firststream",
+          start_time: 30.minutes.ago,
+          end_time: 30.minutes.from_now,
+        )
+        create(
+          :event,
+          title: "Second Live Stream",
+          type_of: "live_stream",
+          elevated: true,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=secondstrea",
+          start_time: 10.minutes.ago,
+          end_time: 50.minutes.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        iframes = doc.css("#upcoming-events iframe.sidebar-event-item__iframe")
+        expect(iframes.size).to eq(1)
+        expect(iframes.first["src"]).to include("firststream")
+        expect(response.body).to include("First Live Stream")
+        expect(response.body).to include("Second Live Stream")
+      end
+
+      it "does not embed a video feed for an upcoming live stream or a live challenge", :aggregate_failures do
+        create(
+          :event,
+          title: "Live Challenge Event",
+          type_of: "challenge",
+          elevated: true,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=abcdefghijk",
+          start_time: 1.hour.ago,
+          end_time: 1.day.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.css("#upcoming-events iframe")).to be_empty
+      end
+
+      it "shows at most 5 elevated events without an /events link when 5 or fewer exist", :aggregate_failures do
+        4.times do |i|
+          create(
+            :event,
+            title: "Elevated Event #{i + 2}",
+            elevated: true,
+            published: true,
+            start_time: (i + 2).hours.from_now,
+            end_time: (i + 3).hours.from_now,
+          )
+        end
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.css("#upcoming-events .sidebar-event-item").size).to eq(5)
+        expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_nil
+      end
+
+      it "caps the sidebar at 5 elevated events and links to /events when more are elevated", :aggregate_failures do
+        5.times do |i|
+          create(
+            :event,
+            title: "Elevated Event #{i + 2}",
+            elevated: true,
+            published: true,
+            start_time: (i + 2).hours.from_now,
+            end_time: (i + 3).hours.from_now,
+          )
+        end
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.css("#upcoming-events .sidebar-event-item").size).to eq(5)
+        more_link = doc.at_css("#upcoming-events .sidebar-events-card__more-link")
+        expect(more_link).to be_present
+        expect(more_link["href"]).to eq("/events")
+        expect(more_link.text).to include(I18n.t("views.main.side.events.view_all"))
       end
 
       it "renders contextual headline 'Live and Upcoming Challenges' when both live and upcoming challenges exist" do
