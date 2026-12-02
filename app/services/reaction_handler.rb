@@ -53,7 +53,7 @@ class ReactionHandler
   private
 
   def destroy_contradictory_mod_reactions
-    return unless ReactionCategory[category].privileged?
+    return unless ReactionCategory[category]&.privileged?
 
     reactions = Reaction.contradictory_mod_reactions(
       category: category,
