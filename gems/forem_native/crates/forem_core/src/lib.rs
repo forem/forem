@@ -38,6 +38,7 @@ pub(crate) mod psl_data;
 pub mod reactions;
 pub mod redaction_metadata;
 pub mod redcarpet;
+pub mod rendered_markdown_sanitize;
 pub mod rss;
 pub mod rss_sanitize;
 pub mod sanitize;

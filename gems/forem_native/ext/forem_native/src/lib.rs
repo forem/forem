@@ -10829,6 +10829,87 @@ fn sanitize_feed_html(ruby: &Ruby, html: RString) -> Option<RString> {
     Some(ruby.str_new(&sanitized))
 }
 
+fn collect_utf8_lowercase_strings(ruby: &Ruby, arr: RArray) -> Option<Vec<String>> {
+    let values = collect_array_values(ruby, arr);
+    let slice = values.as_slice();
+    let mut out = Vec::with_capacity(slice.len());
+    for &val in slice {
+        let rstr = RString::from_value(val)?;
+        if !rstr.is_utf8_compatible_encoding() {
+            return None;
+        }
+        // SAFETY: Pure Rust slice read only; converted to owned String before next iteration.
+        let s = std::str::from_utf8(unsafe { rstr.as_slice() }).ok()?;
+        if !s.bytes().all(|b| !b.is_ascii_uppercase()) {
+            // Preserve exact case-sensitivity of PermitScrubber's `tags.include?(node.name)`:
+            // if a caller passes mixed-case names (e.g. SVG `clipPath`), defer to Ruby.
+            return None;
+        }
+        out.push(s.to_string());
+    }
+    Some(out)
+}
+
+fn sanitize_html_allowlist(
+    ruby: &Ruby,
+    html: RString,
+    tags: RArray,
+    attrs: RArray,
+) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let owned_tags = collect_utf8_lowercase_strings(ruby, tags)?;
+    let owned_attrs = collect_utf8_lowercase_strings(ruby, attrs)?;
+    let tag_refs: Vec<&str> = owned_tags.iter().map(String::as_str).collect();
+    let attr_refs: Vec<&str> = owned_attrs.iter().map(String::as_str).collect();
+
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_html_allowlist(
+            text, &tag_refs, &attr_refs,
+        )?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn sanitize_rendered_markdown(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_rendered_markdown(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn sanitize_embed_friendly_markdown(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_embed_friendly_markdown(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn sanitize_transcript_html(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_transcript_html(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -11725,5 +11806,21 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         function!(strip_highlight_panels, 1),
     )?;
     native_mod.define_singleton_method("sanitize_feed_html", function!(sanitize_feed_html, 1))?;
+    native_mod.define_singleton_method(
+        "sanitize_html_allowlist",
+        function!(sanitize_html_allowlist, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "sanitize_rendered_markdown",
+        function!(sanitize_rendered_markdown, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "sanitize_embed_friendly_markdown",
+        function!(sanitize_embed_friendly_markdown, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "sanitize_transcript_html",
+        function!(sanitize_transcript_html, 1),
+    )?;
     Ok(())
 }

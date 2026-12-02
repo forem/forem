@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :sanitize_feed_html
+  LATEST_NATIVE_SYMBOL = :sanitize_transcript_html
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3113,6 +3113,46 @@ module ForemNative
       return unless utf8_compatible_string?(html)
 
       Native.sanitize_feed_html(html)
+    end
+
+    # Tier 1: General-purpose single-pass HTML5 allowlist sanitizer matching
+    # `Rails::HTML5::SafeListSanitizer.new.sanitize(html, tags:, attributes:)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_html_allowlist(html, tags, attributes)
+      return unless Native.respond_to?(:sanitize_html_allowlist)
+      return unless utf8_compatible_string?(html) && tags.is_a?(Array) && attributes.is_a?(Array)
+
+      Native.sanitize_html_allowlist(html, tags, attributes)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching
+    # `ActionController::Base.helpers.sanitize(html, scrubber: RenderedMarkdownScrubber.new)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_rendered_markdown(html)
+      return unless Native.respond_to?(:sanitize_rendered_markdown)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_rendered_markdown(html)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching
+    # `ActionController::Base.helpers.sanitize(html, scrubber: DetailsTag::EmbedFriendlyScrubber.new)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_embed_friendly_markdown(html)
+      return unless Native.respond_to?(:sanitize_embed_friendly_markdown)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_embed_friendly_markdown(html)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching `AgentSessionRenderers::MarkdownRenderer`'s
+    # fixed `Rails::HTML5::SafeListSanitizer` allowlist without per-call array marshaling.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_transcript_html(html)
+      return unless Native.respond_to?(:sanitize_transcript_html)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_transcript_html(html)
     end
 
     private
