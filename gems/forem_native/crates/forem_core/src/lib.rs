@@ -55,6 +55,7 @@ pub mod svg_sanitize;
 pub mod syntax;
 pub(crate) mod syntax_data;
 pub mod text;
+pub mod text_html;
 pub mod title;
 pub mod transcript;
 pub mod url;

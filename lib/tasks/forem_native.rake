@@ -119,6 +119,7 @@ namespace :forem_native do
     benchmark_rendered_markdown_sanitize
     benchmark_comment_article_html
     benchmark_svg_icon_sanitize
+    benchmark_sidebar_email_sanitize
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4782,6 +4783,67 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
       puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark simple_format_html, sanitized_sidebar, and sanitize_comment_email"
+  task benchmark_sidebar_email_sanitize: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    helpers = ActionController::Base.helpers
+    sidebar_tags = MarkdownProcessor::AllowedTags::SIDEBAR
+    plain_bio = "Staff engineer building fast Ruby and Rust web platforms.\nOpen source contributor."
+    rich_bio = "Building <strong>Forem</strong> &amp; <a href=\"https://dev.to\">DEV</a>.\nShipping daily!"
+    comment_html = <<~HTML
+      <p>Great breakdown! Here is a <strong>quick note</strong> with <a href="https://dev.to/guide" class="link">docs</a>.</p>
+      <p><span></span></p>
+      <blockquote><p>Quoted <em>context</em></p></blockquote>
+      <pre><code>puts 1 + 2</code></pre>
+    HTML
+
+    benchmarks = [
+      [
+        "sanitized_sidebar (plain profile field)",
+        -> { helpers.sanitize(helpers.simple_format(plain_bio), tags: sidebar_tags).to_s },
+        -> { ForemNative.sanitized_sidebar(plain_bio) },
+      ],
+      [
+        "sanitized_sidebar (HTML profile field)",
+        -> { helpers.sanitize(helpers.simple_format(rich_bio), tags: sidebar_tags).to_s },
+        -> { ForemNative.sanitized_sidebar(rich_bio) },
+      ],
+      [
+        "simple_format_html (event description)",
+        -> { helpers.simple_format(plain_bio).to_s },
+        -> { ForemNative.simple_format_html(plain_bio) },
+      ],
+      [
+        "sanitize_comment_email (reply notification)",
+        -> { helpers.sanitize(comment_html, scrubber: CommentEmailScrubber.new).to_s },
+        -> { ForemNative.sanitize_comment_email(comment_html) },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
+      puts "\n=== #{label} (50 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|

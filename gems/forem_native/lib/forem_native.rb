@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :sanitize_svg_icon
+  LATEST_NATIVE_SYMBOL = :sanitize_comment_email
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3226,6 +3226,40 @@ module ForemNative
       return unless utf8_compatible_html_string?(svg)
 
       Native.valid_svg_icon(svg)
+    end
+
+    # Tier 1: Single-pass Rails 8 `simple_format(text)` implementation (default
+    # `sanitize: true`, `wrapper_tag: "p"`, empty `html_options`) without Loofah/Nokogiri
+    # DOM parses. Returns `nil` for out-of-domain HTML so callers fall back to Rails.
+    def simple_format_html(text)
+      return unless Native.respond_to?(:simple_format_html)
+      return "<p></p>" if text.nil?
+      return unless utf8_compatible_html_string?(text)
+
+      Native.simple_format_html(text)
+    end
+
+    # Tier 2: Fused single-pass kernel matching
+    # `ActionController::Base.helpers.sanitize(simple_format(text), tags: SIDEBAR)`.
+    # Eliminates two Loofah/Nokogiri DOM parses per profile sidebar field.
+    # Returns `nil` for out-of-domain HTML so callers fall back to Rails/Loofah.
+    def sanitized_sidebar(text)
+      return unless Native.respond_to?(:sanitized_sidebar)
+      return "<p></p>" if text.nil?
+      return unless utf8_compatible_html_string?(text)
+
+      Native.sanitized_sidebar(text)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching
+    # `ApplicationController.helpers.sanitize(html, scrubber: CommentEmailScrubber.new)`.
+    # Performs O(1) stack-based bottom-up empty-element pruning and `<script>` subtree removal.
+    # Returns `nil` for out-of-domain HTML so callers fall back to `CommentEmailScrubber`.
+    def sanitize_comment_email(html)
+      return unless Native.respond_to?(:sanitize_comment_email)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.sanitize_comment_email(html)
     end
 
     private

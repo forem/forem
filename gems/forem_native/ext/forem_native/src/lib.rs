@@ -10989,6 +10989,42 @@ fn valid_svg_icon(svg: RString) -> Option<bool> {
     forem_core::svg_sanitize::valid_svg_icon(text)
 }
 
+fn simple_format_html(ruby: &Ruby, text: RString) -> Option<RString> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let formatted = {
+        let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+        forem_core::text_html::simple_format_html(s)?
+    };
+    Some(ruby.str_new(&formatted))
+}
+
+fn sanitized_sidebar(ruby: &Ruby, text: RString) -> Option<RString> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let formatted = {
+        let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+        forem_core::text_html::sanitized_sidebar(s)?
+    };
+    Some(ruby.str_new(&formatted))
+}
+
+fn sanitize_comment_email(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::text_html::sanitize_comment_email(s)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -11921,5 +11957,11 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     )?;
     native_mod.define_singleton_method("sanitize_svg_icon", function!(sanitize_svg_icon, 1))?;
     native_mod.define_singleton_method("valid_svg_icon", function!(valid_svg_icon, 1))?;
+    native_mod.define_singleton_method("simple_format_html", function!(simple_format_html, 1))?;
+    native_mod.define_singleton_method("sanitized_sidebar", function!(sanitized_sidebar, 1))?;
+    native_mod.define_singleton_method(
+        "sanitize_comment_email",
+        function!(sanitize_comment_email, 1),
+    )?;
     Ok(())
 }
