@@ -114,4 +114,30 @@ RSpec.describe "ArticlesAdminMarkAsSpam" do
       expect(article.reload.published).to be true
     end
   end
+
+  describe "unpublished preview page moderation button" do
+    before { Articles::MarkAsSpam.call(super_admin, article) }
+
+    it "shows the mod actions button to admins on the unpublished preview page" do
+      sign_in super_admin
+
+      get article.reload.current_state_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("mod-actions-menu-btn")
+    end
+
+    it "does not show the mod actions button to the author or signed-out viewers", :aggregate_failures do
+      preview_path = article.reload.current_state_path
+
+      get preview_path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("mod-actions-menu-btn")
+
+      sign_in author
+      get preview_path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("mod-actions-menu-btn")
+    end
+  end
 end

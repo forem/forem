@@ -40,6 +40,17 @@ RSpec.describe Articles::Unpublish, type: :service do
     end
   end
 
+  it "unpublishes article with indented frontmatter keys while preserving indentation" do
+    indented_frontmatter = "---\n  title: Indented post\n  published: true\n  tags: ruby\n---\n\nHello"
+    article = create(:article, body_markdown: indented_frontmatter)
+    expect(article).to be_published
+
+    described_class.call(user, article)
+
+    expect(article.reload).not_to be_published
+    expect(article.body_markdown).to include("\n  published: false\n")
+  end
+
   it "unpublishes article with frontmatter that has no published key" do
     article = create(:article, body_markdown: frontmatter.sub("published: true\n", ""))
     article.update_column(:published, true)
