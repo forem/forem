@@ -18,10 +18,10 @@
 //! so Ruby callers transparently fall back to `Loofah`/`Nokogiri::HTML5`.
 
 use crate::rss_sanitize::{
-    check_fast_path_uri, closes_open_paragraph, decode_attr_value, has_open_in_dl_scope,
-    has_open_in_list_scope, has_open_p_in_scope, is_deferred_special_tag, is_foreign_breakout_tag,
-    is_heading_tag, is_html_space, is_tag_name_start, is_void_html_tag, parse_comment,
-    parse_end_tag, parse_start_tag, push_html5_attr_char, text_is_whitespace_only,
+    check_fast_path_uri, closes_open_paragraph, decode_attr_value, has_duplicate_attrs,
+    has_open_in_dl_scope, has_open_in_list_scope, has_open_p_in_scope, is_deferred_special_tag,
+    is_foreign_breakout_tag, is_heading_tag, is_html_space, is_tag_name_start, is_void_html_tag,
+    parse_comment, parse_end_tag, parse_start_tag, push_html5_attr_char, text_is_whitespace_only,
     validate_table_open, write_sanitized_text, OpenFrame, ParsedStartTag, MAX_NESTING_DEPTH,
 };
 use std::borrow::Cow;
@@ -431,8 +431,13 @@ fn write_rendered_or_allowlist_start_tag(
             continue;
         }
 
-        // Defer `style`, `xmlns`, and SVG local-ref attributes (`fill`, `stroke`, etc.) to Ruby.
-        if *attr_name == "style" || *attr_name == "xmlns" || is_svg_ref_attr(attr_name) {
+        // Defer `style`, `xmlns`, namespaced attributes (e.g. `xlink:href`, `xml:base`),
+        // and SVG local-ref attributes (`fill`, `stroke`, etc.) to Ruby.
+        if *attr_name == "style"
+            || *attr_name == "xmlns"
+            || attr_name.contains(':')
+            || is_svg_ref_attr(attr_name)
+        {
             return None;
         }
 
@@ -520,6 +525,9 @@ fn sanitize_with_mode(html: &str, mode: SanitizerMode<'_>) -> Option<String> {
 
         // Comment `<!-- ... -->`
         if next_b == b'!' {
+            if mode.allows_tag("comment") {
+                return None;
+            }
             let after_comment = parse_comment(bytes, i)?;
             strip_pre_nl = false;
             i = after_comment;
@@ -630,14 +638,8 @@ fn sanitize_with_mode(html: &str, mode: SanitizerMode<'_>) -> Option<String> {
         }
 
         // Duplicate attribute check (first wins in HTML5; defer to Ruby).
-        for idx in 0..tag.attrs.len() {
-            let attr = &tag.attrs[idx];
-            if tag.attrs[..idx]
-                .iter()
-                .any(|prev| prev.name_lower == attr.name_lower)
-            {
-                return None;
-            }
+        if has_duplicate_attrs(&tag.attrs) {
+            return None;
         }
 
         // `<iframe>` is rawtext in HTML5: if allowed, accept empty `<iframe></iframe>` directly
@@ -675,11 +677,24 @@ fn sanitize_with_mode(html: &str, mode: SanitizerMode<'_>) -> Option<String> {
             && stack.is_empty()
             && tag.attrs.len() == 1
             && tag.attrs[0].name_lower == "class"
-            && starts_with_pre_tag(bytes, tag.end_pos)
+            && decode_attr_value(tag.attrs[0].raw_value)? == "highlight"
         {
             // `RenderedMarkdownScrubber#valid_codeblock_div?` checks `node["class"] == "highlight"`
-            // before `scrub_valid_attributes` runs.
-            decode_attr_value(tag.attrs[0].raw_value)? == "highlight"
+            // before `scrub_valid_attributes` runs, and `PermitScrubber` traverses `:bottom_up`.
+            // If the div opens directly with `<pre`, it is guaranteed valid; if it opens with a
+            // comment or another element (not `</div>` and not a text node), bottom-up scrubbing
+            // may remove/unwrap that child and promote a following `<pre>` to `children.first`,
+            // so defer to Ruby.
+            if starts_with_pre_tag(bytes, tag.end_pos) {
+                true
+            } else if tag.end_pos < len
+                && bytes[tag.end_pos] == b'<'
+                && bytes.get(tag.end_pos + 1) != Some(&b'/')
+            {
+                return None;
+            } else {
+                false
+            }
         } else {
             false
         };
@@ -872,5 +887,78 @@ mod tests {
             sanitize_html_allowlist(clean, &["p", "strong", "a"], &["href"]).as_deref(),
             Some(r#"<p><strong>Hi</strong> <a href="https://dev.to">DEV</a> ok</p>"#)
         );
+    }
+
+    #[test]
+    fn defers_html5_aliases_bottom_up_codeblock_divs_wide_tags_and_special_allowlists() {
+        // HTML5 `<image>` alias normalizes to `<img>`
+        assert_eq!(
+            sanitize_rendered_markdown(r#"<image src="https://example.com/a.png"></image>"#),
+            None
+        );
+        // HTML5 `<nobr>` implicitly closes open `<nobr>`
+        assert_eq!(
+            sanitize_html_allowlist("<nobr>a<nobr>b</nobr></nobr>", &["nobr"], &[]),
+            None
+        );
+        // `PermitScrubber#validate!` strips `mglyph` / `malignmark`
+        assert_eq!(
+            sanitize_html_allowlist("<mglyph>x</mglyph>", &["mglyph"], &[]),
+            None
+        );
+        assert_eq!(
+            sanitize_html_allowlist("<malignmark>y</malignmark>", &["malignmark"], &[]),
+            None
+        );
+        // Namespaced attributes like `xlink:href` defer for `SVG_ALLOW_LOCAL_HREF` parity
+        assert_eq!(
+            sanitize_html_allowlist(
+                r#"<use xlink:href="https://example.com"></use>"#,
+                &["use"],
+                &["xlink:href"]
+            ),
+            None
+        );
+        // `PermitScrubber` keeps comments when `"comment"` is in `allowed_tags`
+        assert_eq!(
+            sanitize_html_allowlist("<p>a<!-- keep -->b</p>", &["p", "comment"], &[]),
+            None
+        );
+        // Bottom-up scrubbing can remove comments or unwrap disallowed tags before `<pre>`
+        assert_eq!(
+            sanitize_rendered_markdown(r#"<div class="highlight"><!-- c --><pre>x</pre></div>"#),
+            None
+        );
+        assert_eq!(
+            sanitize_rendered_markdown(
+                r#"<div class="highlight"><bogus></bogus><pre>x</pre></div>"#
+            ),
+            None
+        );
+        assert_eq!(
+            sanitize_rendered_markdown(
+                r#"<div class="highlight"><div class="x"><pre>a</pre></div></div>"#
+            ),
+            None
+        );
+        // Empty `<div class="highlight"></div>` still strips directly on the fast path
+        assert_eq!(
+            sanitize_rendered_markdown(r#"<div class="highlight"></div>"#).as_deref(),
+            Some("")
+        );
+        // Wide tags exceeding `Nokogiri::Gumbo::DEFAULT_MAX_ATTRIBUTES` (400) defer to Ruby
+        let mut wide = String::from("<p");
+        for idx in 0..401 {
+            wide.push_str(&format!(" a{idx}=\"1\""));
+        }
+        wide.push_str(">hi</p>");
+        assert_eq!(sanitize_rendered_markdown(&wide), None);
+        // Duplicate attribute past the 16-attr HashSet threshold still defers cleanly
+        let mut dup_wide = String::from("<p");
+        for idx in 0..25 {
+            dup_wide.push_str(&format!(" a{idx}=\"1\""));
+        }
+        dup_wide.push_str(" a5=\"2\">hi</p>");
+        assert_eq!(sanitize_rendered_markdown(&dup_wide), None);
     }
 }

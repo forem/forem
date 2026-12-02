@@ -1175,7 +1175,7 @@ RSpec.describe MarkdownProcessor::Parser, type: :service do
   end
 
   describe "native rendered markdown sanitization parity" do
-    let(:markdown) do
+    let(:in_domain_markdown) do
       <<~MARKDOWN
         # Heading
 
@@ -1188,26 +1188,56 @@ RSpec.describe MarkdownProcessor::Parser, type: :service do
         | Left | Center |
         |:-----|:------:|
         | a    | b      |
+      MARKDOWN
+    end
+
+    let(:fallback_markdown) do
+      <<~MARKDOWN
+        #{in_domain_markdown}
 
         <a href="javascript:alert(1)">fallback trigger</a>
       MARKDOWN
     end
 
     it "renders the same HTML through #finalize with and without the native sanitizer" do
-      native_html = described_class.new(markdown).finalize
+      native_results = []
+      allow(ForemNative).to receive(:sanitize_rendered_markdown).and_wrap_original do |method, *args|
+        method.call(*args).tap { |res| native_results << res }
+      end
+
+      native_html = described_class.new(in_domain_markdown).finalize
+      expect(native_results).not_to be_empty
+      expect(native_results).to all(be_a(String))
 
       allow(ForemNative).to receive(:sanitize_rendered_markdown).and_return(nil)
-      legacy_html = described_class.new(markdown).finalize
+      legacy_html = described_class.new(in_domain_markdown).finalize
+
+      expect(native_html).to eq(legacy_html)
+      expect(native_html).not_to include("onclick")
+    end
+
+    it "falls back identically through #finalize for out-of-domain unsafe links" do
+      native_html = described_class.new(fallback_markdown).finalize
+
+      allow(ForemNative).to receive(:sanitize_rendered_markdown).and_return(nil)
+      legacy_html = described_class.new(fallback_markdown).finalize
 
       expect(native_html).to eq(legacy_html)
       expect(native_html).not_to include("javascript:", "onclick")
     end
 
     it "renders the same HTML through #evaluate_markdown with and without the native allowlist sanitizer" do
-      native_html = described_class.new(markdown).evaluate_markdown
+      native_results = []
+      allow(ForemNative).to receive(:sanitize_html_allowlist).and_wrap_original do |method, *args|
+        method.call(*args).tap { |res| native_results << res }
+      end
+
+      native_html = described_class.new(in_domain_markdown).evaluate_markdown
+      expect(native_results).not_to be_empty
+      expect(native_results).to all(be_a(String))
 
       allow(ForemNative).to receive(:sanitize_html_allowlist).and_return(nil)
-      legacy_html = described_class.new(markdown).evaluate_markdown
+      legacy_html = described_class.new(in_domain_markdown).evaluate_markdown
 
       expect(native_html).to eq(legacy_html)
     end

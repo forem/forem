@@ -15835,22 +15835,9 @@ RSpec.describe ForemNative do
   end
 
   describe ".sanitize_rendered_markdown and HTML5 allowlist sanitizers" do
-    before do
-      require "active_support/all"
-      require "rails-html-sanitizer"
-      require File.expand_path("../../app/services/markdown_processor", __dir__)
-      require File.expand_path("../../app/sanitizers/rendered_markdown_scrubber", __dir__)
-    end
-
     let(:safe_list_sanitizer) { Rails::HTML5::SafeListSanitizer.new }
     let(:rendered_markdown_scrubber) { RenderedMarkdownScrubber.new }
-    let(:embed_friendly_scrubber) do
-      scrubber = RenderedMarkdownScrubber.new
-      scrubber.tags = MarkdownProcessor::AllowedTags::RENDERED_MARKDOWN_SCRUBBER + %w[div iframe]
-      scrubber.attributes =
-        MarkdownProcessor::AllowedAttributes::RENDERED_MARKDOWN_SCRUBBER + %w[class loading allowfullscreen]
-      scrubber
-    end
+    let(:embed_friendly_scrubber) { DetailsTag::EmbedFriendlyScrubber.new }
 
     let(:transcript_tags) { AgentSessionRenderers::MarkdownRenderer::ALLOWED_TAGS }
     let(:transcript_attrs) { AgentSessionRenderers::MarkdownRenderer::ALLOWED_ATTRS }
@@ -15905,9 +15892,25 @@ RSpec.describe ForemNative do
         "\uFEFF<p>bom</p>",
         '<p fill="url(#x)">svg ref attr</p>',
         '<p xmlns="http://www.w3.org/1999/xhtml">ns</p>',
+        '<image src="https://example.com/a.png"></image>',
+        '<div class="highlight"><!-- c --><pre>x</pre></div>',
+        '<div class="highlight"><bogus></bogus><pre>x</pre></div>',
+        '<div class="highlight"><div class="x"><pre>a</pre></div></div>',
+        "<p #{(0..400).map { |k| "a#{k}=\"1\"" }.join(' ')}>wide</p>",
       ]
 
       expect(out_of_domain.map { |html| described_class.sanitize_rendered_markdown(html) }).to all(be_nil)
+      expect(described_class.sanitize_html_allowlist("<nobr>a<nobr>b</nobr></nobr>", %w[nobr], [])).to be_nil
+      expect(described_class.sanitize_html_allowlist("<mglyph>x</mglyph>", %w[mglyph], [])).to be_nil
+      expect(described_class.sanitize_html_allowlist("<malignmark>x</malignmark>", %w[malignmark], [])).to be_nil
+      expect(
+        described_class.sanitize_html_allowlist(
+          '<use xlink:href="https://example.com"></use>', %w[use], %w[xlink:href]
+        ),
+      ).to be_nil
+      expect(
+        described_class.sanitize_html_allowlist("<p>a<!-- keep -->b</p>", %w[p comment], []),
+      ).to be_nil
     end
 
     it "matches RenderedMarkdownScrubber across 1,000 randomized rendered markdown documents" do

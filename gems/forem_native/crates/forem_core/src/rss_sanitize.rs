@@ -117,6 +117,10 @@ const ALLOWED_FEED_ATTRS: [&str; 24] = [
 ];
 
 pub(crate) const MAX_NESTING_DEPTH: usize = 256;
+/// Matches `Nokogiri::Gumbo::DEFAULT_MAX_ATTRIBUTES` (400) so tags exceeding Gumbo's
+/// per-element attribute ceiling defer to Ruby instead of silently succeeding or doing
+/// excessive per-tag work on untrusted user HTML.
+pub(crate) const MAX_ATTRS_PER_TAG: usize = 400;
 
 #[inline]
 fn is_allowed_feed_tag(lower_name: &str) -> bool {
@@ -187,6 +191,10 @@ pub(crate) fn is_deferred_special_tag(lower_name: &str) -> bool {
             | "rp"
             | "rb"
             | "rtc"
+            | "image"
+            | "mglyph"
+            | "malignmark"
+            | "nobr"
     )
 }
 
@@ -710,6 +718,9 @@ pub(crate) fn parse_start_tag(html: &str, lt_pos: usize) -> Option<ParsedStartTa
             ("", None, false)
         };
 
+        if attrs.len() >= MAX_ATTRS_PER_TAG {
+            return None;
+        }
         attrs.push(ParsedAttr {
             name_lower: attr_lower,
             raw_value,
@@ -717,6 +728,28 @@ pub(crate) fn parse_start_tag(html: &str, lt_pos: usize) -> Option<ParsedStartTa
             had_equals,
         });
     }
+}
+
+/// Checks whether a parsed start tag contains any duplicate attribute names (case-insensitively
+/// normalized to lowercase). Uses a zero-allocation linear scan for small attribute lists and
+/// switches to a `HashSet` above 16 attributes to avoid quadratic work on wide tags.
+pub(crate) fn has_duplicate_attrs(attrs: &[ParsedAttr<'_>]) -> bool {
+    if attrs.len() <= 1 {
+        return false;
+    }
+    if attrs.len() <= 16 {
+        for idx in 1..attrs.len() {
+            let name = attrs[idx].name_lower.as_str();
+            if attrs[..idx].iter().any(|prev| prev.name_lower == name) {
+                return true;
+            }
+        }
+        return false;
+    }
+    let mut seen = std::collections::HashSet::with_capacity(attrs.len());
+    attrs
+        .iter()
+        .any(|attr| !seen.insert(attr.name_lower.as_str()))
 }
 
 /// Parses an HTML end tag `</name>` starting at `bytes[lt_pos] == b'<'` and `bytes[lt_pos + 1] == b'/'`.
@@ -1138,16 +1171,13 @@ pub fn sanitize_feed_html(html: &str) -> Option<String> {
         let mut is_highlight_panel = false;
         let mut a_is_hash_href = false;
 
-        // Decode class / href if needed, and check for duplicate attributes.
-        for idx in 0..tag.attrs.len() {
-            let attr = &tag.attrs[idx];
-            // Duplicate attribute check (first wins in HTML5; defer to Ruby to be 100% exact).
-            if tag.attrs[..idx]
-                .iter()
-                .any(|prev| prev.name_lower == attr.name_lower)
-            {
-                return None;
-            }
+        // Duplicate attribute check (first wins in HTML5; defer to Ruby to be 100% exact).
+        if has_duplicate_attrs(&tag.attrs) {
+            return None;
+        }
+
+        // Decode class / href if needed.
+        for attr in &tag.attrs {
             if has_highlight_panel && attr.name_lower == "class" {
                 let decoded = decode_attr_value(attr.raw_value)?;
                 if class_contains_token(&decoded, "highlight__panel") {
