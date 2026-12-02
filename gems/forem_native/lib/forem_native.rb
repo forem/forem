@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :sanitize_transcript_html
+  LATEST_NATIVE_SYMBOL = :count_mentioned_user_links
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3155,10 +3155,58 @@ module ForemNative
       Native.sanitize_transcript_html(html)
     end
 
+    # Tier 1: Strips leading `https://`, `http://`, and `/www./` (when `www.` is present)
+    # and truncates to 37 characters when no space is present, matching `Comment#strip_url`.
+    # Returns `nil` for non-UTF-8 inputs so callers transparently fall back to Ruby.
+    def shorten_comment_url_text(url)
+      return unless Native.respond_to?(:shorten_comment_url_text)
+      return unless utf8_compatible_html_string?(url)
+
+      Native.shorten_comment_url_text(url)
+    end
+
+    # Tier 2: Single-pass HTML fragment scanner matching `Comment#shorten_urls!`,
+    # shortening URL link text inside `<a>` elements without constructing a Nokogiri DOM.
+    # Returns `nil` for non-canonical HTML so `Comment#shorten_urls!` falls back to Nokogiri.
+    def shorten_comment_urls(html)
+      return unless Native.respond_to?(:shorten_comment_urls)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.shorten_comment_urls(html)
+    end
+
+    # Tier 2: Zero-allocation early-exit content check matching `Comment#body_has_content`,
+    # returning `true` on the first media tag or visible non-whitespace character, `false`
+    # when only whitespace and non-media tags are present, or `nil` when entities/comments/
+    # rawtext require Ruby's `strip_tags` + `CGI.unescapeHTML`.
+    def comment_html_has_content(html)
+      return unless Native.respond_to?(:comment_html_has_content)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.comment_html_has_content(html)
+    end
+
+    # Tier 2: Zero-allocation `.mentioned-user` element counter matching
+    # `Nokogiri::HTML(html).css(".mentioned-user").size` for `Article` and `Comment`
+    # mention rate-limit validations. Returns `nil` on entity-encoded classes, comments,
+    # rawtext elements, or malformed tags so callers fall back to Nokogiri.
+    def count_mentioned_user_links(html)
+      return unless Native.respond_to?(:count_mentioned_user_links)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.count_mentioned_user_links(html)
+    end
+
     private
 
     def utf8_compatible_string?(str)
       str.instance_of?(String) && (str.encoding == Encoding::UTF_8 || str.encoding == Encoding::US_ASCII)
+    end
+
+    def utf8_compatible_html_string?(str)
+      (str.instance_of?(String) ||
+        (defined?(ActiveSupport::SafeBuffer) && str.instance_of?(ActiveSupport::SafeBuffer))) &&
+        (str.encoding == Encoding::UTF_8 || str.encoding == Encoding::US_ASCII)
     end
 
     # `articles.video_duration_in_seconds` is a float column. Truncate finite Floats to

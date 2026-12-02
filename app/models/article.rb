@@ -2004,7 +2004,7 @@ class Article < ApplicationRecord
     return if created_at.present? && created_at.before?(MAX_USER_MENTION_LIVE_AT)
 
     # The "mentioned-user" css is added by Html::Parser#user_link_if_exists
-    mentions_count = Nokogiri::HTML(processed_html).css(".mentioned-user").size
+    mentions_count = mentioned_user_link_count
     if mentions_count > Settings::RateLimit.mention_creation
       errors.add(:base,
                  I18n.t("models.article.mention_too_many", count: Settings::RateLimit.mention_creation))
@@ -2033,6 +2033,24 @@ class Article < ApplicationRecord
 
     errors.add(:base, I18n.t("models.article.mention_rate_limit_reached"))
   end
+
+  NON_APOSTROPHE_NUMERIC_ENTITY_REGEX = /&#(?!39;)/
+  private_constant :NON_APOSTROPHE_NUMERIC_ENTITY_REGEX
+
+  def mentioned_user_link_count
+    html = processed_html.to_s
+    ForemNative.count_mentioned_user_links(html) || legacy_mentioned_user_link_count(html)
+  end
+
+  def legacy_mentioned_user_link_count(html)
+    unless html.include?("mentioned-user") ||
+        (html.include?("&#") && html.match?(NON_APOSTROPHE_NUMERIC_ENTITY_REGEX))
+      return 0
+    end
+
+    Nokogiri::HTML(html).css(".mentioned-user").size
+  end
+  private :mentioned_user_link_count, :legacy_mentioned_user_link_count
 
   # Atomically reserves hourly mention capacity under a user lock before saving a published article.
   def reserve_hourly_mention_capacity
@@ -2131,7 +2149,7 @@ class Article < ApplicationRecord
   end
 
   def title_to_slug
-    truncated_title = title.size > 100 ? title[0..100].split[0...-1].join(" ") : title
+    truncated_title = title.size > 100 ? title[0..100].split[0...-1].join(" ").presence || title[0..100] : title
     "#{Sterile.sluggerize(truncated_title)}-#{rand(100_000).to_s(26)}"
   end
 

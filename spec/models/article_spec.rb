@@ -1084,6 +1084,12 @@ RSpec.describe Article do
                                             published: true)
         expect(long_title_article.slug.length).to be <= 106
       end
+
+      it "keeps the title text in the slug when the first 100 characters have no space" do
+        long_word_article = build(:article, title: "#{'a' * 110} tail", published: true)
+        long_word_article.validate
+        expect(long_word_article.slug).to start_with("a" * 100)
+      end
     end
 
     describe "#tag" do
@@ -2713,6 +2719,54 @@ RSpec.describe Article do
       article.body_markdown = other_users.map { |u| "@#{u.username}" }.join(" ")
 
       expect(article).to be_valid
+    end
+
+    it "counts mentioned-user links via ForemNative without invoking Nokogiri on standard HTML" do
+      candidate = described_class.new(
+        processed_html: '<p>Hi <a class="mentioned-user" href="/a">@a</a>!</p>',
+      )
+      allow(Nokogiri).to receive(:HTML).and_call_original
+
+      expect(candidate.__send__(:mentioned_user_link_count)).to eq(1)
+      expect(Nokogiri).not_to have_received(:HTML)
+    end
+
+    it "still counts mention links spelled with numeric character references" do
+      candidate = described_class.new(processed_html: '<a class="mentioned&#45;user" href="/x">@x</a>')
+
+      expect(candidate.__send__(:mentioned_user_link_count)).to eq(1)
+    end
+
+    it "matches legacy Nokogiri mention-limit decisions at the threshold for rendered Markdown and embeds",
+       :aggregate_failures do
+      limit = Settings::RateLimit.mention_creation
+      embed = "{% link #{URL.url(article.path)} %}"
+
+      [limit, limit + 1].each do |count|
+        mentions = "hi @#{user.username}! " * count
+        markdown = <<~MD
+          ---
+          title: Mention parity test
+          published: false
+          ---
+
+          #{mentions}
+
+          #{embed}
+        MD
+
+        allow(ForemNative).to receive(:count_mentioned_user_links).and_call_original
+        native_article = build(:article, user: user, body_markdown: markdown)
+        native_valid = native_article.valid?
+
+        allow(ForemNative).to receive(:count_mentioned_user_links).and_return(nil)
+        legacy_article = build(:article, user: user, body_markdown: markdown)
+        legacy_valid = legacy_article.valid?
+
+        expect(native_valid).to eq(legacy_valid)
+        expect(native_valid).to eq(count <= limit)
+        expect(native_article.errors[:base]).to eq(legacy_article.errors[:base])
+      end
     end
   end
 

@@ -121,6 +121,23 @@ RSpec.describe "Api::V1::Reactions" do
     end
   end
 
+  describe "unknown category" do
+    include_context "when user is authorized"
+
+    let(:article) { create(:article) }
+    let(:bad_params) { { reactable_type: "Article", reactable_id: article.id.to_s, category: "not_a_category" } }
+
+    it "responds with unprocessable entity when creating" do
+      post api_reactions_path, params: bad_params.to_json, headers: auth_header
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "responds with unprocessable entity when toggling" do
+      post api_reactions_toggle_path, params: bad_params.to_json, headers: auth_header
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+  end
+
   describe "cache invalidation" do
     include_context "when user is authorized"
     

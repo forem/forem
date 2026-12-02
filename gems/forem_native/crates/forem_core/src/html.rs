@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 
-const MAX_TAG_DEPTH: usize = 64;
+pub(crate) const MAX_TAG_DEPTH: usize = 64;
 const RAW_TAG: &str = "{----% raw %----}";
 const END_RAW_TAG: &str = "{----% endraw %----}";
 const RAW_TAG_UNESCAPED: &str = "{% raw %}";
@@ -17,7 +17,7 @@ const END_RAW_TAG_UNESCAPED: &str = "{% endraw %}";
 const RAW_TAG_DELIMITERS: [&str; 5] = ["{", "}", "raw", "endraw", "----"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tag {
+pub(crate) enum Tag {
     // Void tags
     Br,
     Img,
@@ -115,7 +115,7 @@ impl Tag {
     }
 
     #[inline]
-    fn is_void(self) -> bool {
+    pub(crate) fn is_void(self) -> bool {
         matches!(self, Self::Br | Self::Img | Self::Hr | Self::Col)
     }
 
@@ -222,22 +222,22 @@ impl Tag {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Frame {
-    raw_name_start: usize,
-    raw_name_end: usize,
-    open_tag_start: usize,
-    open_tag_end: usize,
-    tag: Tag,
-    child_count: usize,
-    first_child_is_text: bool,
-    last_child_is_text: bool,
-    first_child_was_block_elem: bool,
-    prev_child_was_block_elem: bool,
-    flag: bool,
+pub(crate) struct Frame {
+    pub(crate) raw_name_start: usize,
+    pub(crate) raw_name_end: usize,
+    pub(crate) open_tag_start: usize,
+    pub(crate) open_tag_end: usize,
+    pub(crate) tag: Tag,
+    pub(crate) child_count: usize,
+    pub(crate) first_child_is_text: bool,
+    pub(crate) last_child_is_text: bool,
+    pub(crate) first_child_was_block_elem: bool,
+    pub(crate) prev_child_was_block_elem: bool,
+    pub(crate) flag: bool,
 }
 
 impl Frame {
-    const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         raw_name_start: 0,
         raw_name_end: 0,
         open_tag_start: 0,
@@ -252,7 +252,12 @@ impl Frame {
     };
 }
 
-fn is_valid_child(parent: Option<Tag>, child: Tag, stack: &[Frame], in_code: bool) -> bool {
+pub(crate) fn is_valid_child(
+    parent: Option<Tag>,
+    child: Tag,
+    stack: &[Frame],
+    in_code: bool,
+) -> bool {
     if in_code && child == Tag::Code {
         return false;
     }
@@ -356,17 +361,17 @@ fn is_disallowed_libxml_byte(bytes: &[u8], idx: usize) -> bool {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct ParsedOpenTag {
-    name_start: usize,
-    name_end: usize,
-    tag: Tag,
-    tag_end: usize,
-    class_range: Option<(usize, usize)>,
-    src_range: Option<(usize, usize)>,
+pub(crate) struct ParsedOpenTag {
+    pub(crate) name_start: usize,
+    pub(crate) name_end: usize,
+    pub(crate) tag: Tag,
+    pub(crate) tag_end: usize,
+    pub(crate) class_range: Option<(usize, usize)>,
+    pub(crate) src_range: Option<(usize, usize)>,
 }
 
 /// Parses and validates a canonical opening tag starting at `tag_start` (`bytes[tag_start] == b'<'`).
-fn parse_opening_tag(bytes: &[u8], tag_start: usize) -> Option<ParsedOpenTag> {
+pub(crate) fn parse_opening_tag(bytes: &[u8], tag_start: usize) -> Option<ParsedOpenTag> {
     let name_start = tag_start + 1;
     let first = *bytes.get(name_start)?;
     if !first.is_ascii_lowercase() {
@@ -463,7 +468,10 @@ fn parse_opening_tag(bytes: &[u8], tag_start: usize) -> Option<ParsedOpenTag> {
 }
 
 #[inline]
-fn parse_closing_tag_name(bytes: &[u8], tag_start: usize) -> Option<(usize, usize, usize)> {
+pub(crate) fn parse_closing_tag_name(
+    bytes: &[u8],
+    tag_start: usize,
+) -> Option<(usize, usize, usize)> {
     let name_start = tag_start + 2;
     let mut name_end = name_start;
     while let Some(&b) = bytes.get(name_end) {
@@ -480,7 +488,7 @@ fn parse_closing_tag_name(bytes: &[u8], tag_start: usize) -> Option<(usize, usiz
 }
 
 #[inline]
-fn validate_text_node(text_bytes: &[u8], parent_tag: Option<Tag>) -> bool {
+pub(crate) fn validate_text_node(text_bytes: &[u8], parent_tag: Option<Tag>) -> bool {
     if parent_tag.is_some_and(Tag::requires_whitespace_only_text)
         && !text_bytes
             .iter()
@@ -505,7 +513,7 @@ fn validate_text_node(text_bytes: &[u8], parent_tag: Option<Tag>) -> bool {
 }
 
 #[inline]
-fn record_element_on_parent(stack: &mut [Frame], depth: usize, tag: Tag) -> bool {
+pub(crate) fn record_element_on_parent(stack: &mut [Frame], depth: usize, tag: Tag) -> bool {
     if depth > 0 {
         let parent = &mut stack[depth - 1];
         if parent.prev_child_was_block_elem {
@@ -523,7 +531,7 @@ fn record_element_on_parent(stack: &mut [Frame], depth: usize, tag: Tag) -> bool
 }
 
 #[inline]
-fn record_text_on_parent(stack: &mut [Frame], depth: usize) {
+pub(crate) fn record_text_on_parent(stack: &mut [Frame], depth: usize) {
     if depth > 0 {
         let parent = &mut stack[depth - 1];
         if parent.child_count == 0 {
@@ -537,7 +545,12 @@ fn record_text_on_parent(stack: &mut [Frame], depth: usize) {
 }
 
 #[inline]
-fn validate_closed_frame(frame: &Frame, bytes: &[u8], name_start: usize, name_end: usize) -> bool {
+pub(crate) fn validate_closed_frame(
+    frame: &Frame,
+    bytes: &[u8],
+    name_start: usize,
+    name_end: usize,
+) -> bool {
     if bytes[frame.raw_name_start..frame.raw_name_end] != bytes[name_start..name_end] {
         return false;
     }
