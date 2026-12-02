@@ -152,7 +152,7 @@ RSpec.describe Admin::StatsData do
     end
 
     it "counts users created shortly before midnight who register today" do
-      travel_to(Time.zone.local(2026, 6, 15, 12, 0, 0)) do
+      Timecop.freeze(Time.zone.local(2026, 6, 15, 12, 0, 0)) do
         boundary = Time.current.beginning_of_day
         create(:user, created_at: boundary - 5.minutes, registered_at: boundary + 5.minutes)
 
