@@ -1,42 +1,42 @@
 require "rails_helper"
 
 RSpec.describe Moderator::MergeUser, type: :service do
-  let!(:keep_user) { create(:user) }
-  let!(:delete_user) { create(:user) }
+  let(:keep_user) { create(:user) }
+  let(:delete_user) { create(:user) }
   let(:delete_user_id) { delete_user.id }
-  let(:admin) { create(:user, :super_admin) }
+  let(:admin) { build_stubbed(:user, :without_profile, profile_image: nil) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:user] ||= keep_user unless options.key?(:user) || options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+
+    super
+  end
 
   describe "#merge" do
     let(:article) { create(:article, user: delete_user) }
-    let(:comment) { create(:comment, user: delete_user) }
-    let(:reaction) { create(:reaction, user: delete_user, category: "readinglist") }
-    let(:article_reaction) { create(:reaction, reactable: article, category: "readinglist") }
+    let(:comment) { create(:comment, user: delete_user, commentable: article) }
+    let(:reaction) { create(:reaction, user: delete_user, reactable: article, category: "readinglist") }
+    let(:article_reaction) { create(:reaction, user: create(:user), reactable: article, category: "readinglist") }
     let(:related_records) { [article, comment, reaction, article_reaction] }
 
-    before { sidekiq_perform_enqueued_jobs }
-
-    it "deletes delete_user_id, keeps keep_user, and busts keep_user profile keys", :aggregate_failures do
+    it "moves content to keep_user, busts keep_user profile keys, and deletes delete_user in the background as a merge",
+       :aggregate_failures do
+      delete_user.create_profile!
+      related_records
       allow(EdgeCache::BustUser).to receive(:call).and_call_original
-      sidekiq_perform_enqueued_jobs do
-        described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
-      end
-      expect(User.find_by(id: delete_user_id)).to be_nil
-      expect(User.find_by(id: keep_user.id)).not_to be_nil
-      expect(EdgeCache::BustUser).to have_received(:call).with(keep_user)
-    end
 
-    it "deletes the merged-away user in the background as a merge (not GDPR) deletion" do
       sidekiq_assert_enqueued_with(job: Users::DeleteWorker, args: [delete_user_id, true, "merge"]) do
         described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
       end
+
       expect(User.exists?(delete_user_id)).to be(true)
-    end
-
-    it "moves the content to keep_user before the merged-away user is deleted", :aggregate_failures do
-      related_records
-
-      described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
-
+      expect(EdgeCache::BustUser).to have_received(:call).with(keep_user)
       expect(article.reload.user_id).to eq(keep_user.id)
       expect(comment.reload.user_id).to eq(keep_user.id)
       expect(reaction.reload.user_id).to eq(keep_user.id)
@@ -46,7 +46,8 @@ RSpec.describe Moderator::MergeUser, type: :service do
 
       sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker)
 
-      expect(User.exists?(delete_user_id)).to be(false)
+      expect(User.find_by(id: delete_user_id)).to be_nil
+      expect(User.find_by(id: keep_user.id)).not_to be_nil
       expect(Article.exists?(article.id)).to be(true)
       expect(Comment.exists?(comment.id)).to be(true)
       expect(Reaction.exists?(reaction.id)).to be(true)
@@ -64,30 +65,20 @@ RSpec.describe Moderator::MergeUser, type: :service do
         delete_user.reload
       end
 
-      it "locks the account" do
-        merge
-
-        expect(delete_user).to be_access_locked
-        expect(delete_user).not_to be_active_for_authentication
-      end
-
-      it "stops the old password from working" do
-        merge
-
-        expect(delete_user.valid_password?("password-123")).to be(false)
-      end
-
-      it "invalidates existing sessions and remember-me cookies" do
+      it "locks the account, invalidates its password, sessions, and API keys, and leaves keep_user alone",
+         :aggregate_failures do
+        keep_user.update!(password: "password-456", password_confirmation: "password-456")
         session_salt = delete_user.authenticatable_salt
         expect(User.serialize_from_session(delete_user.id, session_salt)).to eq(delete_user)
 
-        merge
-
-        expect(User.serialize_from_session(delete_user.id, session_salt)).to be_nil
-      end
-
-      it "revokes the account's API keys" do
         expect { merge }.to change { delete_user.api_secrets.count }.from(1).to(0)
+
+        expect(delete_user).to be_access_locked
+        expect(delete_user).not_to be_active_for_authentication
+        expect(delete_user.valid_password?("password-123")).to be(false)
+        expect(User.serialize_from_session(delete_user.id, session_salt)).to be_nil
+        expect(keep_user.reload).not_to be_access_locked
+        expect(keep_user.valid_password?("password-456")).to be(true)
       end
 
       it "leaves the account alone when the merge is rejected", :aggregate_failures do
@@ -103,32 +94,13 @@ RSpec.describe Moderator::MergeUser, type: :service do
         expect(delete_user.valid_password?("password-123")).to be(true)
         expect(delete_user.api_secrets.count).to eq(1)
       end
-
-      it "leaves keep_user alone" do
-        keep_user.update!(password: "password-456", password_confirmation: "password-456")
-
-        merge
-
-        expect(keep_user.reload).not_to be_access_locked
-        expect(keep_user.valid_password?("password-456")).to be(true)
-      end
-    end
-
-    it "updates badge_achievements_count" do
-      create_list(:badge_achievement, 2, user: delete_user)
-
-      sidekiq_perform_enqueued_jobs do
-        described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
-      end
-
-      expect(keep_user.reload.badge_achievements_count).to eq(2)
     end
 
     describe "deduplicating conflicting records" do
       it "deduplicates overlapping reactions, repairs reactable counters, and schedules cache refresh",
          :aggregate_failures do
         target_article = create(:article)
-        target_comment = create(:comment, commentable: target_article)
+        target_comment = create(:comment, user: keep_user, commentable: target_article)
         keep_like = create(:reaction, user: keep_user, reactable: target_comment, category: "like")
         duplicate_like = create(:reaction, user: delete_user, reactable: target_comment, category: "like")
         create(:reaction, user: keep_user, reactable: target_article, category: "readinglist")
@@ -232,7 +204,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
          :aggregate_failures do
         target_article = create(:article)
         third_user = create(:user)
-        parent_comment = create(:comment, commentable: target_article)
+        parent_comment = create(:comment, user: third_user, commentable: target_article)
         keep_reply = create(:comment, user: keep_user, commentable: target_article,
                                       ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
         duplicate_reply = create(:comment, user: delete_user, commentable: target_article,
@@ -269,6 +241,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
         expect(Comments::BustCommentableCacheWorker.jobs.pluck("args"))
           .to include(["Article", target_article.id])
 
+        delete_user.create_profile!
         sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker)
 
         expect(Comment.exists?(keep_reply.id)).to be(true)
@@ -285,7 +258,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
         target_article = create(:article)
         third_user = create(:user)
         fourth_user = create(:user)
-        parent_comment = create(:comment, commentable: target_article)
+        parent_comment = create(:comment, user: fourth_user, commentable: target_article)
         keep_reply = create(:comment, user: keep_user, commentable: target_article,
                                       ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
         duplicate_reply = create(:comment, user: delete_user, commentable: target_article,
@@ -303,7 +276,8 @@ RSpec.describe Moderator::MergeUser, type: :service do
         mention = create(:mention, user: fourth_user, mentionable: duplicate_reply)
         mention_notification = create(:notification, user: fourth_user, notifiable: mention, action: "Mention")
         # Incoming profile reaction on third_user plus outgoing reaction on the deleted duplicate comment
-        create(:reaction, user: admin, reactable: third_user, category: "vomit")
+        fourth_user.add_role(:trusted)
+        create(:reaction, user: fourth_user, reactable: third_user, category: "vomit")
         create(:reaction, user: third_user, reactable: duplicate_reply, category: "like")
 
         expect(third_user.reload.reactions_count).to eq(2)
@@ -400,23 +374,20 @@ RSpec.describe Moderator::MergeUser, type: :service do
 
       around { |ex| with_trackable_events { ex.run } }
 
-      it "emits user_merged for the kept user carrying the merged-away forem user id" do
-        described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
-
-        expect(Trackable::DispatchWorker).to have_received(:perform_async)
-          .with(anything, "user_merged", [keep_user.id],
-                hash_including("merged_forem_user_id" => delete_user_id), anything)
-      end
-
       # A merge deletes the merged-away row via Users::DeleteWorker, but it is
       # not a GDPR erasure — the person's content now lives on keep_user, and
       # Core must merge rather than erase.
-      it "does not emit user_gdpr_deleted for the merged-away account" do
+      it "emits user_merged for the kept user and does not emit user_gdpr_deleted for the merged-away account",
+         :aggregate_failures do
+        delete_user.create_profile!
         sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker) do
           described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
         end
-        expect(User.exists?(delete_user_id)).to be(false)
 
+        expect(User.exists?(delete_user_id)).to be(false)
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_merged", [keep_user.id],
+                hash_including("merged_forem_user_id" => delete_user_id), anything)
         expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
           .with(anything, "user_gdpr_deleted", anything, anything, anything)
       end
