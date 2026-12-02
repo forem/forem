@@ -10541,6 +10541,12 @@
           "published": {
             "type": "boolean"
           },
+          "elevated": {
+            "type": "boolean"
+          },
+          "priority_elevation": {
+            "type": "boolean"
+          },
           "allow_articles": {
             "type": "boolean"
           },
@@ -10695,6 +10701,11 @@
               "elevated": {
                 "type": "boolean",
                 "default": false
+              },
+              "priority_elevation": {
+                "type": "boolean",
+                "default": false,
+                "description": "Prioritize this event first (chronologically) in the elevated homepage sidebar section. Setting this to true also marks the event as elevated."
               },
               "allow_articles": {
                 "type": "boolean",

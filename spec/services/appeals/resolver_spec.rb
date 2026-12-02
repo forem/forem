@@ -305,6 +305,15 @@ RSpec.describe Appeals::Resolver do
         expect(article.reload.published).to be false
       end
 
+      it "does not republish an article a moderator marked as spam" do
+        article.update_columns(published: false, marked_as_spam_at: Time.current)
+        suspension_log!([article.id])
+
+        described_class.approve(appeal: appeal, admin: admin)
+
+        expect(article.reload.published).to be false
+      end
+
       it "leaves a never-published draft unpublished" do
         article.update_columns(published: false, published_at: nil)
         suspension_log!([article.id])

@@ -552,6 +552,150 @@ RSpec.describe "Sidebars" do
         expect(more_link.text).to include(I18n.t("views.main.side.events.view_all"))
       end
 
+      it "orders priority_elevation events first chronologically above regular elevated events",
+         :aggregate_failures do
+        create(
+          :event,
+          title: "Later Priority Event",
+          elevated: true,
+          priority_elevation: true,
+          published: true,
+          start_time: 5.days.from_now,
+          end_time: 6.days.from_now,
+        )
+        create(
+          :event,
+          title: "Earlier Priority Event",
+          elevated: true,
+          priority_elevation: true,
+          published: true,
+          start_time: 2.days.from_now,
+          end_time: 3.days.from_now,
+        )
+        create(
+          :event,
+          title: "Second Regular Event",
+          elevated: true,
+          priority_elevation: false,
+          published: true,
+          start_time: 3.hours.from_now,
+          end_time: 4.hours.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles).to eq(
+          [
+            "Earlier Priority Event",
+            "Later Priority Event",
+            "Elevated Upcoming Event",
+            "Second Regular Event",
+          ],
+        )
+      end
+
+      it "keeps priority_elevation events in the top 5 even when 5 earlier regular elevated events exist",
+         :aggregate_failures do
+        4.times do |i|
+          create(
+            :event,
+            title: "Regular Event #{i + 2}",
+            elevated: true,
+            published: true,
+            start_time: (i + 2).hours.from_now,
+            end_time: (i + 3).hours.from_now,
+          )
+        end
+        create(
+          :event,
+          title: "Far Future Priority Event",
+          priority_elevation: true,
+          published: true,
+          start_time: 14.days.from_now,
+          end_time: 15.days.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles.size).to eq(5)
+        expect(titles.first).to eq("Far Future Priority Event")
+        expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_present
+      end
+
+      it "gives video embed privilege to a priority_elevation live stream over a regular live stream",
+         :aggregate_failures do
+        create(
+          :event,
+          title: "Earlier Regular Live Stream",
+          type_of: "live_stream",
+          elevated: true,
+          priority_elevation: false,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=regularlive",
+          start_time: 30.minutes.ago,
+          end_time: 30.minutes.from_now,
+        )
+        create(
+          :event,
+          title: "Priority Live Stream",
+          type_of: "live_stream",
+          elevated: true,
+          priority_elevation: true,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=priorityliv",
+          start_time: 10.minutes.ago,
+          end_time: 50.minutes.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles.first).to eq("Priority Live Stream")
+
+        iframes = doc.css("#upcoming-events iframe.sidebar-event-item__iframe")
+        expect(iframes.size).to eq(1)
+        expect(iframes.first["src"]).to include("priorityliv")
+      end
+
+      it "keeps a priority_elevation upcoming event above a regular live stream while still embedding the stream",
+         :aggregate_failures do
+        create(
+          :event,
+          title: "Priority Flagship Event",
+          type_of: "challenge",
+          priority_elevation: true,
+          published: true,
+          start_time: 3.days.from_now,
+          end_time: 10.days.from_now,
+        )
+        create(
+          :event,
+          title: "Regular Live Stream",
+          type_of: "live_stream",
+          elevated: true,
+          priority_elevation: false,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=regularlive",
+          start_time: 15.minutes.ago,
+          end_time: 45.minutes.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles.first(2)).to eq(["Priority Flagship Event", "Regular Live Stream"])
+
+        iframes = doc.css("#upcoming-events iframe.sidebar-event-item__iframe")
+        expect(iframes.size).to eq(1)
+        expect(iframes.first["src"]).to include("regularlive")
+      end
+
       it "renders contextual headline 'Live and Upcoming Challenges' when both live and upcoming challenges exist" do
         elevated_upcoming_event.update!(type_of: "challenge")
         create(:event, title: "Live Challenge Event", type_of: "challenge", elevated: true, published: true,

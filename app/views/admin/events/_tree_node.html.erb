@@ -61,6 +61,10 @@
             <span class="admin-event-chip admin-event-chip--featured">★ <%= t("views.admin.events.index.featured") %></span>
           <% end %>
 
+          <% if event.priority_elevation? %>
+            <span class="admin-event-chip admin-event-chip--featured">↑ <%= t("views.admin.events.index.priority_elevated") %></span>
+          <% end %>
+
           <% if node.parent_count > 1 %>
             <span class="admin-event-chip admin-event-chip--shared">
               <%= t("views.admin.events.index.shared_parents", count: node.parent_count) %>

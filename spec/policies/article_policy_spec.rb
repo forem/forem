@@ -316,6 +316,40 @@ RSpec.describe ArticlePolicy do
     end
   end
 
+  describe "#admin_mark_as_spam?" do
+    let(:policy_method) { :admin_mark_as_spam? }
+
+    context "when the article is not marked as spam" do
+      it_behaves_like "it requires an authenticated user"
+      it_behaves_like "permitted roles", to: %i[super_admin admin moderator]
+      it_behaves_like "disallowed roles", to: %i[org_admin author trusted tag_mod other_users]
+    end
+
+    context "when the article is already marked as spam" do
+      let(:resource) { super().tap { |article| article.marked_as_spam_at = Time.current } }
+
+      it_behaves_like "permitted roles", to: %i[]
+      it_behaves_like "disallowed roles", to: %i[super_admin admin moderator author]
+    end
+  end
+
+  describe "#admin_unmark_as_spam?" do
+    let(:policy_method) { :admin_unmark_as_spam? }
+
+    context "when the article is marked as spam" do
+      let(:resource) { super().tap { |article| article.marked_as_spam_at = Time.current } }
+
+      it_behaves_like "it requires an authenticated user"
+      it_behaves_like "permitted roles", to: %i[super_admin admin moderator]
+      it_behaves_like "disallowed roles", to: %i[org_admin author trusted tag_mod other_users]
+    end
+
+    context "when the article is not marked as spam" do
+      it_behaves_like "permitted roles", to: %i[]
+      it_behaves_like "disallowed roles", to: %i[super_admin admin moderator]
+    end
+  end
+
   describe "#destroy?, #delete_confirm?, #discussion_lock_confirm?, and #discussion_unlock_confirm?" do
     let(:policy_method) { %i[destroy? delete_confirm? discussion_lock_confirm? discussion_unlock_confirm?] }
 

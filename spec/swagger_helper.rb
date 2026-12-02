@@ -1057,6 +1057,8 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               start_time: { type: :string, format: "date-time" },
               end_time: { type: :string, format: "date-time" },
               published: { type: :boolean },
+              elevated: { type: :boolean },
+              priority_elevation: { type: :boolean },
               allow_articles: { type: :boolean },
               primary_stream_url: { type: :string, nullable: true },
               bg_color_hex: { type: :string, nullable: true },
@@ -1096,6 +1098,11 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   primary_stream_url: { type: :string, nullable: true },
                   published: { type: :boolean, default: false },
                   elevated: { type: :boolean, default: false },
+                  priority_elevation: {
+                    type: :boolean,
+                    default: false,
+                    description: "Prioritize this event first (chronologically) in the elevated homepage sidebar section. Setting this to true also marks the event as elevated."
+                  },
                   allow_articles: { type: :boolean, default: false },
                   bg_color_hex: { type: :string, nullable: true },
                   start_time: { type: :string, format: "date-time" },

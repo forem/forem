@@ -17,6 +17,7 @@ fr:
             below_minimum_score: En dessous du score d'indexation minimum et non présenté
             below_minimum_date: Publié avant la date d'indexation minimale
             negative_score: Note négative
+            marked_as_spam: "Marqué comme spam"
             unknown: Inconnue
       comments:
         flags:
@@ -786,6 +787,7 @@ fr:
             one: "+1 imbriqué (voir l'événement)"
             other: "+%{count} imbriqués (voir l'événement)"
           featured: "À la une"
+          priority_elevated: "Prioritaire"
           shared_parents:
             one: "Dans 1 parent"
             other: "Partagé dans %{count} parents"
@@ -806,6 +808,8 @@ fr:
           current_organization: "Actuellement liée : %{name} (/%{slug})"
           allow_articles: "Autoriser les articles"
           allow_articles_description: "Permettre d'associer directement des articles à cet événement et de les afficher sur la page de l'événement une fois celui-ci commencé."
+          priority_elevation: "Mise en avant prioritaire"
+          priority_elevation_description: "Affiche cet événement en premier (par ordre chronologique) dans la barre latérale mise en avant, au-dessus des autres événements mis en avant. Active automatiquement la mise en avant."
           time_zone: "Fuseau horaire d'affichage"
           time_zone_description: "Fuseau IANA optionnel (ex. 'America/New_York', 'UTC')."
           registration_url: "URL d'inscription externe"
@@ -863,6 +867,9 @@ fr:
           jump_billboards: "Bannières"
           jump_signups: "Inscriptions"
           allow_articles: "Articles autorisés"
+          sidebar_elevation: "Mise en avant (barre latérale)"
+          priority_elevated: "Prioritaire"
+          elevated: "Mis en avant"
           enabled: "Activé"
           disabled: "Désactivé"
           tagged_articles_count:

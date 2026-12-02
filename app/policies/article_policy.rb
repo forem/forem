@@ -96,6 +96,16 @@ class ArticlePolicy < ApplicationPolicy
     elevated_user?
   end
 
+  def admin_mark_as_spam?
+    require_user!
+    elevated_user? && !@record.marked_as_spam?
+  end
+
+  def admin_unmark_as_spam?
+    require_user!
+    elevated_user? && @record.marked_as_spam?
+  end
+
   def allow_tag_adjustment?
     require_user!
     elevated_user? || tag_moderator_eligible?

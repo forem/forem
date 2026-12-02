@@ -2,6 +2,16 @@
 pt:
   views:
     admin:
+      articles:
+        noindex:
+          reason: "Não indexado nos mecanismos de busca: "
+          reasons:
+            unpublished: Não publicado
+            below_minimum_score: Abaixo da pontuação mínima de indexação e não destacado
+            below_minimum_date: Publicado antes da data mínima de indexação
+            negative_score: Pontuação negativa
+            marked_as_spam: "Marcado como spam"
+            unknown: Desconhecido
       dashboard:
         title: Painel de Administração
         welcome: Bem-vindo ao painel de administração
@@ -694,6 +704,7 @@ pt:
             one: "+1 aninhado (ver evento)"
             other: "+%{count} aninhados (ver evento)"
           featured: "Destaque"
+          priority_elevated: "Destaque Prioritário"
           shared_parents:
             one: "Em 1 evento pai"
             other: "Compartilhado em %{count} pais"
@@ -714,6 +725,8 @@ pt:
           current_organization: "Vinculada atualmente: %{name} (/%{slug})"
           allow_articles: "Permitir Artigos"
           allow_articles_description: "Permitir que artigos sejam marcados diretamente neste evento e exibidos na página do evento após o início."
+          priority_elevation: "Destaque Prioritário"
+          priority_elevation_description: "Exibe este evento primeiro (em ordem cronológica) na barra lateral em destaque, acima dos demais eventos em destaque. Ativa automaticamente o destaque."
           time_zone: "Fuso Horário de Exibição"
           time_zone_description: "Fuso IANA opcional (ex.: 'America/New_York', 'UTC')."
           registration_url: "URL de Inscrição Externa"
@@ -771,6 +784,9 @@ pt:
           jump_billboards: "Painéis"
           jump_signups: "Inscrições"
           allow_articles: "Permitir Artigos"
+          sidebar_elevation: "Destaque na barra lateral"
+          priority_elevated: "Destaque Prioritário"
+          elevated: "Em destaque"
           enabled: "Ativado"
           disabled: "Desativado"
           tagged_articles_count:

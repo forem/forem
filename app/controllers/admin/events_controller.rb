@@ -186,6 +186,7 @@ module Admin
         :primary_stream_url,
         :published,
         :elevated,
+        :priority_elevation,
         :allow_articles,
         :start_time,
         :end_time,

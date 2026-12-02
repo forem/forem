@@ -1,6 +1,59 @@
 require "rails_helper"
 
 RSpec.describe Spam::Handler, type: :service do
+  def create(name, *traits, **options)
+    return super(:user, *lightweight_user_traits(traits), profile_image: nil, **options) if name == :user
+
+    case name
+    when :article
+      options = { with_tags: false, with_main_image: false }.merge(options)
+      options[:user] ||= create(:user) unless options.key?(:user_id)
+    when :published_article
+      options = { tag_list: "" }.merge(options)
+      options[:user] ||= create(:user) unless options.key?(:user_id)
+    when :comment
+      options = options.dup
+      options[:user] ||= create(:user) unless options.key?(:user_id)
+      options[:commentable] ||= create(:article) unless options.key?(:commentable_id)
+    end
+
+    super
+  end
+
+  def lightweight_user_traits(traits)
+    filtered = traits.reject { |trait| trait == :with_profile }
+    filtered.unshift(:without_profile) if traits.exclude?(:with_profile) && traits.exclude?(:without_profile)
+    filtered
+  end
+
+  def create_list(name, amount, *traits, **options)
+    if %i[user article published_article comment].include?(name)
+      return Array.new(amount) { create(name, *traits, **options) }
+    end
+
+    super
+  end
+
+  def insert_comments(count, user_id:, commentable_id: nil, commentable_ids: nil,
+                      body_markdown: nil, processed_html: nil, created_at: Time.current, score: 0)
+    now = Time.current
+    offset = SecureRandom.hex(4)
+    rows = Array.new(count) do |i|
+      md = body_markdown ? "#{body_markdown} #{offset}-#{i}" : "Comment #{offset}-#{i}"
+      {
+        user_id: user_id,
+        commentable_type: "Article",
+        commentable_id: commentable_ids ? commentable_ids[i] : commentable_id,
+        body_markdown: md,
+        processed_html: processed_html || "<p>#{md}</p>",
+        score: score,
+        created_at: created_at,
+        updated_at: now
+      }
+    end
+    Comment.insert_all!(rows, returning: %i[id]).rows.flatten
+  end
+
   describe ".handle_article!" do
     subject(:handler) { described_class.handle_article!(article: article) }
 
@@ -434,13 +487,10 @@ RSpec.describe Spam::Handler, type: :service do
             .with(user: article.user, include_user_profile: false).and_return(false)
         end
 
-        it "creates a reaction but does not suspend the user" do
-          expect { handler }.to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
+        it "creates a reaction, does not suspend the user, and returns :spam", :aggregate_failures do
+          expect { expect(handler).to eq(:spam) }
+            .to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
           expect(article.user.reload).not_to be_suspended
-        end
-
-        it "returns :spam" do
-          expect(handler).to eq(:spam)
         end
       end
 
@@ -475,38 +525,26 @@ RSpec.describe Spam::Handler, type: :service do
           end
         end
 
-        it "marks the author as spam without waiting for moderator confirmation" do
-          handler
+        it "marks the author as spam, logs an audit entry, and leaves an automatic_spam note", :aggregate_failures do
+          expect { handler }.to change(auto_spam_notes, :count).by(1)
+
           expect(author.reload).to be_spam
           expect(author).not_to be_suspended
-        end
-
-        it "leaves the author alone when flagged posts are under 75% of their recent posts" do
-          create_list(:article, 2, user: author)
-          handler
-          expect(author.reload).not_to be_spam
-        end
-
-        it "records an audit log on the author" do
-          handler
-
           expect(AuditLog.on_user(author).find_by(slug: "automatic_spam").data)
             .to include("reason" => "repeat_auto_flagged_articles", "flagged_article_count" => 3)
-        end
-
-        it "leaves a note from the mascot explaining why the author was marked as spam" do
-          expect { handler }.to change(auto_spam_notes, :count).by(1)
 
           note = auto_spam_notes.last
           expect(note.author_id).to eq(mascot_user.id)
           expect(note.content).to eq(
             I18n.t("services.spam.article_handler.marked_spam_repeat_auto_flags", count: 3),
           )
+          expect(Note.where(noteable: author, reason: "automatic_suspend")).to be_empty
         end
 
-        it "does not leave an automatic_suspend note" do
+        it "leaves the author alone when flagged posts are under 75% of their recent posts" do
+          create_list(:article, 2, user: author)
           handler
-          expect(Note.where(noteable: author, reason: "automatic_suspend")).to be_empty
+          expect(author.reload).not_to be_spam
         end
 
         it "does not add another note when the author is already marked as spam" do
@@ -653,13 +691,10 @@ RSpec.describe Spam::Handler, type: :service do
             .with(user: article.user, include_user_profile: false).and_return(false)
         end
 
-        it "creates a reaction but does not suspend the user" do
-          expect { handler }.to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
+        it "creates a reaction, does not suspend the user, and returns :spam", :aggregate_failures do
+          expect { expect(handler).to eq(:spam) }
+            .to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
           expect(article.user.reload).not_to be_suspended
-        end
-
-        it "returns :spam" do
-          expect(handler).to eq(:spam)
         end
       end
     end
@@ -698,13 +733,10 @@ RSpec.describe Spam::Handler, type: :service do
             .with(user: article.user, include_user_profile: false).and_return(false)
         end
 
-        it "creates a reaction but does not suspend the user" do
-          expect { handler }.to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
+        it "creates a reaction, does not suspend the user, and returns :spam", :aggregate_failures do
+          expect { expect(handler).to eq(:spam) }
+            .to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
           expect(article.user.reload).not_to be_suspended
-        end
-
-        it "returns :spam" do
-          expect(handler).to eq(:spam)
         end
       end
     end
@@ -962,24 +994,20 @@ RSpec.describe Spam::Handler, type: :service do
       let!(:comment) { create(:comment, body_markdown: "Spammy: <a href=\"https://#{spam_domain}\">spam</a>") }
 
       before do
-        11.times do
-          create(:comment,
-                 created_at: 24.hours.ago,
-                 body_markdown: "<p>I love <a href=\"https://#{spam_domain}\">this site</a></p>")
-        end
-
-        other_spam_comments = Comment.where("processed_html LIKE ?", "%#{spam_domain}%").where.not(id: comment.id)
-        other_spam_comments.limit(9).update_all(score: -101)
+        html = "<p>I love <a href=\"https://#{spam_domain}\">this site</a></p>"
+        insert_comments(9, user_id: comment.user_id, commentable_id: comment.commentable_id,
+                           processed_html: html, created_at: 24.hours.ago, score: -101)
+        insert_comments(2, user_id: comment.user_id, commentable_id: comment.commentable_id,
+                           processed_html: html, created_at: 24.hours.ago, score: 0)
       end
 
-      it "returns :spam" do
+      it "returns :spam without triggering RateLimit or AI checks", :aggregate_failures do
+        allow(Settings::RateLimit).to receive(:trigger_spam_for?)
+        allow(Ai::CommentCheck).to receive(:new)
+
         expect(handler).to eq(:spam)
-      end
-
-      it "does not trigger RateLimit or AI checks" do
-        expect(Settings::RateLimit).not_to receive(:trigger_spam_for?)
-        expect(Ai::CommentCheck).not_to receive(:new)
-        handler
+        expect(Settings::RateLimit).not_to have_received(:trigger_spam_for?)
+        expect(Ai::CommentCheck).not_to have_received(:new)
       end
 
       context "for a first-time offender" do
@@ -995,6 +1023,7 @@ RSpec.describe Spam::Handler, type: :service do
     context "when domain-based check has no false positives" do
       let(:spam_domain) { "not-really-spam-dot-com" }
       let!(:comment) { create(:comment, body_markdown: "Check this: <a href=\"https://#{spam_domain}\">link</a>") }
+      let(:domain_html) { "<p><a href=\"https://#{spam_domain}\">link</a></p>" }
 
       before do
         # Ensure other spam checks are off
@@ -1002,50 +1031,43 @@ RSpec.describe Spam::Handler, type: :service do
         allow(Ai::CommentCheck).to receive_message_chain(:new, :spam?).and_return(false)
       end
 
-      it "does not trigger spam if there are exactly 10 other comments" do
-        10.times do
-          create(:comment, created_at: 24.hours.ago,
-                           body_markdown: "<a href=\"https://#{spam_domain}\">link</a>")
-        end
+      it "does not trigger spam if there are exactly 10 other comments", :aggregate_failures do
         # Make all 10 low-scoring (100%), but the count is not > 10
-        Comment.where("processed_html LIKE ?", "%#{spam_domain}%").where.not(id: comment.id).update_all(score: -101)
+        insert_comments(10, user_id: comment.user_id, commentable_id: comment.commentable_id,
+                            processed_html: domain_html, created_at: 24.hours.ago, score: -101)
 
-        expect(handler).to eq(:not_spam)
-        expect { handler }.not_to(change { Reaction.count })
+        expect { expect(handler).to eq(:not_spam) }.not_to change(Reaction, :count)
       end
 
       it "does not trigger spam if 80% or fewer comments are low-scoring" do
-        # Create 15 other comments
-        15.times do
-          create(:comment, created_at: 24.hours.ago,
-                           body_markdown: "<a href=\"https://#{spam_domain}\">link</a>")
-        end
-        # Make 12 of them (exactly 80%) low-scoring. The threshold is > 80%.
-        Comment.where("processed_html LIKE ?", "%#{spam_domain}%").where.not(id: comment.id).limit(12).update_all(score: -101)
+        # Make 12 of 15 (exactly 80%) low-scoring. The threshold is > 80%.
+        insert_comments(12, user_id: comment.user_id, commentable_id: comment.commentable_id,
+                            processed_html: domain_html, created_at: 24.hours.ago, score: -101)
+        insert_comments(3, user_id: comment.user_id, commentable_id: comment.commentable_id,
+                           processed_html: domain_html, created_at: 24.hours.ago, score: 0)
 
         expect(handler).to eq(:not_spam)
       end
 
       it "does not trigger spam if comments are older than 48 hours" do
-        11.times do
-          # These comments are outside the 48-hour window
-          create(:comment, created_at: 50.hours.ago,
-                           body_markdown: "<a href=\"https://#{spam_domain}\">link</a>")
-        end
-        Comment.where("processed_html LIKE ?", "%#{spam_domain}%").where.not(id: comment.id).update_all(score: -101)
+        # These comments are outside the 48-hour window
+        insert_comments(11, user_id: comment.user_id, commentable_id: comment.commentable_id,
+                            processed_html: domain_html, created_at: 50.hours.ago, score: -101)
 
         expect(handler).to eq(:not_spam)
       end
 
       it "does not trigger a domain check if the domain is not in a link" do
         # This comment has no <a> tag, so extract_first_domain_from will return nil
-        non_link_comment = create(:comment, body_markdown: "I heard that #{spam_domain} is a cool site.")
+        non_link_comment = create(:comment, user: comment.user, commentable: comment.commentable,
+                                            body_markdown: "I heard that #{spam_domain} is a cool site.")
 
         expect(described_class.handle_comment!(comment: non_link_comment)).to eq(:not_spam)
       end
 
       it "handles malformed mailto links without raising URI::InvalidComponentError" do
-        malformed_mailto_comment = create(:comment, body_markdown: "[email](mailto:user@)")
+        malformed_mailto_comment = create(:comment, user: comment.user, commentable: comment.commentable,
+                                                    body_markdown: "[email](mailto:user@)")
 
         expect(described_class.handle_comment!(comment: malformed_mailto_comment)).to eq(:not_spam)
       end
@@ -1116,7 +1138,7 @@ RSpec.describe Spam::Handler, type: :service do
 
     context "when the comment already sent notifications" do
       let(:recipient) { create(:user) }
-      let(:other_comment) { create(:comment) }
+      let(:other_comment) { create(:comment, user: comment.user, commentable: comment.commentable) }
       let(:mention) { create(:mention, mentionable: comment, user: recipient) }
 
       before do
@@ -1197,9 +1219,12 @@ RSpec.describe Spam::Handler, type: :service do
         allow(comment).to receive(:processed_html).and_return("<a href=\"spam.com\">spam</a>")
         allow(Ai::CommentCheck).to receive(:new).with(comment)
           .and_return(instance_double(Ai::CommentCheck, spam?: true))
-        create_list(:comment, 2, user: commenter).each do |earlier|
-          create(:reaction, user: mascot_user, reactable: earlier, category: "vomit")
-        end
+        now = Time.current
+        earlier_ids = insert_comments(2, user_id: commenter.id, commentable_id: comment.commentable_id)
+        Reaction.insert_all!(earlier_ids.map do |id|
+          { user_id: mascot_user.id, reactable_id: id, reactable_type: "Comment",
+            category: "vomit", status: "valid", created_at: now, updated_at: now }
+        end)
       end
 
       it "marks the commenter as spam without waiting for moderator confirmation" do
@@ -1231,16 +1256,19 @@ RSpec.describe Spam::Handler, type: :service do
       end
 
       it "leaves active commenters alone when the flags are under half of their recent comments" do
-        create_list(:comment, 4, user: commenter)
+        insert_comments(4, user_id: commenter.id, commentable_id: comment.commentable_id)
         handler
         expect(commenter.reload).not_to be_spam
       end
 
       it "marks the commenter as spam at 10 flags whatever their share" do
-        create_list(:comment, 7, user: commenter).each do |earlier|
-          create(:reaction, user: mascot_user, reactable: earlier, category: "vomit")
-        end
-        11.times { create(:comment, user: commenter) } # 10 flags on 21 comments
+        now = Time.current
+        flagged_ids = insert_comments(7, user_id: commenter.id, commentable_id: comment.commentable_id)
+        Reaction.insert_all!(flagged_ids.map do |id|
+          { user_id: mascot_user.id, reactable_id: id, reactable_type: "Comment",
+            category: "vomit", status: "valid", created_at: now, updated_at: now }
+        end)
+        insert_comments(11, user_id: commenter.id, commentable_id: comment.commentable_id) # 10 flags on 21 comments
         handler
         expect(commenter.reload).to be_spam
       end
@@ -1251,7 +1279,7 @@ RSpec.describe Spam::Handler, type: :service do
       let!(:comment) { create(:comment, user: commenter) }
 
       before do
-        20.times { create(:comment, user: commenter) }
+        insert_comments(20, user_id: commenter.id, commentable_ids: (1..20).map { |i| comment.commentable_id + i })
         allow(Ai::CommentCheck).to receive(:new)
       end
 
@@ -1369,6 +1397,8 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when using :more_rigorous_user_profile_spam_checking but there spam in the summary" do
+      let!(:user) { create(:user, :with_profile) }
+
       before do
         user.profile.update(summary: "Please Not This")
         allow(FeatureFlag).to receive(:enabled?).with(:more_rigorous_user_profile_spam_checking).and_return(true)
@@ -1434,29 +1464,26 @@ RSpec.describe Spam::Handler, type: :service do
 
     context "when user has more than 3 published comments" do
       before do
-        create_list(:comment, 4, user: user)
+        insert_comments(4, user_id: user.id, commentable_id: 1)
       end
 
       it "skips without reactions" do
-        expect(handler).to eq(:skipped)
-        expect { handler }.not_to(change { Reaction.count })
+        expect { expect(handler).to eq(:skipped) }.not_to change(Reaction, :count)
       end
     end
 
     context "when label is clear_and_obvious_spam" do
+      let!(:user) { create(:user, :with_profile) }
+
       before do
         allow(Ai::ProfileModerationLabeler).to receive_message_chain(:new, :label).and_return("clear_and_obvious_spam")
       end
 
-      it "adds spam role and reaction" do
-        expect { handler }.to change { Reaction.where(reactable: user, category: "vomit").count }.by(1)
-        expect(user.reload).to be_spam
-      end
-
-      it "records an audit log on the user with the flagged profile" do
+      it "adds spam role, reacts, and records an audit log with the flagged profile", :aggregate_failures do
         user.profile.update_columns(summary: "I turn your online presence into revenue.")
 
-        handler
+        expect { handler }.to change { Reaction.where(reactable: user, category: "vomit").count }.by(1)
+        expect(user.reload).to be_spam
 
         log = AuditLog.on_user(user).find_by(category: "spam.automatic_block")
         expect(log.user_id).to eq(mascot_user.id)
@@ -1467,21 +1494,18 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when label is clear_and_obvious_harmful" do
+      let!(:user) { create(:user, :with_profile) }
+
       before do
         allow(Ai::ProfileModerationLabeler).to receive_message_chain(:new, :label).and_return("clear_and_obvious_harmful")
       end
 
-      it "suspends and reacts with a note" do
+      it "suspends, reacts with a note, and records the profile snapshot in the audit log", :aggregate_failures do
+        user.profile.update_columns(summary: "Harmful summary")
+
         expect { handler }.to change { Reaction.where(reactable: user, category: "vomit").count }.by(1)
         expect(user.reload).to be_suspended
         expect(Note.where(noteable: user, reason: "automatic_suspend").count).to eq(1)
-      end
-
-      it "records the profile moderation label and profile snapshot in the audit log" do
-        user.profile.update_columns(summary: "Harmful summary")
-
-        handler
-
         expect(AuditLog.on_user(user).find_by(slug: "automatic_suspended").data)
           .to include("reason" => "profile_moderation", "label" => "clear_and_obvious_harmful",
                       "summary" => "Harmful summary")
