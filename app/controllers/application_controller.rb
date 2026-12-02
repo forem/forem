@@ -524,6 +524,12 @@ class ApplicationController < ActionController::Base
 
   private
 
+  # Page number from the query string. Array and hash values (`page[]=1`) are not
+  # numbers, so they fall back to the first page instead of raising on `to_i`.
+  def page_number_param
+    params[:page].is_a?(String) ? params[:page].to_i : 1
+  end
+
   def redirect_custom_domain_non_profile_pages
     org = custom_domain_org
     return unless org.present?

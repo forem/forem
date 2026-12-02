@@ -16,6 +16,13 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
         end
 
         context "with caching headers" do
+          it "treats a non-scalar page param as the first page" do
+            article
+            get "/t/#{tag.name}", params: { page: [2] }
+
+            expect(response).to have_http_status(:ok)
+          end
+
           it "renders page and sets proper headers", :aggregate_failures do
             article
             get "/t/#{tag.name}"

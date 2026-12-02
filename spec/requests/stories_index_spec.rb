@@ -34,6 +34,12 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET stories index" do
+    it "treats a non-scalar page param as the first page" do
+      get "/", params: { page: [2] }
+
+      expect(response).to have_http_status(:ok)
+    end
+
     it "preserves the configured Discover preload for visibility acknowledgements" do
       sign_in user
       allow(Settings::UserExperience).to receive(:feed_strategy).and_return("configured")
