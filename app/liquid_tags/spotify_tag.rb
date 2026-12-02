@@ -3,7 +3,7 @@ class SpotifyTag < LiquidTagBase
   # Spotify share links can carry a locale segment (/intl-de/, /intl-pt-br/),
   # embed codes use /embed/, and older playlist links use /user/<name>/.
   # rubocop:disable Layout/LineLength
-  REGISTRY_REGEXP = %r{https?://(?:open\.spotify\.com/)(?:intl-[a-z]{2,3}(?:-[a-z]{2,4})?/)?(?:embed/)?(?:user/[\w.-]+/)?(?<type>track|artist|playlist|album|episode|show)/(?<id>\w{,22})(?:\?si=[\w-]+)?}
+  REGISTRY_REGEXP = %r{https?://(?:open\.spotify\.com/)(?:intl-[a-z]{2,3}(?:-[a-z]{2,4})?/)?(?:embed/)?(?:user/[\w.-]+/)?(?<type>track|artist|playlist|album|episode|show)/(?<id>\w{,22})(?:/(?<video>video))?(?:\?si=[\w-]+)?}
   # rubocop:enable Layout/LineLength
   URI_REGEXP = /\A(?:spotify):(?<type>track|artist|playlist|album|episode|show):(?<id>\w{22})\Z/
   # legacy support: spotify:user:<username>:playlist:<id>
@@ -18,11 +18,13 @@ class SpotifyTag < LiquidTagBase
     episode: 232,
     show: 232
   }.freeze
+  VIDEO_HEIGHT = 351
 
   def initialize(_tag_name, input, _parse_context)
     super
-    @type, @id = parse_input(strip_tags(input))
-    @height = TYPE_HEIGHT[@type.to_sym]
+    @type, @id, video = parse_input(strip_tags(input))
+    @video = video.present? && @type == "episode"
+    @height = @video ? VIDEO_HEIGHT : TYPE_HEIGHT[@type.to_sym]
   end
 
   def render(_context)
@@ -31,7 +33,8 @@ class SpotifyTag < LiquidTagBase
       locals: {
         type: @type,
         id: @id,
-        height: @height
+        height: @height,
+        video: @video
       },
     )
   end
@@ -42,7 +45,7 @@ class SpotifyTag < LiquidTagBase
     match = pattern_match_for(input, REGEXP_OPTIONS)
     raise StandardError, I18n.t("liquid_tags.spotify_tag.invalid_spotify_uri") unless match
 
-    [match[:type], match[:id]]
+    [match[:type], match[:id], (match[:video] if match_has_named_capture_group?(match, "video"))]
   end
 end
 
