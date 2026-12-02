@@ -92,6 +92,15 @@ RSpec.shared_examples "Taggable" do
       expect(articles.to_a).to eq(described_class.tagged_with(%i[includeme please]).to_a)
     end
 
+    it "treats regular expression characters in the tag as plain text" do
+      create(object, tag_list: "ruby")
+
+      expect(described_class.cached_tagged_with("(").to_a).to be_empty
+      expect(described_class.cached_tagged_with("c++").to_a).to be_empty
+      expect(described_class.cached_tagged_with("r.by").to_a).to be_empty
+      expect(described_class.cached_tagged_with("nope|ruby").to_a).to be_empty
+    end
+
     it "uses native GIN bounds natively bridging array operations cleanly when OPTIMIZED_TAGGABLE_QUERY is enabled" do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("OPTIMIZED_TAGGABLE_QUERY").and_return("true")
