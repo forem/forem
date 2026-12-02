@@ -143,11 +143,11 @@ GEM
       smart_properties
     bigdecimal (3.3.1)
     bindex (0.8.1)
-    blazer (2.6.5)
-      activerecord (>= 5)
-      chartkick (>= 3.2)
-      railties (>= 5)
-      safely_block (>= 0.1.1)
+    blazer (3.5.2)
+      activerecord (>= 7.2)
+      csv
+      railties (>= 7.2)
+      safely_block (>= 1)
     bootsnap (1.26.2)
       msgpack (~> 1.5)
     brakeman (8.1.0)
@@ -185,7 +185,6 @@ GEM
       carrierwave
       fastimage
     cgi (0.3.7)
-    chartkick (4.2.1)
     cld3 (3.6.0)
     cloudinary (1.29.0)
       aws_cf_signer
@@ -953,7 +952,7 @@ GEM
       jquery-fileupload-rails (~> 0.4.1)
       rails (>= 3.1)
       sass-rails (>= 3.1)
-    safely_block (0.4.0)
+    safely_block (1.0.0)
     sanitize (7.0.0)
       crass (~> 1.0.2)
       nokogiri (>= 1.16.8)
@@ -1160,7 +1159,7 @@ DEPENDENCIES
   analytics-ruby (~> 2.5)
   ancestry (~> 5.1)
   better_errors (~> 2.9)
-  blazer (~> 2.6)
+  blazer (~> 3.5)
   bootsnap (>= 1.26.2)
   brakeman (~> 8.1)
   bullet (~> 8.0)
