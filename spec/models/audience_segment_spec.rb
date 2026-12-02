@@ -124,6 +124,51 @@ RSpec.describe AudienceSegment do
       segment.segmented_users.create!(user: user)
       expect(segment.user_count).to eq(1)
     end
+
+    it "uses cached system user counts for automatic segments" do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      system_segment = create(:audience_segment, type_of: :trusted, name: nil)
+      system_segment.segmented_users.create!(user: user)
+
+      expect(described_class.find(system_segment.id).user_count).to eq(1)
+      expect(memory_store.read(described_class::SYSTEM_USER_COUNTS_CACHE_KEY)).to eq(system_segment.id => 1)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("segmented_users") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        expect(described_class.find(system_segment.id).user_count).to eq(1)
+      end
+      expect(queries).to be_empty
+    end
+  end
+
+  describe ".with_cached_user_counts" do
+    it "returns manual and system segments ordered by name (nulls last), type_of, id with cached system counts" do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      user = create(:user)
+      manual_b = create(:audience_segment, name: "Beta Group")
+      manual_a = create(:audience_segment, name: "Alpha Group")
+      system_segment = create(:audience_segment, type_of: :trusted, name: nil)
+      manual_a.segmented_users.create!(user: user)
+      system_segment.segmented_users.create!(user: user)
+
+      segments = described_class.with_cached_user_counts
+      expect(segments.map(&:id)).to eq([manual_a.id, manual_b.id, system_segment.id])
+      expect(segments.map(&:user_count)).to eq([1, 0, 1])
+
+      # Subsequent calls hit the cache for system segments and only count manual segments
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("segmented_users") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        cached_segments = described_class.with_cached_user_counts
+        expect(cached_segments.detect { |s| s.id == system_segment.id }.user_count).to eq(1)
+      end
+      expect(queries.none? { |sql| sql.include?("GROUP BY") }).to be(true)
+    end
   end
 
   describe "destruction guards" do
