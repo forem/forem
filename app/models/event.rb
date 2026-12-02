@@ -171,7 +171,8 @@ class Event < ApplicationRecord
   def body_html
     return processed_html.html_safe if body_markdown.present? && processed_html.present? # rubocop:disable Rails/OutputSafety
 
-    ActionController::Base.helpers.simple_format(description)
+    ForemNative.simple_format_html(description)&.html_safe || # rubocop:disable Rails/OutputSafety
+      ActionController::Base.helpers.simple_format(description)
   end
 
   def path

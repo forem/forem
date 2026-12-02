@@ -266,6 +266,9 @@ module ApplicationHelper
   end
 
   def sanitized_sidebar(text)
+    sanitized = ForemNative.sanitized_sidebar(text)
+    return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
     ActionController::Base.helpers.sanitize simple_format(text),
                                             tags: MarkdownProcessor::AllowedTags::SIDEBAR
   end

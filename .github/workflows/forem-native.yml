@@ -52,7 +52,11 @@ on:
       - "app/views/shared/_billboard.html.erb"
       - "app/views/sitemaps/**"
       - "app/views/stories/feeds/show.json.jbuilder"
+      - "app/views/stories/tagged_articles/index.html.erb"
+      - "app/views/users/_comments_section.html.erb"
       - "app/views/users/show.html.erb"
+      - "app/view_objects/data_info.rb"
+      - "app/mailers/notify_mailer.rb"
       - "app/lib/black_box.rb"
       - "app/lib/middlewares/metal_telemetry_fast_path.rb"
       - "app/lib/redcarpet/render/html_rouge.rb"
@@ -69,8 +73,10 @@ on:
       - "app/models/article_activity.rb"
       - "app/models/comment.rb"
       - "app/models/concerns/processed_html_finalizable.rb"
+      - "app/models/event.rb"
       - "app/models/reaction.rb"
       - "app/queries/billboards/filtered_ads_query.rb"
+      - "app/sanitizers/comment_email_scrubber.rb"
       - "app/sanitizers/feed_markdown_scrubber.rb"
       - "app/sanitizers/rendered_markdown_scrubber.rb"
       - "app/sanitizers/svg_icon_scrubber.rb"
@@ -504,6 +510,9 @@ jobs:
             raise "Unexpected svg_safe_attribute_value!" unless ForemNative.svg_safe_attribute_value("xmlns", "http://www.w3.org/2000/svg") == true && ForemNative.svg_safe_attribute_value("fill", "javascript:alert(1)") == false && ForemNative.svg_safe_attribute_value("fill", "caféjavascript:alert(1)").nil?
             raise "Unexpected sanitize_svg_icon!" unless ForemNative.sanitize_svg_icon("<svg viewbox=\"0 0 24 24\" onload=\"1\"><clippath id=\"c\"><path d=\"M0 0\"/></clippath></svg>") == "<svg viewBox=\"0 0 24 24\"><clipPath id=\"c\"><path d=\"M0 0\"></path></clipPath></svg>" && ForemNative.sanitize_svg_icon("<svg><path.foo/></svg>").nil?
             raise "Unexpected valid_svg_icon!" unless ForemNative.valid_svg_icon("<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0\"/></svg>") == true && ForemNative.valid_svg_icon("<svg onload=\"1\"></svg>") == false && ForemNative.valid_svg_icon("<svg></svg>&#32;").nil? && ForemNative.valid_svg_icon("<body><svg></svg></body>").nil?
+            raise "Unexpected simple_format_html!" unless ForemNative.simple_format_html("Line 1\nLine 2\n\nPara 2") == "<p>Line 1\n<br />Line 2</p>\n\n<p>Para 2</p>" && ForemNative.simple_format_html(nil) == "<p></p>"
+            raise "Unexpected sanitized_sidebar!" unless ForemNative.sanitized_sidebar("Hello <b>world</b>\nLine 2") == "<p>Hello <b>world</b>\n<br>Line 2</p>" && ForemNative.sanitized_sidebar("<p>Nested</p>").nil?
+            raise "Unexpected sanitize_comment_email!" unless ForemNative.sanitize_comment_email("<p><strong></strong>Hello <a href=\"https://dev.to\" class=\"x\">DEV</a></p><script>alert(1)</script>") == "<p>Hello <a href=\"https://dev.to\">DEV</a></p>" && ForemNative.sanitize_comment_email("<iframe><a href=\"https://evil.example\">click</a></iframe>").nil?
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 
