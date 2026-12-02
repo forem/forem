@@ -667,4 +667,63 @@ RSpec.describe AnalyticsService, type: :service do
       expect(fallback_service.dashboard_json).to eq(native_dashboard_json)
     end
   end
+
+  describe "unpublished and draft articles" do
+    let(:org) { create(:organization) }
+
+    it "retains historical activity for previously published unpublished articles across user and org scopes",
+       :aggregate_failures do
+      unpublished_post = create(:article, :past, user: user, organization: org, past_published_at: 3.days.ago,
+                                                 with_tags: false, with_main_image: false)
+      create(:page_view, article: unpublished_post, counts_for_number_of_views: 12)
+      create(:reaction, reactable: unpublished_post, category: :like)
+      create(:comment, commentable: unpublished_post, score: 2)
+      unpublished_post.update_columns(published: false, page_views_count: 12)
+
+      never_published_draft = create(:unpublished_article, user: user, organization: org)
+      create(:page_view, article: never_published_draft, counts_for_number_of_views: 99)
+      never_published_draft.update_columns(page_views_count: 99)
+
+      scheduled_post = create(:article, user: user, organization: org, published: true,
+                                        published_at: 2.days.from_now, with_tags: false, with_main_image: false)
+      create(:page_view, article: scheduled_post, counts_for_number_of_views: 99)
+      scheduled_post.update_columns(page_views_count: 99)
+
+      user_totals = described_class.new(user).totals
+      expect(user_totals.dig(:page_views, :total)).to eq(12)
+      expect(user_totals.dig(:reactions, :total)).to eq(1)
+      expect(user_totals.dig(:comments, :total)).to eq(1)
+
+      org_totals = described_class.new(org).totals
+      expect(org_totals.dig(:page_views, :total)).to eq(12)
+
+      article_service = described_class.new(user, article_id: unpublished_post.id, default_start_to_floor: true)
+      expect(article_service.totals.dig(:page_views, :total)).to eq(12)
+      expect(article_service.start_date_floor).to eq(unpublished_post.published_at.to_date)
+
+      org_article_service = described_class.new(org, article_id: unpublished_post.id, default_start_to_floor: true)
+      expect(org_article_service.totals.dig(:page_views, :total)).to eq(12)
+    end
+
+    it "uses created_at as start_date_floor for never-published drafts and scheduled articles", :aggregate_failures do
+      draft = create(:unpublished_article, user: user)
+      draft.update_columns(created_at: 2.days.ago)
+
+      scheduled = create(:article, user: user, published: true, published_at: 3.days.from_now,
+                                   with_tags: false, with_main_image: false)
+      scheduled.update_columns(created_at: 1.day.ago)
+
+      draft_service = described_class.new(user, article_id: draft.id, default_start_to_floor: true)
+      expect(draft_service.start_date_floor).to eq(draft.created_at.to_date)
+      expect(draft_service.totals.dig(:page_views, :total)).to eq(0)
+
+      scheduled_service = described_class.new(user, article_id: scheduled.id, default_start_to_floor: true)
+      expect(scheduled_service.start_date_floor).to eq(scheduled.created_at.to_date)
+
+      other_user = create(:user, :without_profile, profile_image: nil)
+      expect { described_class.new(other_user, article_id: draft.id) }.to raise_error(
+        ArgumentError, I18n.t("services.analytics_service.no_stats")
+      )
+    end
+  end
 end

@@ -259,19 +259,21 @@ class AnalyticsService
   end
 
   def load_article_scope
-    @article_data = Article.published.from_subforem.where("#{user_or_org.class.name.downcase}_id" => user_or_org.id)
+    owner_scope = Article.from_subforem.where("#{user_or_org.class.name.downcase}_id" => user_or_org.id)
     if @article_id
-      @article_data = @article_data.where(id: @article_id)
-      row = @article_data.pick(:id, :user_id, :published_at)
+      @article_data = owner_scope.where(id: @article_id)
+      row = @article_data.pick(:id, :user_id, :published_at, :created_at)
 
-      # check article_id is published and belongs to the user/org
+      # check article_id belongs to the user/org
       raise ArgumentError, I18n.t("services.analytics_service.no_stats") unless row
 
-      id, user_id, published_at = row
+      id, user_id, published_at, created_at = row
       @article_ids = [id]
       @author_ids = [user_id]
       @article_published_at = published_at
+      @article_created_at = created_at
     else
+      @article_data = owner_scope.ever_published
       @article_ids = @article_data.ids
       @author_ids = user_or_org.is_a?(User) ? [user_or_org.id] : @article_data.distinct.pluck(:user_id)
     end
@@ -797,15 +799,27 @@ class AnalyticsService
   end
 
   def scope_floor_at
-    return article_published_at if article_id && article_published_at
+    return article_floor_at if article_id && article_floor_at
 
     owner_registered_at
+  end
+
+  def article_floor_at
+    return article_published_at if article_published_at && article_published_at <= Time.current
+
+    article_created_at
   end
 
   def article_published_at
     return @article_published_at if defined?(@article_published_at)
 
     @article_published_at = Article.where(id: article_id).pick(:published_at)
+  end
+
+  def article_created_at
+    return @article_created_at if defined?(@article_created_at)
+
+    @article_created_at = Article.where(id: article_id).pick(:created_at)
   end
 
   # SQL expression used to bucket created_at into either a daily date or the

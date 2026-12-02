@@ -540,6 +540,9 @@ class Article < ApplicationRecord
     where(published: true)
       .where("published_at <= ?", Time.current)
   }
+  scope :ever_published, lambda {
+    where("published_at <= ?", Time.current)
+  }
   scope :unpublished, -> { where(published: false) }
 
   scope :full_posts, -> { where(type_of: :full_post) }
@@ -790,6 +793,10 @@ class Article < ApplicationRecord
 
   def scheduled?
     published_at? && published_at.future?
+  end
+
+  def ever_published?
+    published_at? && !scheduled?
   end
 
   def search_id
