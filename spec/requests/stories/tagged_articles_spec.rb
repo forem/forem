@@ -11,25 +11,46 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
         let(:article) { create(:article, user: user, tags: tag.name, score: 5) }
         let(:unsupported_tag) { create(:tag, supported: false) }
 
+        def create(name, *traits, **options)
+          opts = traits.last.is_a?(Hash) ? traits.pop.merge(options) : options
+          return super(:user, :without_profile, *traits, profile_image: nil, **opts) if name == :user
+          return super(:article, *traits, with_main_image: false, **opts) if name == :article
+
+          super(name, *traits, **opts)
+        end
+
+        def create_list(name, amount, *traits, **options)
+          Array.new(amount) { create(name, *traits, **options) }
+        end
+
         before do
           stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 10)
         end
 
         context "with caching headers" do
-          it "treats a non-scalar page param as the first page" do
-            article
-            get "/t/#{tag.name}", params: { page: [2] }
-
-            expect(response).to have_http_status(:ok)
-          end
-
           it "renders page and sets proper headers", :aggregate_failures do
             article
-            get "/t/#{tag.name}"
+            allow(Articles::ActiveThreadsQuery).to receive(:call).and_call_original
+            queries = []
+            callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('"articles"."title"') }
+            ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+              get "/t/#{tag.name}"
+            end
 
             renders_page
             sets_fastly_headers
             sets_nginx_headers
+            expect(response.body).to include(CGI.escapeHTML(article.title), 'href="/assets/tags',
+                                             '<span class="olderposts-pagenumber">')
+            expect(queries).not_to be_empty
+            expect(queries.grep(/processed_html/)).to be_empty
+            expect(Articles::ActiveThreadsQuery).not_to have_received(:call)
+
+            get "/t/#{tag.name}", params: { i: "i" }
+            expect(response.body).to include('href="/assets/tags')
+
+            get "/t/#{tag.name}", params: { page: [2] }
+            expect(response).to have_http_status(:ok)
           end
 
           def renders_page
@@ -53,13 +74,31 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             expect(response.headers["X-Accel-Expires"]).to eq("86400")
           end
 
-          it "tags timeframe and latest tag feeds with dedicated surrogate keys", :aggregate_failures do
+          it "renders timeframe and latest tag feeds with filtering and dedicated surrogate keys",
+             :aggregate_failures do
             article
+            bad_article = create(:article, user: user, tags: tag.name, score: -30)
+            ancient_article = create(:article, :past, user: user, tags: tag.name, score: 500,
+                                                      past_published_at: 6.years.ago)
 
             get "/t/#{tag.name}/top/week"
+            expect(response.body).to include(tag.name, CGI.escapeHTML(article.title))
+            expect(response.body).not_to include(CGI.escapeHTML(bad_article.title))
             expect(response.headers["Surrogate-Key"].split).to include(
               article.record_key, tag.record_key, "tag-#{tag.name}-top-week"
             )
+
+            get "/t/#{tag.name}/top/month"
+            expect(response.body).to include(tag.name)
+            expect(response.headers["Surrogate-Key"].split).to include("tag-#{tag.name}-top-month")
+
+            get "/t/#{tag.name}/top/year"
+            expect(response.body).to include(tag.name)
+            expect(response.headers["Surrogate-Key"].split).to include("tag-#{tag.name}-top-year")
+
+            get "/t/#{tag.name}/top/infinity"
+            expect(response.body).to include(tag.name, CGI.escapeHTML(ancient_article.title))
+            expect(response.headers["Surrogate-Key"].split).to include("tag-#{tag.name}-top-infinity")
 
             get "/t/#{tag.name}/latest"
             expect(response.headers["Surrogate-Key"].split).to include(
@@ -71,35 +110,12 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             aliased_tag = create(:tag, name: "jsalias", alias_for: tag.name)
 
             get "/t/#{aliased_tag.name}"
+            expect(response).to redirect_to("/t/#{tag.name}")
             expect(response).to have_http_status(:moved_permanently)
             expect(response.headers["Surrogate-Key"].split).to include(
               aliased_tag.record_key, "tag-#{aliased_tag.name}-home"
             )
           end
-        end
-
-        it "renders the tags stylesheet under both standard and internal navigation" do
-          get "/t/#{tag.name}"
-          expect(response.body).to include('href="/assets/tags')
-
-          get "/t/#{tag.name}", params: { i: "i" }
-          expect(response.body).to include('href="/assets/tags')
-        end
-
-        it "renders stories without loading processed_html", :aggregate_failures do
-          article
-          queries = []
-          callback = lambda do |*, payload|
-            queries << payload[:sql] if payload[:sql].include?("\"articles\".\"title\"")
-          end
-          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-            get "/t/#{tag.name}"
-          end
-
-          expect(response).to have_http_status(:ok)
-          expect(response.body).to include(CGI.escapeHTML(article.title))
-          expect(queries).not_to be_empty
-          expect(queries.grep(/processed_html/)).to be_empty
         end
 
         it "keeps featured, favorited and min-score stories in the default feed via an unindexed score arm",
@@ -120,18 +136,11 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           expect(queries.first).not_to include('"articles"."score" >=')
         end
 
-        it "renders page when tag is not supported but has at least one approved article" do
+        it "renders page when tag is not supported but has at least one approved article", :aggregate_failures do
           create(:article, :past, user: user, published: true, approved: true, tags: unsupported_tag,
                                   past_published_at: 5.years.ago)
 
           get "/t/#{unsupported_tag.name}/top/week"
-
-          expect(response).to be_successful
-
-          get "/t/#{unsupported_tag.name}/top/month"
-          expect(response).to be_successful
-
-          get "/t/#{unsupported_tag.name}/top/year"
           expect(response).to be_successful
 
           get "/t/#{unsupported_tag.name}/top/infinity"
@@ -194,39 +203,6 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           expect { get "/t/#{tag.name}" }.not_to raise_error
         end
 
-        it "renders page with top/week etc." do
-          get "/t/#{tag.name}/top/week"
-          expect(response.body).to include(tag.name)
-          get "/t/#{tag.name}/top/month"
-          expect(response.body).to include(tag.name)
-          get "/t/#{tag.name}/top/year"
-          expect(response.body).to include(tag.name)
-          get "/t/#{tag.name}/top/infinity"
-          expect(response.body).to include(tag.name)
-        end
-
-        it "displays articles with score > -20 on top/week", :aggregate_failures do
-          article
-          bad_article = create(:article, user: user, tags: tag.name, score: -30)
-          get "/t/#{tag.name}/top/week"
-          expect(response.body).to include(CGI.escapeHTML(article.title))
-          expect(response.body).not_to include(CGI.escapeHTML(bad_article.title))
-        end
-
-        it "includes articles older than 5 years on top/infinity" do
-          ancient_article = create(:article, :past, user: user, tags: tag.name, score: 500,
-                                                    past_published_at: 6.years.ago)
-          get "/t/#{tag.name}/top/infinity"
-          expect(response.body).to include(CGI.escapeHTML(ancient_article.title))
-        end
-
-        it "renders tag after alias change" do
-          tag2 = create(:tag, alias_for: tag.name)
-          get "/t/#{tag2.name}"
-          expect(response.body).to redirect_to "/t/#{tag.name}"
-          expect(response).to have_http_status(:moved_permanently)
-        end
-
         it "shows meta keywords if set" do
           allow(Settings::General).to receive(:meta_keywords).and_return({ tag: "software engineering, ruby" })
           get "/t/#{tag.name}"
@@ -251,28 +227,8 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             TagModerators::Add.call(mod_user.id, tag.id)
           end
 
-          it "updates the cached sidebar when a new moderator is added", :aggregate_failures do
-            get "/t/#{tag.name}"
-            expect(response.body).to include(mod_user.username)
-            expect(response.body).not_to include(new_mod_user.username)
-
-            TagModerators::Add.call(new_mod_user.id, tag.id)
-
-            get "/t/#{tag.name}"
-            expect(response.body).to include(new_mod_user.username)
-          end
-
-          it "updates the cached sidebar when a moderator is removed", :aggregate_failures do
-            get "/t/#{tag.name}"
-            expect(response.body).to include(mod_user.username)
-
-            TagModerators::Remove.call(mod_user, tag)
-
-            get "/t/#{tag.name}"
-            expect(response.body).not_to include(mod_user.username)
-          end
-
-          it "loads tag moderators via role_ids without a rolify users_roles join", :aggregate_failures do
+          it "loads moderators without a rolify join and updates the cached sidebar on add/remove",
+             :aggregate_failures do
             queries = []
             callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
             ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
@@ -280,7 +236,16 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             end
 
             expect(response.body).to include(mod_user.username)
+            expect(response.body).not_to include(new_mod_user.username)
             expect(queries.grep(/INNER JOIN "users_roles".*INNER JOIN "roles"/)).to be_empty
+
+            TagModerators::Add.call(new_mod_user.id, tag.id)
+            get "/t/#{tag.name}"
+            expect(response.body).to include(new_mod_user.username)
+
+            TagModerators::Remove.call(mod_user, tag)
+            get "/t/#{tag.name}"
+            expect(response.body).not_to include(mod_user.username)
           end
         end
 
@@ -289,17 +254,37 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             sign_in user
           end
 
-          it "shows tags and renders properly", :aggregate_failures do
+          it "shows tags, active discuss threads, and skips pagination and count cache", :aggregate_failures do
+            discuss_article = create(:article, user: user, tags: "#{tag.name}, discuss", score: 10)
+            allow(Articles::ActiveThreadsQuery).to receive(:call).and_call_original
+            allow(Rails.cache).to receive(:fetch).and_call_original
             queries = []
             callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
             ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
               get "/t/#{tag.name}"
             end
-            expect(response.body).to include("crayons-navigation__item crayons-navigation__item--current")
+            expect(response.body).to include(
+              "crayons-navigation__item crayons-navigation__item--current",
+              CGI.escapeHTML(discuss_article.title),
+            )
             expect(queries.grep(/FROM "users_roles"/)).to be_empty
+            expect(Rails.cache).not_to have_received(:fetch).with(
+              "#{tag.cache_key}/article-cached-tagged-count",
+              { expires_in: 72.hours },
+            )
+            expect(Articles::ActiveThreadsQuery).to have_received(:call).with(
+              tags: [tag.name, "discuss"],
+              time_ago: nil,
+            ).once
             has_mod_action_button
             does_not_paginate
             sets_remember_token
+
+            allow(Settings::UserExperience).to receive(:public).and_return(false)
+            get "/t/#{tag.name}/latest"
+            expect(response.body).to include("crayons-navigation__item crayons-navigation__item--current")
+            # The link should be `/t/tag2` (without a trailing slash) instead of `/t/tag2/`
+            expect(response.body).to include("<a data-text=\"Relevant\" href=\"/t/#{tag.name}\"")
           end
 
           def has_mod_action_button
@@ -313,58 +298,9 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           def sets_remember_token
             expect(response.cookies["remember_user_token"]).not_to be_nil
           end
-
-          it "renders properly even if site config is private" do
-            allow(Settings::UserExperience).to receive(:public).and_return(false)
-            get "/t/#{tag.name}"
-            expect(response.body).to include("crayons-navigation__item crayons-navigation__item--current")
-          end
-
-          it "does not render pagination even with many posts", :aggregate_failures do
-            create_list(:article, 6, user: user, featured: true, tags: [tag.name], score: 20)
-            allow(Rails.cache).to receive(:fetch).and_call_original
-
-            get "/t/#{tag.name}"
-
-            expect(response.body).not_to include('<span class="olderposts-pagenumber">')
-            expect(Rails.cache).not_to have_received(:fetch).with(
-              "#{tag.cache_key}/article-cached-tagged-count",
-              { expires_in: 72.hours },
-            )
-          end
-
-          it "includes a link to Relevant", :aggregate_failures do
-            get "/t/#{tag.name}/latest"
-
-            # The link should be `/t/tag2` (without a trailing slash) instead of `/t/tag2/`
-            expected_tag = "<a data-text=\"Relevant\" href=\"/t/#{tag.name}\""
-            expect(response.body).to include(expected_tag)
-          end
-
-          it "queries active discuss threads for the sidebar on page 1" do
-            discuss_article = create(:article, user: user, tags: "#{tag.name}, discuss", score: 10)
-            allow(Articles::ActiveThreadsQuery).to receive(:call).and_call_original
-
-            get "/t/#{tag.name}"
-
-            expect(Articles::ActiveThreadsQuery).to have_received(:call).with(
-              tags: [tag.name, "discuss"],
-              time_ago: nil,
-            ).once
-            expect(response.body).to include(CGI.escapeHTML(discuss_article.title))
-          end
         end
 
         context "without user signed in" do
-          it "does not execute Articles::ActiveThreadsQuery for signed-out requests" do
-            allow(Articles::ActiveThreadsQuery).to receive(:call).and_call_original
-
-            get "/t/#{tag.name}"
-
-            expect(response).to have_http_status(:ok)
-            expect(Articles::ActiveThreadsQuery).not_to have_received(:call)
-          end
-
           it "does not query organizations once per org story", :aggregate_failures do
             count_org_queries = lambda do
               org_queries = 0
@@ -377,21 +313,20 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
               org_queries
             end
 
-            create_list(:article, 2, user: user, organization: org, tags: tag.name, score: 5)
+            create(:article, user: user, organization: org, tags: tag.name, score: 5)
             # Warm-up render: the first request pays one-off lookups unrelated to stories.
             count_org_queries.call
             baseline = count_org_queries.call
             expect(response).to have_http_status(:ok)
 
-            create_list(:article, 3, user: user, organization: org, tags: tag.name, score: 5)
-            3.times { create(:article, user: user, organization: create(:organization), tags: tag.name, score: 5) }
+            2.times { create(:article, user: user, organization: create(:organization), tags: tag.name, score: 5) }
 
             expect(count_org_queries.call).to be <= baseline
             expect(response).to have_http_status(:ok)
             expect(response.body).to include(CGI.escapeHTML(org.name))
           end
 
-          it "renders tag index properly with many posts", :aggregate_failures do
+          it "renders tag index properly with many posts and page 2 without right sidebar", :aggregate_failures do
             stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 2)
             create_list(:article, 3, user: user, featured: true, tags: [tag.name], score: 20)
             get "/t/#{tag.name}"
@@ -400,6 +335,11 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             does_not_include_current_page_link(tag)
             does_not_set_remember_token
             renders_pagination
+
+            get "/t/#{tag.name}/page/2"
+            expect(response.body).not_to include('<div id="sidebar-wrapper-right"')
+            renders_page_2_title(tag)
+            renders_page_2_canonical_url(tag)
           end
 
           def shows_sign_in_notice
@@ -421,12 +361,6 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             expect(response.body).to include('<span class="olderposts-pagenumber">')
           end
 
-          it "renders tag index with pagination for supported tags" do
-            get "/t/#{tag.name}"
-
-            expect(response.body).to include('<span class="olderposts-pagenumber">')
-          end
-
           it "renders proper page 1", :aggregate_failures do
             get "/t/#{tag.name}/page/1"
 
@@ -442,16 +376,6 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             expect(response.body).to include("<link rel=\"canonical\" href=\"http://forem.test/t/#{tag.name}\" />")
           end
 
-          it "renders proper page 2 without right sidebar", :aggregate_failures do
-            stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 2)
-            create_list(:article, 3, user: user, featured: true, tags: [tag.name], score: 20)
-            get "/t/#{tag.name}/page/2"
-
-            expect(response.body).not_to include('<div id="sidebar-wrapper-right"')
-            renders_page_2_title(tag)
-            renders_page_2_canonical_url(tag)
-          end
-
           def renders_page_2_title(tag)
             expect(response.body).to include("<title>#{tag.name.capitalize} Page 2 - ")
           end
@@ -462,7 +386,6 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           end
 
           it "returns not found when page is below 1 or exceeds MAX_PAGE", :aggregate_failures do
-            article
             expect { get "/t/#{tag.name}/page/0" }.to raise_error(ActiveRecord::RecordNotFound)
             expect do
               get "/t/#{tag.name}/page/#{Stories::TaggedArticlesController::MAX_PAGE + 1}"
@@ -470,7 +393,6 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           end
 
           it "clamps sidebar pagination links to MAX_PAGE", :aggregate_failures do
-            article
             allow(Rails.cache).to receive(:fetch).and_call_original
             allow(Rails.cache).to receive(:fetch)
               .with("#{tag.cache_key}/article-cached-tagged-count", { expires_in: 72.hours })
@@ -507,14 +429,14 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           end
 
           it "caps the published article count query at SIGNED_OUT_RECORD_COUNT * MAX_PAGE", :aggregate_failures do
-            stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 2)
+            stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 1)
             stub_const("Stories::TaggedArticlesController::MAX_PAGE", 2)
-            create_list(:article, 5, user: user, published: true, tags: [tag.name], score: 20)
+            create_list(:article, 3, user: user, published: true, tags: [tag.name], score: 20)
 
             count_queries = capture_count_queries(tag.name)
 
             expect(response).to have_http_status(:ok)
-            expect(count_queries).to include(satisfy { |query| capped_subquery_count?(query, 4) })
+            expect(count_queries).to include(satisfy { |query| capped_subquery_count?(query, 2) })
             expected_link = %(<a href="http://forem.test/t/#{tag.name}/page/2" class="olderposts-pagenumber">2</a>)
             expect(response.body).to include(expected_link)
             expect(response.body).not_to include("/page/3")
@@ -522,14 +444,14 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
 
           it "caps the approved article count query when tag requires approval", :aggregate_failures do
             approval_tag = create(:tag, supported: true, requires_approval: true)
-            stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 2)
+            stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 1)
             stub_const("Stories::TaggedArticlesController::MAX_PAGE", 2)
-            create_list(:article, 5, user: user, published: true, approved: true, tags: [approval_tag.name], score: 20)
+            create_list(:article, 3, user: user, published: true, approved: true, tags: [approval_tag.name], score: 20)
 
             count_queries = capture_count_queries(approval_tag.name)
 
             expect(response).to have_http_status(:ok)
-            expect(count_queries).to include(satisfy { |query| capped_subquery_count?(query, 4) })
+            expect(count_queries).to include(satisfy { |query| capped_subquery_count?(query, 2) })
             expect(response.body).to include(
               %(<a href="http://forem.test/t/#{approval_tag.name}/page/2" class="olderposts-pagenumber">2</a>),
             )

@@ -120,6 +120,7 @@ namespace :forem_native do
     benchmark_comment_article_html
     benchmark_svg_icon_sanitize
     benchmark_sidebar_email_sanitize
+    benchmark_agent_pages_routing_and_slim_html
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4835,6 +4836,83 @@ namespace :forem_native do
         "sanitize_comment_email (reply notification)",
         -> { helpers.sanitize(comment_html, scrubber: CommentEmailScrubber.new).to_s },
         -> { ForemNative.sanitize_comment_email(comment_html) },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
+      puts "\n=== #{label} (50 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark AgentPages UA matching, ad HTML sanitization, and Slim HTML document assembly"
+  task benchmark_agent_pages_routing_and_slim_html: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    human_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+    agent_ua = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"
+    ad_html = '<div class="ad"><p>Try <strong>Forem</strong>: ' \
+              '<a href="https://partner.example.com/offer?bb=7" onclick="evil()">Learn more</a></p>' \
+              '<img src="https://cdn.example.com/logo.png" alt="Logo" width="120" height="40"></div>'
+    doc = AgentPages::Document.new(
+      title: "Building Fast Native Extensions in Rust & Ruby",
+      canonical_url: "https://dev.to/ada/fast-rust-ruby",
+      content_type: "article",
+      description: "A deep dive into zero-copy Magnus FFI patterns.",
+      published_at: Time.utc(2026, 5, 1, 12, 0, 0),
+      updated_at: Time.utc(2026, 5, 1, 12, 0, 0),
+      tags: %w[rust ruby performance],
+      metadata: { author: "Ada Lovelace" },
+      body_markdown: "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.",
+      comments_markdown: "Great writeup!",
+      footer_markdown: "Published on DEV.",
+      article: nil,
+      organization: nil,
+      page_record: nil,
+      section: nil,
+    )
+    renderer = AgentPages::SlimHtmlRenderer.new(doc, preview: true)
+    body_html = "<p>First paragraph.</p>\n\n<p>Second paragraph.</p>\n\n<p>Third paragraph.</p>"
+    comments_html = "<p>Great writeup!</p>"
+    footer_html = "<p>Published on DEV.</p>"
+
+    benchmarks = [
+      [
+        "agent_pages_match_user_agent (human UA)",
+        -> { AgentPages::AgentRegistry.__send__(:legacy_match_user_agent, human_ua)&.token },
+        -> { ForemNative.agent_pages_match_user_agent(human_ua) || nil },
+      ],
+      [
+        "agent_pages_match_user_agent (AI agent UA)",
+        -> { AgentPages::AgentRegistry.__send__(:legacy_match_user_agent, agent_ua)&.token },
+        -> { ForemNative.agent_pages_match_user_agent(agent_ua) || nil },
+      ],
+      [
+        "agent_pages_sanitize_ad_html",
+        -> { renderer.__send__(:legacy_sanitize_slim_html, ad_html) },
+        -> { ForemNative.agent_pages_sanitize_ad_html(ad_html) },
+      ],
+      [
+        "agent_pages_render_slim_html_document",
+        -> { renderer.__send__(:legacy_render, body_html, comments_html, footer_html) },
+        -> { renderer.__send__(:native_render, body_html, comments_html, footer_html) },
       ],
     ]
 

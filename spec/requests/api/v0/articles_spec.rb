@@ -1,12 +1,38 @@
 require "rails_helper"
 
 RSpec.describe "Api::V0::Articles" do
+  let(:default_user) { create(:user) }
   let(:organization) { create(:organization) } # not used by every spec but lower times overall
-  let(:tag) { create(:tag, name: "discuss") }
+  let(:tag) { Tag.find_by(name: "discuss") || create(:tag, name: "discuss") }
   let(:article) { create(:article, featured: true, tags: "discuss") }
   let(:new_article) { create(:article) }
 
-  before { stub_const("FlareTag::FLARE_TAG_IDS_HASH", { "discuss" => tag.id }) }
+  def create(name, *traits, **options)
+    case name
+    when :user
+      options = { profile_image: nil }.merge(options)
+    when :api_secret
+      options = options.merge(user: create(:user)) unless options.key?(:user) || options.key?(:user_id)
+    when :article
+      defaults = { with_tags: false, with_main_image: false }
+      defaults[:user] = default_user unless options.key?(:user) || options.key?(:user_id)
+      defaults.delete(:with_tags) if options.key?(:tag_list) || options.key?(:tags)
+      defaults.delete(:with_main_image) if options.key?(:main_image)
+      options = defaults.merge(options)
+    end
+
+    super(name, *traits, **options)
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if %i[user api_secret article].include?(name)
+
+    super
+  end
+
+  def stub_flare_tag
+    stub_const("FlareTag::FLARE_TAG_IDS_HASH", { "discuss" => tag.id })
+  end
 
   # Checks association state on the legacy Jbuilder fallback path before serialization can lazily load records.
   def expect_preloaded_articles_at_render(assignment, include_organization: false)
@@ -43,6 +69,7 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     it "has correct keys in the response" do
+      stub_flare_tag
       article.update_columns(organization_id: organization.id, canonical_url: nil)
       article.user.profile.update!(website_url: "https://example.com")
       get api_articles_path
@@ -85,6 +112,7 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     it "omits absent organization and flare tag and preserves null timestamps" do
+      stub_flare_tag
       article.update_columns(
         organization_id: nil, cached_tag_list: "", edited_at: nil, crossposted_at: nil, last_comment_at: nil,
       )
@@ -95,18 +123,6 @@ RSpec.describe "Api::V0::Articles" do
       expect(response.parsed_body.first).to include(
         "edited_at" => nil, "crossposted_at" => nil, "last_comment_at" => nil,
       )
-    end
-
-    it "returns correct tag list" do
-      get api_articles_path
-
-      expect(response.parsed_body.first["tag_list"]).to be_a Array
-    end
-
-    it "returns correct tags" do
-      get api_articles_path
-
-      expect(response.parsed_body.first["tags"]).to be_a String
     end
 
     it "includes the tag top surrogate key when filtering by tag and top" do
@@ -133,20 +149,26 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     context "without params" do
-      it "returns json response" do
+      it "returns featured articles as JSON with tag fields, flare tag, and edge caching surrogate key",
+         :aggregate_failures do
+        stub_flare_tag
+        article.update_column(:featured, true)
         get api_articles_path
+
         expect(response.media_type).to eq("application/json")
+        expect(response.parsed_body.size).to eq(1)
+        response_article = response.parsed_body.first
+        expect(response_article["tag_list"]).to be_a Array
+        expect(response_article["tags"]).to be_a String
+        expect(response_article["flare_tag"]).to be_present
+        expect(response_article["flare_tag"].keys).to eq(%w[name bg_color_hex text_color_hex])
+        expect(response_article["flare_tag"]["name"]).to eq("discuss")
+        expect(response.headers["surrogate-key"].split.to_set).to eq(["articles", article.record_key].to_set)
       end
 
       it "returns nothing if params state=all is not found" do
         get api_articles_path(state: "all")
         expect(response.parsed_body.size).to eq(0)
-      end
-
-      it "returns featured articles if no param is given" do
-        article.update_column(:featured, true)
-        get api_articles_path
-        expect(response.parsed_body.size).to eq(1)
       end
 
       it "supports pagination" do
@@ -193,21 +215,6 @@ RSpec.describe "Api::V0::Articles" do
         api_secret = create(:api_secret, user: user)
         get "/api/articles/latest", params: { page: 32, per_page: 1000 }, headers: { "api-key" => api_secret.secret }
         expect(response).to have_http_status(:ok)
-      end
-
-      it "returns flare tag in the response" do
-        get api_articles_path
-        response_article = response.parsed_body.first
-        expect(response_article["flare_tag"]).to be_present
-        expect(response_article["flare_tag"].keys).to eq(%w[name bg_color_hex text_color_hex])
-        expect(response_article["flare_tag"]["name"]).to eq("discuss")
-      end
-
-      it "sets the correct edge caching surrogate key" do
-        get api_articles_path
-
-        expected_key = ["articles", article.record_key].to_set
-        expect(response.headers["surrogate-key"].split.to_set).to eq(expected_key)
       end
     end
 
@@ -281,14 +288,12 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.headers["surrogate-key"].split.to_set).to eq(expected_key)
       end
 
-      it "returns 404 Not Found if the tag contains an invalid Postgres quantifier character" do
-        get api_articles_path(tag: "c++")
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "returns 404 Not Found if the tag contains other non-alphanumeric punctuation" do
-        get api_articles_path(tag: ".help")
-        expect(response).to have_http_status(:not_found)
+      it "returns 404 Not Found for invalid tag syntax, punctuation, spaces, emojis, or injection attempts",
+         :aggregate_failures do
+        ["c++", ".help", "' OR 1=1; --", "[a-zA-Z]+", "ruby on rails", "ruby💎"].each do |invalid_tag|
+          get api_articles_path(tag: invalid_tag)
+          expect(response).to have_http_status(:not_found)
+        end
       end
 
       it "returns articles for tag names with numbers" do
@@ -303,45 +308,20 @@ RSpec.describe "Api::V0::Articles" do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body.size).to eq(0)
       end
-
-      it "returns 404 Not Found for SQL injection attempts" do
-        get api_articles_path(tag: "' OR 1=1; --")
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "returns 404 Not Found for advanced regex injection attempts" do
-        get api_articles_path(tag: "[a-zA-Z]+")
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "returns 404 Not Found if the tag has spaces" do
-        get api_articles_path(tag: "ruby on rails")
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "returns 404 Not Found if the tag has emojis" do
-        get api_articles_path(tag: "ruby💎")
-        expect(response).to have_http_status(:not_found)
-      end
     end
 
     context "with tags param" do
       it "returns articles with any of the specified tags" do
-        create(:article, published: true)
+        create(:article, published: true, tags: "javascript")
         get api_articles_path(tags: "javascript, css, not-existing-tag")
         expect(response.parsed_body.size).to eq(1)
       end
 
-      it "returns 404 Not Found if one of the tags is invalid among valid comma-separated ones" do
-        create(:article, published: true)
-        get api_articles_path(tags: "javascript, c++, css")
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "returns 404 Not Found if all the tags are completely invalid" do
-        create(:article, published: true)
-        get api_articles_path(tags: "$$$, @@")
-        expect(response).to have_http_status(:not_found)
+      it "returns 404 Not Found when any tag in the list is invalid", :aggregate_failures do
+        ["javascript, c++, css", "$$$, @@", "ruby, css, ruby on rails"].each do |invalid_tags|
+          get api_articles_path(tags: invalid_tags)
+          expect(response).to have_http_status(:not_found)
+        end
       end
 
       it "returns 200 OK when tags have numbers and hyphens even if they don't exist" do
@@ -356,11 +336,6 @@ RSpec.describe "Api::V0::Articles" do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body.size).to eq(1)
       end
-
-      it "returns 404 Not Found if there are spaces in a single tag" do
-        get api_articles_path(tags: "ruby, css, ruby on rails")
-        expect(response).to have_http_status(:not_found)
-      end
     end
 
     context "with tags_exclude param" do
@@ -374,10 +349,11 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.parsed_body.size).to eq(2)
       end
 
-      it "returns 404 Not Found if one of the excluded tags has an invalid quantifier" do
-        create(:article, published: true)
-        get api_articles_path(tags_exclude: "ruby, c#, elixir")
-        expect(response).to have_http_status(:not_found)
+      it "returns 404 Not Found when any excluded tag is invalid", :aggregate_failures do
+        ["ruby, c#, elixir", "ruby, css, ' OR 1=1"].each do |invalid_tags|
+          get api_articles_path(tags_exclude: invalid_tags)
+          expect(response).to have_http_status(:not_found)
+        end
       end
 
       it "returns articles and ignores spaces around valid tags" do
@@ -390,28 +366,19 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.parsed_body.size).to eq(1)
         expect(response.parsed_body.first["tags"]).not_to include("java", "node")
       end
-
-      it "returns 404 Not Found if there's an injection attempt in the excluded tags" do
-        get api_articles_path(tags_exclude: "ruby, css, ' OR 1=1")
-        expect(response).to have_http_status(:not_found)
-      end
     end
 
     context "with tags and tags_exclude params" do
       it "returns proper scope" do
-        create(:article, published: true)
+        create(:article, published: true, tags: "javascript")
         get api_articles_path(tags: "javascript, css", tags_exclude: "node, java")
         expect(response.parsed_body.size).to eq(1)
       end
 
-      it "returns 404 Not Found if tags parameter has valid syntax but tags_exclude has invalid specifiers" do
-        create(:article, published: true)
+      it "returns 404 Not Found when either tags or tags_exclude contains invalid syntax", :aggregate_failures do
         get api_articles_path(tags: "javascript, css", tags_exclude: "b*d_tag")
         expect(response).to have_http_status(:not_found)
-      end
 
-      it "returns 404 Not Found if tags parameter has invalid syntax but tags_exclude has valid specifiers" do
-        create(:article, published: true)
         get api_articles_path(tags: ".NET, css", tags_exclude: "node")
         expect(response).to have_http_status(:not_found)
       end
@@ -553,6 +520,7 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "matches the Jbuilder fallback bit-for-bit on V0 index including headers", :aggregate_failures do
+        stub_flare_tag
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
@@ -566,6 +534,7 @@ RSpec.describe "Api::V0::Articles" do
           org = create(:organization)
           article.user.profile.update_column(:website_url, "  https://example.com/author  ")
           article.update!(organization: org, ai_disclosure_level: :some_ai, crossposted_at: 2.days.ago)
+          article.update_columns(main_image: "https://example.com/cover.png")
 
           get api_articles_path
           expect(native_results.length).to eq(1)
@@ -608,6 +577,7 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     it "has correct keys in the response" do
+      stub_flare_tag
       article.update_columns(organization_id: organization.id)
       get api_article_path(article.id)
 
@@ -622,25 +592,17 @@ RSpec.describe "Api::V0::Articles" do
       expect(response.parsed_body.keys).to match_array show_keys
     end
 
-    it "returns correct tag list" do
+    it "returns the proper article, tag fields, and edge caching surrogate key", :aggregate_failures do
       get api_article_path(article.id)
 
       expect(response.parsed_body["tag_list"]).to be_a String
-    end
-
-    it "returns correct tags" do
-      get api_article_path(article.id)
-
       expect(response.parsed_body["tags"]).to be_a Array
-    end
-
-    it "returns proper article" do
-      get api_article_path(article.id)
       expect(response.parsed_body).to include(
         "title" => article.title,
         "body_markdown" => article.body_markdown,
         "tags" => article.decorate.cached_tag_list_array,
       )
+      expect(response.headers["surrogate-key"].split.to_set).to eq([article.record_key].to_set)
     end
 
     it "returns all the relevant datetimes" do
@@ -668,14 +630,8 @@ RSpec.describe "Api::V0::Articles" do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "sets the correct edge caching surrogate key" do
-      get api_article_path(article)
-
-      expected_key = [article.record_key].to_set
-      expect(response.headers["surrogate-key"].split.to_set).to eq(expected_key)
-    end
-
     it "matches the Jbuilder fallback bit-for-bit on V0 show including headers", :aggregate_failures do
+      stub_flare_tag
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
@@ -689,6 +645,7 @@ RSpec.describe "Api::V0::Articles" do
         org = create(:organization)
         article.user.profile.update_column(:website_url, "  https://example.com/author  ")
         article.update!(organization: org, ai_disclosure_level: :some_ai, crossposted_at: 2.days.ago)
+        article.update_columns(main_image: "https://example.com/cover.png")
 
         get api_article_path(article.id)
         expect(response).to have_http_status(:ok)
@@ -774,6 +731,7 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     it "matches the Jbuilder fallback bit-for-bit on V0 show_by_slug including headers", :aggregate_failures do
+      stub_flare_tag
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
@@ -784,6 +742,7 @@ RSpec.describe "Api::V0::Articles" do
           original.call(*args).tap { |result| native_results << result }
         end
 
+        article.update_columns(main_image: "https://example.com/cover.png")
         get "/api/articles/#{article.username}/#{article.slug}"
         expect(response).to have_http_status(:ok)
         expect(native_results.length).to eq(1)
@@ -846,6 +805,7 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "matches the Jbuilder fallback bit-for-bit on V0 /me/all including headers", :aggregate_failures do
+        stub_flare_tag
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
@@ -856,7 +816,7 @@ RSpec.describe "Api::V0::Articles" do
             original.call(*args).tap { |result| native_results << result }
           end
 
-          create(:article, user: user, organization: organization)
+          create(:article, user: user, organization: organization, tags: "discuss", with_main_image: true)
           create(:article, user: user, published: false)
           create(:article)
 
@@ -883,7 +843,8 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "has correct keys in the response" do
-        article = create(:article, user: user)
+        stub_flare_tag
+        article = create(:article, user: user, tags: "discuss")
         article.update_columns(organization_id: organization.id)
 
         get "/api/articles/me", headers: headers
@@ -899,6 +860,7 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "only returns flare tags for articles that have one" do
+        stub_flare_tag
         flare_article = create(:article, user: user, tags: "discuss")
         other_article = create(:article, user: user, tags: "ruby")
         get "/api/articles/me", headers: headers
@@ -907,20 +869,16 @@ RSpec.describe "Api::V0::Articles" do
         expect(articles_by_id[other_article.id]).not_to have_key("flare_tag")
       end
 
-      it "only includes published articles by default" do
+      it "filters published vs unpublished articles across /me, /me/published, and /me/unpublished",
+         :aggregate_failures do
         create(:article, published: false, published_at: nil, user: user)
+
         get "/api/articles/me", headers: headers
         expect(response.parsed_body.length).to eq(0)
-      end
 
-      it "only includes published articles when asking for published articles" do
-        create(:article, published: false, published_at: nil, user: user)
         get "/api/articles/me/published", headers: headers
         expect(response.parsed_body.length).to eq(0)
-      end
 
-      it "only includes unpublished articles when asking for unpublished articles" do
-        create(:article, published: false, published_at: nil, user: user)
         get "/api/articles/me/unpublished", headers: headers
         expect(response.parsed_body.length).to eq(1)
       end
@@ -945,10 +903,10 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "correctly returns reading time in minutes" do
-        create(:article, user: user)
+        user_article = create(:article, user: user)
 
         get "/api/articles/me", headers: headers
-        expect(response.parsed_body.first["reading_time_minutes"]).to eq(article.reading_time)
+        expect(response.parsed_body.first["reading_time_minutes"]).to eq(user_article.reading_time)
       end
 
       it "preloads user, profile, and organization before rendering" do
@@ -1071,31 +1029,19 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.parsed_body["error"]).to be_present
       end
 
-      it "creates an article belonging to the user" do
-        post_article(title: Faker::Book.title)
-        expect(response).to have_http_status(:created)
-        expect(Article.find(response.parsed_body["id"]).user).to eq(user)
-      end
-
-      it "creates an unpublished article by default" do
-        post_article(title: Faker::Book.title)
-        expect(response).to have_http_status(:created)
-        expect(Article.find(response.parsed_body["id"]).published).to be(false)
-      end
-
-      it "returns the location of the article" do
-        post_article(title: Faker::Book.title)
-        expect(response).to have_http_status(:created)
-        expect(response.location).not_to be_blank
-      end
-
-      it "creates an article with only a title" do
+      it "creates an unpublished article belonging to the user with only a title and returns its location",
+         :aggregate_failures do
         title = Faker::Book.title
         expect do
           post_article(title: title)
           expect(response).to have_http_status(:created)
         end.to change(Article, :count).by(1)
-        expect(Article.find(response.parsed_body["id"]).title).to eq(title)
+
+        created_article = Article.find(response.parsed_body["id"])
+        expect(created_article.user).to eq(user)
+        expect(created_article.published).to be(false)
+        expect(created_article.title).to eq(title)
+        expect(response.location).not_to be_blank
       end
 
       it "creates a published article" do
@@ -1335,11 +1281,11 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "PUT /api/articles/:id" do
-    let!(:api_secret)   { create(:api_secret) }
-    let!(:user)         { api_secret.user }
-    let(:article)       { create(:article, user: user, published: false, published_at: nil) }
-    let(:path)          { api_article_path(article.id) }
-    let!(:organization) { create(:organization) }
+    let(:api_secret)   { create(:api_secret) }
+    let(:user)         { api_secret.user }
+    let(:article)      { create(:article, user: user, published: false, published_at: nil) }
+    let(:path)         { api_article_path(article.id) }
+    let(:organization) { create(:organization) }
 
     describe "when unauthorized" do
       it "fails with no api key" do
@@ -1361,7 +1307,7 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     describe "when authorized" do
-      let!(:headers) { { "api-key" => api_secret.secret, "content-type" => "application/json" } }
+      let(:headers) { { "api-key" => api_secret.secret, "content-type" => "application/json" } }
 
       def put_article(**params)
         headers = { "api-key" => api_secret.secret, "content-type" => "application/json" }
@@ -1681,6 +1627,7 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     it "matches the Jbuilder fallback bit-for-bit on V0 search (single-hit and multi-hit)", :aggregate_failures do
+      stub_flare_tag
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
@@ -1691,7 +1638,7 @@ RSpec.describe "Api::V0::Articles" do
           original.call(*args).tap { |result| native_results << result }
         end
 
-        article.update_columns(organization_id: organization.id)
+        article.update_columns(organization_id: organization.id, main_image: "https://example.com/cover.png")
         get "/api/articles/search"
         expect(response).to have_http_status(:ok)
         expect(native_results.length).to eq(1)
@@ -1719,6 +1666,7 @@ RSpec.describe "Api::V0::Articles" do
 
     context "when there is one article returned" do
       it "has correct keys in the response" do
+        stub_flare_tag
         article.update_columns(organization_id: organization.id)
         get "/api/articles/search"
 
@@ -1736,7 +1684,8 @@ RSpec.describe "Api::V0::Articles" do
 
     context "when there is more than one article returned" do
       it "has correct keys in the response" do
-        new_article = create(:article)
+        stub_flare_tag
+        new_article = create(:article, tags: "discuss")
         article.update_columns(organization_id: organization.id)
         new_article.update_columns(organization_id: organization.id)
 
@@ -1791,6 +1740,7 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     it "returns flare tag in the response" do
+      stub_flare_tag
       get "/api/articles/search"
       response_article = response.parsed_body.first
       expect(response_article["flare_tag"]).to be_present
