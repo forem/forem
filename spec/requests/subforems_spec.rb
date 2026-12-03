@@ -223,6 +223,19 @@ RSpec.describe "Subforems" do
         expect(Settings::RateLimit.expanded_content_advisement_spec(subforem_id: subforem.id)).to eq("New expanded advice guidelines")
         expect(Settings::General.sidebar_tags(subforem_id: subforem.id)).to eq(%w[ruby rails javascript])
       end
+
+      it "allows clearing sidebar_tags to blank even when a global setting exists", :aggregate_failures do
+        Settings::General.set_sidebar_tags(%w[discuss watercooler], subforem_id: nil)
+        Settings::General.set_sidebar_tags(%w[ruby rails], subforem_id: subforem.id)
+
+        patch subforem_path(subforem), params: {
+          subforem: { discoverable: true },
+          sidebar_tags: ""
+        }
+
+        expect(response).to redirect_to(manage_subforem_path)
+        expect(Settings::General.sidebar_tags(subforem_id: subforem.id)).to eq([])
+      end
     end
 
     context "when user is not moderator for the subforem" do

@@ -1289,6 +1289,42 @@ RSpec.describe "/admin/member_manager/users" do
       expect(flag_card&.at_css(".fs-s")&.text&.strip).to eq("1")
     end
 
+    it "loads content flags via indexed joins with trimmed preloads and no comment N+1s on the flags tab",
+       :aggregate_failures do
+      flagged_article = create(:article, user: user, title: "Flagged Post", with_tags: false, with_main_image: false)
+      target_a = create(:article, title: "Target Post A", with_tags: false, with_main_image: false)
+      target_b = create(:article, title: "Target Post B", with_tags: false, with_main_image: false)
+      comment_a = create(:comment, user: user, commentable: target_a)
+      comment_b = create(:comment, user: user, commentable: target_b)
+
+      create(:reaction, category: "vomit", reactable: flagged_article, user: admin, status: "valid",
+                        created_at: 2.hours.ago)
+      create(:reaction, category: "vomit", reactable: comment_a, user: admin, status: "valid",
+                        created_at: 1.hour.ago)
+      create(:reaction, category: "vomit", reactable: comment_b, user: admin, status: "valid",
+                        created_at: 3.hours.ago)
+      create(:reaction, category: "vomit", reactable: user, user: admin, status: "valid")
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=flags" }
+
+      expect(response).to be_successful
+      expect(response.body).to include("Flagged Post", "Target Post A", "Target Post B")
+      expect(response.body.index("Target Post A")).to be < response.body.index("Flagged Post")
+      expect(response.body.index("Flagged Post")).to be < response.body.index("Target Post B")
+
+      reaction_queries = queries.select { |sql| sql.include?('FROM "reactions"') }
+      expect(reaction_queries).to all(satisfy { |sql| sql.exclude?("category ||") })
+      expect(reaction_queries.select { |sql| sql.include?("COUNT(*)") }).to be_empty
+
+      article_selects = queries.select { |sql| sql.include?('FROM "articles"') && sql.exclude?("COUNT(*)") }
+      expect(article_selects.size).to eq(2)
+      expect(article_selects).to all(satisfy { |sql| sql.exclude?('"articles".*') })
+
+      comment_selects = queries.select { |sql| sql.include?('FROM "comments"') && sql.exclude?("COUNT(*)") }
+      expect(comment_selects.size).to eq(1)
+      expect(comment_selects.first).not_to include('"comments".*')
+    end
+
     it "loads published articles in one published_at-ordered query on the articles tab", :aggregate_failures do
       published_article = create(:article, user: user, title: "Published Post", published: true, with_tags: false)
       draft_article = create(:article, user: user, title: "Draft Post", published: false, with_tags: false)

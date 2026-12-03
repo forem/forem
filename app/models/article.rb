@@ -339,6 +339,7 @@ class Article < ApplicationRecord
   validate :validate_co_authors_belong_to_organization,
            unless: -> { co_author_ids.blank? || organization_id.blank? }
   validate :validate_hidden_billboard_locations, if: :will_save_change_to_hidden_billboard_locations?
+  validate :marked_as_spam_cannot_be_published, if: -> { published && marked_as_spam? }
 
   before_validation :extract_url_from_status_title, if: :status?
   before_validation :set_markdown_from_body_url, if: :body_url?
@@ -1089,17 +1090,23 @@ class Article < ApplicationRecord
     end
   end
 
+  def marked_as_spam?
+    marked_as_spam_at.present?
+  end
+
   def skip_indexing?
     # should the article be skipped indexed by crawlers?
     # true if unpublished, or spammy,
     # or low score, and not featured
-    !published ||
+    marked_as_spam? ||
+      !published ||
       (score < Settings::UserExperience.index_minimum_score && !featured) ||
       published_at.to_i < Settings::UserExperience.index_minimum_date.to_i ||
       score < -1
   end
 
   def skip_indexing_reason
+    return "marked_as_spam" if marked_as_spam?
     return "unpublished" unless published
     return "negative_score" if score < -1
     return "below_minimum_score" if score < Settings::UserExperience.index_minimum_score && !featured
@@ -1640,6 +1647,10 @@ class Article < ApplicationRecord
     self.title = "[Boost]" if title.blank? && type_of == "status"
   end
 
+  def marked_as_spam_cannot_be_published
+    errors.add(:base, I18n.t("models.article.marked_as_spam"))
+  end
+
   def restrict_attributes_with_status_types
     return unless type_of == "status"
 
@@ -2004,7 +2015,7 @@ class Article < ApplicationRecord
     return if created_at.present? && created_at.before?(MAX_USER_MENTION_LIVE_AT)
 
     # The "mentioned-user" css is added by Html::Parser#user_link_if_exists
-    mentions_count = Nokogiri::HTML(processed_html).css(".mentioned-user").size
+    mentions_count = mentioned_user_link_count
     if mentions_count > Settings::RateLimit.mention_creation
       errors.add(:base,
                  I18n.t("models.article.mention_too_many", count: Settings::RateLimit.mention_creation))
@@ -2033,6 +2044,24 @@ class Article < ApplicationRecord
 
     errors.add(:base, I18n.t("models.article.mention_rate_limit_reached"))
   end
+
+  NON_APOSTROPHE_NUMERIC_ENTITY_REGEX = /&#(?!39;)/
+  private_constant :NON_APOSTROPHE_NUMERIC_ENTITY_REGEX
+
+  def mentioned_user_link_count
+    html = processed_html.to_s
+    ForemNative.count_mentioned_user_links(html) || legacy_mentioned_user_link_count(html)
+  end
+
+  def legacy_mentioned_user_link_count(html)
+    unless html.include?("mentioned-user") ||
+        (html.include?("&#") && html.match?(NON_APOSTROPHE_NUMERIC_ENTITY_REGEX))
+      return 0
+    end
+
+    Nokogiri::HTML(html).css(".mentioned-user").size
+  end
+  private :mentioned_user_link_count, :legacy_mentioned_user_link_count
 
   # Atomically reserves hourly mention capacity under a user lock before saving a published article.
   def reserve_hourly_mention_capacity
@@ -2131,7 +2160,7 @@ class Article < ApplicationRecord
   end
 
   def title_to_slug
-    truncated_title = title.size > 100 ? title[0..100].split[0...-1].join(" ") : title
+    truncated_title = title.size > 100 ? title[0..100].split[0...-1].join(" ").presence || title[0..100] : title
     "#{Sterile.sluggerize(truncated_title)}-#{rand(100_000).to_s(26)}"
   end
 

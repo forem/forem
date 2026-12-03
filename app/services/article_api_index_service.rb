@@ -48,15 +48,15 @@ class ArticleApiIndexService
     # state=all lifts the default page size, but never overrides an explicit per_page
     articles_per_page = @state == "all" && !@per_page_requested ? per_page_max : per_page
 
-    if (user = User.includes(:profile).find_by(username: username))
-      user.articles.published.from_subforem
-        .includes(:organization)
+    if (user_id = User.where(username: username).pick(:id))
+      published_articles_with_users_and_organizations
+        .where(user_id: user_id)
         .order(published_at: :desc)
         .page(page)
         .per(articles_per_page)
-    elsif (organization = Organization.find_by(slug: username))
-      organization.articles.published.from_subforem
-        .includes(user: :profile)
+    elsif (organization_id = Organization.where(slug: username).pick(:id))
+      published_articles_with_users_and_organizations
+        .where(organization_id: organization_id)
         .order(published_at: :desc)
         .page(page)
         .per(articles_per_page)

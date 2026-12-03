@@ -1,14 +1,53 @@
 require "rails_helper"
 
 RSpec.describe Article do
-  def build_and_validate_article(*args)
-    article = build(:article, *args)
+  def build_and_validate_article(*traits, **options)
+    article = build(:article, *traits, **options)
     article.validate!
     article
   end
 
   let(:user) { create(:user) }
-  let!(:article) { create(:article, user: user) }
+  let(:article) { create(:article, user: user) }
+
+  # Most Article model specs do not exercise user profile creation, CarrierWave avatars,
+  # or default article tags/main images; omit them by default unless explicitly requested.
+  def article_factory_options(options)
+    options[:user] = user unless options.key?(:user) || options.key?(:user_id)
+    options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+    unless options.key?(:main_image) || options.key?(:with_main_image) || options.key?(:main_image_from_frontmatter)
+      options[:with_main_image] = false
+    end
+    options
+  end
+
+  def create(name, *traits, **options)
+    if name == :user
+      options[:profile_image] = nil unless options.key?(:profile_image)
+      unless options.key?(:_skip_creating_profile) || traits.include?(:without_profile)
+        traits = [:without_profile, *traits]
+      end
+      return super(:user, *traits, **options)
+    end
+
+    article_factory_options(options) if name == :article
+    super
+  end
+
+  def build(name, *traits, **options)
+    if name == :user && !options.key?(:profile_image)
+      return super(:user, *traits, profile_image: nil, **options)
+    end
+
+    article_factory_options(options) if name == :article
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if %i[user article].include?(name)
+
+    super
+  end
 
   include_examples "#sync_reactions_count", :article
   it_behaves_like "UserSubscriptionSourceable"
@@ -148,7 +187,11 @@ RSpec.describe Article do
     it { is_expected.to validate_numericality_of(:max_score).is_greater_than_or_equal_to(0) }
     it { is_expected.to validate_numericality_of(:baseline_score).is_greater_than_or_equal_to(0) }
 
-    it { is_expected.to validate_uniqueness_of(:slug).scoped_to(:user_id) }
+    context "when validating slug uniqueness" do
+      before { article }
+
+      it { is_expected.to validate_uniqueness_of(:slug).scoped_to(:user_id) }
+    end
 
     it { is_expected.not_to allow_value("foo").for(:main_image_background_hex_color) }
 
@@ -368,11 +411,11 @@ RSpec.describe Article do
       let(:second_subforem) { create(:subforem, discoverable: true) }
       let(:third_subforem) { create(:subforem, discoverable: true) }
       let(:non_discoverable_subforem) { create(:subforem, discoverable: false) }
-      let!(:article_in_subforem) { create(:article, subforem_id: subforem.id) }
-      let!(:article_in_second_subforem) { create(:article, subforem_id: second_subforem.id) }
-      let!(:article_in_null_subforem) { create(:article, subforem_id: nil) }
-      let!(:article_in_other_subforem) { create(:article, subforem_id: third_subforem.id) }
-      let!(:article_in_nondiscoverable_subforem) { create(:article, subforem_id: non_discoverable_subforem.id) }
+      let(:article_in_subforem) { create(:article, subforem_id: subforem.id) }
+      let(:article_in_second_subforem) { create(:article, subforem_id: second_subforem.id) }
+      let(:article_in_null_subforem) { create(:article, subforem_id: nil) }
+      let(:article_in_other_subforem) { create(:article, subforem_id: third_subforem.id) }
+      let(:article_in_nondiscoverable_subforem) { create(:article, subforem_id: non_discoverable_subforem.id) }
 
       after do
         RequestStore.store[:subforem_id] = nil
@@ -389,7 +432,12 @@ RSpec.describe Article do
       end
 
       context "when subforem_id is nil" do
-        before { RequestStore.store[:subforem_id] = nil }
+        before do
+          RequestStore.store[:subforem_id] = nil
+          article_in_subforem
+          article_in_null_subforem
+          article_in_other_subforem
+        end
 
         it "returns articles with null subforem_id or subforem_id <= 1" do
           expect(described_class.from_subforem).to include(article_in_null_subforem)
@@ -512,7 +560,7 @@ RSpec.describe Article do
       # rubocop:disable RSpec/VerifiedDoubles
       it "does not modify the tag list if there are no adjustments" do
         # See https://github.com/forem/forem/pull/6302
-        article = build(:article, user: user)
+        article = build(:article, user: user, with_tags: true)
         allow(TagAdjustment).to receive(:where).and_return(TagAdjustment.none)
         allow(article).to receive(:tag_list).and_return(spy("tag_list"))
 
@@ -738,7 +786,7 @@ RSpec.describe Article do
     end
 
     describe "#canonical_url_must_not_have_spaces" do
-      let!(:article) { build(:article, user: user) }
+      let(:article) { build(:article, user: build_stubbed(:user)) }
 
       it "is valid without spaces" do
         valid_url = "https://www.positronx.io/angular-radio-buttons-example/"
@@ -1014,9 +1062,9 @@ RSpec.describe Article do
   end
 
   context "when data is extracted from evaluation of the front matter during validation" do
-    let!(:title) { "Talk About It, Justify It" }
-    let!(:slug) { "talk-about-it-justify-it" }
-    let!(:test_article) { build(:article, title: title) }
+    let(:title) { "Talk About It, Justify It" }
+    let(:slug) { "talk-about-it-justify-it" }
+    let(:test_article) { build(:article, title: title, with_tags: true) }
 
     before { test_article.validate }
 
@@ -1035,6 +1083,12 @@ RSpec.describe Article do
         long_title_article = Article.create(title: "Hello this is a title" * 20, type_of: "status", body_markdown: "",
                                             published: true)
         expect(long_title_article.slug.length).to be <= 106
+      end
+
+      it "keeps the title text in the slug when the first 100 characters have no space" do
+        long_word_article = build(:article, title: "#{'a' * 110} tail", published: true)
+        long_word_article.validate
+        expect(long_word_article.slug).to start_with("a" * 100)
       end
     end
 
@@ -1277,6 +1331,8 @@ RSpec.describe Article do
   end
 
   describe "#class_name" do
+    let(:article) { described_class.new }
+
     it "returns class name" do
       expect(article.class_name).to eq("Article")
     end
@@ -1613,6 +1669,8 @@ RSpec.describe Article do
   end
 
   describe "#has_frontmatter?" do
+    let(:article) { build(:article, user: build_stubbed(:user)) }
+
     it "returns true if the article has a frontmatter" do
       body = "---\ntitle: Hellohnnnn#{rand(1000)}\npublished: true\ntags: hiring\n---\n\nHello"
       article.body_markdown = body
@@ -1643,6 +1701,8 @@ RSpec.describe Article do
   end
 
   describe "#readable_edit_date" do
+    let(:article) { described_class.new }
+
     it "returns nil if article is not edited" do
       expect(article.readable_edit_date).to be_nil
     end
@@ -1661,6 +1721,8 @@ RSpec.describe Article do
   end
 
   describe "#readable_publish_date" do
+    let(:article) { described_class.new }
+
     it "does not show year in readable time if not current year" do
       time_now = Time.current
       article.published_at = time_now
@@ -1675,6 +1737,8 @@ RSpec.describe Article do
   end
 
   describe "#published_timestamp" do
+    let(:article) { described_class.new }
+
     it "returns empty string if the article is not published" do
       article.published = false
       expect(article.published_timestamp).to be_empty
@@ -1699,10 +1763,8 @@ RSpec.describe Article do
   end
 
   describe "#video" do
-    before do
-      user.created_at = 3.weeks.ago
-      article.video = "https://youtube.com"
-    end
+    let(:user) { build_stubbed(:user, created_at: 3.weeks.ago) }
+    let(:article) { build(:article, user: user, video: "https://youtube.com") }
 
     it "is not valid with a non url" do
       article.video = "hey"
@@ -1736,7 +1798,7 @@ RSpec.describe Article do
   end
 
   describe "#generate_video_embed_url" do
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
     let(:article) { build(:article, user: user) }
 
     context "with YouTube URL" do
@@ -1785,6 +1847,8 @@ RSpec.describe Article do
     end
 
     context "when clearing video_source_url" do
+      let(:user) { create(:user) }
+
       it "clears video and video_source_url when set to blank" do
         saved_article = create(:article, user: user, video_source_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         expect(saved_article.video).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ")
@@ -1889,7 +1953,7 @@ RSpec.describe Article do
   end
 
   describe "#mux_thumbnail_url" do
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
     let(:article) { build(:article, user: user) }
 
     it "generates correct Mux thumbnail URL" do
@@ -1904,7 +1968,7 @@ RSpec.describe Article do
   end
 
   describe "#main_image_from_frontmatter" do
-    let(:article) { create(:article, user: user, main_image_from_frontmatter: false) }
+    let(:article) { create(:article, user: user, main_image_from_frontmatter: false, with_main_image: true) }
 
     it "set to true if markdown has cover_image" do
       article = create(
@@ -1930,7 +1994,7 @@ RSpec.describe Article do
     end
 
     context "when true" do
-      let(:article) { create(:article, main_image_from_frontmatter: true, user: user) }
+      let(:article) { create(:article, main_image_from_frontmatter: true, with_main_image: true, user: user) }
 
       it "removes main image when cover_image not provided" do
         expect(article.main_image).not_to be_nil
@@ -2145,33 +2209,16 @@ RSpec.describe Article do
   end
 
   describe ".seo_boostable" do
-    let!(:top_article) do
-      create(:article, organic_page_views_past_month_count: 20, score: 30, tags: "good, greatalicious", user: user)
-    end
+    it "orders by organic page views and filters by timeframe and tag", :aggregate_failures do
+      top_article = create(
+        :article, organic_page_views_past_month_count: 20, score: 30, tags: "good, greatalicious", user: user
+      )
 
-    it "returns articles ordered by organic_page_views_past_month_count" do
-      articles = described_class.seo_boostable
-      expect(articles.first[0]).to eq(top_article.path)
-    end
-
-    it "returns articles if within time frame" do
-      articles = described_class.seo_boostable(nil, 1.month.ago)
-      expect(articles.first[0]).to eq(top_article.path)
-    end
-
-    it "does not return articles outside of timeframe" do
-      articles = described_class.seo_boostable(nil, 1.month.from_now)
-      expect(articles).to be_empty
-    end
-
-    it "returns articles ordered by organic_page_views_past_month_count by tag" do
-      articles = described_class.seo_boostable("greatalicious")
-      expect(articles.first[0]).to eq(top_article.path)
-    end
-
-    it "returns nothing if no tagged articles" do
-      articles = described_class.seo_boostable("godsdsdsdsgoo")
-      expect(articles).to be_empty
+      expect(described_class.seo_boostable.first[0]).to eq(top_article.path)
+      expect(described_class.seo_boostable(nil, 1.month.ago).first[0]).to eq(top_article.path)
+      expect(described_class.seo_boostable(nil, 1.month.from_now)).to be_empty
+      expect(described_class.seo_boostable("greatalicious").first[0]).to eq(top_article.path)
+      expect(described_class.seo_boostable("godsdsdsdsgoo")).to be_empty
     end
   end
 
@@ -2211,19 +2258,10 @@ RSpec.describe Article do
   end
 
   context "when callbacks are triggered before save" do
-    it "assigns path on save" do
+    it "assigns path and cached user attributes on save", :aggregate_failures do
       expect(article.path).to eq("/#{article.username}/#{article.slug}")
-    end
-
-    it "assigns cached_user_name on save" do
       expect(article.cached_user_name).to eq(article.user_name)
-    end
-
-    it "assigns cached_user_username on save" do
       expect(article.cached_user_username).to eq(article.user_username)
-    end
-
-    it "assigns cached_user on save" do
       expect(article.cached_user).to be_a(Articles::CachedEntity)
       expect(article.cached_user.name).to eq(article.user.name)
       expect(article.cached_user.username).to eq(article.user.username)
@@ -2305,6 +2343,7 @@ RSpec.describe Article do
 
     describe "spam" do
       it "enqueues Articles::HandleSpamWorker on save" do
+        article
         sidekiq_assert_enqueued_jobs(1, only: Articles::HandleSpamWorker) do
           article.save
         end
@@ -2470,12 +2509,14 @@ RSpec.describe Article do
 
     describe "enrich image attributes" do
       it "enqueues Articles::EnrichImageAttributesWorker if the HTML has changed" do
+        article
         sidekiq_assert_enqueued_with(job: Articles::EnrichImageAttributesWorker, args: [article.id]) do
           article.update(body_markdown: "a body")
         end
       end
 
       it "does not Articles::EnrichImageAttributesWorker if the HTML does not change" do
+        article
         sidekiq_assert_no_enqueued_jobs(only: Articles::EnrichImageAttributesWorker) do
           article.update(tag_list: %w[fsharp go])
         end
@@ -2502,7 +2543,7 @@ RSpec.describe Article do
   end
 
   context "when triggers are invoked" do
-    let(:article) { create(:article) }
+    let(:article) { create(:article, with_tags: true) }
 
     before do
       article.update(body_markdown: "An intense movie")
@@ -2541,6 +2582,7 @@ RSpec.describe Article do
 
   describe ".feed" do
     it "returns records with a subset of attributes" do
+      article
       feed_article = described_class.feed.first
 
       fields = %w[id tag_list published_at processed_html user_id organization_id title path cached_tag_list slug]
@@ -2550,7 +2592,7 @@ RSpec.describe Article do
 
   describe "collection cleanup" do
     let(:collection) { create(:collection, title: "test series") }
-    let(:article) { create(:article, with_collection: collection) }
+    let!(:article) { create(:article, with_collection: collection) }
 
     it "destroys the collection if collection is empty" do
       expect do
@@ -2584,20 +2626,12 @@ RSpec.describe Article do
         article.reload
       end
 
-      it "returns comments with score greater than 10" do
-        expect(article.top_comments.first.score).to be > 10
-      end
-
-      it "only includes root comments" do
-        expect(article.top_comments).not_to include(child_comment)
-      end
-
-      it "doesn't include hidden comments" do
-        expect(article.top_comments).not_to include(hidden_comment)
-      end
-
-      it "doesn't include deleted comments" do
-        expect(article.top_comments).not_to include(deleted_comment)
+      it "returns visible, non-deleted root comments with score greater than 10", :aggregate_failures do
+        top_comments = article.top_comments
+        expect(top_comments.first.score).to be > 10
+        expect(top_comments).not_to include(child_comment)
+        expect(top_comments).not_to include(hidden_comment)
+        expect(top_comments).not_to include(deleted_comment)
       end
     end
 
@@ -2685,6 +2719,54 @@ RSpec.describe Article do
       article.body_markdown = other_users.map { |u| "@#{u.username}" }.join(" ")
 
       expect(article).to be_valid
+    end
+
+    it "counts mentioned-user links via ForemNative without invoking Nokogiri on standard HTML" do
+      candidate = described_class.new(
+        processed_html: '<p>Hi <a class="mentioned-user" href="/a">@a</a>!</p>',
+      )
+      allow(Nokogiri).to receive(:HTML).and_call_original
+
+      expect(candidate.__send__(:mentioned_user_link_count)).to eq(1)
+      expect(Nokogiri).not_to have_received(:HTML)
+    end
+
+    it "still counts mention links spelled with numeric character references" do
+      candidate = described_class.new(processed_html: '<a class="mentioned&#45;user" href="/x">@x</a>')
+
+      expect(candidate.__send__(:mentioned_user_link_count)).to eq(1)
+    end
+
+    it "matches legacy Nokogiri mention-limit decisions at the threshold for rendered Markdown and embeds",
+       :aggregate_failures do
+      limit = Settings::RateLimit.mention_creation
+      embed = "{% link #{URL.url(article.path)} %}"
+
+      [limit, limit + 1].each do |count|
+        mentions = "hi @#{user.username}! " * count
+        markdown = <<~MD
+          ---
+          title: Mention parity test
+          published: false
+          ---
+
+          #{mentions}
+
+          #{embed}
+        MD
+
+        allow(ForemNative).to receive(:count_mentioned_user_links).and_call_original
+        native_article = build(:article, user: user, body_markdown: markdown)
+        native_valid = native_article.valid?
+
+        allow(ForemNative).to receive(:count_mentioned_user_links).and_return(nil)
+        legacy_article = build(:article, user: user, body_markdown: markdown)
+        legacy_valid = legacy_article.valid?
+
+        expect(native_valid).to eq(legacy_valid)
+        expect(native_valid).to eq(count <= limit)
+        expect(native_article.errors[:base]).to eq(legacy_article.errors[:base])
+      end
     end
   end
 
@@ -2870,16 +2952,33 @@ RSpec.describe Article do
       end
     end
 
+    def insert_score_articles(count, **attrs)
+      now = Time.current
+      rows = Array.new(count) do |i|
+        slug = "score-fixture-#{i}-#{SecureRandom.hex(4)}"
+        {
+          user_id: user.id,
+          title: "Score fixture #{i}",
+          slug: slug,
+          path: "/#{user.username}/#{slug}",
+          published: true,
+          published_at: now,
+          created_at: now,
+          updated_at: now
+        }.merge(attrs)
+      end
+      described_class.insert_all!(rows)
+    end
+
     context "when user has featured articles" do
       it "adds the user featured article adjustment to the score" do
-        create_list(:article, 5, user: user, featured: true)
+        insert_score_articles(5, featured: true)
         article.update_score
         expect(article.reload.score).to eq(10 + 6) # 6 is 5 plus 1 for the log adjustment
       end
 
       it "adds the user featured article adjustment to the score when the user has many articles" do
-        current_score = article.score
-        create_list(:article, 52, user: user, featured: true)
+        insert_score_articles(52, featured: true)
         article.update_score
         expect(article.reload.score).to eq(10 + 13) # 10 for count, 3 for log adjustment
       end
@@ -2889,13 +2988,13 @@ RSpec.describe Article do
       # negative_count = user.articles.where("score < -10").count
       # user_negative_count_adjustment = -([negative_count, 3].min + Math.log(negative_count + 1)).to_i if negative_count.positive?
       it "adds the user negative article adjustment to the score" do
-        create_list(:article, 5, user: user, score: -20)
+        insert_score_articles(5, score: -20)
         article.update_score
         expect(article.reload.score).to eq(10 - 4) # 4 is 3 for count, 1 for log adjustment
       end
 
       it "adds the user negative article adjustment to the score when the user has many articles" do
-        create_list(:article, 52, user: user, score: -20)
+        insert_score_articles(52, score: -20)
         article.update_score
         expect(article.reload.score).to eq(10 - 6) # 6 is 3 for count, 3 for log adjustment
       end
@@ -3463,7 +3562,7 @@ RSpec.describe Article do
     it "is valid when both articles are drafts" do
       body_markdown = "---\ntitle: Title\npublished: false\ncanonical_url: #{url}\n---\n\n"
       create(:article, body_markdown: body_markdown, feed_source_url: url)
-      another_article = build(:article, body_markdown: body_markdown, feed_source_url: url)
+      another_article = build(:article, user: build_stubbed(:user), body_markdown: body_markdown, feed_source_url: url)
 
       expect(another_article).to be_valid
     end
@@ -3472,7 +3571,7 @@ RSpec.describe Article do
       body_markdown = "---\ntitle: Title\npublished: false\ncanonical_url: #{url}\n---\n\n"
       create(:article, body_markdown: body_markdown, feed_source_url: url)
       body_markdown = "---\ntitle: Title\npublished: true\ncanonical_url: #{url}\n---\n\n"
-      another_article = build(:article, body_markdown: body_markdown, feed_source_url: url)
+      another_article = build(:article, user: build_stubbed(:user), body_markdown: body_markdown, feed_source_url: url)
 
       expect(another_article).to be_valid
     end
@@ -3481,7 +3580,7 @@ RSpec.describe Article do
       body_markdown = "---\ntitle: Title\npublished: true\ncanonical_url: #{url}\n---\n\n"
       create(:article, body_markdown: body_markdown, feed_source_url: url)
       body_markdown = "---\ntitle: Title\npublished: false\ncanonical_url: #{url}\n---\n\n"
-      another_article = build(:article, body_markdown: body_markdown, feed_source_url: url)
+      another_article = build(:article, user: build_stubbed(:user), body_markdown: body_markdown, feed_source_url: url)
 
       expect(another_article).to be_valid
     end
@@ -3489,7 +3588,7 @@ RSpec.describe Article do
     it "is not valid when both articles are published" do
       body_markdown = "---\ntitle: Title\npublished: true\ncanonical_url: #{url}\n---\n\n"
       create(:article, body_markdown: body_markdown, feed_source_url: url)
-      another_article = build(:article, body_markdown: body_markdown, feed_source_url: url)
+      another_article = build(:article, user: build_stubbed(:user), body_markdown: body_markdown, feed_source_url: url)
       error_message = "has already been taken. " \
                       "Email #{ForemInstance.contact_email} for further details."
       expect(another_article).not_to be_valid
@@ -3705,6 +3804,8 @@ RSpec.describe Article do
   end
 
   describe ".above_average and .average_score" do
+    before { article }
+
     context "when there are not yet any articles with score above 0" do
       it "works as expected" do
         expect(described_class.average_score).to be_within(0.1).of(0.0)
@@ -3734,6 +3835,7 @@ RSpec.describe Article do
     let(:detected_language) { :kl } # kl for Klingon
 
     before do
+      article
       allow(Languages::Detection).to receive(:call).and_return(detected_language)
     end
 
@@ -3755,7 +3857,10 @@ RSpec.describe Article do
   end
 
   describe "#generate_social_image" do
+    let(:article) { create(:article, user: user, with_main_image: true) }
+
     before do
+      article
       allow(Images::SocialImageWorker).to receive(:perform_async)
     end
 
@@ -3884,6 +3989,42 @@ RSpec.describe Article do
 
         expect(Images::SocialImageWorker).not_to have_received(:perform_async)
       end
+    end
+  end
+
+  describe "marked as spam" do
+    let(:article) { create(:article) }
+
+    before { Articles::MarkAsSpam.call(create(:user, :super_admin), article) }
+
+    it "cannot be published through frontmatter" do
+      republished_markdown = article.body_markdown.sub("published: false", "published: true")
+
+      expect(article.update(body_markdown: republished_markdown)).to be false
+      expect(article.errors[:base]).to include(I18n.t("models.article.marked_as_spam"))
+      expect(article.reload.published).to be false
+    end
+
+    it "cannot be published without frontmatter" do
+      article.update_column(:body_markdown, "Buy now")
+      plain_article = described_class.find(article.id)
+
+      expect(plain_article.update(published: true)).to be false
+      expect(plain_article.errors[:base]).to include(I18n.t("models.article.marked_as_spam"))
+    end
+
+    it "is kept unpublished by the database even when validations are skipped" do
+      expect { article.update_columns(published: true) }
+        .to raise_error(ActiveRecord::StatementInvalid, /marked_as_spam/)
+    end
+
+    it "can still be edited as a draft" do
+      expect(article.update(body_markdown: "#{article.body_markdown}\nEdited")).to be true
+    end
+
+    it "is skipped for indexing" do
+      expect(article.skip_indexing?).to be true
+      expect(article.skip_indexing_reason).to eq("marked_as_spam")
     end
   end
 
@@ -4076,6 +4217,7 @@ RSpec.describe Article do
   end
 
   describe "#processed_html_final" do
+    let(:article) { described_class.new }
     let(:prior_domain) { "https://old.cdn.com" }
     let(:new_domain) { "https://new.cdn.com" }
 

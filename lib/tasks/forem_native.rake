@@ -116,6 +116,11 @@ namespace :forem_native do
     benchmark_spam_detection
     benchmark_agent_pages
     benchmark_rss_sanitize
+    benchmark_rendered_markdown_sanitize
+    benchmark_comment_article_html
+    benchmark_svg_icon_sanitize
+    benchmark_sidebar_email_sanitize
+    benchmark_agent_pages_routing_and_slim_html
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4553,6 +4558,370 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
       puts "\n=== #{label} (20 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark RenderedMarkdownScrubber, EmbedFriendlyScrubber, transcript, and allowlist HTML5 sanitizers"
+  task benchmark_rendered_markdown_sanitize: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    rendered_sample = <<~HTML * 6
+      <h2>Section Heading</h2>
+      <p>Hello <strong>world</strong> &amp; <a href="https://dev.to/guide" rel="noopener" target="_blank">guide</a> 🚀</p>
+      <div class="highlight"><pre class="highlight ruby" data-lang="ruby"><code class="highlight"><span class="k">def</span> <span class="nf">hi</span>; end</code></pre></div>
+      <table><thead><tr><th style="text-align: left">A</th><th style="background: red; text-align: center" colspan="2">B</th></tr></thead><tbody><tr><td style="text-align: right">1</td><td>2</td><td>3</td></tr></tbody></table>
+      <blockquote data-alert="note" data-alert-label="Note"><p>Callout</p></blockquote>
+      <p><img src="https://media.dev.to/img.png" alt="Diagram" width="800" height="400" loading="lazy"></p>
+    HTML
+
+    embed_sample = <<~HTML * 6
+      <div class="ltag_embed"><p class="lead">Embedded card</p></div>
+      <div class="video-wrap"><iframe src="https://www.youtube.com/embed/abc" loading="lazy" allowfullscreen></iframe></div>
+      <div class="highlight"><pre class="highlight js"><code class="highlight"><span class="kd">const</span> x = 1;</code></pre></div>
+      <table><tbody><tr><td style="text-align: center" class="cell">ok</td></tr></tbody></table>
+    HTML
+
+    transcript_sample = <<~HTML * 6
+      <h2 id="msg-1">Result</h2>
+      <p>Summary with <a href="https://example.com" target="_blank" rel="noopener" data-drop="1">link</a> &amp; 🚀</p>
+      <pre class="highlight ruby"><code><span class="k">def</span> <span class="nf">f</span>; <span class="agent-session-redacted">[REDACTED]</span>; end</code></pre>
+      <div class="box"><svg><path d="M0 0"/></svg><span>ok</span></div>
+    HTML
+
+    sanitizer = Rails::HTML5::SafeListSanitizer.new
+    rm_scrubber = RenderedMarkdownScrubber.new
+    ef_scrubber = DetailsTag::EmbedFriendlyScrubber.new
+    t_tags = AgentSessionRenderers::MarkdownRenderer::ALLOWED_TAGS
+    t_attrs = AgentSessionRenderers::MarkdownRenderer::ALLOWED_ATTRS
+    mp_tags = MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT
+    mp_attrs = MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR
+
+    benchmarks = [
+      [
+        "RenderedMarkdownScrubber (sanitize_rendered_markdown)",
+        -> { sanitizer.sanitize(rendered_sample, scrubber: rm_scrubber).to_str },
+        -> { ForemNative.sanitize_rendered_markdown(rendered_sample) },
+      ],
+      [
+        "EmbedFriendlyScrubber (sanitize_embed_friendly_markdown)",
+        -> { sanitizer.sanitize(embed_sample, scrubber: ef_scrubber).to_str },
+        -> { ForemNative.sanitize_embed_friendly_markdown(embed_sample) },
+      ],
+      [
+        "Transcript SafeListSanitizer (sanitize_transcript_html)",
+        -> { sanitizer.sanitize(transcript_sample, tags: t_tags, attributes: t_attrs).to_str },
+        -> { ForemNative.sanitize_transcript_html(transcript_sample) },
+      ],
+      [
+        "Custom Allowlist (sanitize_html_allowlist)",
+        -> { sanitizer.sanitize(rendered_sample, tags: mp_tags, attributes: mp_attrs).to_str },
+        -> { ForemNative.sanitize_html_allowlist(rendered_sample, mp_tags, mp_attrs) },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark Comment & Article HTML save/validation kernels (shorten_urls, body_has_content, mentioned-user count)"
+  task benchmark_comment_article_html: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    long_url = "https://www.example.com/articles/#{'x' * 60}?ref=forem"
+    comment_with_urls = <<~HTML
+      <p>Great post! Check out <a href="#{long_url}" rel="nofollow">#{long_url}</a> and <a href="https://dev.to">https://dev.to</a>.</p>
+      <p>Thanks <a class="mentioned-user" href="/alice">@alice</a>!</p>
+    HTML
+    comment_no_links = "<p>Thanks for writing this clear breakdown! Very helpful.</p>\n"
+    article_para = "<p>Paragraph with <strong>markdown</strong>, <code>don&#39;t</code>, " \
+                   "and <a href=\"/x\">links</a>.</p>\n"
+    article_html = "#{article_para * 160}" \
+                   "<p>Shoutout to <a class=\"mentioned-user\" href=\"/alice\">@alice</a> and " \
+                   "<a class=\"mentioned-user\" href=\"/bob\">@bob</a>!</p>\n"
+
+    uri_regexp = Comment::URI_REGEXP
+    legacy_strip = lambda do |url|
+      copy = url.dup
+      copy.sub!(%r{https://}, "") if copy.include?("https://")
+      copy.sub!(%r{http://}, "") if copy.include?("http://")
+      copy.sub!(/www./, "") if copy.include?("www.")
+      copy = copy.truncate(37) unless copy.include?(" ")
+      copy
+    end
+    legacy_shorten = lambda do |html|
+      doc = Nokogiri::HTML.fragment(html)
+      doc.css("a").each do |anchor|
+        next if anchor.inner_html.include?("<img")
+
+        urls = anchor.content.scan(uri_regexp).flatten
+        anchor_content = anchor.content
+        urls.each { |url| anchor_content.sub!(/#{Regexp.escape(url)}/, legacy_strip.call(url)) }
+        anchor.inner_html = anchor.inner_html.sub(/#{Regexp.escape(anchor.content)}/, anchor_content)
+      end
+      doc.to_html
+    end
+    media_re = /<(img|iframe|video|audio|object|embed|script)(>|\s)/i
+    full_sanitizer = Rails::HTML5::FullSanitizer.new
+    legacy_has_content = lambda do |html|
+      return true if html.match?(media_re)
+
+      CGI.unescapeHTML(full_sanitizer.sanitize(html)).strip.present?
+    end
+    legacy_mentions = ->(html) { Nokogiri::HTML(html).css(".mentioned-user").size }
+
+    benchmarks = [
+      [
+        "shorten_comment_urls (with long URLs)",
+        -> { legacy_shorten.call(comment_with_urls) },
+        -> { ForemNative.shorten_comment_urls(comment_with_urls) },
+      ],
+      [
+        "shorten_comment_urls (no links)",
+        -> { legacy_shorten.call(comment_no_links) },
+        -> { ForemNative.shorten_comment_urls(comment_no_links) },
+      ],
+      [
+        "comment_html_has_content",
+        -> { legacy_has_content.call(comment_with_urls) },
+        -> { ForemNative.comment_html_has_content(comment_with_urls) },
+      ],
+      [
+        "count_mentioned_user_links (15 KB article)",
+        -> { legacy_mentions.call(article_html) },
+        -> { ForemNative.count_mentioned_user_links(article_html) },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
+      puts "\n=== #{label} (50 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark SvgIconScrubber (sanitize_svg_icon, valid_svg_icon, svg_safe_attribute_value)"
+  task benchmark_svg_icon_sanitize: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    repo_svgs = Dir[Rails.root.join("app/assets/images/twemoji/*.svg").to_s].first(25).map { |p| File.read(p) }
+    raise "No repository SVG icons found!" if repo_svgs.empty?
+
+    legacy_sanitize = lambda do |svg|
+      fragment = Loofah.html5_fragment(svg)
+      fragment.children.each { |child| child.remove unless child.element? && child.name == "svg" }
+      fragment.scrub!(SvgIconScrubber.new)
+      fragment.to_html.strip
+    end
+    legacy_valid = lambda do |svg|
+      SvgIconScrubber.__send__(:legacy_valid_svg?, svg)
+    end
+
+    benchmarks = [
+      [
+        "sanitize_svg_icon (25 sidebar SVG icons)",
+        -> { repo_svgs.map { |svg| legacy_sanitize.call(svg) } },
+        -> { repo_svgs.map { |svg| ForemNative.sanitize_svg_icon(svg) } },
+      ],
+      [
+        "valid_svg_icon (25 sidebar SVG icons)",
+        -> { repo_svgs.map { |svg| legacy_valid.call(svg) } },
+        -> { repo_svgs.map { |svg| ForemNative.valid_svg_icon(svg) } },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 10.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 10.times { native_fn.call } }
+      puts "\n=== #{label} (10 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark simple_format_html, sanitized_sidebar, and sanitize_comment_email"
+  task benchmark_sidebar_email_sanitize: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    helpers = ActionController::Base.helpers
+    sidebar_tags = MarkdownProcessor::AllowedTags::SIDEBAR
+    plain_bio = "Staff engineer building fast Ruby and Rust web platforms.\nOpen source contributor."
+    rich_bio = "Building <strong>Forem</strong> &amp; <a href=\"https://dev.to\">DEV</a>.\nShipping daily!"
+    comment_html = <<~HTML
+      <p>Great breakdown! Here is a <strong>quick note</strong> with <a href="https://dev.to/guide" class="link">docs</a>.</p>
+      <p><span></span></p>
+      <blockquote><p>Quoted <em>context</em></p></blockquote>
+      <pre><code>puts 1 + 2</code></pre>
+    HTML
+
+    benchmarks = [
+      [
+        "sanitized_sidebar (plain profile field)",
+        -> { helpers.sanitize(helpers.simple_format(plain_bio), tags: sidebar_tags).to_s },
+        -> { ForemNative.sanitized_sidebar(plain_bio) },
+      ],
+      [
+        "sanitized_sidebar (HTML profile field)",
+        -> { helpers.sanitize(helpers.simple_format(rich_bio), tags: sidebar_tags).to_s },
+        -> { ForemNative.sanitized_sidebar(rich_bio) },
+      ],
+      [
+        "simple_format_html (event description)",
+        -> { helpers.simple_format(plain_bio).to_s },
+        -> { ForemNative.simple_format_html(plain_bio) },
+      ],
+      [
+        "sanitize_comment_email (reply notification)",
+        -> { helpers.sanitize(comment_html, scrubber: CommentEmailScrubber.new).to_s },
+        -> { ForemNative.sanitize_comment_email(comment_html) },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
+      puts "\n=== #{label} (50 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark AgentPages UA matching, ad HTML sanitization, and Slim HTML document assembly"
+  task benchmark_agent_pages_routing_and_slim_html: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    human_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+    agent_ua = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"
+    ad_html = '<div class="ad"><p>Try <strong>Forem</strong>: ' \
+              '<a href="https://partner.example.com/offer?bb=7" onclick="evil()">Learn more</a></p>' \
+              '<img src="https://cdn.example.com/logo.png" alt="Logo" width="120" height="40"></div>'
+    doc = AgentPages::Document.new(
+      title: "Building Fast Native Extensions in Rust & Ruby",
+      canonical_url: "https://dev.to/ada/fast-rust-ruby",
+      content_type: "article",
+      description: "A deep dive into zero-copy Magnus FFI patterns.",
+      published_at: Time.utc(2026, 5, 1, 12, 0, 0),
+      updated_at: Time.utc(2026, 5, 1, 12, 0, 0),
+      tags: %w[rust ruby performance],
+      metadata: { author: "Ada Lovelace" },
+      body_markdown: "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.",
+      comments_markdown: "Great writeup!",
+      footer_markdown: "Published on DEV.",
+      article: nil,
+      organization: nil,
+      page_record: nil,
+      section: nil,
+    )
+    renderer = AgentPages::SlimHtmlRenderer.new(doc, preview: true)
+    body_html = "<p>First paragraph.</p>\n\n<p>Second paragraph.</p>\n\n<p>Third paragraph.</p>"
+    comments_html = "<p>Great writeup!</p>"
+    footer_html = "<p>Published on DEV.</p>"
+
+    benchmarks = [
+      [
+        "agent_pages_match_user_agent (human UA)",
+        -> { AgentPages::AgentRegistry.__send__(:legacy_match_user_agent, human_ua)&.token },
+        -> { ForemNative.agent_pages_match_user_agent(human_ua) || nil },
+      ],
+      [
+        "agent_pages_match_user_agent (AI agent UA)",
+        -> { AgentPages::AgentRegistry.__send__(:legacy_match_user_agent, agent_ua)&.token },
+        -> { ForemNative.agent_pages_match_user_agent(agent_ua) || nil },
+      ],
+      [
+        "agent_pages_sanitize_ad_html",
+        -> { renderer.__send__(:legacy_sanitize_slim_html, ad_html) },
+        -> { ForemNative.agent_pages_sanitize_ad_html(ad_html) },
+      ],
+      [
+        "agent_pages_render_slim_html_document",
+        -> { renderer.__send__(:legacy_render, body_html, comments_html, footer_html) },
+        -> { renderer.__send__(:native_render, body_html, comments_html, footer_html) },
+      ],
+    ]
+
+    benchmarks.each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
+      puts "\n=== #{label} (50 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|

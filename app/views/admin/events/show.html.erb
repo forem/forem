@@ -116,6 +116,16 @@
             <li><strong>Event Type:</strong> <%= @event.type_of.titleize %></li>
             <li><strong>Broadcast Config:</strong> <%= @event.broadcast_config.titleize %></li>
             <li>
+              <strong><%= t("views.admin.events.show.sidebar_elevation") %>:</strong>
+              <% if @event.priority_elevation? %>
+                <span class="c-indicator c-indicator--success"><%= t("views.admin.events.show.priority_elevated") %></span>
+              <% elsif @event.elevated? %>
+                <span class="c-indicator c-indicator--success"><%= t("views.admin.events.show.elevated") %></span>
+              <% else %>
+                <span class="c-indicator"><%= t("views.admin.events.show.disabled") %></span>
+              <% end %>
+            </li>
+            <li>
               <strong><%= t("views.admin.events.show.allow_articles") %>:</strong>
               <% if @event.allow_articles? %>
                 <span class="c-indicator c-indicator--success"><%= t("views.admin.events.show.enabled") %></span>

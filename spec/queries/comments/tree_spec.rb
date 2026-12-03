@@ -18,9 +18,26 @@ RSpec.describe Comments::Tree do
       expect(root_comment.user.association(:roles)).to be_loaded
       expect(root_comment.user.association(:profile)).to be_loaded
       expect(root_comment.user.association(:setting)).to be_loaded
-      expect(root_comment.user.association(:organization_memberships)).to be_loaded
+      expect(root_comment.user.association(:organization_memberships)).not_to be_loaded
 
       expect(described_class.for_commentable(article, limit: 1)).to eq(comment => { child_comment => {} })
+    end
+
+    it "skips organization_memberships preload unless the article belongs to an organization", :aggregate_failures do
+      org_queries = []
+      callback = lambda do |*, payload|
+        org_queries << payload[:sql] if payload[:sql].include?('FROM "organization_memberships"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_commentable(article)
+      end
+      expect(org_queries).to be_empty
+
+      organization = create(:organization)
+      article.update_column(:organization_id, organization.id)
+      org_tree = described_class.for_commentable(article.reload)
+      expect(org_tree.keys.first.user.association(:organization_memberships)).to be_loaded
     end
 
     it "does not hydrate body_markdown or semantic_embedding and projects has_youtube_markdown", :aggregate_failures do
@@ -121,12 +138,12 @@ RSpec.describe Comments::Tree do
       expect(included_root.user.association(:profile)).to be_loaded
       expect(included_root.user.association(:setting)).to be_loaded
       expect(included_root.user.association(:roles)).to be_loaded
-      expect(included_root.user.association(:organization_memberships)).to be_loaded
+      expect(included_root.user.association(:organization_memberships)).not_to be_loaded
       expect(retained_child.association(:user)).to be_loaded
       expect(retained_child.user.association(:profile)).to be_loaded
       expect(retained_child.user.association(:setting)).to be_loaded
       expect(retained_child.user.association(:roles)).to be_loaded
-      expect(retained_child.user.association(:organization_memberships)).to be_loaded
+      expect(retained_child.user.association(:organization_memberships)).not_to be_loaded
       expect(excluded_root.association(:user)).not_to be_loaded
       expect(excluded_child.association(:user)).not_to be_loaded
     end
@@ -210,7 +227,24 @@ RSpec.describe Comments::Tree do
       expect(root_comment.user.association(:roles)).to be_loaded
       expect(root_comment.user.association(:profile)).to be_loaded
       expect(root_comment.user.association(:setting)).to be_loaded
-      expect(root_comment.user.association(:organization_memberships)).to be_loaded
+      expect(root_comment.user.association(:organization_memberships)).not_to be_loaded
+    end
+
+    it "skips organization_memberships preload unless the root article has an organization", :aggregate_failures do
+      org_queries = []
+      callback = lambda do |*, payload|
+        org_queries << payload[:sql] if payload[:sql].include?('FROM "organization_memberships"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_root_comment(Comment.find(comment.id))
+      end
+      expect(org_queries).to be_empty
+
+      organization = create(:organization)
+      article.update_column(:organization_id, organization.id)
+      org_tree = described_class.for_root_comment(Comment.find(comment.id))
+      expect(org_tree.keys.first.user.association(:organization_memberships)).to be_loaded
     end
 
     it "reuses the root comment's loaded user instead of re-fetching it" do

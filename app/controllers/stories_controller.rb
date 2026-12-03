@@ -44,14 +44,14 @@ class StoriesController < ApplicationController
   rescue_from ArgumentError, with: :bad_request
 
   def index
-    @page = (params[:page] || 1).to_i
+    @page = page_number_param
     return handle_user_or_organization_or_podcast_or_page_index if params[:username]
 
     handle_base_index
   end
 
   def custom_domain_index
-    @page = (params[:page] || 1).to_i
+    @page = page_number_param
     @organization = request.env["forem.custom_domain_org"] || Organization.find_by(custom_domain: request.host&.downcase)
     not_found unless @organization
 
@@ -126,6 +126,17 @@ class StoriesController < ApplicationController
 
   def assign_hero_banner
     @hero_billboard = Billboard.for_display(area: "home_hero", user_signed_in: user_signed_in?)
+  end
+
+  def assign_upcoming_events
+    return unless Events::UpcomingSidebarEvents.enabled_for?(user: nil)
+
+    result = Events::UpcomingSidebarEvents.call(
+      stream_embed_checker: ->(event) { helpers.sidebar_event_stream_embed_url(event).present? },
+    )
+    @upcoming_events = result.events
+    @featured_live_stream = result.featured_live_stream
+    @has_more_upcoming_events = result.has_more
   end
 
   def assign_hero_html
@@ -243,7 +254,10 @@ class StoriesController < ApplicationController
       )
     end
 
-    assign_feed_stories unless user_signed_in? # Feed fetched async for signed-in users
+    unless user_signed_in?
+      assign_feed_stories # Feed fetched async for signed-in users
+      assign_upcoming_events
+    end
     assign_hero_banner
     assign_hero_html
     assign_podcasts

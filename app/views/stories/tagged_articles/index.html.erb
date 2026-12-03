@@ -25,7 +25,7 @@
         </h1>
         <% if @tag && @tag.short_summary.present? %>
           <p class="fs-base color-base-70 mt-1">
-            <%= strip_tags(@tag.short_summary) %>
+            <%= ForemNative.full_sanitize(@tag.short_summary)&.html_safe || strip_tags(@tag.short_summary) %>
           </p>
         <% end %>
       </div>

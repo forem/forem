@@ -11,7 +11,7 @@ module Stories
     before_action :current_user_by_token, only: [:show]
 
     def show
-      @page = (params[:page] || 1).to_i
+      @page = page_number_param
       # This most recent test has concluded with a winner. Preserved as a comment awaiting next test
       # @comments_variant = field_test(:comments_to_display_20240129, participant: @user)
       @comments_variant = "more_inclusive_recent_good_comments"

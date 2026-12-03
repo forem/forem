@@ -48,6 +48,7 @@ class Event < ApplicationRecord
            if: -> { event_name_slug_changed? || event_variation_slug_changed? }
 
   before_validation :set_default_bg_color_hex
+  before_validation :sync_elevation_flags
   before_save :format_stream_urls
   before_save :evaluate_markdown, if: :body_markdown_changed?
   after_update :sync_owned_page_slugs,
@@ -59,6 +60,7 @@ class Event < ApplicationRecord
 
   scope :published, -> { where(published: true) }
   scope :elevated, -> { where(elevated: true) }
+  scope :priority_elevated, -> { where(priority_elevation: true) }
   scope :top_level, -> { where.not(id: EventMembership.select(:child_event_id)) }
   scope :top_level_published, lambda {
     where.not(
@@ -169,7 +171,8 @@ class Event < ApplicationRecord
   def body_html
     return processed_html.html_safe if body_markdown.present? && processed_html.present? # rubocop:disable Rails/OutputSafety
 
-    ActionController::Base.helpers.simple_format(description)
+    ForemNative.simple_format_html(description)&.html_safe || # rubocop:disable Rails/OutputSafety
+      ActionController::Base.helpers.simple_format(description)
   end
 
   def path
@@ -333,6 +336,14 @@ class Event < ApplicationRecord
   end
 
   private
+
+  def sync_elevation_flags
+    if elevated_changed? && !elevated?
+      self.priority_elevation = false
+    elsif priority_elevation? && !elevated?
+      self.elevated = true
+    end
+  end
 
   def validate_owned_page_slug_sync
     return if errors[:event_name_slug].any? || errors[:event_variation_slug].any?

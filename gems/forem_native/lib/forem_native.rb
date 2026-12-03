@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :sanitize_feed_html
+  LATEST_NATIVE_SYMBOL = :agent_pages_render_slim_html_document
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3095,6 +3095,38 @@ module ForemNative
       Native.agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
     end
 
+    # Tier 1: Zero-allocation leftmost-longest-first matcher for all 62 built-in AI
+    # agents in `AgentPages::AgentRegistry.match_user_agent`. Returns the canonical
+    # token String on match, `false` when definitively not a built-in agent, or `nil`
+    # on non-ASCII/non-String inputs so Ruby's Onigmo regex handles Unicode folding.
+    def agent_pages_match_user_agent(user_agent)
+      return unless Native.respond_to?(:agent_pages_match_user_agent)
+      return unless utf8_compatible_string?(user_agent)
+
+      Native.agent_pages_match_user_agent(user_agent)
+    end
+
+    # Tier 1: Single-pass HTML5 allowlist sanitizer + strict `href`/`src` URL scheme
+    # scrubber matching `AgentPages::SlimHtmlRenderer#sanitize_slim_html`. Eliminates
+    # both `Rails::HTML5::SafeListSanitizer` and `Nokogiri::HTML5.fragment` DOM parses.
+    # Returns `nil` for `<pre>` or out-of-domain HTML/URIs so Ruby falls back cleanly.
+    def agent_pages_sanitize_ad_html(html)
+      return unless Native.respond_to?(:agent_pages_sanitize_ad_html)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_sanitize_ad_html(html)
+    end
+
+    # Tier 2: Single-pass HTML5 document assembler + ad splicer backing
+    # `AgentPages::SlimHtmlRenderer#render`. Returns `nil` if ad insertion or payload
+    # types fall outside the fast-path domain so Ruby falls back cleanly.
+    def agent_pages_render_slim_html_document(payload)
+      return unless Native.respond_to?(:agent_pages_render_slim_html_document)
+      return unless payload.is_a?(Array) && payload.length == 14
+
+      Native.agent_pages_render_slim_html_document(payload)
+    end
+
     # Tier 1: Strips `.highlight__panel` elements matching `Article#plain_html` without
     # constructing a `Nokogiri::HTML.fragment` DOM tree. Returns the original String when
     # `"highlight__panel"` is absent, or `nil` for out-of-domain HTML so Ruby falls back.
@@ -3115,10 +3147,163 @@ module ForemNative
       Native.sanitize_feed_html(html)
     end
 
+    # Tier 1: General-purpose single-pass HTML5 allowlist sanitizer matching
+    # `Rails::HTML5::SafeListSanitizer.new.sanitize(html, tags:, attributes:)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_html_allowlist(html, tags, attributes)
+      return unless Native.respond_to?(:sanitize_html_allowlist)
+      return unless utf8_compatible_string?(html) && tags.is_a?(Array) && attributes.is_a?(Array)
+
+      Native.sanitize_html_allowlist(html, tags, attributes)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching
+    # `ActionController::Base.helpers.sanitize(html, scrubber: RenderedMarkdownScrubber.new)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_rendered_markdown(html)
+      return unless Native.respond_to?(:sanitize_rendered_markdown)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_rendered_markdown(html)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching
+    # `ActionController::Base.helpers.sanitize(html, scrubber: DetailsTag::EmbedFriendlyScrubber.new)`.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_embed_friendly_markdown(html)
+      return unless Native.respond_to?(:sanitize_embed_friendly_markdown)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_embed_friendly_markdown(html)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching `AgentSessionRenderers::MarkdownRenderer`'s
+    # fixed `Rails::HTML5::SafeListSanitizer` allowlist without per-call array marshaling.
+    # Returns `nil` for out-of-domain HTML so callers transparently fall back to Ruby.
+    def sanitize_transcript_html(html)
+      return unless Native.respond_to?(:sanitize_transcript_html)
+      return unless utf8_compatible_string?(html)
+
+      Native.sanitize_transcript_html(html)
+    end
+
+    # Tier 1: Strips leading `https://`, `http://`, and `/www./` (when `www.` is present)
+    # and truncates to 37 characters when no space is present, matching `Comment#strip_url`.
+    # Returns `nil` for non-UTF-8 inputs so callers transparently fall back to Ruby.
+    def shorten_comment_url_text(url)
+      return unless Native.respond_to?(:shorten_comment_url_text)
+      return unless utf8_compatible_html_string?(url)
+
+      Native.shorten_comment_url_text(url)
+    end
+
+    # Tier 2: Single-pass HTML fragment scanner matching `Comment#shorten_urls!`,
+    # shortening URL link text inside `<a>` elements without constructing a Nokogiri DOM.
+    # Returns `nil` for non-canonical HTML so `Comment#shorten_urls!` falls back to Nokogiri.
+    def shorten_comment_urls(html)
+      return unless Native.respond_to?(:shorten_comment_urls)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.shorten_comment_urls(html)
+    end
+
+    # Tier 2: Zero-allocation early-exit content check matching `Comment#body_has_content`,
+    # returning `true` on the first media tag or visible non-whitespace character, `false`
+    # when only whitespace and non-media tags are present, or `nil` when entities/comments/
+    # rawtext require Ruby's `strip_tags` + `CGI.unescapeHTML`.
+    def comment_html_has_content(html)
+      return unless Native.respond_to?(:comment_html_has_content)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.comment_html_has_content(html)
+    end
+
+    # Tier 2: Zero-allocation `.mentioned-user` element counter matching
+    # `Nokogiri::HTML(html).css(".mentioned-user").size` for `Article` and `Comment`
+    # mention rate-limit validations. Returns `nil` on entity-encoded classes, comments,
+    # rawtext elements, or malformed tags so callers fall back to Nokogiri.
+    def count_mentioned_user_links(html)
+      return unless Native.respond_to?(:count_mentioned_user_links)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.count_mentioned_user_links(html)
+    end
+
+    # Tier 1: SVG attribute value safety predicate matching
+    # `SvgIconScrubber.safe_attribute_value?(name, value)` without Ruby regex/string
+    # allocations.
+    def svg_safe_attribute_value(name, value)
+      return unless Native.respond_to?(:svg_safe_attribute_value)
+      return unless utf8_compatible_string?(name) && utf8_compatible_string?(value)
+
+      Native.svg_safe_attribute_value(name, value)
+    end
+
+    # Tier 2: Single-pass SVG icon sanitizer matching `SvgIconScrubber.sanitize(svg)`
+    # without `Loofah.html5_fragment` / `libxml2` DOM parses. Returns `nil` for
+    # out-of-domain markup (disallowed elements, attribute entities, unclosed tags,
+    # NBSP, CR/NUL, CDATA/PI) so `SvgIconScrubber` falls back to Loofah.
+    def sanitize_svg_icon(svg)
+      return unless Native.respond_to?(:sanitize_svg_icon)
+      return unless utf8_compatible_html_string?(svg)
+
+      Native.sanitize_svg_icon(svg)
+    end
+
+    # Tier 2: Single-pass SVG icon validator matching `SvgIconScrubber.valid_svg?(svg)`
+    # without `Loofah.html5_fragment` / `libxml2` DOM parses. Returns `nil` for
+    # out-of-domain markup so `SvgIconScrubber` falls back to Loofah.
+    def valid_svg_icon(svg)
+      return unless Native.respond_to?(:valid_svg_icon)
+      return unless utf8_compatible_html_string?(svg)
+
+      Native.valid_svg_icon(svg)
+    end
+
+    # Tier 1: Single-pass Rails 8 `simple_format(text)` implementation (default
+    # `sanitize: true`, `wrapper_tag: "p"`, empty `html_options`) without Loofah/Nokogiri
+    # DOM parses. Returns `nil` for out-of-domain HTML so callers fall back to Rails.
+    def simple_format_html(text)
+      return unless Native.respond_to?(:simple_format_html)
+      return "<p></p>" if text.nil?
+      return unless utf8_compatible_html_string?(text)
+
+      Native.simple_format_html(text)
+    end
+
+    # Tier 2: Fused single-pass kernel matching
+    # `ActionController::Base.helpers.sanitize(simple_format(text), tags: SIDEBAR)`.
+    # Eliminates two Loofah/Nokogiri DOM parses per profile sidebar field.
+    # Returns `nil` for out-of-domain HTML so callers fall back to Rails/Loofah.
+    def sanitized_sidebar(text)
+      return unless Native.respond_to?(:sanitized_sidebar)
+      return "<p></p>" if text.nil?
+      return unless utf8_compatible_html_string?(text)
+
+      Native.sanitized_sidebar(text)
+    end
+
+    # Tier 2: Single-pass HTML5 sanitizer matching
+    # `ApplicationController.helpers.sanitize(html, scrubber: CommentEmailScrubber.new)`.
+    # Performs O(1) stack-based bottom-up empty-element pruning and `<script>` subtree removal.
+    # Returns `nil` for out-of-domain HTML so callers fall back to `CommentEmailScrubber`.
+    def sanitize_comment_email(html)
+      return unless Native.respond_to?(:sanitize_comment_email)
+      return unless utf8_compatible_html_string?(html)
+
+      Native.sanitize_comment_email(html)
+    end
+
     private
 
     def utf8_compatible_string?(str)
       str.instance_of?(String) && (str.encoding == Encoding::UTF_8 || str.encoding == Encoding::US_ASCII)
+    end
+
+    def utf8_compatible_html_string?(str)
+      (str.instance_of?(String) ||
+        (defined?(ActiveSupport::SafeBuffer) && str.instance_of?(ActiveSupport::SafeBuffer))) &&
+        (str.encoding == Encoding::UTF_8 || str.encoding == Encoding::US_ASCII)
     end
 
     # `articles.video_duration_in_seconds` is a float column. Truncate finite Floats to

@@ -485,6 +485,14 @@
         </div>
 
         <div class="crayons-field crayons-field--checkbox">
+          <%= form.check_box :priority_elevation, class: "crayons-checkbox" %>
+          <%= form.label :priority_elevation, class: "crayons-field__label" do %>
+            <%= t("views.admin.events.form.priority_elevation") %>
+            <p class="crayons-field__description"><%= t("views.admin.events.form.priority_elevation_description") %></p>
+          <% end %>
+        </div>
+
+        <div class="crayons-field crayons-field--checkbox">
           <%= form.check_box :allow_articles, class: "crayons-checkbox" %>
           <%= form.label :allow_articles, class: "crayons-field__label" do %>
             <%= t("views.admin.events.form.allow_articles") %>

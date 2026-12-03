@@ -10802,6 +10802,151 @@ fn agent_pages_insert_html_ad(
     Some(ruby.str_new(&out))
 }
 
+fn agent_pages_match_user_agent(ruby: &Ruby, user_agent: RString) -> Value {
+    if !user_agent.is_utf8_compatible_encoding() {
+        return ruby.qnil().as_value();
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let matched = {
+        let Ok(ua) = std::str::from_utf8(unsafe { user_agent.as_slice() }) else {
+            return ruby.qnil().as_value();
+        };
+        forem_core::agent_pages::match_user_agent(ua)
+    };
+    match matched {
+        Some(Some(token)) => ruby.str_new(token).as_value(),
+        Some(None) => ruby.qfalse().as_value(),
+        None => ruby.qnil().as_value(),
+    }
+}
+
+fn agent_pages_sanitize_ad_html(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let out = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_agent_ad_html(text)?
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn opt_utf8_rstring(val: Value) -> Option<Option<RString>> {
+    if val.is_nil() {
+        return Some(None);
+    }
+    let rstr = RString::from_value(val)?;
+    if !rstr.is_utf8_compatible_encoding() {
+        return None;
+    }
+    Some(Some(rstr))
+}
+
+fn req_utf8_rstring(val: Value) -> Option<RString> {
+    let rstr = RString::from_value(val)?;
+    if !rstr.is_utf8_compatible_encoding() {
+        return None;
+    }
+    Some(rstr)
+}
+
+fn agent_pages_render_slim_html_document(ruby: &Ruby, payload: RArray) -> Option<RString> {
+    // Complete all Ruby Value conversions before borrowing any RString byte slices so
+    // no Ruby VM call occurs while slices are borrowed and zero intermediate String copies occur.
+    let vals: [Value; 14] = {
+        // SAFETY: Read-only slice copy of 14 Value handles; no Ruby VM calls during borrow.
+        let slice = unsafe { payload.as_slice() };
+        if slice.len() != 14 {
+            return None;
+        }
+        slice.try_into().ok()?
+    };
+
+    let locale_rs = req_utf8_rstring(vals[0])?;
+    let title_rs = req_utf8_rstring(vals[1])?;
+    let canonical_rs = opt_utf8_rstring(vals[2])?;
+    let description_rs = opt_utf8_rstring(vals[3])?;
+    let preview = bool::try_convert(vals[4]).ok()?;
+
+    let tags_arr = RArray::from_value(vals[5])?;
+    let tag_vals: Vec<Value> = {
+        // SAFETY: Read-only slice copy of Value handles; no Ruby VM calls during borrow.
+        unsafe { tags_arr.as_slice() }.to_vec()
+    };
+    let mut tag_rstrs = Vec::with_capacity(tag_vals.len());
+    for tv in tag_vals {
+        tag_rstrs.push(req_utf8_rstring(tv)?);
+    }
+
+    let author_rs = opt_utf8_rstring(vals[6])?;
+    let pub_iso_rs = opt_utf8_rstring(vals[7])?;
+    let pub_date_rs = opt_utf8_rstring(vals[8])?;
+    let body_rs = req_utf8_rstring(vals[9])?;
+    let ad_rs = opt_utf8_rstring(vals[10])?;
+    let target_paragraph = i64::try_convert(vals[11]).ok()?;
+    let comments_rs = req_utf8_rstring(vals[12])?;
+    let footer_rs = req_utf8_rstring(vals[13])?;
+
+    // SAFETY: All RString handles are validated UTF-8-compatible and rooted on the Rust stack
+    // for the duration of this block; zero Ruby VM calls occur while slices are borrowed.
+    let out = {
+        let locale = std::str::from_utf8(unsafe { locale_rs.as_slice() }).ok()?;
+        let title = std::str::from_utf8(unsafe { title_rs.as_slice() }).ok()?;
+        let canonical_url = match &canonical_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let description = match &description_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let mut tag_refs = Vec::with_capacity(tag_rstrs.len());
+        for rs in &tag_rstrs {
+            tag_refs.push(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?);
+        }
+        let author = match &author_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let published_at_iso = match &pub_iso_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let published_at_date = match &pub_date_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let body_html = std::str::from_utf8(unsafe { body_rs.as_slice() }).ok()?;
+        let ad_html_fragment = match &ad_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let comments_html = std::str::from_utf8(unsafe { comments_rs.as_slice() }).ok()?;
+        let footer_html = std::str::from_utf8(unsafe { footer_rs.as_slice() }).ok()?;
+
+        let input = forem_core::agent_pages::SlimHtmlDocInput {
+            locale,
+            title,
+            canonical_url,
+            description,
+            preview,
+            tags: &tag_refs,
+            author,
+            published_at_iso,
+            published_at_date,
+            body_html,
+            ad_html_fragment,
+            target_paragraph,
+            comments_html,
+            footer_html,
+        };
+
+        forem_core::agent_pages::render_slim_html_document(&input)?
+    };
+    Some(ruby.str_new(&out))
+}
+
 fn strip_highlight_panels(ruby: &Ruby, html: RString) -> Option<RString> {
     if !html.is_utf8_compatible_encoding() {
         return None;
@@ -10825,6 +10970,202 @@ fn sanitize_feed_html(ruby: &Ruby, html: RString) -> Option<RString> {
     let sanitized = {
         let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
         forem_core::rss_sanitize::sanitize_feed_html(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn collect_utf8_lowercase_strings(ruby: &Ruby, arr: RArray) -> Option<Vec<String>> {
+    let values = collect_array_values(ruby, arr);
+    let slice = values.as_slice();
+    let mut out = Vec::with_capacity(slice.len());
+    for &val in slice {
+        let rstr = RString::from_value(val)?;
+        if !rstr.is_utf8_compatible_encoding() {
+            return None;
+        }
+        // SAFETY: Pure Rust slice read only; converted to owned String before next iteration.
+        let s = std::str::from_utf8(unsafe { rstr.as_slice() }).ok()?;
+        if !s.bytes().all(|b| !b.is_ascii_uppercase()) {
+            // Preserve exact case-sensitivity of PermitScrubber's `tags.include?(node.name)`:
+            // if a caller passes mixed-case names (e.g. SVG `clipPath`), defer to Ruby.
+            return None;
+        }
+        out.push(s.to_string());
+    }
+    Some(out)
+}
+
+fn sanitize_html_allowlist(
+    ruby: &Ruby,
+    html: RString,
+    tags: RArray,
+    attrs: RArray,
+) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let owned_tags = collect_utf8_lowercase_strings(ruby, tags)?;
+    let owned_attrs = collect_utf8_lowercase_strings(ruby, attrs)?;
+    let tag_refs: Vec<&str> = owned_tags.iter().map(String::as_str).collect();
+    let attr_refs: Vec<&str> = owned_attrs.iter().map(String::as_str).collect();
+
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_html_allowlist(
+            text, &tag_refs, &attr_refs,
+        )?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn sanitize_rendered_markdown(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_rendered_markdown(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn sanitize_embed_friendly_markdown(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_embed_friendly_markdown(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn sanitize_transcript_html(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_transcript_html(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn shorten_comment_url_text(ruby: &Ruby, url: RString) -> Option<RString> {
+    if !url.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let shortened = {
+        let text = std::str::from_utf8(unsafe { url.as_slice() }).ok()?;
+        match forem_core::comment_html::shorten_comment_url_text(text) {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(s) => Some(s),
+        }
+    };
+    Some(shortened.map_or_else(|| RString::new_shared(url), |s| ruby.str_new(&s)))
+}
+
+fn shorten_comment_urls(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let shortened = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        match forem_core::comment_html::shorten_comment_urls(text)? {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(s) => Some(s),
+        }
+    };
+    Some(shortened.map_or_else(|| RString::new_shared(html), |s| ruby.str_new(&s)))
+}
+
+fn comment_html_has_content(html: RString) -> Option<bool> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls during borrow.
+    let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+    forem_core::comment_html::comment_html_has_content(text)
+}
+
+fn count_mentioned_user_links(html: RString) -> Option<usize> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls during borrow.
+    let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+    forem_core::comment_html::count_mentioned_user_links(text)
+}
+
+fn svg_safe_attribute_value(name: RString, value: RString) -> Option<bool> {
+    if !name.is_utf8_compatible_encoding() || !value.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice reads only; no Ruby VM calls during borrow.
+    let name_str = std::str::from_utf8(unsafe { name.as_slice() }).ok()?;
+    let value_str = std::str::from_utf8(unsafe { value.as_slice() }).ok()?;
+    forem_core::svg_sanitize::svg_safe_attribute_value(name_str, value_str)
+}
+
+fn sanitize_svg_icon(ruby: &Ruby, svg: RString) -> Option<RString> {
+    if !svg.is_utf8_compatible_encoding() {
+        return None;
+    }
+    let sanitized = {
+        // SAFETY: Pure Rust slice read only; dropped before allocating Ruby string.
+        let text = std::str::from_utf8(unsafe { svg.as_slice() }).ok()?;
+        forem_core::svg_sanitize::sanitize_svg_icon(text)?
+    };
+    Some(ruby.str_new(&sanitized))
+}
+
+fn valid_svg_icon(svg: RString) -> Option<bool> {
+    if !svg.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; no Ruby VM calls during borrow.
+    let text = std::str::from_utf8(unsafe { svg.as_slice() }).ok()?;
+    forem_core::svg_sanitize::valid_svg_icon(text)
+}
+
+fn simple_format_html(ruby: &Ruby, text: RString) -> Option<RString> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let formatted = {
+        let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+        forem_core::text_html::simple_format_html(s)?
+    };
+    Some(ruby.str_new(&formatted))
+}
+
+fn sanitized_sidebar(ruby: &Ruby, text: RString) -> Option<RString> {
+    if !text.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let formatted = {
+        let s = std::str::from_utf8(unsafe { text.as_slice() }).ok()?;
+        forem_core::text_html::sanitized_sidebar(s)?
+    };
+    Some(ruby.str_new(&formatted))
+}
+
+fn sanitize_comment_email(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let sanitized = {
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::text_html::sanitize_comment_email(s)?
     };
     Some(ruby.str_new(&sanitized))
 }
@@ -11721,9 +12062,63 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         function!(agent_pages_insert_html_ad, 3),
     )?;
     native_mod.define_singleton_method(
+        "agent_pages_match_user_agent",
+        function!(agent_pages_match_user_agent, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_sanitize_ad_html",
+        function!(agent_pages_sanitize_ad_html, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_render_slim_html_document",
+        function!(agent_pages_render_slim_html_document, 1),
+    )?;
+    native_mod.define_singleton_method(
         "strip_highlight_panels",
         function!(strip_highlight_panels, 1),
     )?;
     native_mod.define_singleton_method("sanitize_feed_html", function!(sanitize_feed_html, 1))?;
+    native_mod.define_singleton_method(
+        "sanitize_html_allowlist",
+        function!(sanitize_html_allowlist, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "sanitize_rendered_markdown",
+        function!(sanitize_rendered_markdown, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "sanitize_embed_friendly_markdown",
+        function!(sanitize_embed_friendly_markdown, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "sanitize_transcript_html",
+        function!(sanitize_transcript_html, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "shorten_comment_url_text",
+        function!(shorten_comment_url_text, 1),
+    )?;
+    native_mod
+        .define_singleton_method("shorten_comment_urls", function!(shorten_comment_urls, 1))?;
+    native_mod.define_singleton_method(
+        "comment_html_has_content",
+        function!(comment_html_has_content, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "count_mentioned_user_links",
+        function!(count_mentioned_user_links, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "svg_safe_attribute_value",
+        function!(svg_safe_attribute_value, 2),
+    )?;
+    native_mod.define_singleton_method("sanitize_svg_icon", function!(sanitize_svg_icon, 1))?;
+    native_mod.define_singleton_method("valid_svg_icon", function!(valid_svg_icon, 1))?;
+    native_mod.define_singleton_method("simple_format_html", function!(simple_format_html, 1))?;
+    native_mod.define_singleton_method("sanitized_sidebar", function!(sanitized_sidebar, 1))?;
+    native_mod.define_singleton_method(
+        "sanitize_comment_email",
+        function!(sanitize_comment_email, 1),
+    )?;
     Ok(())
 }

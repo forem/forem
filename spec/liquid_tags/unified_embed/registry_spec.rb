@@ -89,6 +89,7 @@ RSpec.describe UnifiedEmbed::Registry do
       "https://open.spotify.com/intl-de/track/64csu9GsP563GpjaSvU17w?si=eaac508fe9394a93",
       "https://open.spotify.com/intl-pt-br/album/3YA5DdB3wSz4pdfEXoMyRd",
       "https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj?utm_source=generator",
+      "https://open.spotify.com/embed/episode/3fLyjTYjIdHxC0kdKMpbGj/video?utm_source=generator",
       "https://open.spotify.com/user/spotify/playlist/37i9dQZF1E36t2Deh8frhL",
     ]
 
@@ -356,6 +357,21 @@ RSpec.describe UnifiedEmbed::Registry do
     it "returns TweetTag for a tweet url" do
       expect(described_class.find_liquid_tag_for(link: "https://twitter.com/aritdeveloper/status/1483614684884484099"))
         .to eq(TweetTag)
+    end
+
+    it "returns TweetTag for www, mobile and web intent tweet urls", :aggregate_failures do
+      %w[
+        https://www.twitter.com/aritdeveloper/status/1483614684884484099
+        https://mobile.twitter.com/aritdeveloper/status/1483614684884484099
+        https://www.x.com/aritdeveloper/status/1483614684884484099
+        https://mobile.x.com/aritdeveloper/status/1483614684884484099
+        https://twitter.com/i/web/status/1483614684884484099
+      ].each do |url|
+        expect(described_class.find_liquid_tag_for(link: url)).to eq(TweetTag)
+      end
+
+      nested_url = "https://example.com/?next=https://www.twitter.com/aritdeveloper/status/1483614684884484099"
+      expect(described_class.find_liquid_tag_for(link: nested_url)).not_to eq(TweetTag)
     end
 
     it "returns TweetTag for an x.com url" do

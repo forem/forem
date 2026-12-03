@@ -149,11 +149,13 @@ module AgentPages
         return if user_agent.blank?
 
         ua = user_agent.to_s
-        ua_downcased = ua.downcase
-
-        # Match exact lowercased User-Agent identically to `table.lookup(forem_agent_routing, "ua:" + ua_lower)`
-        # in `agent_page_routing.vcl` so Fastly and Rails always classify custom UAs identically.
-        return ua_downcased if custom_user_agents.include?(ua_downcased)
+        custom_agents = custom_user_agents
+        if custom_agents.any?
+          ua_downcased = ua.downcase
+          # Match exact lowercased User-Agent identically to `table.lookup(forem_agent_routing, "ua:" + ua_lower)`
+          # in `agent_page_routing.vcl` so Fastly and Rails always classify custom UAs identically.
+          return ua_downcased if custom_agents.include?(ua_downcased)
+        end
 
         enabled_tokens = enabled_user_agents
         return if enabled_tokens.empty?
@@ -228,6 +230,8 @@ module AgentPages
       end
 
       def normalize_token_list(raw)
+        return [] if raw.blank?
+
         Array(raw)
           .map { |item| item.to_s.strip.downcase }
           .compact_blank

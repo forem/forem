@@ -221,6 +221,18 @@ RSpec.describe "Api::V0::Events" do
       expect(event.reload.allow_articles).to be(true)
       expect(response.parsed_body["allow_articles"]).to be(true)
     end
+
+    it "allows administrators to toggle priority_elevation and synchronizes elevated", :aggregate_failures do
+      patch "/api/events/#{event.id}",
+            params: { event: { priority_elevation: true } }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:success)
+      expect(event.reload.priority_elevation).to be(true)
+      expect(event.elevated).to be(true)
+      expect(response.parsed_body["priority_elevation"]).to be(true)
+      expect(response.parsed_body["elevated"]).to be(true)
+    end
   end
 
   describe "multipart banner_image and cover_image uploads" do

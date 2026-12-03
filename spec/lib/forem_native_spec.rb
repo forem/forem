@@ -15833,4 +15833,1214 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".sanitize_rendered_markdown and HTML5 allowlist sanitizers" do
+    let(:safe_list_sanitizer) { Rails::HTML5::SafeListSanitizer.new }
+    let(:rendered_markdown_scrubber) { RenderedMarkdownScrubber.new }
+    let(:embed_friendly_scrubber) { DetailsTag::EmbedFriendlyScrubber.new }
+
+    let(:transcript_tags) { AgentSessionRenderers::MarkdownRenderer::ALLOWED_TAGS }
+    let(:transcript_attrs) { AgentSessionRenderers::MarkdownRenderer::ALLOWED_ATTRS }
+
+    it "returns nil for non-UTF-8 or non-String inputs" do
+      expect(described_class.sanitize_rendered_markdown(nil)).to be_nil
+      expect(described_class.sanitize_rendered_markdown(123)).to be_nil
+      expect(described_class.sanitize_rendered_markdown(+"<p>hi</p>".b)).to be_nil
+      expect(described_class.sanitize_embed_friendly_markdown(nil)).to be_nil
+      expect(described_class.sanitize_transcript_html(nil)).to be_nil
+      expect(described_class.sanitize_html_allowlist(nil, %w[p], %w[href])).to be_nil
+      expect(described_class.sanitize_html_allowlist("<p>hi</p>", "p", %w[href])).to be_nil
+    end
+
+    it "matches RenderedMarkdownScrubber on codeblocks, table alignments, liquid attrs, and video tags" do
+      samples = [
+        '<div class="highlight"><pre class="highlight ruby" onclick="alert(1)">' \
+        '<code class="highlight" onmouseover="alert(2)">' \
+        '<span class="k" onclick="alert(3)">def</span></code></pre></div>',
+        '<div class="highlight"> <pre class="highlight ruby"><code>x</code></pre></div>',
+        '<div><div class="highlight"><pre class="highlight"><code>x</code></pre></div></div>',
+        '<code><div><span class="k">x</span></div></code>',
+        '<table><tbody><tr><td style="text-align: center" colspan="2">x</td></tr></tbody></table>',
+        '<table><thead><tr><th colspan="2" style="background: red; text-align: right">h</th></tr></thead></table>',
+        '<table><tbody><tr><td style="text-align: expression(alert(1))">x</td></tr></tbody></table>',
+        '<p style="text-align: center">x</p>',
+        '<pre data-lang="mermaid"><code>graph TD;</code></pre>',
+        '<pre class="mermaid"><code>graph TD;</code></pre>',
+        '<img class="highlight" src="https://example.com/x.png" onerror="alert(1)">',
+        '<pre class="highlight {% cta %}"><code class="highlight"><span class="k {% raw %}">x</span></code></pre>',
+        '<video src="https://example.com/v.mp4" poster="https://example.com/p.jpg" ' \
+        'preload="metadata" controls playsinline muted loop autoplay></video>',
+      ]
+
+      samples.each do |html|
+        expected = safe_list_sanitizer.sanitize(html, scrubber: rendered_markdown_scrubber).to_str
+        actual = described_class.sanitize_rendered_markdown(html)
+        expect(actual).to eq(expected), "mismatch for #{html.inspect}"
+      end
+    end
+
+    it "defers out-of-domain HTML constructs to Ruby (returns nil)" do
+      out_of_domain = [
+        '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>',
+        '<a href="javascript:alert(1)">xss</a>',
+        '<a name="foo bar">anchor</a>',
+        "<script>alert(1)</script>",
+        "<table><tr><td>implicit tbody</td></tr></table>",
+        "<p>unclosed",
+        "<p>&mdash;</p>",
+        "<p>nul\0byte</p>",
+        "\uFEFF<p>bom</p>",
+        '<p fill="url(#x)">svg ref attr</p>',
+        '<p xmlns="http://www.w3.org/1999/xhtml">ns</p>',
+        '<image src="https://example.com/a.png"></image>',
+        '<div class="highlight"><!-- c --><pre>x</pre></div>',
+        '<div class="highlight"><bogus></bogus><pre>x</pre></div>',
+        '<div class="highlight"><div class="x"><pre>a</pre></div></div>',
+        "<p #{(0..400).map { |k| "a#{k}=\"1\"" }.join(' ')}>wide</p>",
+      ]
+
+      expect(out_of_domain.map { |html| described_class.sanitize_rendered_markdown(html) }).to all(be_nil)
+      expect(described_class.sanitize_html_allowlist("<nobr>a<nobr>b</nobr></nobr>", %w[nobr], [])).to be_nil
+      expect(described_class.sanitize_html_allowlist("<mglyph>x</mglyph>", %w[mglyph], [])).to be_nil
+      expect(described_class.sanitize_html_allowlist("<malignmark>x</malignmark>", %w[malignmark], [])).to be_nil
+      expect(
+        described_class.sanitize_html_allowlist(
+          '<use xlink:href="https://example.com"></use>', %w[use], %w[xlink:href]
+        ),
+      ).to be_nil
+      expect(
+        described_class.sanitize_html_allowlist("<p>a<!-- keep -->b</p>", %w[p comment], []),
+      ).to be_nil
+    end
+
+    it "matches RenderedMarkdownScrubber across 1,000 randomized rendered markdown documents" do
+      rng = Random.new(424_254)
+      chunks = [
+        "<p>Hello <strong>world</strong> &amp; &nbsp; \u00A0 &apos;quotes&apos; 🚀</p>",
+        '<div class="highlight"><pre class="highlight ruby" data-lang="ruby">' \
+        '<code class="highlight"><span class="k">def</span> <span class="nf">hi</span>; end</code></pre></div>',
+        '<div class="highlight"> <pre class="highlight"><code>not top-level pre</code></pre></div>',
+        '<div class="wrapper"><p>Stripped div</p></div>',
+        '<table><thead><tr><th style="text-align: left">A</th>' \
+        '<th style="background: red; text-align: center" colspan="2">B</th></tr></thead>' \
+        '<tbody><tr><td style="text-align: right">1</td>' \
+        '<td style="color: blue">2</td><td>3</td></tr></tbody></table>',
+        '<a href="https://dev.to/guide?x=1&amp;y=2" rel="noopener" name="sec-1" target="_blank">Guide</a>',
+        '<img src="https://media.dev.to/img.png" alt="Diagram &amp; &quot;chart&quot;" ' \
+        'width="800" height="400" loading="lazy">',
+        '<video src="https://cdn.example.com/v.mp4" poster="https://cdn.example.com/p.jpg" ' \
+        'preload="none" controls muted></video>',
+        '<blockquote data-alert="note" data-alert-label="Note"><p>Callout</p></blockquote>',
+        '<pre class="highlight {% raw %}"><code class="highlight"><span class="s {% endraw %}">ok</span></code></pre>',
+        "<!-- comment --><hr><br><kbd>Ctrl</kbd>+<mark>C</mark>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..7)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, scrubber: rendered_markdown_scrubber).to_str
+        actual = described_class.sanitize_rendered_markdown(html)
+        expect(actual).not_to be_nil, "sanitize_rendered_markdown unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_rendered_markdown mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches DetailsTag::EmbedFriendlyScrubber across 1,000 randomized embed HTML documents" do
+      rng = Random.new(424_255)
+      chunks = [
+        '<div class="ltag_embed"><p class="lead">Embedded card</p></div>',
+        '<div class="video-wrap"><iframe src="https://www.youtube.com/embed/abc" ' \
+        'loading="lazy" allowfullscreen></iframe></div>',
+        '<div class="highlight"><pre class="highlight js">' \
+        '<code class="highlight"><span class="kd">const</span> x = 1;</code></pre></div>',
+        '<table><tbody><tr><td style="text-align: center" class="cell">ok</td></tr></tbody></table>',
+        '<a href="https://dev.to" class="crayons-link" onclick="evil()">DEV</a>',
+        '<img src="https://media.dev.to/a.png" alt="pic" loading="lazy" class="pic">',
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, scrubber: embed_friendly_scrubber).to_str
+        actual = described_class.sanitize_embed_friendly_markdown(html)
+        expect(actual).not_to be_nil, "embed_friendly unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_embed_friendly_markdown mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches AgentSessionRenderers::MarkdownRenderer allowlist across 1,000 randomized transcript messages" do
+      rng = Random.new(424_256)
+      chunks = [
+        '<h2 id="msg-1-heading">Heading</h2>',
+        '<p>Text with <a href="https://example.com" target="_blank" rel="noopener" data-drop="1">link</a> &amp; 🚀</p>',
+        '<pre class="highlight ruby"><code><span class="k">def</span> <span class="nf">f</span>; ' \
+        '<span class="agent-session-redacted">[REDACTED]</span>; end</code></pre>',
+        '<div class="box"><svg><path d="M0 0"/></svg><span>ok</span></div>',
+        "<table><thead><tr><th>Col</th></tr></thead><tbody><tr><td>Val</td></tr></tbody></table>",
+        "<ul><li>One</li><li><strong>Two</strong></li></ul><hr>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, tags: transcript_tags, attributes: transcript_attrs).to_str
+        actual = described_class.sanitize_transcript_html(html)
+        expect(actual).not_to be_nil, "sanitize_transcript_html unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_transcript_html mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches Rails::HTML5::SafeListSanitizer for custom allowlists via sanitize_html_allowlist" do
+      tags = MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT
+      attrs = MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR
+      html = '<p class="drop">Hello <strong>world</strong> <a href="https://dev.to" target="_blank">link</a> ' \
+             '<img src="https://media.dev.to/a.png" alt="a" width="100"></p><div>hoisted</div>'
+      expected = safe_list_sanitizer.sanitize(html, tags: tags, attributes: attrs).to_str
+      expect(described_class.sanitize_html_allowlist(html, tags, attrs)).to eq(expected)
+    end
+
+    it "matches Rails::HTML5::SafeListSanitizer across 1,000 randomized documents and allowlists" do
+      rng = Random.new(424_257)
+      allowlists = [
+        [MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT,
+         MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR],
+        [MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_LIMITED, []],
+        [MarkdownProcessor::AllowedTags::EMAIL_SURVEY,
+         MarkdownProcessor::AllowedAttributes::EMAIL_SURVEY],
+        [[], []],
+      ]
+      chunks = [
+        '<p class="lead">Hello <strong>world</strong> &amp; <em>friends</em> 🚀</p>',
+        '<a href="https://example.com/a?x=1&amp;y=2" target="_blank" rel="noopener" title="t">link</a>',
+        '<img src="https://example.com/a.png" alt="pic" width="100" onerror="x()">',
+        '<div class="box"><span data-x="1">nested</span> <code>code()</code></div>',
+        "<ul><li>One</li><li><b>Two</b> <i>three</i> <u>four</u></li></ul>",
+        "<blockquote><p>Quote</p></blockquote><br><hr>",
+        "<h2>Heading</h2><!-- comment --><del>gone</del> <strike>old</strike>",
+      ]
+
+      1_000.times do |i|
+        tags, attrs = allowlists.sample(random: rng)
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = safe_list_sanitizer.sanitize(html, tags: tags, attributes: attrs).to_str
+        actual = described_class.sanitize_html_allowlist(html, tags, attrs)
+        expect(actual).not_to be_nil, "sanitize_html_allowlist unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_html_allowlist mismatch on iter #{i} (tags=#{tags.inspect}): " \
+                                        "#{html.inspect}"
+      end
+    end
+  end
+
+  describe "Comment & Article HTML save/validation kernels" do
+    let(:legacy_strip_url) do
+      lambda do |url|
+        copy = url.dup
+        copy.sub!(%r{https://}, "") if copy.include?("https://")
+        copy.sub!(%r{http://}, "")  if copy.include?("http://")
+        copy.sub!(/www./, "")       if copy.include?("www.")
+        copy = copy.truncate(37) unless copy.include?(" ")
+        copy
+      end
+    end
+
+    let(:legacy_shorten_urls) do
+      uri_regexp = %r{\A(?:https?://)?.+?(?::\d+)?\z}x
+      lambda do |html|
+        doc = Nokogiri::HTML.fragment(html)
+        doc.css("a").each do |anchor|
+          next if anchor.inner_html.include?("<img")
+
+          urls = anchor.content.scan(uri_regexp).flatten
+          anchor_content = anchor.content
+          urls.each do |url|
+            anchor_content.sub!(/#{Regexp.escape(url)}/, legacy_strip_url.call(url))
+          end
+          anchor.inner_html = anchor.inner_html.sub(/#{Regexp.escape(anchor.content)}/, anchor_content)
+        end
+        doc.to_html
+      end
+    end
+
+    let(:legacy_body_has_content) do
+      media_regex = /<(img|iframe|video|audio|object|embed|script)(>|\s)/i
+      full_sanitizer = Rails::HTML5::FullSanitizer.new
+      lambda do |html|
+        next true if html.match?(media_regex)
+
+        text_content = full_sanitizer.sanitize(html)
+        text_content = CGI.unescapeHTML(text_content).strip
+        text_content.present?
+      end
+    end
+
+    let(:legacy_count_mentioned_user_links) do
+      lambda do |html|
+        Nokogiri::HTML(html).css(".mentioned-user").size
+      end
+    end
+
+    it "matches Comment#strip_url across edge cases and 1,000 randomized URLs", :aggregate_failures do
+      edge_cases = [
+        "",
+        "https://example.com",
+        "http://www.example.com/path",
+        "https://www.longdomain.example.com/#{'a' * 60}",
+        "wwwXwww.example.com",
+        "https://www\nwww.example.com",
+        "https://http://www.example.com",
+        "httphttps://://example.com",
+        "Does not truncate text with spaces #{'x' * 80}",
+        "#{'a' * 34}😀bbbbb",
+        "a" * 37,
+        "a" * 38,
+        "https://",
+      ]
+
+      edge_cases.each do |url|
+        expect(described_class.shorten_comment_url_text(url)).to eq(legacy_strip_url.call(url))
+      end
+
+      rng = Random.new(424_258)
+      prefixes = ["", "https://", "http://", "https://www.", "http://www.", "www.", "wwwXwww.", "https://http://"]
+      bodies = [
+        "example.com", "dev.to/posts/123", "longurl.com/#{'x' * 50}", "a b c #{'y' * 50}",
+        "#{'z' * 30}🚀#{'q' * 10}", "日本語.jp/#{'あ' * 40}", "path?a=1&b=2", ""
+      ]
+
+      1_000.times do |i|
+        url = "#{prefixes.sample(random: rng)}#{bodies.sample(random: rng)}"
+        expected = legacy_strip_url.call(url)
+        actual = described_class.shorten_comment_url_text(url)
+        expect(actual).to eq(expected), "shorten_comment_url_text mismatch on iter #{i}: #{url.inspect}"
+      end
+
+      expect(described_class.shorten_comment_url_text(nil)).to be_nil
+      expect(described_class.shorten_comment_url_text("abc".b)).to be_nil
+    end
+
+    it "matches Comment#shorten_urls! across edge cases, out-of-domain deferrals, and 1,000 randomized fragments",
+       :aggregate_failures do
+      long_url = "https://longurl.com/#{'x' * 80}?#{'y' * 40}"
+      samples = [
+        "",
+        "<p>No links here at all.</p>\n",
+        "<p>Hello <a href=\"#{long_url}\" rel=\"nofollow\">#{long_url}</a></p>\n",
+        "<p>Hello <a href=\"#{long_url}\" rel=\"nofollow\"><strong>#{long_url}</strong></a></p>\n",
+        "<p><a href=\"#{long_url}\">Does not truncate text with spaces #{'x' * 80}</a></p>\n",
+        "<p><a href=\"#{long_url}\"><img src=\"https://example.com/a.png\" alt=\"a\"></a></p>\n",
+        "<p><a href=\"/alice\" class=\"mentioned-user\">@alice</a></p>\n",
+        "<p><a href=\"https://example.com\">line1\nline2</a></p>\n",
+        "<p><a href=\"https://example.com\"><b>https://</b>longurl.com/#{'z' * 50}</a></p>\n",
+        ActiveSupport::SafeBuffer.new("<p>Safe <a href=\"#{long_url}\">#{long_url}</a></p>\n"),
+      ]
+
+      samples.each do |html|
+        actual = described_class.shorten_comment_urls(html)
+        expect(actual).not_to be_nil, "unexpectedly deferred: #{html.inspect}"
+        expect(actual).to eq(legacy_shorten_urls.call(html))
+      end
+
+      # Out-of-domain inputs defer cleanly to Ruby Nokogiri
+      expect(described_class.shorten_comment_urls("<p><a href='https://example.com'>https://example.com</a></p>"))
+        .to be_nil
+      expect(described_class.shorten_comment_urls("<p>unclosed")).to be_nil
+      expect(described_class.shorten_comment_urls("<ul><li>Item 1</li><li>Item 2</li></ul>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">https://example.com/a\\b</a></p>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">a\\\\b</a></p>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">a\\\\b\nc</a></p>")).to be_nil
+      expect(described_class.shorten_comment_urls("<p><a href=\"/x\">https://example.com/a&amp;b</a></p>")).to be_nil
+
+      rng = Random.new(424_259)
+      chunks = [
+        "<p>Plain comment text with <strong>bold</strong> and <code>code</code>.</p>",
+        "<p>Link: <a href=\"#{long_url}\" rel=\"nofollow\">#{long_url}</a></p>",
+        "<p>Formatted: <a href=\"#{long_url}\" rel=\"nofollow\"><em>#{long_url}</em></a></p>",
+        "<p>Short: <a href=\"https://dev.to\" rel=\"nofollow\">https://dev.to</a></p>",
+        "<p>Spaces: <a href=\"https://dev.to\" rel=\"nofollow\">Read the full article here #{'a' * 50}</a></p>",
+        "<p>Image link: <a href=\"https://dev.to\"><img src=\"https://dev.to/a.png\" alt=\"pic\"></a></p>",
+        "<p>Mention: <a class=\"mentioned-user\" href=\"/alice\">@alice</a> 🚀</p>",
+        "<p>Unicode: <a href=\"https://example.com\" rel=\"nofollow\">https://www.日本語.jp/#{'あ' * 40}</a></p>",
+        "<ul>\n<li>Item 1</li>\n<li><a href=\"https://www.example.com/abc\">https://www.example.com/abc</a></li>\n</ul>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..5)) { chunks.sample(random: rng) }.join("\n")
+        expected = legacy_shorten_urls.call(html)
+        actual = described_class.shorten_comment_urls(html)
+        expect(actual).not_to be_nil, "shorten_comment_urls unexpectedly deferred on iter #{i}: #{html.inspect}"
+        expect(actual).to eq(expected), "shorten_comment_urls mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches Comment#body_has_content across edge cases, out-of-domain deferrals, and 1,000 randomized inputs",
+       :aggregate_failures do
+      exact_cases = [
+        ["", false],
+        ["<p></p>", false],
+        ["<p>   \n\t  </p>", false],
+        ["<hr>", false],
+        ["<p><strong> </strong></p>", false],
+        ["<p>Hello world</p>", true],
+        ["<p><strong>Bold</strong></p>", true],
+        ["<p><img src=\"https://example.com/a.png\"></p>", true],
+        ["<p><IFRAME src=\"https://example.com\"></IFRAME></p>", true],
+        ["<p><video controls></video></p>", true],
+        ["<p>🚀</p>", true],
+        [ActiveSupport::SafeBuffer.new("<p>Safe buffer content</p>"), true],
+      ]
+
+      exact_cases.each do |html, expected|
+        expect(described_class.comment_html_has_content(html)).to eq(expected)
+        expect(legacy_body_has_content.call(html)).to eq(expected)
+      end
+
+      # Out-of-domain inputs defer cleanly to Ruby
+      expect(described_class.comment_html_has_content("<p>&nbsp;</p>")).to be_nil
+      expect(described_class.comment_html_has_content("<p>&#32;</p>")).to be_nil
+      expect(described_class.comment_html_has_content("<style>body { color: red; }</style>")).to be_nil
+      expect(described_class.comment_html_has_content("<!-- hidden -->")).to be_nil
+
+      rng = Random.new(424_260)
+      fragments = [
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong> </strong></p>",
+        "<hr>",
+        "<br>",
+        "<p>Hello world!</p>",
+        "<p><em>Italic</em> text 🚀</p>",
+        "<p><img src=\"https://example.com/x.png\" alt=\"\"></p>",
+        "<p><video src=\"x.mp4\"></video></p>",
+        "<p><audio src=\"x.mp3\"></audio></p>",
+        "<p><a href=\"https://dev.to\" title=\"a > b\"></a></p>",
+        "<p>&nbsp;</p>",
+        "<p>&#32;</p>",
+        "<!-- comment -->",
+        "<style>.x{}</style>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..5)) { fragments.sample(random: rng) }.join("\n")
+        expected = legacy_body_has_content.call(html)
+        actual = described_class.comment_html_has_content(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "comment_html_has_content mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+
+    it "matches Nokogiri .mentioned-user counting across edge cases and 1,000 randomized HTML documents",
+       :aggregate_failures do
+      exact_cases = [
+        ["", 0],
+        ["<p>No mentions here, don&#39;t parse!</p>", 0],
+        ["<p>Literal mentioned-user text</p>", 0],
+        ['<p><a class="MENTIONED-USER" href="/x">@x</a></p>', 0],
+        ['<p><a class="mentioned-user" href="/alice">@alice</a></p>', 1],
+        ["<p><a class='foo mentioned-user bar' href='/bob'>@bob</a></p>", 1],
+        ['<details><summary>Open</summary><a class="mentioned-user" href="/a">@a</a></details>', 1],
+        [ActiveSupport::SafeBuffer.new('<p><a class="mentioned-user" href="/a">@a</a></p>'), 1],
+      ]
+
+      exact_cases.each do |html, expected|
+        expect(described_class.count_mentioned_user_links(html)).to eq(expected)
+        expect(legacy_count_mentioned_user_links.call(html)).to eq(expected)
+      end
+
+      # Out-of-domain inputs defer cleanly to Nokogiri
+      expect(described_class.count_mentioned_user_links('<a class="mentioned&#45;user" href="/x">@x</a>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<!-- <a class="mentioned-user"></a> -->')).to be_nil
+      expect(described_class.count_mentioned_user_links('<a class=mentioned-user href="/x">@x</a>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<script><a class="mentioned-user"></a></script>')).to be_nil
+      expect(described_class.count_mentioned_user_links("<a class=\"foo\fmentioned-user\">x</a>")).to be_nil
+      expect(described_class.count_mentioned_user_links("<a\vclass=\"mentioned-user\">x</a>")).to be_nil
+      expect(described_class.count_mentioned_user_links('<a.foo class="mentioned-user">x</a.foo>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<p>x</p><body class="mentioned-user">y</body>')).to be_nil
+      expect(described_class.count_mentioned_user_links('<p>x</p><html class="mentioned-user">y</html>')).to be_nil
+      expect(described_class.count_mentioned_user_links("<a class=\"mentioned-user\0\">x</a>")).to be_nil
+      expect(described_class.comment_html_has_content("<p>\u00A0</p>")).to be_nil
+      expect(described_class.comment_html_has_content("\uFEFF<p></p>")).to be_nil
+      expect(described_class.comment_html_has_content('<p title="<img src=x>"></p>')).to be_nil
+      expect(described_class.comment_html_has_content('<p a=1"b>hi<p c=2">')).to be_nil
+
+      rng = Random.new(424_261)
+      chunks = [
+        "<p>Regular paragraph with <code>don&#39;t</code> and <strong>bold</strong>.</p>",
+        '<p>Hi <a class="mentioned-user" href="/alice">@alice</a>!</p>',
+        "<p>CC <a class='crayons-link mentioned-user extra' href='/bob'>@bob</a></p>",
+        '<p>Not a match <a class="not-mentioned-user" href="/c">@c</a></p>',
+        '<div class="liquid-comment"><a class="mentioned-user" href="/d">@d</a></div>',
+        '<details><summary>Info</summary><span class="mentioned-user">@e</span></details>',
+        "<p>Plain text mentioning mentioned-user without any tag</p>",
+        '<a class="mentioned&#45;user" href="/f">@f</a>',
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(0..6)) { chunks.sample(random: rng) }.join("\n")
+        expected = legacy_count_mentioned_user_links.call(html)
+        actual = described_class.count_mentioned_user_links(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "count_mentioned_user_links mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
+
+  describe "SVG icon sanitization and validation" do
+    before do
+      require "loofah"
+      require "active_support/core_ext/object/blank"
+      require "active_support/core_ext/enumerable"
+      require_relative "../../app/sanitizers/svg_icon_scrubber"
+    end
+
+    let(:legacy_safe_attr) do
+      lambda do |name, value|
+        SvgIconScrubber.__send__(:legacy_safe_attribute_value?, name, value)
+      end
+    end
+
+    # Pure-Ruby reference oracle independent of ForemNative.svg_safe_attribute_value so
+    # differential specs catch shared regressions between the native and Loofah paths.
+    let(:with_pure_ruby_attr_check) do
+      lambda do |&block|
+        allow(described_class).to receive(:svg_safe_attribute_value).and_return(nil)
+        begin
+          block.call
+        ensure
+          allow(described_class).to receive(:svg_safe_attribute_value).and_call_original
+        end
+      end
+    end
+
+    let(:legacy_sanitize_svg) do
+      lambda do |svg|
+        return "" if svg.blank?
+
+        with_pure_ruby_attr_check.call { SvgIconScrubber.__send__(:legacy_sanitize, svg.to_s) }
+      end
+    end
+
+    let(:legacy_valid_svg) do
+      lambda do |svg|
+        return false if svg.blank?
+
+        with_pure_ruby_attr_check.call { SvgIconScrubber.__send__(:legacy_valid_svg?, svg.to_s) }
+      end
+    end
+
+    it "matches SvgIconScrubber.safe_attribute_value? across edge cases and 1,000 randomized inputs",
+       :aggregate_failures do
+      exact_cases = [
+        ["xmlns", "http://www.w3.org/2000/svg", true],
+        ["xmlns", "  http://www.w3.org/2000/svg\n", true],
+        ["xmlns", "http://example.com/svg", false],
+        ["XMLNS", "http://example.com/svg", true],
+        ["fill", "url(#clip0)", true],
+        ["clip-path", "url('#clip_0-1:2.3')", true],
+        ["fill", 'url( "#grad1" )', true],
+        ["fill", "url(https://evil.com/x)", false],
+        ["fill", "url(#bad id)", false],
+        ["fill", "javascript:alert(1)", false],
+        ["fill", "java\tscript:alert(1)", false],
+        ["fill", "java\uFFFDscript:alert(1)", false],
+        ["fill", "vbscript:msgbox(1)", false],
+        ["fill", "data:image/svg+xml,hi", false],
+        ["fill", "metadata:ok", true],
+        ["d", "M0 0h24v24H0z", true],
+        ["class", "crayons-icon emoji 🔥", true],
+      ]
+
+      exact_cases.each do |name, value, expected|
+        expect(described_class.svg_safe_attribute_value(name, value)).to eq(expected)
+        expect(legacy_safe_attr.call(name, value)).to eq(expected)
+      end
+
+      # Non-ASCII word/punctuation boundary immediately before URI schemes defers to Ruby Onigmo `\b`
+      ["caféjavascript:alert(1)", "αvbscript:1", "—javascript:alert(1)"].each do |val|
+        expect(described_class.svg_safe_attribute_value("fill", val)).to be_nil
+        expect(SvgIconScrubber.safe_attribute_value?("fill", val)).to eq(legacy_safe_attr.call("fill", val))
+      end
+
+      rng = Random.new(424_262)
+      names = %w[xmlns fill stroke clip-path mask filter d class viewBox id]
+      values = [
+        "http://www.w3.org/2000/svg",
+        " http://www.w3.org/2000/svg ",
+        "http://evil.example/svg",
+        "#FFAC33",
+        "none",
+        "url(#clip0)",
+        "url('#paint0_linear_1:2')",
+        'url("#id-1.2")',
+        "url(https://evil.example/x.svg#a)",
+        "url(javascript:alert(1))",
+        "javascript:alert(1)",
+        "JaVa\tScRiPt:alert(1)",
+        "vbscript:foo",
+        "data:text/html,hi",
+        "mydata:safe",
+        "M18.364 15.536 16.95 14.12",
+        "translate(4 4)",
+        "",
+      ]
+
+      1_000.times do |i|
+        name = names.sample(random: rng)
+        value = values.sample(random: rng)
+        expected = legacy_safe_attr.call(name, value)
+        actual = described_class.svg_safe_attribute_value(name, value)
+        expect(actual).to eq(expected),
+                          "svg_safe_attribute_value mismatch on iter #{i}: #{name.inspect}=#{value.inspect}"
+      end
+    end
+
+    it "matches SvgIconScrubber.sanitize and .valid_svg? on all repository SVG icons and 1,000 randomized SVGs",
+       :aggregate_failures do
+      repo_svgs = Dir[File.expand_path("../../app/assets/images/twemoji/*.svg", __dir__)] +
+        [
+          File.expand_path("../../app/assets/images/link.svg", __dir__),
+          File.expand_path("../../app/assets/images/rainbowdev.svg", __dir__),
+        ]
+      expect(repo_svgs).not_to be_empty
+
+      repo_svgs.each do |path|
+        raw = File.read(path)
+        expected_san = legacy_sanitize_svg.call(raw)
+        expected_val = legacy_valid_svg.call(raw)
+
+        native_san = described_class.sanitize_svg_icon(raw)
+        native_val = described_class.valid_svg_icon(raw)
+
+        expect(native_san).not_to be_nil, "expected native fast path for sanitize_svg_icon on #{path}"
+        expect(native_val).not_to be_nil, "expected native fast path for valid_svg_icon on #{path}"
+        expect(native_san).to eq(expected_san), "sanitize_svg_icon mismatch on #{path}"
+        expect(native_val).to eq(expected_val), "valid_svg_icon mismatch on #{path}"
+      end
+
+      # Out-of-domain inputs defer cleanly to Loofah while SvgIconScrubber preserves parity
+      wide_attrs = Array.new(401) { |idx| "a#{idx}=\"1\"" }.join(" ")
+      wide_svg = "<svg><path #{wide_attrs}/></svg>"
+      expect(described_class.sanitize_svg_icon(wide_svg)).to be_nil
+      expect(described_class.valid_svg_icon(wide_svg)).to be_nil
+      expect { SvgIconScrubber.sanitize(wide_svg) }.to raise_error(ArgumentError)
+      expect { SvgIconScrubber.valid_svg?(wide_svg) }.to raise_error(ArgumentError)
+
+      deferred_cases = [
+        "<svg viewBox='0 0 24 24'><script>1</script><path d='M0 0'/></svg>",
+        "<svg fill='java&#x09;script:alert(1)'></svg>",
+        "<svg><title>a\u00A0b</title></svg>",
+        "<svg foo='bar'>",
+        "text <svg viewBox='0 0 24 24'></svg>",
+        "<svg><path d=\"M0 0\"/></svg>\r\n",
+        "<svg><path.foo/></svg>",
+        "<svg><title><clipPath/></title></svg>",
+        "<svg><desc><path d=\"M0 0\"/></desc></svg>",
+        "\uFEFF<svg></svg>",
+        "<svg><path fill=\"caféjavascript:alert(1)\"/></svg>",
+        "<body><svg></svg></body>",
+        "<svg><body></svg>",
+        "<svg></svg>&#32;",
+        "<svg></svg>&nbsp;",
+      ]
+      deferred_cases.each do |svg|
+        snippet = svg[0, 80].inspect
+        expect(described_class.sanitize_svg_icon(svg)).to be_nil, "expected sanitize_svg_icon nil for #{snippet}"
+        expect(SvgIconScrubber.sanitize(svg)).to eq(legacy_sanitize_svg.call(svg)), "sanitize mismatch for #{snippet}"
+        expect(SvgIconScrubber.valid_svg?(svg)).to eq(legacy_valid_svg.call(svg)), "valid_svg? mismatch for #{snippet}"
+      end
+      [
+        "<svg><path.foo/></svg>",
+        "<svg><title><clipPath/></title></svg>",
+        "\uFEFF<svg></svg>",
+        "<svg><path fill=\"caféjavascript:alert(1)\"/></svg>",
+        "<body><svg></svg></body>",
+        "<svg><body></svg>",
+        "<svg></svg>&#32;",
+        "<svg></svg>&nbsp;",
+      ].each do |svg|
+        expect(described_class.valid_svg_icon(svg)).to be_nil, "expected valid_svg_icon nil for #{svg[0, 80].inspect}"
+      end
+
+      rng = Random.new(424_263)
+      root_attrs = [
+        'xmlns="http://www.w3.org/2000/svg"',
+        'viewBox="0 0 24 24"',
+        "viewbox='0 0 44 44'",
+        'width="24" height="24"',
+        'class="nc-icon-wrapper"',
+        'preserveAspectRatio="xMinYMin meet"',
+        'onload="alert(1)"',
+        'foo="bar"',
+        'data-action="click->x#y"',
+        'xml:base="https://example.com/"',
+        'xmlns="http://evil.example/svg"',
+        'd="a" d="b"',
+        "fill",
+      ]
+      children = [
+        '<path d="M0 0h24v24H0z" fill="#FFAC33"/>',
+        '<circle cx="12" cy="12" r="10" stroke="#000" stroke-width="2"/>',
+        '<defs><clippath id="c0"><rect width="24" height="24"/></clippath></defs>',
+        '<g clip-path="url(\'#c0\')"><path d="M1 2" fill="url(#g1)"/></g>',
+        '<lineargradient id="g1" gradientunits="userSpaceOnUse"><stop offset="0" stop-color="#fff"/></lineargradient>',
+        '<filter id="f1"><fegaussianblur stddeviation="2"/></filter>',
+        "<title>Icon &amp; Label &gt; 0</title>",
+        "<!-- comment -->",
+        '<path d="M0 0" fill="url(https://evil.example/x)"/>',
+        '<path d="M0 0" onclick="1"/>',
+        "<script>alert(1)</script>",
+        "<foreignObject><div>hi</div></foreignObject>",
+        "<animate attributeName='fill' to='red'/>",
+      ]
+
+      1_000.times do |i|
+        selected_attrs = Array.new(rng.rand(0..4)) { root_attrs.sample(random: rng) }.join(" ")
+        selected_children = Array.new(rng.rand(0..4)) { children.sample(random: rng) }.join("\n  ")
+        prefix = rng.rand(8).zero? ? "  \n" : ""
+        suffix = rng.rand(8).zero? ? "\n  " : ""
+        svg = "#{prefix}<svg #{selected_attrs}>#{selected_children}</svg>#{suffix}"
+
+        expected_san = legacy_sanitize_svg.call(svg)
+        actual_san = described_class.sanitize_svg_icon(svg)
+        resolved_san = actual_san.nil? ? expected_san : actual_san
+        expect(resolved_san).to eq(expected_san), "sanitize_svg_icon mismatch on iter #{i}: #{svg.inspect}"
+        expect(SvgIconScrubber.sanitize(svg)).to eq(expected_san)
+
+        expected_val = legacy_valid_svg.call(svg)
+        actual_val = described_class.valid_svg_icon(svg)
+        resolved_val = actual_val.nil? ? expected_val : actual_val
+        expect(resolved_val).to eq(expected_val), "valid_svg_icon mismatch on iter #{i}: #{svg.inspect}"
+        expect(SvgIconScrubber.valid_svg?(svg)).to eq(expected_val)
+      end
+    end
+  end
+
+  describe ".simple_format_html and .sanitized_sidebar" do
+    let(:view_helper) do
+      require "action_view"
+      require "rails-html-sanitizer"
+      ActionView::Helpers::SanitizeHelper.sanitizer_vendor = Rails::HTML5::Sanitizer
+      Class.new do
+        include ActionView::Helpers::TextHelper
+        include ActionView::Helpers::SanitizeHelper
+        include ActionView::Helpers::TagHelper
+        include ActionView::Helpers::OutputSafetyHelper
+      end.new
+    end
+
+    let(:sidebar_tags) { MarkdownProcessor::AllowedTags::SIDEBAR }
+
+    it "matches Rails simple_format and sanitized_sidebar across edge cases and 1,000 randomized inputs",
+       :aggregate_failures do
+      expect(sidebar_tags).to match_array(%w[b br em i p strike strong u])
+      expect(described_class.simple_format_html(nil)).to eq("<p></p>")
+      expect(described_class.sanitized_sidebar(nil)).to eq("<p></p>")
+      expect(described_class.simple_format_html(123)).to be_nil
+      expect(described_class.sanitized_sidebar(123)).to be_nil
+      expect(described_class.simple_format_html((+"hi").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+      expect(described_class.sanitized_sidebar((+"hi").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+
+      # Out-of-domain HTML5 constructs defer cleanly to Ruby
+      expect(described_class.sanitized_sidebar("<p>Nested</p>")).to be_nil
+      expect(described_class.sanitized_sidebar("<b>Bold\n\nSplit</b>")).to be_nil
+      expect(described_class.simple_format_html("<div>unclosed")).to be_nil
+
+      # Canonical fast-path inputs must not silently fall back to nil
+      [
+        "Hello world",
+        "Line 1\nLine 2\n\nPara 2",
+        "Hello <b>bold</b> and <em>italic</em> and <a href=\"https://dev.to\">link</a>",
+        "SafeBuffer <strong>ok</strong>".html_safe,
+      ].each do |fast_input|
+        expect(described_class.simple_format_html(fast_input)).not_to be_nil
+        expect(described_class.sanitized_sidebar(fast_input)).not_to be_nil
+      end
+
+      edge_cases = [
+        "",
+        "   ",
+        "\t\n\r\n",
+        "Hello world",
+        "Line 1\nLine 2",
+        "Para 1\n\nPara 2",
+        "Line 1\r\nLine 2\r\n\r\nPara 2",
+        "Mac\rCR\r\rPara",
+        "\nLeading newline",
+        "Trailing newline\n",
+        "A\n\n\nB",
+        "A\n\n",
+        "\n\nA",
+        "A\n\n   \n\n",
+        "Emoji 🚀 & 日本語\nNext line",
+        "NBSP \u00A0 here",
+        "\u00A0",
+        "5 > 3 and 2 < 4",
+        "Hello <b>bold</b> and <em>italic</em> and <a href=\"https://dev.to\">link</a>",
+        "Hello <script>alert(1)</script> world",
+        "<span class=\"x\">text</span>",
+        "SafeBuffer <strong>ok</strong>".html_safe,
+      ]
+
+      edge_cases.each do |input|
+        expected_sf = view_helper.simple_format(input).to_s
+        actual_sf = described_class.simple_format_html(input)
+        resolved_sf = actual_sf.nil? ? expected_sf : actual_sf
+        expect(resolved_sf).to eq(expected_sf), "simple_format_html mismatch for #{input.inspect}"
+
+        expected_ss = view_helper.sanitize(expected_sf, tags: sidebar_tags).to_s
+        actual_ss = described_class.sanitized_sidebar(input)
+        resolved_ss = actual_ss.nil? ? expected_ss : actual_ss
+        expect(resolved_ss).to eq(expected_ss), "sanitized_sidebar mismatch for #{input.inspect}"
+      end
+
+      rng = Random.new(424_264)
+      fragments = [
+        "Ruby & Rust developer",
+        "San Francisco, CA",
+        "Building open-source tools 🚀",
+        "日本語テキスト",
+        "<b>bold</b>",
+        "<strong>strong</strong>",
+        "<em>emphasis</em>",
+        "<i>italic</i>",
+        "<u>underline</u>",
+        "<strike>old</strike>",
+        "<a href=\"https://dev.to/test\">dev.to</a>",
+        "<a href=\"javascript:alert(1)\">bad</a>",
+        "<span class=\"note\">note</span>",
+        "<div onclick=\"x()\">div text</div>",
+        "<img src=\"https://dev.to/a.png\" alt=\"pic\">",
+        "a &amp; b &gt; c",
+        "5 > 3",
+        "a\u00A0b",
+        "   ",
+        "<br>",
+      ]
+      seps = [" ", "\n", "\r\n", "\r", "\n\n", "\n\n\n", "\r\n\r\n"]
+
+      1_000.times do |i|
+        text = Array.new(rng.rand(1..5)) { fragments.sample(random: rng) }
+          .each_with_index
+          .map { |frag, idx| idx.zero? ? frag : "#{seps.sample(random: rng)}#{frag}" }
+          .join
+        text = "\n#{text}" if rng.rand(8).zero?
+        text = "#{text}\n\n" if rng.rand(8).zero?
+
+        expected_sf = view_helper.simple_format(text).to_s
+        actual_sf = described_class.simple_format_html(text)
+        expect(actual_sf.nil? ? expected_sf : actual_sf)
+          .to eq(expected_sf), "simple_format_html mismatch on iter #{i}: #{text.inspect}"
+
+        expected_ss = view_helper.sanitize(expected_sf, tags: sidebar_tags).to_s
+        actual_ss = described_class.sanitized_sidebar(text)
+        expect(actual_ss.nil? ? expected_ss : actual_ss)
+          .to eq(expected_ss), "sanitized_sidebar mismatch on iter #{i}: #{text.inspect}"
+      end
+    end
+  end
+
+  describe ".sanitize_comment_email" do
+    let(:view_helper) do
+      require "action_view"
+      require "rails-html-sanitizer"
+      ActionView::Helpers::SanitizeHelper.sanitizer_vendor = Rails::HTML5::Sanitizer
+      Class.new { include ActionView::Helpers::SanitizeHelper }.new
+    end
+
+    let(:scrubber_class) { CommentEmailScrubber }
+
+    it "matches CommentEmailScrubber across edge cases, out-of-domain inputs, and 1,000 randomized inputs",
+       :aggregate_failures do
+      scrubber = scrubber_class.new
+      expect(scrubber.tags).to match_array(%w[strong em a p span])
+      expect(scrubber.attributes).to match_array(%w[href])
+      expect(described_class.sanitize_comment_email(nil)).to be_nil
+      expect(described_class.sanitize_comment_email(123)).to be_nil
+      expect(described_class.sanitize_comment_email((+"<p>hi</p>").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+
+      # Out-of-domain HTML5 constructs defer cleanly to Ruby
+      expect(described_class.sanitize_comment_email("<script>alert(1)")).to be_nil
+      expect(described_class.sanitize_comment_email("<script><!-- comment --></script>")).to be_nil
+      expect(described_class.sanitize_comment_email("<style>body{color:red}</style><p>Hi</p>")).to be_nil
+      expect(described_class.sanitize_comment_email("<p>unclosed")).to be_nil
+      expect(described_class.sanitize_comment_email("<p><a href=\"javascript:alert(1)\">bad</a></p>")).to be_nil
+
+      # HTML5 RAWTEXT <iframe> bodies must defer to Ruby so Nokogiri::HTML5 escapes them as inert text
+      iframe_link = "<iframe><a href=\"https://evil.example\">click</a></iframe>"
+      iframe_script = "<iframe><script>alert(1)</script></iframe>"
+      expect(described_class.sanitize_comment_email(iframe_link)).to be_nil
+      expect(described_class.sanitize_comment_email(iframe_script)).to be_nil
+      expect(described_class.sanitize_comment_email("<p><iframe></iframe></p>")).to be_nil
+      expect(view_helper.sanitize(iframe_link, scrubber: scrubber_class.new).to_s)
+        .to eq("&lt;a href=\"https://evil.example\"&gt;click&lt;/a&gt;")
+      expect(view_helper.sanitize(iframe_script, scrubber: scrubber_class.new).to_s)
+        .to eq("&lt;script&gt;alert(1)&lt;/script&gt;")
+
+      edge_cases = [
+        "",
+        "Plain text",
+        "<p>Hello <strong>world</strong> and <a href=\"https://dev.to\">link</a></p>",
+        "<p>Hello</p><script>alert(1)</script>",
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong></strong></p>",
+        "<p><strong></strong>text</p>",
+        "<p><script>alert(1)</script></p>",
+        "<p><img src=\"x.png\"></p>",
+        "<p><br></p>",
+        "<div><p>Inside div</p></div>",
+        "<p><a href=\"https://dev.to\" class=\"foo\" target=\"_blank\">good</a></p>",
+        "<p><span><!-- comment --></span></p>",
+        "<p><span>text</span></p>",
+        "<blockquote><p>Quoted <em>text</em></p></blockquote>",
+        "<pre><code>const x = 1;</code></pre>",
+        "<p>A &amp; B &lt; C &gt; D 🚀 日本語</p>",
+        "<p>SafeBuffer <em>ok</em></p>".html_safe,
+      ]
+
+      edge_cases.each do |html|
+        expected = view_helper.sanitize(html, scrubber: scrubber_class.new).to_s
+        actual = described_class.sanitize_comment_email(html)
+        expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_comment_email mismatch for #{html.inspect}"
+      end
+
+      rng = Random.new(424_265)
+      blocks = [
+        "<p>Hello <strong>world</strong>!</p>",
+        "<p><em>Italic</em> and <span>span</span></p>",
+        "<p><a href=\"https://dev.to/post\" class=\"link\" rel=\"noopener\">Read more</a></p>",
+        "<p><a href=\"javascript:alert(1)\">XSS</a></p>",
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong></strong></p>",
+        "<p><img src=\"https://dev.to/img.png\" alt=\"img\"></p>",
+        "<p><br></p>",
+        "<p><span><!-- hidden --></span></p>",
+        "<script>alert('xss')</script>",
+        "<p><script>evil()</script></p>",
+        "<div><p>Wrapped paragraph</p></div>",
+        "<blockquote><p>Quoted reply</p></blockquote>",
+        "<pre><code>puts 1 + 2</code></pre>",
+        "<ul><li>Item 1</li><li>Item 2</li></ul>",
+        "<p>Entities &amp; &lt; &gt; &quot; 🚀</p>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(1..5)) { blocks.sample(random: rng) }.join("\n")
+        expected = view_helper.sanitize(html, scrubber: scrubber_class.new).to_s
+        actual = described_class.sanitize_comment_email(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "sanitize_comment_email mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_match_user_agent" do
+    let(:substring_tokens) do
+      %w[
+        gptbot chatgpt-user oai-searchbot oai-adsbot claudebot claude-user claude-searchbot
+        claude-web claude-code anthropic-ai perplexitybot perplexity-user google-cloudvertexbot
+        google-agent google-notebooklm google-gemininotebook googleagent-urlcontext
+        gemini-deep-research google-read-aloud meta-externalagent meta-externalads meta-webindexer
+        amazonbot amzn-searchbot azureai-searchbot mistralai-user cohere-ai
+        cohere-training-data-crawler exasearchbot exauser duckassistbot duckduckbot bytespider
+        tiktokspider yandexaccessibilitybot yandexadditional yandexmetrika yandexbot shapbot
+        shap-user ai2bot manus-user iaskspider crawl4ai brightbot aranet-searchbot hanaleibot
+        kunatocrawler petalbot rednote-websearch-bot qwantbot ccbot diffbot exabot timpibot
+        youbot linkupbot keenable-user isonai-user
+      ] + ["kangaroo bot", "yahoo! slurp"]
+    end
+
+    let(:substring_regex) do
+      sorted = substring_tokens.sort_by { |t| [-t.length, t] }
+      Regexp.new("(#{sorted.map { |t| Regexp.escape(t) }.join('|')})", Regexp::IGNORECASE)
+    end
+
+    let(:legacy_match) do
+      lambda do |ua|
+        return if ua.nil? || ua.strip.empty?
+        return "google-gemini-app" if ua.casecmp?("Google")
+
+        match = substring_regex.match(ua)
+        match ? match[1].downcase : nil
+      end
+    end
+
+    it "matches exact Google, non-matches, and defers non-ASCII or non-String inputs", :aggregate_failures do
+      expect(described_class.agent_pages_match_user_agent("Google")).to eq("google-gemini-app")
+      expect(described_class.agent_pages_match_user_agent("gOoGlE")).to eq("google-gemini-app")
+      expect(described_class.agent_pages_match_user_agent("")).to be(false)
+      expect(described_class.agent_pages_match_user_agent("   \t\n")).to be(false)
+      expect(
+        described_class.agent_pages_match_user_agent("Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36"),
+      ).to be(false)
+      expect(described_class.agent_pages_match_user_agent("Mozilla/5.0 Kangaroo")).to be_nil
+      expect(described_class.agent_pages_match_user_agent(nil)).to be_nil
+      expect(described_class.agent_pages_match_user_agent(123)).to be_nil
+    end
+
+    it "matches all 61 built-in substring agent tokens" do
+      substring_tokens.each do |tok|
+        ua = "Mozilla/5.0 (compatible; #{tok.upcase}/1.0; +https://example.com)"
+        expect(described_class.agent_pages_match_user_agent(ua)).to eq(tok)
+      end
+    end
+
+    it "matches legacy Onigmo regex across 1,000 randomized User-Agent strings" do
+      rng = Random.new(424_266)
+      browsers = [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+        "curl/8.7.1",
+        "Google",
+        "google",
+        "GOOGLE ",
+      ]
+      1_000.times do |i|
+        ua = case rng.rand(5)
+             when 0
+               browsers.sample(random: rng)
+             when 1
+               tok = substring_tokens.sample(random: rng)
+               cased = tok.chars.map { |c| rng.rand(2).zero? ? c.upcase : c }.join
+               "#{browsers.sample(random: rng)} #{cased}/2.0"
+             when 2
+               t1 = substring_tokens.sample(random: rng)
+               t2 = substring_tokens.sample(random: rng)
+               "Prefix #{t1} middle #{t2.upcase} suffix"
+             when 3
+               "Mozilla/5.0 #{Array.new(rng.rand(1..6)) { ('a'..'z').to_a.sample(random: rng) }.join}"
+             else
+               "CustomBot/#{rng.rand(1..9)}.#{rng.rand(0..9)} (compatible; #{substring_tokens.sample(random: rng)})"
+             end
+
+        expected = legacy_match.call(ua)
+        actual = described_class.agent_pages_match_user_agent(ua)
+        resolved = actual == false ? nil : actual
+        expect(resolved).to eq(expected), "agent_pages_match_user_agent mismatch on iter #{i}: #{ua.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_sanitize_ad_html" do
+    let(:allowed_tags) do
+      %w[
+        p br a strong b em i u s del code pre ul ol li blockquote
+        h1 h2 h3 h4 h5 h6 hr span div img figure figcaption small sup sub
+        table thead tbody tr th td
+      ]
+    end
+    let(:allowed_attrs) { %w[href src alt title rel target width height] }
+    let(:sanitizer) { Rails::HTML5::SafeListSanitizer.new }
+    let(:scrubber) do
+      Rails::HTML::PermitScrubber.new.tap do |s|
+        s.tags = allowed_tags
+        s.attributes = allowed_attrs
+      end
+    end
+
+    let(:legacy_sanitize_ad_html) do
+      lambda do |html|
+        cleaned = sanitizer.sanitize(html.to_s, scrubber: scrubber).to_s
+        next cleaned.strip unless cleaned.include?("href") || cleaned.include?("src") || cleaned.include?("<pre")
+
+        frag = Nokogiri::HTML5.fragment(cleaned)
+        url_attrs = %w[href src]
+        frag.css("*").each do |node|
+          url_attrs.each do |attr_name|
+            attr = node.attribute(attr_name)
+            next unless attr
+
+            normalized = attr.value.to_s.gsub(/[\x00-\x1F\x7F]+/, "").strip
+            allowed = attr_name == "href" ? %w[http https mailto] : %w[http https]
+            safe = begin
+              if normalized.empty? || normalized.start_with?("//")
+                false
+              else
+                uri = URI.parse(normalized)
+                uri.scheme.nil? || allowed.include?(uri.scheme.downcase)
+              end
+            rescue URI::Error
+              false
+            end
+            attr.remove unless safe
+          end
+        end
+        frag.to_html.strip
+      end
+    end
+
+    it "sanitizes common ad HTML on the fast path and defers <pre> / unsafe schemes cleanly", :aggregate_failures do
+      fast_cases = [
+        "<p><strong>Plain Sponsor</strong></p>",
+        '  <p><a href="https://partner.example.com/offer?bb=7" onclick="evil()">Safe HTTPS</a></p>  ',
+        '<p><a href="/offers/7?bb=7#top">Rel</a> <a href="//evil.example.com/phish">ProtoRel</a></p>',
+        '<img src="mailto:hello@example.com" alt="no"><img src="https://cdn.example.com/logo.png" alt="ok">',
+        '<figure><img src="https://cdn.example.com/hero.png" width="300" height="200">' \
+        '<figcaption>Cap</figcaption></figure>',
+      ]
+      fast_cases.each do |html|
+        actual = described_class.agent_pages_sanitize_ad_html(html)
+        expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
+        expect(actual).to eq(legacy_sanitize_ad_html.call(html))
+      end
+
+      deferred_cases = [
+        "<pre>\n\nX</pre>",
+        '<a href="javascript:alert(1)">XSS</a>',
+        "<script>alert(1)</script><p>ok</p>",
+        '<a href="ftp://evil.example/file">FTP</a>',
+        '<a href="tel:+15551234567">Tel</a>',
+        '<a href="http://example.com/a#b#c">MultiHash</a>',
+        '<a href="/a#b#c">RelMultiHash</a>',
+        '<a href="mailto:hello@example.com">ValidMailto</a>',
+        '<a href="mailto:">EmptyMailto</a>',
+        '<a href="mailto:foo/bar">BadMailtoSlash</a>',
+        '<a href="mailto:foo@bar@baz">BadMailtoDoubleAt</a>',
+        '<a href="http:relative">OpaqueHttp</a>',
+      ]
+      deferred_cases.each do |html|
+        expect(described_class.agent_pages_sanitize_ad_html(html)).to be_nil, "expected nil for #{html.inspect}"
+      end
+      expect(described_class.agent_pages_sanitize_ad_html(nil)).to be_nil
+    end
+
+    it "matches legacy Loofah + Nokogiri::HTML5 ad sanitizer across 1,000 randomized fragments" do
+      rng = Random.new(424_267)
+      chunks = [
+        "<p>Try <strong>Forem Cloud</strong> today!</p>",
+        '<p><a href="https://partner.example.com/offer?bb=7&amp;ref=dev" target="_blank" ' \
+        'rel="noopener">Learn more</a></p>',
+        '<p><a href="mailto:hello@example.com" onclick="evil()">Email us</a></p>',
+        '<p><a href="/offers/7?bb=7">Relative link</a></p>',
+        '<p><a href="//evil.example.com/phish">Protocol relative</a></p>',
+        '<p><a href="javascript:alert(1)">Bad JS</a></p>',
+        '<p><a href="ftp://evil.example/file">FTP link</a></p>',
+        '<p><a href="tel:+15551234567">Tel link</a></p>',
+        '<p><a href="http://example.com/a#b#c">Multi hash</a></p>',
+        '<p><a href="mailto:foo/bar">Malformed mailto</a></p>',
+        '<p><img src="https://cdn.example.com/logo.png" alt="Logo" width="120" height="40"></p>',
+        '<p><img src="mailto:bad@example.com" alt="Bad src"></p>',
+        '<p><img src="data:image/svg+xml;base64,PHN2Zz4=" alt="Data URI"></p>',
+        "<script>alert(1)</script>",
+        "<svg onload=\"alert(1)\"></svg>",
+        "<pre>\n\nCode</pre>",
+        "<ul><li>Item <em>one</em></li><li>Item <code>two</code></li></ul>",
+        "  <div><small>Sponsored &amp; verified</small></div>  ",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(1..5)) { chunks.sample(random: rng) }.join("\n")
+        expected = legacy_sanitize_ad_html.call(html)
+        actual = described_class.agent_pages_sanitize_ad_html(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "agent_pages_sanitize_ad_html mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_render_slim_html_document" do
+    let(:legacy_render_doc) do
+      lambda do |payload|
+        locale, title, canonical_url, description, preview, tags, author, pub_iso, pub_date,
+          body_html, ad_fragment, target_paragraph, comments_html, footer_html = payload
+
+        esc = ->(v) { ERB::Util.html_escape(v.to_s) }
+        final_body = if ad_fragment && !ad_fragment.strip.empty?
+                       if body_html.strip.empty? || target_paragraph <= 0
+                         "#{ad_fragment}\n#{body_html}"
+                       else
+                         described_class.agent_pages_insert_html_ad(body_html, ad_fragment, target_paragraph)
+                       end
+                     else
+                       body_html
+                     end
+
+        canonical_tag = if canonical_url && !canonical_url.strip.empty?
+                          %(<link rel="canonical" href="#{esc.call(canonical_url)}">\n)
+                        else
+                          ""
+                        end
+        desc_tag = if description && !description.strip.empty?
+                     %(<meta name="description" content="#{esc.call(description)}">\n)
+                   else
+                     ""
+                   end
+        robots_tag = preview ? %(<meta name="robots" content="noindex, nofollow">\n) : ""
+        tags_tag = tags.any? ? %(<meta name="keywords" content="#{esc.call(tags.join(', '))}">\n) : ""
+
+        meta_items = []
+        meta_items << "By #{esc.call(author)}" if author && !author.strip.empty?
+        if pub_iso && !pub_iso.strip.empty?
+          meta_items << %(<time datetime="#{esc.call(pub_iso)}">#{esc.call(pub_date)}</time>)
+        end
+        meta_items << "Tags: #{esc.call(tags.map { |t| "##{t}" }.join(', '))}" if tags.any?
+        meta_html = meta_items.empty? ? "" : "<p>#{meta_items.join(' · ')}</p>\n"
+
+        comments_sec = if comments_html.strip.empty?
+                         ""
+                       else
+                         "<section aria-label=\"Discussion\">\n#{comments_html}\n</section>\n"
+                       end
+        footer_sec = footer_html.strip.empty? ? "" : "<footer>\n#{footer_html}\n</footer>\n"
+
+        <<~HTML
+          <!DOCTYPE html>
+          <html lang="#{esc.call(locale)}">
+          <head>
+          <meta charset="utf-8">
+          <title>#{esc.call(title)}</title>
+          #{canonical_tag}#{desc_tag}#{robots_tag}#{tags_tag}</head>
+          <body>
+          <main>
+          <article>
+          <header>
+          <h1>#{esc.call(title)}</h1>
+          #{meta_html}</header>
+          #{final_body}
+          </article>
+          #{comments_sec}#{footer_sec}</main>
+          </body>
+          </html>
+        HTML
+      end
+    end
+
+    it "matches legacy SlimHtmlRenderer document assembly across 1,000 randomized documents" do
+      rng = Random.new(424_268)
+      locales = ["en", "fr", "pt-BR", "en&x"]
+      titles = ["Simple Title", "A & B <Test> \"Quoted\" O'Reilly", "Unicode 🚀 日本語"]
+      urls = [nil, "", "https://dev.to/author/post?a=1&b=2"]
+      descs = [nil, "   ", "Short description with <tags> & \"quotes\""]
+      tag_sets = [[], %w[ruby], %w[rust web a&b]]
+      authors = [nil, "", "Ada O'Lovelace & Friends"]
+      pubs = [[nil, nil], ["2026-05-01T12:00:00Z", "2026-05-01"]]
+      bodies = ["", "<p>Only one.</p>", "<p>First.</p>\n<p>Second.</p>\n<p>Third.</p>"]
+      ads = [nil, "", "<aside data-forem-agent-ad=\"true\">\n<p>Sponsor</p>\n</aside>"]
+      comments = ["", "<p>Great post!</p>"]
+      footers = ["", "<p>Footer link</p>"]
+
+      1_000.times do |i|
+        pub_iso, pub_date = pubs.sample(random: rng)
+        payload = [
+          locales.sample(random: rng),
+          titles.sample(random: rng),
+          urls.sample(random: rng),
+          descs.sample(random: rng),
+          rng.rand(2).zero?,
+          tag_sets.sample(random: rng),
+          authors.sample(random: rng),
+          pub_iso,
+          pub_date,
+          bodies.sample(random: rng),
+          ads.sample(random: rng),
+          rng.rand(0..4),
+          comments.sample(random: rng),
+          footers.sample(random: rng),
+        ]
+
+        expected = legacy_render_doc.call(payload)
+        actual = described_class.agent_pages_render_slim_html_document(payload)
+        expect(actual).to eq(expected), "agent_pages_render_slim_html_document mismatch on iter #{i}"
+      end
+    end
+  end
 end

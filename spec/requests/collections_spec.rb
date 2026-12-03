@@ -9,6 +9,29 @@ RSpec.describe "Collections" do
       get "/#{user.username}/series"
       expect(response).to have_http_status(:ok)
     end
+
+    it "counts published articles across collections in a single grouped query", :aggregate_failures do
+      first_collection = create(:collection, :with_articles, amount: 2, user: user, slug: "first-series")
+      second_collection = create(:collection, :with_articles, amount: 3, user: user, slug: "second-series")
+      draft_only_collection = create(:collection, user: user, slug: "draft-series")
+      create(:article, user: user, with_collection: draft_only_collection, published: false)
+
+      count_queries = []
+      collector = lambda do |_name, _start, _finish, _id, payload|
+        sql = payload[:sql]
+        count_queries << sql if sql.include?("COUNT(*)") && sql.include?("FROM \"articles\"")
+      end
+
+      ActiveSupport::Notifications.subscribed(collector, "sql.active_record") do
+        get "/#{user.username}/series"
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(count_queries.size).to eq(1)
+      expect(response.body).to include("#{first_collection.slug} (2 Part Series)")
+      expect(response.body).to include("#{second_collection.slug} (3 Part Series)")
+      expect(response.body).to include("#{draft_only_collection.slug} (0 Part Series)")
+    end
   end
 
   describe "GET user collection show" do

@@ -10,6 +10,13 @@ RSpec.describe "ArticlesFeed" do
     expect(response.body).to include("<pubDate>#{article.published_at.to_fs(:rfc822)}</pubDate>")
   end
 
+  it "treats a non-scalar page param as the first page" do
+    get "/feed", params: { page: [1] }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include(article.title)
+  end
+
   context "when item descriptions are cached" do
     let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
 

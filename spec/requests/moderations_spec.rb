@@ -169,6 +169,7 @@ RSpec.describe "Moderations" do
 
       expect(response.body).not_to include "other-things-btn adjust-tags"
       expect(response.body).to include "other-things-btn set-experience"
+      expect(response.body).not_to include 'id="mark-article-spam-btn"'
     end
   end
 
@@ -184,6 +185,19 @@ RSpec.describe "Moderations" do
     it "shows the admin tag options", :aggregate_failures do
       expect(response.body).to include "admin-add-tag"
       expect(response.body).to include "circle centered-icon remove-icon"
+    end
+
+    it "offers to mark the article as spam" do
+      expect(response.body).to include 'id="mark-article-spam-btn"'
+    end
+
+    it "offers to remove the spam mark from a spam-marked article", :aggregate_failures do
+      article.update_columns(published: false, marked_as_spam_at: Time.current)
+
+      get "#{article.path}/actions_panel"
+
+      expect(response.body).to include 'id="unmark-article-spam-btn"'
+      expect(response.body).not_to include 'id="mark-article-spam-btn"'
     end
 
     it "allows moderating unpublished articles and deleted comments", :aggregate_failures do
