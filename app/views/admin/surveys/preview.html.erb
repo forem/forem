@@ -1,0 +1,16 @@
+<% content_for :page_stylesheets do %>
+  <%= stylesheet_link_tag "ltags/SurveyTag" %>
+<% end %>
+
+<header class="admin__header mb-4">
+  <h1 class="crayons-title"><%= t("admin.surveys.draft.preview") %></h1>
+  <p class="mb-3"><%= t("admin.surveys.draft.preview_hint") %></p>
+  <%= link_to t("admin.surveys.edit.title"), edit_admin_survey_path(@survey), class: "crayons-btn crayons-btn--secondary" %>
+</header>
+
+<fieldset disabled class="ltag-survey">
+  <legend class="crayons-subtitle-1"><%= @survey.title %></legend>
+  <% @survey.polls.each_with_index do |poll, index| %>
+    <%= render "liquids/survey_poll", poll: poll, index: index, preview: true %>
+  <% end %>
+</fieldset>

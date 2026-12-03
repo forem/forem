@@ -27,7 +27,7 @@
             </td>
             <td>
               <span class="crayons-badge crayons-badge--<%= survey.active? ? "success" : "danger" %>">
-                <%= survey.active? ? "Active" : "Inactive" %>
+                <%= survey.draft? ? t("admin.surveys.draft.label") : (survey.active? ? "Active" : "Inactive") %>
               </span>
             </td>
             <td><%= @polls_counts ? @polls_counts.fetch(survey.id, 0) : survey.polls.size %></td>

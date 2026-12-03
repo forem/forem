@@ -28,7 +28,7 @@ module Api
     def show; end
 
     def create
-      @survey = Survey.new(survey_params)
+      @survey = Survey.new(survey_params.merge(params.require(:survey).permit(:draft)))
       if @survey.save
         render :show, status: :created
       else
@@ -37,7 +37,7 @@ module Api
     end
 
     def update
-      if @survey.update(survey_params)
+      if @survey.with_lock { @survey.update(survey_params) }
         render :show, status: :ok
       else
         render json: { errors: @survey.errors.full_messages }, status: :unprocessable_entity
@@ -45,7 +45,7 @@ module Api
     end
 
     def destroy
-      if @survey.destroy
+      if @survey.with_lock { @survey.destroy }
         head :no_content
       else
         render json: { errors: @survey.errors.full_messages }, status: :unprocessable_entity
