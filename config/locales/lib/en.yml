@@ -338,13 +338,18 @@ en:
         summary: Sub-permissions
         updated: Updated %{resource} sub-permissions for %{username}
       baseline_hints:
+        audience_segment: A restricted grant with no sub-permissions gives no audience segment access.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
       clause_descriptions:
+        audience_segment:
+          manage_own_drafts: Create and edit your own manual drafts, without viewing member lists or approving segments.
         billboard:
           approve: Mark billboards as approved for display.
           modify_approved: Edit attributes of or delete billboards that are already approved.
           publish: Set billboards live so they appear to members.
       clauses:
+        audience_segment:
+          manage_own_drafts: manage your own audience drafts
         billboard:
           approve: approve billboards
           modify_approved: change or delete approved billboards and Event billboards

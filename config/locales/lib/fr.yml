@@ -338,13 +338,18 @@ fr:
         summary: Sous-permissions
         updated: Sous-permissions %{resource} mises à jour pour %{username}
       baseline_hints:
+        audience_segment: Un rôle restreint sans sous-permission ne donne aucun accès aux segments d’audience.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
       clause_descriptions:
+        audience_segment:
+          manage_own_drafts: Créez et modifiez vos propres brouillons manuels sans consulter la liste des membres ni approuver de segments.
         billboard:
           approve: Marquer les billboards comme approuvés pour l'affichage.
           modify_approved: Modifier les attributs ou supprimer des billboards déjà approuvés.
           publish: Mettre en ligne les billboards afin qu'ils apparaissent aux membres.
       clauses:
+        audience_segment:
+          manage_own_drafts: gérer vos propres brouillons de segments d’audience
         billboard:
           approve: approuver les billboards
           modify_approved: "modifier ou supprimer les billboards approuvés et les billboards d'événements"

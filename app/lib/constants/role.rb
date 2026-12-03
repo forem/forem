@@ -21,6 +21,7 @@ module Constants
       "Community Leader Level 1" => { name: "community_leader_level_1", resource_type: nil },
       "Community Leader Level 2" => { name: "community_leader_level_2", resource_type: nil },
       "Resource Admin: Article" => { name: "single_resource_admin", resource_type: "Article" },
+      "Resource Admin: AudienceSegment" => { name: "single_resource_admin", resource_type: "AudienceSegment" },
       "Resource Admin: Badge" => { name: "single_resource_admin", resource_type: "Badge" },
       "Resource Admin: BadgeAchievement" => { name: "single_resource_admin", resource_type: "BadgeAchievement" },
       "Resource Admin: Broadcast" => { name: "single_resource_admin", resource_type: "Broadcast" },

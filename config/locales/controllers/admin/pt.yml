@@ -65,6 +65,7 @@ pt:
       deactivated: A consulta de usuário foi desativada com sucesso.
     audience_segments_controller:
       use_membership_api: Use a API de segmentos para adicionar ou remover membros do rascunho em lotes.
+      membership_processed: A solicitação de alteração de membros foi processada.
       approved: Público aprovado.
       created: O segmento de público foi criado com sucesso.
       updated: O segmento de público foi atualizado com sucesso.

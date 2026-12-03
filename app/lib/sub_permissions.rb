@@ -13,6 +13,7 @@ module SubPermissions
   ROLE_NAME = "single_resource_admin".freeze
 
   CLAUSES = {
+    "AudienceSegment" => %w[manage_own_drafts].freeze,
     "Billboard" => %w[approve publish modify_approved].freeze
   }.freeze
 
