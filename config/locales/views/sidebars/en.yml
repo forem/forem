@@ -2,6 +2,13 @@
 en:
   views:
     sidebars:
+      gems_to_give:
+        icon: "Gem"
+        heading:
+          one: "You have 1 gem to give"
+          other: "You have %{count} gems to give"
+        body: "Each gem you receive gives you one to pass on. Select the gem icon on a post or comment that deserves more love."
+        cta: "See your gems"
       onboarding_progress:
         heading: "Signup Checklist"
         subheading: "%{completed} of %{total} completed"

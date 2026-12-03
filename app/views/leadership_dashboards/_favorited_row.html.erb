@@ -1,5 +1,5 @@
 <% if favoritable.is_a?(Article) %>
-  <%= render partial: "articles/single_story", locals: { story: favoritable.decorate, curation_view: true, featured: false } %>
+  <%= render partial: "articles/single_story", locals: { story: favoritable.decorate, featured: false } %>
 <% elsif favoritable.is_a?(Comment) %>
   <%
     picker = favoritable.favorited_by_user
