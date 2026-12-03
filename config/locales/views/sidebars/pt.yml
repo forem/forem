@@ -3,19 +3,20 @@ pt:
   views:
     sidebars:
       gems_to_give:
-        curator:
-          heading:
-            zero: "Nenhuma joia restante hoje"
-            one: "1 joia restante hoje"
-            other: "%{count} joias restantes hoje"
-          body_html: "Seu limite de %{link} é renovado diariamente. Guarde suas escolhas para posts e comentários que merecem mais carinho."
-          link: "curador da comunidade"
         icon: "Joia"
-        heading:
-          one: "1 joia para dar"
-          other: "%{count} joias para dar"
+        title: "Joias para dar"
+        count:
+          one: "1 restante"
+          other: "%{count} restantes"
         body: "Cada joia que você recebe lhe dá uma para passar adiante. Selecione o ícone de joia em um post ou comentário que merece mais carinho."
         cta: "Ver suas joias"
+        curator:
+          count:
+            zero: "Nenhuma hoje"
+            one: "1 restante hoje"
+            other: "%{count} restantes hoje"
+          body_html: "Seu limite de %{link} é renovado diariamente. Guarde suas escolhas para posts e comentários que merecem mais carinho."
+          link: "curador da comunidade"
       onboarding_progress:
         heading: "Primeiros passos"
         subheading: "%{completed} de %{total} concluído(s)"

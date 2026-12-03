@@ -3,19 +3,20 @@ en:
   views:
     sidebars:
       gems_to_give:
-        curator:
-          heading:
-            zero: "No gems left today"
-            one: "1 gem left today"
-            other: "%{count} gems left today"
-          body_html: "Your %{link} allowance refreshes daily. Save your picks for posts and comments that deserve more love."
-          link: "community curator"
         icon: "Gem"
-        heading:
-          one: "1 gem to give"
-          other: "%{count} gems to give"
+        title: "Gems to give"
+        count:
+          one: "1 left"
+          other: "%{count} left"
         body: "Each gem you receive gives you one to pass on. Select the gem icon on a post or comment that deserves more love."
         cta: "See your gems"
+        curator:
+          count:
+            zero: "None left today"
+            one: "1 left today"
+            other: "%{count} left today"
+          body_html: "Your %{link} allowance refreshes daily. Save your picks for posts and comments that deserve more love."
+          link: "community curator"
       onboarding_progress:
         heading: "Signup Checklist"
         subheading: "%{completed} of %{total} completed"
