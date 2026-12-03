@@ -10832,7 +10832,7 @@ fn agent_pages_sanitize_ad_html(ruby: &Ruby, html: RString) -> Option<RString> {
     Some(ruby.str_new(&out))
 }
 
-fn opt_rstring_owned(val: Value) -> Option<Option<String>> {
+fn opt_utf8_rstring(val: Value) -> Option<Option<RString>> {
     if val.is_nil() {
         return Some(None);
     }
@@ -10840,28 +10840,20 @@ fn opt_rstring_owned(val: Value) -> Option<Option<String>> {
     if !rstr.is_utf8_compatible_encoding() {
         return None;
     }
-    // SAFETY: Pure Rust slice copy; no Ruby VM calls during slice borrow.
-    let s = std::str::from_utf8(unsafe { rstr.as_slice() })
-        .ok()?
-        .to_string();
-    Some(Some(s))
+    Some(Some(rstr))
 }
 
-fn req_rstring_owned(val: Value) -> Option<String> {
+fn req_utf8_rstring(val: Value) -> Option<RString> {
     let rstr = RString::from_value(val)?;
     if !rstr.is_utf8_compatible_encoding() {
         return None;
     }
-    // SAFETY: Pure Rust slice copy; no Ruby VM calls during slice borrow.
-    Some(
-        std::str::from_utf8(unsafe { rstr.as_slice() })
-            .ok()?
-            .to_string(),
-    )
+    Some(rstr)
 }
 
 fn agent_pages_render_slim_html_document(ruby: &Ruby, payload: RArray) -> Option<RString> {
-    // Copy Value handles out before any magnus conversions so no RArray slice borrow is held.
+    // Complete all Ruby Value conversions before borrowing any RString byte slices so
+    // no Ruby VM call occurs while slices are borrowed and zero intermediate String copies occur.
     let vals: [Value; 14] = {
         // SAFETY: Read-only slice copy of 14 Value handles; no Ruby VM calls during borrow.
         let slice = unsafe { payload.as_slice() };
@@ -10871,10 +10863,10 @@ fn agent_pages_render_slim_html_document(ruby: &Ruby, payload: RArray) -> Option
         slice.try_into().ok()?
     };
 
-    let locale = req_rstring_owned(vals[0])?;
-    let title = req_rstring_owned(vals[1])?;
-    let canonical_url = opt_rstring_owned(vals[2])?;
-    let description = opt_rstring_owned(vals[3])?;
+    let locale_rs = req_utf8_rstring(vals[0])?;
+    let title_rs = req_utf8_rstring(vals[1])?;
+    let canonical_rs = opt_utf8_rstring(vals[2])?;
+    let description_rs = opt_utf8_rstring(vals[3])?;
     let preview = bool::try_convert(vals[4]).ok()?;
 
     let tags_arr = RArray::from_value(vals[5])?;
@@ -10882,39 +10874,76 @@ fn agent_pages_render_slim_html_document(ruby: &Ruby, payload: RArray) -> Option
         // SAFETY: Read-only slice copy of Value handles; no Ruby VM calls during borrow.
         unsafe { tags_arr.as_slice() }.to_vec()
     };
-    let mut tags_owned = Vec::with_capacity(tag_vals.len());
+    let mut tag_rstrs = Vec::with_capacity(tag_vals.len());
     for tv in tag_vals {
-        tags_owned.push(req_rstring_owned(tv)?);
+        tag_rstrs.push(req_utf8_rstring(tv)?);
     }
-    let tag_refs: Vec<&str> = tags_owned.iter().map(String::as_str).collect();
 
-    let author = opt_rstring_owned(vals[6])?;
-    let published_at_iso = opt_rstring_owned(vals[7])?;
-    let published_at_date = opt_rstring_owned(vals[8])?;
-    let body_html = req_rstring_owned(vals[9])?;
-    let ad_html_fragment = opt_rstring_owned(vals[10])?;
+    let author_rs = opt_utf8_rstring(vals[6])?;
+    let pub_iso_rs = opt_utf8_rstring(vals[7])?;
+    let pub_date_rs = opt_utf8_rstring(vals[8])?;
+    let body_rs = req_utf8_rstring(vals[9])?;
+    let ad_rs = opt_utf8_rstring(vals[10])?;
     let target_paragraph = i64::try_convert(vals[11]).ok()?;
-    let comments_html = req_rstring_owned(vals[12])?;
-    let footer_html = req_rstring_owned(vals[13])?;
+    let comments_rs = req_utf8_rstring(vals[12])?;
+    let footer_rs = req_utf8_rstring(vals[13])?;
 
-    let input = forem_core::agent_pages::SlimHtmlDocInput {
-        locale: &locale,
-        title: &title,
-        canonical_url: canonical_url.as_deref(),
-        description: description.as_deref(),
-        preview,
-        tags: &tag_refs,
-        author: author.as_deref(),
-        published_at_iso: published_at_iso.as_deref(),
-        published_at_date: published_at_date.as_deref(),
-        body_html: &body_html,
-        ad_html_fragment: ad_html_fragment.as_deref(),
-        target_paragraph,
-        comments_html: &comments_html,
-        footer_html: &footer_html,
+    // SAFETY: All RString handles are validated UTF-8-compatible and rooted on the Rust stack
+    // for the duration of this block; zero Ruby VM calls occur while slices are borrowed.
+    let out = {
+        let locale = std::str::from_utf8(unsafe { locale_rs.as_slice() }).ok()?;
+        let title = std::str::from_utf8(unsafe { title_rs.as_slice() }).ok()?;
+        let canonical_url = match &canonical_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let description = match &description_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let mut tag_refs = Vec::with_capacity(tag_rstrs.len());
+        for rs in &tag_rstrs {
+            tag_refs.push(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?);
+        }
+        let author = match &author_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let published_at_iso = match &pub_iso_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let published_at_date = match &pub_date_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let body_html = std::str::from_utf8(unsafe { body_rs.as_slice() }).ok()?;
+        let ad_html_fragment = match &ad_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let comments_html = std::str::from_utf8(unsafe { comments_rs.as_slice() }).ok()?;
+        let footer_html = std::str::from_utf8(unsafe { footer_rs.as_slice() }).ok()?;
+
+        let input = forem_core::agent_pages::SlimHtmlDocInput {
+            locale,
+            title,
+            canonical_url,
+            description,
+            preview,
+            tags: &tag_refs,
+            author,
+            published_at_iso,
+            published_at_date,
+            body_html,
+            ad_html_fragment,
+            target_paragraph,
+            comments_html,
+            footer_html,
+        };
+
+        forem_core::agent_pages::render_slim_html_document(&input)?
     };
-
-    let out = forem_core::agent_pages::render_slim_html_document(&input)?;
     Some(ruby.str_new(&out))
 }
 

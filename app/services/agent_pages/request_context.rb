@@ -180,8 +180,7 @@ module AgentPages
       header_country = request.headers["X-Forem-Agent-Country"].to_s.strip.upcase
       return header_country if header_country.match?(/\A[A-Z]{2}\z/)
 
-      geo = extract_geolocation
-      code = geo.to_s.split(Geolocation::ISO3166_SEPARATOR).first
+      code = geolocation.to_s.split(Geolocation::ISO3166_SEPARATOR).first
       code if code&.match?(/\A[A-Z]{2}\z/)
     end
 

@@ -159,7 +159,7 @@ module AgentPages
       return true if uri.scheme.nil?
 
       allowed_schemes.include?(uri.scheme.downcase)
-    rescue URI::InvalidURIError
+    rescue URI::Error
       false
     end
 

@@ -16763,7 +16763,7 @@ RSpec.describe ForemNative do
       end
     end
 
-    it "matches exact Google, non-matches, and defers non-ASCII or non-String inputs" do
+    it "matches exact Google, non-matches, and defers non-ASCII or non-String inputs", :aggregate_failures do
       expect(described_class.agent_pages_match_user_agent("Google")).to eq("google-gemini-app")
       expect(described_class.agent_pages_match_user_agent("gOoGlE")).to eq("google-gemini-app")
       expect(described_class.agent_pages_match_user_agent("")).to be(false)
@@ -16858,7 +16858,7 @@ RSpec.describe ForemNative do
                 uri = URI.parse(normalized)
                 uri.scheme.nil? || allowed.include?(uri.scheme.downcase)
               end
-            rescue URI::InvalidURIError
+            rescue URI::Error
               false
             end
             attr.remove unless safe
@@ -16868,12 +16868,11 @@ RSpec.describe ForemNative do
       end
     end
 
-    it "sanitizes common ad HTML on the fast path and defers <pre> / unsafe schemes cleanly" do
+    it "sanitizes common ad HTML on the fast path and defers <pre> / unsafe schemes cleanly", :aggregate_failures do
       fast_cases = [
         "<p><strong>Plain Sponsor</strong></p>",
         '  <p><a href="https://partner.example.com/offer?bb=7" onclick="evil()">Safe HTTPS</a></p>  ',
-        '<p><a href="mailto:hello@example.com">Mail</a> <a href="/offers/7?bb=7">Rel</a></p>',
-        '<p><a href="//evil.example.com/phish">ProtoRel</a></p>',
+        '<p><a href="/offers/7?bb=7#top">Rel</a> <a href="//evil.example.com/phish">ProtoRel</a></p>',
         '<img src="mailto:hello@example.com" alt="no"><img src="https://cdn.example.com/logo.png" alt="ok">',
         '<figure><img src="https://cdn.example.com/hero.png" width="300" height="200">' \
         '<figcaption>Cap</figcaption></figure>',
@@ -16884,9 +16883,23 @@ RSpec.describe ForemNative do
         expect(actual).to eq(legacy_sanitize_ad_html.call(html))
       end
 
-      expect(described_class.agent_pages_sanitize_ad_html("<pre>\n\nX</pre>")).to be_nil
-      expect(described_class.agent_pages_sanitize_ad_html('<a href="javascript:alert(1)">XSS</a>')).to be_nil
-      expect(described_class.agent_pages_sanitize_ad_html("<script>alert(1)</script><p>ok</p>")).to be_nil
+      deferred_cases = [
+        "<pre>\n\nX</pre>",
+        '<a href="javascript:alert(1)">XSS</a>',
+        "<script>alert(1)</script><p>ok</p>",
+        '<a href="ftp://evil.example/file">FTP</a>',
+        '<a href="tel:+15551234567">Tel</a>',
+        '<a href="http://example.com/a#b#c">MultiHash</a>',
+        '<a href="/a#b#c">RelMultiHash</a>',
+        '<a href="mailto:hello@example.com">ValidMailto</a>',
+        '<a href="mailto:">EmptyMailto</a>',
+        '<a href="mailto:foo/bar">BadMailtoSlash</a>',
+        '<a href="mailto:foo@bar@baz">BadMailtoDoubleAt</a>',
+        '<a href="http:relative">OpaqueHttp</a>',
+      ]
+      deferred_cases.each do |html|
+        expect(described_class.agent_pages_sanitize_ad_html(html)).to be_nil, "expected nil for #{html.inspect}"
+      end
       expect(described_class.agent_pages_sanitize_ad_html(nil)).to be_nil
     end
 
@@ -16900,6 +16913,10 @@ RSpec.describe ForemNative do
         '<p><a href="/offers/7?bb=7">Relative link</a></p>',
         '<p><a href="//evil.example.com/phish">Protocol relative</a></p>',
         '<p><a href="javascript:alert(1)">Bad JS</a></p>',
+        '<p><a href="ftp://evil.example/file">FTP link</a></p>',
+        '<p><a href="tel:+15551234567">Tel link</a></p>',
+        '<p><a href="http://example.com/a#b#c">Multi hash</a></p>',
+        '<p><a href="mailto:foo/bar">Malformed mailto</a></p>',
         '<p><img src="https://cdn.example.com/logo.png" alt="Logo" width="120" height="40"></p>',
         '<p><img src="mailto:bad@example.com" alt="Bad src"></p>',
         '<p><img src="data:image/svg+xml;base64,PHN2Zz4=" alt="Data URI"></p>',

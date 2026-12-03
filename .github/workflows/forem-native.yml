@@ -81,9 +81,11 @@ on:
       - "app/sanitizers/rendered_markdown_scrubber.rb"
       - "app/sanitizers/svg_icon_scrubber.rb"
       - "app/serializers/homepage/article_serializer.rb"
+      - "app/services/agent_pages/agent_registry.rb"
       - "app/services/agent_pages/config.rb"
       - "app/services/agent_pages/html_converter.rb"
       - "app/services/agent_pages/markdown_inserter.rb"
+      - "app/services/agent_pages/request_context.rb"
       - "app/services/agent_pages/slim_html_renderer.rb"
       - "app/services/agent_session_parsers/redaction_metadata.rb"
       - "app/services/agent_session_renderers/markdown_renderer.rb"
@@ -513,6 +515,10 @@ jobs:
             raise "Unexpected simple_format_html!" unless ForemNative.simple_format_html("Line 1\nLine 2\n\nPara 2") == "<p>Line 1\n<br />Line 2</p>\n\n<p>Para 2</p>" && ForemNative.simple_format_html(nil) == "<p></p>"
             raise "Unexpected sanitized_sidebar!" unless ForemNative.sanitized_sidebar("Hello <b>world</b>\nLine 2") == "<p>Hello <b>world</b>\n<br>Line 2</p>" && ForemNative.sanitized_sidebar("<p>Nested</p>").nil?
             raise "Unexpected sanitize_comment_email!" unless ForemNative.sanitize_comment_email("<p><strong></strong>Hello <a href=\"https://dev.to\" class=\"x\">DEV</a></p><script>alert(1)</script>") == "<p>Hello <a href=\"https://dev.to\">DEV</a></p>" && ForemNative.sanitize_comment_email("<iframe><a href=\"https://evil.example\">click</a></iframe>").nil?
+            raise "Unexpected agent_pages_match_user_agent!" unless ForemNative.agent_pages_match_user_agent("Google") == "google-gemini-app" && ForemNative.agent_pages_match_user_agent("Mozilla/5.0 Chrome/131.0") == false && ForemNative.agent_pages_match_user_agent("Mozilla/5.0 (compatible; ChatGPT-User/1.0)") == "chatgpt-user" && ForemNative.agent_pages_match_user_agent("Mozilla/5.0 \u212Aangaroo").nil?
+            raise "Unexpected agent_pages_sanitize_ad_html!" unless ForemNative.agent_pages_sanitize_ad_html("<p><a href=\"https://dev.to\" onclick=\"x()\">DEV</a><a href=\"//evil.example/x\">P</a></p>") == "<p><a href=\"https://dev.to\">DEV</a><a>P</a></p>" && ForemNative.agent_pages_sanitize_ad_html("<a href=\"http://example.com/a#b#c\">x</a>").nil? && ForemNative.agent_pages_sanitize_ad_html("<a href=\"mailto:foo/bar\">x</a>").nil?
+            ap_doc = ForemNative.agent_pages_render_slim_html_document(["en", "Hi & <3", "https://dev.to/a", "Desc", true, %w[rust], "Ada", "2026-05-01T00:00:00Z", "2026-05-01", "<p>One</p>\n<p>Two</p>", "<aside data-forem-agent-ad=\"true\"><p>Ad</p></aside>", 1, "", ""])
+            raise "Unexpected agent_pages_render_slim_html_document!" unless ap_doc.is_a?(String) && ap_doc.include?("<title>Hi &amp; &lt;3</title>") && ap_doc.include?("noindex, nofollow") && ap_doc.include?("<aside data-forem-agent-ad=\"true\">")
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 
