@@ -315,6 +315,189 @@ enum SanitizerMode<'a> {
         allowed_attrs: &'a [&'a str],
         sorted: bool,
     },
+    AgentAdHtml,
+}
+
+/// Sorted tag allowlist from `AgentPages::SlimHtmlRenderer::ALLOWED_AD_TAGS`.
+const ALLOWED_AGENT_AD_TAGS: [&str; 37] = [
+    "a",
+    "b",
+    "blockquote",
+    "br",
+    "code",
+    "del",
+    "div",
+    "em",
+    "figcaption",
+    "figure",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "img",
+    "li",
+    "ol",
+    "p",
+    "pre",
+    "s",
+    "small",
+    "span",
+    "strong",
+    "sub",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "th",
+    "thead",
+    "tr",
+    "u",
+    "ul",
+];
+
+/// Sorted attribute allowlist from `AgentPages::SlimHtmlRenderer::ALLOWED_AD_ATTRIBUTES`.
+const ALLOWED_AGENT_AD_ATTRS: [&str; 8] = [
+    "alt", "height", "href", "rel", "src", "target", "title", "width",
+];
+
+/// Strict RFC 2396 ASCII URI check for `AgentPages::SlimHtmlRenderer#safe_ad_url?`.
+/// Returns `Some(true)` if the URI is guaranteed accepted by both `URI.parse` and the
+/// attribute's scheme allowlist, `Some(false)` if guaranteed rejected, or `None` to
+/// defer edge cases to Ruby's `URI.parse`.
+fn check_agent_ad_url(attr_name: &str, decoded: &str) -> Option<bool> {
+    if decoded.is_empty() || decoded.starts_with("//") {
+        return Some(false);
+    }
+
+    let bytes = decoded.as_bytes();
+
+    // Defer non-ASCII, characters outside RFC 2396 URI syntax, or multiple `#` fragments
+    // (`URI.parse` raises `URI::InvalidURIError` on a second `#`) to Ruby's `URI.parse`.
+    let mut i = 0;
+    let mut seen_hash = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'%' {
+            if i + 2 >= bytes.len()
+                || !bytes[i + 1].is_ascii_hexdigit()
+                || !bytes[i + 2].is_ascii_hexdigit()
+            {
+                return None;
+            }
+            i += 3;
+            continue;
+        }
+        if b == b'#' {
+            if seen_hash {
+                return None;
+            }
+            seen_hash = true;
+            i += 1;
+            continue;
+        }
+        let valid = b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'-' | b'_'
+                    | b'.'
+                    | b'!'
+                    | b'~'
+                    | b'*'
+                    | b'\''
+                    | b'('
+                    | b')'
+                    | b';'
+                    | b'/'
+                    | b'?'
+                    | b':'
+                    | b'@'
+                    | b'&'
+                    | b'='
+                    | b'+'
+                    | b'$'
+                    | b','
+            );
+        if !valid {
+            return None;
+        }
+        i += 1;
+    }
+
+    // Check whether the URI has an explicit scheme (first `:` before any `/`, `?`, `#`).
+    if let Some(delim_pos) = bytes
+        .iter()
+        .position(|&b| matches!(b, b':' | b'/' | b'?' | b'#'))
+    {
+        if bytes[delim_pos] == b':' {
+            let scheme = &bytes[..delim_pos];
+            if scheme.eq_ignore_ascii_case(b"https") || scheme.eq_ignore_ascii_case(b"http") {
+                let after_colon = &bytes[delim_pos + 1..];
+                if !after_colon.starts_with(b"//") {
+                    // Opaque `http:foo` / `https:foo`: defer to Ruby's `URI.parse`.
+                    return None;
+                }
+                let rest = &after_colon[2..];
+                let auth_end = rest
+                    .iter()
+                    .position(|&b| matches!(b, b'/' | b'?' | b'#'))
+                    .unwrap_or(rest.len());
+                let auth = &rest[..auth_end];
+                if auth.is_empty() || auth.contains(&b'@') {
+                    return None;
+                }
+                let (host, port) = match auth.iter().position(|&b| b == b':') {
+                    Some(colon) => (&auth[..colon], Some(&auth[colon + 1..])),
+                    None => (auth, None),
+                };
+                if host.is_empty()
+                    || host.starts_with(b".")
+                    || host.starts_with(b"-")
+                    || host.ends_with(b"-")
+                    || !host
+                        .iter()
+                        .all(|&b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+                {
+                    return None;
+                }
+                if let Some(p) = port {
+                    if !p.iter().all(|&b| b.is_ascii_digit()) {
+                        return None;
+                    }
+                }
+                return Some(true);
+            }
+
+            if scheme.eq_ignore_ascii_case(b"mailto") {
+                // `src` never permits `mailto:` (and malformed `mailto:` fails `URI.parse` too).
+                // For `href`, defer to Ruby's `URI::MailTo` parser for exact structural validation.
+                return if attr_name == "src" {
+                    Some(false)
+                } else {
+                    None
+                };
+            }
+
+            // Any other valid RFC 2396 scheme (e.g. `ftp:`, `tel:`, `ssh:`, `irc:`, `git:`,
+            // `sms:`, `magnet:`) is outside `ALLOWED_HREF_SCHEMES` / `ALLOWED_SRC_SCHEMES`.
+            if !scheme.is_empty()
+                && scheme[0].is_ascii_alphabetic()
+                && scheme[1..]
+                    .iter()
+                    .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+            {
+                return Some(false);
+            }
+
+            // Non-scheme prefix before `:` (e.g. `:foo`, `123:bar`): defer to Ruby's `URI.parse`.
+            return None;
+        }
+    }
+
+    Some(true)
 }
 
 impl<'a> SanitizerMode<'a> {
@@ -335,6 +518,7 @@ impl<'a> SanitizerMode<'a> {
                     allowed_tags.contains(&lower_name)
                 }
             }
+            SanitizerMode::AgentAdHtml => ALLOWED_AGENT_AD_TAGS.binary_search(&lower_name).is_ok(),
         }
     }
 
@@ -355,6 +539,7 @@ impl<'a> SanitizerMode<'a> {
                     allowed_attrs.contains(&lower_name)
                 }
             }
+            SanitizerMode::AgentAdHtml => ALLOWED_AGENT_AD_ATTRS.binary_search(&lower_name).is_ok(),
         }
     }
 
@@ -368,6 +553,7 @@ impl<'a> SanitizerMode<'a> {
         match *self {
             SanitizerMode::RenderedMarkdown { .. } => lower_name == "svg",
             SanitizerMode::Allowlist { .. } => self.allows_tag(lower_name),
+            SanitizerMode::AgentAdHtml => false,
         }
     }
 }
@@ -453,6 +639,14 @@ fn write_rendered_or_allowlist_start_tag(
             match check_fast_path_uri(attr_name, decoded, false)? {
                 true => {}
                 false => continue,
+            }
+            if matches!(mode, SanitizerMode::AgentAdHtml)
+                && (*attr_name == "href" || *attr_name == "src")
+            {
+                match check_agent_ad_url(attr_name, decoded)? {
+                    true => {}
+                    false => continue,
+                }
             }
         }
 
@@ -609,6 +803,9 @@ fn sanitize_with_mode(html: &str, mode: SanitizerMode<'_>) -> Option<String> {
         }
 
         if is_deferred_special_tag(&tag.name_lower) {
+            return None;
+        }
+        if matches!(mode, SanitizerMode::AgentAdHtml) && tag.name_lower == "pre" {
             return None;
         }
 
@@ -772,6 +969,24 @@ pub fn sanitize_transcript_html(html: &str) -> Option<String> {
             sorted: true,
         },
     )
+}
+
+/// Tier 2 single-pass kernel matching `AgentPages::SlimHtmlRenderer#sanitize_slim_html(html)`.
+///
+/// Fuses `Rails::HTML5::SafeListSanitizer` (`ALLOWED_AD_TAGS` / `ALLOWED_AD_ATTRIBUTES`)
+/// and the second-pass `Nokogiri::HTML5.fragment` `href`/`src` URL scheme scrub
+/// (`http`/`https`/`mailto` for `href`, `http`/`https` for `src`, no protocol-relative `//`)
+/// into a single zero-DOM Rust pass, then trims leading/trailing Ruby ASCII whitespace.
+/// Defers `<pre>` tags (double-parse leading newline normalization) and out-of-domain
+/// HTML5/URI constructs to Ruby (`None`).
+pub fn sanitize_agent_ad_html(html: &str) -> Option<String> {
+    let cleaned = sanitize_with_mode(html, SanitizerMode::AgentAdHtml)?;
+    let trimmed = ruby_ascii_strip(&cleaned);
+    if trimmed.len() == cleaned.len() {
+        Some(cleaned)
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -960,5 +1175,60 @@ mod tests {
         }
         dup_wide.push_str(" a5=\"2\">hi</p>");
         assert_eq!(sanitize_rendered_markdown(&dup_wide), None);
+    }
+
+    #[test]
+    fn test_sanitize_agent_ad_html() {
+        assert_eq!(
+            sanitize_agent_ad_html("  <p><a href=\"https://partner.example.com/offer?bb=7\" onclick=\"evil()\">Safe</a></p>  ").as_deref(),
+            Some("<p><a href=\"https://partner.example.com/offer?bb=7\">Safe</a></p>")
+        );
+        assert_eq!(
+            sanitize_agent_ad_html("<p><a href=\"/offers/1#top\">Rel</a> <a href=\"//evil.example.com/x\">ProtoRel</a></p>").as_deref(),
+            Some("<p><a href=\"/offers/1#top\">Rel</a> <a>ProtoRel</a></p>")
+        );
+        // `mailto:` is stripped on `src`, and deferred on `href` so Ruby's `URI::MailTo` validates it
+        assert_eq!(
+            sanitize_agent_ad_html("<img src=\"mailto:hi@example.com\" alt=\"bad\"><img src=\"https://cdn.example.com/a.png\" alt=\"ok\">").as_deref(),
+            Some("<img alt=\"bad\"><img src=\"https://cdn.example.com/a.png\" alt=\"ok\">")
+        );
+        assert_eq!(
+            sanitize_agent_ad_html("<a href=\"mailto:hi@example.com\">Mail</a>"),
+            None
+        );
+        assert_eq!(
+            sanitize_agent_ad_html("<a href=\"mailto:foo/bar\">BadMail</a>"),
+            None
+        );
+        // Non-allowlisted schemes (`ftp:`, `tel:`), multi-`#` fragments, and opaque `http:`
+        // defer cleanly to Ruby's `URI.parse`
+        assert_eq!(
+            sanitize_agent_ad_html("<a href=\"ftp://evil.example/f\">FTP</a>"),
+            None
+        );
+        assert_eq!(
+            sanitize_agent_ad_html("<a href=\"tel:+15551234567\">Tel</a>"),
+            None
+        );
+        assert_eq!(
+            sanitize_agent_ad_html("<a href=\"http://example.com/a#b#c\">x</a>"),
+            None
+        );
+        assert_eq!(sanitize_agent_ad_html("<a href=\"/a#b#c\">x</a>"), None);
+        assert_eq!(
+            sanitize_agent_ad_html("<a href=\"http:relative\">x</a>"),
+            None
+        );
+        // `<pre>` defers to Ruby for double-parse newline normalization
+        assert_eq!(sanitize_agent_ad_html("<pre>\n\nX</pre>"), None);
+        // `javascript:` / `data:` / `<script>` defer cleanly to Ruby
+        assert_eq!(
+            sanitize_agent_ad_html("<a href=\"javascript:alert(1)\">x</a>"),
+            None
+        );
+        assert_eq!(
+            sanitize_agent_ad_html("<script>alert(1)</script><p>ok</p>"),
+            None
+        );
     }
 }

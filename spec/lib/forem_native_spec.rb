@@ -16510,4 +16510,537 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".simple_format_html and .sanitized_sidebar" do
+    let(:view_helper) do
+      require "action_view"
+      require "rails-html-sanitizer"
+      ActionView::Helpers::SanitizeHelper.sanitizer_vendor = Rails::HTML5::Sanitizer
+      Class.new do
+        include ActionView::Helpers::TextHelper
+        include ActionView::Helpers::SanitizeHelper
+        include ActionView::Helpers::TagHelper
+        include ActionView::Helpers::OutputSafetyHelper
+      end.new
+    end
+
+    let(:sidebar_tags) { MarkdownProcessor::AllowedTags::SIDEBAR }
+
+    it "matches Rails simple_format and sanitized_sidebar across edge cases and 1,000 randomized inputs",
+       :aggregate_failures do
+      expect(sidebar_tags).to match_array(%w[b br em i p strike strong u])
+      expect(described_class.simple_format_html(nil)).to eq("<p></p>")
+      expect(described_class.sanitized_sidebar(nil)).to eq("<p></p>")
+      expect(described_class.simple_format_html(123)).to be_nil
+      expect(described_class.sanitized_sidebar(123)).to be_nil
+      expect(described_class.simple_format_html((+"hi").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+      expect(described_class.sanitized_sidebar((+"hi").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+
+      # Out-of-domain HTML5 constructs defer cleanly to Ruby
+      expect(described_class.sanitized_sidebar("<p>Nested</p>")).to be_nil
+      expect(described_class.sanitized_sidebar("<b>Bold\n\nSplit</b>")).to be_nil
+      expect(described_class.simple_format_html("<div>unclosed")).to be_nil
+
+      # Canonical fast-path inputs must not silently fall back to nil
+      [
+        "Hello world",
+        "Line 1\nLine 2\n\nPara 2",
+        "Hello <b>bold</b> and <em>italic</em> and <a href=\"https://dev.to\">link</a>",
+        "SafeBuffer <strong>ok</strong>".html_safe,
+      ].each do |fast_input|
+        expect(described_class.simple_format_html(fast_input)).not_to be_nil
+        expect(described_class.sanitized_sidebar(fast_input)).not_to be_nil
+      end
+
+      edge_cases = [
+        "",
+        "   ",
+        "\t\n\r\n",
+        "Hello world",
+        "Line 1\nLine 2",
+        "Para 1\n\nPara 2",
+        "Line 1\r\nLine 2\r\n\r\nPara 2",
+        "Mac\rCR\r\rPara",
+        "\nLeading newline",
+        "Trailing newline\n",
+        "A\n\n\nB",
+        "A\n\n",
+        "\n\nA",
+        "A\n\n   \n\n",
+        "Emoji 🚀 & 日本語\nNext line",
+        "NBSP \u00A0 here",
+        "\u00A0",
+        "5 > 3 and 2 < 4",
+        "Hello <b>bold</b> and <em>italic</em> and <a href=\"https://dev.to\">link</a>",
+        "Hello <script>alert(1)</script> world",
+        "<span class=\"x\">text</span>",
+        "SafeBuffer <strong>ok</strong>".html_safe,
+      ]
+
+      edge_cases.each do |input|
+        expected_sf = view_helper.simple_format(input).to_s
+        actual_sf = described_class.simple_format_html(input)
+        resolved_sf = actual_sf.nil? ? expected_sf : actual_sf
+        expect(resolved_sf).to eq(expected_sf), "simple_format_html mismatch for #{input.inspect}"
+
+        expected_ss = view_helper.sanitize(expected_sf, tags: sidebar_tags).to_s
+        actual_ss = described_class.sanitized_sidebar(input)
+        resolved_ss = actual_ss.nil? ? expected_ss : actual_ss
+        expect(resolved_ss).to eq(expected_ss), "sanitized_sidebar mismatch for #{input.inspect}"
+      end
+
+      rng = Random.new(424_264)
+      fragments = [
+        "Ruby & Rust developer",
+        "San Francisco, CA",
+        "Building open-source tools 🚀",
+        "日本語テキスト",
+        "<b>bold</b>",
+        "<strong>strong</strong>",
+        "<em>emphasis</em>",
+        "<i>italic</i>",
+        "<u>underline</u>",
+        "<strike>old</strike>",
+        "<a href=\"https://dev.to/test\">dev.to</a>",
+        "<a href=\"javascript:alert(1)\">bad</a>",
+        "<span class=\"note\">note</span>",
+        "<div onclick=\"x()\">div text</div>",
+        "<img src=\"https://dev.to/a.png\" alt=\"pic\">",
+        "a &amp; b &gt; c",
+        "5 > 3",
+        "a\u00A0b",
+        "   ",
+        "<br>",
+      ]
+      seps = [" ", "\n", "\r\n", "\r", "\n\n", "\n\n\n", "\r\n\r\n"]
+
+      1_000.times do |i|
+        text = Array.new(rng.rand(1..5)) { fragments.sample(random: rng) }
+          .each_with_index
+          .map { |frag, idx| idx.zero? ? frag : "#{seps.sample(random: rng)}#{frag}" }
+          .join
+        text = "\n#{text}" if rng.rand(8).zero?
+        text = "#{text}\n\n" if rng.rand(8).zero?
+
+        expected_sf = view_helper.simple_format(text).to_s
+        actual_sf = described_class.simple_format_html(text)
+        expect(actual_sf.nil? ? expected_sf : actual_sf)
+          .to eq(expected_sf), "simple_format_html mismatch on iter #{i}: #{text.inspect}"
+
+        expected_ss = view_helper.sanitize(expected_sf, tags: sidebar_tags).to_s
+        actual_ss = described_class.sanitized_sidebar(text)
+        expect(actual_ss.nil? ? expected_ss : actual_ss)
+          .to eq(expected_ss), "sanitized_sidebar mismatch on iter #{i}: #{text.inspect}"
+      end
+    end
+  end
+
+  describe ".sanitize_comment_email" do
+    let(:view_helper) do
+      require "action_view"
+      require "rails-html-sanitizer"
+      ActionView::Helpers::SanitizeHelper.sanitizer_vendor = Rails::HTML5::Sanitizer
+      Class.new { include ActionView::Helpers::SanitizeHelper }.new
+    end
+
+    let(:scrubber_class) { CommentEmailScrubber }
+
+    it "matches CommentEmailScrubber across edge cases, out-of-domain inputs, and 1,000 randomized inputs",
+       :aggregate_failures do
+      scrubber = scrubber_class.new
+      expect(scrubber.tags).to match_array(%w[strong em a p span])
+      expect(scrubber.attributes).to match_array(%w[href])
+      expect(described_class.sanitize_comment_email(nil)).to be_nil
+      expect(described_class.sanitize_comment_email(123)).to be_nil
+      expect(described_class.sanitize_comment_email((+"<p>hi</p>").force_encoding(Encoding::ASCII_8BIT))).to be_nil
+
+      # Out-of-domain HTML5 constructs defer cleanly to Ruby
+      expect(described_class.sanitize_comment_email("<script>alert(1)")).to be_nil
+      expect(described_class.sanitize_comment_email("<script><!-- comment --></script>")).to be_nil
+      expect(described_class.sanitize_comment_email("<style>body{color:red}</style><p>Hi</p>")).to be_nil
+      expect(described_class.sanitize_comment_email("<p>unclosed")).to be_nil
+      expect(described_class.sanitize_comment_email("<p><a href=\"javascript:alert(1)\">bad</a></p>")).to be_nil
+
+      # HTML5 RAWTEXT <iframe> bodies must defer to Ruby so Nokogiri::HTML5 escapes them as inert text
+      iframe_link = "<iframe><a href=\"https://evil.example\">click</a></iframe>"
+      iframe_script = "<iframe><script>alert(1)</script></iframe>"
+      expect(described_class.sanitize_comment_email(iframe_link)).to be_nil
+      expect(described_class.sanitize_comment_email(iframe_script)).to be_nil
+      expect(described_class.sanitize_comment_email("<p><iframe></iframe></p>")).to be_nil
+      expect(view_helper.sanitize(iframe_link, scrubber: scrubber_class.new).to_s)
+        .to eq("&lt;a href=\"https://evil.example\"&gt;click&lt;/a&gt;")
+      expect(view_helper.sanitize(iframe_script, scrubber: scrubber_class.new).to_s)
+        .to eq("&lt;script&gt;alert(1)&lt;/script&gt;")
+
+      edge_cases = [
+        "",
+        "Plain text",
+        "<p>Hello <strong>world</strong> and <a href=\"https://dev.to\">link</a></p>",
+        "<p>Hello</p><script>alert(1)</script>",
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong></strong></p>",
+        "<p><strong></strong>text</p>",
+        "<p><script>alert(1)</script></p>",
+        "<p><img src=\"x.png\"></p>",
+        "<p><br></p>",
+        "<div><p>Inside div</p></div>",
+        "<p><a href=\"https://dev.to\" class=\"foo\" target=\"_blank\">good</a></p>",
+        "<p><span><!-- comment --></span></p>",
+        "<p><span>text</span></p>",
+        "<blockquote><p>Quoted <em>text</em></p></blockquote>",
+        "<pre><code>const x = 1;</code></pre>",
+        "<p>A &amp; B &lt; C &gt; D 🚀 日本語</p>",
+        "<p>SafeBuffer <em>ok</em></p>".html_safe,
+      ]
+
+      edge_cases.each do |html|
+        expected = view_helper.sanitize(html, scrubber: scrubber_class.new).to_s
+        actual = described_class.sanitize_comment_email(html)
+        expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
+        expect(actual).to eq(expected), "sanitize_comment_email mismatch for #{html.inspect}"
+      end
+
+      rng = Random.new(424_265)
+      blocks = [
+        "<p>Hello <strong>world</strong>!</p>",
+        "<p><em>Italic</em> and <span>span</span></p>",
+        "<p><a href=\"https://dev.to/post\" class=\"link\" rel=\"noopener\">Read more</a></p>",
+        "<p><a href=\"javascript:alert(1)\">XSS</a></p>",
+        "<p></p>",
+        "<p>   </p>",
+        "<p><strong></strong></p>",
+        "<p><img src=\"https://dev.to/img.png\" alt=\"img\"></p>",
+        "<p><br></p>",
+        "<p><span><!-- hidden --></span></p>",
+        "<script>alert('xss')</script>",
+        "<p><script>evil()</script></p>",
+        "<div><p>Wrapped paragraph</p></div>",
+        "<blockquote><p>Quoted reply</p></blockquote>",
+        "<pre><code>puts 1 + 2</code></pre>",
+        "<ul><li>Item 1</li><li>Item 2</li></ul>",
+        "<p>Entities &amp; &lt; &gt; &quot; 🚀</p>",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(1..5)) { blocks.sample(random: rng) }.join("\n")
+        expected = view_helper.sanitize(html, scrubber: scrubber_class.new).to_s
+        actual = described_class.sanitize_comment_email(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "sanitize_comment_email mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_match_user_agent" do
+    let(:substring_tokens) do
+      %w[
+        gptbot chatgpt-user oai-searchbot oai-adsbot claudebot claude-user claude-searchbot
+        claude-web claude-code anthropic-ai perplexitybot perplexity-user google-cloudvertexbot
+        google-agent google-notebooklm google-gemininotebook googleagent-urlcontext
+        gemini-deep-research google-read-aloud meta-externalagent meta-externalads meta-webindexer
+        amazonbot amzn-searchbot azureai-searchbot mistralai-user cohere-ai
+        cohere-training-data-crawler exasearchbot exauser duckassistbot duckduckbot bytespider
+        tiktokspider yandexaccessibilitybot yandexadditional yandexmetrika yandexbot shapbot
+        shap-user ai2bot manus-user iaskspider crawl4ai brightbot aranet-searchbot hanaleibot
+        kunatocrawler petalbot rednote-websearch-bot qwantbot ccbot diffbot exabot timpibot
+        youbot linkupbot keenable-user isonai-user
+      ] + ["kangaroo bot", "yahoo! slurp"]
+    end
+
+    let(:substring_regex) do
+      sorted = substring_tokens.sort_by { |t| [-t.length, t] }
+      Regexp.new("(#{sorted.map { |t| Regexp.escape(t) }.join('|')})", Regexp::IGNORECASE)
+    end
+
+    let(:legacy_match) do
+      lambda do |ua|
+        return if ua.nil? || ua.strip.empty?
+        return "google-gemini-app" if ua.casecmp?("Google")
+
+        match = substring_regex.match(ua)
+        match ? match[1].downcase : nil
+      end
+    end
+
+    it "matches exact Google, non-matches, and defers non-ASCII or non-String inputs", :aggregate_failures do
+      expect(described_class.agent_pages_match_user_agent("Google")).to eq("google-gemini-app")
+      expect(described_class.agent_pages_match_user_agent("gOoGlE")).to eq("google-gemini-app")
+      expect(described_class.agent_pages_match_user_agent("")).to be(false)
+      expect(described_class.agent_pages_match_user_agent("   \t\n")).to be(false)
+      expect(
+        described_class.agent_pages_match_user_agent("Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36"),
+      ).to be(false)
+      expect(described_class.agent_pages_match_user_agent("Mozilla/5.0 Kangaroo")).to be_nil
+      expect(described_class.agent_pages_match_user_agent(nil)).to be_nil
+      expect(described_class.agent_pages_match_user_agent(123)).to be_nil
+    end
+
+    it "matches all 61 built-in substring agent tokens" do
+      substring_tokens.each do |tok|
+        ua = "Mozilla/5.0 (compatible; #{tok.upcase}/1.0; +https://example.com)"
+        expect(described_class.agent_pages_match_user_agent(ua)).to eq(tok)
+      end
+    end
+
+    it "matches legacy Onigmo regex across 1,000 randomized User-Agent strings" do
+      rng = Random.new(424_266)
+      browsers = [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+        "curl/8.7.1",
+        "Google",
+        "google",
+        "GOOGLE ",
+      ]
+      1_000.times do |i|
+        ua = case rng.rand(5)
+             when 0
+               browsers.sample(random: rng)
+             when 1
+               tok = substring_tokens.sample(random: rng)
+               cased = tok.chars.map { |c| rng.rand(2).zero? ? c.upcase : c }.join
+               "#{browsers.sample(random: rng)} #{cased}/2.0"
+             when 2
+               t1 = substring_tokens.sample(random: rng)
+               t2 = substring_tokens.sample(random: rng)
+               "Prefix #{t1} middle #{t2.upcase} suffix"
+             when 3
+               "Mozilla/5.0 #{Array.new(rng.rand(1..6)) { ('a'..'z').to_a.sample(random: rng) }.join}"
+             else
+               "CustomBot/#{rng.rand(1..9)}.#{rng.rand(0..9)} (compatible; #{substring_tokens.sample(random: rng)})"
+             end
+
+        expected = legacy_match.call(ua)
+        actual = described_class.agent_pages_match_user_agent(ua)
+        resolved = actual == false ? nil : actual
+        expect(resolved).to eq(expected), "agent_pages_match_user_agent mismatch on iter #{i}: #{ua.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_sanitize_ad_html" do
+    let(:allowed_tags) do
+      %w[
+        p br a strong b em i u s del code pre ul ol li blockquote
+        h1 h2 h3 h4 h5 h6 hr span div img figure figcaption small sup sub
+        table thead tbody tr th td
+      ]
+    end
+    let(:allowed_attrs) { %w[href src alt title rel target width height] }
+    let(:sanitizer) { Rails::HTML5::SafeListSanitizer.new }
+    let(:scrubber) do
+      Rails::HTML::PermitScrubber.new.tap do |s|
+        s.tags = allowed_tags
+        s.attributes = allowed_attrs
+      end
+    end
+
+    let(:legacy_sanitize_ad_html) do
+      lambda do |html|
+        cleaned = sanitizer.sanitize(html.to_s, scrubber: scrubber).to_s
+        next cleaned.strip unless cleaned.include?("href") || cleaned.include?("src") || cleaned.include?("<pre")
+
+        frag = Nokogiri::HTML5.fragment(cleaned)
+        url_attrs = %w[href src]
+        frag.css("*").each do |node|
+          url_attrs.each do |attr_name|
+            attr = node.attribute(attr_name)
+            next unless attr
+
+            normalized = attr.value.to_s.gsub(/[\x00-\x1F\x7F]+/, "").strip
+            allowed = attr_name == "href" ? %w[http https mailto] : %w[http https]
+            safe = begin
+              if normalized.empty? || normalized.start_with?("//")
+                false
+              else
+                uri = URI.parse(normalized)
+                uri.scheme.nil? || allowed.include?(uri.scheme.downcase)
+              end
+            rescue URI::Error
+              false
+            end
+            attr.remove unless safe
+          end
+        end
+        frag.to_html.strip
+      end
+    end
+
+    it "sanitizes common ad HTML on the fast path and defers <pre> / unsafe schemes cleanly", :aggregate_failures do
+      fast_cases = [
+        "<p><strong>Plain Sponsor</strong></p>",
+        '  <p><a href="https://partner.example.com/offer?bb=7" onclick="evil()">Safe HTTPS</a></p>  ',
+        '<p><a href="/offers/7?bb=7#top">Rel</a> <a href="//evil.example.com/phish">ProtoRel</a></p>',
+        '<img src="mailto:hello@example.com" alt="no"><img src="https://cdn.example.com/logo.png" alt="ok">',
+        '<figure><img src="https://cdn.example.com/hero.png" width="300" height="200">' \
+        '<figcaption>Cap</figcaption></figure>',
+      ]
+      fast_cases.each do |html|
+        actual = described_class.agent_pages_sanitize_ad_html(html)
+        expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
+        expect(actual).to eq(legacy_sanitize_ad_html.call(html))
+      end
+
+      deferred_cases = [
+        "<pre>\n\nX</pre>",
+        '<a href="javascript:alert(1)">XSS</a>',
+        "<script>alert(1)</script><p>ok</p>",
+        '<a href="ftp://evil.example/file">FTP</a>',
+        '<a href="tel:+15551234567">Tel</a>',
+        '<a href="http://example.com/a#b#c">MultiHash</a>',
+        '<a href="/a#b#c">RelMultiHash</a>',
+        '<a href="mailto:hello@example.com">ValidMailto</a>',
+        '<a href="mailto:">EmptyMailto</a>',
+        '<a href="mailto:foo/bar">BadMailtoSlash</a>',
+        '<a href="mailto:foo@bar@baz">BadMailtoDoubleAt</a>',
+        '<a href="http:relative">OpaqueHttp</a>',
+      ]
+      deferred_cases.each do |html|
+        expect(described_class.agent_pages_sanitize_ad_html(html)).to be_nil, "expected nil for #{html.inspect}"
+      end
+      expect(described_class.agent_pages_sanitize_ad_html(nil)).to be_nil
+    end
+
+    it "matches legacy Loofah + Nokogiri::HTML5 ad sanitizer across 1,000 randomized fragments" do
+      rng = Random.new(424_267)
+      chunks = [
+        "<p>Try <strong>Forem Cloud</strong> today!</p>",
+        '<p><a href="https://partner.example.com/offer?bb=7&amp;ref=dev" target="_blank" ' \
+        'rel="noopener">Learn more</a></p>',
+        '<p><a href="mailto:hello@example.com" onclick="evil()">Email us</a></p>',
+        '<p><a href="/offers/7?bb=7">Relative link</a></p>',
+        '<p><a href="//evil.example.com/phish">Protocol relative</a></p>',
+        '<p><a href="javascript:alert(1)">Bad JS</a></p>',
+        '<p><a href="ftp://evil.example/file">FTP link</a></p>',
+        '<p><a href="tel:+15551234567">Tel link</a></p>',
+        '<p><a href="http://example.com/a#b#c">Multi hash</a></p>',
+        '<p><a href="mailto:foo/bar">Malformed mailto</a></p>',
+        '<p><img src="https://cdn.example.com/logo.png" alt="Logo" width="120" height="40"></p>',
+        '<p><img src="mailto:bad@example.com" alt="Bad src"></p>',
+        '<p><img src="data:image/svg+xml;base64,PHN2Zz4=" alt="Data URI"></p>',
+        "<script>alert(1)</script>",
+        "<svg onload=\"alert(1)\"></svg>",
+        "<pre>\n\nCode</pre>",
+        "<ul><li>Item <em>one</em></li><li>Item <code>two</code></li></ul>",
+        "  <div><small>Sponsored &amp; verified</small></div>  ",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(1..5)) { chunks.sample(random: rng) }.join("\n")
+        expected = legacy_sanitize_ad_html.call(html)
+        actual = described_class.agent_pages_sanitize_ad_html(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "agent_pages_sanitize_ad_html mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_render_slim_html_document" do
+    let(:legacy_render_doc) do
+      lambda do |payload|
+        locale, title, canonical_url, description, preview, tags, author, pub_iso, pub_date,
+          body_html, ad_fragment, target_paragraph, comments_html, footer_html = payload
+
+        esc = ->(v) { ERB::Util.html_escape(v.to_s) }
+        final_body = if ad_fragment && !ad_fragment.strip.empty?
+                       if body_html.strip.empty? || target_paragraph <= 0
+                         "#{ad_fragment}\n#{body_html}"
+                       else
+                         described_class.agent_pages_insert_html_ad(body_html, ad_fragment, target_paragraph)
+                       end
+                     else
+                       body_html
+                     end
+
+        canonical_tag = if canonical_url && !canonical_url.strip.empty?
+                          %(<link rel="canonical" href="#{esc.call(canonical_url)}">\n)
+                        else
+                          ""
+                        end
+        desc_tag = if description && !description.strip.empty?
+                     %(<meta name="description" content="#{esc.call(description)}">\n)
+                   else
+                     ""
+                   end
+        robots_tag = preview ? %(<meta name="robots" content="noindex, nofollow">\n) : ""
+        tags_tag = tags.any? ? %(<meta name="keywords" content="#{esc.call(tags.join(', '))}">\n) : ""
+
+        meta_items = []
+        meta_items << "By #{esc.call(author)}" if author && !author.strip.empty?
+        if pub_iso && !pub_iso.strip.empty?
+          meta_items << %(<time datetime="#{esc.call(pub_iso)}">#{esc.call(pub_date)}</time>)
+        end
+        meta_items << "Tags: #{esc.call(tags.map { |t| "##{t}" }.join(', '))}" if tags.any?
+        meta_html = meta_items.empty? ? "" : "<p>#{meta_items.join(' · ')}</p>\n"
+
+        comments_sec = if comments_html.strip.empty?
+                         ""
+                       else
+                         "<section aria-label=\"Discussion\">\n#{comments_html}\n</section>\n"
+                       end
+        footer_sec = footer_html.strip.empty? ? "" : "<footer>\n#{footer_html}\n</footer>\n"
+
+        <<~HTML
+          <!DOCTYPE html>
+          <html lang="#{esc.call(locale)}">
+          <head>
+          <meta charset="utf-8">
+          <title>#{esc.call(title)}</title>
+          #{canonical_tag}#{desc_tag}#{robots_tag}#{tags_tag}</head>
+          <body>
+          <main>
+          <article>
+          <header>
+          <h1>#{esc.call(title)}</h1>
+          #{meta_html}</header>
+          #{final_body}
+          </article>
+          #{comments_sec}#{footer_sec}</main>
+          </body>
+          </html>
+        HTML
+      end
+    end
+
+    it "matches legacy SlimHtmlRenderer document assembly across 1,000 randomized documents" do
+      rng = Random.new(424_268)
+      locales = ["en", "fr", "pt-BR", "en&x"]
+      titles = ["Simple Title", "A & B <Test> \"Quoted\" O'Reilly", "Unicode 🚀 日本語"]
+      urls = [nil, "", "https://dev.to/author/post?a=1&b=2"]
+      descs = [nil, "   ", "Short description with <tags> & \"quotes\""]
+      tag_sets = [[], %w[ruby], %w[rust web a&b]]
+      authors = [nil, "", "Ada O'Lovelace & Friends"]
+      pubs = [[nil, nil], ["2026-05-01T12:00:00Z", "2026-05-01"]]
+      bodies = ["", "<p>Only one.</p>", "<p>First.</p>\n<p>Second.</p>\n<p>Third.</p>"]
+      ads = [nil, "", "<aside data-forem-agent-ad=\"true\">\n<p>Sponsor</p>\n</aside>"]
+      comments = ["", "<p>Great post!</p>"]
+      footers = ["", "<p>Footer link</p>"]
+
+      1_000.times do |i|
+        pub_iso, pub_date = pubs.sample(random: rng)
+        payload = [
+          locales.sample(random: rng),
+          titles.sample(random: rng),
+          urls.sample(random: rng),
+          descs.sample(random: rng),
+          rng.rand(2).zero?,
+          tag_sets.sample(random: rng),
+          authors.sample(random: rng),
+          pub_iso,
+          pub_date,
+          bodies.sample(random: rng),
+          ads.sample(random: rng),
+          rng.rand(0..4),
+          comments.sample(random: rng),
+          footers.sample(random: rng),
+        ]
+
+        expected = legacy_render_doc.call(payload)
+        actual = described_class.agent_pages_render_slim_html_document(payload)
+        expect(actual).to eq(expected), "agent_pages_render_slim_html_document mismatch on iter #{i}"
+      end
+    end
+  end
 end

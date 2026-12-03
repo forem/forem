@@ -10,8 +10,8 @@ class NotifyMailer < ApplicationMailer
 
   def new_reply_email
     @comment = params[:comment]
-    sanitized_comment = ApplicationController.helpers.sanitize(@comment.processed_html,
-                                                               scrubber: CommentEmailScrubber.new)
+    sanitized_comment = ForemNative.sanitize_comment_email(@comment.processed_html)&.html_safe || # rubocop:disable Rails/OutputSafety
+      ApplicationController.helpers.sanitize(@comment.processed_html, scrubber: CommentEmailScrubber.new)
     @truncated_comment = ApplicationController.helpers.truncate(sanitized_comment, length: 500, separator: " ",
                                                                                    omission: "...", escape: false)
 
