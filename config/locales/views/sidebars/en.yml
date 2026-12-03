@@ -5,15 +5,15 @@ en:
       gems_to_give:
         curator:
           heading:
-            zero: "You have no gems left to give today"
-            one: "You have 1 gem left to give today"
-            other: "You have %{count} gems left to give today"
-          body: "Your curator allowance refreshes daily. Save your picks for posts and comments that deserve more love."
-          cta: "Open curation"
+            zero: "No gems left today"
+            one: "1 gem left today"
+            other: "%{count} gems left today"
+          body_html: "Your %{link} allowance refreshes daily. Save your picks for posts and comments that deserve more love."
+          link: "community curator"
         icon: "Gem"
         heading:
-          one: "You have 1 gem to give"
-          other: "You have %{count} gems to give"
+          one: "1 gem to give"
+          other: "%{count} gems to give"
         body: "Each gem you receive gives you one to pass on. Select the gem icon on a post or comment that deserves more love."
         cta: "See your gems"
       onboarding_progress:

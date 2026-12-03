@@ -1,15 +1,22 @@
 <% scope = @curator_gems ? "views.sidebars.gems_to_give.curator" : "views.sidebars.gems_to_give" %>
 <section class="crayons-card crayons-card--secondary p-4" id="sidebar-gems-to-give">
-  <h3 class="crayons-subtitle-2 flex items-center mb-2">
-    <span class="mr-2 inline-flex items-center" style="color: var(--reaction-favorite-color);">
+  <h3 class="crayons-subtitle-2 flex items-center gap-2 mb-2">
+    <span class="inline-flex items-center shrink-0" style="color: var(--reaction-favorite-color);">
       <%= crayons_icon_tag("favorite-checked", native: true, width: 20, height: 20, title: t("views.sidebars.gems_to_give.icon")) %>
     </span>
-    <%= t("heading", scope: scope, count: @gems_to_give) %>
+    <span><%= t("heading", scope: scope, count: @gems_to_give) %></span>
   </h3>
-  <p class="fs-s color-base-70 mb-3">
-    <%= t("body", scope: scope) %>
-  </p>
-  <a href="<%= @curator_gems ? curation_path : dashboard_gems_path %>" class="crayons-link fs-s fw-medium">
-    <%= t("cta", scope: scope) %> &rarr;
-  </a>
+  <% if @curator_gems %>
+    <p class="fs-s color-base-70 mb-0">
+      <%= t("body_html", scope: scope,
+                         link: link_to(t("link", scope: scope), curation_path, class: "crayons-link crayons-link--brand fw-medium")) %>
+    </p>
+  <% else %>
+    <p class="fs-s color-base-70 mb-3">
+      <%= t("body", scope: scope) %>
+    </p>
+    <a href="<%= dashboard_gems_path %>" class="crayons-link fs-s fw-medium">
+      <%= t("cta", scope: scope) %> &rarr;
+    </a>
+  <% end %>
 </section>

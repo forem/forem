@@ -5,15 +5,15 @@ fr:
       gems_to_give:
         curator:
           heading:
-            zero: "Vous n'avez plus de pépites à offrir aujourd'hui"
-            one: "Il vous reste 1 pépite à offrir aujourd'hui"
-            other: "Il vous reste %{count} pépites à offrir aujourd'hui"
-          body: "Votre quota de curateur est renouvelé chaque jour. Gardez vos choix pour les articles et commentaires qui méritent plus d'attention."
-          cta: "Ouvrir la curation"
+            zero: "Plus de pépites aujourd'hui"
+            one: "1 pépite restante aujourd'hui"
+            other: "%{count} pépites restantes aujourd'hui"
+          body_html: "Votre quota de %{link} est renouvelé chaque jour. Gardez vos choix pour les articles et commentaires qui méritent plus d'attention."
+          link: "curateur de la communauté"
         icon: "Pépite"
         heading:
-          one: "Vous avez 1 pépite à offrir"
-          other: "Vous avez %{count} pépites à offrir"
+          one: "1 pépite à offrir"
+          other: "%{count} pépites à offrir"
         body: "Chaque pépite que vous recevez vous en donne une à transmettre. Sélectionnez l'icône de pépite sur un article ou un commentaire qui mérite plus d'attention."
         cta: "Voir vos pépites"
       onboarding_progress:
