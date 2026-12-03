@@ -15,15 +15,23 @@ RSpec.describe "SurveysController", type: :request do
   context "with a draft survey" do
     let(:survey) { create(:survey, draft: true) }
 
+    before { FeatureFlag.enable(:survey_drafts) }
+
     it "does not show the survey, poll, or current user's responses" do
+      survey
+      FeatureFlag.disable(:survey_drafts)
+
       get survey_path(survey.slug)
       expect(response).to have_http_status(:not_found)
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
 
       get poll_vote_path(poll1)
       expect(response).to have_http_status(:not_found)
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
 
       get votes_survey_path(survey)
       expect(response).to have_http_status(:not_found)
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
     end
 
     it "does not collect votes, skips, text responses, or completions" do

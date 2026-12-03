@@ -11,6 +11,15 @@ RSpec.describe "Admin::Surveys", type: :request do
   describe "draft preview" do
     let(:survey) { create(:survey, draft: true) }
 
+    before { FeatureFlag.enable(:survey_drafts) }
+
+    it "creates a draft regardless of the submitted draft or active value" do
+      post admin_surveys_path, params: { survey: { title: "New draft", draft: false, active: true } }
+
+      expect(response).to redirect_to(admin_surveys_path)
+      expect(Survey.find_by!(title: "New draft")).to have_attributes(draft: true, active: false)
+    end
+
     it "renders draft questions without an interactive form or cacheable response" do
       create(:poll, survey: survey, prompt_markdown: "How is this draft?")
       get preview_admin_survey_path(survey)
@@ -25,6 +34,13 @@ RSpec.describe "Admin::Surveys", type: :request do
       survey.update!(active: false)
 
       expect { get preview_admin_survey_path(survey) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    it "does not let an admin of a different resource preview survey drafts" do
+      other_admin = create(:user, :single_resource_admin, resource: Article)
+      login_as(other_admin)
+
+      expect { get preview_admin_survey_path(survey) }.to raise_error(Pundit::NotAuthorizedError)
     end
   end
 

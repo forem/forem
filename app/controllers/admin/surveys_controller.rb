@@ -42,7 +42,8 @@ module Admin
     def new
       return head :forbidden unless survey_access.create?
 
-      @survey = Survey.new(draft: true, active: false)
+      @survey = Survey.new(draft: FeatureFlag.enabled?(:survey_drafts))
+      @survey.active = false if @survey.draft?
       @survey.polls.build
     end
 
@@ -56,7 +57,7 @@ module Admin
     end
 
     def create
-      attributes = survey_params.merge(params.require(:survey).permit(:draft))
+      attributes = survey_params.merge(draft: FeatureFlag.enabled?(:survey_drafts))
       @survey = Survey.new
       return head :forbidden unless survey_access.save?(@survey, attributes)
 
@@ -97,7 +98,7 @@ module Admin
 
       @survey = Survey.find(params[:id])
 
-      if @survey.destroy
+      if @survey.with_lock { @survey.destroy }
         log_survey_write("survey_destroy")
         flash[:success] = I18n.t("admin.surveys_controller.deleted")
       else

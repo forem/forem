@@ -60,7 +60,7 @@ module Api
     end
 
     def destroy
-      if @survey.destroy
+      if @survey.with_lock { @survey.destroy }
         log_survey_write("api_survey_destroy")
         head :no_content
       else

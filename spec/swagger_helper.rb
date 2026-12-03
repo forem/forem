@@ -710,7 +710,10 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   survey_type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category" },
                   type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category (alias of survey_type_of)" },
                   active: { type: :boolean, description: "Whether the survey is active. Updating a draft to active launches it." },
-                  draft: { type: :boolean, description: "Create only. Creates a private draft and leaves the survey inactive." },
+                  draft: {
+                    type: :boolean,
+                    description: "Create only. Requires survey drafts to be enabled. Keeps the new survey private and inactive."
+                  },
                   display_title: { type: :boolean, description: "Whether to show the title to respondents" },
                   allow_resubmission: { type: :boolean, description: "Whether users can submit multiple times" },
                   daily_email_distributions: { type: :integer, format: :int32, description: "Daily email distributions count" },

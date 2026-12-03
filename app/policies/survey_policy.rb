@@ -9,7 +9,7 @@ class SurveyPolicy < ApplicationPolicy
   end
 
   def create?
-    full_access? || manage_own_drafts?
+    full_access? || (manage_own_drafts? && FeatureFlag.enabled?(:survey_drafts))
   end
 
   def visible_surveys
@@ -28,8 +28,9 @@ class SurveyPolicy < ApplicationPolicy
   def save?(survey, attributes)
     return true if full_access?
     return false unless manage_own_drafts? && draft_attributes?(attributes)
+    return FeatureFlag.enabled?(:survey_drafts) if survey.new_record?
 
-    survey.new_record? || (survey.draft? && survey.draft_author_id == user.id)
+    survey.draft? && survey.draft_author_id == user.id
   end
 
   private

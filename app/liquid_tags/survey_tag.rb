@@ -456,12 +456,10 @@ class SurveyTag < LiquidTagBase
   def initialize(_tag_name, id_code, parse_context)
     super
     # Eager load polls to avoid N+1 queries
-    @survey = Survey.includes(polls: :poll_options).find(id_code)
+    @survey = Survey.where(draft: false).includes(polls: :poll_options).find(id_code)
   end
 
   def render(_context)
-    return "" if @survey.draft?
-
     ApplicationController.render(
       partial: PARTIAL,
       locals: {

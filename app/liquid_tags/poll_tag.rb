@@ -153,12 +153,10 @@ class PollTag < LiquidTagBase
 
   def initialize(_tag_name, id_code, _parse_context)
     super
-    @poll = Poll.find(id_code)
+    @poll = Poll.left_outer_joins(:survey).where(surveys: { draft: [false, nil] }).find(id_code)
   end
 
   def render(_context)
-    return "" if @poll.survey&.draft?
-
     ApplicationController.render(
       partial: PARTIAL,
       locals: {

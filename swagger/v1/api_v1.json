@@ -9545,7 +9545,7 @@
               },
               "draft": {
                 "type": "boolean",
-                "description": "Create only. Creates a private draft and leaves the survey inactive."
+                "description": "Create only. Requires survey drafts to be enabled. Keeps the new survey private and inactive."
               },
               "display_title": {
                 "type": "boolean",

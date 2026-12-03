@@ -4,6 +4,7 @@ RSpec.describe "Restricted survey draft access" do
   let(:editor) { create(:user) }
 
   before do
+    FeatureFlag.enable(:survey_drafts)
     editor.add_role(:single_resource_admin, Survey)
     SubPermissions.update_grant(user: editor, resource_type: "Survey",
                                 sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
@@ -140,5 +141,15 @@ RSpec.describe "Restricted survey draft access" do
     patch admin_survey_path(survey), params: { survey: { active: true } }
 
     expect(survey.reload).to have_attributes(draft: false, active: true)
+  end
+
+  it "does not let a restricted admin create surveys when the rollout is off" do
+    FeatureFlag.disable(:survey_drafts)
+    sign_in editor
+
+    get new_admin_survey_path
+    expect(response).to have_http_status(:forbidden)
+    post admin_surveys_path, params: { survey: { title: "Not yet available" } }
+    expect(response).to have_http_status(:forbidden)
   end
 end

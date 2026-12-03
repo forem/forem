@@ -18,6 +18,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
   end
 
   before do
+    FeatureFlag.enable(:survey_drafts)
     user.add_role(:admin)
   end
 
