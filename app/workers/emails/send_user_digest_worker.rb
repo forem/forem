@@ -59,6 +59,7 @@ module Emails
                                          approved: true,
                                          placement_area: "digest_second",
                                          prefer_paired_with_billboard_id: first_billboard&.id).last
+      paired_billboard = nil unless paired_billboard&.reviewed_audience_allows?(user)
 
       second_billboard = paired_billboard || Billboard.for_display(area: "digest_second",
                                                                    user_id: user.id,

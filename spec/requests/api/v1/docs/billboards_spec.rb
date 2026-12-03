@@ -180,6 +180,7 @@ RSpec.describe "api/v1/billboards" do
 
         ### Integration Guidance:
         - Allows changing placement area, geolocations, target segments, or text copy.
+        - A draft audience segment ID is rejected; the previous audience is preserved.
         - Updating an active billboard takes effect instantly in the layout delivery cache.
 
         ### Restricted Billboard admins:
@@ -239,6 +240,15 @@ RSpec.describe "api/v1/billboards" do
         response(404, "not found") do
           let(:"api-key") { api_secret.secret }
           let(:id) { 10_000 }
+          add_examples
+
+          run_test!
+        end
+
+        response(422, "audience segment unavailable") do
+          let(:"api-key") { api_secret.secret }
+          let(:id) { create(:billboard).id }
+          let(:billboard) { { audience_segment_id: create(:audience_segment, review_state: :draft).id } }
           add_examples
 
           run_test!

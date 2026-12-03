@@ -15,11 +15,16 @@ class AudienceSegment < ApplicationRecord
     experience5: 11
   }
 
+  enum :review_state, { legacy: 0, draft: 1, approved: 2 }
+  scope :targetable, -> { where(review_state: %i[legacy approved]) }
+
   has_many :segmented_users, dependent: :destroy
   has_many :users, through: :segmented_users
   has_many :emails, dependent: :restrict_with_error
 
   validates :name, length: { maximum: 255 }, allow_nil: true
+  validates :name, presence: true, unless: :legacy?
+  validates :type_of, inclusion: { in: %w[manual] }, unless: :legacy?
   validates :name, uniqueness: { case_sensitive: false }, allow_nil: true, if: -> { name.present? }
   validate :name_cannot_be_cleared, if: -> { manual? && persisted? && name_was.present? }
 
@@ -135,7 +140,37 @@ class AudienceSegment < ApplicationRecord
 
   alias refresh! save!
 
+  def review_token
+    return unless draft?
+
+    members = segmented_users.pick(Arel.sql("md5(string_agg(user_id::text, ',' ORDER BY user_id))"))
+    Digest::SHA256.hexdigest([cache_key_with_version, name, members].to_json)
+  end
+
+  def approve!(review_token:)
+    with_lock do
+      invalid_review!(:not_draft) unless draft?
+      invalid_review!(:stale_review) unless self.review_token == review_token
+      invalid_review!(:empty_draft) unless segmented_users.exists?
+      approved!
+    end
+  end
+
+  def with_edit_lock
+    return yield if legacy?
+
+    with_lock do
+      invalid_review!(:already_approved) if approved?
+      yield
+    end
+  end
+
   private
+
+  def invalid_review!(reason)
+    errors.add(:base, I18n.t("models.audience_segment.#{reason}"))
+    raise ActiveRecord::RecordInvalid, self
+  end
 
   def ensure_not_in_use_and_destroyable
     unless manual?

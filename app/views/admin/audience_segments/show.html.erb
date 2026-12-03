@@ -5,7 +5,11 @@
     <div>
       <div class="flex items-center gap-2">
         <h1 class="crayons-title"><%= @audience_segment.name %></h1>
-        <span class="crayons-tag crayons-tag--primary">Custom Segment</span>
+        <% if @audience_segment.draft? %>
+          <%= render "review_state", segment: @audience_segment %>
+        <% else %>
+          <span class="crayons-tag crayons-tag--primary">Custom Segment</span>
+        <% end %>
       </div>
       <p class="text-sm text-gray-600 mt-1">
         Created on <%= @audience_segment.created_at.strftime("%B %d, %Y") %>
@@ -13,11 +17,21 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <%= link_to "Compose Email for Segment", new_admin_email_path(audience_segment_id: @audience_segment.id), class: "crayons-btn crayons-btn--primary" %>
+      <% if @audience_segment.draft? %>
+        <% if drafts_enabled? %>
+          <%= link_to t("views.admin.audience_segments.review"), review_admin_audience_segment_path(@audience_segment), class: "crayons-btn crayons-btn--primary" %>
+        <% end %>
+      <% else %>
+        <%= link_to "Compose Email for Segment", new_admin_email_path(audience_segment_id: @audience_segment.id), class: "crayons-btn crayons-btn--primary" %>
+      <% end %>
       <%= link_to "Edit Name", edit_admin_audience_segment_path(@audience_segment), class: "crayons-btn crayons-btn--secondary" %>
       <%= link_to "Delete Segment", admin_audience_segment_path(@audience_segment), method: :delete, data: { confirm: "Are you sure you want to delete this segment? This action cannot be undone." }, class: "crayons-btn crayons-btn--danger" %>
     </div>
   </div>
+
+  <% if @audience_segment.draft? %>
+    <p class="crayons-notice crayons-notice--info mb-4"><%= t("views.admin.audience_segments.draft_notice") %></p>
+  <% end %>
 
   <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
     <div class="p-4 bg-gray-50 rounded-lg border border-gray-200">

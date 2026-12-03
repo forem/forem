@@ -99,6 +99,7 @@ en:
       activated: User query was successfully activated.
       deactivated: User query was successfully deactivated.
     audience_segments_controller:
+      approved: Audience approved.
       created: Audience segment was successfully created.
       updated: Audience segment was successfully updated.
       deleted: Audience segment was successfully deleted.

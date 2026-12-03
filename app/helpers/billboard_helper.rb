@@ -13,7 +13,7 @@ module BillboardHelper
   end
 
   def automatic_audience_segments_options_array
-    AudienceSegment.not_manual.pluck(:id, :type_of)
+    AudienceSegment.targetable.not_manual.pluck(:id, :type_of)
       .map { |(id, type)| [AudienceSegment.human_readable_description_for(type), id] }
   end
 
@@ -21,6 +21,7 @@ module BillboardHelper
     segment = billboard.audience_segment
     # This should never happen
     raise ArgumentError, "Billboard must have a target audience segment to build option for" if segment.blank?
+    return [] if segment.draft?
 
     [[AudienceSegment.human_readable_description_for(segment.type_of), segment.id]]
   end

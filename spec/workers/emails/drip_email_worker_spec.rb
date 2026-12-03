@@ -121,6 +121,22 @@ RSpec.describe Emails::DripEmailWorker, type: :worker do
       worker.perform
     end
 
+    it "does not send a drip template to a draft or outside an approved manual audience" do
+      draft = create(:audience_segment, review_state: :draft)
+      recipient = create(:user, :with_newsletters, registered_at: 24.5.hours.ago)
+      draft.segmented_users.create!(user: recipient)
+      default_email_day_1.update_column(:audience_segment_id, draft.id)
+
+      worker.perform
+      expect(CustomMailer).not_to have_received(:with).with(hash_including(email_id: default_email_day_1.id))
+
+      draft.approve!(review_token: draft.review_token)
+      worker.perform
+      expect(CustomMailer).to have_received(:with).with(hash_including(email_id: default_email_day_1.id)).once
+      expect(CustomMailer).to have_received(:with)
+        .with(hash_including(user: recipient, email_id: default_email_day_1.id))
+    end
+
     it "sends custom template to users with their own onboarding_subforem_id" do
       worker.perform
       expect(CustomMailer).to have_received(:with).with(

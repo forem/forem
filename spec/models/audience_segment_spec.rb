@@ -6,6 +6,60 @@ RSpec.describe AudienceSegment do
   it { is_expected.to define_enum_for(:type_of) }
   it { is_expected.to be_valid }
 
+  describe "manual audience review" do
+    let(:draft) { create(:audience_segment, name: "Preview group", review_state: :draft) }
+    let(:member) { create(:user) }
+
+    it "leaves legacy manual and automatic audiences targetable but not approved" do
+      manual = create(:audience_segment)
+      automatic = create(:audience_segment, type_of: :trusted)
+
+      expect(described_class.targetable.ids).to include(manual.id, automatic.id)
+      expect(described_class.approved).to be_empty
+      [manual, automatic].each do |segment|
+        expect { segment.approve!(review_token: nil) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(segment.reload).to be_legacy
+      end
+    end
+
+    it "only accepts named manual drafts" do
+      expect(build(:audience_segment, name: nil, review_state: :draft)).not_to be_valid
+      expect(build(:audience_segment, type_of: :trusted, name: "Automatic", review_state: :draft)).not_to be_valid
+    end
+
+    it "keeps an empty draft out of targeting" do
+      expect { draft.approve!(review_token: draft.review_token) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.reload).to be_draft
+      expect(described_class.targetable.ids).not_to include(draft.id)
+    end
+
+    it "requires a fresh review even when a membership change preserves the count" do
+      replacement = create(:user)
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id])
+      token = draft.review_token
+      SegmentedUsers::BulkDelete.call(draft, user_ids: [member.id])
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: [replacement.id])
+
+      expect { draft.approve!(review_token: token) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.reload).to be_draft
+      draft.approve!(review_token: draft.review_token)
+      expect(described_class.manual.approved.ids).to contain_exactly(draft.id)
+      expect(described_class.targetable.ids).to include(draft.id)
+    end
+
+    it "rejects membership writes begun from a stale draft after approval" do
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id])
+      earlier = described_class.find(draft.id)
+      draft.approve!(review_token: draft.review_token)
+
+      expect { SegmentedUsers::BulkDelete.call(earlier, user_ids: [member.id]) }
+        .to raise_error(ActiveRecord::RecordInvalid)
+      expect { SegmentedUsers::BulkUpsert.call(earlier, user_ids: [create(:user).id]) }
+        .to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.users).to contain_exactly(member)
+    end
+  end
+
   context "when persisting" do
     let(:active_users) { class_double(User) }
 

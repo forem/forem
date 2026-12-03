@@ -1,0 +1,24 @@
+fr:
+  views:
+    admin:
+      audience_segments:
+        new_draft: Nouveau brouillon d’audience
+        create_draft: Créer le brouillon
+        draft_notice: Un brouillon ne peut servir au ciblage des e-mails ou des panneaux publicitaires qu’après approbation de la liste des membres.
+        initial_members: Ajoutez les membres maintenant ou après la création du brouillon. Vous pourrez modifier la liste jusqu’à son approbation.
+        review: Vérifier les membres
+        back: Tous les segments d’audience
+        review_description: Vérifiez la liste des membres avant d’approuver cette audience pour les e-mails et les panneaux publicitaires. Après approbation, son nom et la liste de ses membres ne pourront plus être modifiés.
+        approved_description: Cette audience est approuvée pour les e-mails et les panneaux publicitaires. Son nom et la liste de ses membres ne peuvent plus être modifiés.
+        member_name: Nom
+        username: Nom d’utilisateur
+        user_id: Identifiant
+        approve: Approuver l’audience
+        edit_members: Modifier le brouillon
+        compose_email: Rédiger un e-mail
+        states:
+          draft: Brouillon
+          approved: Approuvé
+        member_count:
+          one: "%{count} membre"
+          other: "%{count} membres"

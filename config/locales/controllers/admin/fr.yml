@@ -99,6 +99,7 @@ fr:
       activated: La requête utilisateur a été activée avec succès.
       deactivated: La requête utilisateur a été désactivée avec succès.
     audience_segments_controller:
+      approved: Audience approuvée.
       created: Le segment d'audience a été créé avec succès.
       updated: Le segment d'audience a été mis à jour avec succès.
       deleted: Le segment d'audience a été supprimé avec succès.

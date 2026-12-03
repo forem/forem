@@ -1,0 +1,53 @@
+<% content_for :title, @audience_segment.name %>
+
+<div class="crayons-card p-4 m:p-6">
+  <p class="fs-s mb-4">
+    <%= link_to t("views.admin.audience_segments.back"), admin_audience_segments_path, class: "c-link" %>
+  </p>
+  <div class="flex flex-wrap items-center gap-2 mb-2">
+    <h1 class="crayons-title"><%= @audience_segment.name %></h1>
+    <%= render "review_state", segment: @audience_segment %>
+  </div>
+  <p class="color-base-70 mb-6">
+    <%= t(@audience_segment.draft? ? "views.admin.audience_segments.review_description" : "views.admin.audience_segments.approved_description") %>
+  </p>
+
+  <h2 class="crayons-subtitle-2 mb-2"><%= t("views.admin.audience_segments.member_count", count: @member_count) %></h2>
+  <% if @members.any? %>
+    <div class="overflow-x-auto mb-3">
+      <table class="crayons-table w-100">
+        <thead>
+          <tr>
+            <th scope="col"><%= t("views.admin.audience_segments.member_name") %></th>
+            <th scope="col"><%= t("views.admin.audience_segments.username") %></th>
+            <th scope="col"><%= t("views.admin.audience_segments.user_id") %></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @members.each do |member| %>
+            <tr>
+              <td><%= member.name %></td>
+              <td>@<%= member.username %></td>
+              <td><%= member.id %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+    <%= paginate @members, params: { review_token: @review_token } %>
+  <% elsif @member_count.zero? && @audience_segment.draft? %>
+    <p class="crayons-notice"><%= t("models.audience_segment.empty_draft") %></p>
+  <% end %>
+
+  <div class="flex flex-wrap items-center gap-2 mt-4">
+    <% if @audience_segment.draft? %>
+      <% if @members.any? %>
+        <%= button_to t("views.admin.audience_segments.approve"), approve_admin_audience_segment_path(@audience_segment),
+                      method: :post, params: { review_token: @review_token }, class: "crayons-btn" %>
+      <% end %>
+      <%= link_to t("views.admin.audience_segments.edit_members"), admin_audience_segment_path(@audience_segment), class: "crayons-btn crayons-btn--secondary" %>
+    <% else %>
+      <%= link_to t("views.admin.audience_segments.compose_email"), new_admin_email_path(audience_segment_id: @audience_segment.id), class: "crayons-btn" %>
+    <% end %>
+  </div>
+</div>

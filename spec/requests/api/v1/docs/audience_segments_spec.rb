@@ -20,9 +20,11 @@ RSpec.describe "Api::V1::Docs::AudienceSegments" do
   let(:segment) { AudienceSegment.create!(type_of: "manual") }
   let(:automatic_segment) { AudienceSegment.create!(type_of: "trusted") }
   let(:users) { create_list(:user, 3) }
+  let(:drafts_enabled) { true }
 
   before do
     admin_api_secret.user.add_role(:admin)
+    FeatureFlag.enable(:audience_segment_drafts) if drafts_enabled
   end
 
   path "/api/segments" do
@@ -80,19 +82,37 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     describe "POST /segments" do
       post "Create a manually managed audience segment" do
         tags "segments"
-        description "Create a new manually managed audience segment.
-
-### Usage Guidance:
-- Used by administrators to define a new target cohort group.
-- Users can be added or removed in bulk later via segment member endpoints."
+        description "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add users, review the roster, then explicitly approve the draft."
         operationId "createSegment"
         produces "application/json"
         consumes "application/json"
 
+        parameter name: :draft_attributes, in: :body, required: false,
+                  schema: { type: :object, required: %w[review_state name],
+                            properties: { review_state: { type: :string, enum: ["draft"] },
+                                          name: { type: :string, minLength: 1, maxLength: 255 } } }
+
         response "201", "A manually managed audience segment" do
           let(:"api-key") { admin_api_secret.secret }
+          let(:draft_attributes) { { review_state: "draft", name: "Release reviewers" } }
+          schema "$ref": "#/components/schemas/Segment"
 
           add_examples
+
+          run_test!
+        end
+
+        response "404", "Draft creation is disabled" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:draft_attributes) { { review_state: "draft", name: "Release reviewers" } }
+          let(:drafts_enabled) { false }
+
+          run_test!
+        end
+
+        response "422", "Invalid name or review state" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:draft_attributes) { { review_state: "draft" } }
 
           run_test!
         end
@@ -120,11 +140,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     describe "GET /segments/:id" do
       get "A manually managed audience segment" do
         tags "segments"
-        description "Retrieve details of a single manually-managed audience segment specified by ID.
-
-### Integration Tip:
-- Includes segment type (`manual`), configuration, and metadata.
-- Automatic/system-generated segments cannot be queried or updated via this endpoint."
+        description "Retrieve the segment and its user count. For a draft, save the review_token from this response before reviewing every page of /api/segments/{id}/users. Submit that same token for approval. Automatic segments are not returned."
         operationId "getSegment"
         produces "application/json"
         consumes "application/json"
@@ -136,8 +152,10 @@ The endpoint supports pagination, and each page will contain `30` segments by de
         response "200", "The audience segment" do
           let(:"api-key") { admin_api_secret.secret }
           let(:id) { segment.id }
-          schema  type: :object,
-                  items: { "$ref": "#/components/schemas/Segment" }
+          schema allOf: [
+            { "$ref": "#/components/schemas/Segment" },
+            { type: :object, properties: { review_token: { type: :string, description: "Opaque draft roster review token, returned only for drafts." } } },
+          ]
 
           before do
             segment.users << users
@@ -241,6 +259,56 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
           run_test!
         end
+
+        response "422", "Approved segments cannot be deleted" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:segment) { create(:audience_segment, review_state: :draft) }
+          let(:id) do
+            segment.users << users
+            segment.approve!(review_token: segment.review_token)
+            segment.id
+          end
+
+          run_test!
+        end
+      end
+    end
+  end
+
+  path "/api/segments/{id}/approve" do
+    put "Approve a reviewed manual audience segment" do
+      tags "segments"
+      description "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. First save the token from the draft detail response, then review the paginated user list. If the draft changed, fetch the detail again and review the new roster before retrying. Approved segments are available for targeting and their membership cannot be edited."
+      operationId "approveSegment"
+      produces "application/json"
+      consumes "application/json"
+      parameter name: :id, in: :path, required: true, schema: id_schema
+      parameter name: :approval, in: :body, required: true,
+                schema: { type: :object, required: ["review_token"], properties: { review_token: { type: :string } } }
+
+      let(:segment) { create(:audience_segment, review_state: :draft, users: users) }
+      let(:id) { segment.id }
+      let(:"api-key") { admin_api_secret.secret }
+      let(:approval) { { review_token: segment.review_token } }
+
+      response "200", "The approved audience segment" do
+        schema "$ref": "#/components/schemas/Segment"
+        run_test!
+      end
+
+      response "401", "Unauthorized" do
+        let(:"api-key") { regular_api_secret.secret }
+        run_test!
+      end
+
+      response "404", "Approval is disabled or manual segment not found" do
+        let(:id) { automatic_segment.id }
+        run_test!
+      end
+
+      response "422", "Not an approvable draft, or review token missing or stale" do
+        let(:approval) { { review_token: "stale" } }
+        run_test!
       end
     end
   end
@@ -315,7 +383,8 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
 ### Bulk Update Behavior:
 - Accepts a JSON array of `user_ids` in the request body.
-- Returns a list of successes and failures. Successful additions include users already present in the segment."
+- Returns a list of successes and failures. Successful additions include users already present in the segment.
+- An approved segment rejects edits with status 422."
         operationId "addUsersToSegment"
         produces "application/json"
         consumes "application/json"
@@ -399,7 +468,8 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
 ### Bulk Update Behavior:
 - Accepts a JSON array of `user_ids` in the request body.
-- Returns successes (users successfully removed) and failures (users who were not members of the segment)."
+- Returns successes (users successfully removed) and failures (users who were not members of the segment).
+- An approved segment rejects edits with status 422."
         operationId "removeUsersFromSegment"
         produces "application/json"
         consumes "application/json"

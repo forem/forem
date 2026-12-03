@@ -5,7 +5,7 @@ module Api
       MAX_USER_IDS = 10_000
       USER_ATTRIBUTES_FOR_SERIALIZATION = %i[
         id username name twitter_username github_username
-        profile_image website_url location summary created_at
+        profile_image created_at
       ].freeze
 
       before_action :authenticate_with_api_key!
@@ -20,23 +20,43 @@ module Api
       end
 
       def show
-        @segment = scope.including_user_counts.find(params[:id])
-
-        render json: @segment
+        segment = scope.find(params[:id])
+        render json: segment.as_json(methods: segment.draft? ? %i[review_token user_count] : [:user_count])
       end
 
       def create
-        @segment = AudienceSegment.create!(type_of: "manual")
+        segment = AudienceSegment.manual.new
+        if params.key?(:review_state)
+          return error_not_found unless FeatureFlag.enabled?(:audience_segment_drafts)
+          unless params[:review_state] == "draft"
+            return error_unprocessable_entity(I18n.t("api.v1.audience_segments_controller.invalid_review_state"))
+          end
 
-        render json: @segment, status: :created
+          segment.review_state = :draft
+          segment.name = params.permit(:name)[:name]
+        end
+        segment.save!
+
+        render json: segment, status: :created
+      end
+
+      def approve
+        return error_not_found unless FeatureFlag.enabled?(:audience_segment_drafts)
+
+        segment = scope.find(params[:id])
+        segment.approve!(review_token: params.require(:review_token))
+        render json: segment
       end
 
       def destroy
         @segment = scope.find(params[:id])
 
-        if Billboard.where(audience_segment_id: @segment.id).any?
-          render json: { error: "Segments cannot be deleted while in use by any billboards" }, status: :conflict
-        else
+        @segment.with_edit_lock do
+          if Billboard.exists?(audience_segment_id: @segment.id)
+            return render json: { error: "Segments cannot be deleted while in use by any billboards" },
+                          status: :conflict
+          end
+
           @segment.segmented_users.in_batches.delete_all
           result = @segment.destroy
           render json: @segment, status: (result ? :ok : :conflict)
@@ -47,7 +67,9 @@ module Api
         @segment = scope.find(params[:id])
 
         page, per_page = pagination_params
-        @users = @segment.users.joins(:profile).select(USER_ATTRIBUTES_FOR_SERIALIZATION).page(page).per(per_page)
+        roster = @segment.users.preload(:profile)
+        roster = @segment.legacy? ? roster.joins(:profile) : roster.order(:id)
+        @users = roster.select(USER_ATTRIBUTES_FOR_SERIALIZATION).page(page).per(per_page)
       end
 
       def add_users

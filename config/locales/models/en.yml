@@ -40,6 +40,11 @@ en:
         some_ai: AI-assisted
         fully_autonomous: Fully Autonomous
     audience_segment:
+      unavailable_for_targeting: "This audience segment is not available for targeting."
+      not_draft: "Only a draft can be approved."
+      stale_review: "The audience changed. Review its membership again before approving."
+      empty_draft: "Add at least one member before approving this draft."
+      already_approved: "Approved audiences cannot be changed."
       type_ofs:
         manual: Managed elsewhere
         trusted: Are trusted

@@ -28,6 +28,14 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
       end
     end
 
+    it "does not deliver a queued batch for an email with a draft segment" do
+      draft = create(:audience_segment, review_state: :draft)
+      email_record.update_column(:audience_segment_id, draft.id)
+
+      worker.perform(user_ids, subject_line, content, type_of, email_id)
+      expect(CustomMailer).not_to have_received(:with)
+    end
+
     # The cutover guard above is global, but the flag rolls out per actor: the
     # enabled cohort already gets the broadcast from Customer.io, so sending it
     # from here too would double-send to exactly those people.

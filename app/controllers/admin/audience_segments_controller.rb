@@ -1,9 +1,15 @@
 module Admin
   class AudienceSegmentsController < Admin::ApplicationController
+    MEMBERS_PER_PAGE = 25
+
     layout "admin"
 
-    before_action :set_audience_segment, only: %i[show edit update destroy add_users remove_user remove_users]
-    before_action :disallow_modifying_system_segments, only: %i[edit update destroy add_users remove_user remove_users]
+    before_action :set_audience_segment, except: %i[index new create]
+    before_action :require_reviewable_draft, only: %i[review approve]
+    before_action :disallow_modifying_protected_segments,
+                  only: %i[edit update destroy add_users remove_user remove_users]
+    rescue_from ActiveRecord::RecordInvalid, with: :report_segment_error
+    helper_method :drafts_enabled?
 
     def index
       @audience_segments = AudienceSegment.manual.including_user_counts.order(created_at: :desc)
@@ -23,6 +29,11 @@ module Admin
     end
 
     def show
+      if @audience_segment.approved?
+        load_review_members
+        return render :review
+      end
+
       @segmented_users_scope = @audience_segment.segmented_users.preload(:user)
 
       if params[:search].present?
@@ -35,7 +46,7 @@ module Admin
 
       @segmented_users = @segmented_users_scope.order("segmented_users.created_at DESC")
         .page(params[:page] || 1)
-        .per(25)
+        .per(MEMBERS_PER_PAGE)
       @audience_segment.user_count = @segmented_users.total_count if params[:search].blank?
       @active_user_queries = active_user_queries_options
       @linked_emails = @audience_segment.emails
@@ -46,6 +57,7 @@ module Admin
 
     def new
       @audience_segment = AudienceSegment.new(type_of: :manual)
+      @audience_segment.review_state = :draft if drafts_enabled?
       @active_user_queries = active_user_queries_options
     end
 
@@ -54,6 +66,8 @@ module Admin
     def create
       @audience_segment = AudienceSegment.new(audience_segment_params)
       @audience_segment.type_of = :manual
+      @audience_segment.review_state = :draft if drafts_enabled?
+      return head :not_found if params[:create_draft].present? && !@audience_segment.draft?
 
       if @audience_segment.name.blank?
         @active_user_queries = active_user_queries_options
@@ -80,7 +94,7 @@ module Admin
         return render :edit, status: :unprocessable_entity
       end
 
-      if @audience_segment.update(audience_segment_params)
+      if @audience_segment.with_edit_lock { @audience_segment.update(audience_segment_params) }
         flash[:success] = I18n.t("admin.audience_segments_controller.updated")
         redirect_to admin_audience_segment_path(@audience_segment)
       else
@@ -90,7 +104,7 @@ module Admin
     end
 
     def destroy
-      if @audience_segment.destroy
+      if @audience_segment.with_edit_lock { @audience_segment.destroy }
         flash[:success] = I18n.t("admin.audience_segments_controller.deleted")
         redirect_to admin_audience_segments_path
       else
@@ -98,6 +112,26 @@ module Admin
           I18n.t("admin.audience_segments_controller.cannot_delete_in_use")
         redirect_to admin_audience_segment_path(@audience_segment)
       end
+    end
+
+    def review
+      @audience_segment.with_lock do
+        next head :not_found unless @audience_segment.draft?
+
+        @review_token = @audience_segment.review_token
+        if params[:review_token].present? && params[:review_token] != @review_token
+          flash[:warning] = I18n.t("models.audience_segment.stale_review")
+          next redirect_to review_admin_audience_segment_path(@audience_segment)
+        end
+
+        load_review_members
+      end
+    end
+
+    def approve
+      @audience_segment.approve!(review_token: params[:review_token])
+      flash[:success] = I18n.t("admin.audience_segments_controller.approved")
+      redirect_to admin_audience_segment_path(@audience_segment)
     end
 
     def add_users
@@ -176,7 +210,33 @@ module Admin
       @audience_segment = AudienceSegment.find(params[:id])
     end
 
-    def disallow_modifying_system_segments
+    def drafts_enabled?
+      FeatureFlag.enabled?(:audience_segment_drafts)
+    end
+
+    def require_reviewable_draft
+      head :not_found unless drafts_enabled? && @audience_segment.manual? && @audience_segment.draft?
+    end
+
+    def load_review_members
+      @members = @audience_segment.users.select(:id, :name, :username).order(:id)
+        .page(params[:page]).per(MEMBERS_PER_PAGE).load
+      @member_count = @members.total_count
+    end
+
+    def report_segment_error(exception)
+      raise exception unless exception.record.is_a?(AudienceSegment)
+
+      flash[:danger] = exception.record.errors_as_sentence
+      redirect_to admin_audience_segment_path(@audience_segment)
+    end
+
+    def disallow_modifying_protected_segments
+      if @audience_segment.approved?
+        flash[:danger] = I18n.t("models.audience_segment.already_approved")
+        return redirect_to admin_audience_segment_path(@audience_segment)
+      end
+
       return if @audience_segment.manual?
 
       flash[:danger] = I18n.t("admin.audience_segments_controller.system_segment_protected")

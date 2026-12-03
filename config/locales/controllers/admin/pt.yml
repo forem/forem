@@ -64,6 +64,7 @@ pt:
       activated: A consulta de usuário foi ativada com sucesso.
       deactivated: A consulta de usuário foi desativada com sucesso.
     audience_segments_controller:
+      approved: Público aprovado.
       created: O segmento de público foi criado com sucesso.
       updated: O segmento de público foi atualizado com sucesso.
       deleted: O segmento de público foi excluído com sucesso.

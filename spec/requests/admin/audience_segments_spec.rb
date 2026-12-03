@@ -22,10 +22,128 @@ RSpec.describe "/admin/audience_segments" do
         get admin_audience_segments_path
       end.to raise_error(Pundit::NotAuthorizedError)
     end
+
+    it "does not allow reviewing or approving a draft" do
+      FeatureFlag.enable(:audience_segment_drafts)
+      draft = create(:audience_segment, name: "Staff only", review_state: :draft)
+      expect { get review_admin_audience_segment_path(draft) }.to raise_error(Pundit::NotAuthorizedError)
+      expect { post approve_admin_audience_segment_path(draft) }.to raise_error(Pundit::NotAuthorizedError)
+      expect(draft.reload).to be_draft
+    end
   end
 
   context "when signed in as admin" do
     before { sign_in admin_user }
+
+    describe "manual audience drafts" do
+      let(:draft) { create(:audience_segment, name: "Workshop audience", review_state: :draft) }
+      let(:member) { create(:user) }
+
+      before { FeatureFlag.enable(:audience_segment_drafts) }
+
+      it "labels new segments as drafts and does not accept a submitted review state" do
+        get new_admin_audience_segment_path
+        expect(response.body).to include("Create draft")
+
+        post admin_audience_segments_path, params: {
+          audience_segment: { name: "Review me", review_state: "approved" }, user_identifiers: member.username
+        }
+
+        created = AudienceSegment.find_by!(name: "Review me")
+        expect(created).to be_manual.and be_draft
+        expect(created.users).to contain_exactly(member)
+        follow_redirect!
+        expect(response.body).to include(review_admin_audience_segment_path(created))
+        expect(response.body).not_to include(new_admin_email_path(audience_segment_id: created.id))
+      end
+
+      it "approves the reviewed membership and displays it without mutation controls" do
+        draft.segmented_users.create!(user: member)
+        get review_admin_audience_segment_path(draft)
+        expect(response.body).to include("@#{member.username}", "1 member")
+        token = Nokogiri::HTML(response.body).at_css("input[name='review_token']")["value"]
+
+        post approve_admin_audience_segment_path(draft), params: { review_token: token }
+        expect(draft.reload).to be_approved
+        expect(response).to redirect_to(admin_audience_segment_path(draft))
+        follow_redirect!
+        expect(response.body).to include("@#{member.username}", new_admin_email_path(audience_segment_id: draft.id))
+        expect(response.body).not_to include(add_users_admin_audience_segment_path(draft),
+                                             edit_admin_audience_segment_path(draft),
+                                             approve_admin_audience_segment_path(draft))
+      end
+
+      it "asks staff to review again when the list changes after review" do
+        draft.segmented_users.create!(user: member)
+        get review_admin_audience_segment_path(draft)
+        token = Nokogiri::HTML(response.body).at_css("input[name='review_token']")["value"]
+        SegmentedUsers::BulkDelete.call(draft, user_ids: [member.id])
+        SegmentedUsers::BulkUpsert.call(draft, user_ids: [regular_user.id])
+
+        get review_admin_audience_segment_path(draft), params: { page: 2, review_token: token }
+        expect(response).to redirect_to(review_admin_audience_segment_path(draft))
+
+        post approve_admin_audience_segment_path(draft), params: { review_token: token }
+        expect(draft.reload).to be_draft
+        expect(flash[:danger]).to include(I18n.t("models.audience_segment.stale_review"))
+      end
+
+      it "keeps every review page on the same membership snapshot" do
+        stub_const("Admin::AudienceSegmentsController::MEMBERS_PER_PAGE", 1)
+        members = create_list(:user, 2)
+        SegmentedUsers::BulkUpsert.call(draft, user_ids: members.map(&:id))
+        get review_admin_audience_segment_path(draft)
+        expect(response.body).to include("2 members", "@#{members.first.username}<")
+        expect(response.body).not_to include("@#{members.last.username}<")
+
+        doc = Nokogiri::HTML(response.body)
+        next_path = doc.at_css(".pagination a[rel='next']")["href"]
+        expect(next_path).to include("review_token=#{draft.review_token}")
+        get next_path
+        expect(response.body).to include("2 members", "@#{members.last.username}<")
+        expect(response.body).not_to include("@#{members.first.username}<")
+      end
+
+      it "does not offer approval for an empty draft or a legacy segment" do
+        get review_admin_audience_segment_path(draft)
+        expect(response.body).not_to include(approve_admin_audience_segment_path(draft))
+        expect(response.body).to include("Add at least one member")
+        post approve_admin_audience_segment_path(draft), params: { review_token: draft.review_token }
+        expect(draft.reload).to be_draft
+
+        post approve_admin_audience_segment_path(manual_segment)
+        expect(response).to have_http_status(:not_found)
+        expect(manual_segment.reload).to be_legacy
+      end
+
+      it "preserves approval even if an edit request is sent directly" do
+        draft.segmented_users.create!(user: member)
+        draft.approve!(review_token: draft.review_token)
+        FeatureFlag.disable(:audience_segment_drafts)
+
+        patch admin_audience_segment_path(draft), params: { audience_segment: { name: "Renamed" } }
+        delete remove_user_admin_audience_segment_path(draft), params: { user_id: member.id }
+        put remove_users_admin_audience_segment_path(draft), params: { user_ids: [member.id] }
+        post add_users_admin_audience_segment_path(draft), params: { user_identifiers: regular_user.username }
+        delete admin_audience_segment_path(draft)
+
+        expect(draft.reload.name).to eq("Workshop audience")
+        expect(draft.users).to contain_exactly(member)
+        expect(flash[:danger]).to be_present
+      end
+
+      it "does not approve existing drafts or convert an open draft form to legacy when disabled" do
+        draft.segmented_users.create!(user: member)
+        FeatureFlag.disable(:audience_segment_drafts)
+
+        post approve_admin_audience_segment_path(draft), params: { review_token: draft.review_token }
+        expect(response).to have_http_status(:not_found)
+        expect(draft.reload).to be_draft
+        expect do
+          post admin_audience_segments_path, params: { create_draft: "1", audience_segment: { name: "No fallback" } }
+        end.not_to change(AudienceSegment, :count)
+      end
+    end
 
     describe "GET /admin/audience_segments" do
       it "renders the index page with manual and system segments" do
@@ -94,6 +212,7 @@ RSpec.describe "/admin/audience_segments" do
         created = AudienceSegment.last
         expect(created.name).to eq("New Segment")
         expect(created).to be_manual
+        expect(created).to be_legacy
         expect(response).to redirect_to(admin_audience_segment_path(created))
         follow_redirect!
         expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.created"))

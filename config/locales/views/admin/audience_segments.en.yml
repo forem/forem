@@ -1,0 +1,24 @@
+en:
+  views:
+    admin:
+      audience_segments:
+        new_draft: New audience draft
+        create_draft: Create draft
+        draft_notice: Drafts cannot be used for email or billboards until their membership is approved.
+        initial_members: Add members now or after creating the draft. You can change the list until it is approved.
+        review: Review membership
+        back: All audience segments
+        review_description: Check the members below before approving this audience for email and billboards. Once approved, its name and membership can no longer be edited.
+        approved_description: This audience is approved for email and billboards. Its name and membership can no longer be edited.
+        member_name: Name
+        username: Username
+        user_id: User ID
+        approve: Approve audience
+        edit_members: Edit draft
+        compose_email: Compose email
+        states:
+          draft: Draft
+          approved: Approved
+        member_count:
+          one: "%{count} member"
+          other: "%{count} members"

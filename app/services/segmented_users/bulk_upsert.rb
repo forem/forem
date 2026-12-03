@@ -25,14 +25,14 @@ module SegmentedUsers
     def call(user_ids)
       return unless audience_segment.persisted?
 
-      @upsert_time = Time.current
+      audience_segment.with_edit_lock do
+        @upsert_time = Time.current
+        valid_user_ids = User.where(id: user_ids).ids
+        upserted_user_ids = upsert_in_batches(valid_user_ids)
+        audience_segment.touch unless upserted_user_ids.empty?
 
-      valid_user_ids = User.where(id: user_ids).ids
-      upserted_user_ids = upsert_in_batches(valid_user_ids)
-
-      audience_segment.touch unless upserted_user_ids.empty?
-
-      Result.new(succeeded: upserted_user_ids, failed: user_ids - upserted_user_ids)
+        Result.new(succeeded: upserted_user_ids, failed: user_ids - upserted_user_ids)
+      end
     end
 
     private

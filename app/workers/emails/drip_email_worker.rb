@@ -50,7 +50,7 @@ module Emails
                              )
                            end
 
-          next unless email_template
+          next unless email_template&.reviewed_audience_allows?(user)
 
           CustomMailer.with(
             user:                 user,

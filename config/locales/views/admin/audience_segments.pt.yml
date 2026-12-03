@@ -1,0 +1,24 @@
+pt:
+  views:
+    admin:
+      audience_segments:
+        new_draft: Novo rascunho de público
+        create_draft: Criar rascunho
+        draft_notice: O rascunho só poderá ser usado para direcionar e-mails e outdoors após a aprovação da lista de membros.
+        initial_members: Adicione membros agora ou depois de criar o rascunho. Você pode alterar a lista até a aprovação.
+        review: Revisar membros
+        back: Todos os segmentos de público
+        review_description: Confira os membros abaixo antes de aprovar este público para e-mails e outdoors. Após a aprovação, não será possível alterar o nome nem a lista de membros.
+        approved_description: Este público está aprovado para e-mails e outdoors. O nome e a lista de membros não podem mais ser alterados.
+        member_name: Nome
+        username: Nome de usuário
+        user_id: ID do usuário
+        approve: Aprovar público
+        edit_members: Editar rascunho
+        compose_email: Escrever e-mail
+        states:
+          draft: Rascunho
+          approved: Aprovado
+        member_count:
+          one: "%{count} membro"
+          other: "%{count} membros"
