@@ -291,6 +291,7 @@ pt:
       email_taken: "E-mail já utilizado"
       email_invalid: "E-mail inválido"
       validation_failed: "A validação falhou"
+      invalid_user_ids: "user_ids deve ser uma lista de 1 a %{limit} IDs de usuário inteiros positivos"
   errors:
     messages:
       accepted: deve ser aceito

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_04_124818) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -876,6 +876,12 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.index ["tags_array"], name: "index_events_on_tags_array", using: :gin
     t.index ["user_id"], name: "index_events_on_user_id"
     t.check_constraint "broadcast_config IS NOT NULL", name: "events_broadcast_config_null"
+  end
+
+  create_table "external_notifications", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.jsonb "json_data", default: {}, null: false
+    t.datetime "updated_at", null: false
   end
 
   create_table "feed_config_assignments", force: :cascade do |t|

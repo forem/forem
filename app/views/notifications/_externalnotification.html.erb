@@ -1,0 +1,11 @@
+<% data = notification.json_data["notification"] || {} %>
+<div class="crayons-card notification">
+  <div class="notification__content">
+    <h3 class="mb-2 color-base-90"><%= data["title"] %></h3>
+    <div class="text-styles">
+      <%= sanitize(data["processed_html"],
+                   tags: MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT,
+                   attributes: MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR) %>
+    </div>
+  </div>
+</div>

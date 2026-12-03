@@ -162,6 +162,8 @@ Rails.application.routes.draw do
           get :semantic_search, on: :collection
         end
 
+        get "/notifications/count", to: "notifications#count"
+
         namespace :admin do
           resources :users, only: %i[index show update] do
             collection do
@@ -179,6 +181,7 @@ Rails.application.routes.draw do
             resources :identities, only: %i[index create destroy], controller: "user_identities"
           end
 
+          resources :notifications, only: %i[create destroy]
           resources :request_redirects, only: %i[index show create update destroy]
           resources :concepts, only: %i[index show create update destroy] do
             post :trigger_lookback, on: :member
