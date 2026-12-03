@@ -29,6 +29,17 @@ RSpec.describe Survey, type: :model do
       end
     end
 
+    it "calculates the default email rate at launch instead of draft creation" do
+      freeze_time do
+        draft = create(:survey, draft: true, target_response_count: 100, target_completion_date: 5.days.from_now)
+        expect(draft.daily_email_distributions).to eq(0)
+
+        travel 4.days
+        draft.update!(active: true)
+        expect(draft.reload.daily_email_distributions).to eq(20_000)
+      end
+    end
+
     it "queues generation of email context after launch, not while drafting" do
       stub_const("Ai::Base::DEFAULT_KEY", "test")
       allow(Surveys::GenerateEmailContextWorker).to receive(:perform_async)
