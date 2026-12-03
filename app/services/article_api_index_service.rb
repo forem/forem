@@ -1,5 +1,6 @@
 class ArticleApiIndexService
   DEFAULT_PER_PAGE = 30
+  MAX_TOP_DAYS = 730
 
   def initialize(params)
     @page = params[:page].to_i
@@ -47,15 +48,15 @@ class ArticleApiIndexService
     # state=all lifts the default page size, but never overrides an explicit per_page
     articles_per_page = @state == "all" && !@per_page_requested ? per_page_max : per_page
 
-    if (user = User.includes(:profile).find_by(username: username))
-      user.articles.published.from_subforem
-        .includes(:organization)
+    if (user_id = User.where(username: username).pick(:id))
+      published_articles_with_users_and_organizations
+        .where(user_id: user_id)
         .order(published_at: :desc)
         .page(page)
         .per(articles_per_page)
-    elsif (organization = Organization.find_by(slug: username))
-      organization.articles.published.from_subforem
-        .includes(user: :profile)
+    elsif (organization_id = Organization.where(slug: username).pick(:id))
+      published_articles_with_users_and_organizations
+        .where(organization_id: organization_id)
         .order(published_at: :desc)
         .page(page)
         .per(articles_per_page)
@@ -73,7 +74,7 @@ class ArticleApiIndexService
                elsif top.present?
                  published_articles_with_users_and_organizations
                    .cached_tagged_with(tag)
-                   .where("published_at > ?", top.to_i.days.ago)
+                   .where("published_at > ?", top_days.days.ago)
                    .order(score: :desc)
                else
                  # Evaluating the published check as a single boolean expression keeps
@@ -110,9 +111,13 @@ class ArticleApiIndexService
 
   def top_articles
     published_articles_with_users_and_organizations
-      .where("published_at > ?", top.to_i.days.ago)
+      .where("published_at > ?", top_days.days.ago)
       .order(score: :desc)
       .page(page).per(per_page || DEFAULT_PER_PAGE)
+  end
+
+  def top_days
+    top.to_i.clamp(0, MAX_TOP_DAYS)
   end
 
   def state_articles(state)

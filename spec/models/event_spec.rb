@@ -209,6 +209,35 @@ RSpec.describe Event do
     end
   end
 
+  describe "priority_elevation and elevated flag synchronization" do
+    it "automatically enables elevated when priority_elevation is set to true", :aggregate_failures do
+      event = create(:event, elevated: false, priority_elevation: true)
+
+      expect(event.priority_elevation).to be(true)
+      expect(event.elevated).to be(true)
+      expect(described_class.priority_elevated).to include(event)
+      expect(described_class.elevated).to include(event)
+    end
+
+    it "clears priority_elevation when elevated is explicitly disabled", :aggregate_failures do
+      event = create(:event, elevated: true, priority_elevation: true)
+
+      event.update!(elevated: false)
+
+      expect(event.reload.elevated).to be(false)
+      expect(event.priority_elevation).to be(false)
+    end
+
+    it "keeps elevated true when only priority_elevation is disabled", :aggregate_failures do
+      event = create(:event, elevated: true, priority_elevation: true)
+
+      event.update!(priority_elevation: false)
+
+      expect(event.reload.elevated).to be(true)
+      expect(event.priority_elevation).to be(false)
+    end
+  end
+
   describe "#bust_upcoming_events_cache" do
     let(:memory_store) { ActiveSupport::Cache.lookup_store(:memory_store) }
 
@@ -353,6 +382,19 @@ RSpec.describe Event do
         end_time: Time.zone.local(2026, 8, 28, 18, 0),
       )
       expect(event.formatted_date_range).to eq("AUG 28")
+    end
+  end
+
+  describe "#time_zone" do
+    it "uses the zone named in data" do
+      event = build(:event, data: { "time_zone" => "America/Los_Angeles" })
+
+      expect(event.time_zone.tzinfo.identifier).to eq("America/Los_Angeles")
+    end
+
+    it "falls back to the app time zone when data has no zone or an unknown one" do
+      expect(build(:event, data: {}).time_zone).to eq(Time.zone)
+      expect(build(:event, data: { "time_zone" => "Not/AZone" }).time_zone).to eq(Time.zone)
     end
   end
 

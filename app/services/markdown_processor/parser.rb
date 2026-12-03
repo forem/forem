@@ -42,13 +42,13 @@ module MarkdownProcessor
         markdown = Redcarpet::Markdown.new(renderer, Constants::Redcarpet::CONFIG)
         escaped_content = preprocess_for_finalize(@content)
         html = markdown.render(escaped_content)
-        sanitized_content = ActionController::Base.helpers.sanitize html, { scrubber: RenderedMarkdownScrubber.new }
+        sanitized_content = sanitize_rendered_markdown(html)
 
         begin
           # NOTE: [@rhymes] liquid 5.0.0 does not support ActiveSupport::SafeBuffer,
           # a String substitute, hence we force the conversion before passing it to Liquid::Template.
           # See <https://github.com/Shopify/liquid/issues/1390>
-          parsed_liquid = Liquid::Template.parse(sanitized_content.to_str, @liquid_tag_options)
+          parsed_liquid = Liquid::Template.parse(sanitized_content, @liquid_tag_options)
 
           html = markdown.render(parsed_liquid.render)
         rescue NoMethodError => e
@@ -56,7 +56,7 @@ module MarkdownProcessor
 
           # Handle the specific NoMethodError
           Rails.logger.error("Liquid rendering error: #{e.message}")
-          html = sanitized_content.to_str
+          html = sanitized_content
         rescue Liquid::SyntaxError => e
           html = e.message
         end
@@ -67,35 +67,8 @@ module MarkdownProcessor
 
     # Prevent Redcarpet from dropping text in deeply nested lists
     def normalize_overly_nested_lists(content)
-      current_fence_marker = nil
-
-      content.each_line.map do |line|
-        if current_fence_marker
-          current_fence_marker = nil if fenced_code_block_closing_marker?(line, current_fence_marker)
-          next line
-        end
-
-        opening_marker = fenced_code_block_opening_marker(line)
-        if opening_marker
-          current_fence_marker = opening_marker
-          next line
-        end
-
-        line.gsub(/^([ \t]+)([-*+]|\d+\.)[ \t]+(.*)$/) do
-          indent = Regexp.last_match(1)
-          marker = Regexp.last_match(2)
-          text   = Regexp.last_match(3)
-
-          normalized_indent =
-            if indent.include?("\t")
-              indent[0, 4]
-            else
-              indent[0, MAX_LIST_INDENT_SPACES]
-            end
-
-          "#{normalized_indent}#{marker} #{text}"
-        end
-      end.join
+      ForemNative.normalize_overly_nested_lists(content) ||
+        legacy_normalize_overly_nested_lists(content)
     end
 
     def convert_deeply_nested_links_to_html(content)
@@ -146,7 +119,11 @@ module MarkdownProcessor
 
       renderer = Redcarpet::Render::HTMLRouge.new(hard_wrap: true, filter_html: false)
       markdown = Redcarpet::Markdown.new(renderer, Constants::Redcarpet::CONFIG)
-      ActionController::Base.helpers.sanitize(markdown.render(@content),
+      rendered = markdown.render(@content)
+      sanitized = ForemNative.sanitize_html_allowlist(rendered, allowed_tags, allowed_attributes)
+      return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
+      ActionController::Base.helpers.sanitize(rendered,
                                               tags: allowed_tags,
                                               attributes: allowed_attributes)
     end
@@ -230,6 +207,40 @@ module MarkdownProcessor
 
     # Handles the inputs ForemNative declines (non-UTF-8 encodings, String subclasses,
     # invalid byte sequences).
+    def legacy_normalize_overly_nested_lists(content)
+      current_fence_marker = nil
+
+      content.each_line.map do |line|
+        if current_fence_marker
+          current_fence_marker = nil if fenced_code_block_closing_marker?(line, current_fence_marker)
+          next line
+        end
+
+        opening_marker = fenced_code_block_opening_marker(line)
+        if opening_marker
+          current_fence_marker = opening_marker
+          next line
+        end
+
+        line.gsub(/^([ \t]+)([-*+]|\d+\.)[ \t]+(.*)$/) do
+          indent = Regexp.last_match(1)
+          marker = Regexp.last_match(2)
+          text   = Regexp.last_match(3)
+
+          normalized_indent =
+            if indent.include?("\t")
+              indent[0, 4]
+            else
+              indent[0, MAX_LIST_INDENT_SPACES]
+            end
+
+          "#{normalized_indent}#{marker} #{text}"
+        end
+      end.join
+    end
+
+    # Handles the inputs ForemNative declines (non-UTF-8 encodings, String subclasses,
+    # invalid byte sequences).
     def legacy_strip_default_image_alt_text(content)
       content.gsub(/!\[Image Description\]/i, "![ ]")
     end
@@ -307,38 +318,44 @@ module MarkdownProcessor
     def finalize_html(html, prefix_images_options)
       return html if html.blank?
 
-      has_alert = html.match?(/<blockquote/i) && (html.include?("[!") || html.include?("&"))
-      has_figcaption = html.match?(/<figcaption/i)
+      has_img = html.match?(/<img/i)
+      prefix_config = if has_img
+                        Html::Parser.native_prefix_images_config(
+                          width: prefix_images_options.fetch(:width, 880),
+                          synchronous_detail_detection: prefix_images_options.fetch(
+                            :synchronous_detail_detection, false
+                          ),
+                        )
+                      end
 
-      unless has_alert || has_figcaption
-        if html.match?(/<img/i)
-          linked = add_target_blank_to_outbound_links(html)
-          prefixed = Html::Parser.new(linked).prefix_all_images(**prefix_images_options).html
-          result = native_postprocess_rendered_html(prefixed, run_target_blank: false)
-          return result if result
+      if !has_img || prefix_config
+        result = native_postprocess_rendered_html(
+          html,
+          run_target_blank: true,
+          prefix_images_config: prefix_config,
+        )
+        return result if result
+      else
+        linked = add_target_blank_to_outbound_links(html)
+        prefixed = Html::Parser.new(linked).prefix_all_images(**prefix_images_options).html
+        result = native_postprocess_rendered_html(prefixed, run_target_blank: false)
+        return result if result
 
-          return parse_post_prefix_html(Html::Parser.new(prefixed).remove_nested_linebreak_in_list).html
-        else
-          result = native_postprocess_rendered_html(html, run_target_blank: true)
-          return result if result
-        end
+        return parse_post_prefix_html(Html::Parser.new(prefixed).remove_nested_linebreak_in_list).html
       end
 
       parse_html(add_target_blank_to_outbound_links(html), prefix_images_options)
     end
 
-    def native_postprocess_rendered_html(html, run_target_blank:)
+    def native_postprocess_rendered_html(html, run_target_blank:, prefix_images_config: nil)
       prepared_html = html
       if html.include?("@") && html.include?("<br")
         prepared_html = ForemNative.remove_nested_linebreak_in_list_fragment(html)
         return unless prepared_html
       end
 
-      usernames = if prepared_html.include?("@")
-                    ForemNative.extract_mention_usernames(prepared_html)
-                  else
-                    []
-                  end
+      alert_labels = native_alert_labels(prepared_html)
+      usernames = extract_native_mention_usernames(prepared_html, alert_labels)
       return unless usernames
 
       existing_usernames = Html::Parser.resolve_existing_usernames(usernames)
@@ -354,7 +371,30 @@ module MarkdownProcessor
         base_url: base_url,
         run_target_blank: run_target_blank,
         normalize_document: true,
+        prefix_images_config: prefix_images_config,
+        alert_labels: alert_labels,
       )
+    end
+
+    def native_alert_labels(prepared_html)
+      return unless prepared_html.include?("<blockquote")
+      return unless prepared_html.include?("[!") || prepared_html.include?("&")
+
+      Html::Parser.alert_labels
+    end
+
+    def extract_native_mention_usernames(prepared_html, alert_labels)
+      usernames = prepared_html.include?("@") ? ForemNative.extract_mention_usernames(prepared_html) : []
+      return unless usernames
+
+      mention_labels = alert_labels&.select { |label| label.include?("@") }
+      return usernames if mention_labels.blank?
+
+      label_html = mention_labels.map { |label| "<p>#{ERB::Util.html_escape(label)}</p>" }.join
+      label_usernames = ForemNative.extract_mention_usernames(label_html)
+      return unless label_usernames
+
+      (usernames + label_usernames).uniq
     end
 
     def legacy_add_target_blank_to_outbound_links(html, app_domain = Settings::General.app_domain)
@@ -405,6 +445,14 @@ module MarkdownProcessor
     end
 
     URI_ATTRIBUTES = %w[href src].freeze
+
+    def sanitize_rendered_markdown(html)
+      ForemNative.sanitize_rendered_markdown(html) || legacy_sanitize_rendered_markdown(html)
+    end
+
+    def legacy_sanitize_rendered_markdown(html)
+      ActionController::Base.helpers.sanitize(html, scrubber: RenderedMarkdownScrubber.new).to_str
+    end
 
     def scrub_unsafe_uris(doc)
       doc.css("[href], [src]").each do |node|

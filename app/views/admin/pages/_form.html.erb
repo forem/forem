@@ -140,6 +140,15 @@
         <%= form.label :social_image, class: "crayons-field__label" %>
         <%= form.file_field :social_image %>
       </div>
+      <% if @page.persisted? && @page.social_image.present? %>
+        <div class="crayons-field crayons-field--checkbox">
+          <%= form.check_box :remove_social_image, class: "crayons-checkbox" %>
+          <%= form.label :remove_social_image, class: "crayons-field__label" do %>
+            Remove social image
+            <p class="crayons-field__description">The page will fall back to the site social image.</p>
+          <% end %>
+        </div>
+      <% end %>
       <div class="crayons-field crayons-field--checkbox">
         <%= form.check_box :is_top_level_path, class: "crayons-checkbox" %>
         <%= form.label :is_top_level_path, class: "crayons-field__label" do %>

@@ -42,6 +42,15 @@ module Ai
     # @param text [String, nil] raw text to normalize
     # @return [String] normalized text
     def self.normalize_obfuscated_text(text)
+      return "" if text.nil?
+
+      raw = text.is_a?(String) ? text : text.to_s
+      return "" if raw.empty?
+
+      ForemNative.spam_normalize_obfuscated_text(raw) || legacy_normalize_obfuscated_text(raw)
+    end
+
+    def self.legacy_normalize_obfuscated_text(text)
       return "" if text.blank?
 
       text.to_s
@@ -49,6 +58,7 @@ module Ai
         .unicode_normalize(:nfkc)
         .gsub(CONFUSABLE_REGEXP, CONFUSABLE_CHARS)
     end
+    private_class_method :legacy_normalize_obfuscated_text
 
     # Detects whether text uses mathematical/fullwidth/circled alphanumeric characters
     # or directly adjacent mixed-script Latin and Cyrillic/Greek homoglyphs.
@@ -56,11 +66,23 @@ module Ai
     # @param text [String, nil] text to inspect
     # @return [Boolean]
     def self.unicode_obfuscated?(text)
-      return false if text.blank?
+      return false if text.nil?
 
-      str = text.to_s
+      str = text.is_a?(String) ? text : text.to_s
+      return false if str.empty?
+
+      native = ForemNative.spam_unicode_obfuscated(str)
+      return native unless native.nil?
+
+      legacy_unicode_obfuscated?(str)
+    end
+
+    def self.legacy_unicode_obfuscated?(str)
+      return false if str.blank?
+
       str.match?(OBFUSCATED_UNICODE_REGEXP) || str.match?(MIXED_SCRIPT_WORD_REGEXP)
     end
+    private_class_method :legacy_unicode_obfuscated?
 
     # @param record [Article, Comment, User] The record to check.
     def initialize(record)

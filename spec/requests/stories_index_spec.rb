@@ -34,6 +34,12 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET stories index" do
+    it "treats a non-scalar page param as the first page" do
+      get "/", params: { page: [2] }
+
+      expect(response).to have_http_status(:ok)
+    end
+
     it "preserves the configured Discover preload for visibility acknowledgements" do
       sign_in user
       allow(Settings::UserExperience).to receive(:feed_strategy).and_return("configured")
@@ -137,10 +143,10 @@ RSpec.describe "StoriesIndex" do
         expect(response).not_to redirect_to("http://default.example.com/")
       end
 
-      it "keeps jwt login without emitting a cross-domain auth_pass/iframe for signed-out default domain visitors" do
+      it "does not emit URL jwt login or a cross-domain auth_pass/iframe for signed-out default domain visitors" do
         allow(Subforem).to receive(:cached_id_by_domain).with("default.example.com").and_return(3)
         get "http://default.example.com"
-        expect(response.body).to include("authenticateUser(paramToken)")
+        expect(response.body).not_to include("authenticateUser(paramToken)")
         expect(response.body).not_to include("/auth_pass/iframe")
       end
 
@@ -1106,6 +1112,115 @@ RSpec.describe "StoriesIndex" do
       expect(count_org_queries.call).to be <= baseline
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(CGI.escapeHTML(org.name))
+    end
+  end
+
+  describe "signed-out homepage elevated events sidebar" do
+    after do
+      FeatureFlag.remove(Events::UpcomingSidebarEvents::FEATURE_FLAG)
+    end
+
+    it "omits the events sidebar and keeps #sticky-billboard sticky unless the flag is enabled globally",
+       :aggregate_failures do
+      create(
+        :event,
+        title: "Hidden Signed-Out Event",
+        elevated: true,
+        published: true,
+        start_time: 1.hour.from_now,
+        end_time: 2.hours.from_now,
+      )
+      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+      allow(Events::UpcomingSidebarEvents).to receive(:call).and_call_original
+      get "/"
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css("#upcoming-events")).to be_nil
+      expect(doc.at_css("#sticky-billboard")["class"].to_s.split).to include("sidebar-sticky-element")
+      expect(Events::UpcomingSidebarEvents).not_to have_received(:call)
+
+      FeatureFlag.enable(Events::UpcomingSidebarEvents::FEATURE_FLAG, user)
+      get "/"
+
+      expect(response.body).not_to include("Hidden Signed-Out Event")
+      expect(Events::UpcomingSidebarEvents).not_to have_received(:call)
+    end
+
+    it "renders elevated events last and sticky for signed-out visitors when enabled globally",
+       :aggregate_failures do
+      FeatureFlag.enable(Events::UpcomingSidebarEvents::FEATURE_FLAG)
+      create(:tag, name: "rubymagoo")
+      allow(Settings::General).to receive(:sidebar_tags).and_return(["rubymagoo"])
+      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+      create(
+        :event,
+        title: "Priority Signed-Out Challenge",
+        type_of: "challenge",
+        priority_elevation: true,
+        published: true,
+        start_time: 2.days.from_now,
+        end_time: 4.days.from_now,
+      )
+      create(
+        :event,
+        title: "Signed-Out Live Stream",
+        type_of: "live_stream",
+        elevated: true,
+        published: true,
+        primary_stream_url: "https://www.youtube.com/watch?v=signedoutlv",
+        start_time: 15.minutes.ago,
+        end_time: 45.minutes.from_now,
+      )
+      4.times do |i|
+        create(
+          :event,
+          title: "Extra Signed-Out Event #{i + 1}",
+          elevated: true,
+          published: true,
+          start_time: (i + 5).days.from_now,
+          end_time: (i + 6).days.from_now,
+        )
+      end
+
+      get "/"
+
+      expect(response).to have_http_status(:ok)
+      doc = Nokogiri::HTML(response.body)
+      aside = doc.at_css("aside#sidebar-additional")
+      expect(aside).to be_present
+      expect(aside.element_children.last["id"]).to eq("upcoming-events")
+      expect(aside.element_children.last["class"].to_s.split).to include("sidebar-sticky-element")
+
+      sticky_billboard = doc.at_css("#sticky-billboard")
+      expect(sticky_billboard).to be_present
+      expect(sticky_billboard["class"].to_s.split).not_to include("sidebar-sticky-element")
+
+      titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+      expect(titles.size).to eq(5)
+      expect(titles.first(2)).to eq(["Signed-Out Live Stream", "Priority Signed-Out Challenge"])
+      expect(doc.css("#upcoming-events iframe.sidebar-event-item__iframe").size).to eq(1)
+      expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")["href"]).to eq("/events")
+    end
+
+    it "skips loading sidebar events on signed-in homepage HTML since the sidebar loads asynchronously" do
+      FeatureFlag.enable(Events::UpcomingSidebarEvents::FEATURE_FLAG)
+      create(
+        :event,
+        title: "Async Signed-In Event",
+        elevated: true,
+        published: true,
+        start_time: 1.hour.from_now,
+        end_time: 2.hours.from_now,
+      )
+      allow(Events::UpcomingSidebarEvents).to receive(:call).and_call_original
+
+      sign_in user
+      get "/"
+
+      expect(response).to have_http_status(:ok)
+      expect(Events::UpcomingSidebarEvents).not_to have_received(:call)
+      expect(response.body).not_to include("Async Signed-In Event")
     end
   end
 end

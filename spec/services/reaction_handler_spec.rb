@@ -157,6 +157,16 @@ RSpec.describe ReactionHandler, type: :service do
       end
     end
 
+    context "when the category is not a known reaction category" do
+      let(:category) { "not_a_category" }
+
+      it "returns a failed result instead of raising", :aggregate_failures do
+        expect(result).not_to be_success
+        expect(result.reaction).not_to be_persisted
+        expect(result.errors_as_sentence).to include("Category")
+      end
+    end
+
     context "when the reactable is a comment" do
       let(:user) { moderator }
       let(:comment) { create(:comment, commentable: article, user: article.user) }

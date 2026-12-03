@@ -37,6 +37,18 @@ RSpec.describe InstagramTag, type: :liquid_tag do
         .and include("https://www.instagram.com/tv/BXgGcAUjM39/")
     end
 
+    it "embeds the post when the link carries the account name before the post type" do
+      url = "https://www.instagram.com/natgeo/reel/BXgGcAUjM39/?igsh=abc"
+      rendered = generate_instagram_tag(url).render
+      expect(rendered).to include('data-instgrm-permalink="https://www.instagram.com/reel/BXgGcAUjM39/"')
+    end
+
+    it "keeps the post type of an account prefixed photo link" do
+      url = "https://www.instagram.com/natgeo/p/BXgGcAUjM39/"
+      rendered = generate_instagram_tag(url).render
+      expect(rendered).to include('data-instgrm-permalink="https://www.instagram.com/p/BXgGcAUjM39/"')
+    end
+
     it "checks that a profile is properly parsed and rendered" do
       profile_url = "https://www.instagram.com/instagram/"
       liquid = generate_instagram_tag(profile_url)

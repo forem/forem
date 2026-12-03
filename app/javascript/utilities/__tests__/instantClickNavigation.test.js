@@ -35,6 +35,7 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
   }
 
   beforeEach(() => {
+    jest.useFakeTimers();
     xhrInstances = [];
     registeredWindowListeners = [];
     OriginalXMLHttpRequest = window.XMLHttpRequest;
@@ -124,8 +125,10 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
     window.history.replaceState(null, '', 'http://localhost/');
     document.title = 'Home';
     document.head.innerHTML = '';
-    document.body.className = '';
-    document.body.dataset.locale = 'en';
+    const freshBody = document.createElement('body');
+    freshBody.className = '';
+    freshBody.dataset.locale = 'en';
+    document.documentElement.replaceChild(freshBody, document.body);
     document.body.innerHTML = `
       <div id="navigation-progress"></div>
       <script data-no-instant>
@@ -143,6 +146,7 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     registeredWindowListeners.forEach(({ type, listener, options }) => {
       window.removeEventListener(type, listener, options);
     });
@@ -199,6 +203,9 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
     expect(window.__shellScriptRuns).toBeUndefined();
     // Non-data-no-instant shell script ran once on transition
     expect(window.__topBarRuns).toBe(1);
+
+    // Advance past InstantClick's 100ms post-display preload cooldown
+    jest.advanceTimersByTime(150);
 
     // Navigate 2 (after wrapped addEventListener would previously have attached a second clickListener!):
     const link2 = document.getElementById('next-link');
@@ -269,5 +276,151 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
     simulateBrowserLocationPop('http://localhost/');
 
     expect(xhrInstances[0].aborted).toBe(true);
+  });
+
+  describe('cross-page anchor scrolling', () => {
+    let originalRaf;
+    let rafQueue;
+
+    function flushAnimationFrames() {
+      let guard = 0;
+      while (rafQueue.length > 0 && guard < 10) {
+        const batch = rafQueue.splice(0, rafQueue.length);
+        batch.forEach((cb) => cb());
+        guard += 1;
+      }
+    }
+
+    function setAnchorOffset(el, offset) {
+      Object.defineProperty(el, 'offsetParent', {
+        configurable: true,
+        value: document.body,
+      });
+      Object.defineProperty(el, 'offsetTop', {
+        configurable: true,
+        get: () => offset.value,
+      });
+    }
+
+    beforeEach(() => {
+      originalRaf = window.requestAnimationFrame;
+      rafQueue = [];
+      window.requestAnimationFrame = jest.fn((cb) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      });
+    });
+
+    afterEach(() => {
+      window.requestAnimationFrame = originalRaf;
+    });
+
+    it('re-scrolls to ASCII, leading-digit, and percent-encoded non-ASCII anchors after change handlers shift layout', () => {
+      loadInstantClickFromBase();
+
+      const cases = [
+        {
+          href: 'http://localhost/alice/post-1#sub-title',
+          anchorName: 'sub-title',
+        },
+        {
+          href: 'http://localhost/alice/post-2#1-intro',
+          anchorName: '1-intro',
+        },
+        {
+          href: 'http://localhost/alice/post-3#%E6%97%A5%E6%9C%AC%E8%AA%9E',
+          anchorName: '日本語',
+        },
+      ];
+
+      cases.forEach(({ href, anchorName }, idx) => {
+        jest.advanceTimersByTime(150);
+        const link = document.createElement('a');
+        link.id = `anchor-link-${idx}`;
+        link.href = href;
+        document.getElementById('page-content').appendChild(link);
+
+        const offsetState = { value: 320 };
+        window.scrollTo.mockClear();
+        window.InstantClick.on('change', () => {
+          const anchor = document.querySelector(`[name="${anchorName}"].anchor`);
+          if (anchor) {
+            setAnchorOffset(anchor, offsetState);
+            offsetState.value = 640;
+          }
+        });
+
+        link.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        xhrInstances[0].respondWith(
+          200,
+          `<!DOCTYPE html><html><head><title>Anchor ${idx}</title></head><body>
+            <div id="page-content" data-current-page="stories-show">
+              <div id="page-route-change"></div>
+              <a name="${anchorName}" class="anchor"></a>
+            </div>
+          </body></html>`,
+        );
+
+        link.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, which: 1 }),
+        );
+        flushAnimationFrames();
+
+        expect(window.scrollTo).toHaveBeenLastCalledWith(0, 640);
+      });
+    });
+
+    it('cancels a pending delayed anchor re-scroll when another navigation starts before rAF fires', () => {
+      loadInstantClickFromBase();
+
+      const link1 = document.createElement('a');
+      link1.href = 'http://localhost/alice/post-1#sub-title';
+      document.getElementById('page-content').appendChild(link1);
+
+      link1.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      xhrInstances[0].respondWith(
+        200,
+        `<!DOCTYPE html><html><head><title>Post 1</title></head><body>
+          <div id="page-content" data-current-page="stories-show">
+            <div id="page-route-change"></div>
+            <a id="next-page-link" href="http://localhost/bob/post-2">Next</a>
+            <a name="sub-title" class="anchor"></a>
+          </div>
+        </body></html>`,
+      );
+      link1.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, which: 1 }),
+      );
+      expect(rafQueue.length).toBeGreaterThan(0);
+
+      // Advance past InstantClick's 100ms post-display preload cooldown
+      jest.advanceTimersByTime(150);
+
+      // Navigate to a second page (also containing a same-named anchor) before rAF flushes
+      const link2 = document.getElementById('next-page-link');
+      link2.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      xhrInstances[0].respondWith(
+        200,
+        `<!DOCTYPE html><html><head><title>Post 2</title></head><body>
+          <div id="page-content" data-current-page="stories-show">
+            <div id="page-route-change"></div>
+            <a name="sub-title" class="anchor"></a>
+          </div>
+        </body></html>`,
+      );
+      window.scrollTo.mockClear();
+      link2.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, which: 1 }),
+      );
+      const anchorOnPost2 = document.querySelector('[name="sub-title"].anchor');
+      setAnchorOffset(anchorOnPost2, { value: 900 });
+
+      // Post 2 had no hash, so it scrolled to 0; flushing Post 1's stale rAF must NOT scroll to 900
+      expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+      window.scrollTo.mockClear();
+      flushAnimationFrames();
+
+      expect(window.scrollTo).not.toHaveBeenCalled();
+    });
   });
 });

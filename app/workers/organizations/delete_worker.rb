@@ -24,10 +24,20 @@ module Organizations
       end
 
       audit_log(org, user)
+    rescue ActiveRecord::RecordNotDestroyed => e
+      org_id = org&.id || organization_id
+      user_id = user&.id || operator_id
+      record_failure(e, org_id, user_id)
+      Rails.error.report(e, context: { organization_id: org_id, user_id: user_id })
     rescue StandardError => e
-      ForemStatsClient.count("organizations.delete", 1,
-                             tags: ["action:failed", "organization_id:#{org.id}", "user_id:#{user.id}"])
-      Rails.error.report(e, context: { organization_id: org.id, user_id: user.id })
+      org_id = org&.id || organization_id
+      user_id = user&.id || operator_id
+      record_failure(e, org_id, user_id)
+      Rails.error.set_context(organization_id: org_id, user_id: user_id)
+      if defined?(Honeybadger::Agent) && ApplicationConfig["HONEYBADGER_API_KEY"].present?
+        Honeybadger.context({ organization_id: org_id, user_id: user_id })
+      end
+      raise
     end
 
     def audit_log(org, user)
@@ -40,6 +50,17 @@ module Organizations
           organization_id: org.id,
           organization_slug: org.slug
         },
+      )
+    end
+
+    private
+
+    def record_failure(error, organization_id, user_id)
+      ForemStatsClient.count("organizations.delete", 1,
+                             tags: ["action:failed", "organization_id:#{organization_id}", "user_id:#{user_id}"])
+      Rails.logger.error(
+        "Organizations::DeleteWorker failed for organization_id=#{organization_id} " \
+        "user_id=#{user_id}: #{error.class}: #{error.message}",
       )
     end
   end

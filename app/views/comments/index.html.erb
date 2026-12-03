@@ -23,10 +23,11 @@
     <meta name="twitter:description" content="<%= @commentable.description || t("views.comments.meta.og.description", site: community_name) %>">
 
     <% if @root_comment.present? %>
+      <% root_comment_preview = truncate(ForemNative.full_sanitize(@root_comment.processed_html)&.html_safe || strip_tags(@root_comment.processed_html), length: 50) %>
       <link rel="canonical" href="<%= app_url(@root_comment.path) %>" />
       <meta property="og:url" content="<%= app_url(@root_comment.path) %>" />
-      <meta property="og:title" content="<%= t("views.comments.meta.og.title_rel", root: truncate(strip_tags(@root_comment.processed_html), length: 50), site: community_name) %>" />
-      <meta name="twitter:title" content="<%= t("views.comments.meta.og.title_rel", root: truncate(strip_tags(@root_comment.processed_html), length: 50), site: community_name) %>">
+      <meta property="og:title" content="<%= t("views.comments.meta.og.title_rel", root: root_comment_preview, site: community_name) %>" />
+      <meta name="twitter:title" content="<%= t("views.comments.meta.og.title_rel", root: root_comment_preview, site: community_name) %>">
       <meta property="og:image" content="<%= Settings::General.main_social_image %>">
       <meta name="twitter:image:src" content="<%= Settings::General.main_social_image %>">
       <% if @root_comment.score < 0 || @commentable.score < 0 %>
@@ -80,7 +81,7 @@
             <% if @commentable.processed_html.size < 350 %>
               <%= sanitize_rendered_markdown(@commentable.processed_html) %>
             <% else %>
-              <%= truncate(sanitize(@commentable.processed_html, tags: []), length: 150) %>
+              <%= sanitized_text_preview(@commentable.processed_html, length: 150) %>
               <div class="pt-6">
                 <a class="crayons-btn crayons-btn--outlined" href="<%= @commentable.path %>"><%= t("views.comments.parent.read") %></a>
             <% end %>

@@ -1,6 +1,8 @@
 class SidebarsController < ApplicationController
   ACTIVE_DISCUSSION_LIMIT = 8
   RECENTLY_VIEWED_ARTICLE_LIMIT = 30
+  UPCOMING_EVENTS_LIMIT = Events::UpcomingSidebarEvents::LIMIT
+  ELEVATED_EVENTS_SIDEBAR_FLAG = Events::UpcomingSidebarEvents::FEATURE_FLAG
   layout false
 
   def show
@@ -8,15 +10,22 @@ class SidebarsController < ApplicationController
       get_active_discussions
       set_onboarding_checklist
     end
-    get_upcoming_events
+    get_upcoming_events if elevated_events_sidebar_enabled?
   end
 
   private
 
+  def elevated_events_sidebar_enabled?
+    Events::UpcomingSidebarEvents.enabled_for?(user: user_signed_in? ? current_user : nil)
+  end
+
   def get_upcoming_events
-    @upcoming_events = Rails.cache.fetch("upcoming_elevated_events", expires_in: 5.minutes) do
-      Event.published.elevated.includes(:page).where("end_time >= ?", Time.current).order(start_time: :asc).limit(5).to_a
-    end
+    result = Events::UpcomingSidebarEvents.call(
+      stream_embed_checker: ->(event) { helpers.sidebar_event_stream_embed_url(event).present? },
+    )
+    @upcoming_events = result.events
+    @featured_live_stream = result.featured_live_stream
+    @has_more_upcoming_events = result.has_more
   end
 
   def get_active_discussions

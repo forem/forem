@@ -59,6 +59,10 @@ class FeedConfig < ApplicationRecord
 
   ARCHIVE_TOP_LIMIT = 1000
   ARCHIVE_AGE_THRESHOLD = 2.days
+  ADMIN_DASHBOARD_SUMMARY_VERSION_CACHE_KEY = "admin/feed_configs/dashboard_summary/version/v1".freeze
+
+  after_commit :expire_admin_dashboard_summary_cache, on: %i[create destroy]
+  after_update_commit :expire_admin_dashboard_summary_cache_on_bucket_or_status_change
 
   scope :active, -> { where(archived: false) }
   scope :archived, -> { where(archived: true) }
@@ -133,6 +137,7 @@ class FeedConfig < ApplicationRecord
 
   def self.archive_stale_configs!
     cutoff = ARCHIVE_AGE_THRESHOLD.ago
+    archived_any = false
     TARGETING_BUCKETS.each do |bucket|
       bucket_scope = active.where(targeting_bucket: bucket)
       top_ids = bucket_scope
@@ -152,10 +157,17 @@ class FeedConfig < ApplicationRecord
           # Selection holds this same lock until its assignment commits. The
           # subsequent UPDATE gets a fresh snapshot of those assignments.
           locked_ids = batch.reorder(:id).lock.ids
-          stale_configs.where(id: locked_ids).update_all(archived: true, updated_at: Time.current)
+          updated = stale_configs.where(id: locked_ids).update_all(archived: true, updated_at: Time.current)
+          archived_any = true if updated.positive?
         end
       end
     end
+  ensure
+    expire_admin_dashboard_summary_cache if archived_any
+  end
+
+  def self.expire_admin_dashboard_summary_cache
+    Rails.cache.write(ADMIN_DASHBOARD_SUMMARY_VERSION_CACHE_KEY, SecureRandom.hex(8))
   end
 
   def self.select_for_feed(preferred_id: nil, user: nil, context_type: nil, targeting_bucket: nil)
@@ -400,6 +412,16 @@ class FeedConfig < ApplicationRecord
   end
 
   private
+
+  def expire_admin_dashboard_summary_cache
+    self.class.expire_admin_dashboard_summary_cache
+  end
+
+  def expire_admin_dashboard_summary_cache_on_bucket_or_status_change
+    return unless saved_change_to_archived? || saved_change_to_targeting_bucket?
+
+    self.class.expire_admin_dashboard_summary_cache
+  end
 
   def resolve_user_languages(user)
     languages = if user.respond_to?(:cached_languages)

@@ -75,6 +75,52 @@ RSpec.describe "/admin/member_manager/users" do
         get admin_users_path
         expect(filter_indicator).to be_nil
       end
+
+      it "preloads user organizations, bounds filter modal organizations, and avoids DISTINCT/N+1 queries",
+         :aggregate_failures do
+        stub_const("Admin::UsersController::ORGANIZATIONS_FILTER_LIMIT", 1)
+        stub_const("Admin::UsersController::USERS_PER_PAGE", 1)
+        org_a = create(:organization, name: "Alpha Org")
+        org_z = create(:organization, name: "Zulu Org")
+        create(:organization_membership, user: user, organization: org_a)
+        create(:organization_membership, user: admin, organization: org_z)
+
+        queries = []
+        subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
+          next if payload[:name] == "SCHEMA"
+
+          queries << payload[:sql]
+        end
+
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+          get admin_users_path, params: { organizations: [org_a.id.to_s, org_z.id.to_s] }
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(CGI.escapeHTML(org_a.name), CGI.escapeHTML(org_z.name))
+
+        per_user_org_queries = queries.select do |sql|
+          sql.include?('FROM "organizations" INNER JOIN "organization_memberships"')
+        end
+        expect(per_user_org_queries).to be_empty
+
+        distinct_user_queries = queries.grep(/SELECT DISTINCT "users"|COUNT\(DISTINCT "users"\."id"\)/)
+        expect(distinct_user_queries).to be_empty
+
+        bounded_count_queries = queries.grep(/SELECT COUNT\(\*\) FROM \(SELECT 1 AS one FROM "users".*LIMIT/)
+        expect(bounded_count_queries.size).to eq(1)
+
+        user_list_queries = queries.select do |sql|
+          sql.include?('FROM "users"') &&
+            sql.include?('FROM "organization_memberships"') &&
+            sql.include?('ORDER BY "users"."created_at" DESC')
+        end
+        expect(user_list_queries).not_to be_empty
+        expect(user_list_queries.join(" ")).not_to include('"users".*', "encrypted_password", "secret")
+
+        org_filter_queries = queries.select { |sql| sql.include?('ORDER BY "organizations"."name" DESC') }
+        expect(org_filter_queries).to all(include('SELECT "organizations"."id", "organizations"."name"'))
+      end
     end
   end
 
@@ -853,6 +899,53 @@ RSpec.describe "/admin/member_manager/users" do
     end
   end
 
+  describe "PATCH /admin/member_manager/users/:id/update_profile" do
+    let(:upload) { fixture_file_upload("800x600.png", "image/png") }
+
+    before { user.update!(profile_image: upload) }
+
+    it "leaves the image in place on a text-only edit by an admin", :aggregate_failures do
+      sign_in create(:user, :admin)
+      previous_image = user[:profile_image]
+
+      patch update_profile_admin_user_path(user), params: { user: { name: "Updated Name" } }
+
+      expect(user.reload.name).to eq("Updated Name")
+      expect(user[:profile_image]).to eq(previous_image)
+    end
+
+    it "does not show image controls to an admin", :aggregate_failures do
+      sign_in create(:user, :admin)
+
+      get admin_user_path(user)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include('name="user[profile_image]"', 'name="user[remove_profile_image]"')
+    end
+
+    it "does not let an admin replace or remove an image", :aggregate_failures do
+      sign_in create(:user, :admin)
+      previous_image = user[:profile_image]
+      replacement = fixture_file_upload("podcast.png", "image/png")
+
+      [{ profile_image: replacement }, { remove_profile_image: "1" }].each do |attributes|
+        expect do
+          patch update_profile_admin_user_path(user), params: { user: attributes }
+        end.to raise_error(Pundit::NotAuthorizedError)
+      end
+
+      expect(user.reload[:profile_image]).to eq(previous_image)
+    end
+
+    it "leaves the image unchanged if no image action is selected" do
+      expect do
+        patch update_profile_admin_user_path(user), params: {
+          user: { profile_image: "", remove_profile_image: "0" }
+        }
+      end.not_to change { user.reload[:profile_image] }
+    end
+  end
+
   describe "audit log creation" do
     before { Audit::Subscribe.listen :moderator }
 
@@ -863,6 +956,44 @@ RSpec.describe "/admin/member_manager/users" do
       expect(log.category).to eq(AuditLog::MODERATOR_AUDIT_LOG_CATEGORY)
       expect(log.user_id).to eq(admin.id)
       expect(log.data).to include("action" => action, "target_user_id" => user.id, **expected_data.stringify_keys)
+    end
+
+    it "records the old and new image references when a super admin replaces the image", :aggregate_failures do
+      user.update!(profile_image: fixture_file_upload("800x600.png", "image/png"))
+      previous_image = user[:profile_image]
+
+      patch update_profile_admin_user_path(user), params: {
+        user: { profile_image: fixture_file_upload("podcast.png", "image/png") }
+      }
+
+      expect(response).to redirect_to(admin_user_path(user))
+      current_image = user.reload[:profile_image]
+      expect(current_image).to be_present
+      expect(current_image).not_to eq(previous_image)
+      changes = "profile_image: '#{previous_image}' -> '#{current_image}'"
+      expect_moderator_log("update_profile", changes: include(changes))
+      expect(user.notes.last.content).to include(changes)
+    end
+
+    it "records the old image reference when a super admin resets the image", :aggregate_failures do
+      user.update!(profile_image: fixture_file_upload("800x600.png", "image/png"))
+      previous_image = user[:profile_image]
+
+      patch update_profile_admin_user_path(user), params: { user: { remove_profile_image: "1" } }
+
+      expect(response).to redirect_to(admin_user_path(user))
+      expect(user.reload[:profile_image]).to be_blank
+      changes = "profile_image: '#{previous_image}' -> (blank)"
+      expect_moderator_log("update_profile", changes: include(changes))
+      expect(user.notes.last.content).to include(changes)
+    end
+
+    it "does not audit a rejected image upload" do
+      expect do
+        patch update_profile_admin_user_path(user), params: {
+          user: { profile_image: fixture_file_upload("article_published.txt", "text/plain") }
+        }
+      end.not_to change(AuditLog, :count)
     end
 
     it "creates audit log records for email, profile, reputation, and max_score actions", :aggregate_failures do
@@ -1112,6 +1243,148 @@ RSpec.describe "/admin/member_manager/users" do
       get "#{admin_user_path(blocked_user.id)}?tab=blocks&filter=blocked_by"
       expect(response).to be_successful
       expect(response.body).to include(CGI.escapeHTML(user.name))
+    end
+  end
+
+  describe "Admin::UsersController#show query bounds and tab scoping" do
+    let(:capture_sql) do
+      lambda do |&block|
+        queries = []
+        subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
+          next if payload[:name] == "SCHEMA"
+
+          queries << payload[:sql]
+        end
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record", &block)
+        queries
+      end
+    end
+
+    it "bounds and memoizes admin delete activity limit checks on show", :aggregate_failures do
+      # A non-super admin evaluates the activity limit in both admin_delete? and the delete form.
+      user.id
+      sign_in create(:user, :admin)
+      queries = capture_sql.call { get admin_user_path(user.id) }
+
+      expect(response).to be_successful
+      article_count_queries = queries.select { |sql| sql.include?('FROM "articles"') && sql.include?("COUNT(*)") }
+      comment_count_queries = queries.select { |sql| sql.include?('FROM "comments"') && sql.include?("COUNT(*)") }
+      expect(article_count_queries.size).to eq(1)
+      expect(article_count_queries.first).to include("LIMIT")
+      expect(comment_count_queries.size).to eq(1)
+      expect(comment_count_queries.first).to include("LIMIT")
+    end
+
+    it "counts valid flags beyond the displayed flag rows on the flags tab", :aggregate_failures do
+      stub_const("Admin::UsersController::TAB_RECORDS_LIMIT", 1)
+      create(:reaction, category: "vomit", reactable: user, user: admin, status: "valid",
+                        created_at: 2.days.ago)
+      create(:reaction, category: "vomit", reactable: user, user: create(:user, :admin), status: "invalid")
+
+      get "#{admin_user_path(user.id)}?tab=flags"
+
+      expect(response).to be_successful
+      flag_card = Nokogiri::HTML(response.body).css("span[title]")
+        .detect { |node| node["title"] == I18n.t("views.moderations.actions.vomit") }
+      expect(flag_card&.at_css(".fs-s")&.text&.strip).to eq("1")
+    end
+
+    it "loads content flags via indexed joins with trimmed preloads and no comment N+1s on the flags tab",
+       :aggregate_failures do
+      flagged_article = create(:article, user: user, title: "Flagged Post", with_tags: false, with_main_image: false)
+      target_a = create(:article, title: "Target Post A", with_tags: false, with_main_image: false)
+      target_b = create(:article, title: "Target Post B", with_tags: false, with_main_image: false)
+      comment_a = create(:comment, user: user, commentable: target_a)
+      comment_b = create(:comment, user: user, commentable: target_b)
+
+      create(:reaction, category: "vomit", reactable: flagged_article, user: admin, status: "valid",
+                        created_at: 2.hours.ago)
+      create(:reaction, category: "vomit", reactable: comment_a, user: admin, status: "valid",
+                        created_at: 1.hour.ago)
+      create(:reaction, category: "vomit", reactable: comment_b, user: admin, status: "valid",
+                        created_at: 3.hours.ago)
+      create(:reaction, category: "vomit", reactable: user, user: admin, status: "valid")
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=flags" }
+
+      expect(response).to be_successful
+      expect(response.body).to include("Flagged Post", "Target Post A", "Target Post B")
+      expect(response.body.index("Target Post A")).to be < response.body.index("Flagged Post")
+      expect(response.body.index("Flagged Post")).to be < response.body.index("Target Post B")
+
+      reaction_queries = queries.select { |sql| sql.include?('FROM "reactions"') }
+      expect(reaction_queries).to all(satisfy { |sql| sql.exclude?("category ||") })
+      expect(reaction_queries.select { |sql| sql.include?("COUNT(*)") }).to be_empty
+
+      article_selects = queries.select { |sql| sql.include?('FROM "articles"') && sql.exclude?("COUNT(*)") }
+      expect(article_selects.size).to eq(2)
+      expect(article_selects).to all(satisfy { |sql| sql.exclude?('"articles".*') })
+
+      comment_selects = queries.select { |sql| sql.include?('FROM "comments"') && sql.exclude?("COUNT(*)") }
+      expect(comment_selects.size).to eq(1)
+      expect(comment_selects.first).not_to include('"comments".*')
+    end
+
+    it "loads published articles in one published_at-ordered query on the articles tab", :aggregate_failures do
+      published_article = create(:article, user: user, title: "Published Post", published: true, with_tags: false)
+      draft_article = create(:article, user: user, title: "Draft Post", published: false, with_tags: false)
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=articles" }
+
+      expect(response).to be_successful
+      expect(response.body).to include(published_article.title)
+      expect(response.body).not_to include(draft_article.title)
+      article_selects = queries.select { |sql| sql.include?('FROM "articles"') && sql.include?("ORDER BY") }
+      expect(article_selects.size).to eq(1)
+      expect(article_selects.first).to include('"articles"."published_at" DESC')
+    end
+
+    it "loads recent email messages in one column-trimmed query without COUNT(*) on the emails tab",
+       :aggregate_failures do
+      email = create(:email_message, user: user, subject: "Welcome Email", sent_at: 1.day.ago)
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=emails" }
+
+      expect(response).to be_successful
+      expect(response.body).to include(email.subject)
+      email_queries = queries.select { |sql| sql.include?('FROM "ahoy_messages"') }
+      expect(email_queries.size).to eq(1)
+      expect(email_queries.first).not_to include("COUNT(*)")
+      expect(email_queries.first).not_to include('"ahoy_messages".*')
+    end
+
+    it "skips exact COUNT(*) queries when reactions fit on a single page", :aggregate_failures do
+      article = create(:article, title: "Bounded Reaction Post", with_tags: false)
+      create(:reaction, user: user, reactable: article, category: "like", status: "valid")
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=reactions" }
+
+      expect(response).to be_successful
+      expect(response.body).to include("Bounded Reaction Post")
+      reaction_counts = queries.select { |sql| sql.include?('FROM "reactions"') && sql.include?("COUNT(*)") }
+      expect(reaction_counts).to be_empty
+    end
+
+    it "keeps page 41 reachable via lookahead when there are 1,001 reactions", :aggregate_failures do
+      oldest_article = create(:article, title: "Oldest Bounded Reaction", with_tags: false)
+      base_time = 2.hours.ago
+      rows = Array.new(1_001) do |i|
+        {
+          user_id: user.id, reactable_id: oldest_article.id + i, reactable_type: "Article",
+          category: "like", status: "valid", created_at: base_time + i.seconds, updated_at: base_time + i.seconds
+        }
+      end
+      Reaction.insert_all!(rows)
+
+      queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=reactions&page=40" }
+      expect(response).to be_successful
+      expect(response.body).to include("page=41")
+      expect(queries.select { |sql| sql.include?('FROM "reactions"') && sql.include?("COUNT(*)") }).to be_empty
+
+      get "#{admin_user_path(user.id)}?tab=reactions&page=41"
+      expect(response).to be_successful
+      expect(response.body).to include("Oldest Bounded Reaction")
+      expect(response.body).not_to include("page=42")
     end
   end
 end
