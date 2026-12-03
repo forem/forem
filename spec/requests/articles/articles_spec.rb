@@ -415,6 +415,22 @@ RSpec.describe "Articles" do
         expect(response.body).not_to include("summary-stats")
       end
 
+      it "renders a Draft badge and empty state after a canceled scheduled post passes its scheduled date",
+         :aggregate_failures do
+        scheduled = create(:article, user: user, published: true, published_at: 1.day.from_now, with_tags: false)
+        Articles::Unpublish.call(user, scheduled)
+
+        Timecop.travel(2.days.from_now) do
+          get "#{scheduled.path}/stats"
+
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("Draft")
+          expect(response.body).to include('data-testid="never-published-stats-notice"')
+          expect(response.body).not_to include("summary-stats")
+          expect(response.body).not_to include("Unpublished")
+        end
+      end
+
       it "only sets data-organization-id when the viewer is an active member of the organization",
          :aggregate_failures do
         org = create(:organization)

@@ -262,16 +262,18 @@ class AnalyticsService
     owner_scope = Article.from_subforem.where("#{user_or_org.class.name.downcase}_id" => user_or_org.id)
     if @article_id
       @article_data = owner_scope.where(id: @article_id)
-      row = @article_data.pick(:id, :user_id, :published_at, :created_at)
+      article = @article_data.select(
+        :id, :user_id, :published, :published_at, :created_at,
+        :nth_published_by_author, :page_views_count, :reactions_count, :comments_count
+      ).first
 
       # check article_id belongs to the user/org
-      raise ArgumentError, I18n.t("services.analytics_service.no_stats") unless row
+      raise ArgumentError, I18n.t("services.analytics_service.no_stats") unless article
 
-      id, user_id, published_at, created_at = row
-      @article_ids = [id]
-      @author_ids = [user_id]
-      @article_published_at = published_at
-      @article_created_at = created_at
+      @article_ids = [article.id]
+      @author_ids = [article.user_id]
+      @article_published_at = article.ever_published? ? article.published_at : nil
+      @article_created_at = article.created_at
     else
       @article_data = owner_scope.ever_published
       @article_ids = @article_data.ids
@@ -805,15 +807,17 @@ class AnalyticsService
   end
 
   def article_floor_at
-    return article_published_at if article_published_at && article_published_at <= Time.current
-
-    article_created_at
+    article_published_at || article_created_at
   end
 
   def article_published_at
     return @article_published_at if defined?(@article_published_at)
 
-    @article_published_at = Article.where(id: article_id).pick(:published_at)
+    article = Article.select(
+      :id, :published, :published_at, :nth_published_by_author,
+      :page_views_count, :reactions_count, :comments_count
+    ).find_by(id: article_id)
+    @article_published_at = article&.ever_published? ? article.published_at : nil
   end
 
   def article_created_at

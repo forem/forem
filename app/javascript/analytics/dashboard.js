@@ -766,6 +766,7 @@ export function initCharts({ organizationId, articleId }) {
   const weekButton = document.getElementById('week-button');
   const monthButton = document.getElementById('month-button');
   const infinityButton = document.getElementById('infinity-button');
+  if (!weekButton || !monthButton || !infinityButton) return;
 
   // Replace elements to remove all old event listeners cleanly
   const newWeek = weekButton.cloneNode(true);

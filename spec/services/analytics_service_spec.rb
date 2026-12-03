@@ -725,5 +725,24 @@ RSpec.describe AnalyticsService, type: :service do
         ArgumentError, I18n.t("services.analytics_service.no_stats")
       )
     end
+
+    it "treats a canceled scheduled post as never published even after its scheduled date passes",
+       :aggregate_failures do
+      scheduled = create(:article, user: user, organization: org, published: true,
+                                   published_at: 1.day.from_now, with_tags: false, with_main_image: false)
+      scheduled.update_columns(created_at: 3.days.ago)
+      Articles::Unpublish.call(user, scheduled)
+
+      Timecop.travel(2.days.from_now) do
+        expect(scheduled.reload.published_at).to be <= Time.current
+        expect(scheduled.ever_published?).to be(false)
+        expect(Article.ever_published.where(id: scheduled.id)).to be_empty
+        expect(described_class.new(user).totals.dig(:page_views, :total)).to eq(0)
+        expect(described_class.new(org).totals.dig(:page_views, :total)).to eq(0)
+
+        article_service = described_class.new(user, article_id: scheduled.id, default_start_to_floor: true)
+        expect(article_service.start_date_floor).to eq(scheduled.created_at.to_date)
+      end
+    end
   end
 end
