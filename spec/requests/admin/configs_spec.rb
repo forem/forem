@@ -67,32 +67,44 @@ RSpec.describe "/admin/customization/config" do
           allow(Authentication::Providers).to receive(:available).and_return([provider])
         end
 
-        it "updates enabled authentication providers" do
+        it "updates authentication providers, domain allow-list, email auth, and invite-only settings",
+           :aggregate_failures do
           post admin_settings_authentications_path, params: {
             settings_authentication: {
               "#{provider}_key": "someKey",
               "#{provider}_secret": "someSecret",
-              auth_providers_to_enable: provider
+              auth_providers_to_enable: provider,
+              allowed_registration_email_domains: "dev.to, forem.com, forem.dev",
+              display_email_domain_allow_list_publicly: true,
+              allow_email_password_registration: true,
+              invite_only_mode: true
             }
           }
           expect(Settings::Authentication.providers).to eq([provider])
-        end
+          expect(Settings::Authentication.allowed_registration_email_domains).to eq(%w[dev.to forem.com forem.dev])
+          expect(Settings::Authentication.display_email_domain_allow_list_publicly).to be(true)
+          expect(Settings::Authentication.allow_email_password_registration).to be(true)
+          expect(Settings::Authentication.allow_email_password_login).to be(true)
+          expect(Settings::Authentication.invite_only_mode).to be(true)
 
-        it "strips empty elements" do
-          enabled = "#{provider}, '', nil"
+          Settings::Authentication.providers = []
           post admin_settings_authentications_path, params: {
             settings_authentication: {
               "#{provider}_key": "someKey",
               "#{provider}_secret": "someSecret",
-              auth_providers_to_enable: enabled
+              auth_providers_to_enable: "#{provider}, '', nil",
+              allowed_registration_email_domains: "dev.to, foremcom, forem.dev",
+              allow_email_password_registration: false,
+              invite_only_mode: false
             }
           }
           expect(Settings::Authentication.providers).to eq([provider])
-        end
+          expect(Settings::Authentication.allowed_registration_email_domains).not_to eq(%w[dev.to foremcom forem.dev])
+          expect(Settings::Authentication.allow_email_password_registration).to be(false)
+          expect(Settings::Authentication.allow_email_password_login).to be(true)
+          expect(Settings::Authentication.invite_only_mode).to be(false)
 
-        it "does not update enabled authentication providers if any associated key missing" do
           allow(Settings::Authentication).to receive(:"#{provider}_secret").and_return(nil)
-
           post admin_settings_authentications_path, params: {
             settings_authentication: {
               "#{provider}_key": "someKey",
@@ -101,34 +113,6 @@ RSpec.describe "/admin/customization/config" do
             }
           }
           expect(Settings::Authentication.providers).to eq([])
-        end
-
-        it "updates domain allow-list, email authentication, and invite-only settings", :aggregate_failures do
-          post admin_settings_authentications_path, params: {
-            settings_authentication: {
-              allowed_registration_email_domains: "dev.to, forem.com, forem.dev",
-              display_email_domain_allow_list_publicly: true,
-              allow_email_password_registration: true,
-              invite_only_mode: true
-            }
-          }
-          expect(Settings::Authentication.allowed_registration_email_domains).to eq(%w[dev.to forem.com forem.dev])
-          expect(Settings::Authentication.display_email_domain_allow_list_publicly).to be(true)
-          expect(Settings::Authentication.allow_email_password_registration).to be(true)
-          expect(Settings::Authentication.allow_email_password_login).to be(true)
-          expect(Settings::Authentication.invite_only_mode).to be(true)
-
-          post admin_settings_authentications_path, params: {
-            settings_authentication: {
-              allowed_registration_email_domains: "dev.to, foremcom, forem.dev",
-              allow_email_password_registration: false,
-              invite_only_mode: false
-            }
-          }
-          expect(Settings::Authentication.allowed_registration_email_domains).not_to eq(%w[dev.to foremcom forem.dev])
-          expect(Settings::Authentication.allow_email_password_registration).to be(false)
-          expect(Settings::Authentication.allow_email_password_login).to be(true)
-          expect(Settings::Authentication.invite_only_mode).to be(false)
         end
       end
 
@@ -385,24 +369,18 @@ RSpec.describe "/admin/customization/config" do
       describe "SMTP configs" do
         after { Settings::SMTP.clear_cache }
 
-        it "updates appropriate SMTP configs" do
-          expected_handle = { "address" => "smtp.example.com", "port" => "1234" }
+        it "updates and unsets SMTP configs back to defaults", :aggregate_failures do
           post admin_settings_smtp_settings_path, params: {
-            settings_smtp: expected_handle
+            settings_smtp: { "address" => "smtp.example.com", "port" => "1234" }
           }
           expect(Settings::SMTP.address).to eq("smtp.example.com")
           expect(Settings::SMTP.port).to eq(1234)
-        end
 
-        it "unsets appropriate SMTP config, and apply default value if applicable" do
           default_address = ApplicationConfig["SMTP_ADDRESS"].presence
           default_port = (ApplicationConfig["SMTP_PORT"].presence || 25).to_i
-          expected_handle = { "address" => "", "port" => "" }
-
           post admin_settings_smtp_settings_path, params: {
-            settings_smtp: expected_handle
+            settings_smtp: { "address" => "", "port" => "" }
           }
-
           expect(Settings::SMTP.address).to eq(default_address)
           expect(Settings::SMTP.port).to eq(default_port)
         end
@@ -437,21 +415,7 @@ RSpec.describe "/admin/customization/config" do
       end
 
       describe "User Experience" do
-        it "updates the sticky feed duration, traffic percentage, and repeat interval" do
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: {
-              feed_config_sticky_hours: 24,
-              feed_config_sticky_percentage: 75,
-              feed_config_repeat_visit_minutes: 45
-            }
-          }
-          expect(response).to have_http_status(:ok)
-          expect(Settings::UserExperience.feed_config_sticky_hours).to eq(24)
-          expect(Settings::UserExperience.feed_config_sticky_percentage).to eq(75)
-          expect(Settings::UserExperience.feed_config_repeat_visit_minutes).to eq(45)
-        end
-
-        it "updates feed, score, visibility, directory, and brand color settings and rejects invalid hex values",
+        it "updates sticky feed, score, visibility, directory, and brand color settings and rejects invalid hex values",
            :aggregate_failures do
           allow(Settings::UserExperience).to receive(:public).and_call_original
           default_directory = Settings::UserExperience.get_default(:display_in_directory)
@@ -460,6 +424,8 @@ RSpec.describe "/admin/customization/config" do
           expect do
             post admin_settings_user_experiences_path, params: {
               settings_user_experience: {
+                feed_config_sticky_hours: 24, feed_config_sticky_percentage: 75,
+                feed_config_repeat_visit_minutes: 45,
                 feed_style: "basic", feed_strategy: "large_forem_experimental",
                 tag_feed_minimum_score: 3, home_feed_minimum_score: 5,
                 primary_brand_color_hex: "#0a0a0a", public: true,
@@ -469,6 +435,10 @@ RSpec.describe "/admin/customization/config" do
           end.to change(Settings::UserExperience, :display_in_directory).from(default_directory).to(false)
             .and change(Settings::UserExperience, :award_tag_minimum_score).from(default_award_score).to(200)
 
+          expect(response).to have_http_status(:ok)
+          expect(Settings::UserExperience.feed_config_sticky_hours).to eq(24)
+          expect(Settings::UserExperience.feed_config_sticky_percentage).to eq(75)
+          expect(Settings::UserExperience.feed_config_repeat_visit_minutes).to eq(45)
           expect(Settings::UserExperience.feed_style).to eq("basic")
           expect(Settings::UserExperience.feed_strategy).to eq("large_forem_experimental")
           expect(Settings::UserExperience.tag_feed_minimum_score).to eq(3)
