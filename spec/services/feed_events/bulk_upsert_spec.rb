@@ -3,6 +3,7 @@ require "rails_helper"
 RSpec.describe FeedEvents::BulkUpsert, type: :service do
   let(:user) { create(:user) }
   let(:second_user) { create(:user) }
+  let(:article_positions) { 1.step }
 
   before do
     allow(FeedEvents::FeedbackWorker).to receive(:perform_async) do |ids|
@@ -10,12 +11,64 @@ RSpec.describe FeedEvents::BulkUpsert, type: :service do
     end
   end
 
+  def insert_users(count)
+    now = Time.current
+    token = SecureRandom.hex(4)
+    rows = Array.new(count) do |i|
+      username = "feed_upsert_user_#{token}_#{i}"
+      {
+        name: "Feed Upsert User #{token} #{i}",
+        username: username,
+        email: "#{username}@example.com",
+        registered: true,
+        created_at: now,
+        updated_at: now
+      }
+    end
+    ids = User.insert_all!(rows, returning: %i[id]).rows.flatten
+    User.where(id: ids).order(:id).to_a
+  end
+
+  def insert_articles(count, user:)
+    now = Time.current
+    rows = Array.new(count) do
+      { user_id: user.id, published: true, created_at: now, updated_at: now }
+    end
+    ids = Article.insert_all!(rows, returning: %i[id]).rows.flatten
+    Article.where(id: ids).order(:id).to_a
+  end
+
+  def create(name, *traits, **options)
+    if traits.empty?
+      return insert_users(1).first if name == :user && options.empty?
+      if name == :article && (options.keys - %i[user with_tags]).empty?
+        return insert_articles(1, user: options.fetch(:user) { user }).first
+      end
+    end
+
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    if traits.empty? && name == :article && (options.keys - %i[user with_tags]).empty?
+      return insert_articles(amount, user: options.fetch(:user) { user })
+    end
+
+    super
+  end
+
   def feed_event(**attributes)
-    build(:feed_event, **attributes).attributes
+    FeedEvent.new(
+      article_position: article_positions.next,
+      category: :impression,
+      context_type: FeedEvent::CONTEXT_TYPE_HOME,
+      **attributes,
+    ).attributes
   end
 
   context "when there are no duplicates in the list or database" do
     let(:articles) { create_list(:article, 5) }
+    let(:feed_config) { create(:feed_config) }
     let(:feed_events_data) do
       articles
         .map
@@ -25,34 +78,22 @@ RSpec.describe FeedEvents::BulkUpsert, type: :service do
             user: user,
             article_position: index + 1,
             category: :impression,
-            context_type: FeedEvent::CONTEXT_TYPE_HOME
+            context_type: FeedEvent::CONTEXT_TYPE_HOME,
+            feed_config_id: index.zero? ? feed_config.id : nil
           }
         end
     end
 
-    it "inserts all the feed events" do
+    it "inserts all feed events and updates article and feed config counters", :aggregate_failures do
+      allow(FeedEvent).to receive(:bulk_update_counters_by_article_id)
+      allow(FeedEvent).to receive(:bulk_update_counters_by_feed_config_id)
+
       expect { described_class.call(feed_events_data) }.to change(FeedEvent, :count).by(5)
       expect(FeedEvent.pluck(:article_id, :user_id, :category)).to match_array(
         articles.map { |article| [article.id, user.id, "impression"] },
       )
-    end
-
-    it "calls bulk_update_counters_by_article_id for article ids" do
-      allow(FeedEvent).to receive(:bulk_update_counters_by_article_id)
-      described_class.call(feed_events_data)
       expect(FeedEvent).to have_received(:bulk_update_counters_by_article_id).with(match_array(articles.map(&:id)))
-    end
-
-    it "calls bulk_update_counters_by_feed_config_id for feed_config_ids" do
-      feed_config = create(:feed_config)
-      events_with_config = feed_events_data.map { |event| event.merge(feed_config_id: feed_config.id) }
-      allow(FeedEvent).to receive(:bulk_update_counters_by_feed_config_id)
-
-      described_class.call(events_with_config)
-
-      expect(FeedEvent).to have_received(:bulk_update_counters_by_feed_config_id).with(
-        [feed_config.id],
-      )
+      expect(FeedEvent).to have_received(:bulk_update_counters_by_feed_config_id).with([feed_config.id])
     end
   end
 
@@ -168,8 +209,8 @@ RSpec.describe FeedEvents::BulkUpsert, type: :service do
     end
 
     before do
-      deleted_article.destroy
-      deleted_user.destroy
+      deleted_article.delete
+      deleted_user.delete
     end
 
     it "filters them out to prevent foreign key violations" do
@@ -396,8 +437,9 @@ RSpec.describe FeedEvents::BulkUpsert, type: :service do
     let!(:concurrent_articles) { create_list(:article, 2, user: concurrent_user, with_tags: false) }
 
     after do
-      concurrent_articles.each(&:destroy!)
-      concurrent_user.destroy!
+      FeedEvent.where(article_id: concurrent_articles.map(&:id)).delete_all
+      Article.where(id: concurrent_articles.map(&:id)).delete_all
+      User.where(id: concurrent_user.id).delete_all
     end
 
     it "enqueues feedback only after a caller's transaction commits" do
