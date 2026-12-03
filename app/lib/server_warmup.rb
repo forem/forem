@@ -106,7 +106,6 @@ module ServerWarmup
     "articles/_single_story" => [
       %i[featured story],
       %i[featured feed_style_preference show_organization story],
-      %i[curation_view featured story],
       %i[featured pinned story],
     ],
     "articles/_article_item" => [

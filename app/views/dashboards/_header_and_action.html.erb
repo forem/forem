@@ -15,6 +15,9 @@
           <option value="/dashboard/following_organizations" <%= "selected" if dashboard_state == "following_organizations" %>><%= t("views.dashboard.actions.following_orgs") %></option>
           <option value="<%= dashboard_analytics_path %>" <%= "selected" if dashboard_state == "analytics" %>><%= t("views.dashboard.actions.analytics") %></option>
           <option value="/dashboard/feed_imports" <%= "selected" if dashboard_state == "feed_imports" %>><%= t("views.dashboard.actions.feed_imports") %></option>
+          <% if FeatureFlag.enabled?(:community_favorites) %>
+            <option value="<%= dashboard_gems_path %>" <%= "selected" if dashboard_state == "gems" %>><%= t("views.dashboard.actions.gems") %></option>
+          <% end %>
           <option value="/dashboard/hidden_tags" <%= "selected" if dashboard_state == "hidden_tags" %>><%= t("views.dashboard.actions.hidden_tags") %></option>
           <option value="<%= agent_sessions_path %>" <%= "selected" if dashboard_state == "agent_sessions" %>><%= t("views.dashboard.actions.agent_sessions") %></option>
           <% if current_user&.can_manage_embed_pages? %>
@@ -78,6 +81,14 @@
               <%= t("views.dashboard.actions.feed_imports") %>
             </a>
           </li>
+
+          <% if FeatureFlag.enabled?(:community_favorites) %>
+            <li>
+              <a class="crayons-link crayons-link--block <%= "crayons-link--current" if dashboard_state == "gems" %>" href="<%= dashboard_gems_path %>">
+                <%= t("views.dashboard.actions.gems") %>
+              </a>
+            </li>
+          <% end %>
 
           <li>
             <a class="crayons-link crayons-link--block js-hidden-tags-link <%= "crayons-link--current" if dashboard_state == "hidden_tags" %>" href="/dashboard/hidden_tags">
