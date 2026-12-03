@@ -82,7 +82,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     describe "POST /segments" do
       post "Create a manually managed audience segment" do
         tags "segments"
-        description "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add users, review the roster, then explicitly approve the draft."
+        description "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add members in batches of up to 10,000, review the draft summary, then explicitly approve it."
         operationId "createSegment"
         produces "application/json"
         consumes "application/json"
@@ -140,7 +140,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     describe "GET /segments/:id" do
       get "A manually managed audience segment" do
         tags "segments"
-        description "Retrieve the segment and its user count. For a draft, save the review_token from this response before reviewing every page of /api/segments/{id}/users. Submit that same token for approval. Automatic segments are not returned."
+        description "Retrieve segment metadata, including the exact member count. For drafts and approved segments, this summary does not enumerate or count roster rows. A draft also includes a review_token: save it before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned."
         operationId "getSegment"
         produces "application/json"
         consumes "application/json"
@@ -201,7 +201,8 @@ The endpoint supports pagination, and each page will contain `30` segments by de
         description "Delete an audience segment specified by ID.
 
 ### Constraints:
-- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards."
+- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.
+- Only empty drafts can be deleted. First remove members in batches of up to 10,000 via remove_users. Approved segments cannot be deleted."
         operationId "deleteSegment"
         produces "application/json"
         consumes "application/json"
@@ -246,7 +247,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
           run_test!
         end
 
-        response "409", "Audience segment could not be deleted" do
+        response "409", "Audience segment in use, or draft still has members" do
           let(:"api-key") { admin_api_secret.secret }
           let(:id) { segment.id }
           let(:billboard) { create(:billboard, published: true, approved: true) }
@@ -265,7 +266,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
           let(:segment) { create(:audience_segment, review_state: :draft) }
           let(:id) do
             segment.users << users
-            segment.approve!(review_token: segment.review_token)
+            segment.approve!(review_token: segment.reload.review_token)
             segment.id
           end
 
@@ -278,7 +279,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
   path "/api/segments/{id}/approve" do
     put "Approve a reviewed manual audience segment" do
       tags "segments"
-      description "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. First save the token from the draft detail response, then review the paginated user list. If the draft changed, fetch the detail again and review the new roster before retrying. Approved segments are available for targeting and their membership cannot be edited."
+      description "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited."
       operationId "approveSegment"
       produces "application/json"
       consumes "application/json"
@@ -289,7 +290,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
       let(:segment) { create(:audience_segment, review_state: :draft, users: users) }
       let(:id) { segment.id }
       let(:"api-key") { admin_api_secret.secret }
-      let(:approval) { { review_token: segment.review_token } }
+      let(:approval) { { review_token: segment.reload.review_token } }
 
       response "200", "The approved audience segment" do
         schema "$ref": "#/components/schemas/Segment"
@@ -328,6 +329,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
         parameter name: :id, in: :path, required: true,
                   description: "Unique segment numerical ID.",
                   schema: id_schema
+        parameter "$ref": "#/components/parameters/pageParam"
         parameter "$ref": "#/components/parameters/perPageParam30to1000"
 
         response "200", "A List of users in the audience segment" do

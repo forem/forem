@@ -82,7 +82,7 @@ RSpec.describe "/admin/emails" do
       draft = create(:audience_segment, review_state: :draft)
       approved = create(:audience_segment, review_state: :draft)
       approved.segmented_users.create!(user: admin_user)
-      approved.approve!(review_token: approved.review_token)
+      approved.approve!(review_token: approved.reload.review_token)
 
       get new_admin_email_path
       options = Nokogiri::HTML(response.body).css("#audience_segment_select option").pluck("value")

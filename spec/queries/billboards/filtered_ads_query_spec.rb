@@ -156,7 +156,7 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       expect(query.call(in_segment)).not_to include(reviewed)
       expect(filter_billboards(user_signed_in: true, user_id: in_segment)).not_to include(reviewed)
 
-      segment.approve!(review_token: segment.review_token)
+      segment.approve!(review_token: segment.reload.review_token)
       expect(query.call(in_segment)).to include(reviewed)
       expect(query.call(not_in_segment)).not_to include(reviewed)
       expect(filter_billboards(user_signed_in: true, user_id: in_segment)).to include(reviewed)

@@ -321,7 +321,7 @@ RSpec.describe Email, type: :model do
       expect(email).not_to be_valid
       expect(email.errors[:base]).to include(I18n.t("models.audience_segment.unavailable_for_targeting"))
 
-      draft.approve!(review_token: draft.review_token)
+      draft.approve!(review_token: draft.reload.review_token)
       expect(build(:email, status: :active, audience_segment_id: draft.id)).to be_valid
     end
 

@@ -36,7 +36,7 @@ RSpec.describe AudienceSegment do
     it "requires a fresh review even when a membership change preserves the count" do
       replacement = create(:user)
       SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id])
-      token = draft.review_token
+      token = draft.reload.review_token
       SegmentedUsers::BulkDelete.call(draft, user_ids: [member.id])
       SegmentedUsers::BulkUpsert.call(draft, user_ids: [replacement.id])
 
@@ -50,13 +50,62 @@ RSpec.describe AudienceSegment do
     it "rejects membership writes begun from a stale draft after approval" do
       SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id])
       earlier = described_class.find(draft.id)
-      draft.approve!(review_token: draft.review_token)
+      draft.approve!(review_token: earlier.review_token)
 
       expect { SegmentedUsers::BulkDelete.call(earlier, user_ids: [member.id]) }
         .to raise_error(ActiveRecord::RecordInvalid)
       expect { SegmentedUsers::BulkUpsert.call(earlier, user_ids: [create(:user).id]) }
         .to raise_error(ActiveRecord::RecordInvalid)
       expect(draft.users).to contain_exactly(member)
+    end
+
+    it "counts actual membership changes, not duplicate IDs or retried batch requests" do
+      ids = [member.id, member.id]
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: ids)
+      token = draft.reload.review_token
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: ids)
+      expect(draft.reload.user_count).to eq(1)
+      expect(draft.review_token).to eq(token)
+
+      SegmentedUsers::BulkDelete.call(draft, user_ids: ids)
+      empty_token = draft.reload.review_token
+      expect(empty_token).not_to eq(token)
+      SegmentedUsers::BulkDelete.call(draft, user_ids: ids)
+      expect(draft.reload.user_count).to eq(0)
+      expect(draft.review_token).to eq(empty_token)
+    end
+
+    it "decrements the count and invalidates a review when an account is erased" do
+      other = create(:user)
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id, other.id])
+      token = draft.reload.review_token
+      member.destroy!
+      expect(draft.reload.user_count).to eq(1)
+      expect { draft.approve!(review_token: token) }.to raise_error(ActiveRecord::RecordInvalid)
+      draft.approve!(review_token: draft.review_token)
+      other.destroy!
+      expect(draft.reload).to be_approved
+      expect(draft.user_count).to eq(0)
+    end
+
+    it "does not read the roster to get a draft's count, review token or approval" do
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id])
+      draft.reload
+      queries = []
+      subscriber = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("segmented_users") }
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        expect(draft.user_count).to eq(1)
+        draft.approve!(review_token: draft.review_token)
+      end
+      expect(queries).to be_empty
+    end
+
+    it "refuses to destroy a populated draft before loading its members" do
+      stale = described_class.find(draft.id)
+      SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id])
+      expect(stale.destroy).to be(false)
+      expect(stale.association(:segmented_users)).not_to be_loaded
+      expect(draft.reload.user_count).to eq(1)
     end
   end
 

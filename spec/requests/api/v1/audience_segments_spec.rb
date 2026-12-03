@@ -6,6 +6,7 @@ RSpec.describe "Api::V1::AudienceSegments" do
   let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
   let(:api_secret) { create(:api_secret, user: admin) }
   let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
+  let(:segment_keys) { %w[id type_of review_state name created_at updated_at] }
 
   def create_users(count)
     create_list(:user, count, :without_profile, profile_image: nil)
@@ -164,6 +165,7 @@ RSpec.describe "Api::V1::AudienceSegments" do
         expect(response).to have_http_status(:created)
         expect(response.parsed_body).to include("type_of" => "manual", "review_state" => "draft",
                                                 "name" => "Release reviewers")
+        expect(response.parsed_body.keys).to match_array(segment_keys)
       end
 
       it "preserves nameless legacy creation even when drafts are enabled" do
@@ -195,13 +197,16 @@ RSpec.describe "Api::V1::AudienceSegments" do
     end
 
     let(:draft) { create(:audience_segment, review_state: :draft) }
-    let(:token) { draft.review_token }
+    let(:token) { draft.reload.review_token }
     let(:member) { create(:user, :without_profile, profile_image: nil) }
 
     before do
       FeatureFlag.enable(:audience_segment_drafts)
       draft.users << member
+      Audit::Subscribe.listen :admin_api
     end
+
+    after { Audit::Subscribe.forget :admin_api }
 
     it_behaves_like "an admin-only protected resource"
 
@@ -209,6 +214,8 @@ RSpec.describe "Api::V1::AudienceSegments" do
       get api_segment_path(draft), headers: headers
       reviewed_token = response.parsed_body.fetch("review_token")
       expect(reviewed_token).to be_present
+      expect(response.parsed_body).to include("user_count" => 1)
+      expect(response.parsed_body.keys).to match_array(segment_keys + %w[user_count review_token])
 
       get users_api_segment_path(draft), headers: headers
       expect(response.parsed_body.pluck("id")).to eq([member.id])
@@ -216,7 +223,19 @@ RSpec.describe "Api::V1::AudienceSegments" do
       put approve_api_segment_path(draft), params: { review_token: reviewed_token }, headers: headers, as: :json
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to include("review_state" => "approved")
+      expect(response.parsed_body.keys).to match_array(segment_keys)
       expect(draft.reload).to be_approved
+    end
+
+    it "records the approver and segment without the token or roster" do
+      make_request
+
+      expect(AuditLog.last).to have_attributes(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        user_id: admin.id,
+        slug: "api_audience_segment_approve",
+        data: { "action" => "api_audience_segment_approve", "audience_segment_id" => draft.id },
+      )
     end
 
     it "requires a fresh review if the roster changes" do
@@ -228,6 +247,7 @@ RSpec.describe "Api::V1::AudienceSegments" do
       put approve_api_segment_path(draft), params: { review_token: reviewed_token }, headers: headers, as: :json
       expect(response).to have_http_status(:unprocessable_entity)
       expect(draft.reload).to be_draft
+      expect(AuditLog.where(slug: "api_audience_segment_approve")).not_to exist
     end
 
     it "requires a review token" do
@@ -249,7 +269,9 @@ RSpec.describe "Api::V1::AudienceSegments" do
       get api_segments_path, headers: headers
 
       expect(response.parsed_body).to include(hash_including("id" => draft.id, "review_state" => "draft"))
-      expect(response.parsed_body.first).not_to have_key("review_token")
+      summary = response.parsed_body.detect { |item| item["id"] == draft.id }
+      expect(summary).to include("user_count" => 1)
+      expect(summary.keys).to match_array(segment_keys + ["user_count"])
     end
 
     it "does not allow changes to an approved roster, even when the flag is turned off" do
@@ -465,6 +487,27 @@ RSpec.describe "Api::V1::AudienceSegments" do
       expect(response.media_type).to eq("application/json")
       expect(response.parsed_body.keys).to include("error")
       expect(segment.reload.users).to match_array(users)
+    end
+
+    context "when deleting a draft" do
+      let(:segment) { create(:audience_segment, review_state: :draft) }
+
+      it "does not clear the roster as part of deletion" do
+        segment.users << users
+        make_request
+
+        expect(response).to have_http_status(:conflict)
+        expect(response.parsed_body.fetch("error")).to be_present
+        expect(segment.reload.users).to match_array(users)
+      end
+
+      it "deletes an empty draft" do
+        make_request
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.keys).to match_array(segment_keys)
+        expect(AudienceSegment.exists?(segment.id)).to be(false)
+      end
     end
   end
 end

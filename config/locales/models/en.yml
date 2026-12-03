@@ -40,6 +40,7 @@ en:
         some_ai: AI-assisted
         fully_autonomous: Fully Autonomous
     audience_segment:
+      cannot_delete_reviewed_audience: "Only an empty draft can be deleted. Remove its members through the API first."
       unavailable_for_targeting: "This audience segment is not available for targeting."
       not_draft: "Only a draft can be approved."
       stale_review: "The audience changed. Review its membership again before approving."

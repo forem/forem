@@ -39,6 +39,7 @@ fr:
         some_ai: Assisté par IA
         fully_autonomous: Entièrement autonome
     audience_segment:
+      cannot_delete_reviewed_audience: "Seul un brouillon vide peut être supprimé. Retirez d’abord ses membres via l’API."
       unavailable_for_targeting: "Ce segment d’audience n’est pas disponible pour le ciblage."
       not_draft: "Seul un brouillon peut être approuvé."
       stale_review: "L’audience a changé. Vérifiez à nouveau ses membres avant de l’approuver."

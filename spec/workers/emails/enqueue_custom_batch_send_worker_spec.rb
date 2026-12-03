@@ -38,7 +38,7 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
         described_class.new.perform(email.id)
         expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async)
 
-        draft.approve!(review_token: draft.review_token)
+        draft.approve!(review_token: draft.reload.review_token)
         described_class.new.perform(email.id)
         expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).once
           .with([user_in_segment.id], email.subject, email.body, email.type_of, email.id,

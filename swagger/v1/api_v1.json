@@ -1414,7 +1414,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add users, review the roster, then explicitly approve the draft.",
+        "description": "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add members in batches of up to 10,000, review the draft summary, then explicitly approve it.",
         "operationId": "createSegment",
         "parameters": [
 
@@ -1474,7 +1474,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve the segment and its user count. For a draft, save the review_token from this response before reviewing every page of /api/segments/{id}/users. Submit that same token for approval. Automatic segments are not returned.",
+        "description": "Retrieve segment metadata, including the exact member count. For drafts and approved segments, this summary does not enumerate or count roster rows. A draft also includes a review_token: save it before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned.",
         "operationId": "getSegment",
         "parameters": [
           {
@@ -1526,7 +1526,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Delete an audience segment specified by ID.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.",
+        "description": "Delete an audience segment specified by ID.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.\n- Only empty drafts can be deleted. First remove members in batches of up to 10,000 via remove_users. Approved segments cannot be deleted.",
         "operationId": "deleteSegment",
         "parameters": [
           {
@@ -1552,7 +1552,7 @@
             "description": "Audience Segment Not Found"
           },
           "409": {
-            "description": "Audience segment could not be deleted"
+            "description": "Audience segment in use, or draft still has members"
           },
           "422": {
             "description": "Approved segments cannot be deleted"
@@ -1566,7 +1566,7 @@
         "tags": [
           "segments"
         ],
-        "description": "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. First save the token from the draft detail response, then review the paginated user list. If the draft changed, fetch the detail again and review the new roster before retrying. Approved segments are available for targeting and their membership cannot be edited.",
+        "description": "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited.",
         "operationId": "approveSegment",
         "parameters": [
           {
@@ -1640,6 +1640,9 @@
               "format": "int32",
               "minimum": 1
             }
+          },
+          {
+            "$ref": "#/components/parameters/pageParam"
           },
           {
             "$ref": "#/components/parameters/perPageParam30to1000"

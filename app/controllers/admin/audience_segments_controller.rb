@@ -1,13 +1,12 @@
 module Admin
   class AudienceSegmentsController < Admin::ApplicationController
-    MEMBERS_PER_PAGE = 25
-
     layout "admin"
 
     before_action :set_audience_segment, except: %i[index new create]
     before_action :require_reviewable_draft, only: %i[review approve]
     before_action :disallow_modifying_protected_segments,
                   only: %i[edit update destroy add_users remove_user remove_users]
+    before_action :require_legacy_membership_editor, only: %i[add_users remove_user remove_users]
     rescue_from ActiveRecord::RecordInvalid, with: :report_segment_error
     helper_method :drafts_enabled?
 
@@ -29,10 +28,7 @@ module Admin
     end
 
     def show
-      if @audience_segment.approved?
-        load_review_members
-        return render :review
-      end
+      return render :review unless @audience_segment.legacy?
 
       @segmented_users_scope = @audience_segment.segmented_users.preload(:user)
 
@@ -46,7 +42,7 @@ module Admin
 
       @segmented_users = @segmented_users_scope.order("segmented_users.created_at DESC")
         .page(params[:page] || 1)
-        .per(MEMBERS_PER_PAGE)
+        .per(25)
       @audience_segment.user_count = @segmented_users.total_count if params[:search].blank?
       @active_user_queries = active_user_queries_options
       @linked_emails = @audience_segment.emails
@@ -69,14 +65,12 @@ module Admin
       @audience_segment.review_state = :draft if drafts_enabled?
       return head :not_found if params[:create_draft].present? && !@audience_segment.draft?
 
-      if @audience_segment.name.blank?
-        @active_user_queries = active_user_queries_options
-        @audience_segment.errors.add(:name, :blank)
-        flash.now[:danger] = @audience_segment.errors_as_sentence
-        return render :new, status: :unprocessable_entity
+      if @audience_segment.draft? && membership_inputs?
+        @audience_segment.errors.add(:base, I18n.t("admin.audience_segments_controller.use_membership_api"))
       end
+      @audience_segment.errors.add(:name, :blank) if @audience_segment.name.blank?
 
-      if @audience_segment.save
+      if @audience_segment.errors.empty? && @audience_segment.save
         process_initial_users if params[:user_identifiers].present? || params[:user_query_id].present?
         flash[:success] = flash[:success].presence || I18n.t("admin.audience_segments_controller.created")
         redirect_to admin_audience_segment_path(@audience_segment)
@@ -88,6 +82,11 @@ module Admin
     end
 
     def update
+      if @audience_segment.draft? && membership_inputs?
+        @audience_segment.errors.add(:base, I18n.t("admin.audience_segments_controller.use_membership_api"))
+        return render :edit, status: :unprocessable_entity
+      end
+
       if audience_segment_params[:name].blank?
         @audience_segment.errors.add(:name, :blank)
         flash.now[:danger] = @audience_segment.errors_as_sentence
@@ -114,22 +113,16 @@ module Admin
       end
     end
 
-    def review
-      @audience_segment.with_lock do
-        next head :not_found unless @audience_segment.draft?
-
-        @review_token = @audience_segment.review_token
-        if params[:review_token].present? && params[:review_token] != @review_token
-          flash[:warning] = I18n.t("models.audience_segment.stale_review")
-          next redirect_to review_admin_audience_segment_path(@audience_segment)
-        end
-
-        load_review_members
-      end
-    end
+    def review; end
 
     def approve
-      @audience_segment.approve!(review_token: params[:review_token])
+      AudienceSegment.transaction do
+        @audience_segment.approve!(review_token: params[:review_token])
+        Audit::Logger.log(:internal, current_user, {
+                            "action" => "audience_segment_approve",
+                            "audience_segment_id" => @audience_segment.id
+                          })
+      end
       flash[:success] = I18n.t("admin.audience_segments_controller.approved")
       redirect_to admin_audience_segment_path(@audience_segment)
     end
@@ -218,10 +211,17 @@ module Admin
       head :not_found unless drafts_enabled? && @audience_segment.manual? && @audience_segment.draft?
     end
 
-    def load_review_members
-      @members = @audience_segment.users.select(:id, :name, :username).order(:id)
-        .page(params[:page]).per(MEMBERS_PER_PAGE).load
-      @member_count = @members.total_count
+    def membership_inputs?
+      %i[user_ids user_id user_identifiers user_query_id].any? do |key|
+        params.key?(key) || params[:audience_segment]&.key?(key)
+      end
+    end
+
+    def require_legacy_membership_editor
+      return if @audience_segment.legacy?
+
+      flash[:danger] = I18n.t("admin.audience_segments_controller.use_membership_api")
+      redirect_to admin_audience_segment_path(@audience_segment)
     end
 
     def report_segment_error(exception)
@@ -248,6 +248,8 @@ module Admin
     end
 
     def active_user_queries_options
+      return unless @audience_segment.legacy?
+
       UserQuery.active.select(:id, :name).order(:name)
     end
 

@@ -130,11 +130,23 @@ RSpec.describe Emails::DripEmailWorker, type: :worker do
       worker.perform
       expect(CustomMailer).not_to have_received(:with).with(hash_including(email_id: default_email_day_1.id))
 
-      draft.approve!(review_token: draft.review_token)
+      draft.approve!(review_token: draft.reload.review_token)
       worker.perform
       expect(CustomMailer).to have_received(:with).with(hash_including(email_id: default_email_day_1.id)).once
       expect(CustomMailer).to have_received(:with)
         .with(hash_including(user: recipient, email_id: default_email_day_1.id))
+    end
+
+    it "skips an ineligible earlier template and sends the next one for the same subforem and day" do
+      draft = create(:audience_segment, review_state: :draft)
+      draft.segmented_users.create!(user: create(:user))
+      draft.approve!(review_token: draft.reload.review_token)
+      other = create(:email, type_of: :onboarding_drip, drip_day: 1, onboarding_subforem_id: custom_onboarding_id)
+      custom_email_day_1.update_column(:audience_segment_id, draft.id)
+
+      worker.perform
+      expect(CustomMailer).to have_received(:with).with(hash_including(email_id: other.id)).once
+      expect(CustomMailer).not_to have_received(:with).with(hash_including(email_id: custom_email_day_1.id))
     end
 
     it "sends custom template to users with their own onboarding_subforem_id" do

@@ -3,6 +3,7 @@ module Api
     class AudienceSegmentsController < ApiController
       DEFAULT_PER_PAGE = 30
       MAX_USER_IDS = 10_000
+      SEGMENT_ATTRIBUTES = %i[id name type_of review_state created_at updated_at].freeze
       USER_ATTRIBUTES_FOR_SERIALIZATION = %i[
         id username name twitter_username github_username
         profile_image created_at
@@ -16,12 +17,13 @@ module Api
         page, per_page = pagination_params
         @segments = scope.including_user_counts.order(id: :desc).page(page).per(per_page)
 
-        render json: @segments
+        render json: @segments, only: SEGMENT_ATTRIBUTES, methods: [:user_count]
       end
 
       def show
         segment = scope.find(params[:id])
-        render json: segment.as_json(methods: segment.draft? ? %i[review_token user_count] : [:user_count])
+        methods = segment.draft? ? %i[review_token user_count] : [:user_count]
+        render json: segment, only: SEGMENT_ATTRIBUTES, methods: methods
       end
 
       def create
@@ -37,15 +39,19 @@ module Api
         end
         segment.save!
 
-        render json: segment, status: :created
+        render json: segment, only: SEGMENT_ATTRIBUTES, status: :created
       end
 
       def approve
         return error_not_found unless FeatureFlag.enabled?(:audience_segment_drafts)
 
         segment = scope.find(params[:id])
-        segment.approve!(review_token: params.require(:review_token))
-        render json: segment
+        AudienceSegment.transaction do
+          segment.approve!(review_token: params.require(:review_token))
+          payload = { "action" => "api_audience_segment_approve", "audience_segment_id" => segment.id }
+          Audit::Logger.log(:admin_api, @user, payload)
+        end
+        render json: segment, only: SEGMENT_ATTRIBUTES
       end
 
       def destroy
@@ -57,9 +63,13 @@ module Api
                           status: :conflict
           end
 
-          @segment.segmented_users.in_batches.delete_all
+          @segment.segmented_users.in_batches.delete_all if @segment.legacy?
           result = @segment.destroy
-          render json: @segment, status: (result ? :ok : :conflict)
+          if !result && @segment.draft?
+            return render json: { error: @segment.errors.full_messages.to_sentence }, status: :conflict
+          end
+
+          render json: @segment, only: SEGMENT_ATTRIBUTES, status: (result ? :ok : :conflict)
         end
       end
 

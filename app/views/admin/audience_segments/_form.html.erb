@@ -16,19 +16,14 @@
     <p class="crayons-field__description">A unique and descriptive name for this custom segment.</p>
   </div>
 
-  <% unless audience_segment.persisted? %>
-    <% if audience_segment.draft? %>
-      <%= hidden_field_tag :create_draft, "1" %>
-      <p class="crayons-notice crayons-notice--info mt-4"><%= t("views.admin.audience_segments.draft_notice") %></p>
-    <% end %>
+  <% if audience_segment.new_record? && audience_segment.draft? %>
+    <%= hidden_field_tag :create_draft, "1" %>
+    <p class="crayons-notice crayons-notice--info mt-4"><%= t("views.admin.audience_segments.initial_members") %></p>
+  <% elsif audience_segment.new_record? %>
     <div class="crayons-card crayons-card--secondary p-4 mt-6">
       <h3 class="crayons-subtitle-2 mb-3">Add Initial Members (Optional)</h3>
       <p class="text-sm text-gray-600 mb-4">
-        <% if audience_segment.draft? %>
-          <%= t("views.admin.audience_segments.initial_members") %>
-        <% else %>
-          You can add users now or manage them anytime after creating the segment. All inputs are safely validated against existing user accounts.
-        <% end %>
+        You can add users now or manage them anytime after creating the segment. All inputs are safely validated against existing user accounts.
       </p>
 
       <div class="crayons-field mb-4">

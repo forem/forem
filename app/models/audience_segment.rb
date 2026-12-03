@@ -33,6 +33,7 @@ class AudienceSegment < ApplicationRecord
   attr_writer :user_count
 
   after_validation :persist_recently_active_users, unless: :manual?
+  before_destroy :require_empty_draft, unless: :legacy?, prepend: true
   before_destroy :ensure_not_in_use_and_destroyable
   after_commit :expire_system_user_counts_cache, unless: :manual?
 
@@ -75,8 +76,9 @@ class AudienceSegment < ApplicationRecord
   def self.including_user_counts
     select(
       "audience_segments.*, " \
-      "(SELECT COUNT(*) FROM segmented_users " \
-      "WHERE segmented_users.audience_segment_id = audience_segments.id) AS user_count",
+      "CASE WHEN audience_segments.review_state = #{review_states.fetch(:legacy)} " \
+      "THEN (SELECT COUNT(*) FROM segmented_users WHERE segmented_users.audience_segment_id = audience_segments.id) " \
+      "ELSE audience_segments.members_count END AS user_count",
     )
   end
 
@@ -123,6 +125,7 @@ class AudienceSegment < ApplicationRecord
   end
 
   def user_count
+    return members_count unless legacy?
     return @user_count if defined?(@user_count)
 
     @user_count = if has_attribute?(:user_count)
@@ -143,15 +146,14 @@ class AudienceSegment < ApplicationRecord
   def review_token
     return unless draft?
 
-    members = segmented_users.pick(Arel.sql("md5(string_agg(user_id::text, ',' ORDER BY user_id))"))
-    Digest::SHA256.hexdigest([cache_key_with_version, name, members].to_json)
+    Digest::SHA256.hexdigest([id, name, membership_revision].to_json)
   end
 
   def approve!(review_token:)
     with_lock do
       invalid_review!(:not_draft) unless draft?
       invalid_review!(:stale_review) unless self.review_token == review_token
-      invalid_review!(:empty_draft) unless segmented_users.exists?
+      invalid_review!(:empty_draft) if members_count.zero?
       approved!
     end
   end
@@ -166,6 +168,14 @@ class AudienceSegment < ApplicationRecord
   end
 
   private
+
+  def require_empty_draft
+    lock!
+    return if draft? && members_count.zero?
+
+    errors.add(:base, I18n.t("models.audience_segment.cannot_delete_reviewed_audience"))
+    throw :abort
+  end
 
   def invalid_review!(reason)
     errors.add(:base, I18n.t("models.audience_segment.#{reason}"))
