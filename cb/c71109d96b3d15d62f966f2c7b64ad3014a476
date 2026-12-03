@@ -1,0 +1,16 @@
+app/queries/comments/count.rb
+  h_f968154a99632d 4-5,23,32-33,37-38
+spec/queries/comments/count_spec.rb
+  h_f968154a99632d 55-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbc71109d96b3d15d62f966f2c7b64ad3014a476",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

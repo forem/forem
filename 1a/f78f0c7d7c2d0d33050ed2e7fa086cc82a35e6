@@ -1,0 +1,14 @@
+spec/i18n_spec.rb
+  h_f968154a99632d 1,7-11,28,30-31,34-37,47-57,59-61,63-64,67-72,74,78-86,88,91-94,96,98,104-106,108-113,116,250,252-254,262-290,294-348,352-354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1af78f0c7d7c2d0d33050ed2e7fa086cc82a35e6",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

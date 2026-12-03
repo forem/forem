@@ -1,0 +1,34 @@
+app/controllers/api/v1/organization_article_reactions_controller.rb
+  h_f968154a99632d 1-62
+app/policies/organization_policy.rb
+  h_f968154a99632d 40-44
+app/views/api/v1/organization_article_reactions/index.json.jbuilder
+  h_f968154a99632d 1-9
+config/fastly/snippets/safe_params_list.vcl
+  h_f968154a99632d 5
+config/locales/controllers/api/en.yml
+  h_f968154a99632d 37-39
+config/locales/controllers/api/fr.yml
+  h_f968154a99632d 37-39
+config/locales/controllers/api/pt.yml
+  h_f968154a99632d 37-39
+config/routes.rb
+  h_f968154a99632d 140
+spec/requests/api/v1/docs/organization_article_reactions_spec.rb
+  h_f968154a99632d 1-82
+spec/requests/api/v1/organization_article_reactions_spec.rb
+  h_f968154a99632d 1-254
+swagger/v1/api_v1.json
+  h_f968154a99632d 4277-4408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fdc1be890c96f88f591b1f41b9bb1f78c278463b",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

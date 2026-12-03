@@ -1,0 +1,30 @@
+config/locales/models/en.yml
+  h_f968154a99632d 67
+spec/requests/comments_create_spec.rb
+  h_f968154a99632d 35-46
+app/models/comment.rb
+  h_f968154a99632d 90,482-487
+spec/models/comment_spec.rb
+  h_f968154a99632d 112-135
+config/locales/models/pt.yml
+  h_f968154a99632d 66
+config/locales/models/fr.yml
+  h_f968154a99632d 66
+spec/queries/comments/count_spec.rb
+  h_f968154a99632d 64,85-89
+spec/helpers/comments_helper_spec.rb
+  h_f968154a99632d 343
+spec/requests/comments_spec.rb
+  h_f968154a99632d 326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60e767dcde0647e9e25755c5a2053932fb863907",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

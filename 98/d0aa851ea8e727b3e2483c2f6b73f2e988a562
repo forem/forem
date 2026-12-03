@@ -1,0 +1,28 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 60,83,85,114,162,164,414-427
+app/services/notifications/new_comment/send.rb
+  h_f968154a99632d 25,66-113
+app/services/notifications/reactions/send.rb
+  h_f968154a99632d 33-35,59
+config/initializers/honeycomb.rb
+  h_f968154a99632d 23-28,49
+gems/forem_native/ext/forem_native/src/lib.rs
+  h_f968154a99632d 9930,9934
+lib/tasks/forem_native.rake
+  h_f968154a99632d 114,4074-4222
+spec/services/notifications/new_comment/send_spec.rb
+  h_f968154a99632d 147-177
+spec/services/notifications/reactions/send_spec.rb
+  h_f968154a99632d 211-214,222-223,225-226,230-231,234-235,238-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "98d0aa851ea8e727b3e2483c2f6b73f2e988a562",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

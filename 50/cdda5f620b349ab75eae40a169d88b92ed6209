@@ -1,0 +1,16 @@
+app/models/feed_config.rb
+  h_f968154a99632d 68-69,781-790
+spec/requests/admin/feed_configs_spec.rb
+  h_f968154a99632d 217-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "50cdda5f620b349ab75eae40a169d88b92ed6209",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

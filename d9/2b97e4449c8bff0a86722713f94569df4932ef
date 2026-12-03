@@ -1,0 +1,20 @@
+app/liquid_tags/tweet_tag.rb
+  h_f968154a99632d 3
+app/liquid_tags/unified_embed/tag.rb
+  h_f968154a99632d 8-10
+spec/liquid_tags/unified_embed/registry_spec.rb
+  h_f968154a99632d 367,372-374
+spec/liquid_tags/unified_embed/tag_spec.rb
+  h_f968154a99632d 348-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d92b97e4449c8bff0a86722713f94569df4932ef",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

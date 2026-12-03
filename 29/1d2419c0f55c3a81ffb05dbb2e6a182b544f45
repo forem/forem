@@ -1,0 +1,38 @@
+app/assets/stylesheets/views/events.scss
+  h_f968154a99632d 1674,1684,1689-1691
+app/controllers/events_controller.rb
+  h_f968154a99632d 6,73-74,232,238-242,244-247,255,261-263,266,270,272-283
+app/views/events/_community_articles.html.erb
+  h_f968154a99632d 1-10,12-24
+app/views/events/_event_articles.html.erb
+  h_f968154a99632d 2-4,14,16-17
+app/views/events/_story_cards_scripts.html.erb
+  h_f968154a99632d 1-6
+app/views/events/challenge.html.erb
+  h_f968154a99632d 159,174
+app/views/events/gathering.html.erb
+  h_f968154a99632d 150-151,163-164
+app/views/events/show.html.erb
+  h_f968154a99632d 182-183,264-265
+config/locales/views/events/en.yml
+  h_f968154a99632d 165-168
+config/locales/views/events/fr.yml
+  h_f968154a99632d 165-168
+config/locales/views/events/pt.yml
+  h_f968154a99632d 165-168
+spec/requests/events_hierarchy_ui_spec.rb
+  h_f968154a99632d 131,143-144
+spec/requests/events_spec.rb
+  h_f968154a99632d 151,155-162,165,168,187,192,194-195,199-220,272-277,281,299-308,311,329,331
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "291d2419c0f55c3a81ffb05dbb2e6a182b544f45",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

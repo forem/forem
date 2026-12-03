@@ -1,0 +1,18 @@
+db/migrate/20261201190000_add_unregistered_created_at_index_to_users.rb
+  h_f968154a99632d 4-14,16-68
+db/schema.rb
+  h_f968154a99632d 13
+spec/lib/migrations/add_unregistered_created_at_index_to_users_spec.rb
+  h_f968154a99632d 1-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4235af29a730efa49c080105a78a2ad2300268a3",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

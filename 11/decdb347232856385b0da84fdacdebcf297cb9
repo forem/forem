@@ -1,0 +1,16 @@
+app/services/moderator/merge_user.rb
+  h_f968154a99632d 18-19,36,43-50,161-165,167,171-185,205,222-223,226,229-243,245-249,252-304,306-436
+spec/services/moderator/merge_user_spec.rb
+  h_f968154a99632d 128-129,134-144,149,153-166,191-193,212-213,231-232,234,240-248,251-253,257,260-270,276-280,324-330,342,344-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11decdb347232856385b0da84fdacdebcf297cb9",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

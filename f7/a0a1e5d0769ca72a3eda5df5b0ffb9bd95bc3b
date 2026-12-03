@@ -1,0 +1,22 @@
+app/assets/stylesheets/ltags/OfferTag.scss
+  h_f968154a99632d 32,34-40
+app/assets/stylesheets/views/organizations_showcase.scss
+  h_f968154a99632d 15-16
+app/services/color/brand_palette.rb
+  h_f968154a99632d 6
+app/views/organizations/show_readme.html.erb
+  h_f968154a99632d 10-13
+spec/services/color/brand_palette_spec.rb
+  h_f968154a99632d 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f7a0a1e5d0769ca72a3eda5df5b0ffb9bd95bc3b",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
