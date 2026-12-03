@@ -17066,6 +17066,11 @@ RSpec.describe ForemNative do
       end
     end
 
+    it "defers bytes that do not match their declared encoding" do
+      raw = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      expect(described_class.embed_html_clean_raw_string(raw)).to be_nil
+    end
+
     it "preserves US-ASCII when the cleaned string changes" do
       raw = "a\0b".encode(Encoding::US_ASCII)
       expect(described_class.embed_html_clean_raw_string(raw).encoding).to eq(Encoding::US_ASCII)
@@ -17112,6 +17117,11 @@ RSpec.describe ForemNative do
         .to be_nil
       expect(described_class.embed_html_validate_complexity("<p><span><p>x</p></span></p>",
                                                             max_depth: 256, max_nodes: 15_000)).to be_nil
+    end
+
+    it "defers bytes that do not match their declared encoding" do
+      html = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      expect(described_class.embed_html_validate_complexity(html, max_depth: 256, max_nodes: 15_000)).to be_nil
     end
 
     it "defers depth and node limits outside the signed 64-bit range", :aggregate_failures do
@@ -17285,6 +17295,29 @@ RSpec.describe ForemNative do
 
       expect(actual).to eq(wrapper.__send__(:legacy_call))
       expect(Nokogiri::HTML5.parse(actual).at_css("a")["target"]).to eq("_blank")
+    end
+
+    it "matches Nokogiri serialization of leading newlines in pre and textarea" do
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      %w[pre textarea].product(["\n", "\n\n", "\r\n\r\n"]).each do |tag, newlines|
+        html = "<#{tag}>#{newlines}line</#{tag}>"
+        expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+          .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+      end
+    end
+
+    it "defers content and wrapper options that do not match their declared encoding", :aggregate_failures do
+      invalid = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      html = "<p>Embed</p>"
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      expect(described_class.embed_html_sanitize_and_wrap(invalid, **opts)).to be_nil
+      %i[csp_content base_css guard_bootstrap_js].each do |option|
+        expect(described_class.embed_html_sanitize_and_wrap(html, **opts.merge(option => invalid))).to be_nil
+      end
     end
 
     it "keeps implicit head whitespace when an explicit body follows" do

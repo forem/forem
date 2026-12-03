@@ -149,6 +149,15 @@ RSpec.describe Pages::EmbedHtmlWrapper do
         .to raise_error(Errno::ENOENT)
     end
 
+    it "serves the complexity notice when the guard config cannot be serialized", :aggregate_failures do
+      options = { blocked_hosts: ["\xE9".b], local_http: false }
+      deep_html = "#{'<div>' * 300}deep#{'</div>' * 300}"
+
+      expect(described_class.call(deep_html, **options))
+        .to include(I18n.t("services.pages.embed_html_wrapper.complexity_fallback"))
+      expect { described_class.call("<p>Valid</p>", **options) }.to raise_error(JSON::GeneratorError)
+    end
+
     it "propagates unrelated ArgumentError exceptions from tree sanitization" do
       wrapper = described_class.new("<p>Hello</p>", blocked_hosts: [], local_http: false)
       allow(wrapper).to receive(:sanitize_tree!).and_raise(ArgumentError, "unexpected bug")

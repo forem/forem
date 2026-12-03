@@ -189,7 +189,7 @@ module Pages
 
     def native_guard_bootstrap_js
       build_guard_bootstrap_js
-    rescue SystemCallError, IOError
+    rescue SystemCallError, IOError, JSON::GeneratorError, EncodingError, ArgumentError
       # The legacy path can render the complexity notice without loading the guard.
       nil
     end

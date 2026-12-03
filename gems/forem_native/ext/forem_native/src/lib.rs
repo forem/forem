@@ -11176,7 +11176,7 @@ fn embed_html_clean_raw_string(ruby: &Ruby, raw: RString) -> Option<RString> {
     }
     // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
     let cleaned = {
-        let s = std::str::from_utf8(unsafe { raw.as_slice() }).ok()?;
+        let s = unsafe { raw.test_as_str() }?;
         match forem_core::embed_html::clean_raw_string(s) {
             std::borrow::Cow::Borrowed(b) if b.len() == s.len() => None,
             other => Some(other.into_owned()),
@@ -11201,7 +11201,7 @@ fn embed_html_validate_complexity(
     let max_nodes = usize::try_from(max_nodes).ok()?;
     // SAFETY: Pure Rust slice read only; borrow ends before symbol creation.
     let status = {
-        let s = std::str::from_utf8(unsafe { raw.as_slice() }).ok()?;
+        let s = unsafe { raw.test_as_str() }?;
         forem_core::embed_html::validate_complexity(s, max_depth, max_nodes)?
     };
     let sym = match status {
@@ -11234,10 +11234,10 @@ fn embed_html_sanitize_and_wrap(
     let max_nodes = usize::try_from(max_nodes).ok()?;
     // SAFETY: Pure Rust slice reads only; all borrows end before any Ruby allocation.
     let outcome = {
-        let raw_s = std::str::from_utf8(unsafe { raw.as_slice() }).ok()?;
-        let csp_s = std::str::from_utf8(unsafe { csp_content.as_slice() }).ok()?;
-        let css_s = std::str::from_utf8(unsafe { base_css.as_slice() }).ok()?;
-        let js_s = std::str::from_utf8(unsafe { guard_bootstrap_js.as_slice() }).ok()?;
+        let raw_s = unsafe { raw.test_as_str() }?;
+        let csp_s = unsafe { csp_content.test_as_str() }?;
+        let css_s = unsafe { base_css.test_as_str() }?;
+        let js_s = unsafe { guard_bootstrap_js.test_as_str() }?;
         forem_core::embed_html::sanitize_and_wrap(raw_s, csp_s, css_s, js_s, max_depth, max_nodes)?
     };
     match outcome {
