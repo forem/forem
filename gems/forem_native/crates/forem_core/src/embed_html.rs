@@ -257,7 +257,7 @@ pub fn validate_complexity(
     max_nodes: usize,
 ) -> Option<ComplexityStatus> {
     let cleaned = clean_raw_string(raw);
-    let normalized = normalize_newlines(&cleaned);
+    let normalized = normalize_newlines(skip_parser_bom(&cleaned));
     scan_complexity(normalized.as_ref(), max_depth, max_nodes)
 }
 
@@ -276,7 +276,7 @@ pub fn sanitize_and_wrap(
     max_nodes: usize,
 ) -> Option<WrapResult> {
     let cleaned = clean_raw_string(raw);
-    let normalized = normalize_newlines(&cleaned);
+    let normalized = normalize_newlines(skip_parser_bom(&cleaned));
     let src = normalized.as_ref();
 
     let mut parser = EmbedHtmlParser::new(src, max_depth, max_nodes);
@@ -288,6 +288,11 @@ pub fn sanitize_and_wrap(
         ParseOutcome::TooComplex => Some(WrapResult::TooComplex),
         ParseOutcome::Defer => None,
     }
+}
+
+// Gumbo consumes one additional BOM at parser startup after the wrapper cleans the raw input.
+fn skip_parser_bom(cleaned: &str) -> &str {
+    cleaned.strip_prefix('\u{FEFF}').unwrap_or(cleaned)
 }
 
 fn normalize_newlines(input: &str) -> Cow<'_, str> {
@@ -1342,19 +1347,17 @@ fn set_or_append_attr(attrs: &mut Vec<Attr>, name: &str, value: String) {
 }
 
 fn merge_link_rel(existing: &str) -> String {
-    let mut tokens: Vec<&str> = Vec::with_capacity(4);
-    for tok in ruby_split_whitespace(existing) {
-        if !is_blank_rails(tok) && !tokens.contains(&tok) {
-            tokens.push(tok);
+    let mut seen = HashSet::new();
+    let mut rel = String::new();
+    for token in ruby_split_whitespace(existing).chain(["noopener", "noreferrer"]) {
+        if !is_blank_rails(token) && seen.insert(token) {
+            if !rel.is_empty() {
+                rel.push(' ');
+            }
+            rel.push_str(token);
         }
     }
-    if !tokens.contains(&"noopener") {
-        tokens.push("noopener");
-    }
-    if !tokens.contains(&"noreferrer") {
-        tokens.push("noreferrer");
-    }
-    tokens.join(" ")
+    rel
 }
 
 fn write_open_tag(buf: &mut String, tag: &str, attrs: &[Attr]) {

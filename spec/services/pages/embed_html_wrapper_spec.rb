@@ -139,6 +139,16 @@ RSpec.describe Pages::EmbedHtmlWrapper do
       )
     end
 
+    it "serves the complexity notice when the guard asset is missing", :aggregate_failures do
+      allow(described_class).to receive(:inner_guard_source).and_raise(Errno::ENOENT)
+      deep_html = "#{'<div>' * 300}deep#{'</div>' * 300}"
+
+      expect(described_class.call(deep_html, blocked_hosts: [], local_http: false))
+        .to include(I18n.t("services.pages.embed_html_wrapper.complexity_fallback"))
+      expect { described_class.call("<p>Valid</p>", blocked_hosts: [], local_http: false) }
+        .to raise_error(Errno::ENOENT)
+    end
+
     it "propagates unrelated ArgumentError exceptions from tree sanitization" do
       wrapper = described_class.new("<p>Hello</p>", blocked_hosts: [], local_http: false)
       allow(wrapper).to receive(:sanitize_tree!).and_raise(ArgumentError, "unexpected bug")

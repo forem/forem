@@ -11184,7 +11184,7 @@ fn embed_html_clean_raw_string(ruby: &Ruby, raw: RString) -> Option<RString> {
     };
     match cleaned {
         None => Some(raw),
-        Some(owned) => Some(ruby.str_new(&owned)),
+        Some(owned) => Some(ruby.enc_str_new(&owned, raw.enc_get())),
     }
 }
 

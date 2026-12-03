@@ -17056,6 +17056,20 @@ RSpec.describe ForemNative do
       expect(described_class.embed_html_clean_raw_string(nil)).to be_nil
       expect(described_class.embed_html_clean_raw_string(+"abc".b)).to be_nil
     end
+
+    it "matches Ruby cleanup across 1,000 randomized UTF-8 strings" do
+      rng = Random.new(424_272)
+      fragments = ["\uFEFF", "\x00", " ", "<p>世界</p>", "🚀", ""]
+      1_000.times do
+        raw = Array.new(rng.rand(0..12)) { fragments.sample(random: rng) }.join
+        expect(described_class.embed_html_clean_raw_string(raw)).to eq(raw.delete("\x00").delete_prefix("\uFEFF"))
+      end
+    end
+
+    it "preserves US-ASCII when the cleaned string changes" do
+      raw = "a\0b".encode(Encoding::US_ASCII)
+      expect(described_class.embed_html_clean_raw_string(raw).encoding).to eq(Encoding::US_ASCII)
+    end
   end
 
   describe ".embed_html_validate_complexity" do
@@ -17098,6 +17112,12 @@ RSpec.describe ForemNative do
         .to be_nil
       expect(described_class.embed_html_validate_complexity("<p><span><p>x</p></span></p>",
                                                             max_depth: 256, max_nodes: 15_000)).to be_nil
+    end
+
+    it "defers depth and node limits outside the signed 64-bit range", :aggregate_failures do
+      html = "<p>Embed</p>"
+      expect(described_class.embed_html_validate_complexity(html, max_depth: 2**63, max_nodes: 5)).to be_nil
+      expect(described_class.embed_html_validate_complexity(html, max_depth: 256, max_nodes: 2**63)).to be_nil
     end
 
     it "matches Nokogiri::HTML5 complexity validation across 1,000 randomized documents" do
@@ -17177,7 +17197,7 @@ RSpec.describe ForemNative do
         end
         source_doc.css("a[href], area[href]").each do |link|
           href = link["href"].to_s.strip
-          next if href.empty? || href.start_with?("#")
+          next if href.blank? || href.start_with?("#")
 
           normalized = href.gsub(/[\x00-\x20]+/, "").downcase
           scheme_match = /\A([a-z][a-z0-9+.\-]*):/.match(normalized)
@@ -17188,12 +17208,12 @@ RSpec.describe ForemNative do
           end
 
           link["target"] = "_blank"
-          existing_rel = link["rel"].to_s.split(/\s+/).reject(&:empty?)
+          existing_rel = link["rel"].to_s.split(/\s+/).compact_blank
           link["rel"] = (existing_rel | %w[noopener noreferrer]).join(" ")
         end
         source_doc.css("img").each do |img|
-          img["loading"] = "lazy" if img["loading"].to_s.strip.empty?
-          img["decoding"] = "async" if img["decoding"].to_s.strip.empty?
+          img["loading"] = "lazy" if img["loading"].blank?
+          img["decoding"] = "async" if img["decoding"].blank?
         end
         source_doc.css("audio[autoplay], video[autoplay]").each { |m| m.remove_attribute("autoplay") }
 
@@ -17274,6 +17294,35 @@ RSpec.describe ForemNative do
 
       expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
         .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+    end
+
+    it "consumes the same leading BOMs as the wrapper's Nokogiri parser" do
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      (1..3).each do |bom_count|
+        html = "#{"\uFEFF" * bom_count}<title>Widget</title><p>Embed</p>"
+        expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+          .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+      end
+    end
+
+    it "preserves order while removing duplicates from long rel attributes" do
+      rel = (0...30_000).map { |i| i.to_s(36) }.join(" ")
+      html = %(<a href="/workshops" rel="#{rel} 0 noopener 1">Workshops</a>)
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+        .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+    end
+
+    it "defers depth and node limits outside the signed 64-bit range", :aggregate_failures do
+      html = "<p>Embed</p>"
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts.merge(max_depth: 2**63))).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts.merge(max_nodes: 2**63))).to be_nil
     end
 
     it "defers to nil on out-of-domain HTML5 inputs (entities in href, unclosed tags, svg, tables)",
@@ -17360,6 +17409,9 @@ RSpec.describe ForemNative do
         '<a href="ftp://files.example.com">FTP</a>',
         '<a href="#section-2">Jump</a>',
         '<a href="   ">Blank</a>',
+        "<a href=\"\u00A0\">Unicode blank href</a>",
+        "<a href=\"/workshops\" rel=\"author \u00A0 next\">Unicode blank rel token</a>",
+        "<img src=\"icon.png\" loading=\"\u00A0\" decoding=\"\u3000\">",
         '<form action="javascript:alert(1)" target="_top"><input autofocus><button formaction="https://evil.test">Go</button></form>',
         '<form action="https://example.com/submit" target="_self"><input type="text"></form>',
         '<img src="https://cdn.example.test/pic.png">',

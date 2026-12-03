@@ -159,19 +159,18 @@ module Pages
 
     def initialize(raw_html, blocked_hosts:, local_http:)
       raw_html = raw_html.to_s
-      cleaned = self.class.clean_raw_string(raw_html)
-      @raw_html = cleaned.equal?(raw_html) && !cleaned.frozen? ? cleaned.dup : cleaned
+      @raw_html = raw_html.frozen? ? raw_html : raw_html.dup
       @blocked_hosts = Array(blocked_hosts).compact_blank.map(&:downcase).uniq
       @local_http = local_http
     end
 
     def call
-      if native_call_eligible?
+      if native_call_eligible? && (guard_bootstrap_js = native_guard_bootstrap_js)
         native_result = ForemNative.embed_html_sanitize_and_wrap(
           @raw_html,
           csp_content: self.class.meta_csp_content(local_http: @local_http),
           base_css: BASE_WRAPPER_CSS,
-          guard_bootstrap_js: build_guard_bootstrap_js,
+          guard_bootstrap_js: guard_bootstrap_js,
           max_depth: MAX_TREE_DEPTH,
           max_nodes: MAX_DOM_NODES,
         )
@@ -188,8 +187,15 @@ module Pages
       method(:sanitize_tree!).owner == Pages::EmbedHtmlWrapper
     end
 
+    def native_guard_bootstrap_js
+      build_guard_bootstrap_js
+    rescue SystemCallError, IOError
+      # The legacy path can render the complexity notice without loading the guard.
+      nil
+    end
+
     def legacy_call
-      source_doc = self.class.parse_html5(@raw_html)
+      source_doc = self.class.parse_html5(self.class.clean_raw_string(@raw_html))
       return fallback_complexity_document if source_doc.nil?
       return fallback_complexity_document if source_doc.xpath("count(//*)").to_i > MAX_DOM_NODES
 

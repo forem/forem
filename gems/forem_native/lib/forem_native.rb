@@ -3309,7 +3309,7 @@ module ForemNative
     def embed_html_validate_complexity(raw, max_depth:, max_nodes:)
       return unless Native.respond_to?(:embed_html_validate_complexity)
       return unless utf8_compatible_html_string?(raw)
-      return unless max_depth.is_a?(Integer) && max_nodes.is_a?(Integer)
+      return unless valid_i64_integer?(max_depth) && valid_i64_integer?(max_nodes)
 
       Native.embed_html_validate_complexity(raw, max_depth, max_nodes)
     end
@@ -3323,7 +3323,7 @@ module ForemNative
         utf8_compatible_string?(csp_content) &&
         utf8_compatible_string?(base_css) &&
         utf8_compatible_string?(guard_bootstrap_js)
-      return unless max_depth.is_a?(Integer) && max_nodes.is_a?(Integer)
+      return unless valid_i64_integer?(max_depth) && valid_i64_integer?(max_nodes)
 
       Native.embed_html_sanitize_and_wrap(raw, csp_content, base_css, guard_bootstrap_js, max_depth, max_nodes)
     end
