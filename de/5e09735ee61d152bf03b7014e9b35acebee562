@@ -1,0 +1,22 @@
+app/controllers/sidebars_controller.rb
+  h_f968154a99632d 41-42,56
+config/locales/views/admin/en.yml
+  h_f968154a99632d 821
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 812
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 729
+spec/requests/sidebars_spec.rb
+  h_f968154a99632d 612,620,639,646-706
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "de5e09735ee61d152bf03b7014e9b35acebee562",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
