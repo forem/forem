@@ -36,6 +36,14 @@ task :award_fab_five_badges, [:arg1] => :environment do |_t, args|
   puts "Done!"
 end
 
+# One-time (or occasional) full-history backfill of thumbs-up milestone badges.
+# rake award_thumbs_up_badges_backfill
+task award_thumbs_up_badges_backfill: :environment do
+  puts "Backfilling thumbs-up badges for users with >= #{Badges::AwardThumbsUp::MIN_THRESHOLD} reactions..."
+  Badges::AwardThumbsUp.backfill
+  puts "Done!"
+end
+
 # Full-history backfill of the 4/8/16 week writing streak badges. Idempotent,
 # so it is safe to re-run after creating streak badges that did not exist when
 # the BackfillWritingStreakBadges data update script ran.

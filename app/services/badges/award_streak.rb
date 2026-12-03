@@ -13,7 +13,6 @@ module Badges
   class AwardStreak
     LONGEST_STREAK_WEEKS = 16
     MINIMUM_QUALITY = -25
-    BATCH_SIZE = 500
 
     # Communities have registered these badges under either slug, so look up
     # the descriptive one first and fall back to the original short one.
@@ -211,6 +210,11 @@ module Badges
                 SELECT DISTINCT user_id FROM articles
                 WHERE #{quality_filter}
                   AND published_at >= #{connection.quote(previous_week_start)}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM badge_achievements
+                    WHERE badge_achievements.user_id = articles.user_id
+                      AND badge_achievements.badge_id = #{badge_id.to_i}
+                  )
               ),
             SQL
             "AND published_at >= #{connection.quote(history_start)} " \
