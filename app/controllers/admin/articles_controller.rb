@@ -62,12 +62,10 @@ module Admin
 
     def show
       @article = Article.select(*ADMIN_ARTICLE_COLUMNS).find(params[:id])
-      preload_article_item_associations([@article])
-      preload_user_notes_summaries([@article])
-      preload_privileged_reaction_counts([@article.id])
+      load_show_details
+      return unless policy(@article).manage_site_notice?
 
-      @current_tab = params[:tab] == "quality_reactions" ? "quality_reactions" : "flags"
-      load_show_tab_reactions
+      @site_notice = @article.site_notice || ArticleNotice.new(placement: "body")
     end
 
     def update
@@ -80,6 +78,28 @@ module Admin
       end
 
       redirect_to admin_article_path(article.id)
+    end
+
+    def save_site_notice
+      saved = with_site_notice_article do
+        @site_notice = @article.site_notice || @article.build_site_notice
+        @site_notice.update(site_notice_params)
+      end
+
+      if saved
+        redirect_to admin_article_path(@article.id, anchor: "site-notice-admin"),
+                    status: :see_other, flash: { success: I18n.t("views.admin.site_notice_admin.saved") }
+      else
+        load_show_details
+        render :show, status: :unprocessable_entity
+      end
+    end
+
+    def remove_site_notice
+      with_site_notice_article { @article.site_notice&.destroy! }
+
+      redirect_to admin_article_path(@article.id, anchor: "site-notice-admin"),
+                  status: :see_other, flash: { success: I18n.t("views.admin.site_notice_admin.removed") }
     end
 
     def unpin
@@ -126,6 +146,27 @@ module Admin
     end
 
     private
+
+    def with_site_notice_article
+      Article.transaction do
+        @article = Article.lock.find(params[:id])
+        authorize @article, :manage_site_notice?
+        yield
+      end
+    end
+
+    def site_notice_params
+      params.expect(article_notice: %i[message link_url placement])
+    end
+
+    def load_show_details
+      preload_article_item_associations([@article])
+      preload_user_notes_summaries([@article])
+      preload_privileged_reaction_counts([@article.id])
+
+      @current_tab = params[:tab] == "quality_reactions" ? "quality_reactions" : "flags"
+      load_show_tab_reactions
+    end
 
     def articles_top(months_ago)
       Article.published.from_subforem

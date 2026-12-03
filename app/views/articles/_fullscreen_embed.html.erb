@@ -39,6 +39,17 @@
     overflow: hidden;
     transition: left 0.3s ease;
   }
+
+  #article-body #fullscreen-body.fullscreen-body--with-notice {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #article-body .fullscreen-embed-content {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
   
   /* When main_side_bar is visible, shift main content right */
   body[data-side-nav-visible='true'] #article-body #fullscreen-body {
@@ -236,8 +247,16 @@
     <%= render "articles/actions" %>
   </aside>
   
-  <div id="fullscreen-body">
-    <%= @article.processed_html_final.html_safe %>
+  <% body_notice = site_notice&.placement == "body" %>
+  <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if body_notice %>">
+    <% if body_notice %>
+      <%= render "articles/site_notice", notice: site_notice, heading_level: :h2 %>
+      <div class="fullscreen-embed-content">
+        <%= @article.processed_html_final.html_safe %>
+      </div>
+    <% else %>
+      <%= @article.processed_html_final.html_safe %>
+    <% end %>
   </div>
 </div>
 

@@ -137,6 +137,11 @@
     data-commentable-co-author-ids="<%= @commentable&.co_author_ids&.join(",") %>">
 
     <% unless @root_comment %>
+      <% site_notice = @article.site_notice if @article&.published? && !@article.scheduled? %>
+      <% if site_notice&.placement == "discussion" %>
+        <%= render "articles/site_notice", notice: site_notice, heading_level: :h2 %>
+      <% end %>
+
       <% if @discussion_lock %>
         <%= render "discussion_lock_reason" %>
       <% else %>

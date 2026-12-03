@@ -1,0 +1,6 @@
+---
+fr:
+  views:
+    article_notices:
+      heading: "Avis de %{community_name}"
+      link: En savoir plus sur cet avis

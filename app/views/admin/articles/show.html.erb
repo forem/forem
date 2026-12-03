@@ -11,3 +11,5 @@
   <%= render partial: "article_item", locals: { article: @article, show_on_individual_article_only: true } %>
   <%= render partial: "pinned_article_modal" %>
 </div>
+
+<%= render "site_notice_form", notice: @site_notice, article: @article if @site_notice %>
