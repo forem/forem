@@ -39,10 +39,42 @@ module AgentPages
 
     def render
       body_html = render_markdown(@document.body_markdown)
-      body_html = insert_ad_html(body_html) if ad_html_fragment.present?
-
       comments_html = @document.comments_markdown.present? ? render_markdown(@document.comments_markdown) : ""
       footer_html = @document.footer_markdown.present? ? render_markdown(@document.footer_markdown) : ""
+
+      native_render(body_html, comments_html, footer_html) ||
+        legacy_render(body_html, comments_html, footer_html)
+    end
+
+    private
+
+    def native_render(body_html, comments_html, footer_html)
+      ad_fragment = ad_html_fragment
+      target = ad_fragment.present? ? parse_target_paragraph(@ad_unit.placement) : 0
+      pub = @document.published_at&.utc
+      author = @document.metadata[:author].presence || @document.metadata["author"].presence
+
+      payload = [
+        I18n.locale.to_s,
+        @document.title.to_s,
+        @document.canonical_url&.to_s,
+        @document.description&.to_s,
+        @preview ? true : false,
+        @document.tags.map(&:to_s),
+        author&.to_s,
+        pub&.iso8601,
+        pub&.strftime("%Y-%m-%d"),
+        body_html,
+        ad_fragment,
+        target,
+        comments_html,
+        footer_html,
+      ]
+      ForemNative.agent_pages_render_slim_html_document(payload)
+    end
+
+    def legacy_render(body_html, comments_html, footer_html)
+      body_html = insert_ad_html(body_html) if ad_html_fragment.present?
 
       <<~HTML
         <!DOCTYPE html>
@@ -64,8 +96,6 @@ module AgentPages
         </html>
       HTML
     end
-
-    private
 
     def render_markdown(markdown)
       return "" if markdown.blank?
@@ -96,7 +126,12 @@ module AgentPages
     end
 
     def sanitize_slim_html(html)
-      cleaned = AD_HTML_SANITIZER.sanitize(html.to_s, scrubber: AD_HTML_SCRUBBER).to_s
+      raw = html.to_s
+      ForemNative.agent_pages_sanitize_ad_html(raw) || legacy_sanitize_slim_html(raw)
+    end
+
+    def legacy_sanitize_slim_html(raw)
+      cleaned = AD_HTML_SANITIZER.sanitize(raw, scrubber: AD_HTML_SCRUBBER).to_s
       return cleaned.strip unless cleaned.include?("href") || cleaned.include?("src") || cleaned.include?("<pre")
 
       frag = Nokogiri::HTML5.fragment(cleaned)
@@ -124,7 +159,7 @@ module AgentPages
       return true if uri.scheme.nil?
 
       allowed_schemes.include?(uri.scheme.downcase)
-    rescue URI::InvalidURIError
+    rescue URI::Error
       false
     end
 
