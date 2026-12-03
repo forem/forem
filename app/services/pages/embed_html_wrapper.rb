@@ -65,12 +65,19 @@ module Pages
     end
 
     def self.validate_complexity(raw_html)
+      str = raw_html.to_s
+      ForemNative.embed_html_validate_complexity(str, max_depth: MAX_TREE_DEPTH, max_nodes: MAX_DOM_NODES) ||
+        legacy_validate_complexity(str)
+    end
+
+    def self.legacy_validate_complexity(raw_html)
       doc = parse_html5(clean_raw_string(raw_html))
       return :too_deep if doc.nil?
       return :too_many_nodes if doc.xpath("count(//*)").to_i > MAX_DOM_NODES
 
       :ok
     end
+    private_class_method :legacy_validate_complexity
 
     def self.meta_csp_directives(local_http: Rails.env.local?)
       local_http_sources = local_http ? " http://localhost:* http://127.0.0.1:*" : ""
@@ -125,7 +132,8 @@ module Pages
     end
 
     def self.clean_raw_string(raw_html)
-      raw_html.to_s.delete("\x00").delete_prefix("\uFEFF")
+      str = raw_html.to_s
+      ForemNative.embed_html_clean_raw_string(str) || str.delete("\x00").delete_prefix("\uFEFF")
     end
 
     def self.inner_guard_source
@@ -150,12 +158,36 @@ module Pages
     private_class_method :load_inner_guard_source
 
     def initialize(raw_html, blocked_hosts:, local_http:)
-      @raw_html = self.class.clean_raw_string(raw_html)
+      cleaned = self.class.clean_raw_string(raw_html)
+      @raw_html = cleaned.equal?(raw_html) && !cleaned.frozen? ? cleaned.dup : cleaned
       @blocked_hosts = Array(blocked_hosts).compact_blank.map(&:downcase).uniq
       @local_http = local_http
     end
 
     def call
+      if native_call_eligible?
+        native_result = ForemNative.embed_html_sanitize_and_wrap(
+          @raw_html,
+          csp_content: self.class.meta_csp_content(local_http: @local_http),
+          base_css: BASE_WRAPPER_CSS,
+          guard_bootstrap_js: build_guard_bootstrap_js,
+          max_depth: MAX_TREE_DEPTH,
+          max_nodes: MAX_DOM_NODES,
+        )
+        return fallback_complexity_document if native_result == :too_complex
+        return native_result if native_result.is_a?(String)
+      end
+
+      legacy_call
+    end
+
+    private
+
+    def native_call_eligible?
+      method(:sanitize_tree!).owner == Pages::EmbedHtmlWrapper
+    end
+
+    def legacy_call
       source_doc = self.class.parse_html5(@raw_html)
       return fallback_complexity_document if source_doc.nil?
       return fallback_complexity_document if source_doc.xpath("count(//*)").to_i > MAX_DOM_NODES
@@ -164,25 +196,24 @@ module Pages
       assemble_document(source_doc)
     end
 
-    private
-
     def sanitize_tree!(doc)
-      strip_dangerous_elements!(doc)
-      strip_dangerous_meta_tags!(doc)
-      sanitize_link_elements!(doc)
-      sanitize_attributes!(doc)
-    end
+      to_remove = []
 
-    def strip_dangerous_elements!(doc)
-      doc.css(DANGEROUS_ELEMENTS.join(", ")).each(&:remove)
-    end
+      doc.traverse do |node|
+        next unless node.element?
 
-    def strip_dangerous_meta_tags!(doc)
-      doc.css("meta").each do |meta|
-        next unless dangerous_meta?(meta)
+        tag = node.name
+        if DANGEROUS_ELEMENTS.include?(tag) ||
+            (tag == "meta" && dangerous_meta?(node)) ||
+            (tag == "link" && disallowed_link?(node))
+          to_remove << node
+          next
+        end
 
-        meta.remove
+        sanitize_element_attributes!(node, tag)
       end
+
+      to_remove.each(&:remove)
     end
 
     def dangerous_meta?(meta)
@@ -193,45 +224,40 @@ module Pages
         meta.key?("charset")
     end
 
-    def sanitize_link_elements!(doc)
-      doc.css("link").each do |link|
-        rel_tokens = link["rel"].to_s.downcase.split(/\s+/)
-        if (rel_tokens & DISALLOWED_LINK_RELS).any?
-          link.remove
-          next
-        end
+    def disallowed_link?(link)
+      rel_tokens = link["rel"].to_s.downcase.split(/\s+/)
+      return true if (rel_tokens & DISALLOWED_LINK_RELS).any?
 
-        href = link["href"].to_s
-        if href.match?(UNSAFE_URI_SCHEME_REGEXP)
-          link.remove
-        end
+      link["href"].to_s.match?(UNSAFE_URI_SCHEME_REGEXP)
+    end
+
+    def sanitize_element_attributes!(node, tag)
+      node.remove_attribute("autofocus") if node.key?("autofocus")
+
+      case tag
+      when "a", "area"
+        node.remove_attribute("ping") if node.key?("ping")
+        sanitize_link_node!(node) if node.key?("href")
+      when "button", "input"
+        node.remove_attribute("formaction") if node.key?("formaction")
+      when "form"
+        sanitize_form_attributes!(node)
+      when "img"
+        sanitize_img_attributes!(node)
+      when "audio", "video"
+        node.remove_attribute("autoplay") if node.key?("autoplay")
       end
     end
 
-    def sanitize_attributes!(doc)
-      doc.css("[autofocus]").each { |node| node.remove_attribute("autofocus") }
-      doc.css("a[ping], area[ping]").each { |node| node.remove_attribute("ping") }
-      doc.css("button[formaction], input[formaction]").each { |node| node.remove_attribute("formaction") }
+    def sanitize_form_attributes!(form)
+      form.remove_attribute("action") if form["action"].to_s.match?(UNSAFE_URI_SCHEME_REGEXP)
+      target = form["target"].to_s.strip.downcase
+      form.remove_attribute("target") if DISALLOWED_FORM_TARGETS.include?(target)
+    end
 
-      doc.css("form").each do |form|
-        action = form["action"].to_s
-        form.remove_attribute("action") if action.match?(UNSAFE_URI_SCHEME_REGEXP)
-        target = form["target"].to_s.strip.downcase
-        form.remove_attribute("target") if DISALLOWED_FORM_TARGETS.include?(target)
-      end
-
-      doc.css("a[href], area[href]").each do |link|
-        sanitize_link_node!(link)
-      end
-
-      doc.css("img").each do |img|
-        img["loading"] = "lazy" if img["loading"].blank?
-        img["decoding"] = "async" if img["decoding"].blank?
-      end
-
-      doc.css("audio[autoplay], video[autoplay]").each do |media|
-        media.remove_attribute("autoplay")
-      end
+    def sanitize_img_attributes!(img)
+      img["loading"] = "lazy" if img["loading"].blank?
+      img["decoding"] = "async" if img["decoding"].blank?
     end
 
     def sanitize_link_node!(link)

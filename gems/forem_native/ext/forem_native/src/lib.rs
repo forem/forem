@@ -11170,6 +11170,84 @@ fn sanitize_comment_email(ruby: &Ruby, html: RString) -> Option<RString> {
     Some(ruby.str_new(&sanitized))
 }
 
+fn embed_html_clean_raw_string(ruby: &Ruby, raw: RString) -> Option<RString> {
+    if !raw.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+    let cleaned = {
+        let s = std::str::from_utf8(unsafe { raw.as_slice() }).ok()?;
+        match forem_core::embed_html::clean_raw_string(s) {
+            std::borrow::Cow::Borrowed(b) if b.len() == s.len() => None,
+            other => Some(other.into_owned()),
+        }
+    };
+    match cleaned {
+        None => Some(raw),
+        Some(owned) => Some(ruby.str_new(&owned)),
+    }
+}
+
+fn embed_html_validate_complexity(
+    ruby: &Ruby,
+    raw: RString,
+    max_depth: i64,
+    max_nodes: i64,
+) -> Option<Value> {
+    if !raw.is_utf8_compatible_encoding() || max_depth < 0 || max_nodes < 0 {
+        return None;
+    }
+    let max_depth = usize::try_from(max_depth).ok()?;
+    let max_nodes = usize::try_from(max_nodes).ok()?;
+    // SAFETY: Pure Rust slice read only; borrow ends before symbol creation.
+    let status = {
+        let s = std::str::from_utf8(unsafe { raw.as_slice() }).ok()?;
+        forem_core::embed_html::validate_complexity(s, max_depth, max_nodes)?
+    };
+    let sym = match status {
+        forem_core::embed_html::ComplexityStatus::Ok => "ok",
+        forem_core::embed_html::ComplexityStatus::TooDeep => "too_deep",
+        forem_core::embed_html::ComplexityStatus::TooManyNodes => "too_many_nodes",
+    };
+    Some(ruby.to_symbol(sym).as_value())
+}
+
+fn embed_html_sanitize_and_wrap(
+    ruby: &Ruby,
+    raw: RString,
+    csp_content: RString,
+    base_css: RString,
+    guard_bootstrap_js: RString,
+    max_depth: i64,
+    max_nodes: i64,
+) -> Option<Value> {
+    if !raw.is_utf8_compatible_encoding()
+        || !csp_content.is_utf8_compatible_encoding()
+        || !base_css.is_utf8_compatible_encoding()
+        || !guard_bootstrap_js.is_utf8_compatible_encoding()
+        || max_depth < 0
+        || max_nodes < 0
+    {
+        return None;
+    }
+    let max_depth = usize::try_from(max_depth).ok()?;
+    let max_nodes = usize::try_from(max_nodes).ok()?;
+    // SAFETY: Pure Rust slice reads only; all borrows end before any Ruby allocation.
+    let outcome = {
+        let raw_s = std::str::from_utf8(unsafe { raw.as_slice() }).ok()?;
+        let csp_s = std::str::from_utf8(unsafe { csp_content.as_slice() }).ok()?;
+        let css_s = std::str::from_utf8(unsafe { base_css.as_slice() }).ok()?;
+        let js_s = std::str::from_utf8(unsafe { guard_bootstrap_js.as_slice() }).ok()?;
+        forem_core::embed_html::sanitize_and_wrap(raw_s, csp_s, css_s, js_s, max_depth, max_nodes)?
+    };
+    match outcome {
+        forem_core::embed_html::WrapResult::Wrapped(html) => Some(ruby.str_new(&html).as_value()),
+        forem_core::embed_html::WrapResult::TooComplex => {
+            Some(ruby.to_symbol("too_complex").as_value())
+        }
+    }
+}
+
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let forem_native = ruby.define_module("ForemNative")?;
@@ -12119,6 +12197,18 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "sanitize_comment_email",
         function!(sanitize_comment_email, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "embed_html_clean_raw_string",
+        function!(embed_html_clean_raw_string, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "embed_html_validate_complexity",
+        function!(embed_html_validate_complexity, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "embed_html_sanitize_and_wrap",
+        function!(embed_html_sanitize_and_wrap, 6),
     )?;
     Ok(())
 }

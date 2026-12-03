@@ -17043,4 +17043,339 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".embed_html_clean_raw_string" do
+    it "strips NUL bytes and leading UTF-8 BOM, returning the same object when already clean", :aggregate_failures do
+      clean = "<p>Hello 🚀</p>"
+      result = described_class.embed_html_clean_raw_string(clean)
+      expect(result).to eq(clean)
+      expect(result.object_id).to eq(clean.object_id)
+
+      dirty = "\uFEFF<p>He\x00llo</p>\uFEFF"
+      expect(described_class.embed_html_clean_raw_string(dirty)).to eq("<p>Hello</p>\uFEFF")
+      expect(described_class.embed_html_clean_raw_string(nil)).to be_nil
+      expect(described_class.embed_html_clean_raw_string(+"abc".b)).to be_nil
+    end
+  end
+
+  describe ".embed_html_validate_complexity" do
+    let(:legacy_validate_complexity) do
+      lambda do |raw_html, max_depth:, max_nodes:|
+        cleaned = raw_html.to_s.delete("\x00").delete_prefix("\uFEFF")
+        doc = begin
+          Nokogiri::HTML5.parse(cleaned, max_tree_depth: max_depth, max_errors: -1)
+        rescue ArgumentError
+          nil
+        end
+        return :too_deep if doc.nil?
+        return :too_many_nodes if doc.xpath("count(//*)").to_i > max_nodes
+
+        :ok
+      end
+    end
+
+    it "handles edge cases, complexity limits, and defers to nil on ambiguous HTML5", :aggregate_failures do
+      expect(described_class.embed_html_validate_complexity("", max_depth: 256, max_nodes: 15_000)).to eq(:ok)
+      deep = "#{'<div>' * 255}deep#{'</div>' * 255}"
+      expect(described_class.embed_html_validate_complexity(deep, max_depth: 256, max_nodes: 15_000))
+        .to eq(:too_deep)
+      ok_depth = "#{'<div>' * 254}ok#{'</div>' * 254}"
+      expect(described_class.embed_html_validate_complexity(ok_depth, max_depth: 256, max_nodes: 15_000))
+        .to eq(:ok)
+      void_at_limit = "#{'<div>' * 254}<img>#{'</div>' * 254}"
+      expect(described_class.embed_html_validate_complexity(void_at_limit, max_depth: 256, max_nodes: 15_000))
+        .to eq(legacy_validate_complexity.call(void_at_limit, max_depth: 256, max_nodes: 15_000))
+      many = "<div><span>1</span><span>2</span><span>3</span></div>"
+      expect(described_class.embed_html_validate_complexity(many, max_depth: 256, max_nodes: 5))
+        .to eq(:too_many_nodes)
+
+      # Out-of-domain HTML5 constructs defer cleanly to Nokogiri::HTML5
+      expect(described_class.embed_html_validate_complexity("<div><p>unclosed", max_depth: 256, max_nodes: 15_000))
+        .to be_nil
+      expect(described_class.embed_html_validate_complexity("<table><tr><td>x</td></tr></table>",
+                                                            max_depth: 256, max_nodes: 15_000)).to be_nil
+      expect(described_class.embed_html_validate_complexity("<svg><circle/></svg>", max_depth: 256, max_nodes: 15_000))
+        .to be_nil
+      expect(described_class.embed_html_validate_complexity("<p><span><p>x</p></span></p>",
+                                                            max_depth: 256, max_nodes: 15_000)).to be_nil
+    end
+
+    it "matches Nokogiri::HTML5 complexity validation across 1,000 randomized documents" do
+      rng = Random.new(424_270)
+      tags = %w[div section article p span header footer main a strong em]
+      voids = ["<br>", "<hr>", '<img src="a.png">', '<input type="text">']
+
+      1_000.times do |i|
+        parts = []
+        depth = rng.rand(0..8)
+        opened = []
+        depth.times do
+          t = tags.sample(random: rng)
+          t = "span" if opened.include?("p") && %w[div section article p header footer main].include?(t)
+          t = "span" if opened.include?("a") && t == "a"
+          parts << "<#{t}>"
+          opened << t
+        end
+        rng.rand(0..5).times do
+          v = voids.sample(random: rng)
+          v = "<br>" if opened.include?("p") && v == "<hr>"
+          parts << (rng.rand(2).zero? ? v : "text #{i}")
+        end
+        opened.reverse_each { |t| parts << "</#{t}>" }
+        html = parts.join
+
+        max_depth = rng.rand(4..14)
+        max_nodes = rng.rand(4..20)
+        actual = described_class.embed_html_validate_complexity(html, max_depth: max_depth, max_nodes: max_nodes)
+        expected = legacy_validate_complexity.call(html, max_depth: max_depth, max_nodes: max_nodes)
+        expect(actual).to eq(expected), "validate_complexity mismatch on iter #{i}: html=#{html.inspect}"
+      end
+    end
+  end
+
+  describe ".embed_html_sanitize_and_wrap" do
+    let(:dangerous_elements) { %w[base iframe frame frameset portal object embed applet] }
+    let(:dangerous_meta_http_equiv) do
+      %w[refresh set-cookie content-security-policy x-frame-options location window-target]
+    end
+    let(:disallowed_meta_names) { %w[referrer viewport] }
+    let(:disallowed_form_targets) { %w[_top _parent] }
+    let(:disallowed_link_rels) { %w[dns-prefetch preconnect prefetch prerender] }
+    let(:unsafe_uri_re) { /\A[\x00-\x20]*(?:javascript|vbscript|data|file):/i }
+    let(:allowed_link_schemes) { %w[http https mailto] }
+
+    let(:legacy_sanitize_and_wrap) do
+      lambda do |raw_html, csp_content:, base_css:, guard_bootstrap_js:, max_depth:, max_nodes:|
+        cleaned = raw_html.to_s.delete("\x00").delete_prefix("\uFEFF")
+        source_doc = begin
+          Nokogiri::HTML5.parse(cleaned, max_tree_depth: max_depth, max_errors: -1)
+        rescue ArgumentError
+          nil
+        end
+        return :too_complex if source_doc.nil?
+        return :too_complex if source_doc.xpath("count(//*)").to_i > max_nodes
+
+        source_doc.css(dangerous_elements.join(", ")).each(&:remove)
+        source_doc.css("meta").each do |meta|
+          equiv = meta["http-equiv"].to_s.strip.downcase
+          name = meta["name"].to_s.strip.downcase
+          meta.remove if dangerous_meta_http_equiv.include?(equiv) ||
+            disallowed_meta_names.include?(name) || meta.key?("charset")
+        end
+        source_doc.css("link").each do |link|
+          rels = link["rel"].to_s.downcase.split(/\s+/)
+          if (rels & disallowed_link_rels).any? || link["href"].to_s.match?(unsafe_uri_re)
+            link.remove
+          end
+        end
+        source_doc.css("[autofocus]").each { |n| n.remove_attribute("autofocus") }
+        source_doc.css("a[ping], area[ping]").each { |n| n.remove_attribute("ping") }
+        source_doc.css("button[formaction], input[formaction]").each { |n| n.remove_attribute("formaction") }
+        source_doc.css("form").each do |form|
+          form.remove_attribute("action") if form["action"].to_s.match?(unsafe_uri_re)
+          form.remove_attribute("target") if disallowed_form_targets.include?(form["target"].to_s.strip.downcase)
+        end
+        source_doc.css("a[href], area[href]").each do |link|
+          href = link["href"].to_s.strip
+          next if href.empty? || href.start_with?("#")
+
+          normalized = href.gsub(/[\x00-\x20]+/, "").downcase
+          scheme_match = /\A([a-z][a-z0-9+.\-]*):/.match(normalized)
+          unsafe_explicit = scheme_match && allowed_link_schemes.exclude?(scheme_match[1])
+          if normalized.match?(unsafe_uri_re) || unsafe_explicit
+            link.remove_attribute("href")
+            next
+          end
+
+          link["target"] = "_blank"
+          existing_rel = link["rel"].to_s.split(/\s+/).reject(&:empty?)
+          link["rel"] = (existing_rel | %w[noopener noreferrer]).join(" ")
+        end
+        source_doc.css("img").each do |img|
+          img["loading"] = "lazy" if img["loading"].to_s.strip.empty?
+          img["decoding"] = "async" if img["decoding"].to_s.strip.empty?
+        end
+        source_doc.css("audio[autoplay], video[autoplay]").each { |m| m.remove_attribute("autoplay") }
+
+        out_doc = Nokogiri::HTML5::Document.new
+        html_node = out_doc.create_element("html")
+        source_doc.at_css("html")&.attribute_nodes&.each do |attr|
+          lname = attr.name.downcase
+          next if lname.start_with?("data-forem-") || lname == "autofocus"
+
+          html_node[attr.name] = attr.value
+        end
+        html_node["data-forem-embed"] = "1"
+        html_node["data-forem-theme"] = "light"
+        out_doc.add_child(html_node)
+
+        head_node = out_doc.create_element("head")
+        html_node.add_child(head_node)
+        head_node.add_child(out_doc.create_element("meta", charset: "utf-8"))
+        head_node.add_child(out_doc.create_element("meta", name: "viewport",
+                                                           content: "width=device-width, initial-scale=1"))
+        head_node.add_child(out_doc.create_element("meta", "name" => "referrer", "content" => "no-referrer",
+                                                           "data-forem-wrapper-meta" => "1"))
+        head_node.add_child(out_doc.create_element("meta", "http-equiv" => "Content-Security-Policy",
+                                                           "content" => csp_content,
+                                                           "data-forem-wrapper-meta" => "1"))
+        style = out_doc.create_element("style", "data-forem-wrapper-style" => "1")
+        style.content = base_css
+        head_node.add_child(style)
+        script = out_doc.create_element("script", "data-forem-wrapper-script" => "1")
+        script.content = guard_bootstrap_js
+        head_node.add_child(script)
+        source_doc.at_css("head")&.children&.each { |c| head_node.add_child(c.dup) }
+
+        body_node = out_doc.create_element("body")
+        source_body = source_doc.at_css("body")
+        source_body&.attribute_nodes&.each do |attr|
+          lname = attr.name.downcase
+          next if lname.start_with?("data-forem-") || lname == "autofocus"
+
+          body_node[attr.name] = attr.value
+        end
+        source_body&.children&.each { |c| body_node.add_child(c.dup) }
+        html_node.add_child(body_node)
+
+        html_output = out_doc.to_html
+        html_output.start_with?("<!DOCTYPE html>") ? html_output : "<!DOCTYPE html>#{html_output}"
+      end
+    end
+
+    it "defers to nil on out-of-domain HTML5 inputs (entities in href, unclosed tags, svg, tables)",
+       :aggregate_failures do
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+      expect(described_class.embed_html_sanitize_and_wrap('<a href="&#106;avascript:alert(1)">x</a>', **opts))
+        .to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<div><p>unclosed", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<svg><rect/></svg>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<table><tr><td>a</td></tr></table>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<a href="a" href="b">dup</a>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<ul><li>1<li>2</ul>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<form><form></form></form>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<div><!--><img src="x"><!-- --></div>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<div><frame><p>Keep</p></frame></div>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<textarea>Draft</textarea/><p>Keep</p></textarea>", **opts))
+        .to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("#{'<h1>' * 255}x#{'</h1>' * 255}", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("#{'<button>' * 255}x#{'</button>' * 255}", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<p><center>x</center></p>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<p>a</p><head><img src="x"></head>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<head><div>hi</div></head>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<head>hello</head>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<head></head><style>p{}</style><p>x</p>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<p>a<br_x>b</p>", **opts)).to be_nil
+      expect(
+        described_class.embed_html_sanitize_and_wrap(
+          '<p><image src="https://cdn.example.test/x.png"></image></p>', **opts
+        ),
+      ).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<bgsound src="a.mid"><p>x</p>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<basefont size="3"><p>x</p>', **opts)).to be_nil
+
+      [
+        "  hello",
+        "<meta name=\"description\" content=\"x\">\n hello",
+        "<head></head> hello",
+        "<head></head>  \n<p>x</p>",
+        "<head></head><p>x</p><style>p{}</style>",
+      ].each do |ws_html|
+        expect(described_class.embed_html_sanitize_and_wrap(ws_html, **opts))
+          .to eq(legacy_sanitize_and_wrap.call(ws_html, **opts))
+      end
+
+      attrs_400 = (0...400).map { |i| "data-a#{i}=\"1\"" }.join(" ")
+      attrs_401 = (0...401).map { |i| "data-a#{i}=\"1\"" }.join(" ")
+      expect(
+        described_class.embed_html_validate_complexity("<div #{attrs_400}>ok</div>", max_depth: 256, max_nodes: 15_000),
+      ).to eq(:ok)
+      expect(described_class.embed_html_sanitize_and_wrap("<div #{attrs_400}>ok</div>", **opts)).to be_a(String)
+      expect(
+        described_class.embed_html_validate_complexity("<div #{attrs_401}>no</div>", max_depth: 256, max_nodes: 15_000),
+      ).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<div #{attrs_401}>no</div>", **opts)).to be_nil
+    end
+
+    it "matches Nokogiri::HTML5 Pages::EmbedHtmlWrapper output byte-for-byte across 1,000 randomized documents" do
+      rng = Random.new(424_271)
+      csp = "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:"
+      css = ":where(body) { margin: 0; }"
+      js = '(() => { initEmbedInnerGuard({"blockedHosts":["dev.to"],"allowLocalHttp":false}); })();'
+
+      head_snippets = [
+        "<title>Widget &amp; Demo</title>",
+        "<style>body > p { color: navy; }</style>",
+        '<meta charset="utf-8">',
+        '<meta http-equiv="refresh" content="0;url=https://evil.test/">',
+        '<meta name="referrer" content="unsafe-url">',
+        '<meta name="description" content="Safe desc">',
+        '<link rel="dns-prefetch" href="https://tracker.test">',
+        '<link rel="stylesheet" href="https://cdn.example.test/style.css">',
+        '<link rel="stylesheet" href="javascript:alert(1)">',
+        '<base href="https://evil.test/">',
+      ]
+
+      body_snippets = [
+        '<div id="demo" class="box">Hello &amp; welcome 🚀</div>',
+        '<p>Content with &lt;tags&gt; and "quotes" &amp; 日本語</p>',
+        '<a id="safe" href="https://example.com" target="_top" ping="https://track.test">Safe</a>',
+        '<a href="https://example.com/2" rel="external noopener">Rel</a>',
+        '<a href="mailto:hi@example.com">Mail</a>',
+        '<a href="javascript:alert(1)">JS</a>',
+        '<a href="ftp://files.example.com">FTP</a>',
+        '<a href="#section-2">Jump</a>',
+        '<a href="   ">Blank</a>',
+        '<form action="javascript:alert(1)" target="_top"><input autofocus><button formaction="https://evil.test">Go</button></form>',
+        '<form action="https://example.com/submit" target="_self"><input type="text"></form>',
+        '<img src="https://cdn.example.test/pic.png">',
+        '<img src="https://cdn.example.test/pic2.png" loading="eager" decoding="sync">',
+        '<img src="https://cdn.example.test/pic3.png" loading="  " decoding="">',
+        '<audio autoplay src="https://cdn.example.test/sound.mp3"></audio>',
+        '<video autoplay controls src="https://cdn.example.test/v.mp4"></video>',
+        '<iframe srcdoc="<script>alert(1)</script>"></iframe>',
+        '<object data="https://evil.test/x.swf"><p>fallback</p></object>',
+        '<embed src="https://evil.test/x.swf">',
+        "<script>const ok = 1 < 2 && true;</script>",
+        "<pre>\nline1\nline2\n</pre>",
+        "<textarea>\nhello\n</textarea>",
+      ]
+
+      1_000.times do |i|
+        full_doc = rng.rand(2).zero?
+        chosen_head = Array.new(rng.rand(0..4)) { head_snippets.sample(random: rng) }.join("\n  ")
+        chosen_body = Array.new(rng.rand(1..6)) { body_snippets.sample(random: rng) }.join("\n  ")
+
+        html = if full_doc
+                 html_attr = rng.rand(2).zero? ? ' lang="fr" data-forem-spoof="1" autofocus' : ""
+                 body_attr = rng.rand(2).zero? ? ' class="custom" data-widget="yes" data-forem-x="bad"' : ""
+                 "<!DOCTYPE html>\n<html#{html_attr}>\n  <head>\n  #{chosen_head}\n  </head>\n  " \
+                   "<body#{body_attr}>\n  #{chosen_body}\n  </body>\n</html>\n"
+               else
+                 prefix = rng.rand(3).zero? ? "\uFEFF" : ""
+                 "#{prefix}#{chosen_head}\n#{chosen_body}"
+               end
+
+        max_nodes = rng.rand(10).zero? ? 6 : 15_000
+        actual = described_class.embed_html_sanitize_and_wrap(
+          html,
+          csp_content: csp,
+          base_css: css,
+          guard_bootstrap_js: js,
+          max_depth: 256,
+          max_nodes: max_nodes,
+        )
+        expected = legacy_sanitize_and_wrap.call(
+          html,
+          csp_content: csp,
+          base_css: css,
+          guard_bootstrap_js: js,
+          max_depth: 256,
+          max_nodes: max_nodes,
+        )
+        expect(actual).to eq(expected), "embed_html_sanitize_and_wrap mismatch on iter #{i}:\nHTML:\n#{html}"
+      end
+    end
+  end
 end
