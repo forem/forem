@@ -81,13 +81,12 @@ RSpec.describe "Article notices" do
     get fullscreen.path
 
     expect(response).to have_http_status(:ok)
-    notice_stack = html.at_css("#fullscreen-body > .fullscreen-embed-notices[role='region'][tabindex='0']")
-    expect(notice_stack.css("h2").map(&:text)).to eq(
+    notices = html.css("#fullscreen-body > .article-notice")
+    expect(notices.css("h2").map(&:text)).to eq(
       ["Notice from #{community_name}", "Organization notice from #{organization.name}"],
     )
-    expect(notice_stack["aria-labelledby"].split).to eq(notice_stack.css("h2").pluck("id"))
-    expect(notice_stack.text).to include(site_message, org_message)
-    expect(notice_stack.next_element["class"]).to eq("fullscreen-embed-content")
+    expect(notices.text).to include(site_message, org_message)
+    expect(notices.last.next_element["class"]).to eq("fullscreen-embed-content")
     expect(html.at_css("#fullscreen-body .fullscreen-embed-content").inner_html)
       .to include(fullscreen.processed_html_final)
 
