@@ -193,6 +193,22 @@ RSpec.describe "/admin/permissions" do
       )
     end
 
+    it "grants audience draft access without granting full segment or campaign access" do
+      post grant_admin_permissions_path, params: {
+        username: target_user.username,
+        role_name: "single_resource_admin|AudienceSegment",
+        restricted: "1",
+        allow: %w[manage_own_drafts]
+      }
+
+      expect(response).to redirect_to(admin_permissions_path)
+      policy = AudienceSegmentPolicy.new(target_user.reload, AudienceSegment)
+      expect(policy).to be_access
+      expect(policy).not_to be_full_access
+      expect(target_user.administrative_access_to?(resource: Billboard)).to be(false)
+      expect(target_user.administrative_access_to?(resource: Email)).to be(false)
+    end
+
     it "atomically grants a draft-only restricted Billboard admin when no clauses are checked", :aggregate_failures do
       post grant_admin_permissions_path,
            params: {

@@ -25,6 +25,7 @@ pt:
         email_not_verified: O endereço de e-mail não foi verificado
     v1:
       audience_segments_controller:
+        invalid_user_ids: Forneça uma lista de 1 a 10.000 identificadores numéricos de usuários.
         invalid_review_state: Apenas rascunhos podem ser criados com um estado de revisão explícito.
       images_controller:
         image_required: Um arquivo 'image' é obrigatório (multipart/form-data)

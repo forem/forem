@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_03_030000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_03_040000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -288,6 +288,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_030000) do
 
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.bigint "draft_author_id"
     t.bigint "members_count", default: 0, null: false
     t.bigint "membership_revision", default: 0, null: false
     t.string "name"

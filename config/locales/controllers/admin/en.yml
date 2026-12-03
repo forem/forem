@@ -100,6 +100,7 @@ en:
       deactivated: User query was successfully deactivated.
     audience_segments_controller:
       use_membership_api: Use the segment API to add or remove draft members in batches.
+      membership_processed: Membership request processed.
       approved: Audience approved.
       created: Audience segment was successfully created.
       updated: Audience segment was successfully updated.
