@@ -364,6 +364,60 @@ RSpec.describe AnalyticsService, type: :service do
         analytics_service = described_class.new(user, start_date: date)
         expect(analytics_service.grouped_by_day[date][:reactions][:unique_reactors]).to eq(2)
       end
+
+      it "ignores anonymous NULL user_id reactions and skips ARRAY_AGG when no Gems exist", :aggregate_failures do
+        reactor = create(:user, :without_profile, profile_image: nil)
+        curator = create(:user, :without_profile, profile_image: nil)
+        anon_reaction = create(:reaction, reactable: article, category: :like, user: user)
+        anon_reaction.update_columns(user_id: nil)
+        logged_in_reaction = create(:reaction, reactable: article, category: :like, user: reactor)
+        date = format_date(logged_in_reaction.created_at)
+
+        queries = []
+        callback = lambda do |*, payload|
+          next if %w[SCHEMA TRANSACTION].include?(payload[:name])
+
+          queries << payload[:sql] if payload[:sql].include?('"reactions"')
+        end
+
+        Rails.cache.clear
+        stats_without_gem = nil
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          stats_without_gem = described_class.new(user, start_date: date).grouped_by_day[date][:reactions]
+        end
+
+        expect(queries.join(" ")).not_to include("ARRAY_AGG")
+        expect(stats_without_gem).to include(total: 2, like: 2, gem: 0, unique_reactors: 1)
+
+        article.update_columns(favorited_by_user_id: reactor.id, favorited_at: logged_in_reaction.created_at)
+        Rails.cache.clear
+        overlapping = described_class.new(user, start_date: date).grouped_by_day[date][:reactions]
+        expect(overlapping).to include(total: 3, like: 2, gem: 1, unique_reactors: 1)
+
+        article.update_columns(favorited_by_user_id: curator.id, favorited_at: logged_in_reaction.created_at)
+        Rails.cache.clear
+        distinct_gem = described_class.new(user, start_date: date).grouped_by_day[date][:reactions]
+        expect(distinct_gem).to include(total: 3, like: 2, gem: 1, unique_reactors: 2)
+      end
+
+      it "places reactions and Gems on the weekly-bucketing cutoff day into the same daily bucket",
+         :aggregate_failures do
+        curator = create(:user, :without_profile, profile_image: nil)
+        cutoff_time = Time.zone.parse("2019-04-04T12:00:00Z")
+        cutoff_reaction = create(:reaction, reactable: article, category: :like, user: curator)
+        cutoff_reaction.update_columns(created_at: cutoff_time)
+        article.update_columns(favorited_by_user_id: curator.id, favorited_at: cutoff_time)
+
+        Rails.cache.clear
+        raw_grouped = described_class.new(user, start_date: "2019-04-01", end_date: "2019-10-01").grouped_by_day
+        expect(raw_grouped["2019-04-04"][:reactions]).to include(total: 2, like: 1, gem: 1, unique_reactors: 1)
+        expect(raw_grouped["2019-04-01"][:reactions]).to include(total: 0, like: 0, gem: 0, unique_reactors: 0)
+
+        ArticleActivity.bulk_backfill!([article.id])
+        fast_grouped = described_class.new(user, start_date: "2019-04-01", end_date: "2019-10-01").grouped_by_day
+        expect(fast_grouped["2019-04-04"][:reactions]).to eq(raw_grouped["2019-04-04"][:reactions])
+        expect(fast_grouped["2019-04-01"][:reactions]).to eq(raw_grouped["2019-04-01"][:reactions])
+      end
     end
 
     describe "follows stats for a specific day" do

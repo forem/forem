@@ -405,40 +405,12 @@ class AnalyticsService
   end
 
   def calculate_reactions_stats_per_day(reaction_data)
-    # we issue one single query that contains all requested aggregates
-    # and that groups them by date
-    reactions = reaction_data.select(
-      Arel.sql(bucket_sql).as("date"),
-      Arel.sql("COUNT(*)").as("total"),
-      Arel.sql("COUNT(*) FILTER (WHERE category = 'like')").as("like"),
-      Arel.sql("COUNT(*) FILTER (WHERE category = 'readinglist')").as("readinglist"),
-      Arel.sql("COUNT(*) FILTER (WHERE category = 'unicorn')").as("unicorn"),
-      Arel.sql("COUNT(*) FILTER (WHERE category = 'exploding_head')").as("exploding_head"),
-      Arel.sql("COUNT(*) FILTER (WHERE category = 'raised_hands')").as("raised_hands"),
-      Arel.sql("COUNT(*) FILTER (WHERE category = 'fire')").as("fire"),
-      Arel.sql("ARRAY_AGG(DISTINCT user_id)").as("reactor_ids"),
-    ).group(bucket_sql)
-
     gem_buckets = gem_reactor_buckets_for_range
+    reactions = select_reactions_per_bucket(reaction_data, gem_buckets)
 
     hash = reactions.each_with_object({}) do |reaction, out|
       iso = reaction.date.iso8601
-      gem_bucket = gem_buckets.delete(iso)
-      gem_count = gem_bucket ? gem_bucket[:count] : 0
-      reactors = Array(reaction.reactor_ids)
-      reactors |= gem_bucket[:uids] if gem_bucket
-
-      out[iso] = {
-        total: reaction.total + gem_count,
-        like: reaction.like,
-        readinglist: reaction.readinglist,
-        unicorn: reaction.unicorn,
-        exploding_head: reaction.exploding_head,
-        raised_hands: reaction.raised_hands,
-        fire: reaction.fire,
-        gem: gem_count,
-        unique_reactors: reactors.size
-      }
+      out[iso] = build_reaction_day_stats(reaction, gem_buckets.delete(iso))
     end
 
     gem_buckets.each do |iso, gem_bucket|
@@ -450,6 +422,48 @@ class AnalyticsService
     end
 
     hash
+  end
+
+  def select_reactions_per_bucket(reaction_data, gem_buckets)
+    gem_uids = gem_buckets.values.flat_map { |b| b[:uids] }.uniq
+    select_columns = [
+      Arel.sql(bucket_sql).as("date"),
+      Arel.sql("COUNT(*)").as("total"),
+      Arel.sql("COUNT(*) FILTER (WHERE category = 'like')").as("like"),
+      Arel.sql("COUNT(*) FILTER (WHERE category = 'readinglist')").as("readinglist"),
+      Arel.sql("COUNT(*) FILTER (WHERE category = 'unicorn')").as("unicorn"),
+      Arel.sql("COUNT(*) FILTER (WHERE category = 'exploding_head')").as("exploding_head"),
+      Arel.sql("COUNT(*) FILTER (WHERE category = 'raised_hands')").as("raised_hands"),
+      Arel.sql("COUNT(*) FILTER (WHERE category = 'fire')").as("fire"),
+      Arel.sql("COUNT(DISTINCT user_id)").as("unique_reactors"),
+    ]
+    if gem_uids.any?
+      overlap_sql = "ARRAY_AGG(DISTINCT user_id) FILTER (WHERE user_id IN (#{gem_uids.map(&:to_i).join(',')}))"
+      select_columns << Arel.sql(overlap_sql).as("gem_overlap_ids")
+    end
+
+    reaction_data.select(*select_columns).group(bucket_sql)
+  end
+
+  def build_reaction_day_stats(reaction, gem_bucket)
+    gem_count = gem_bucket ? gem_bucket[:count] : 0
+    extra_gem_reactors = if gem_bucket
+                           (gem_bucket[:uids].uniq - Array(reaction.gem_overlap_ids)).size
+                         else
+                           0
+                         end
+
+    {
+      total: reaction.total + gem_count,
+      like: reaction.like,
+      readinglist: reaction.readinglist,
+      unicorn: reaction.unicorn,
+      exploding_head: reaction.exploding_head,
+      raised_hands: reaction.raised_hands,
+      fire: reaction.fire,
+      gem: gem_count,
+      unique_reactors: reaction.unique_reactors + extra_gem_reactors
+    }
   end
 
   def calculate_page_views_stats_per_day(page_view_data)
@@ -988,8 +1002,8 @@ class AnalyticsService
   # a date in either branch so AR transforms the result with `&:iso8601`.
   def bucket_sql
     if weekly_bucketing?
-      cutoff = end_date - DAILY_HISTORY_DAYS.days
-      cutoff_literal = ActiveRecord::Base.connection.quote(cutoff)
+      cutoff_date = (end_date - DAILY_HISTORY_DAYS.days).to_date
+      cutoff_literal = ActiveRecord::Base.connection.quote(cutoff_date)
       "CASE WHEN created_at >= #{cutoff_literal} " \
         "THEN DATE(created_at) " \
         "ELSE DATE_TRUNC('week', created_at)::date END"
