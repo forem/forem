@@ -2181,7 +2181,7 @@ class Article < ApplicationRecord
 
   def remove_previous_organization_notice
     if organization_id_before_last_save
-      OrganizationArticleNotice.where(article_id: id, organization_id: organization_id_before_last_save).delete_all
+      OrganizationArticleNotice.where(article_id: id, organization_id: organization_id_before_last_save).destroy_all
     end
     association(:organization_notice).reset
   end

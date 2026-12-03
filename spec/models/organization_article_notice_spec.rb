@@ -15,8 +15,11 @@ RSpec.describe OrganizationArticleNotice do
     site_notice = article.create_site_notice!(**attributes)
     old_notice = article.create_organization_notice!(**attributes, organization: organization)
     new_organization = create(:organization)
+    allow(EdgeCache::PurgeByKey).to receive(:call).and_call_original
     article.update!(organization: new_organization)
 
+    expect(EdgeCache::PurgeByKey).to have_received(:call)
+      .with(article.record_key, fallback_paths: [article.path, "#{article.path}/comments"])
     expect(described_class.exists?(old_notice.id)).to be(false)
     expect(article.visible_notices).to eq([site_notice])
     new_notice = article.create_organization_notice!(**attributes, organization: new_organization)
