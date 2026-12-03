@@ -2,6 +2,13 @@
 fr:
   views:
     sidebars:
+      gems_to_give:
+        icon: "Pépite"
+        heading:
+          one: "Vous avez 1 pépite à offrir"
+          other: "Vous avez %{count} pépites à offrir"
+        body: "Chaque pépite que vous recevez vous en donne une à transmettre. Sélectionnez l'icône de pépite sur un article ou un commentaire qui mérite plus d'attention."
+        cta: "Voir vos pépites"
       onboarding_progress:
         heading: "Premiers pas"
         subheading: "%{completed} sur %{total} terminé(s)"

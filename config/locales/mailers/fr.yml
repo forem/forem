@@ -39,14 +39,14 @@ fr:
         comment_heading: Votre commentaire est une pépite !
         untitled: un article
         greeting: "Bonjour %{name},"
-        article_intro: Les curateurs de la communauté ont choisi votre article, « %{title} », comme pépite.
-        comment_intro: Les curateurs de la communauté ont choisi votre commentaire sur « %{title} » comme pépite.
-        why: Les pépites sont rares. Les curateurs n'en ont que quelques-unes à offrir, et ils les réservent aux articles et commentaires qui apprennent quelque chose de nouveau, lancent une belle discussion ou illuminent la journée de quelqu'un. Le vôtre s'est démarqué, et une pépite aide davantage de personnes sur %{community} à le découvrir. C'est une belle reconnaissance, alors merci !
+        article_intro: "Quelqu'un de la communauté a choisi votre article, « %{title} », comme pépite."
+        comment_intro: "Quelqu'un de la communauté a choisi votre commentaire sur « %{title} » comme pépite."
+        why: "Les pépites sont rares. Chaque personne n'en a que quelques-unes à offrir, et elle les réserve aux articles et commentaires qui apprennent quelque chose de nouveau, lancent une belle discussion ou illuminent la journée de quelqu'un. Le vôtre s'est démarqué, et une pépite aide davantage de personnes sur %{community} à le découvrir. C'est une belle reconnaissance, alors merci !"
         view_article: Voir votre article
         view_comment: Voir votre commentaire
-        pay_forward_heading: Vous avez une pépite à offrir
-        pay_forward: Chaque pépite que vous recevez vous en donne une à transmettre. Quand vous trouvez un article ou un commentaire sur %{community} qui mérite plus d'attention, sélectionnez l'icône de pépite pour le choisir. Partagez l'amour !
-        pay_forward_cta: Trouver une pépite à offrir
+        pay_forward_heading: "Vous avez aussi une pépite à offrir"
+        pay_forward: "Comme votre contribution a été choisie comme pépite, vous avez gagné une pépite à transmettre. Quand vous trouvez un article ou un commentaire sur %{community} qui vous a appris quelque chose ou a illuminé votre journée, sélectionnez l'icône de pépite pour le choisir. Votre tableau de bord indique combien de pépites vous pouvez offrir et toutes celles que vous avez reçues."
+        pay_forward_cta: "Voir vos pépites"
         sign_off: Merci de rendre %{community} meilleur,
         team: L'équipe %{community}
     verification_mailer:
