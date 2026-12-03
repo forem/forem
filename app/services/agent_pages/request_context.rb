@@ -5,7 +5,7 @@ module AgentPages
   class RequestContext
     BROWSER_UA_REGEX = %r{Mozilla/5\.0.*(?:Chrome|Firefox|Safari|Edg|Opera)}i
 
-    attr_reader :mode, :format, :agent_token, :client_ip, :country, :geolocation, :preview_param, :request
+    attr_reader :mode, :format, :agent_token, :preview_param, :request
 
     def self.from_request(request, params)
       new(request, params)
@@ -18,11 +18,26 @@ module AgentPages
       @mode = nil
       @format = nil
       @agent_token = nil
-      @client_ip = extract_client_ip
-      @country = extract_country
-      @geolocation = extract_geolocation
 
       resolve!
+    end
+
+    def client_ip
+      return @client_ip if defined?(@client_ip)
+
+      @client_ip = extract_client_ip
+    end
+
+    def country
+      return @country if defined?(@country)
+
+      @country = extract_country
+    end
+
+    def geolocation
+      return @geolocation if defined?(@geolocation)
+
+      @geolocation = extract_geolocation
     end
 
     def active?
@@ -149,6 +164,8 @@ module AgentPages
     end
 
     def normalize_preview_param(value)
+      return if value.blank?
+
       normalized = value.to_s.strip.downcase
       Config::VALID_PREVIEW_VALUES.include?(normalized) ? normalized : nil
     end

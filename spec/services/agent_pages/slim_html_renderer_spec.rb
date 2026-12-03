@@ -73,4 +73,27 @@ RSpec.describe AgentPages::SlimHtmlRenderer do
 
     expect(output).to include("<pre>X</pre>")
   end
+
+  it "renders metadata, preview robots tag, comments, and footer identically to legacy_render" do
+    rich_doc = AgentPages::Document.build(
+      canonical_url: "https://dev.to/author/rich-post?ref=1&x=2",
+      title: "Rich & <Escaped> Title",
+      description: 'Summary with "quotes"',
+      content_type: "article",
+      body_markdown: "First paragraph.\n\nSecond paragraph.",
+      comments_markdown: "Great **discussion**!",
+      footer_markdown: "More at [DEV](https://dev.to).",
+      tags: %w[ruby rust],
+      published_at: Time.utc(2026, 5, 1, 12, 0, 0),
+      metadata: { author: "Ada O'Lovelace" },
+    )
+    ad = AgentPages::AdUnit.build(source: "partner", html: '<p><a href="https://dev.to/offer">Offer</a></p>',
+                                  placement: "after_paragraph:1")
+    renderer = described_class.new(rich_doc, ad_unit: ad, preview: true)
+    body_html = renderer.__send__(:render_markdown, rich_doc.body_markdown)
+    comments_html = renderer.__send__(:render_markdown, rich_doc.comments_markdown)
+    footer_html = renderer.__send__(:render_markdown, rich_doc.footer_markdown)
+
+    expect(renderer.render).to eq(renderer.__send__(:legacy_render, body_html, comments_html, footer_html))
+  end
 end

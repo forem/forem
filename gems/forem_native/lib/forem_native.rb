@@ -3095,6 +3095,38 @@ module ForemNative
       Native.agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
     end
 
+    # Tier 1: Zero-allocation leftmost-longest-first matcher for all 62 built-in AI
+    # agents in `AgentPages::AgentRegistry.match_user_agent`. Returns the canonical
+    # token String on match, `false` when definitively not a built-in agent, or `nil`
+    # on non-ASCII/non-String inputs so Ruby's Onigmo regex handles Unicode folding.
+    def agent_pages_match_user_agent(user_agent)
+      return unless Native.respond_to?(:agent_pages_match_user_agent)
+      return unless utf8_compatible_string?(user_agent)
+
+      Native.agent_pages_match_user_agent(user_agent)
+    end
+
+    # Tier 1: Single-pass HTML5 allowlist sanitizer + strict `href`/`src` URL scheme
+    # scrubber matching `AgentPages::SlimHtmlRenderer#sanitize_slim_html`. Eliminates
+    # both `Rails::HTML5::SafeListSanitizer` and `Nokogiri::HTML5.fragment` DOM parses.
+    # Returns `nil` for `<pre>` or out-of-domain HTML/URIs so Ruby falls back cleanly.
+    def agent_pages_sanitize_ad_html(html)
+      return unless Native.respond_to?(:agent_pages_sanitize_ad_html)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_sanitize_ad_html(html)
+    end
+
+    # Tier 2: Single-pass HTML5 document assembler + ad splicer backing
+    # `AgentPages::SlimHtmlRenderer#render`. Returns `nil` if ad insertion or payload
+    # types fall outside the fast-path domain so Ruby falls back cleanly.
+    def agent_pages_render_slim_html_document(payload)
+      return unless Native.respond_to?(:agent_pages_render_slim_html_document)
+      return unless payload.is_a?(Array) && payload.length == 14
+
+      Native.agent_pages_render_slim_html_document(payload)
+    end
+
     # Tier 1: Strips `.highlight__panel` elements matching `Article#plain_html` without
     # constructing a `Nokogiri::HTML.fragment` DOM tree. Returns the original String when
     # `"highlight__panel"` is absent, or `nil` for out-of-domain HTML so Ruby falls back.
