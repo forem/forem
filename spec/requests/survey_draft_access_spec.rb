@@ -121,7 +121,10 @@ RSpec.describe "Restricted survey draft access" do
       end
 
       it "denies access with the same key after the draft permission is removed", :aggregate_failures do
-        create(:survey, draft: true, draft_author: editor)
+        draft = create(:survey, draft: true, draft_author: editor)
+        get api_surveys_path, headers: headers
+        expect(response.parsed_body.pluck("id")).to eq([draft.id])
+
         SubPermissions.update_grant(user: editor, resource_type: "Survey",
                                     sub_permissions: SubPermissions.build(allow: []))
 
