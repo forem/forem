@@ -4,8 +4,8 @@ class PollSkipsController < ApplicationController
   POLL_SKIPS_PERMITTED_PARAMS = %i[poll_id session_start].freeze
 
   def create
-    poll = Poll.find(poll_skips_params[:poll_id])
-    return head :not_found if poll.survey&.draft?
+    poll = Poll.find_by(id: poll_skips_params[:poll_id])
+    return head :not_found if !poll || poll.survey&.draft?
 
     session_start = poll_skips_params[:session_start]&.to_i || 0
 

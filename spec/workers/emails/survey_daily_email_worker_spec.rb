@@ -17,6 +17,7 @@ RSpec.describe Emails::SurveyDailyEmailWorker, type: :worker do
   end
 
   it "does not distribute a draft even if an email volume is configured" do
+    FeatureFlag.enable(:survey_drafts)
     create(:survey, draft: true, daily_email_distributions: 5)
     create_eligible_user
 

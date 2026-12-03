@@ -37,7 +37,7 @@ module Api
     end
 
     def update
-      if @survey.update(survey_params)
+      if @survey.with_lock { @survey.update(survey_params) }
         render :show, status: :ok
       else
         render json: { errors: @survey.errors.full_messages }, status: :unprocessable_entity
@@ -45,7 +45,7 @@ module Api
     end
 
     def destroy
-      if @survey.destroy
+      if @survey.with_lock { @survey.destroy }
         head :no_content
       else
         render json: { errors: @survey.errors.full_messages }, status: :unprocessable_entity
