@@ -1,0 +1,20 @@
+app/controllers/sidebars_controller.rb
+  h_f968154a99632d 4-5,19,23-28
+app/controllers/stories_controller.rb
+  h_f968154a99632d 131-141,257-260
+app/services/events/upcoming_sidebar_events.rb
+  h_f968154a99632d 1-88
+spec/requests/stories_index_spec.rb
+  h_f968154a99632d 1117-1225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "974c7fafb5096d07ec7f04ebf828fc560bffb8ec",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
