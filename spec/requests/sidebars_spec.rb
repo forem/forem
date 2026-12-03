@@ -795,4 +795,34 @@ RSpec.describe "Sidebars" do
       end
     end
   end
+
+  describe "gems to give" do
+    let(:heading) { I18n.t("views.sidebars.gems_to_give.heading", count: 3) }
+
+    before do
+      FeatureFlag.add(:community_favorites)
+      FeatureFlag.enable(:community_favorites)
+    end
+
+    after { FeatureFlag.remove(:community_favorites) }
+
+    it "reminds a member who earned gems that they have some to give", :aggregate_failures do
+      sign_in create(:user, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(heading)
+      expect(response.body).to include("/dashboard/gems")
+    end
+
+    it "does not show the card to a member with no gems to give" do
+      sign_in create(:user)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
+    end
+
+    it "does not show the card to a community leader, who has an allowance instead" do
+      sign_in create(:user, :community_leader_level_1, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
+    end
+  end
 end

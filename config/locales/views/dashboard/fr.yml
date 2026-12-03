@@ -2,6 +2,30 @@
 fr:
   views:
     dashboard:
+      gems:
+        heading: "Dashboard » Pépites"
+        icon: "Pépite"
+        balance:
+          unlimited: "Vous disposez de pépites illimitées à offrir"
+          leader:
+            zero: "Vous n'avez plus de pépites à offrir aujourd'hui"
+            one: "Il vous reste 1 pépite à offrir aujourd'hui"
+            other: "Il vous reste %{count} pépites à offrir aujourd'hui"
+          earned:
+            zero: "Vous n'avez pas de pépite à offrir pour le moment"
+            one: "Vous avez 1 pépite à offrir"
+            other: "Vous avez %{count} pépites à offrir"
+        explainer:
+          earned: "Chaque fois que quelqu'un choisit l'un de vos articles ou commentaires comme pépite, vous recevez une pépite à transmettre. Les pépites sont rares : gardez les vôtres pour un article ou un commentaire qui vous a appris quelque chose, a lancé une belle discussion ou a illuminé votre journée. Pour en offrir une, sélectionnez l'icône de pépite."
+          leader: "En tant que leader de la communauté, votre quota de pépites est renouvelé régulièrement. Gardez vos pépites pour les articles et commentaires qui apprennent quelque chose, lancent une belle discussion ou illuminent la journée de quelqu'un."
+        give_cta: "Trouver une pépite à offrir"
+        curation_cta: "Ouvrir le tableau de curation"
+        sections:
+          label: "Pépites"
+          received: "Reçues"
+          given: "Offertes"
+          received_empty: "Aucun de vos articles ou commentaires n'a encore été choisi comme pépite."
+          given_empty: "Vous n'avez encore offert aucune pépite."
       meta:
         title: Dashboard - %{site}
       heading: Tableau de bord
@@ -26,6 +50,7 @@ fr:
         following_users: Following users
         following_orgs: Following organizations
         following_pods: Following podcasts
+        gems: "Pépites"
         hidden_tags: Hidden tags
         listings: Annonces
         analytics: Analytique

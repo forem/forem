@@ -9,6 +9,7 @@ class SidebarsController < ApplicationController
     if user_signed_in?
       get_active_discussions
       set_onboarding_checklist
+      set_gems_to_give
     end
     get_upcoming_events if elevated_events_sidebar_enabled?
   end
@@ -102,6 +103,16 @@ class SidebarsController < ApplicationController
     return unless checklist && !checklist.completed?
 
     @onboarding_checklist = checklist
+  end
+
+  # Members who aren't community leaders earn gems when their own content is
+  # picked, so remind them they have some to pass on.
+  def set_gems_to_give
+    return unless FeatureFlag.enabled?(:community_favorites)
+    return if current_user.community_leader? || current_user.unlimited_favorites?
+    return unless current_user.earned_favorites_count.positive?
+
+    @gems_to_give = current_user.earned_favorites_count
   end
 
   # UserActivity keeps the user's latest page views (newest first) as [article_id, created_at, seconds],
