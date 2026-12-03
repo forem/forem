@@ -17496,4 +17496,290 @@ RSpec.describe ForemNative do
       end
     end
   end
+
+  describe ".agent_pages_html_to_markdown & .agent_pages_extract_html_fallback" do
+    before do
+      require "nokogiri"
+      require "reverse_markdown"
+      require_relative "../../app/lib/reverse_markdown/converters/custom_pre"
+      require_relative "../../app/lib/reverse_markdown/converters/custom_text"
+    end
+
+    let(:strip_selectors) do
+      [
+        "script", "style", "noscript", "template", "svg", "nav", "aside", "form", "button",
+        "header.crayons-header", "footer.crayons-footer", ".highlight__panel", ".js-actions-panel",
+        ".js-bb-c", ".js-billboard-container", ".crayons-bb", "[data-display-unit]",
+        "[aria-hidden='true']", ".skip-content-link", ".screen-reader-only",
+        ".crayons-modal", ".crayons-dropdown"
+      ].join(", ")
+    end
+
+    let(:main_content_selectors) { %w[main #main-content article #page-content body] }
+
+    let(:legacy_tidy_markdown) do
+      lambda do |markdown|
+        markdown
+          .to_s
+          .gsub("\r\n", "\n")
+          .tr("\u00A0", " ")
+          .gsub(/^[ \t]+$/, "")
+          .gsub(/([ \t]+)\n/) { Regexp.last_match(1).end_with?("  ") ? "  \n" : "\n" }
+          .gsub(/\n{3,}/, "\n\n")
+          .strip
+      end
+    end
+
+    let(:legacy_from_html) do
+      lambda do |html, prefer_main_content: false|
+        return "" if html.nil? || html.strip.empty?
+
+        doc = Nokogiri::HTML(html.to_s)
+        root = if prefer_main_content
+                 main_content_selectors.lazy.filter_map { |sel| doc.at_css(sel) }.first || doc.root
+               else
+                 doc.at_css("body") || doc.root
+               end
+        return "" unless root
+
+        root.css(strip_selectors).remove
+        root.css("iframe").each do |iframe|
+          src = iframe["src"].to_s.strip
+          if src.start_with?("http://", "https://")
+            link = Nokogiri::XML::Node.new("p", root.document)
+            anchor = Nokogiri::XML::Node.new("a", root.document)
+            anchor["href"] = src
+            anchor.content = src
+            link.add_child(anchor)
+            iframe.replace(link)
+          else
+            iframe.remove
+          end
+        end
+        root.css("a.anchor").remove
+
+        markdown = ReverseMarkdown.config.with(github_flavored: true, unknown_tags: :bypass) do
+          result = ReverseMarkdown::Converters.lookup(root.name).convert(root)
+          ReverseMarkdown.cleaner.tidy(result)
+        end
+        legacy_tidy_markdown.call(markdown)
+      end
+    end
+
+    let(:legacy_extract_metadata) do
+      lambda do |html|
+        return [nil, nil, nil] if html.nil? || html.blank?
+
+        doc = Nokogiri::HTML(html.to_s)
+        title = doc.at_css("title")&.text&.strip.presence
+        description = doc.at_css("meta[name='description']")&.[]("content")&.strip.presence
+        canonical = doc.at_css("link[rel='canonical']")&.[]("href")&.strip.presence
+        [title, description, canonical]
+      end
+    end
+
+    let(:legacy_extract_fallback) do
+      lambda do |html|
+        return [nil, nil, nil, ""] if html.nil? || html.blank?
+
+        title, description, canonical = legacy_extract_metadata.call(html)
+        body_markdown = legacy_from_html.call(html, prefer_main_content: true)
+        [title, description, canonical, body_markdown]
+      end
+    end
+
+    it "extracts metadata, strips chrome, rewrites iframes, and matches legacy Nokogiri + ReverseMarkdown" do
+      html = <<~HTML
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <title>  Hello &amp; Welcome 🚀 </title>
+            <meta name="description" content="  A &mdash; great summary  ">
+            <link rel="canonical" href=" https://dev.to/hello ">
+          </head>
+          <body>
+            <header class="crayons-header"><nav>Site Nav</nav></header>
+            <main>
+              <h1><a class="anchor" href="#top">#</a>Welcome</h1>
+              <p>Intro with <strong>bold</strong>, <em>italic</em>, <del>old</del>, and <code>inline_code</code>.</p>
+              <div class="highlight-ruby"><pre><code>puts "hello_world"</code></pre></div>
+              <div data-display-unit="true">Ad chrome</div>
+              <svg viewBox="0 0 24 24"><path d="M0 0"/></svg>
+              <iframe src="https://example.com/embed_1">fallback</iframe>
+              <iframe src="javascript:alert(1)">bad</iframe>
+              <blockquote><p>Quoted line one</p><p>Quoted line two</p></blockquote>
+              <ul><li><p>First</p></li><li>Second</li></ul>
+              <table><thead><tr><th>Col 1</th><th>Col 2</th></tr></thead><tbody><tr><td>A</td><td>B</td></tr></tbody></table>
+            </main>
+            <footer class="crayons-footer">Footer</footer>
+          </body>
+        </html>
+      HTML
+
+      expect(described_class.agent_pages_extract_html_metadata(html)).to eq(
+        ["Hello & Welcome 🚀", "A — great summary", "https://dev.to/hello"],
+      )
+      expect(described_class.agent_pages_html_to_markdown(html, prefer_main_content: true)).to eq(
+        legacy_from_html.call(html, prefer_main_content: true),
+      )
+      expect(described_class.agent_pages_extract_html_fallback(html)).to eq(
+        legacy_extract_fallback.call(html),
+      )
+    end
+
+    it "handles nil, empty, whitespace-only, and punctuation-only boundary inputs" do
+      expect([
+               described_class.agent_pages_html_to_markdown(nil),
+               described_class.agent_pages_extract_html_metadata(nil),
+               described_class.agent_pages_extract_html_fallback(nil),
+             ]).to eq([nil, nil, nil])
+
+      ["", "   \n\t  ", "\u00A0"].each do |blank_input|
+        expect(described_class.agent_pages_html_to_markdown(blank_input)).to eq("")
+        expect(described_class.agent_pages_extract_html_metadata(blank_input)).to eq([nil, nil, nil])
+        expect(described_class.agent_pages_extract_html_fallback(blank_input)).to eq([nil, nil, nil, ""])
+      end
+
+      ["...", "---", "!@#$%"].each do |punct|
+        expect(described_class.agent_pages_html_to_markdown(punct)).to eq(legacy_from_html.call(punct))
+        expect(described_class.agent_pages_extract_html_metadata(punct)).to eq(legacy_extract_metadata.call(punct))
+        expect(described_class.agent_pages_extract_html_fallback(punct)).to eq(legacy_extract_fallback.call(punct))
+      end
+    end
+
+    it "preserves parity on comments, valueless attributes, brush fences, and single-run delimiters" do
+      cases = [
+        "<p>one<!--note-->\ntwo</p>",
+        '<details open id="faq"><summary>FAQ</summary></details>',
+        '<pre class="brush: ruby; gutter: false;">puts 1</pre>',
+        "<p>x~~~~y</p>",
+        "<p>A&#65;&#x42;C</p>",
+      ]
+      cases.each do |html|
+        actual = described_class.agent_pages_html_to_markdown(html, prefer_main_content: false)
+        expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
+        expect(actual).to eq(legacy_from_html.call(html, prefer_main_content: false))
+      end
+    end
+
+    it "returns nil for out-of-domain HTML inputs so callers transparently fall back to legacy Nokogiri" do
+      md_defer_cases = [
+        ["<p>Unclosed", false],
+        ["<p>Block <div>inside</div></p>", false],
+        ["<p>Unknown &unknownentity; here</p>", false],
+        ["<p>Invalid &#1; and &#xFFFF;</p>", false],
+        ["<main><form>Outer<form>Inner</form>Keep</form></main>", true],
+        ['<p><a href="/1">One<a href="/2">Two</a></a></p>', false],
+        ['<svg><g id="main-content"><text>Map</text></g></svg><article>Body</article>', true],
+        ['<template><div id="main&#45;content">T</div></template><article>Body</article>', true],
+        ['<iframe src="https://example.com"><main><p>F</p></main></iframe><article>Body</article>', true],
+        ["<div/>", false],
+        ["<p>Null\x00byte</p>", false],
+      ]
+      md_defer_cases.each do |html, prefer_main|
+        expect(described_class.agent_pages_html_to_markdown(html, prefer_main_content: prefer_main)).to be_nil
+      end
+
+      meta_defer_cases = [
+        "<title>Outside head</title>",
+        "<html><head><title>News<!--note--> Today</title></head><body></body></html>",
+      ]
+      meta_defer_cases.each do |html|
+        expect(described_class.agent_pages_extract_html_metadata(html)).to be_nil
+      end
+
+      expect(described_class.agent_pages_extract_html_fallback("binary \xFF".b)).to be_nil
+    end
+
+    it "matches legacy Nokogiri + ReverseMarkdown across 1,000 randomized HTML documents and fragments" do
+      rng = Random.new(424_242)
+
+      head_snippets = [
+        "<title>  Page Title &amp; More  </title>",
+        "<title>Emoji 🎉 &mdash; Café</title>",
+        "<title>   </title>",
+        '<meta name="description" content="  Concise &quot;desc&quot; here. ">',
+        '<meta name="description" content="   ">',
+        '<meta name="author" content="Jane">',
+        '<link rel="canonical" href=" https://dev.to/post/123 ">',
+        '<link rel="stylesheet" href="/app.css">',
+      ]
+
+      inline_snippets = [
+        "Plain text with *stars* and _underscores_ and `code_span`.",
+        "Text with &amp; &lt;tags&gt; &nbsp; and café 🚀.",
+        "<strong>Bold text</strong> and <em>italic text</em>.",
+        "<b>Nested <strong>strong</strong></b> and <i>nested <em>em</em></i>.",
+        "<del>Removed</del> and <s>struck</s> text.",
+        'Check <a href="https://example.com" title="My *Title*">this link</a>!',
+        'Watch!<a href="https://example.com/bang">Bang link</a>',
+        '<a href="">Empty href</a> and <a class="anchor" href="#sec">#</a>',
+        '<img src="https://img.example.com/a.png" alt="Diagram" title="Fig 1"/>',
+        "<code>foo_bar * 2</code>",
+        "Line one<br/>Line two",
+      ]
+
+      block_snippets = [
+        "<p>#{inline_snippets[0]} #{inline_snippets[2]}</p>",
+        "<p>#{inline_snippets[1]} #{inline_snippets[5]}</p>",
+        "<p>#{inline_snippets[6]} #{inline_snippets[7]}</p>",
+        "<h2>Heading Two</h2>",
+        "<h3><a class=\"anchor\" href=\"#h3\">#</a>Heading Three</h3>",
+        "<div class=\"highlight-ruby\"><pre><code>def hi\n  puts 'ok'\nend</code></pre></div>",
+        "<pre class=\"language-rust\"><code>fn main() {}</code></pre>",
+        "<blockquote><p>First quote</p><p>Second quote</p></blockquote>",
+        "<ul><li>Alpha</li><li>Beta</li></ul>",
+        "<ol><li><p>One</p></li><li><p>Two</p></li></ol>",
+        "<figure><img src=\"https://img.example.com/b.png\" alt=\"B\"><figcaption>Caption B</figcaption></figure>",
+        "<table><thead><tr><th>K</th><th>V</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+        "<hr>",
+        '<iframe src="https://example.com/embed_x">fallback</iframe>',
+        '<iframe src="data:text/html,bad">drop</iframe>',
+        "<script>var x = 1;</script>",
+        "<style>.a { color: red; }</style>",
+        '<svg viewBox="0 0 10 10"><path d="M0 0"/></svg>',
+        '<div data-display-unit="1"><p>Ad</p></div>',
+        '<span aria-hidden="true">Hidden</span>',
+        '<div class="crayons-bb">Billboard</div>',
+        '<nav><a href="/">Home</a></nav>',
+        "<aside><p>Sidebar</p></aside>",
+        "<form><button>Submit</button></form>",
+      ]
+
+      root_wrappers = [
+        ->(inner) { "<main>#{inner}</main>" },
+        ->(inner) { "<div id=\"main-content\">#{inner}</div>" },
+        ->(inner) { "<article>#{inner}</article>" },
+        ->(inner) { "<div id=\"page-content\">#{inner}</div>" },
+        ->(inner) { "<div>#{inner}</div>" },
+      ]
+
+      1_000.times do |i|
+        prefer_main = rng.rand(2).zero?
+        chosen_blocks = Array.new(rng.rand(1..5)) { block_snippets.sample(random: rng) }.join("\n")
+        wrapped = root_wrappers.sample(random: rng).call(chosen_blocks)
+        chosen_head = Array.new(rng.rand(0..4)) { head_snippets.sample(random: rng) }.join("\n")
+        full_html = "<!DOCTYPE html><html><head>#{chosen_head}</head><body>" \
+                    "<header class=\"crayons-header\">Top</header>#{wrapped}" \
+                    "<footer class=\"crayons-footer\">Bottom</footer></body></html>"
+
+        md_input = rng.rand(2).zero? ? full_html : wrapped
+        actual_md = described_class.agent_pages_html_to_markdown(md_input, prefer_main_content: prefer_main)
+        expected_md = legacy_from_html.call(md_input, prefer_main_content: prefer_main)
+        expect(actual_md).not_to be_nil, "unexpected nil on iter #{i}:\n#{md_input}"
+        expect(actual_md).to eq(expected_md),
+                             "markdown mismatch (prefer_main=#{prefer_main}) on iter #{i}:\n#{md_input}"
+
+        actual_meta = described_class.agent_pages_extract_html_metadata(full_html)
+        expected_meta = legacy_extract_metadata.call(full_html)
+        expect(actual_meta).to eq(expected_meta),
+                               "agent_pages_extract_html_metadata mismatch on iter #{i}:\n#{full_html}"
+
+        actual_fb = described_class.agent_pages_extract_html_fallback(full_html)
+        expected_fb = legacy_extract_fallback.call(full_html)
+        expect(actual_fb).to eq(expected_fb),
+                             "agent_pages_extract_html_fallback mismatch on iter #{i}:\n#{full_html}"
+      end
+    end
+  end
 end
