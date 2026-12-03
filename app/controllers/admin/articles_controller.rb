@@ -83,7 +83,12 @@ module Admin
     def save_site_notice
       saved = with_site_notice_article do
         @site_notice = @article.site_notice || @article.build_site_notice
-        @site_notice.update(site_notice_params)
+        next false unless @site_notice.update(site_notice_params)
+
+        if @site_notice.saved_changes?
+          log_site_notice(@site_notice.previously_new_record? ? "create_site_notice" : "update_site_notice")
+        end
+        true
       end
 
       if saved
@@ -96,7 +101,9 @@ module Admin
     end
 
     def remove_site_notice
-      with_site_notice_article { @article.site_notice&.destroy! }
+      with_site_notice_article do
+        log_site_notice("remove_site_notice") if @article.site_notice&.destroy!
+      end
 
       redirect_to admin_article_path(@article.id, anchor: "site-notice-admin"),
                   status: :see_other, flash: { success: I18n.t("views.admin.site_notice_admin.removed") }
@@ -157,6 +164,10 @@ module Admin
 
     def site_notice_params
       params.expect(article_notice: %i[message link_url placement])
+    end
+
+    def log_site_notice(action)
+      Audit::Logger.log(:moderator, current_user, { "action" => action, "article_id" => @article.id })
     end
 
     def load_show_details

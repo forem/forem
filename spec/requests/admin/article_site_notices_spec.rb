@@ -14,6 +14,22 @@ RSpec.describe "/admin/content_manager/articles/:id/site_notice" do
 
     before { sign_in admin }
 
+    it "audits completed changes without retaining notice text or links" do
+      Audit::Subscribe.listen(:moderator)
+      patch notice_path, params: { article_notice: notice_attributes }
+      patch notice_path, params: { article_notice: { message: "" } }
+      patch notice_path, params: { article_notice: { placement: "discussion" } }
+      delete notice_path
+      delete notice_path
+
+      entries = AuditLog.where(user: admin, category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY).order(:id)
+      expect(entries.pluck(:data)).to eq(%w[create_site_notice update_site_notice remove_site_notice].map do |action|
+        { "action" => action, "article_id" => article.id }
+      end)
+    ensure
+      Audit::Subscribe.forget(:moderator)
+    end
+
     it "can add, edit, move, and remove a notice without changing the post", :aggregate_failures do
       original_body = article.body_markdown
       get admin_article_path(article.id)
