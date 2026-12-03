@@ -1,0 +1,22 @@
+app/controllers/subforems_controller.rb
+  h_f968154a99632d 322,352,358
+app/services/settings/upsert.rb
+  h_f968154a99632d 30,35-49
+spec/requests/admin/configs_spec.rb
+  h_f968154a99632d 483-500
+spec/requests/subforems_spec.rb
+  h_f968154a99632d 226-238
+spec/services/settings/upsert_spec.rb
+  h_f968154a99632d 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a138a2d1fc98a359e6d7053ed5f8e04d0cb4a948",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
