@@ -4,6 +4,10 @@
     <%= render "sidebars/onboarding_progress" %>
   <% end %>
 
+  <% if user_signed_in? && @gems_to_give %>
+    <%= render "sidebars/gems_to_give" %>
+  <% end %>
+
   <% if @billboards.first %>
     <%= render partial: "shared/billboard", locals: { billboard: @billboards.first, data_context_type: BillboardEvent::CONTEXT_TYPE_HOME } %>
   <% end %>

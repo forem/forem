@@ -20,6 +20,7 @@ pub mod calendar;
 pub mod color;
 pub mod comment_html;
 pub mod comment_tree;
+pub mod embed_html;
 pub mod emoji;
 pub(crate) mod emoji_data;
 pub mod feed;

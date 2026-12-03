@@ -42,9 +42,13 @@ function initializeFavoriteControls(currentUser) {
       modalRemainingOne,
       modalRemainingOther,
       modalRemainingUnlimited,
+      modalRemainingEarnedZero,
+      modalRemainingEarnedOne,
+      modalRemainingEarnedOther,
       modalClose,
       modalExhaustedTitle,
       modalExhaustedBody,
+      modalExhaustedBodyEarned,
       modalExhaustedClose,
     } = node.dataset;
 
@@ -82,9 +86,13 @@ function initializeFavoriteControls(currentUser) {
         modalRemainingOne={modalRemainingOne}
         modalRemainingOther={modalRemainingOther}
         modalRemainingUnlimited={modalRemainingUnlimited}
+        modalRemainingEarnedZero={modalRemainingEarnedZero}
+        modalRemainingEarnedOne={modalRemainingEarnedOne}
+        modalRemainingEarnedOther={modalRemainingEarnedOther}
         modalClose={modalClose}
         modalExhaustedTitle={modalExhaustedTitle}
         modalExhaustedBody={modalExhaustedBody}
+        modalExhaustedBodyEarned={modalExhaustedBodyEarned}
         modalExhaustedClose={modalExhaustedClose}
       />,
       node,
