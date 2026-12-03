@@ -339,12 +339,17 @@ en:
         updated: Updated %{resource} sub-permissions for %{username}
       baseline_hints:
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
+        survey: Restricted access does not include launching, distributing, deleting, or reading responses.
       clause_descriptions:
+        survey:
+          manage_own_drafts: Create, edit, and preview your own drafts without launching or distributing surveys.
         billboard:
           approve: Mark billboards as approved for display.
           modify_approved: Edit attributes of or delete billboards that are already approved.
           publish: Set billboards live so they appear to members.
       clauses:
+        survey:
+          manage_own_drafts: manage your own survey drafts
         billboard:
           approve: approve billboards
           modify_approved: change or delete approved billboards and Event billboards
