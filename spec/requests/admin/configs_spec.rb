@@ -103,56 +103,31 @@ RSpec.describe "/admin/customization/config" do
           expect(Settings::Authentication.providers).to eq([])
         end
 
-        it "enables proper domains to allow list" do
-          proper_list = "dev.to, forem.com, forem.dev"
+        it "updates domain allow-list, email authentication, and invite-only settings", :aggregate_failures do
           post admin_settings_authentications_path, params: {
-            settings_authentication: { allowed_registration_email_domains: proper_list }
+            settings_authentication: {
+              allowed_registration_email_domains: "dev.to, forem.com, forem.dev",
+              display_email_domain_allow_list_publicly: true,
+              allow_email_password_registration: true,
+              invite_only_mode: true
+            }
           }
           expect(Settings::Authentication.allowed_registration_email_domains).to eq(%w[dev.to forem.com forem.dev])
-        end
-
-        it "does not allow improper domain list" do
-          improper_list = "dev.to, foremcom, forem.dev"
-          post admin_settings_authentications_path, params: {
-            settings_authentication: { allowed_registration_email_domains: improper_list }
-          }
-          expect(Settings::Authentication.allowed_registration_email_domains).not_to eq(%w[dev.to foremcom forem.dev])
-        end
-
-        it "enables display_email_domain_allow_list_publicly" do
-          post admin_settings_authentications_path, params: {
-            settings_authentication: { display_email_domain_allow_list_publicly: true }
-          }
           expect(Settings::Authentication.display_email_domain_allow_list_publicly).to be(true)
-        end
-
-        it "enables email authentication" do
-          post admin_settings_authentications_path, params: {
-            settings_authentication: { allow_email_password_registration: true }
-          }
           expect(Settings::Authentication.allow_email_password_registration).to be(true)
           expect(Settings::Authentication.allow_email_password_login).to be(true)
-        end
+          expect(Settings::Authentication.invite_only_mode).to be(true)
 
-        it "disables email authentication" do
           post admin_settings_authentications_path, params: {
-            settings_authentication: { allow_email_password_registration: false }
+            settings_authentication: {
+              allowed_registration_email_domains: "dev.to, foremcom, forem.dev",
+              allow_email_password_registration: false,
+              invite_only_mode: false
+            }
           }
+          expect(Settings::Authentication.allowed_registration_email_domains).not_to eq(%w[dev.to foremcom forem.dev])
           expect(Settings::Authentication.allow_email_password_registration).to be(false)
           expect(Settings::Authentication.allow_email_password_login).to be(true)
-        end
-
-        it "enables invite-only-mode" do
-          post admin_settings_authentications_path, params: {
-            settings_authentication: { invite_only_mode: true }
-          }
-          expect(Settings::Authentication.invite_only_mode).to be(true)
-        end
-
-        it "disables invite-only-mode & enables just email registration" do
-          post admin_settings_authentications_path, params: {
-            settings_authentication: { invite_only_mode: false }
-          }
           expect(Settings::Authentication.invite_only_mode).to be(false)
         end
       end
@@ -225,89 +200,50 @@ RSpec.describe "/admin/customization/config" do
       end
 
       describe "Images" do
-        it "updates main_social_image" do
-          expected_default_image_url = URL.local_image("social-media-cover.png")
-          expect(Settings::General.main_social_image).to eq(expected_default_image_url)
+        it "updates valid image URLs and rejects invalid ones", :aggregate_failures do
+          expect(Settings::General.main_social_image).to eq(URL.local_image("social-media-cover.png"))
+          default_logo = Settings::General.get_default(:logo_png)
 
-          expected_image_url = "https://dummyimage.com/300x300.png"
-          post admin_settings_general_settings_path, params: {
-            settings_general: { main_social_image: expected_image_url }
-          }
-          expect(Settings::General.main_social_image).to eq(expected_image_url)
-        end
-
-        it "updates main_social_image with a valid image" do
-          expected_image = "https://dummyimage.com/300x300"
-
-          post admin_settings_general_settings_path, params: {
-            settings_general: { main_social_image: expected_image }
-          }
-          expect(Settings::General.main_social_image).to eq(expected_image)
-        end
-
-        it "only updates the main_social_image if given a valid image URL" do
-          invalid_image_url = "![logo_lowres]https://dummyimage.com/300x300"
+          png_url = "https://dummyimage.com/300x300.png"
           expect do
             post admin_settings_general_settings_path, params: {
-              settings_general: { main_social_image: invalid_image_url }
+              settings_general: { main_social_image: png_url, favicon_url: png_url, logo_png: png_url }
+            }
+          end.to change(Settings::General, :logo_png).from(default_logo).to(png_url)
+          expect(Settings::General.main_social_image).to eq(png_url)
+          expect(Settings::General.favicon_url).to eq(png_url)
+
+          extensionless_url = "https://dummyimage.com/300x300"
+          post admin_settings_general_settings_path, params: {
+            settings_general: { main_social_image: extensionless_url, logo_png: extensionless_url }
+          }
+          expect(Settings::General.main_social_image).to eq(extensionless_url)
+          expect(Settings::General.logo_png).to eq(extensionless_url)
+
+          expect do
+            post admin_settings_general_settings_path, params: {
+              settings_general: { main_social_image: "![logo_lowres]https://dummyimage.com/300x300" }
             }
           end.not_to change(Settings::General, :main_social_image)
-        end
 
-        it "updates favicon_url" do
-          expected_image_url = "https://dummyimage.com/300x300.png"
-          post admin_settings_general_settings_path, params: {
-            settings_general: { favicon_url: expected_image_url }
-          }
-          expect(Settings::General.favicon_url).to eq(expected_image_url)
-        end
-
-        it "updates logo_png" do
-          expected_default_image_url = Settings::General.get_default(:logo_png)
-          expected_image_url = "https://dummyimage.com/300x300.png"
           expect do
             post admin_settings_general_settings_path, params: {
-              settings_general: { logo_png: expected_image_url }
-            }
-          end.to change(Settings::General, :logo_png).from(expected_default_image_url).to(expected_image_url)
-        end
-
-        it "updates logo_png with a valid image" do
-          expected_image = "https://dummyimage.com/300x300"
-
-          post admin_settings_general_settings_path, params: {
-            settings_general: { logo_png: expected_image }
-          }
-          expect(Settings::General.logo_png).to eq(expected_image)
-        end
-
-        it "only updates the logo_png if given a valid image URL" do
-          invalid_image_url = "![logo_lowres]https://dummyimage.com/300x300.png"
-          expect do
-            post admin_settings_general_settings_path, params: {
-              settings_general: { logo_png: invalid_image_url }
+              settings_general: { logo_png: "![logo_lowres]https://dummyimage.com/300x300.png" }
             }
           end.not_to change(Settings::General, :logo_png)
         end
       end
 
       describe "Mascot" do
-        it "updates the mascot_user_id" do
-          expected_mascot_user_id = 2
-          post admin_settings_general_settings_path, params: {
-            settings_general: { mascot_user_id: expected_mascot_user_id }
-          }
-          expect(Settings::General.mascot_user_id).to eq(expected_mascot_user_id)
-        end
-
-        it "updates image_url" do
-          expected_default_image_url = Settings::General.get_default(:mascot_image_url)
+        it "updates mascot_user_id and mascot_image_url", :aggregate_failures do
+          default_image_url = Settings::General.get_default(:mascot_image_url)
           expected_image_url = "https://dummyimage.com/300x300.png"
           expect do
             post admin_settings_general_settings_path, params: {
-              settings_general: { mascot_image_url: expected_image_url }
+              settings_general: { mascot_user_id: 2, mascot_image_url: expected_image_url }
             }
-          end.to change(Settings::General, :mascot_image_url).from(expected_default_image_url).to(expected_image_url)
+          end.to change(Settings::General, :mascot_image_url).from(default_image_url).to(expected_image_url)
+          expect(Settings::General.mascot_user_id).to eq(2)
         end
       end
 
@@ -515,97 +451,40 @@ RSpec.describe "/admin/customization/config" do
           expect(Settings::UserExperience.feed_config_repeat_visit_minutes).to eq(45)
         end
 
-        it "updates the feed_style" do
-          feed_style = "basic"
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { feed_style: feed_style }
-          }
-          expect(Settings::UserExperience.feed_style).to eq(feed_style)
-        end
+        it "updates feed, score, visibility, directory, and brand color settings and rejects invalid hex values",
+           :aggregate_failures do
+          allow(Settings::UserExperience).to receive(:public).and_call_original
+          default_directory = Settings::UserExperience.get_default(:display_in_directory)
+          default_award_score = Settings::UserExperience.get_default(:award_tag_minimum_score)
 
-        it "updates the feed_strategy" do
-          feed_strategy = "large_forem_experimental"
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { feed_strategy: feed_strategy }
-          }
-          expect(Settings::UserExperience.feed_strategy).to eq(feed_strategy)
-        end
-
-        it "updates the tag_feed_minimum_score" do
-          tag_feed_minimum_score = 3
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { tag_feed_minimum_score: tag_feed_minimum_score }
-          }
-          expect(Settings::UserExperience.tag_feed_minimum_score).to eq(tag_feed_minimum_score)
-        end
-
-        it "updates the home_feed_minimum_score" do
-          home_feed_minimum_score = 5
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { home_feed_minimum_score: home_feed_minimum_score }
-          }
-          expect(Settings::UserExperience.home_feed_minimum_score).to eq(home_feed_minimum_score)
-        end
-
-        it "updates the brand color if proper hex" do
-          hex = "#0a0a0a" # dark enough
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { primary_brand_color_hex: hex }
-          }
-          expect(Settings::UserExperience.primary_brand_color_hex).to eq(hex)
-        end
-
-        it "does not update brand color if hex not contrasting enough" do
-          hex = "#bd746f" # not dark enough
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { primary_brand_color_hex: hex }
-          }
-          expect(Settings::UserExperience.primary_brand_color_hex).not_to eq(hex)
-        end
-
-        it "does not update brand color if hex not a hex with proper format" do
-          hex = "0a0a0a" # dark enough, but not proper format
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { primary_brand_color_hex: hex }
-          }
-          expect(Settings::UserExperience.primary_brand_color_hex).not_to eq(hex)
-        end
-
-        it "updates public to true" do
-          is_public = true
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { public: is_public }
-          }
-          expect(Settings::UserExperience.public).to eq(is_public)
-        end
-
-        it "updates public to false" do
-          allow(Settings::UserExperience).to receive(:public).and_return(false)
-          is_public = false
-          post admin_settings_user_experiences_path, params: {
-            settings_user_experience: { public: is_public }
-          }
-          expect(Settings::UserExperience.public).to eq(is_public)
-        end
-
-        it "updates display_in_directory to false" do
-          default_value = Settings::UserExperience.get_default(:display_in_directory)
           expect do
             post admin_settings_user_experiences_path, params: {
-              settings_user_experience: { display_in_directory: false }
+              settings_user_experience: {
+                feed_style: "basic", feed_strategy: "large_forem_experimental",
+                tag_feed_minimum_score: 3, home_feed_minimum_score: 5,
+                primary_brand_color_hex: "#0a0a0a", public: true,
+                display_in_directory: false, award_tag_minimum_score: 200
+              }
             }
-          end.to change(Settings::UserExperience, :display_in_directory).from(default_value).to(false)
-        end
+          end.to change(Settings::UserExperience, :display_in_directory).from(default_directory).to(false)
+            .and change(Settings::UserExperience, :award_tag_minimum_score).from(default_award_score).to(200)
 
-        it "updates the award_tag_minimum_score" do
-          default_value = Settings::UserExperience.get_default(:award_tag_minimum_score)
-          new_award_tag_minimum_score = 200
-          expect do
+          expect(Settings::UserExperience.feed_style).to eq("basic")
+          expect(Settings::UserExperience.feed_strategy).to eq("large_forem_experimental")
+          expect(Settings::UserExperience.tag_feed_minimum_score).to eq(3)
+          expect(Settings::UserExperience.home_feed_minimum_score).to eq(5)
+          expect(Settings::UserExperience.primary_brand_color_hex).to eq("#0a0a0a")
+          expect(Settings::UserExperience.public).to be(true)
+
+          post admin_settings_user_experiences_path, params: { settings_user_experience: { public: false } }
+          expect(Settings::UserExperience.public).to be(false)
+
+          ["#bd746f", "0a0a0a"].each do |invalid_hex|
             post admin_settings_user_experiences_path, params: {
-              settings_user_experience: { award_tag_minimum_score: new_award_tag_minimum_score }
+              settings_user_experience: { primary_brand_color_hex: invalid_hex }
             }
-          end.to change(Settings::UserExperience,
-                        :award_tag_minimum_score).from(default_value).to(new_award_tag_minimum_score)
+            expect(Settings::UserExperience.primary_brand_color_hex).not_to eq(invalid_hex)
+          end
         end
       end
 

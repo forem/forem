@@ -65,12 +65,19 @@ module Pages
     end
 
     def self.validate_complexity(raw_html)
+      str = raw_html.to_s
+      ForemNative.embed_html_validate_complexity(str, max_depth: MAX_TREE_DEPTH, max_nodes: MAX_DOM_NODES) ||
+        legacy_validate_complexity(str)
+    end
+
+    def self.legacy_validate_complexity(raw_html)
       doc = parse_html5(clean_raw_string(raw_html))
       return :too_deep if doc.nil?
       return :too_many_nodes if doc.xpath("count(//*)").to_i > MAX_DOM_NODES
 
       :ok
     end
+    private_class_method :legacy_validate_complexity
 
     def self.meta_csp_directives(local_http: Rails.env.local?)
       local_http_sources = local_http ? " http://localhost:* http://127.0.0.1:*" : ""
@@ -125,7 +132,8 @@ module Pages
     end
 
     def self.clean_raw_string(raw_html)
-      raw_html.to_s.delete("\x00").delete_prefix("\uFEFF")
+      str = raw_html.to_s
+      ForemNative.embed_html_clean_raw_string(str) || str.delete("\x00").delete_prefix("\uFEFF")
     end
 
     def self.inner_guard_source
@@ -150,21 +158,50 @@ module Pages
     private_class_method :load_inner_guard_source
 
     def initialize(raw_html, blocked_hosts:, local_http:)
-      @raw_html = self.class.clean_raw_string(raw_html)
+      raw_html = raw_html.to_s
+      @raw_html = raw_html.frozen? ? raw_html : raw_html.dup
       @blocked_hosts = Array(blocked_hosts).compact_blank.map(&:downcase).uniq
       @local_http = local_http
     end
 
     def call
-      source_doc = self.class.parse_html5(@raw_html)
+      if native_call_eligible? && (guard_bootstrap_js = native_guard_bootstrap_js)
+        native_result = ForemNative.embed_html_sanitize_and_wrap(
+          @raw_html,
+          csp_content: self.class.meta_csp_content(local_http: @local_http),
+          base_css: BASE_WRAPPER_CSS,
+          guard_bootstrap_js: guard_bootstrap_js,
+          max_depth: MAX_TREE_DEPTH,
+          max_nodes: MAX_DOM_NODES,
+        )
+        return fallback_complexity_document if native_result == :too_complex
+        return native_result if native_result.is_a?(String)
+      end
+
+      legacy_call
+    end
+
+    private
+
+    def native_call_eligible?
+      method(:sanitize_tree!).owner == Pages::EmbedHtmlWrapper
+    end
+
+    def native_guard_bootstrap_js
+      build_guard_bootstrap_js
+    rescue SystemCallError, IOError, JSON::GeneratorError, EncodingError, ArgumentError
+      # The legacy path can render the complexity notice without loading the guard.
+      nil
+    end
+
+    def legacy_call
+      source_doc = self.class.parse_html5(self.class.clean_raw_string(@raw_html))
       return fallback_complexity_document if source_doc.nil?
       return fallback_complexity_document if source_doc.xpath("count(//*)").to_i > MAX_DOM_NODES
 
       sanitize_tree!(source_doc)
       assemble_document(source_doc)
     end
-
-    private
 
     def sanitize_tree!(doc)
       strip_dangerous_elements!(doc)
