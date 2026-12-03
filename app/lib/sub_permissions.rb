@@ -13,7 +13,8 @@ module SubPermissions
   ROLE_NAME = "single_resource_admin".freeze
 
   CLAUSES = {
-    "Billboard" => %w[approve publish modify_approved].freeze
+    "Billboard" => %w[approve publish modify_approved].freeze,
+    "Survey" => %w[manage_own_drafts].freeze
   }.freeze
 
   Result = Struct.new(:success?, :errors, keyword_init: true)

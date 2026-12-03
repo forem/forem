@@ -1,5 +1,7 @@
 class Survey < ApplicationRecord
   resourcify
+  belongs_to :draft_author, class_name: "User", optional: true
+
   validates :title, presence: true
   validates :slug, uniqueness: true, allow_nil: true
   validates :target_response_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
