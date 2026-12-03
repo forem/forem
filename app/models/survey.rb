@@ -140,6 +140,8 @@ class Survey < ApplicationRecord
   end
 
   def set_default_daily_email_distributions
+    return if draft? && !launching_draft?
+
     if target_based? && daily_email_distributions.to_i == 0
       days_remaining = (target_completion_date.to_time - Time.current).to_f / 1.day
       if days_remaining > 0

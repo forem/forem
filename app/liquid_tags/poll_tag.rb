@@ -40,6 +40,14 @@ class PollTag < LiquidTagBase
       }
 
       var polls = document.getElementsByClassName('ltag-poll');
+      function showPollSubmissionResult(response) {
+        if (!response.ok) {
+          alert('Whoops. There was an error. Your vote was not counted. Try refreshing the page.')
+          return
+        }
+        return response.json().then(displayPollResults)
+      }
+
       for (var i = 0; i < polls.length; i += 1) {
         var poll = polls[i]
         var pollId = poll.dataset.pollId
@@ -81,9 +89,7 @@ class PollTag < LiquidTagBase
                         },
                         body: JSON.stringify({poll_vote: { poll_option_id: optionId } }),
                         credentials: 'same-origin',
-                      }).then(function(response){
-                        response.json().then(function(j){displayPollResults(j)})
-                      })
+                      }).then(showPollSubmissionResult)
                     }
                   });
                 }
@@ -98,9 +104,7 @@ class PollTag < LiquidTagBase
                     },
                     body: JSON.stringify({poll_skip: {poll_id: pollId }}),
                     credentials: 'same-origin',
-                  }).then(function(response){
-                    response.json().then(function(j){displayPollResults(j)})
-                  })
+                  }).then(showPollSubmissionResult)
                 });
               }
             }
@@ -125,9 +129,7 @@ class PollTag < LiquidTagBase
             },
             body: JSON.stringify({poll_vote: { poll_option_id: optionId } }),
             credentials: 'same-origin',
-          }).then(function(response){
-            response.json().then(function(j){displayPollResults(j)})
-          })
+          }).then(showPollSubmissionResult)
         })
       }
     } else {
