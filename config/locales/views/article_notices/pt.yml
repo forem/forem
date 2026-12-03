@@ -3,4 +3,5 @@ pt:
   views:
     article_notices:
       heading: "Aviso de %{community_name}"
-      link: Saiba mais sobre este aviso
+      organization_heading: "Aviso da organização %{organization_name}"
+      link: "Saiba mais sobre o aviso de %{source_name}"

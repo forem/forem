@@ -209,6 +209,8 @@ class Article < ApplicationRecord
 
   has_one :discussion_lock, dependent: :delete
   has_one :site_notice, class_name: "ArticleNotice", inverse_of: :article, dependent: :delete
+  has_one :organization_notice, ->(article) { where(organization_id: article.organization_id) },
+          class_name: "OrganizationArticleNotice", inverse_of: :article, dependent: :delete
 
   has_many :mentions, as: :mentionable, inverse_of: :mentionable, dependent: :delete_all
   has_many :co_author_invitations, dependent: :destroy
@@ -374,6 +376,7 @@ class Article < ApplicationRecord
   after_save :create_conditional_autovomits
   after_save :bust_cache
   after_save :collection_cleanup
+  after_update :remove_previous_organization_notice, if: :saved_change_to_organization_id?
   after_save :generate_social_image
   after_save :generate_context_notes
   after_rollback :release_hourly_mention_reservation
@@ -791,6 +794,10 @@ class Article < ApplicationRecord
 
   def scheduled?
     published_at? && published_at.future?
+  end
+
+  def visible_notices
+    [site_notice, (organization_notice if organization_id?)].compact
   end
 
   def search_id
@@ -2170,6 +2177,13 @@ class Article < ApplicationRecord
 
     user&.touch(:latest_article_updated_at)
     organization&.touch(:latest_article_updated_at)
+  end
+
+  def remove_previous_organization_notice
+    if organization_id_before_last_save
+      OrganizationArticleNotice.where(article_id: id, organization_id: organization_id_before_last_save).delete_all
+    end
+    association(:organization_notice).reset
   end
 
   def bust_cache(destroying: false)

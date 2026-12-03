@@ -1,5 +1,6 @@
 <% title @article.title_with_query_preamble(user_signed_in?) %>
-<% site_notice = @article.site_notice if @article.published? && !@article.scheduled? %>
+<% notices = @article.published? && !@article.scheduled? ? @article.visible_notices : [] %>
+<% body_notices = notices.select { |notice| notice.placement == "body" } %>
 
 <style>
   .html-variant-wrapper { display: none}
@@ -71,7 +72,7 @@
 <% end %>
 
     <% if @article.type_of == "fullscreen_embed" %>
-      <%= render "articles/fullscreen_embed", site_notice: site_notice %>
+      <%= render "articles/fullscreen_embed", body_notices: body_notices %>
       <%= render "moderations/modals/mark_spam_post_modal" if user_signed_in? %>
 <% else %>
   <div class="crayons-layout crayons-layout--3-cols crayons-layout--article">
@@ -247,9 +248,7 @@
                 <%= @context_note.processed_html.html_safe %>
               </div>
             <% end %>
-            <% if site_notice&.placement == "body" %>
-              <%= render "articles/site_notice", notice: site_notice, heading_level: :h2 %>
-            <% end %>
+            <%= render partial: "articles/notice", collection: body_notices, locals: { article: @article, heading_level: :h2 } if body_notices.any? %>
             <div class="crayons-article__body text-styles spec__body" data-article-id="<%= @article.id %>"
               <% if FeatureFlag.enabled?(:comment_cue_popup) %>
                 data-cue-message="<%= comment_cue_message(@comments_count) %>"
@@ -290,7 +289,7 @@
               <% end %>
             <% end %>
           </div>
-          <%= render "articles/full_comment_area", site_notice: site_notice %>
+          <%= render "articles/full_comment_area", notices: notices %>
 
         </article>
 

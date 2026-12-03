@@ -3,4 +3,5 @@ en:
   views:
     article_notices:
       heading: "Notice from %{community_name}"
-      link: More about this notice
+      organization_heading: "Organization notice from %{organization_name}"
+      link: "More about the notice from %{source_name}"

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_03_005000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_03_005500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1327,6 +1327,18 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_005000) do
     t.index ["user_id"], name: "index_onboarding_checklists_on_user_id", unique: true
   end
 
+  create_table "organization_article_notices", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.datetime "created_at", null: false
+    t.text "link_url"
+    t.string "message", limit: 300, null: false
+    t.bigint "organization_id", null: false
+    t.string "placement", null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "organization_id"], name: "idx_on_article_id_organization_id_54f41bb4e9", unique: true
+    t.index ["organization_id"], name: "index_organization_article_notices_on_organization_id"
+  end
+
   create_table "organization_lead_forms", force: :cascade do |t|
     t.boolean "active", default: true, null: false
     t.string "button_text", default: "Sign Up", null: false
@@ -2446,6 +2458,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_005000) do
   add_foreign_key "notifications", "organizations", on_delete: :cascade
   add_foreign_key "notifications", "users", on_delete: :cascade
   add_foreign_key "onboarding_checklists", "users", on_delete: :cascade
+  add_foreign_key "organization_article_notices", "articles", on_delete: :cascade
+  add_foreign_key "organization_article_notices", "organizations", on_delete: :cascade
   add_foreign_key "organization_lead_forms", "organizations", on_delete: :cascade
   add_foreign_key "organization_memberships", "organizations", on_delete: :cascade
   add_foreign_key "organization_memberships", "users", on_delete: :cascade

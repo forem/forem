@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "Article site notices" do
+RSpec.describe "Article notices" do
   let(:author) { create(:user, profile_image: nil) }
   let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
 
@@ -21,8 +21,8 @@ RSpec.describe "Article site notices" do
 
     expect(response).to have_http_status(:ok)
     expect(response.headers["Surrogate-Key"].split).to include(article.record_key)
-    expect(html.css(".article-site-notice").size).to eq(1)
-    banner = html.at_css("aside.article-site-notice")
+    expect(html.css(".article-notice").size).to eq(1)
+    banner = html.at_css("aside.article-notice")
     expect(banner["aria-labelledby"]).to eq(banner.at_css("h2")["id"])
     expect(banner.at_css("h2").text).to eq("Notice from #{community_name}")
     expect(banner.at_css("time")["datetime"]).to eq(notice.created_at.utc.iso8601)
@@ -32,19 +32,22 @@ RSpec.describe "Article site notices" do
     expect(banner.next_element["id"]).to eq("article-body")
   end
 
-  it "renders a discussion notice only above the in-page comment form with one notice query", :aggregate_failures do
+  it "renders an independent post's discussion notice above the form without querying organization notices",
+     :aggregate_failures do
     article.create_site_notice!(message: "Keep comments on topic.", placement: "discussion")
     queries = []
-    collect_queries = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "article_notices"') }
+    collect_queries = lambda do |*, payload|
+      queries << payload[:sql] if payload[:sql].match?(/FROM "(?:organization_)?article_notices"/)
+    end
 
     ActiveSupport::Notifications.subscribed(collect_queries, "sql.active_record") { get article.path }
 
     expect(response).to have_http_status(:ok)
-    expect(queries.size).to eq(1)
-    expect(html.css(".article-site-notice").size).to eq(1)
-    expect(html.at_css("#comments-container > .article-site-notice")).to be_present
-    expect(html.at_css("#comments-container > .article-site-notice ~ form.comment-form")).to be_present
-    expect(html.at_css(".article-site-notice a")).to be_nil
+    expect(queries).to contain_exactly(a_string_including('FROM "article_notices"'))
+    expect(html.css(".article-notice").size).to eq(1)
+    expect(html.at_css("#comments-container > .article-notice")).to be_present
+    expect(html.at_css("#comments-container > .article-notice ~ form.comment-form")).to be_present
+    expect(html.at_css(".article-notice a")).to be_nil
   end
 
   it "shows the discussion notice on the full discussion page, but not on an individual comment", :aggregate_failures do
@@ -55,61 +58,124 @@ RSpec.describe "Article site notices" do
 
     expect(response).to have_http_status(:ok)
     expect(response.headers["Surrogate-Key"].split).to include(article.record_key)
-    expect(html.at_css("#comments-container > .article-site-notice ~ form.comment-form")).to be_present
+    expect(html.at_css("#comments-container > .article-notice ~ form.comment-form")).to be_present
 
     get comment.path
 
     expect(response).to have_http_status(:ok)
-    expect(html.at_css(".article-site-notice")).to be_nil
+    expect(html.at_css(".article-notice")).to be_nil
   end
 
-  it "renders a body notice before fullscreen content and loads discussion notices through the comments iframe",
+  it "renders both notices before fullscreen content and loads moved notices through the comments iframe",
      :aggregate_failures do
     admin = create(:user, :admin, profile_image: nil)
-    fullscreen = create(:article, user: admin, type_of: :fullscreen_embed, with_tags: false, with_main_image: false)
-    notice = fullscreen.create_site_notice!(message: "Context for this embed.", placement: "body")
+    organization = create(:organization)
+    fullscreen = create(:article, user: admin, organization: organization, type_of: :fullscreen_embed,
+                                  with_tags: false, with_main_image: false)
+    fullscreen.create_site_notice!(message: "Context for this embed.", placement: "body")
+    notice = fullscreen.create_organization_notice!(organization: organization, message: "A note from the org.",
+                                                    placement: "body")
 
     get fullscreen.path
 
     expect(response).to have_http_status(:ok)
-    expect(html.at_css("#fullscreen-body > .article-site-notice + .fullscreen-embed-content")).to be_present
+    expect(html.css("#fullscreen-body > .article-notice h2").map(&:text)).to eq(
+      ["Notice from #{community_name}", "Organization notice from #{organization.name}"],
+    )
+    expect(html.at_css("#fullscreen-body > .article-notice + .fullscreen-embed-content")).to be_present
     expect(html.at_css("#fullscreen-body .fullscreen-embed-content").inner_html)
       .to include(fullscreen.processed_html_final)
 
     notice.update!(placement: "discussion")
     get fullscreen.path
 
-    expect(html.at_css(".article-site-notice")).to be_nil
+    expect(html.css(".article-notice h2").map(&:text)).to eq(["Notice from #{community_name}"])
     get html.at_css("#comments-modal iframe")["src"]
 
     expect(response).to have_http_status(:ok)
-    expect(html.at_css("#comments-container > .article-site-notice ~ form.comment-form")).to be_present
+    expect(html.at_css("#comments-container > .article-notice ~ form.comment-form")).to be_present
+    expect(html.at_css(".article-notice h2").text).to eq("Organization notice from #{organization.name}")
   end
 
-  it "renders the notice on the organization's custom-domain article page", :aggregate_failures do
+  it "renders both distinctly labelled notices on the organization's custom-domain page, site first",
+     :aggregate_failures do
     organization = create(:organization, custom_domain: "blog.example.com")
     FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[organization])
     article.update!(organization: organization)
     article.create_site_notice!(message: "A note from the site.", placement: "body")
+    organization_notice = article.create_organization_notice!(
+      organization: organization,
+      message: "See the migration guide.",
+      placement: "body",
+      link_url: "https://example.com/migration",
+      created_at: Time.zone.parse("2026-11-12 10:15:00"),
+    )
 
     get "http://blog.example.com/#{article.slug}"
 
     expect(response).to have_http_status(:ok)
     expect(response.headers["Surrogate-Key"].split).to include(article.record_key)
-    expect(html.at_css(".article-site-notice + #article-body")).to be_present
+    banners = html.css(".article-notice")
+    expect(banners.map { |banner| banner.at_css("h2").text }).to eq(
+      ["Notice from #{community_name}", "Organization notice from #{organization.name}"],
+    )
+    labels = banners.pluck("aria-labelledby")
+    expect(labels.uniq.size).to eq(2)
+    expect(labels).to eq(banners.map { |banner| banner.at_css("h2")["id"] })
+    expect(banners.last.at_css("time")["datetime"]).to eq(organization_notice.created_at.utc.iso8601)
+    expect(banners.last.at_css("a")["href"]).to eq(organization_notice.link_url)
+    expect(html.at_css(".article-notice + #article-body")).to be_present
+  end
+
+  it "keeps mixed placements separate and orders two discussion notices site first", :aggregate_failures do
+    organization = create(:organization)
+    article.update!(organization: organization)
+    site_notice = article.create_site_notice!(message: "A note from the site.", placement: "body")
+    article.create_organization_notice!(organization: organization, message: "A note from the org.",
+                                        placement: "discussion")
+
+    get article.path
+
+    expect(response).to have_http_status(:ok)
+    expect(html.at_css(".article-notice + #article-body").previous_element.text).to include(site_notice.message)
+    expect(html.at_css("#comments-container .article-notice h3").text)
+      .to eq("Organization notice from #{organization.name}")
+    expect(html.css(".article-notice").size).to eq(2)
+
+    site_notice.update!(placement: "discussion")
+    get "#{article.path}/comments"
+
+    expect(response).to have_http_status(:ok)
+    expect(html.css("#comments-container > .article-notice h2").map(&:text)).to eq(
+      ["Notice from #{community_name}", "Organization notice from #{organization.name}"],
+    )
+    expect(html.at_css("#comments-container > .article-notice + form.comment-form")).to be_present
+  end
+
+  it "does not render a previous organization's notice after a post changes organizations", :aggregate_failures do
+    organization = create(:organization)
+    article.update!(organization: organization)
+    article.create_organization_notice!(organization: organization, message: "From the former organization.",
+                                        placement: "body")
+    article.update_columns(organization_id: create(:organization).id)
+
+    get article.path
+
+    expect(response).to have_http_status(:ok)
+    expect(html.at_css(".article-notice")).to be_nil
   end
 
   it "leaves out the notice after it is removed", :aggregate_failures do
     notice = article.create_site_notice!(message: "This notice will be removed.", placement: "body")
 
     get article.path
-    expect(html.at_css(".article-site-notice")).to be_present
+    expect(html.at_css(".article-notice")).to be_present
 
     notice.destroy!
     get article.path
 
     expect(response).to have_http_status(:ok)
-    expect(html.at_css(".article-site-notice")).to be_nil
+    expect(html.at_css(".article-notice")).to be_nil
   end
 
   it "does not render a previously attached notice on an unpublished preview", :aggregate_failures do
@@ -119,6 +185,6 @@ RSpec.describe "Article site notices" do
     get article.path, params: { preview: article.password }
 
     expect(response).to have_http_status(:ok)
-    expect(html.at_css(".article-site-notice")).to be_nil
+    expect(html.at_css(".article-notice")).to be_nil
   end
 end

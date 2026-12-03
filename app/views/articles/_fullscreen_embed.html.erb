@@ -247,10 +247,9 @@
     <%= render "articles/actions" %>
   </aside>
   
-  <% body_notice = site_notice&.placement == "body" %>
-  <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if body_notice %>">
-    <% if body_notice %>
-      <%= render "articles/site_notice", notice: site_notice, heading_level: :h2 %>
+  <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if body_notices.any? %>">
+    <% if body_notices.any? %>
+      <%= render partial: "articles/notice", collection: body_notices, locals: { article: @article, heading_level: :h2 } %>
       <div class="fullscreen-embed-content">
         <%= @article.processed_html_final.html_safe %>
       </div>

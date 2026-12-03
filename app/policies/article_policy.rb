@@ -79,6 +79,13 @@ class ArticlePolicy < ApplicationPolicy
     user&.any_admin? && record.published? && record.published_at? && !record.scheduled?
   end
 
+  def manage_organization_notice?
+    return false unless record.organization_id? && record.published? && record.published_at? && !record.scheduled?
+
+    require_user_in_good_standing!
+    user_org_admin?
+  end
+
   def stats?
     require_user!
     user_author? || user_super_admin? || user_org_admin?
