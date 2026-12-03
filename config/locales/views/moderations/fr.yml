@@ -133,6 +133,12 @@ fr:
         unpublish_post:
           modal_text1: Une fois dépublié, cet article sera invisible pour le public et accessible uniquement à %{username}.
           modal_text2: Ils peuvent toujours republier l'article tant qu'ils ne sont pas suspendus.
+        mark_as_spam: "Marquer l'article comme spam"
+        unmark_as_spam: "Retirer la marque de spam"
+        mark_spam_post:
+          title: "Marquer l'article comme spam"
+          modal_text1: "Marquer cet article comme spam retire sa publication et le supprime des moteurs de recherche et de la recherche du site."
+          modal_text2: "%{username} ne pourra pas le republier tant qu'un modérateur n'aura pas retiré la marque de spam."
         vomit: Drapeaux valides et ouverts
         vote_down: Faible qualité
         flag_to_admins: Signaler aux admins
@@ -148,6 +154,7 @@ fr:
       article:
         approved: Approuvée
         email_digest_eligible: Éligible pour Digest
+        hide_billboard_locations: Masquer les emplacements de bannières
         author_id: Identifiant de l'auteur
         comments: commentaires
         contains_video: Contient une vidéo

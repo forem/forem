@@ -219,4 +219,25 @@ RSpec.describe BadgeAchievement do
       end
     end
   end
+
+  describe "#send_email_notification" do
+    it "does not raise when user has no notification_setting" do
+      user = create(:user)
+      user.notification_setting.delete
+      user.reload
+
+      expect do
+        create(:badge_achievement, user: user, badge: badge)
+      end.not_to raise_error
+    end
+  end
+
+  describe "database indexes" do
+    it "has a covering index for ordered user badge_achievements lookups" do
+      index = described_class.connection.indexes(:badge_achievements)
+        .find { |idx| idx.name == "index_badge_achievements_on_user_id_id_desc_and_badge_id" }
+
+      expect(index).to have_attributes(columns: %w[user_id id badge_id], orders: { "id" => :desc })
+    end
+  end
 end

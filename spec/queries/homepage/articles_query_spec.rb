@@ -50,6 +50,23 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
         expect(result).not_to include(approved_article.id)
         expect(result).to include(unapproved_article.id)
       end
+
+      it "orders approved articles by hotness_score" do
+        cooler = create(:article, approved: true, hotness_score: 10)
+        hotter = create(:article, approved: true, hotness_score: 20)
+        create(:article, approved: false, hotness_score: 30)
+
+        result = described_class.call(approved: true, sort_by: "hotness_score").ids
+        expect(result).to eq([hotter.id, cooler.id])
+      end
+
+      it "has a partial hotness_score index backing the approved feed", :aggregate_failures do
+        index = ActiveRecord::Base.connection.indexes(:articles)
+          .detect { |i| i.name == "index_articles_on_hotness_score_for_approved_published" }
+
+        expect(index&.where).to include("approved = true")
+        expect(index&.where).to include("published = true")
+      end
     end
 
     describe "published_at" do
@@ -239,6 +256,34 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
 
         result = described_class.call(sort_by: :published_at, sort_direction: :asc).ids
         expect(result).to eq([article1.id, article2.id])
+      end
+
+      it "breaks ties between equally ranked articles by id", :aggregate_failures do
+        published_at = 1.day.ago
+        articles = create_list(:article, 3)
+        articles.each do |article|
+          article.update_columns(published_at: published_at, public_reactions_count: 5, hotness_score: 100)
+        end
+
+        %i[published_at public_reactions_count hotness_score].each do |sort_by|
+          result = described_class.call(sort_by: sort_by, sort_direction: :desc).ids
+          expect(result).to eq(articles.map(&:id).sort.reverse)
+
+          result = described_class.call(sort_by: sort_by, sort_direction: :asc).ids
+          expect(result).to eq(articles.map(&:id).sort)
+        end
+      end
+
+      it "returns every article exactly once across pages when sort values are tied" do
+        published_at = 1.day.ago
+        articles = create_list(:article, 5)
+        articles.each { |article| article.update_columns(published_at: published_at) }
+
+        paged_ids = (0..2).flat_map do |page|
+          described_class.call(sort_by: :published_at, sort_direction: :desc, page: page, per_page: 2).ids
+        end
+
+        expect(paged_ids).to eq(articles.map(&:id).sort.reverse)
       end
 
       it "does not sort by unknown parameters" do

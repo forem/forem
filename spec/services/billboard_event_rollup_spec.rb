@@ -147,6 +147,24 @@ RSpec.describe BillboardEventRollup, type: :service do
     expect(results.first.seconds_visible).to eq(60)
   end
 
+  it "preserves partner impression totals by country and user agent through repeated rollups" do
+    base = { billboard: billboard1, category: "partner_impression", geolocation: "US", user_agent: "Crawler" }
+    create_list(:billboard_event, 2, **base)
+    create(:billboard_event, **base.merge(geolocation: "CA"))
+    create(:billboard_event, **base.merge(user_agent: "Browser"))
+    create_list(:billboard_event, 2, **base.merge(category: "impression"))
+
+    2.times { described_class.rollup(Date.current) }
+
+    events = billboard1.billboard_events.where(created_at: Date.current.all_day)
+    expect(events.group(:category, :geolocation, :user_agent).sum(:counts_for)).to eq(
+      %w[partner_impression US Crawler] => 2,
+      %w[partner_impression CA Crawler] => 1,
+      %w[partner_impression US Browser] => 1,
+      ["impression", nil, nil] => 2,
+    )
+  end
+
   it "does not split compacted groups by user_agent and discards user_agent on rolled up record" do
     create(:billboard_event, billboard: billboard1, user_id: nil, user_agent: "Mozilla/5.0 Chrome/120.0")
     create(:billboard_event, billboard: billboard1, user_id: nil, user_agent: "Mozilla/5.0 Firefox/121.0")

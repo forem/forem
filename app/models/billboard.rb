@@ -1,11 +1,14 @@
 class Billboard < ApplicationRecord
+  include LiquidEmbeddable
   include Taggable
+  include ProcessedHtmlFinalizable
   acts_as_taggable_on :tags
   resourcify
   belongs_to :creator, class_name: "User", optional: true
   belongs_to :audience_segment, optional: true
   belongs_to :page, optional: true
   belongs_to :event, optional: true
+  belongs_to :billboard_campaign, optional: true
 
   ALLOWED_PLACEMENT_AREAS = %w[sidebar_left
                                sidebar_left_2
@@ -28,7 +31,9 @@ class Billboard < ApplicationRecord
                                post_comments_mid
                                digest_first
                                digest_second
-                               external_feed].freeze
+                               external_feed
+                               agent_post
+                               agent_page].freeze
   ALLOWED_PLACEMENT_AREAS_HUMAN_READABLE = ["Sidebar Left (First Position)",
                                             "Sidebar Left (Second Position)",
                                             "Sidebar Right (Home first position)",
@@ -50,24 +55,30 @@ class Billboard < ApplicationRecord
                                             "Midway through the comment section",
                                             "Digest Email First",
                                             "Digest Email Second",
-                                            "External Feed"].freeze
+                                            "External Feed",
+                                            "Agent Page (Individual Post)",
+                                            "Agent Page (Home, Tag, Profile & General Pages)"].freeze
 
   # Placement areas shown on other sites, which load /bb/:placement_area from one of
   # Billboard.embed_origins and render the billboard in their own markup and styles.
   EMBEDDED_PLACEMENTS = %w[external_feed].freeze
 
+  # Placement areas rendered inline as Markdown or slim HTML inside AI agent pages
+  # (see AgentPages::AdProviders::BillboardProvider and docs/agent_pages.md).
+  AGENT_PLACEMENTS = %w[agent_post agent_page].freeze
+
   HOME_FEED_PLACEMENTS = %w[feed_first feed_second feed_third].freeze
+  POST_PLACEMENTS = %w[post_fixed_bottom
+                       post_body_bottom
+                       post_body_bottom_secondary
+                       post_sidebar
+                       post_sidebar_secondary
+                       post_comments
+                       post_comments_secondary
+                       post_comments_mid].freeze
   # Placement areas that pages load in the context of the article or page they're on
   # (see BillboardHelper#billboard_async_path)
-  CONTEXTUAL_PLACEMENTS = %w[page_fixed_bottom
-                             post_fixed_bottom
-                             post_body_bottom
-                             post_body_bottom_secondary
-                             post_sidebar
-                             post_sidebar_secondary
-                             post_comments
-                             post_comments_secondary
-                             post_comments_mid].freeze
+  CONTEXTUAL_PLACEMENTS = (["page_fixed_bottom"] + POST_PLACEMENTS).freeze
   HOME_PAGE_PLACEMENTS = %w[feed_first
                             feed_second
                             feed_third
@@ -102,7 +113,12 @@ class Billboard < ApplicationRecord
   validates :body_markdown, presence: true
   validates :minimized_body_markdown, presence: true, if: :persistent?
   validates :organization, presence: true, if: :community?
+  validates :billboard_campaign, presence: true,
+                                 if: -> { billboard_campaign_id.present? && will_save_change_to_billboard_campaign_id? }
   validates :weight, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 10_000 }
+  validates :max_impressions_count, :max_clicks_count,
+            numericality: { only_integer: true, greater_than_or_equal_to: 0,
+                            less_than_or_equal_to: BillboardCampaign::MAX_CAP }
   validates :audience_segment_type,
             inclusion: { in: AudienceSegment.type_ofs },
             allow_blank: true
@@ -112,23 +128,36 @@ class Billboard < ApplicationRecord
            :valid_manual_audience_segment,
            :validate_tag,
            :validate_geolocations,
-           :validate_expiration_approval
+           :validate_expiration_approval,
+           :validate_delivery_cap_approval
 
-  before_save :process_markdown
+  before_validation :process_markdown
   before_save :update_exclude_article_ids
   before_save :update_content_updated_at_if_needed
   after_save :generate_billboard_name
   after_save :refresh_audience_segment, if: :should_refresh_audience_segment?
   after_save :update_links_with_bb_param
+  after_save :refresh_embedded_markdown_on_activation, if: :should_refresh_embedded_markdown_on_activation?
   after_save :update_event_counts_when_taking_down, if: -> { being_taken_down? }
   after_save :bust_billboard_cache, if: -> { being_taken_down? }
   after_save :bust_home_page_cache, if: -> { should_bust_home_page_cache? }
   after_destroy :bust_billboard_cache, if: -> { approved && published }
   after_destroy :bust_home_page_cache, if: -> { approved && published && HOME_PAGE_PLACEMENTS.include?(placement_area) }
+  after_commit :enforce_delivery_limits_if_changed, on: %i[create update]
+
+  ACTIVE_CAMPAIGN_SQL =
+    "display_ads.billboard_campaign_id IS NULL OR NOT EXISTS (" \
+    "SELECT 1 FROM billboard_campaigns " \
+    "WHERE billboard_campaigns.id = display_ads.billboard_campaign_id " \
+    "AND billboard_campaigns.expires_at IS NOT NULL " \
+    "AND billboard_campaigns.expires_at <= ?)".freeze
 
   scope :approved_and_published, lambda {
-                                   where(approved: true, published: true).where("expires_at IS NULL OR expires_at > ?", Time.current)
-                                 }
+    now = Time.current
+    where(approved: true, published: true)
+      .where("display_ads.expires_at IS NULL OR display_ads.expires_at > ?", now)
+      .where(ACTIVE_CAMPAIGN_SQL, now)
+  }
 
   scope :search_ads, lambda { |term|
                        where "name ILIKE :search OR processed_html ILIKE :search OR placement_area ILIKE :search",
@@ -251,13 +280,23 @@ class Billboard < ApplicationRecord
     return if base_query.blank?
 
     random_val = rand.to_f
-    weight_expr = if FeatureFlag.enabled?(:article_id_adjusted_weight) && target_article_id.present?
+    adjust_weight = FeatureFlag.enabled?(:article_id_adjusted_weight) && target_article_id.present?
+    low_impressions = low_impression_count(area).to_i if area.present?
+    native_sql = ForemNative.build_billboard_weighted_random_sql(
+      base_query,
+      adjust_weight ? target_article_id.to_i : nil,
+      low_impressions,
+      random_val,
+    )
+    return relation.find_by_sql(native_sql).first if native_sql
+
+    weight_expr = if adjust_weight
                     "CASE WHEN #{target_article_id.to_i} = ANY(preferred_article_ids) THEN weight * 10 ELSE weight END"
                   else
                     "weight"
                   end
-    if area.present?
-      seldom_seen_filter = "WHERE impressions_count < #{low_impression_count(area).to_i} OR priority = TRUE"
+    if low_impressions
+      seldom_seen_filter = "WHERE impressions_count < #{low_impressions} OR priority = TRUE"
       fallback_union = "UNION ALL (SELECT * FROM base WHERE NOT EXISTS (SELECT 1 FROM preferred) " \
                        "ORDER BY RANDOM() LIMIT 1)"
     end
@@ -289,6 +328,11 @@ class Billboard < ApplicationRecord
     base_query = relation.to_sql
     return if base_query.blank?
 
+    low_impressions = low_impression_count(area).to_i
+    fallback_limit = rand(1..15)
+    native_sql = ForemNative.build_billboard_new_only_sql(base_query, low_impressions, fallback_limit)
+    return relation.find_by_sql(native_sql).first if native_sql
+
     query = <<~SQL
       WITH base AS (#{base_query}),
       preferred AS (SELECT * FROM base WHERE impressions_count < ? ORDER BY RANDOM() LIMIT 1)
@@ -298,13 +342,23 @@ class Billboard < ApplicationRecord
        WHERE NOT EXISTS (SELECT 1 FROM preferred) ORDER BY RANDOM() LIMIT 1)
       LIMIT 1
     SQL
-    relation.find_by_sql([query, low_impression_count(area).to_i, rand(1..15)]).first
+    relation.find_by_sql([query, low_impressions, fallback_limit]).first
   end
   private_class_method :new_only_random_selection
 
   # Origins (e.g. "https://embed.example.com") allowed to record billboard events cross-origin.
   def self.embed_origins
     ApplicationConfig["BILLBOARD_EMBED_ORIGINS"].to_s.split(",").map(&:strip).reject(&:empty?)
+  end
+
+  def self.embed_origin?(origin)
+    return false if origin.blank?
+
+    raw = ApplicationConfig["BILLBOARD_EMBED_ORIGINS"].to_s
+    return false if raw.blank?
+
+    native = ForemNative.origin_in_comma_list(origin, raw)
+    native.nil? ? embed_origins.include?(origin) : native
   end
 
   # Temporary ENV configs, to eventually be replaced by permanent configurations
@@ -337,16 +391,9 @@ class Billboard < ApplicationRecord
     selected_number.to_i
   end
 
-  def processed_html_final
-    # This is a final non-database-driven step to adjust processed html
-    # It is sort of a hack to avoid having to reprocess all articles
-    # It is currently only for this one cloudflare domain change
-    # It is duplicated across article, bullboard and comment where it is most needed
-    # In the future this could be made more customizable. For now it's just this one thing.
-    return processed_html if ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"].blank? || ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"].blank?
-
-    processed_html.gsub(ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"],
-                        ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"])
+  def self.human_readable_placement_area(area)
+    index = ALLOWED_PLACEMENT_AREAS.find_index(area.to_s)
+    index ? ALLOWED_PLACEMENT_AREAS_HUMAN_READABLE[index] : area.to_s
   end
 
   def type_of_display
@@ -354,7 +401,30 @@ class Billboard < ApplicationRecord
   end
 
   def human_readable_placement_area
-    ALLOWED_PLACEMENT_AREAS_HUMAN_READABLE[ALLOWED_PLACEMENT_AREAS.find_index(placement_area)]
+    self.class.human_readable_placement_area(placement_area)
+  end
+
+  def agent_placement?
+    AGENT_PLACEMENTS.include?(placement_area)
+  end
+
+  def agent_disclosure_label
+    return custom_display_label.strip if custom_display_label.present?
+    return "Sponsored" if external?
+    if community?
+      return organization&.name.present? ? "From #{organization.name}" : "Community"
+    end
+
+    "Featured"
+  end
+
+  # Appends or updates `?bb=<id>` on Markdown links `[text](url)` so agent page citations
+  # and clicks carry standard Forem billboard attribution without mutating raw body_markdown.
+  def markdown_with_bb_param(markdown = body_markdown)
+    return "" if markdown.blank?
+    return markdown.to_s if id.blank?
+
+    rewrite_markdown_links(markdown.to_s)
   end
 
   def validate_tag
@@ -379,9 +449,37 @@ class Billboard < ApplicationRecord
   end
 
   def validate_expiration_approval
-    return unless expires_at.present? && expires_at < Time.current && approved?
+    return unless expired? && approved?
 
     errors.add(:approved, "cannot be set to true if billboard has expired")
+  end
+
+  def validate_delivery_cap_approval
+    return unless approved? && will_save_change_to_approved?
+    return unless over_cap? || billboard_campaign&.delivery_limit_reached?(self)
+
+    errors.add(:approved, "cannot be set to true once the billboard or its campaign has ended or reached a cap")
+  end
+
+  def expired?(now: Time.current)
+    expires_at.present? && expires_at <= now
+  end
+
+  def has_delivery_cap?
+    max_impressions_count.to_i.positive? || max_clicks_count.to_i.positive?
+  end
+
+  def delivery_limit_reached?(now: Time.current)
+    expired?(now: now) || over_cap? ||
+      billboard_campaign&.delivery_limit_reached?(self, now: now) == true
+  end
+
+  def over_cap?
+    cap_reached?(max_impressions_count, impressions_count) || cap_reached?(max_clicks_count, clicks_count)
+  end
+
+  def cap_reached?(cap, count)
+    cap.to_i.positive? && count.to_i >= cap.to_i
   end
 
   def audience_segment_type
@@ -454,31 +552,7 @@ class Billboard < ApplicationRecord
   end
 
   def update_links_with_bb_param
-    # Parse the processed_html with Nokogiri
-    full_html = "<html><head></head><body>#{processed_html}</body></html>"
-    doc = Nokogiri::HTML(full_html)
-    # Iterate over all the <a> tags
-    doc.css("a").each do |link|
-      href = link["href"]
-      next unless href.present? && href.start_with?("http", "/")
-
-      uri = URI.parse(href)
-      existing_params = URI.decode_www_form(uri.query || "")
-      # Check if 'bb' parameter exists and update it or append if not exists
-      bb_param_index = existing_params.find_index { |param| param[0] == "bb" }
-      if bb_param_index
-        existing_params[bb_param_index][1] = id.to_s # Update existing 'bb' parameter
-      else
-        existing_params << ["bb", id.to_s] # Append new 'bb' parameter
-      end
-      uri.query = URI.encode_www_form(existing_params)
-      link["href"] = uri.to_s
-    end
-
-    # Extract and save only the inner HTML of the body
-    modified_html = doc.at("body").inner_html
-
-    modified_html.gsub!(/href="([^"]*)&amp;([^"]*)"/, 'href="\1&\2"')
+    modified_html = with_bb_param(processed_html)
 
     # Early return if the new HTML is the same as the old one
     return if modified_html == processed_html
@@ -487,16 +561,54 @@ class Billboard < ApplicationRecord
     update_column(:processed_html, modified_html)
   end
 
+  def with_bb_param(html)
+    return html if html.blank?
+
+    ForemNative.billboard_append_bb_param(html, id.to_s) || legacy_with_bb_param(html)
+  end
+
+  def refresh_embedded_markdown!(bust_caches: true, retried: false)
+    return false unless persisted? && forem_markdown?
+
+    snapshot = {
+      body_markdown: body_markdown,
+      minimized_body_markdown: minimized_body_markdown,
+      render_mode: render_mode,
+      placement_area: placement_area
+    }
+    new_html, new_minimized_html = render_embedded_markdown_snapshot(snapshot)
+    return false if embedded_html_unchanged?(new_html, new_minimized_html)
+
+    persist_refreshed_embedded_markdown(
+      snapshot,
+      new_html,
+      new_minimized_html,
+      bust_caches: bust_caches,
+      retried: retried,
+    )
+  rescue ActiveRecord::RecordNotFound
+    false
+  rescue ContentRenderer::ContentParsingError => e
+    clean_error = ErrorMessages::Clean.call(e.message)
+    Rails.logger.warn("Billboard #{id} refresh_embedded_markdown! failed: #{e.class}: #{clean_error}")
+    false
+  end
+
   def score
     0 # Just to allow this to repond to .score for abuse reports
   end
 
-  def check_and_handle_expiration
-    return unless expires_at.present? && expires_at < Time.current && approved?
+  # Locks the campaigns this save or destroy moves the billboard out of or into, so the campaign
+  # checks in BillboardPolicy can't race a sibling's approval. Call inside the billboard's row lock.
+  def lock_affected_campaigns!
+    ids = [billboard_campaign_id, attribute_in_database(:billboard_campaign_id)].compact.uniq
+    BillboardCampaign.where(id: ids).order(:id).lock.ids if ids.any?
+  end
 
-    update_column(:approved, false)
-    bust_billboard_cache if published
-    bust_home_page_cache if published && HOME_PAGE_PLACEMENTS.include?(placement_area)
+  # Takes the billboard (or its entire campaign) down once it, or its campaign,
+  # has expired or reached a delivery cap.
+  def check_and_handle_delivery_limits
+    Billboards::EnforceDeliveryLimits.enforce_for_billboard!(self)
   end
 
   # Check if a user should be excluded from seeing this billboard based on survey completion
@@ -524,9 +636,146 @@ class Billboard < ApplicationRecord
 
   private
 
+  def rewrite_markdown_links(text)
+    result = +""
+    cursor = 0
+    pattern = /(!?\[(?:\\.|[^\[\]]|\[[^\]]*\])*\]\()/
+
+    while (match = pattern.match(text, cursor))
+      result << text[cursor...match.end(0)]
+      cursor = match.end(0)
+      next if match[1].start_with?("!")
+
+      span = parse_markdown_link_destination(text, cursor)
+      next unless span
+
+      href, href_start, href_end = span
+      decoded_href = CGI.unescapeHTML(href)
+      result << text[cursor...href_start]
+      result << (decoded_href.start_with?("http://", "https://", "/") ? append_bb_query_param(decoded_href) : href)
+      cursor = href_end
+    end
+
+    result << text[cursor..]
+    result
+  end
+
+  def parse_markdown_link_destination(text, start_index)
+    i = start_index
+    i += 1 while i < text.length && (text[i] == " " || text[i] == "\t")
+    return if i >= text.length
+
+    if text[i] == "<"
+      parse_angle_link_destination(text, i)
+    else
+      parse_bare_link_destination(text, i)
+    end
+  end
+
+  def parse_angle_link_destination(text, open_index)
+    i = open_index + 1
+    while i < text.length
+      ch = text[i]
+      return if ["\n", "<"].include?(ch)
+
+      if ch == ">"
+        return unless link_closes_after?(text, i + 1)
+
+        return [text[(open_index + 1)...i], open_index + 1, i]
+      end
+
+      i += ch == "\\" && i + 1 < text.length ? 2 : 1
+    end
+    nil
+  end
+
+  def parse_bare_link_destination(text, href_start)
+    i = href_start
+    paren_depth = 0
+
+    while i < text.length
+      ch = text[i]
+      break if ch.match?(/\s/) || (ch == ")" && paren_depth.zero?)
+
+      if ch == "\\" && i + 1 < text.length
+        i += 2
+        next
+      end
+
+      paren_depth += 1 if ch == "("
+      paren_depth -= 1 if ch == ")"
+      i += 1
+    end
+
+    return unless paren_depth.zero? && i > href_start && link_closes_after?(text, i)
+
+    [text[href_start...i], href_start, i]
+  end
+
+  def link_closes_after?(text, index)
+    return false if index >= text.length
+    return true if text[index] == ")"
+
+    text[index..].match?(/\A\s+(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\((?:\\.|[^)])*\))?\s*\)/)
+  end
+
+  def append_bb_query_param(href)
+    uri = URI.parse(href)
+    existing_params = URI.decode_www_form(uri.query || "")
+    bb_index = existing_params.find_index { |param| param[0] == "bb" }
+    if bb_index
+      existing_params[bb_index][1] = id.to_s
+    else
+      existing_params << ["bb", id.to_s]
+    end
+    uri.query = URI.encode_www_form(existing_params)
+    uri.to_s
+  rescue URI::InvalidURIError
+    href
+  end
+
+  # Billboards never contain legacy `{% runkit %}` embeds, so `processed_html_final` only applies
+  # the Cloudflare Images domain rewrite.
+  def finalize_legacy_code_html?
+    false
+  end
+
+  def legacy_with_bb_param(html)
+    # Parse the html with Nokogiri
+    full_html = "<html><head></head><body>#{html}</body></html>"
+    doc = Nokogiri::HTML(full_html)
+    # Iterate over all the <a> tags
+    doc.css("a").each do |link|
+      href = link["href"]
+      next unless href.present? && href.start_with?("http", "/")
+
+      begin
+        uri = URI.parse(href)
+      rescue URI::InvalidURIError
+        next
+      end
+      existing_params = URI.decode_www_form(uri.query || "")
+      # Check if 'bb' parameter exists and update it or append if not exists
+      bb_param_index = existing_params.find_index { |param| param[0] == "bb" }
+      if bb_param_index
+        existing_params[bb_param_index][1] = id.to_s # Update existing 'bb' parameter
+      else
+        existing_params << ["bb", id.to_s] # Append new 'bb' parameter
+      end
+      uri.query = URI.encode_www_form(existing_params)
+      link["href"] = uri.to_s
+    end
+
+    # Extract and return only the inner HTML of the body
+    modified_html = doc.at("body").inner_html
+    modified_html.gsub!(/href="([^"]*)&amp;([^"]*)"/, 'href="\1&\2"')
+    modified_html
+  end
+
   def update_content_updated_at_if_needed
     # Only update content_updated_at when content-related fields change
-    content_fields = %w[body_markdown minimized_body_markdown name placement_area color template render_mode]
+    content_fields = %w[body_markdown minimized_body_markdown name placement_area color template render_mode
+                        isolate_content]
     
     return unless content_fields.any? { |field| will_save_change_to_attribute?(field) }
     
@@ -536,32 +785,45 @@ class Billboard < ApplicationRecord
   def update_exclude_article_ids
     return unless body_markdown_changed?
 
-    old_paths = extract_internal_article_paths(processed_html_was)
-    new_paths = extract_internal_article_paths(processed_html)
+    self.exclude_article_ids = compute_updated_exclude_article_ids(processed_html_was, processed_html)
+  end
+
+  def compute_updated_exclude_article_ids(previous_html, next_html)
+    old_paths = extract_internal_article_paths(previous_html)
+    new_paths = extract_internal_article_paths(next_html)
+    return exclude_article_ids.to_a if old_paths == new_paths
 
     removed_paths = old_paths - new_paths
     added_paths = new_paths - old_paths
 
-    removed_ids = removed_paths.any? ? Article.where(path: removed_paths).pluck(:id) : []
-    added_ids = added_paths.any? ? Article.where(path: added_paths).pluck(:id) : []
+    removed_ids = removed_paths.any? ? Article.where(path: removed_paths).ids : []
+    added_ids = added_paths.any? ? Article.where(path: added_paths).ids : []
 
-    current_ids = self.exclude_article_ids.to_a
-    self.exclude_article_ids = ((current_ids - removed_ids) + added_ids).uniq
+    ((exclude_article_ids.to_a - removed_ids) + added_ids).uniq
   end
 
   def extract_internal_article_paths(html)
     return [] if html.blank?
+    return [] unless html.include?("<a") || html.include?("<A")
 
-    paths = []
-    doc = Nokogiri::HTML("<html><body>#{html}</body></html>")
-    
+    internal_hosts = normalized_internal_hosts
+    ForemNative.billboard_extract_internal_article_paths(html, internal_hosts) ||
+      legacy_extract_internal_article_paths(html, internal_hosts)
+  end
+
+  def normalized_internal_hosts
     internal_hosts = [
       ApplicationConfig["APP_DOMAIN"],
       Settings::General.app_domain,
-      URI.parse(URL.url).host
+      URI.parse(URL.url).host,
     ]
     internal_hosts += Subforem.cached_domains if defined?(Subforem)
-    internal_hosts = internal_hosts.compact.map { |h| h.downcase.delete_prefix("www.") }.uniq
+    internal_hosts.compact.map { |h| h.downcase.delete_prefix("www.") }.uniq
+  end
+
+  def legacy_extract_internal_article_paths(html, internal_hosts)
+    paths = []
+    doc = Nokogiri::HTML("<html><body>#{html}</body></html>")
 
     doc.css("a").each do |link|
       href = link["href"]
@@ -596,7 +858,8 @@ class Billboard < ApplicationRecord
   def should_bust_home_page_cache?
     return false unless HOME_PAGE_PLACEMENTS.include?(placement_area) || HOME_PAGE_PLACEMENTS.include?(placement_area_before_last_save)
 
-    content_fields = %w[body_markdown minimized_body_markdown name placement_area color template render_mode]
+    content_fields = %w[body_markdown minimized_body_markdown name placement_area color template render_mode
+                        isolate_content]
 
     was_active = approved_before_last_save && published_before_last_save
     is_active = approved && published
@@ -626,34 +889,35 @@ class Billboard < ApplicationRecord
   end
 
   def process_markdown
-    reprocess_body = body_markdown_changed? || render_mode_changed? || placement_area_changed?
-    reprocess_minimized = minimized_body_markdown_changed? || render_mode_changed? || placement_area_changed?
-
-    if reprocess_body
-      if body_markdown.present?
-        if render_mode == "forem_markdown"
-          self.processed_html = extracted_process_markdown(body_markdown)
-        else # raw
-          self.processed_html = Html::Parser.new(body_markdown)
-            .prefix_all_images(width: 880, quality: 100, synchronous_detail_detection: true).html
-        end
-      else
-        self.processed_html = nil
-      end
+    if reprocess_body_markdown?
+      self.processed_html = render_markdown_field(body_markdown)
+      @rendered_body_markdown = body_markdown
     end
 
-    if reprocess_minimized
-      if minimized_body_markdown.present?
-        if render_mode == "forem_markdown"
-          self.minimized_processed_html = extracted_process_markdown(minimized_body_markdown)
-        else # raw
-          self.minimized_processed_html = Html::Parser.new(minimized_body_markdown)
-            .prefix_all_images(width: 880, quality: 100, synchronous_detail_detection: true).html
-        end
-      else
-        self.minimized_processed_html = nil
-      end
+    if reprocess_minimized_body_markdown?
+      self.minimized_processed_html = render_markdown_field(minimized_body_markdown)
+      @rendered_minimized_body_markdown = minimized_body_markdown
     end
+  rescue ContentRenderer::ContentParsingError => e
+    errors.add(:base, ErrorMessages::Clean.call(e.message))
+  end
+
+  def reprocess_body_markdown?
+    body_markdown_changed? || render_mode_changed? || placement_area_changed? ||
+      (defined?(@rendered_body_markdown) && @rendered_body_markdown != body_markdown)
+  end
+
+  def reprocess_minimized_body_markdown?
+    minimized_body_markdown_changed? || render_mode_changed? || placement_area_changed? ||
+      (defined?(@rendered_minimized_body_markdown) && @rendered_minimized_body_markdown != minimized_body_markdown)
+  end
+
+  def render_markdown_field(markdown)
+    return if markdown.blank?
+    return extracted_process_markdown(markdown) if render_mode == "forem_markdown"
+
+    Html::Parser.new(markdown)
+      .prefix_all_images(width: 880, quality: 100, synchronous_detail_detection: true).html
   end
 
   def extracted_process_markdown(markdown)
@@ -662,6 +926,77 @@ class Billboard < ApplicationRecord
                                                            quality: 100,
                                                            synchronous_detail_detection: true }).processed_html
     processed.delete("\n")
+  end
+
+  def render_embedded_markdown_snapshot(snapshot)
+    new_html = with_bb_param(render_markdown_field(snapshot[:body_markdown]))
+    new_minimized_html = if snapshot[:minimized_body_markdown].present?
+                           render_markdown_field(snapshot[:minimized_body_markdown])
+                         end
+    [new_html, new_minimized_html]
+  end
+
+  def embedded_html_unchanged?(new_html, new_minimized_html)
+    LiquidEmbedReference.semantically_equal_html?(new_html, processed_html) &&
+      LiquidEmbedReference.semantically_equal_html?(new_minimized_html, minimized_processed_html)
+  end
+
+  def persist_refreshed_embedded_markdown(snapshot, new_html, new_minimized_html, bust_caches:, retried:)
+    now = Time.current
+    attrs = {
+      processed_html: new_html,
+      minimized_processed_html: new_minimized_html,
+      exclude_article_ids: compute_updated_exclude_article_ids(processed_html, new_html),
+      content_updated_at: now,
+      updated_at: now
+    }
+
+    if self.class.where(id: id, **snapshot).update_all(attrs).zero?
+      return false if retried
+
+      reload
+      return refresh_embedded_markdown!(bust_caches: bust_caches, retried: true)
+    end
+
+    assign_attributes(attrs)
+    clear_attribute_changes(attrs.keys)
+    bust_active_billboard_caches(now) if bust_caches
+    true
+  end
+
+  def bust_active_billboard_caches(now)
+    return unless approved? && published? && (expires_at.nil? || expires_at > now)
+
+    bust_billboard_cache
+    bust_home_page_cache if HOME_PAGE_PLACEMENTS.include?(placement_area)
+  end
+
+  def should_refresh_embedded_markdown_on_activation?
+    return false unless forem_markdown? && current_markdown_has_liquid_tag?
+    return false if markdown_or_placement_saved_change?
+
+    now = Time.current
+    is_active = billboard_active_at?(approved?, published?, expires_at, now)
+    was_active = billboard_active_at?(
+      approved_before_last_save,
+      published_before_last_save,
+      expires_at_before_last_save,
+      now,
+    )
+    is_active && !was_active
+  end
+
+  def markdown_or_placement_saved_change?
+    saved_change_to_body_markdown? || saved_change_to_minimized_body_markdown? ||
+      saved_change_to_render_mode? || saved_change_to_placement_area?
+  end
+
+  def billboard_active_at?(is_approved, is_published, expiration, now)
+    (is_approved == true) && (is_published == true) && (expiration.nil? || expiration > now)
+  end
+
+  def refresh_embedded_markdown_on_activation
+    bust_billboard_cache if refresh_embedded_markdown!(bust_caches: false)
   end
 
   def prefix_width
@@ -692,5 +1027,16 @@ class Billboard < ApplicationRecord
     return if audience_segment_type != "manual"
 
     errors.add(:audience_segment_type) if audience_segment.blank?
+  end
+
+  def enforce_delivery_limits_if_changed
+    if previously_new_record?
+      return unless billboard_campaign_id.present? && (impressions_count.to_i.positive? || clicks_count.to_i.positive?)
+    else
+      return unless saved_change_to_max_impressions_count? || saved_change_to_max_clicks_count? ||
+        saved_change_to_expires_at? || saved_change_to_billboard_campaign_id?
+    end
+
+    check_and_handle_delivery_limits
   end
 end

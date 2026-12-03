@@ -408,6 +408,15 @@ en:
         mention:
           title: Mention title
           description: Mention description
+        mention_antispam:
+          title: Mention antispam title
+          description: Mention antispam description
+        mention_hourly:
+          title: Mention hourly title
+          description: Mention hourly description
+        mention_antispam_hourly:
+          title: Mention antispam hourly title
+          description: Mention antispam hourly description
         organization:
           title: Organization title
           description: Organization description
@@ -540,12 +549,18 @@ en:
         one: day
         other: days
       general: How many %{thing} can a new member (%{timeframe} or less) create within
-        any 5 minute period?
+        the new member creation window?
       published:
         title: Limit number of posts created
-        description: How many posts can someone create within any 30 second period?
+        description: "How many posts can someone create within the post creation window?"
       antispam:
         title: Limit number of posts created by a new member
+      published_window:
+        title: "Post creation window (seconds)"
+        description: "Length of the window, in seconds, that the post creation limit is counted over (30 by default). Maximum 86400 (24 hours)."
+      antispam_window:
+        title: "New member post creation window (seconds)"
+        description: "Length of the window, in seconds, that the new member post limit is counted over (300 by default). Maximum 86400 (24 hours)."
       update:
         title: Limit number of updates to a post
         description: How many updates can someone make within any 30 second period?
@@ -570,6 +585,14 @@ en:
         title: API AI image generation window (seconds)
         description: Length of the window, in seconds, for the API AI image generation
           limit (e.g. 86400 for one day).
+      agent_session_presign:
+        title: Limit number of agent session upload URLs
+        description: How many presigned agent session upload URLs can someone request
+          within the agent session upload window? Set to 0 to disable raw transcript uploads.
+      agent_session_presign_window:
+        title: Agent session upload window (seconds)
+        description: Length of the window, in seconds, for the agent session upload URL
+          limit (e.g. 3600 for one hour).
       user:
         title: Limit number of changes someone can make to their account
         description: How many changes can someone make to their user account within
@@ -589,13 +612,28 @@ en:
         description: How many moderation flag appeals can someone submit within any 5 minute period?
       comment:
         title: Limit number of comments created
-        description: How many comments can someone create within any 30 second period?
+        description: "How many comments can someone create within the comment creation window?"
       comment_antispam:
         title: Limit number of comments created by a new member
+      comment_window:
+        title: "Comment creation window (seconds)"
+        description: "Length of the window, in seconds, that the comment creation limit is counted over (30 by default). Maximum 86400 (24 hours)."
+      comment_antispam_window:
+        title: "New member comment creation window (seconds)"
+        description: "Length of the window, in seconds, that the new member comment limit is counted over (300 by default). Maximum 86400 (24 hours)."
       mention:
         title: Limit number of @-mentions in a post or comment
         description: How many times can someone @-mention other users in a post or
           comment?
+      mention_antispam:
+        title: Limit number of @-mentions in a post or comment by a new or low-trust member
+        description: How many other users can a new or low-trust member @-mention in a single post or comment?
+      mention_hourly:
+        title: Limit number of @-mentions per hour
+        description: How many other users can an established member @-mention within any 1 hour period?
+      mention_antispam_hourly:
+        title: Limit number of @-mentions per hour by a new or low-trust member
+        description: How many other users can a new or low-trust member @-mention within any 1 hour period?
       listing:
         title: Limit number of listings created
         description: How many listings can someone create within any 1 minute period?

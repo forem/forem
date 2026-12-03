@@ -1,6 +1,8 @@
 class FeedConfig < ApplicationRecord
   LOW_IMPRESSION_COUNT = 25
   TOP_POOL_LIMIT = 15
+  REPEAT_VISIT_SCORE_MULTIPLIER = 1.0
+  POWER_USER_REPEAT_VISIT_SCORE_MULTIPLIER = 1.5
 
   BUCKET_ALL = "all".freeze
   BUCKET_FEED_NEW_USER = "feed_new_user".freeze
@@ -32,12 +34,35 @@ class FeedConfig < ApplicationRecord
   ACTIVE_USER_MIN_PAGEVIEW_DAYS = 3
   ACTIVITY_LOOKBACK = 7.days
 
+  DEFAULT_SEMANTIC_CANDIDATE_LIMIT = 200
+  MIN_SEMANTIC_CANDIDATE_LIMIT = 100
+  MAX_SEMANTIC_CANDIDATE_LIMIT = 1000
+
+  DEFAULT_FEED_LOOKBACK_DAYS = 10
+  MIN_FEED_LOOKBACK_HOURS = 1
+
   has_many :feed_events, dependent: :nullify
 
   validates :targeting_bucket, inclusion: { in: TARGETING_BUCKETS }, presence: true
+  validates :semantic_candidate_limit,
+            numericality: {
+              only_integer: true,
+              greater_than_or_equal_to: MIN_SEMANTIC_CANDIDATE_LIMIT,
+              less_than_or_equal_to: MAX_SEMANTIC_CANDIDATE_LIMIT
+            }
+  validates :feed_lookback_hours,
+            numericality: {
+              only_integer: true,
+              greater_than_or_equal_to: 0
+            }
+  validates :published_at_diversity_weight, numericality: { greater_than_or_equal_to: 0 }
 
   ARCHIVE_TOP_LIMIT = 1000
   ARCHIVE_AGE_THRESHOLD = 2.days
+  ADMIN_DASHBOARD_SUMMARY_VERSION_CACHE_KEY = "admin/feed_configs/dashboard_summary/version/v1".freeze
+
+  after_commit :expire_admin_dashboard_summary_cache, on: %i[create destroy]
+  after_update_commit :expire_admin_dashboard_summary_cache_on_bucket_or_status_change
 
   scope :active, -> { where(archived: false) }
   scope :archived, -> { where(archived: true) }
@@ -79,7 +104,7 @@ class FeedConfig < ApplicationRecord
     return false if recent_views.blank?
 
     now = Time.current
-    activity_days = if now.utc_offset.zero?
+    activity_days = if Time.zone&.tzinfo&.name == "Etc/UTC"
                       ForemNative.activity_distinct_days_since(recent_views, now.tv_sec - (7 * 86_400), now.tv_nsec)
                     else
                       ForemNative.activity_distinct_days_since(recent_views, ACTIVITY_LOOKBACK.ago)
@@ -112,6 +137,7 @@ class FeedConfig < ApplicationRecord
 
   def self.archive_stale_configs!
     cutoff = ARCHIVE_AGE_THRESHOLD.ago
+    archived_any = false
     TARGETING_BUCKETS.each do |bucket|
       bucket_scope = active.where(targeting_bucket: bucket)
       top_ids = bucket_scope
@@ -119,12 +145,29 @@ class FeedConfig < ApplicationRecord
         .limit(ARCHIVE_TOP_LIMIT)
         .ids
 
-      bucket_scope
+      stale_configs = bucket_scope
         .where("created_at < ?", cutoff)
         .where.not(id: top_ids)
-        .in_batches(of: 1000)
-        .update_all(archived: true, updated_at: Time.current)
+        .where(
+          "NOT EXISTS (SELECT 1 FROM feed_config_assignments " \
+          "WHERE feed_config_id = feed_configs.id AND expires_at > ?)", Time.current
+        )
+      stale_configs.in_batches(of: 1000) do |batch|
+        transaction do
+          # Selection holds this same lock until its assignment commits. The
+          # subsequent UPDATE gets a fresh snapshot of those assignments.
+          locked_ids = batch.reorder(:id).lock.ids
+          updated = stale_configs.where(id: locked_ids).update_all(archived: true, updated_at: Time.current)
+          archived_any = true if updated.positive?
+        end
+      end
     end
+  ensure
+    expire_admin_dashboard_summary_cache if archived_any
+  end
+
+  def self.expire_admin_dashboard_summary_cache
+    Rails.cache.write(ADMIN_DASHBOARD_SUMMARY_VERSION_CACHE_KEY, SecureRandom.hex(8))
   end
 
   def self.select_for_feed(preferred_id: nil, user: nil, context_type: nil, targeting_bucket: nil)
@@ -139,6 +182,34 @@ class FeedConfig < ApplicationRecord
     else
       select_from_scope(active)
     end
+  end
+
+  def self.max_feed_lookback_hours
+    subforem_id = RequestStore.store[:subforem_id] || RequestStore.store[:default_subforem_id] ||
+      Subforem.cached_default_id
+    lookback_days = Settings::UserExperience.feed_lookback_days(subforem_id: subforem_id).to_i
+    days = lookback_days.positive? ? lookback_days : DEFAULT_FEED_LOOKBACK_DAYS
+    days * 24
+  end
+
+  def self.repeat_visit_score_multiplier_sql
+    power_user_bucket = targeting_buckets.fetch(BUCKET_FEED_POWER_USER)
+    "CASE WHEN targeting_bucket = #{power_user_bucket} " \
+      "THEN #{POWER_USER_REPEAT_VISIT_SCORE_MULTIPLIER} " \
+      "ELSE #{REPEAT_VISIT_SCORE_MULTIPLIER} END"
+  end
+
+  def self.record_repeat_visit(config_id)
+    # Use the last measured impression-user denominator, just as the engagement
+    # score does. Normal feedback refreshes reconcile it with any new viewers.
+    # Both score refreshes and this increment read the counter inside UPDATE so
+    # concurrent engagement feedback cannot overwrite newly earned return credit.
+    where(id: config_id, archived: false).update_all(
+      "feed_repeat_visits_count = feed_repeat_visits_count + 1, " \
+      "feed_success_score = COALESCE(feed_success_score, 0) + " \
+      "CASE WHEN feed_impression_users_count > 0 " \
+      "THEN (#{repeat_visit_score_multiplier_sql}) / feed_impression_users_count ELSE 0 END",
+    )
   end
 
   def self.resolve_selection_bucket(user: nil, context_type: nil, targeting_bucket: nil)
@@ -175,37 +246,105 @@ class FeedConfig < ApplicationRecord
 
   def self.select_for_targeted_bucket(bucket)
     bucket_scope = active.where(targeting_bucket: bucket)
+    # `fallback_scope` only includes `[bucket, BUCKET_ALL]` where `BUCKET_ALL` is 0
+    # and every targeted bucket enum value is > 0, so `targeting_bucket: :desc`
+    # orders the target bucket ahead of `BUCKET_ALL` while matching the B-tree index.
     fallback_scope = active.where(targeting_bucket: [bucket, BUCKET_ALL])
-    bucket_int = targeting_buckets.fetch(bucket.to_s)
-    bucket_priority_sql = Arel.sql("CASE WHEN targeting_bucket = #{bucket_int.to_i} THEN 0 ELSE 1 END ASC")
 
     roll = rand(100)
     selected = if roll < 20 # 20% of the time, prioritize the newest low-impression configs in this bucket
-                 bucket_low_imp = bucket_scope.where("feed_impressions_count < ?", LOW_IMPRESSION_COUNT)
-                 fallback_low_imp = fallback_scope.where("feed_impressions_count < ?", LOW_IMPRESSION_COUNT)
-                 low_imp_scope = bucket_low_imp.exists? ? bucket_low_imp : fallback_low_imp
-                 low_imp_scope
-                   .order(created_at: :desc)
+                 low_imp_candidates = fallback_scope
+                   .where("feed_impressions_count < ?", LOW_IMPRESSION_COUNT)
+                   .order(targeting_bucket: :desc, created_at: :desc)
                    .limit(TOP_POOL_LIMIT)
-                   .sample
+                   .to_a
+                 bucket_candidates = low_imp_candidates.select { |c| c.targeting_bucket == bucket.to_s }
+                 (bucket_candidates.presence || low_imp_candidates).sample
                elsif roll < 25 # 5% of the time, pick a random config so none are completely starved
-                 (bucket_scope.exists? ? bucket_scope : fallback_scope).order("RANDOM()").limit(1).first
+                 fallback_scope.order(targeting_bucket: :desc).order(Arel.sql("RANDOM()")).limit(1).first
                end
 
     proven_fallback = fallback_scope.where("feed_impressions_count >= ?", LOW_IMPRESSION_COUNT)
     tested_fallback = fallback_scope.where("feed_impressions_count > 0")
 
     selected ||
-      proven_fallback.order(bucket_priority_sql, feed_success_score: :desc).limit(rand(1..TOP_POOL_LIMIT)).sample ||
-      tested_fallback.order(bucket_priority_sql, feed_success_score: :desc).limit(rand(1..TOP_POOL_LIMIT)).sample ||
-      fallback_scope.order(bucket_priority_sql, feed_success_score: :desc).limit(rand(1..TOP_POOL_LIMIT)).sample ||
+      proven_fallback.order(targeting_bucket: :desc, feed_success_score: :desc).limit(rand(1..TOP_POOL_LIMIT)).sample ||
+      tested_fallback.order(targeting_bucket: :desc, feed_success_score: :desc).limit(rand(1..TOP_POOL_LIMIT)).sample ||
+      fallback_scope.order(targeting_bucket: :desc, feed_success_score: :desc).limit(rand(1..TOP_POOL_LIMIT)).sample ||
       bucket_scope.first_or_create
   end
   private_class_method :select_for_targeted_bucket
 
-  def score_sql(user)
-    ForemNative.feed_config_score_sql(*native_score_sql_payload(user)) ||
-      legacy_score_sql(user)
+  def repeat_visit_score_multiplier
+    if bucket_feed_power_user?
+      POWER_USER_REPEAT_VISIT_SCORE_MULTIPLIER
+    else
+      REPEAT_VISIT_SCORE_MULTIPLIER
+    end
+  end
+
+  def score_sql(user, include_semantic: true)
+    ForemNative.feed_config_score_sql(*native_score_sql_payload(user, include_semantic: include_semantic)) ||
+      legacy_score_sql(user, include_semantic: include_semantic)
+  end
+
+  def base_score_sql(user)
+    ForemNative.feed_config_score_sql(*native_score_sql_payload(user, include_semantic: false)) ||
+      legacy_score_sql(user, include_semantic: false)
+  end
+
+  # A blank admin form field would cast to nil; treat it as "disabled" rather than
+  # failing validation or hitting the NOT NULL constraint on save.
+  def published_at_diversity_weight=(value)
+    super(value.presence || 0.0)
+  end
+
+  def semantic_similarity_active?(user)
+    return false unless semantic_similarity_weight.positive? && user.respond_to?(:user_activity)
+
+    activity_store = user.user_activity
+    activity_store.respond_to?(:interest_embedding) && activity_store.interest_embedding.present?
+  end
+
+  def effective_semantic_candidate_limit
+    (semantic_candidate_limit.presence || DEFAULT_SEMANTIC_CANDIDATE_LIMIT)
+      .to_i
+      .clamp(MIN_SEMANTIC_CANDIDATE_LIMIT, MAX_SEMANTIC_CANDIDATE_LIMIT)
+  end
+
+  def effective_feed_lookback_hours(max_hours: self.class.max_feed_lookback_hours)
+    hours = feed_lookback_hours.to_i
+    return max_hours unless hours.positive?
+
+    hours.clamp(MIN_FEED_LOOKBACK_HOURS, [max_hours, MIN_FEED_LOOKBACK_HOURS].max)
+  end
+
+  # Midpoint (in hours) of the effective candidate window. The
+  # `published_at_diversity_weight` SQL term is a U-shaped curve centred here, so
+  # it honours the per-config `feed_lookback_hours` (and the
+  # DEFAULT_FEED_LOOKBACK_DAYS fallback) exactly like the candidate query does.
+  def published_at_diversity_half_lookback_hours
+    effective_feed_lookback_hours / 2.0
+  end
+
+  def semantic_similarity_sql(user)
+    return "0" unless semantic_similarity_active?(user)
+
+    embedding_values = user.user_activity.interest_embedding.to_a
+    embedding_literal = "[#{embedding_values.join(',')}]"
+    embedding_sql = self.class.connection.quote(embedding_literal)
+    semantic_similarity_published_since = self.class.connection.quote(30.days.ago.utc.to_fs(:db))
+
+    <<~SQL.squish
+      (
+        CASE
+          WHEN articles.semantic_embedding IS NOT NULL
+            AND articles.published_at >= #{semantic_similarity_published_since}
+          THEN (1 - (articles.semantic_embedding <=> #{embedding_sql})) * #{semantic_similarity_weight}
+          ELSE 0
+        END
+      )
+    SQL
   end
 
   def create_slightly_modified_clone!(user: nil, context_type: nil, targeting_bucket: nil)
@@ -215,10 +354,22 @@ class FeedConfig < ApplicationRecord
     clone.feed_success_weight = feed_success_weight * rand(0.9..1.1)
     clone.label_match_weight = label_match_weight * rand(0.9..1.1)
     clone.semantic_similarity_weight = semantic_similarity_weight * rand(0.9..1.1)
+    if semantic_similarity_weight.positive?
+      clone.semantic_candidate_limit = (effective_semantic_candidate_limit * rand(0.9..1.1))
+        .round
+        .clamp(MIN_SEMANTIC_CANDIDATE_LIMIT, MAX_SEMANTIC_CANDIDATE_LIMIT)
+    end
+    if feed_lookback_hours.to_i.positive?
+      max_hours = [self.class.max_feed_lookback_hours, MIN_FEED_LOOKBACK_HOURS].max
+      clone.feed_lookback_hours = (effective_feed_lookback_hours(max_hours: max_hours) * rand(0.9..1.1))
+        .round
+        .clamp(MIN_FEED_LOOKBACK_HOURS, max_hours)
+    end
     clone.lookback_window_weight = lookback_window_weight * rand(0.9..1.1)
     clone.organization_follow_weight = organization_follow_weight * rand(0.9..1.1)
     clone.precomputed_selections_weight = precomputed_selections_weight * rand(0.9..1.1)
     clone.recency_weight = recency_weight * rand(0.9..1.1)
+    clone.published_at_diversity_weight = published_at_diversity_weight * rand(0.9..1.1)
     clone.score_weight = score_weight * rand(0.9..1.1)
     clone.tag_follow_weight = tag_follow_weight * rand(0.9..1.1)
     clone.user_follow_weight = user_follow_weight * rand(0.9..1.1)
@@ -253,12 +404,24 @@ class FeedConfig < ApplicationRecord
       requested_bucket: targeting_bucket,
     )
     clone.feed_impressions_count = 0
+    clone.feed_impression_users_count = 0
+    clone.feed_repeat_visits_count = 0
     clone.feed_success_score = 0.0
     clone.archived = false
     clone.tap(&:save)
   end
 
   private
+
+  def expire_admin_dashboard_summary_cache
+    self.class.expire_admin_dashboard_summary_cache
+  end
+
+  def expire_admin_dashboard_summary_cache_on_bucket_or_status_change
+    return unless saved_change_to_archived? || saved_change_to_targeting_bucket?
+
+    self.class.expire_admin_dashboard_summary_cache
+  end
 
   def resolve_user_languages(user)
     languages = if user.respond_to?(:cached_languages)
@@ -297,7 +460,7 @@ class FeedConfig < ApplicationRecord
     end
   end
 
-  def native_score_sql_payload(user) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+  def native_score_sql_payload(user, include_semantic: true) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     activity_store = user.user_activity
     tag_names = resolve_relevant_tag_names(user, activity_store)
 
@@ -309,7 +472,8 @@ class FeedConfig < ApplicationRecord
                            end
 
     store = RequestStore.store
-    is_root_subforem = store[:subforem_id].present? &&
+    is_root_subforem = !Subforem.disabled_by_env? &&
+      store[:subforem_id].present? &&
       store[:root_subforem_id].present? &&
       store[:subforem_id] == store[:root_subforem_id]
 
@@ -330,7 +494,8 @@ class FeedConfig < ApplicationRecord
                                  .last&.article_ids
                              end
 
-    interest_embedding = if semantic_similarity_weight.positive? &&
+    effective_semantic_weight = include_semantic ? semantic_similarity_weight : 0.0
+    interest_embedding = if effective_semantic_weight.positive? &&
         activity_store.respond_to?(:interest_embedding) &&
         activity_store.interest_embedding.present?
                            activity_store.interest_embedding.to_a
@@ -342,14 +507,14 @@ class FeedConfig < ApplicationRecord
     now = Time.current
     now_sec = now.tv_sec
     now_nanos = now.tv_nsec
-    utc_zone = now.utc_offset.zero?
+    utc_zone = Time.zone&.tzinfo&.name == "Etc/UTC"
     missing_second_view = activity_store&.recently_viewed_articles&.second.nil?
     default_second_sec = if !utc_zone && lookback_window_weight.positive? && missing_second_view
                            4.days.ago.tv_sec
                          else
                            now_sec - (4 * 86_400)
                          end
-    cutoff_30d_sec = !utc_zone && semantic_similarity_weight.positive? ? 30.days.ago.tv_sec : now_sec - (30 * 86_400)
+    cutoff_30d_sec = !utc_zone && effective_semantic_weight.positive? ? 30.days.ago.tv_sec : now_sec - (30 * 86_400)
 
     weights = [
       feed_success_weight,
@@ -370,7 +535,7 @@ class FeedConfig < ApplicationRecord
       general_past_day_bonus_weight,
       recently_active_past_day_bonus_weight,
       recent_subforem_weight,
-      semantic_similarity_weight,
+      effective_semantic_weight,
       ai_disclosure_matching_weight,
       autonomous_ai_penalty_weight,
       featured_weight,
@@ -380,6 +545,7 @@ class FeedConfig < ApplicationRecord
       compellingness_score_weight,
       language_match_weight,
       randomness_weight,
+      published_at_diversity_weight,
     ]
 
     context = [
@@ -407,12 +573,13 @@ class FeedConfig < ApplicationRecord
       now_nanos,
       default_second_sec,
       cutoff_30d_sec,
+      published_at_diversity_weight.positive? ? published_at_diversity_half_lookback_hours : 0.0,
     ]
 
     [weights, context]
   end
 
-  def legacy_score_sql(user) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+  def legacy_score_sql(user, include_semantic: true) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     activity_store = user.user_activity
 
     recent_pageviews_count = activity_store&.recently_viewed_articles&.count do |_, timestamp|
@@ -476,6 +643,7 @@ class FeedConfig < ApplicationRecord
     end
 
     if subforem_follow_weight.positive? &&
+        !Subforem.disabled_by_env? &&
         RequestStore.store[:subforem_id].present? &&
         RequestStore.store[:subforem_id] == RequestStore.store[:root_subforem_id]
       subforem_ids = subforem_follow_ids.compact_blank
@@ -496,6 +664,11 @@ class FeedConfig < ApplicationRecord
     if comment_recency_weight.positive?
       terms << "((1.0 / (1.0 + (EXTRACT(epoch FROM (NOW() - articles.last_comment_at)) / 3600.0))) * " \
                "#{comment_recency_weight})"
+    end
+    if published_at_diversity_weight.positive?
+      half = published_at_diversity_half_lookback_hours
+      terms << "(POWER(LEAST(ABS((EXTRACT(epoch FROM (NOW() - articles.published_at)) / 3600.0) - #{half}) / " \
+               "#{half}, 1.0), 2) * #{published_at_diversity_weight})"
     end
 
     if lookback_window_weight.positive?
@@ -540,6 +713,7 @@ class FeedConfig < ApplicationRecord
     end
 
     if recent_subforem_weight.positive? &&
+        !Subforem.disabled_by_env? &&
         activity_store&.recent_subforems&.any? &&
         RequestStore.store[:root_subforem_id].present? &&
         RequestStore.store[:subforem_id] == RequestStore.store[:root_subforem_id]
@@ -565,24 +739,7 @@ class FeedConfig < ApplicationRecord
       end
     end
 
-    if semantic_similarity_weight.positive? &&
-        activity_store.respond_to?(:interest_embedding) &&
-        activity_store.interest_embedding.present?
-      embedding_values = activity_store.interest_embedding.to_a
-      embedding_literal = "[#{embedding_values.join(',')}]"
-      embedding_sql = self.class.connection.quote(embedding_literal)
-      semantic_similarity_published_since = self.class.connection.quote(30.days.ago.utc.to_fs(:db))
-      terms << <<~SQL.squish
-        (
-          CASE
-            WHEN articles.semantic_embedding IS NOT NULL
-              AND articles.published_at >= #{semantic_similarity_published_since}
-            THEN (1 - (articles.semantic_embedding <=> #{embedding_sql})) * #{semantic_similarity_weight}
-            ELSE 0
-          END
-        )
-      SQL
-    end
+    terms << semantic_similarity_sql(user) if include_semantic && semantic_similarity_active?(user)
 
     if ai_disclosure_matching_weight.positive?
       user_setting = user.respond_to?(:setting) ? user.setting : nil

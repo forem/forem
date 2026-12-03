@@ -1,7 +1,7 @@
 class InstagramTag < LiquidTagBase
   PARTIAL = "liquids/instagram".freeze
   # rubocop:disable Layout/LineLength
-  REGISTRY_REGEXP = %r{(?:https?://)?(?:www\.)?instagram\.com/(?:(?:(?:(?<type>p|reel|tv)/)(?<post_id>[\w-]{11}))|(?<handle>[\w.]{,30}))/?(?:\?.*)?}
+  REGISTRY_REGEXP = %r{(?:https?://)?(?:www\.)?instagram\.com/(?:(?:(?:[\w.]{1,30}/)?(?:(?<type>p|reel|tv)/)(?<post_id>[\w-]{11}))|(?<handle>[\w.]{,30}))/?(?:\?.*)?}
   # rubocop:enable Layout/LineLength
   VALID_ID_REGEXP = /\A(?<post_id>[\w-]{11})\Z/
   REGEXP_OPTIONS = [REGISTRY_REGEXP, VALID_ID_REGEXP].freeze

@@ -2,25 +2,62 @@ module Admin
   class FeedConfigsController < Admin::ApplicationController
     layout "admin"
 
+    PER_PAGE = 25
     VALID_STATUS_MODES = %w[active archived all].freeze
+    DASHBOARD_SUMMARY_CACHE_KEY_PREFIX = "admin/feed_configs/dashboard_summary/v1".freeze
+    DASHBOARD_SUMMARY_VERSION_CACHE_KEY = FeedConfig::ADMIN_DASHBOARD_SUMMARY_VERSION_CACHE_KEY
+    DASHBOARD_SUMMARY_CACHE_TTL = 5.minutes
+    DASHBOARD_SUMMARY_RACE_TTL = 10.seconds
+    INDEX_COLUMNS = %i[
+      id
+      targeting_bucket
+      archived
+      feed_success_score
+      feed_impressions_count
+      feed_repeat_visits_count
+      ai_disclosure_matching_weight
+      autonomous_ai_penalty_weight
+      created_at
+    ].freeze
+    BestConfigSummary = Data.define(
+      :id,
+      :targeting_bucket,
+      :feed_success_score,
+      :feed_impressions_count,
+      :ai_disclosure_matching_weight,
+      :autonomous_ai_penalty_weight,
+    ) do
+      def to_param
+        id.to_s
+      end
+    end
+    BEST_CONFIG_TIER_SQL =
+      "CASE " \
+      "WHEN feed_impressions_count >= #{FeedConfig::LOW_IMPRESSION_COUNT.to_i} THEN 0 " \
+      "WHEN feed_impressions_count > 0 THEN 1 " \
+      "ELSE 2 " \
+      "END".freeze
+    BEST_CONFIG_ORDER_SQL = Arel.sql(
+      "#{BEST_CONFIG_TIER_SQL} ASC, feed_success_score DESC NULLS LAST, id ASC",
+    ).freeze
 
+    # Renders the feed configurations admin dashboard with bucket stats, pool badges, and paginated records.
     def index
       @selected_bucket = params[:filter] if FeedConfig::TARGETING_BUCKETS.include?(params[:filter])
       @status_mode = VALID_STATUS_MODES.include?(params[:mode]) ? params[:mode] : "active"
 
-      @bucket_stats = build_bucket_stats
+      summary = fetch_dashboard_summary
+      @bucket_stats = build_bucket_stats(summary)
       @total_active_count = @bucket_stats.values.sum { |s| s[:active_count] }
       @total_archived_count = @bucket_stats.values.sum { |s| s[:archived_count] }
 
-      active_bucket_scope = if @selected_bucket
-                              FeedConfig.active.for_targeting_bucket(@selected_bucket)
-                            else
-                              FeedConfig.active
-                            end
-      @best_feed_config = best_feed_config(active_bucket_scope)
+      @best_feed_config = if @selected_bucket
+                            @bucket_stats.dig(@selected_bucket, :best_config)
+                          else
+                            select_best_config(@bucket_stats.values.filter_map { |s| s[:best_config] })
+                          end
       @bucket_best_ids = @bucket_stats.values.filter_map { |s| s[:best_config]&.id }
-      @top_pool_ids = compute_pool_ids(:top, @selected_bucket)
-      @new_pool_ids = compute_pool_ids(:new, @selected_bucket)
+      @top_pool_ids, @new_pool_ids = pool_ids_from_summary(summary, @selected_bucket)
 
       base_scope = status_filtered_scope
       base_scope = base_scope.for_targeting_bucket(@selected_bucket) if @selected_bucket
@@ -34,17 +71,27 @@ module Admin
                        { feed_success_score: :desc, created_at: :desc }
                      end
 
-      @feed_configs = base_scope.order(order_clause).page(params[:page]).per(25)
+      @total_pages = (filtered_total_count.to_f / PER_PAGE).ceil
+      @feed_configs = base_scope.select(*INDEX_COLUMNS).order(order_clause).page(params[:page]).per(PER_PAGE)
     end
 
+    # Displays a single feed configuration and its pool membership status within its targeting bucket.
     def show
       @feed_config = FeedConfig.find(params[:id])
-      bucket_scope = FeedConfig.active.for_targeting_bucket(@feed_config.targeting_bucket)
-      @bucket_best_config = best_feed_config(bucket_scope)
-      @in_top_pool = !@feed_config.archived? && top_pool_ids(bucket_scope).include?(@feed_config.id)
-      @in_new_pool = !@feed_config.archived? && new_pool_ids(bucket_scope).include?(@feed_config.id)
+      if @feed_config.archived?
+        @in_top_pool = false
+        @in_new_pool = false
+        return
+      end
+
+      summary = fetch_dashboard_summary
+      best_attrs = summary[:best_by_bucket][@feed_config.targeting_bucket]
+      @bucket_best_config = best_attrs ? BestConfigSummary.new(**best_attrs) : nil
+      @in_top_pool = Array(summary[:top_pool_ids_by_bucket][@feed_config.targeting_bucket]).include?(@feed_config.id)
+      @in_new_pool = Array(summary[:new_pool_ids_by_bucket][@feed_config.targeting_bucket]).include?(@feed_config.id)
     end
 
+    # Initializes a new feed configuration pre-populated from a cloned or best-performing config.
     def new
       requested_bucket = if FeedConfig::NON_ALL_TARGETING_BUCKETS.include?(params[:filter])
                            params[:filter]
@@ -57,10 +104,13 @@ module Admin
                       else
                         best_feed_config
                       end
+      @has_source_config = source_config.present?
 
       @feed_config = if source_config
                        source_config.dup.tap do |config|
                          config.feed_impressions_count = 0
+                         config.feed_impression_users_count = 0
+                         config.feed_repeat_visits_count = 0
                          config.feed_success_score = 0.0
                          config.archived = false
                          if requested_bucket
@@ -110,59 +160,152 @@ module Admin
       end
     end
 
-    def build_bucket_stats
-      active_counts = FeedConfig.active.group(:targeting_bucket).count
-      archived_counts = FeedConfig.archived.group(:targeting_bucket).count
+    # Caches bucket counts, per-bucket top performers, and active pool IDs under a
+    # generation-specific key so an in-flight fill cannot undo a concurrent invalidation.
+    def fetch_dashboard_summary
+      Rails.cache.fetch(
+        dashboard_summary_cache_key,
+        expires_in: DASHBOARD_SUMMARY_CACHE_TTL,
+        race_condition_ttl: DASHBOARD_SUMMARY_RACE_TTL,
+      ) do
+        compute_dashboard_summary
+      end
+    end
+
+    def dashboard_summary_cache_key
+      version = Rails.cache.fetch(DASHBOARD_SUMMARY_VERSION_CACHE_KEY) { SecureRandom.hex(8) }
+      "#{DASHBOARD_SUMMARY_CACHE_KEY_PREFIX}/#{version}"
+    end
+
+    # Computes bucket counts, per-bucket top performers, and active pool IDs in two queries.
+    def compute_dashboard_summary
+      counts = FeedConfig.group(:archived, :targeting_bucket).count
+      compute_active_bucket_summaries.merge(counts: counts)
+    end
+
+    # Builds per-bucket active/archived counts and lightweight best-config summaries from cached data.
+    def build_bucket_stats(summary)
+      counts = summary[:counts]
+      best_by_bucket = summary[:best_by_bucket]
 
       FeedConfig::TARGETING_BUCKETS.index_with do |bucket|
-        scope = FeedConfig.active.for_targeting_bucket(bucket)
+        best_attrs = best_by_bucket[bucket]
         {
-          active_count: active_counts[bucket] || 0,
-          archived_count: archived_counts[bucket] || 0,
-          best_config: best_feed_config(scope)
+          active_count: counts[[false, bucket]] || 0,
+          archived_count: counts[[true, bucket]] || 0,
+          best_config: best_attrs ? BestConfigSummary.new(**best_attrs) : nil
         }
       end
     end
 
-    def compute_pool_ids(pool_type, selected_bucket)
-      buckets = selected_bucket ? [selected_bucket] : FeedConfig::TARGETING_BUCKETS
-      buckets.flat_map do |bucket|
-        scope = FeedConfig.active.for_targeting_bucket(bucket)
-        pool_type == :top ? top_pool_ids(scope) : new_pool_ids(scope)
+    # Returns the already-computed record count for the active bucket and status filter.
+    def filtered_total_count
+      bucket_stat = @bucket_stats[@selected_bucket]
+      active_count = @selected_bucket ? bucket_stat&.dig(:active_count).to_i : @total_active_count
+      archived_count = @selected_bucket ? bucket_stat&.dig(:archived_count).to_i : @total_archived_count
+      case @status_mode
+      when "archived" then archived_count
+      when "all" then active_count + archived_count
+      else active_count
       end
     end
 
-    def top_pool_ids(scope = FeedConfig.active)
-      ids = scope
-        .where("feed_impressions_count >= ?", FeedConfig::LOW_IMPRESSION_COUNT)
-        .order(feed_success_score: :desc)
-        .limit(FeedConfig::TOP_POOL_LIMIT)
-        .ids
-      return ids if ids.any?
+    # Slices active top/new pool IDs from the cached summary without issuing additional SQL queries.
+    def pool_ids_from_summary(summary, selected_bucket)
+      return [[], []] if @status_mode == "archived"
 
-      scope
-        .where("feed_impressions_count > 0")
-        .order(feed_success_score: :desc)
-        .limit(FeedConfig::TOP_POOL_LIMIT)
-        .ids
+      top_by_bucket = summary[:top_pool_ids_by_bucket]
+      new_by_bucket = summary[:new_pool_ids_by_bucket]
+      if selected_bucket
+        [Array(top_by_bucket[selected_bucket]), Array(new_by_bucket[selected_bucket])]
+      else
+        [top_by_bucket.values.flatten, new_by_bucket.values.flatten]
+      end
     end
 
-    def new_pool_ids(scope = FeedConfig.active)
-      scope
-        .where("feed_impressions_count < ?", FeedConfig::LOW_IMPRESSION_COUNT)
-        .order(created_at: :desc)
-        .limit(FeedConfig::TOP_POOL_LIMIT)
-        .ids
+    # Computes per-bucket best configs and top/newest pool IDs across active buckets in a single window query.
+    def compute_active_bucket_summaries
+      limit = FeedConfig::TOP_POOL_LIMIT.to_i
+      low_impressions = FeedConfig::LOW_IMPRESSION_COUNT.to_i
+      tier_order = "PARTITION BY targeting_bucket " \
+                   "ORDER BY #{BEST_CONFIG_TIER_SQL} ASC, feed_success_score DESC NULLS LAST, id ASC"
+      new_order = "PARTITION BY targeting_bucket, (feed_impressions_count < #{low_impressions}) " \
+                  "ORDER BY created_at DESC, id DESC"
+
+      ranked_scope = FeedConfig.active.select(
+        :id,
+        :targeting_bucket,
+        :feed_success_score,
+        :feed_impressions_count,
+        :ai_disclosure_matching_weight,
+        :autonomous_ai_penalty_weight,
+        "#{BEST_CONFIG_TIER_SQL} AS tier",
+        "FIRST_VALUE(#{BEST_CONFIG_TIER_SQL}) OVER (#{tier_order}) AS min_tier",
+        "ROW_NUMBER() OVER (#{tier_order}) AS top_rn",
+        "ROW_NUMBER() OVER (#{new_order}) AS new_rn",
+      )
+
+      best_cond = "(top_rn = 1)"
+      top_cond = "(tier < 2 AND tier = min_tier AND top_rn <= #{limit})"
+      new_cond = "(feed_impressions_count < #{low_impressions} AND new_rn <= #{limit})"
+
+      best_by_bucket = {}
+      top_pool_ids_by_bucket = {}
+      new_pool_ids_by_bucket = {}
+
+      FeedConfig.unscoped.from(ranked_scope, :ranked)
+        .where("#{best_cond} OR #{top_cond} OR #{new_cond}")
+        .pluck(
+          :id,
+          :targeting_bucket,
+          :feed_success_score,
+          :feed_impressions_count,
+          :ai_disclosure_matching_weight,
+          :autonomous_ai_penalty_weight,
+          Arel.sql(best_cond),
+          Arel.sql(top_cond),
+          Arel.sql(new_cond),
+        ).each do |id, bucket, score, impressions, ai_match, ai_penalty, is_best, in_top, in_new|
+          if is_best
+            best_by_bucket[bucket] = {
+              id: id,
+              targeting_bucket: bucket,
+              feed_success_score: score,
+              feed_impressions_count: impressions,
+              ai_disclosure_matching_weight: ai_match,
+              autonomous_ai_penalty_weight: ai_penalty
+            }
+          end
+          (top_pool_ids_by_bucket[bucket] ||= []) << id if in_top
+          (new_pool_ids_by_bucket[bucket] ||= []) << id if in_new
+        end
+
+      {
+        best_by_bucket: best_by_bucket,
+        top_pool_ids_by_bucket: top_pool_ids_by_bucket,
+        new_pool_ids_by_bucket: new_pool_ids_by_bucket
+      }
     end
 
+    # Selects the highest-priority feed configuration in memory using the same tier and score ordering as SQL.
+    def select_best_config(configs)
+      configs.min_by do |config|
+        impressions = config.feed_impressions_count.to_i
+        tier = if impressions >= FeedConfig::LOW_IMPRESSION_COUNT
+                 0
+               elsif impressions.positive?
+                 1
+               else
+                 2
+               end
+        score_sort = config.feed_success_score.nil? ? [1, 0.0] : [0, -config.feed_success_score.to_f]
+        [tier, score_sort, config.id]
+      end
+    end
+
+    # Returns the single best-performing feed configuration from the given scope in one query.
     def best_feed_config(scope = FeedConfig.active)
-      scope
-        .where("feed_impressions_count >= ?", FeedConfig::LOW_IMPRESSION_COUNT)
-        .order("feed_success_score DESC NULLS LAST")
-        .first ||
-        scope.where("feed_impressions_count > 0").order("feed_success_score DESC NULLS LAST").first ||
-        scope.order("feed_success_score DESC NULLS LAST").first ||
-        scope.last
+      scope.order(BEST_CONFIG_ORDER_SQL).first
     end
 
     def feed_config_params
@@ -175,6 +318,7 @@ module Admin
         :compellingness_score_weight,
         :favorited_weight,
         :featured_weight,
+        :feed_lookback_hours,
         :feed_success_weight,
         :follow_status_weight,
         :general_past_day_bonus_weight,
@@ -183,6 +327,7 @@ module Admin
         :lookback_window_weight,
         :organization_follow_weight,
         :precomputed_selections_weight,
+        :published_at_diversity_weight,
         :published_today_weight,
         :randomness_weight,
         :recency_weight,
@@ -195,6 +340,7 @@ module Admin
         :all_time_tag_count_min,
         :recently_active_past_day_bonus_weight,
         :score_weight,
+        :semantic_candidate_limit,
         :semantic_similarity_weight,
         :shuffle_weight,
         :status_weight,

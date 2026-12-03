@@ -12,8 +12,8 @@ RSpec.describe Deliverable do
     end)
   end
 
-  def built_message(to:, customerio_options: nil)
-    DeliverableTestMailer.with(to: to, customerio_options: customerio_options).test_email.message
+  def built_message(to:, customerio_options: nil, **params)
+    DeliverableTestMailer.with(to: to, customerio_options: customerio_options, **params).test_email.message
   end
 
   context "when CUSTOMERIO_APP_KEY is not configured" do
@@ -74,6 +74,13 @@ RSpec.describe Deliverable do
             .test_email.message
         end.not_to have_enqueued_mail(DeliverableTestMailer, :test_email)
       end
+
+      it "still resolves the recipient user via find_user_for_email when the To address is an unconfirmed email" do
+        message = DeviseMailer.confirmation_instructions(unlinked, "faketoken", to: "pending@example.com").message
+
+        expect(message.perform_deliveries).to be(false)
+        expect(message.delivery_method).not_to be_a(DeliveryMethods::CustomerIo)
+      end
     end
 
     it "passes customerio_delivery_options through to the delivery method" do
@@ -105,6 +112,14 @@ RSpec.describe Deliverable do
       message = built_message(to: "stranger@example.com")
       expect(message.delivery_method).to be_a(DeliveryMethods::CustomerIo)
       expect(message.delivery_method.settings[:identifiers]).to eq(email: "stranger@example.com")
+    end
+
+    it "keys a recipient who is no longer a user by the Customer.io id passed in" do
+      FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG)
+
+      message = built_message(to: "deleted@example.com", customerio_id: "core-42")
+
+      expect(message.delivery_method.settings[:identifiers]).to eq(id: "core-42")
     end
 
     it "matches the recipient user case-insensitively" do

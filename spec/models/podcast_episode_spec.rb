@@ -173,4 +173,13 @@ RSpec.describe PodcastEpisode do
                                                                                      kind_of(Integer), false).once
     end
   end
+
+  describe "database indexes" do
+    it "has a descending index on published_at for recent episode lookups" do
+      index = described_class.connection.indexes(:podcast_episodes)
+        .detect { |idx| idx.name == "index_podcast_episodes_on_published_at" }
+
+      expect(index).to have_attributes(columns: %w[published_at], orders: :desc)
+    end
+  end
 end

@@ -2,9 +2,16 @@ import { setupBillboardInteractivity, ensurePersistentMinimizedBillboardContaine
 import {
   observeBillboards,
   executeBBScripts,
+  initializeBillboardVisibility,
   implementSpecialBehavior,
 } from './billboardAfterRenderActions';
 import { syncAnonymousVisitor } from '../utilities/anonymousVisitor';
+import { isEmbeddedBrowserContext } from '../utilities/runtime';
+import {
+  cleanupBillboardShadowHostsIn,
+  cleanupDisconnectedBillboardSandboxes,
+} from '../utilities/billboardShadowDom';
+import { cleanupDisconnectedStreamEmbedObservers } from '../utilities/syncStreamEmbedDomains';
 
 // Primary and secondary placements share a group (e.g. post_sidebar and
 // post_sidebar_secondary). Randomize their order so neither is always on top.
@@ -95,20 +102,21 @@ async function generateBillboard(element) {
 
   if (asyncUrl) {
     try {
-      // When context is digest we don't show this billboard
+      // When context is digest or an embedded/wrapped app browser we don't show this billboard
       // This is a hardcoded feature which should become more dynamic later.
       const contentElement = document.getElementById('page-content-inner');
       const isInternalNav = contentElement && contentElement.dataset.internalNav === 'true';
-      const isNativeUserAgent = navigator.userAgent.includes('Forem');
       if (
         asyncUrl?.includes('post_fixed_bottom') &&
-        (currentParams?.includes('context=digest') || isNativeUserAgent)
+        (currentParams?.includes('context=digest') || isEmbeddedBrowserContext())
       ) {
         return;
       }
 
       const response = await window.fetch(asyncUrl);
       const htmlContent = await response.text();
+      if (!element.isConnected) return;
+
       const generatedElement = document.createElement('div');
       generatedElement.innerHTML = htmlContent;
 
@@ -122,19 +130,23 @@ async function generateBillboard(element) {
             sidebarContainer = ensurePersistentMinimizedBillboardContainer();
           }
           if (template && sidebarContainer) {
+            cleanupBillboardShadowHostsIn(sidebarContainer);
             sidebarContainer.innerHTML = template.innerHTML;
             sidebarContainer.classList.remove('hidden');
+            initializeBillboardVisibility(sidebarContainer);
             executeBBScripts(sidebarContainer);
             sidebarContainer.querySelectorAll('.js-billboard').forEach(observeThisBillboard);
             observeBillboards();
             setupBillboardInteractivity();
           }
         }
+        cleanupBillboardShadowHostsIn(element);
         element.style.display = 'none';
         element.innerHTML = '';
         return;
       }
 
+      cleanupBillboardShadowHostsIn(element);
       element.innerHTML = '';
       element.appendChild(generatedElement);
 
@@ -171,16 +183,22 @@ async function generateBillboard(element) {
               sidebarContainer = ensurePersistentMinimizedBillboardContainer();
             }
             if (template && sidebarContainer) {
+              cleanupBillboardShadowHostsIn(sidebarContainer);
               sidebarContainer.innerHTML = template.innerHTML;
               sidebarContainer.classList.remove('hidden');
+              initializeBillboardVisibility(sidebarContainer);
               executeBBScripts(sidebarContainer);
             }
           }
+          cleanupBillboardShadowHostsIn(element);
           element.style.display = 'none';
           element.innerHTML = '';
         }
       }
 
+      // Billboards arrive after the page-level visibility pass has already run,
+      // so apply the member's "display sponsors" setting to this one as well.
+      initializeBillboardVisibility(element);
       executeBBScripts(element);
       implementSpecialBehavior(element);
       setupBillboardInteractivity();
@@ -263,9 +281,12 @@ if (!window._billboardChangeRegistered) {
 if (window.InstantClick && !window._billboardChangeRegistered) {
   window.InstantClick.on('change', () => {
     cleanupStaleLiveStreamIntervals();
+    cleanupDisconnectedBillboardSandboxes();
+    cleanupDisconnectedStreamEmbedObservers();
 
     const sidebarContainer = document.getElementById('persistent-minimized-billboard-container');
     if (sidebarContainer) {
+      cleanupBillboardShadowHostsIn(sidebarContainer);
       sidebarContainer.remove();
     }
 

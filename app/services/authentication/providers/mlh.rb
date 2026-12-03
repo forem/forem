@@ -5,7 +5,7 @@ module Authentication
       # "MLH" rather than "MyMLH": this is the name we show people in settings
       # copy, connect buttons and anywhere else `official_name` surfaces.
       OFFICIAL_NAME = "MLH".freeze
-      SETTINGS_URL = "https://my.mlh.io/oauth/applications".freeze
+      SETTINGS_URL = "https://www.mlh.com/account/profile".freeze
 
       def self.official_name
         OFFICIAL_NAME
@@ -34,7 +34,8 @@ module Authentication
         {
           email: info.email.to_s,
           name: info.name,
-          username: Users::UsernameGenerator.call([user_nickname])
+          username: Users::UsernameGenerator.call([user_nickname]),
+          profile_image: Images::ProfileImageGenerator.call
         }
       end
 

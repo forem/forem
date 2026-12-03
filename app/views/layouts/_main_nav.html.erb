@@ -5,9 +5,23 @@
   }
 end %>
 
+<% default_nav_ids = navigation_links[:default_nav_ids]
+   other_nav_ids = navigation_links[:other_nav_ids]
+   all_nav_ids = default_nav_ids + other_nav_ids
+   if all_nav_ids.any?
+     all_nav_links = NavigationLink.where(id: all_nav_ids).ordered.to_a
+     default_id_set = default_nav_ids.to_set
+     other_id_set = other_nav_ids.to_set
+     default_nav_links = all_nav_links.select { |link| default_id_set.include?(link.id) }
+     other_nav_links = all_nav_links.select { |link| other_id_set.include?(link.id) }
+   else
+     default_nav_links = []
+     other_nav_links = []
+   end %>
+
 <nav class="mb-4 <% unless user_signed_in? %>mt-4<% end %>" data-testid="main-nav" aria-label="<%= community_name %>">
   <ul class="default-navigation-links sidebar-navigation-links spec-sidebar-navigation-links">
-    <%= render partial: "layouts/sidebar_nav_link", collection: NavigationLink.where(id: navigation_links[:default_nav_ids]).ordered, as: :link %>
+    <%= render partial: "layouts/sidebar_nav_link", collection: default_nav_links, as: :link %>
     <li>
       <a href="<%= trending_index_path %>" class="sidebar-navigation-link c-link c-link--block c-link--icon-left">
         <span class="c-link__icon">
@@ -22,13 +36,13 @@ end %>
 <%# Reading Note: There's a faulty assumption that all "other_nav_links" are
     visible based on the current state (see
     ApplicationHelper#display_navigation_link? for details).  %>
-<% if navigation_links[:other_nav_ids].any? %>
+<% if other_nav_links.any? %>
   <nav class="mb-4" data-testid="other-nav" aria-labelledby="other-nav-heading-<%= context %>">
     <h2 id="other-nav-heading-<%= context %>" class="crayons-subtitle-3 py-2 pl-3">
       <%= t("views.main.nav.other") %>
     </h2>
     <ul class="other-navigation-links sidebar-navigation-links spec-sidebar-navigation-links">
-      <%= render partial: "layouts/sidebar_nav_link", collection: NavigationLink.where(id: navigation_links[:other_nav_ids]).ordered, as: :link %>
+      <%= render partial: "layouts/sidebar_nav_link", collection: other_nav_links, as: :link %>
     </ul>
   </nav>
 <% end %>

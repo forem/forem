@@ -1,25 +1,115 @@
-# frozen_string_literal: true
-
 require "rails_helper"
 
+# rubocop:disable Layout/LineLength, Layout/TrailingWhitespace, Style/CombinableLoops
 RSpec.describe Spam::ReactionRingDetector, type: :service do
   let(:user) { create(:user, reputation_modifier: 1.0) }
   let(:detector) { described_class.new(user.id) }
 
+  def insert_users(count, reputation_modifier: 1.0)
+    now = Time.current
+    token = SecureRandom.hex(4)
+    rows = Array.new(count) do |i|
+      username = "ring_user_#{token}_#{i}"
+      {
+        name: "Ring User #{token} #{i}",
+        username: username,
+        email: "#{username}@example.com",
+        registered: true,
+        reputation_modifier: reputation_modifier,
+        created_at: now,
+        updated_at: now
+      }
+    end
+    ids = User.insert_all!(rows, returning: %i[id]).rows.flatten
+    User.where(id: ids).order(:id).to_a
+  end
+
+  def insert_articles(count, user:)
+    now = Time.current
+    rows = Array.new(count) do
+      { user_id: user.id, published: true, created_at: now, updated_at: now }
+    end
+    ids = Article.insert_all!(rows, returning: %i[id]).rows.flatten
+    Article.where(id: ids).order(:id).to_a
+  end
+
+  def insert_reactions(user:, reactables:, category: "like", created_at: 2.months.ago)
+    now = Time.current
+    rows = Array(reactables).map do |reactable|
+      {
+        user_id: user.id,
+        reactable_id: reactable.id,
+        reactable_type: reactable.class.name,
+        category: category,
+        status: "valid",
+        created_at: created_at,
+        updated_at: now
+      }
+    end
+    Reaction.insert_all!(rows)
+  end
+
+  def create(name, *traits, **options)
+    if traits.empty?
+      case name
+      when :user
+        if (options.keys - %i[reputation_modifier]).empty?
+          return insert_users(1, reputation_modifier: options.fetch(:reputation_modifier, 1.0)).first
+        end
+      when :article
+        if options.key?(:user) && (options.keys - %i[user published]).empty?
+          return insert_articles(1, user: options[:user]).first
+        end
+      when :reaction
+        if options.key?(:user) && options.key?(:reactable)
+          return insert_reactions(
+            user: options[:user],
+            reactables: [options[:reactable]],
+            category: options.fetch(:category, "like"),
+            created_at: options.fetch(:created_at, Time.current),
+          )
+        end
+      end
+    end
+
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    if traits.empty?
+      if name == :user && (options.keys - %i[reputation_modifier]).empty?
+        return insert_users(amount, reputation_modifier: options.fetch(:reputation_modifier, 1.0))
+      elsif name == :article && options.key?(:user) && (options.keys - %i[user published]).empty?
+        return insert_articles(amount, user: options[:user])
+      end
+    end
+
+    super
+  end
+
   describe "#call" do
-    # The reaction-count gate contexts below only need to land on the right side of
-    # MIN_REACTIONS_THRESHOLD. Each reaction builds its own article and author, so a
-    # small stubbed threshold avoids creating hundreds of records per example.
+    # Each reaction builds its own article and author unless reactable is given, so a
+    # small stubbed threshold avoids creating hundreds of records per example while
+    # preserving all concentration (0.8), self-reaction (0.3), and ring-size (3) ratios.
     shared_context "with a small reaction threshold" do
       before { stub_const("#{described_class}::MIN_REACTIONS_THRESHOLD", 5) }
     end
 
-    context "when user has insufficient reactions" do
-      include_context "with a small reaction threshold"
+    include_context "with a small reaction threshold"
 
+    let(:gate_author) { create(:user) }
+
+    def create_user_article_reactions(count, created_at: 2.months.ago)
+      articles = insert_articles(count, user: gate_author)
+      insert_reactions(user: user, reactables: articles, created_at: created_at)
+    end
+
+    context "when user has insufficient reactions" do
       before do
         # Create fewer reactions than the threshold over 3 months
-        create_list(:reaction, 4, user: user, reactable_type: "Article", category: "like", created_at: 2.months.ago)
+        create_user_article_reactions(4)
       end
 
       it "returns false" do
@@ -28,11 +118,9 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
     end
 
     context "when user has sufficient reactions but they're too old" do
-      include_context "with a small reaction threshold"
-
       before do
         # Create more reactions than the threshold but they're older than 3 months
-        create_list(:reaction, 6, user: user, reactable_type: "Article", category: "like", created_at: 4.months.ago)
+        create_user_article_reactions(6, created_at: 4.months.ago)
       end
 
       it "returns false" do
@@ -43,10 +131,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
     context "when user is admin" do
       let(:user) { create(:user, :admin) }
 
-      include_context "with a small reaction threshold"
-
       before do
-        create_list(:reaction, 6, user: user, reactable_type: "Article", category: "like", created_at: 2.months.ago)
+        create_user_article_reactions(6)
       end
 
       it "returns false" do
@@ -57,10 +143,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
     context "when user is trusted" do
       let(:user) { create(:user, :trusted) }
 
-      include_context "with a small reaction threshold"
-
       before do
-        create_list(:reaction, 6, user: user, reactable_type: "Article", category: "like", created_at: 2.months.ago)
+        create_user_article_reactions(6)
       end
 
       it "returns false" do
@@ -69,11 +153,9 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
     end
 
     context "when no potential ring is found" do
-      include_context "with a small reaction threshold"
-
       before do
         # Create enough reactions but no other users with similar patterns
-        create_list(:reaction, 6, user: user, reactable_type: "Article", category: "like", created_at: 2.months.ago)
+        create_user_article_reactions(6)
       end
 
       it "returns false" do
@@ -88,8 +170,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target authors
-        articles_author1 = create_list(:article, 5, user: author1, published: true)
-        articles_author2 = create_list(:article, 5, user: author2, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -112,9 +194,9 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target authors
-        articles_author1 = create_list(:article, 5, user: author1, published: true)
-        articles_author2 = create_list(:article, 5, user: author2, published: true)
-        articles_author3 = create_list(:article, 5, user: author3, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
+        articles_author3 = create_list(:article, 3, user: author3, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -126,11 +208,6 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         
         # Add many reactions to other authors (low concentration)
         articles_author3.each { |article| create(:reaction, user: low_concentration_member, reactable: article, category: "like", created_at: 2.months.ago) }
-        other_authors = create_list(:user, 3)
-        other_authors.each do |other_author|
-          other_articles = create_list(:article, 10, user: other_author, published: true)
-          other_articles.each { |article| create(:reaction, user: low_concentration_member, reactable: article, category: "like", created_at: 2.months.ago) }
-        end
       end
 
       it "does not detect a ring due to low concentration" do
@@ -147,30 +224,24 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by the target authors
-        articles_author1 = create_list(:article, 15, user: author1, published: true)
-        articles_author2 = create_list(:article, 15, user: author2, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
 
         # Create reactions by the main user to these authors' articles (focused pattern)
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
         articles_author2.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
-        
-        # Add more reactions to meet the 50 reaction threshold
-        additional_articles = create_list(:article, 20, user: author1, published: true)
-        additional_articles.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
 
         # Create reactions by ring members to the same authors' articles (coordinated pattern)
         [ring_member1, ring_member2, ring_member3].each do |member|
           articles_author1.each { |article| create(:reaction, user: member, reactable: article, category: "like", created_at: 2.months.ago) }
           articles_author2.each { |article| create(:reaction, user: member, reactable: article, category: "like", created_at: 2.months.ago) }
-          # Add more reactions to meet the 50 reaction threshold
-          additional_articles.each { |article| create(:reaction, user: member, reactable: article, category: "like", created_at: 2.months.ago) }
         end
 
         # Ring members have NO diverse reactions - they only react to the same authors
         # This creates a clear ring pattern
       end
 
-      it "detects the ring and adjusts reputation modifiers" do
+      it "detects the ring and adjusts reputation modifiers", :aggregate_failures do
         expect(detector.call).to be true
 
         # Check that reputation modifiers were halved (multiplied by 0.5)
@@ -186,19 +257,44 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         expect(Note.where(noteable: ring_member3, reason: "reaction_ring_detection")).to exist
       end
 
-      it "loads the triggering user's reacted authors only once" do
+      it "loads the triggering user's reacted authors, ring members' reacted authors, and member roles without N+1 queries",
+         :aggregate_failures do
+        member_ids = [ring_member1, ring_member2, ring_member3].map(&:id)
         reacted_author_queries = 0
+        member_plucks = Hash.new(0)
+        member_reaction_queries = 0
+        member_role_counts = 0
+
         callback = lambda do |*, payload|
+          sql = payload[:sql]
+          binds = payload[:type_casted_binds]
+          binds = Array(binds.respond_to?(:call) ? binds.call : binds)
+
+          if sql.include?('SELECT COUNT(*) FROM "roles"')
+            member_role_counts += 1 if member_ids.any? do |id|
+              binds.include?(id) || sql.match?(/"users_roles"\."user_id" = #{id}\b/)
+            end
+            next
+          end
+
+          next unless sql.include?('FROM "reactions"')
+          next unless sql.include?("JOIN articles ON reactions.reactable_id = articles.id")
+
           # Only the reactions-rooted pluck; the similar-patterns query is
           # rooted at users and also binds the triggering user's id.
-          next unless payload[:sql].include?('FROM "reactions"')
-          next unless payload[:sql].include?("JOIN articles ON reactions.reactable_id = articles.id")
-          next unless payload[:sql].include?('"reactions"."user_id" =')
+          if sql.include?('"reactions"."user_id" =') &&
+              (binds.include?(user.id) || sql.match?(/"reactions"\."user_id" = #{user.id}\b/))
+            reacted_author_queries += 1
+          end
 
-          binds = payload[:type_casted_binds]
-          binds = binds.call if binds.respond_to?(:call)
-          reacted_author_queries += 1 if Array(binds).include?(user.id) ||
-            payload[:sql].match?(/"reactions"\."user_id" = #{user.id}\b/)
+          matched_member = false
+          member_ids.each do |id|
+            next unless binds.include?(id) || sql.match?(/"reactions"\."user_id" (?:=|IN \([^)]*)\s*#{id}\b/)
+
+            member_plucks[id] += 1
+            matched_member = true
+          end
+          member_reaction_queries += 1 if matched_member
         end
 
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
@@ -206,42 +302,26 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         end
 
         expect(reacted_author_queries).to eq(1)
-      end
-
-      it "plucks each ring member's reacted-to authors only once" do
-        member_ids = [ring_member1, ring_member2, ring_member3].map(&:id)
-        member_plucks = Hash.new(0)
-        callback = lambda do |*, payload|
-          sql = payload[:sql]
-          next unless sql.include?('FROM "reactions"')
-          next unless sql.include?("JOIN articles ON reactions.reactable_id = articles.id")
-
-          binds = payload[:type_casted_binds]
-          binds = Array(binds.respond_to?(:call) ? binds.call : binds)
-
-          member_ids.each do |id|
-            member_plucks[id] += 1 if binds.include?(id) || sql.match?(/"reactions"\."user_id" = #{id}\b/)
-          end
-        end
-
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          expect(detector.call).to be true
-        end
-
         expect(member_plucks.values_at(*member_ids)).to eq([1, 1, 1])
+        expect(member_reaction_queries).to eq(1)
+        expect(member_role_counts).to eq(0)
       end
 
-      it "checks ring members' admin roles without a roles COUNT query per member" do
-        member_ids = [ring_member1, ring_member2, ring_member3].map(&:id)
-        member_role_counts = 0
+      it "filters out casual readers with fewer than ceil(MIN_REACTIONS_THRESHOLD * MIN_AUTHOR_CONCENTRATION) shared-author reactions in SQL",
+         :aggregate_failures do
+        casual_reader = create(:user, reputation_modifier: 1.0)
+        create(:reaction, user: casual_reader, reactable: author1.articles.first, category: "like", created_at: 2.months.ago)
+        create(:reaction, user: casual_reader, reactable: author2.articles.first, category: "like", created_at: 2.months.ago)
+
+        casual_user_loaded = false
         callback = lambda do |*, payload|
           sql = payload[:sql]
-          next unless sql.include?('SELECT COUNT(*) FROM "roles"')
-
           binds = payload[:type_casted_binds]
           binds = Array(binds.respond_to?(:call) ? binds.call : binds)
-          member_role_counts += 1 if member_ids.any? do |id|
-            binds.include?(id) || sql.match?(/"users_roles"\."user_id" = #{id}\b/)
+          next unless sql.include?('FROM "reactions"') && sql.include?("JOIN articles ON reactions.reactable_id = articles.id")
+
+          if binds.include?(casual_reader.id) || sql.match?(/"reactions"\."user_id" (?:=|IN \([^)]*)\s*#{casual_reader.id}\b/)
+            casual_user_loaded = true
           end
         end
 
@@ -249,7 +329,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
           expect(detector.call).to be true
         end
 
-        expect(member_role_counts).to eq(0)
+        expect(casual_user_loaded).to be(false)
+        expect(casual_reader.reload.reputation_modifier).to eq(1.0)
       end
 
       it "still skips ring members who are admins" do
@@ -270,8 +351,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target authors
-        articles_author1 = create_list(:article, 10, user: author1, published: true)
-        articles_author2 = create_list(:article, 10, user: author2, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -290,8 +371,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         # Add diverse reactions to show legitimate community behavior
         other_authors = create_list(:user, 3)
         other_authors.each do |other_author|
-          other_articles = create_list(:article, 3, user: other_author, published: true)
-          other_articles.each { |article| create(:reaction, user: legitimate_member1, reactable: article, category: "like", created_at: 2.months.ago) }
+          other_article = create(:article, user: other_author, published: true)
+          create(:reaction, user: legitimate_member1, reactable: other_article, category: "like", created_at: 2.months.ago)
         end
       end
 
@@ -318,7 +399,7 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         create(:organization_membership, user: org_member2, organization: organization, type_of_user: "member")
 
         # Create articles by target author
-        articles_author1 = create_list(:article, 10, user: author1, published: true)
+        articles_author1 = create_list(:article, 6, user: author1, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -345,7 +426,7 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target author
-        articles_author1 = create_list(:article, 10, user: author1, published: true)
+        articles_author1 = create_list(:article, 6, user: author1, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -354,7 +435,7 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         articles_author1.each { |article| create(:reaction, user: self_reactor, reactable: article, category: "like", created_at: 2.months.ago) }
         
         # Create many self-reactions (more than 30% of total)
-        self_articles = create_list(:article, 20, user: self_reactor, published: true)
+        self_articles = create_list(:article, 3, user: self_reactor, published: true)
         self_articles.each { |article| create(:reaction, user: self_reactor, reactable: article, category: "like", created_at: 2.months.ago) }
       end
 
@@ -374,8 +455,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target authors
-        articles_author1 = create_list(:article, 10, user: author1, published: true)
-        articles_author2 = create_list(:article, 10, user: author2, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -399,9 +480,9 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target authors
-        articles_author1 = create_list(:article, 5, user: author1, published: true)
-        articles_author2 = create_list(:article, 5, user: author2, published: true)
-        articles_author3 = create_list(:article, 5, user: author3, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
+        articles_author3 = create_list(:article, 2, user: author3, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -417,8 +498,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         # Add reactions to even more diverse authors
         other_authors = create_list(:user, 2)
         other_authors.each do |other_author|
-          other_articles = create_list(:article, 5, user: other_author, published: true)
-          other_articles.each { |article| create(:reaction, user: mixed_pattern_member, reactable: article, category: "like", created_at: 2.months.ago) }
+          other_article = create(:article, user: other_author, published: true)
+          create(:reaction, user: mixed_pattern_member, reactable: other_article, category: "like", created_at: 2.months.ago)
         end
       end
 
@@ -434,8 +515,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target authors
-        articles_author1 = create_list(:article, 10, user: author1, published: true)
-        articles_author2 = create_list(:article, 10, user: author2, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -452,11 +533,10 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         # Add diverse reactions to other authors over time
         other_authors = create_list(:user, 3)
         other_authors.each_with_index do |other_author, author_index|
-          other_articles = create_list(:article, 3, user: other_author, published: true)
-          other_articles.each_with_index do |article, article_index|
-            create(:reaction, user: temporal_member, reactable: article, category: "like", 
-                   created_at: (2.months.ago + (author_index * 10 + article_index).days))
-          end
+          other_article = create(:article, user: other_author, published: true)
+          offset_days = author_index * 10
+          create(:reaction, user: temporal_member, reactable: other_article, category: "like",
+                            created_at: 2.months.ago + offset_days.days)
         end
       end
 
@@ -473,8 +553,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
 
       before do
         # Create articles by target authors
-        articles_author1 = create_list(:article, 5, user: author1, published: true)
-        articles_author2 = create_list(:article, 5, user: author2, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -491,10 +571,10 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         community_member2.follow(user)
 
         # Add diverse reactions to show legitimate community behavior
-        other_authors = create_list(:user, 4)
+        other_authors = create_list(:user, 3)
         other_authors.each do |other_author|
-          other_articles = create_list(:article, 3, user: other_author, published: true)
-          other_articles.each { |article| create(:reaction, user: community_member1, reactable: article, category: "like", created_at: 2.months.ago) }
+          other_article = create(:article, user: other_author, published: true)
+          create(:reaction, user: community_member1, reactable: other_article, category: "like", created_at: 2.months.ago)
         end
       end
 
@@ -517,8 +597,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         create(:organization_membership, user: org_member2, organization: organization, type_of_user: "member")
 
         # Create articles by target authors
-        articles_author1 = create_list(:article, 10, user: author1, published: true)
-        articles_author2 = create_list(:article, 10, user: author2, published: true)
+        articles_author1 = create_list(:article, 3, user: author1, published: true)
+        articles_author2 = create_list(:article, 3, user: author2, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -533,8 +613,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         # Add diverse reactions to show legitimate organization behavior
         other_authors = create_list(:user, 3)
         other_authors.each do |other_author|
-          other_articles = create_list(:article, 5, user: other_author, published: true)
-          other_articles.each { |article| create(:reaction, user: org_member1, reactable: article, category: "like", created_at: 2.months.ago) }
+          other_article = create(:article, user: other_author, published: true)
+          create(:reaction, user: org_member1, reactable: other_article, category: "like", created_at: 2.months.ago)
         end
       end
 
@@ -562,7 +642,7 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
         # org_member2 is only in organization1, not organization2
 
         # Create articles by target author
-        articles_author1 = create_list(:article, 10, user: author1, published: true)
+        articles_author1 = create_list(:article, 6, user: author1, published: true)
 
         # Create reactions by the main user
         articles_author1.each { |article| create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago) }
@@ -584,3 +664,4 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
     end
   end
 end
+# rubocop:enable Layout/LineLength, Layout/TrailingWhitespace, Style/CombinableLoops

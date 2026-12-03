@@ -2,7 +2,23 @@ module Settings
   class RateLimit < Base
     self.table_name = :settings_rate_limits
 
+    # Upper bound for the creation windows, so a typo cannot make the count
+    # query scan a huge range or send clients an absurd Retry-After.
+    MAX_CREATION_WINDOW_SECONDS = 86_400
+    CREATION_WINDOW_NUMERICALITY = {
+      only_integer: true,
+      greater_than: 0,
+      less_than_or_equal_to: MAX_CREATION_WINDOW_SECONDS
+    }.freeze
+
     setting :agent_session_creation, type: :integer, default: 5
+    # Presigned agent session upload URLs are limited to N per configurable
+    # window (fixed window starting at the first request). 0 disables presign.
+    setting :agent_session_presign, type: :integer, default: 20,
+                                    validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
+    setting :agent_session_presign_window_seconds,
+            type: :integer, default: 3600,
+            validates: { numericality: { only_integer: true, greater_than: 0 } }
     setting :ai_image_generation, type: :integer, default: 5
     # API image endpoints are limited to N requests per configurable window
     # (fixed window starting at the first request). Setting a limit to 0
@@ -19,10 +35,30 @@ module Settings
             validates: { numericality: { only_integer: true, greater_than: 0 } }
     setting :article_update, type: :integer, default: 30
     setting :comment_antispam_creation, type: :integer, default: 1
+    # The comment and published article limits count what a user created in the
+    # last N seconds. These windows were hard coded (30 seconds for the standard
+    # limits, 5 minutes for the new member ones) before they became settings.
+    setting :comment_creation_window_seconds,
+            type: :integer, default: 30,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
+    setting :comment_antispam_creation_window_seconds,
+            type: :integer, default: 300,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
+    setting :published_article_creation_window_seconds,
+            type: :integer, default: 30,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
+    setting :published_article_antispam_creation_window_seconds,
+            type: :integer, default: 300,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
     # Explicitly defaults to 7 to accommodate DEV Top 7 Posts
     setting :mention_creation, type: :integer, default: 7
+    setting :mention_antispam_creation, type: :integer, default: 2
+    setting :mention_hourly_limit, type: :integer, default: 20
+    setting :mention_antispam_hourly_limit, type: :integer, default: 4
     setting :comment_creation, type: :integer, default: 9
     setting :email_recipient, type: :integer, default: 5
+    setting :embed_page_creation, type: :integer, default: 5
+    setting :embed_page_update, type: :integer, default: 15
     setting :feedback_message_creation, type: :integer, default: 5
     setting :flag_appeal_creation, type: :integer, default: 3
     setting :follow_count_daily, type: :integer, default: 500
@@ -69,10 +105,19 @@ module Settings
     # @return [TrueClass] if this is spammy
     # @return [FalseClass] if this isn't spammy
     def self.trigger_spam_for?(text:)
-      return false if spam_trigger_terms.empty?
+      terms = spam_trigger_terms
+      return false if terms.empty?
 
-      regexp = Regexp.new("(#{spam_trigger_terms.map { |term| Regexp.escape(term) }.join('|')})", true)
+      native = ForemNative.spam_text_matches_any_term_ci(text, terms)
+      return native unless native.nil?
+
+      legacy_trigger_spam_for?(text, terms)
+    end
+
+    def self.legacy_trigger_spam_for?(text, terms = spam_trigger_terms)
+      regexp = Regexp.new("(#{terms.map { |term| Regexp.escape(term) }.join('|')})", true)
       regexp.match?(text)
     end
+    private_class_method :legacy_trigger_spam_for?
   end
 end

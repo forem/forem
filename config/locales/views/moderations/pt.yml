@@ -134,6 +134,12 @@ pt:
         unpublish_post:
           modal_text1: Once unpublished, this post will become invisible to the public and only accessible to %{username}.
           modal_text2: They can still re-publish the post if they are not suspended.
+        mark_as_spam: "Marcar post como spam"
+        unmark_as_spam: "Remover marcação de spam"
+        mark_spam_post:
+          title: "Marcar post como spam"
+          modal_text1: "Marcar este post como spam despublica-o e remove-o dos mecanismos de busca e da busca do site."
+          modal_text2: "%{username} não poderá republicá-lo a menos que um moderador remova a marcação de spam."
         vomit: Valid and open flags
         vote_down: Low Quality
         flag_to_admins: Flag to Admins
@@ -149,6 +155,7 @@ pt:
       article:
         approved: Approved
         email_digest_eligible: Digest Eligible
+        hide_billboard_locations: Ocultar locais de banners
         author_id: Author ID
         comments: comments
         contains_video: Contains video

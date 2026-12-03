@@ -1,6 +1,8 @@
 class SidebarsController < ApplicationController
   ACTIVE_DISCUSSION_LIMIT = 8
   RECENTLY_VIEWED_ARTICLE_LIMIT = 30
+  UPCOMING_EVENTS_LIMIT = Events::UpcomingSidebarEvents::LIMIT
+  ELEVATED_EVENTS_SIDEBAR_FLAG = Events::UpcomingSidebarEvents::FEATURE_FLAG
   layout false
 
   def show
@@ -8,39 +10,50 @@ class SidebarsController < ApplicationController
       get_active_discussions
       set_onboarding_checklist
     end
-    get_upcoming_events
+    get_upcoming_events if elevated_events_sidebar_enabled?
   end
 
   private
 
+  def elevated_events_sidebar_enabled?
+    Events::UpcomingSidebarEvents.enabled_for?(user: user_signed_in? ? current_user : nil)
+  end
+
   def get_upcoming_events
-    @upcoming_events = Rails.cache.fetch("upcoming_elevated_events", expires_in: 5.minutes) do
-      Event.published.elevated.includes(:page).where("end_time >= ?", Time.current).order(start_time: :asc).limit(5).to_a
-    end
+    result = Events::UpcomingSidebarEvents.call(
+      stream_embed_checker: ->(event) { helpers.sidebar_event_stream_embed_url(event).present? },
+    )
+    @upcoming_events = result.events
+    @featured_live_stream = result.featured_live_stream
+    @has_more_upcoming_events = result.has_more
   end
 
   def get_active_discussions
     tag_names = current_user.cached_followed_tag_names
     languages = current_user.languages.pluck(:language)
     languages = [I18n.default_locale.to_s] if languages.empty?
-    order = Arel.sql("last_comment_at + (INTERVAL '1 minute' * LEAST(comment_score, 50)) DESC") # Determined via field test
-    @active_discussions = Article.published.from_subforem
+    viewed_ids = recently_viewed_article_ids
+    # Determined via field test
+    order = Arel.sql("last_comment_at + (INTERVAL '1 minute' * LEAST(comment_score, 50)) DESC")
+
+    base_scope = Article.published.from_subforem
       .where("published_at > ?", 1.week.ago)
-      .where("comments_count > ?", 0)
       .with_at_least_home_feed_minimum_score
-      .cached_tagged_with_any(tag_names)
-      .where(language: languages)
-      .or(Article.featured.published.from_subforem.where("published_at > ?", 1.week.ago)
-        .with_at_least_home_feed_minimum_score)
-      .or(Article.where(id: recently_viewed_article_ids).published.from_subforem
-        .where("published_at > ?", 1.week.ago)
-        .where("comments_count > ?", 1)
-          .with_at_least_home_feed_minimum_score)
-      .or(Article.published.from_subforem
-        .where("published_at > ?", 1.week.ago)
-        .where("comments_count >= ?", 15)
-        .where("comment_score >= ?", 25)
-        .with_at_least_home_feed_minimum_score)
+
+    relation = base_scope.featured
+      .or(base_scope.where("comments_count >= ?", 15).where("comment_score >= ?", 25))
+    if tag_names.present? || ENV["OPTIMIZED_TAGGABLE_QUERY"] != "true"
+      relation = base_scope
+        .where("comments_count > ?", 0)
+        .cached_tagged_with_any(tag_names)
+        .where(language: languages)
+        .or(relation)
+    end
+    if viewed_ids.present?
+      relation = relation.or(base_scope.where(id: viewed_ids).where("comments_count > ?", 1))
+    end
+
+    @active_discussions = relation
       .order(order)
       .limit(ACTIVE_DISCUSSION_LIMIT)
       .pluck(:path, :title, :comments_count, :created_at, :subforem_id)

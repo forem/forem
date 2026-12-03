@@ -423,6 +423,15 @@ fr:
         mention:
           title: Titre de mention
           description: Description de mention
+        mention_antispam:
+          title: Titre de mention antispam
+          description: Description de mention antispam
+        mention_hourly:
+          title: Titre de mention horaire
+          description: Description de mention horaire
+        mention_antispam_hourly:
+          title: Titre de mention horaire antispam
+          description: Description de mention horaire antispam
         organization:
           title: Titre d'organisation
           description: Description d'organisation
@@ -580,13 +589,18 @@ fr:
         one: jour
         other: jours
       general: Combien de %{thing} un nouveau membre (%{timeframe} ou moins) peut-il
-        créer sur une période de 5 minutes ?
+        créer pendant la fenêtre de création d'un nouveau membre ?
       published:
         title: Limiter le nombre de postes créés
-        description: Combien de messages peut-on créer sur une période de 30 secondes
-          ?
+        description: "Combien de messages peut-on créer pendant la fenêtre de création de messages ?"
       antispam:
         title: Limiter le nombre de postes créés par un nouveau membre
+      published_window:
+        title: "Fenêtre de création de messages (secondes)"
+        description: "Durée de la fenêtre, en secondes, sur laquelle la limite de création de messages est comptée (30 par défaut). Maximum 86400 (24 heures)."
+      antispam_window:
+        title: "Fenêtre de création de messages d'un nouveau membre (secondes)"
+        description: "Durée de la fenêtre, en secondes, sur laquelle la limite des nouveaux membres pour les messages est comptée (300 par défaut). Maximum 86400 (24 heures)."
       update:
         title: Limiter le nombre de mises à jour d'un article
         description: Combien de mises à jour peut-on faire sur une période de 30 secondes
@@ -613,6 +627,15 @@ fr:
         title: Fenêtre de génération d'images IA de l'API (secondes)
         description: Durée de la fenêtre, en secondes, pour la limite de génération
           d'images IA via l'API (par ex. 86400 pour un jour).
+      agent_session_presign:
+        title: Limiter le nombre d'URL de téléchargement de sessions d'agent
+        description: Combien d'URL présignées de téléchargement de sessions d'agent peut-on
+          demander pendant la fenêtre de téléchargement des sessions d'agent ? Mettre à 0
+          pour désactiver le téléchargement des transcriptions brutes.
+      agent_session_presign_window:
+        title: Fenêtre de téléchargement des sessions d'agent (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite d'URL de téléchargement
+          de sessions d'agent (par ex. 3600 pour une heure).
       user:
         title: Limiter le nombre de modifications qu'une personne peut apporter à
           son compte
@@ -635,14 +658,28 @@ fr:
           sur une période de 5 minutes ?
       comment:
         title: Limiter le nombre de commentaires créés
-        description: Combien de commentaires une personne peut-elle créer dans une
-          période de 30 secondes ?
+        description: "Combien de commentaires une personne peut-elle créer pendant la fenêtre de création de commentaires ?"
       comment_antispam:
         title: Limiter le nombre de commentaires créés par un nouveau utilisateur
+      comment_window:
+        title: "Fenêtre de création de commentaires (secondes)"
+        description: "Durée de la fenêtre, en secondes, sur laquelle la limite de création de commentaires est comptée (30 par défaut). Maximum 86400 (24 heures)."
+      comment_antispam_window:
+        title: "Fenêtre de création de commentaires d'un nouveau membre (secondes)"
+        description: "Durée de la fenêtre, en secondes, sur laquelle la limite des nouveaux membres pour les commentaires est comptée (300 par défaut). Maximum 86400 (24 heures)."
       mention:
         title: Limiter le nombre de @-mentions dans un message ou un commentaire
         description: Combien de fois une personne peut-elle @-mentionner d'autres
           utilisateurs dans un message ou un commentaire ?
+      mention_antispam:
+        title: Limiter le nombre de @-mentions dans un message ou un commentaire par un nouveau membre
+        description: Combien d'autres utilisateurs un nouveau membre ou un membre peu fiable peut-il @-mentionner dans un message ou un commentaire ?
+      mention_hourly:
+        title: Limiter le nombre de @-mentions par heure
+        description: Combien d'autres utilisateurs un membre établi peut-il @-mentionner sur une période d'une heure ?
+      mention_antispam_hourly:
+        title: Limiter le nombre de @-mentions par heure par un nouveau membre
+        description: Combien d'autres utilisateurs un nouveau membre ou un membre peu fiable peut-il @-mentionner sur une période d'une heure ?
       listing:
         title: Limiter le nombre de listings créés
         description: Combien d'annonces peuvent être créées pendant une période d'une

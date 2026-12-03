@@ -22,6 +22,12 @@ RSpec.describe Authentication::Providers::Mlh, type: :service do
     end
   end
 
+  describe ".settings_url" do
+    it "points to the MLH account profile page" do
+      expect(described_class.settings_url).to eq("https://www.mlh.com/account/profile")
+    end
+  end
+
   describe ".persist_credentials?" do
     it "is false so bearer material never outlives the callback request" do
       expect(described_class.persist_credentials?).to be(false)
@@ -42,9 +48,14 @@ RSpec.describe Authentication::Providers::Mlh, type: :service do
   end
 
   describe "#new_user_data" do
-    it "maps email, name, and username, leaving users.mlh_username untouched" do
+    it "maps email, name, username, and profile_image, leaving users.mlh_username untouched" do
       data = provider.new_user_data
-      expect(data).to eq(email: "test@example.com", name: "MLH User", username: "test")
+      expect(data).to match(
+        email: "test@example.com",
+        name: "MLH User",
+        username: "test",
+        profile_image: be_a(File),
+      )
     end
 
     it "generates a unique username" do

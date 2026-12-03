@@ -4,11 +4,12 @@ module Admin
 
     PAGE_ALLOWED_PARAMS = %i[
       title slug body_markdown body_html body_json body_css description template
-      is_top_level_path social_image landing_page page_template_id redirect_to_url
+      is_top_level_path social_image remove_social_image landing_page page_template_id
+      redirect_to_url
     ].freeze
 
     def index
-      @pages = Page.from_subforem.includes(:page_template).order(created_at: :desc)
+      @pages = Page.from_subforem.includes(:page_template, :organization, :user, :event).order(created_at: :desc)
       @code_of_conduct = Page.find_by(slug: Page::CODE_OF_CONDUCT_SLUG)
       @privacy = Page.find_by(slug: Page::PRIVACY_SLUG)
       @terms = Page.find_by(slug: Page::TERMS_SLUG)
@@ -90,7 +91,10 @@ module Admin
     private
 
     def page_params
-      params.require(:page).permit(PAGE_ALLOWED_PARAMS)
+      permitted = params.require(:page).permit(PAGE_ALLOWED_PARAMS)
+      # CarrierWave discards a newly cached file when the remove flag is set, so a replacement wins.
+      permitted.delete(:remove_social_image) if permitted[:social_image].present?
+      permitted
     end
 
     def parse_template_data

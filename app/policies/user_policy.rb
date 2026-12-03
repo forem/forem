@@ -1,4 +1,6 @@
 class UserPolicy < ApplicationPolicy
+  ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT = 5
+
   PERMITTED_ATTRIBUTES = %i[
     reaction_notifications
     available_for
@@ -75,6 +77,29 @@ class UserPolicy < ApplicationPolicy
   alias full_delete? edit?
 
   alias request_destroy? edit?
+
+  def admin_update_profile_image?
+    user_super_admin?
+  end
+
+  def admin_delete?
+    return false unless user_any_admin? && not_self?
+    return true if user_super_admin?
+
+    !record.any_admin? && !above_admin_delete_activity_limit?
+  end
+
+  def above_admin_delete_activity_limit?
+    return @above_admin_delete_activity_limit if defined?(@above_admin_delete_activity_limit)
+
+    published_articles_count = record.articles.published.limit(ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT).count
+    remaining = ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT - published_articles_count
+    @above_admin_delete_activity_limit = if remaining <= 0
+                                           true
+                                         else
+                                           record.comments.where(deleted: false).limit(remaining).count >= remaining
+                                         end
+  end
 
   def join_org?
     !user.spam_or_suspended?

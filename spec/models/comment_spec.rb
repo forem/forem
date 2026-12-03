@@ -5,37 +5,60 @@ RSpec.describe Comment do
   let(:article) { create(:article, user: user) }
   let(:comment) { create(:comment, user: user, commentable: article) }
 
+  # Comment model specs do not exercise user profiles/avatars or article tags/main images;
+  # omit them by default here unless a test explicitly passes those traits or options.
+  def create(name, *traits, **options)
+    if name == :user
+      return super(:user, :without_profile, *traits, { profile_image: nil }.merge(options))
+    end
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    elsif %i[comment article_comment].include?(name)
+      options[:user] = user unless options.key?(:user) || options.key?(:user_id)
+      options[:commentable] = article unless options.key?(:commentable) || options.key?(:commentable_id)
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if %i[user article comment].include?(name)
+
+    super
+  end
+
   include_examples "#sync_reactions_count", :article_comment
 
   describe "ai_disclosure_level" do
     it "defines expected enum values" do
-      expect(Comment.ai_disclosure_levels).to eq({
+      expect(described_class.ai_disclosure_levels).to eq(
         "not_disclosed" => 0,
         "no_ai" => 1,
         "some_ai" => 3,
-        "fully_autonomous" => 5
-      })
+        "fully_autonomous" => 5,
+      )
     end
 
     it "defaults to not_disclosed" do
-      new_comment = build(:comment, user: user, commentable: article)
+      new_comment = described_class.new
       expect(new_comment.ai_disclosure_level).to eq("not_disclosed")
       expect(new_comment.ai_disclosed?).to be false
     end
 
     it "correctly identifies when AI usage is disclosed" do
-      some_ai_comment = build(:comment, user: user, commentable: article, ai_disclosure_level: :some_ai)
-      autonomous_comment = build(:comment, user: user, commentable: article, ai_disclosure_level: :fully_autonomous)
+      some_ai_comment = described_class.new(ai_disclosure_level: :some_ai)
+      autonomous_comment = described_class.new(ai_disclosure_level: :fully_autonomous)
 
       expect(some_ai_comment.ai_disclosed?).to be true
       expect(autonomous_comment.ai_disclosed?).to be true
     end
 
     it "returns the proper human-readable label" do
-      not_disclosed_comment = build(:comment, user: user, commentable: article, ai_disclosure_level: :not_disclosed)
-      no_ai_comment = build(:comment, user: user, commentable: article, ai_disclosure_level: :no_ai)
-      some_ai_comment = build(:comment, user: user, commentable: article, ai_disclosure_level: :some_ai)
-      autonomous_comment = build(:comment, user: user, commentable: article, ai_disclosure_level: :fully_autonomous)
+      not_disclosed_comment = described_class.new(ai_disclosure_level: :not_disclosed)
+      no_ai_comment = described_class.new(ai_disclosure_level: :no_ai)
+      some_ai_comment = described_class.new(ai_disclosure_level: :some_ai)
+      autonomous_comment = described_class.new(ai_disclosure_level: :fully_autonomous)
 
       expect(not_disclosed_comment.ai_disclosure_label).to eq("Not Disclosed")
       expect(no_ai_comment.ai_disclosure_label).to eq("No AI")
@@ -44,7 +67,7 @@ RSpec.describe Comment do
     end
 
     it "translates similar AI disclosure terms instead of raising ArgumentError" do
-      new_comment = build(:comment, user: user, commentable: article)
+      new_comment = described_class.new
 
       new_comment.ai_disclosure_level = "ai_generated"
       expect(new_comment.ai_disclosure_level).to eq("fully_autonomous")
@@ -61,7 +84,7 @@ RSpec.describe Comment do
     subject { comment }
 
     describe "builtin validations" do
-      subject { build(:comment, user: user, commentable: article) }
+      subject { described_class.new }
 
       it { is_expected.to belong_to(:user) }
       # it { is_expected.to belong_to(:commentable).optional }
@@ -72,6 +95,7 @@ RSpec.describe Comment do
       it { is_expected.to have_many(:notification_subscriptions).dependent(:destroy) }
 
       it { is_expected.to validate_presence_of(:body_markdown) }
+      it { is_expected.to validate_length_of(:body_markdown).is_at_least(1).is_at_most(25_000) }
       it { is_expected.to validate_presence_of(:positive_reactions_count) }
       it { is_expected.to validate_presence_of(:public_reactions_count) }
       it { is_expected.to validate_presence_of(:reactions_count) }
@@ -92,8 +116,6 @@ RSpec.describe Comment do
       # rubocop:enable RSpec/NamedSubject
     end
 
-    it { is_expected.to validate_length_of(:body_markdown).is_at_least(1).is_at_most(25_000) }
-
     # rubocop:disable RSpec/NamedSubject
     describe "commentable" do
       it "is invalid if commentable is an unpublished article" do
@@ -107,6 +129,30 @@ RSpec.describe Comment do
         subject.commentable = build(:article, :with_discussion_lock)
 
         expect(subject).not_to be_valid
+      end
+
+      it "is invalid on create when replying to a deleted comment" do
+        parent_comment = create(:comment, commentable: article)
+        parent_comment.update!(deleted: true)
+        reply = build(:comment, user: user, commentable: article, parent: parent_comment)
+
+        expect(reply).not_to be_valid
+        expect(reply.errors.full_messages).to include(I18n.t("models.comment.parent_deleted"))
+      end
+
+      it "is valid when replying to a comment that is not deleted" do
+        parent_comment = create(:comment, commentable: article)
+        reply = build(:comment, user: user, commentable: article, parent: parent_comment)
+
+        expect(reply).to be_valid
+      end
+
+      it "keeps existing replies valid after their parent is deleted" do
+        parent_comment = create(:comment, commentable: article)
+        reply = create(:comment, commentable: article, parent: parent_comment)
+        parent_comment.update!(deleted: true)
+
+        expect(reply.reload).to be_valid
       end
 
       it "is valid without a commentable" do
@@ -124,6 +170,12 @@ RSpec.describe Comment do
     end
 
     describe "#body_has_content" do
+      subject do
+        stubbed_user = build_stubbed(:user)
+        stubbed_article = build_stubbed(:published_article, user: stubbed_user)
+        build_stubbed(:comment, user: stubbed_user, commentable: stubbed_article)
+      end
+
       it "is invalid when body_markdown contains only bold formatting (****)" do
         subject.body_markdown = "****"
         expect(subject).not_to be_valid
@@ -166,32 +218,47 @@ RSpec.describe Comment do
         subject.body_markdown = "![image](https://example.com/image.png)"
         expect(subject).to be_valid
       end
+
+      it "validates standard comment HTML without calling ActionController::Base.helpers.strip_tags" do
+        allow(ActionController::Base.helpers).to receive(:strip_tags).and_call_original
+        subject.body_markdown = "This is a standard comment"
+
+        expect(subject).to be_valid
+        expect(ActionController::Base.helpers).not_to have_received(:strip_tags)
+      end
     end
 
-    it "checks for commentable_type inclusion only if commentable_id is present" do
-      subject.commentable = nil
-      subject.commentable_id = article.id
+    describe "commentable_type" do
+      subject { build_stubbed(:comment, user: stubbed_user, commentable: stubbed_article) }
 
-      expect(subject).not_to be_valid
-      expect(subject.errors.messages[:commentable_type].first).to match(/not included in the list/)
-    end
+      let(:stubbed_user) { build_stubbed(:user) }
+      let(:stubbed_article) { build_stubbed(:published_article, user: stubbed_user) }
 
-    it "is valid with Article commentable type" do
-      subject.commentable_type = "Article"
+      it "checks for commentable_type inclusion only if commentable_id is present" do
+        subject.commentable = nil
+        subject.commentable_id = stubbed_article.id
 
-      expect(subject).to be_valid
-    end
+        expect(subject).not_to be_valid
+        expect(subject.errors.messages[:commentable_type].first).to match(/not included in the list/)
+      end
 
-    it "is valid with PodcastEpisode commentable type" do
-      subject.commentable_type = "PodcastEpisode"
+      it "is valid with Article commentable type" do
+        subject.commentable_type = "Article"
 
-      expect(subject).to be_valid
-    end
+        expect(subject).to be_valid
+      end
 
-    it "is not valid with Podcast commentable type" do
-      subject.commentable_type = "Podcast"
+      it "is valid with PodcastEpisode commentable type" do
+        subject.commentable_type = "PodcastEpisode"
 
-      expect(subject).not_to be_valid
+        expect(subject).to be_valid
+      end
+
+      it "is not valid with Podcast commentable type" do
+        subject.commentable_type = "Podcast"
+
+        expect(subject).not_to be_valid
+      end
     end
 
     describe "#user_mentions_in_markdown" do
@@ -223,12 +290,95 @@ RSpec.describe Comment do
         expect(subject.errors[:base])
           .to include("You cannot mention more than #{Settings::RateLimit.mention_creation} users in a comment!")
       end
+
+      it "restricts untrusted users from mentioning more than mention_antispam_creation other users in a comment" do
+        other_users = create_list(:user, 3)
+        subject.commentable_type = "Article"
+        subject.body_markdown = other_users.map { |u| "@#{u.username}" }.join(" ")
+
+        expect(subject).not_to be_valid
+        limit = Settings::RateLimit.mention_antispam_creation
+        expect(subject.errors[:base]).to include("You cannot mention more than #{limit} users in a comment!")
+      end
+
+      it "allows trusted users to mention up to mention_creation other users in a comment" do
+        user.add_role(:trusted)
+        other_users = create_list(:user, 5)
+        subject.commentable_type = "Article"
+        subject.body_markdown = other_users.map { |u| "@#{u.username}" }.join(" ")
+
+        expect(subject).to be_valid
+      end
+
+      it "blocks comments that exceed the user's hourly mention rate limit across multiple comments" do
+        other_users = create_list(:user, 5)
+        create(:comment, user: user, commentable: article,
+                         body_markdown: "@#{other_users[0].username} @#{other_users[1].username}")
+        create(:comment, user: user, commentable: article,
+                         body_markdown: "@#{other_users[2].username} @#{other_users[3].username}")
+
+        subject.commentable_type = "Article"
+        subject.body_markdown = "Hello @#{other_users[4].username}"
+
+        expect(subject).not_to be_valid
+        expect(subject.errors[:base]).to include(I18n.t("models.comment.mention_rate_limit_reached"))
+      end
+
+      it "skips the Nokogiri parse when no mention markup is present" do
+        candidate = described_class.new(
+          processed_html: "<p>No mentions here, just <code>don&#39;t</code> and <a href=\"/x\">a link</a>.</p>",
+        )
+        allow(Nokogiri).to receive(:HTML).and_call_original
+
+        expect(candidate.__send__(:mentioned_user_link_count)).to eq(0)
+        expect(Nokogiri).not_to have_received(:HTML)
+      end
+
+      it "still counts mention links spelled with numeric character references" do
+        candidate = described_class.new(processed_html: '<a class="mentioned&#45;user" href="/x">@x</a>')
+
+        expect(candidate.__send__(:mentioned_user_link_count)).to eq(1)
+      end
+
+      it "counts standard mention links in ForemNative without invoking Nokogiri" do
+        candidate = described_class.new(
+          processed_html: '<p>Hi <a class="mentioned-user" href="/a">@a</a> and ' \
+                          '<a class="mentioned-user" href="/b">@b</a>!</p>',
+        )
+        allow(Nokogiri).to receive(:HTML).and_call_original
+
+        expect(candidate.__send__(:mentioned_user_link_count)).to eq(2)
+        expect(Nokogiri).not_to have_received(:HTML)
+      end
+
+      it "matches legacy Nokogiri mention-limit decisions at the threshold for rendered Markdown and embeds",
+         :aggregate_failures do
+        limit = Settings::RateLimit.mention_creation
+        embed = "{% link #{URL.url(article.path)} %}"
+
+        [limit, limit + 1].each do |count|
+          mentions = "hi @#{user.username}! " * count
+          markdown = "#{mentions}\n\n#{embed}"
+
+          allow(ForemNative).to receive(:count_mentioned_user_links).and_call_original
+          native_comment = build(:comment, user: user, commentable: article, body_markdown: markdown)
+          native_valid = native_comment.valid?
+
+          allow(ForemNative).to receive(:count_mentioned_user_links).and_return(nil)
+          legacy_comment = build(:comment, user: user, commentable: article, body_markdown: markdown)
+          legacy_valid = legacy_comment.valid?
+
+          expect(native_valid).to eq(legacy_valid)
+          expect(native_valid).to eq(count <= limit)
+          expect(native_comment.errors[:base]).to eq(legacy_comment.errors[:base])
+        end
+      end
     end
     # rubocop:enable RSpec/NamedSubject
 
     describe "#search_id" do
       it "returns comment_ID" do
-        expect(comment.search_id).to eq("comment_#{comment.id}")
+        expect(described_class.new(id: 42).search_id).to eq("comment_42")
       end
     end
 
@@ -314,6 +464,56 @@ RSpec.describe Comment do
         expect { comment.validate! }.not_to raise_error
       end
 
+      it "matches legacy Nokogiri URL shortening and preserves link attributes across rendered Markdown and embeds",
+         :aggregate_failures do
+        long_url = "https://www.example.com/#{'a' * 50}?ref=test"
+        image_url = "https://example.com/preview.png"
+        plain_markdown = <<~MD
+          Check #{long_url} and [**#{long_url}**](#{long_url})
+
+          [![Alt](#{image_url})](https://example.com/target)
+
+          Hi @#{user.username}
+        MD
+        embed_markdown = "#{plain_markdown}\n{% link #{URL.url(article.path)} %}\n"
+
+        # In-domain rendered Markdown exercises the native fast path directly.
+        native_results = []
+        allow(ForemNative).to receive(:shorten_comment_urls).and_wrap_original do |method, *args|
+          method.call(*args).tap { |res| native_results << res }
+        end
+        native_plain = build(:comment, user: user, commentable: article, body_markdown: plain_markdown)
+        native_plain.validate!
+        expect(native_results).not_to be_empty
+        expect(native_results).to all(be_a(String))
+
+        allow(ForemNative).to receive(:shorten_comment_urls).and_return(nil)
+        legacy_plain = build(:comment, user: user, commentable: article, body_markdown: plain_markdown)
+        legacy_plain.validate!
+        expect(native_plain.processed_html).to eq(legacy_plain.processed_html)
+
+        # Rendered Markdown with a {% link %} embed matches legacy output identically
+        # (ignoring per-render random SVG icon title IDs).
+        allow(ForemNative).to receive(:shorten_comment_urls).and_call_original
+        native_comment = build(:comment, user: user, commentable: article, body_markdown: embed_markdown)
+        native_comment.validate!
+
+        allow(ForemNative).to receive(:shorten_comment_urls).and_return(nil)
+        legacy_comment = build(:comment, user: user, commentable: article, body_markdown: embed_markdown)
+        legacy_comment.validate!
+
+        normalize_svg_ids = lambda do |html|
+          html.gsub(/(?:aria-labelledby|id)="[a-z0-9]{20,}"/, 'id="SVG_ID"')
+        end
+        expect(normalize_svg_ids.call(native_comment.processed_html))
+          .to eq(normalize_svg_ids.call(legacy_comment.processed_html))
+        native_anchors = Nokogiri::HTML.fragment(native_comment.processed_html).css("a")
+        legacy_anchors = Nokogiri::HTML.fragment(legacy_comment.processed_html).css("a")
+        expect(native_anchors).not_to be_empty
+        expect(native_anchors.map { |a| [a["href"], a.attributes.transform_values(&:value)] })
+          .to eq(legacy_anchors.map { |a| [a["href"], a.attributes.transform_values(&:value)] })
+      end
+
       it "adds timestamp url if commentable has video and timestamp", :aggregate_failures do
         article.video = "https://example.com"
 
@@ -376,22 +576,20 @@ RSpec.describe Comment do
   end
 
   describe "#favorited?" do
-    let(:leader) { create(:user, :community_leader_level_1) }
-
     it "returns true when favorited_by_user_id is present" do
-      comment = build(:comment, favorited_by_user: leader)
+      comment = described_class.new(favorited_by_user_id: 1)
       expect(comment.favorited?).to be true
     end
 
     it "returns false when favorited_by_user_id is nil" do
-      comment = build(:comment, favorited_by_user_id: nil)
+      comment = described_class.new(favorited_by_user_id: nil)
       expect(comment.favorited?).to be false
     end
   end
 
   describe "#async_score_calc" do
     it "calls calculate_score" do
-      target_comment = build_stubbed(:comment, id: 123)
+      target_comment = described_class.new(id: 123)
       allow(Comments::CalculateScoreWorker).to receive(:perform_async)
       target_comment.async_score_calc
       expect(Comments::CalculateScoreWorker).to have_received(:perform_async).with(123)
@@ -399,6 +597,8 @@ RSpec.describe Comment do
   end
 
   describe "#readable_publish_date" do
+    let(:comment) { described_class.new(created_at: Time.current) }
+
     it "does not show year in readable time if not current year" do
       expect(comment.readable_publish_date).to eq(comment.created_at.strftime("%b %-e"))
     end
@@ -412,7 +612,9 @@ RSpec.describe Comment do
 
   describe "#path" do
     it "returns the properly formed path" do
-      expect(comment.path).to eq("/#{comment.user.username}/comment/#{comment.id_code_generated}")
+      stubbed_comment = described_class.new(id: 1000, user: build_stubbed(:user))
+      expect(stubbed_comment.path)
+        .to eq("/#{stubbed_comment.user.username}/comment/#{stubbed_comment.id_code_generated}")
     end
   end
 
@@ -422,7 +624,7 @@ RSpec.describe Comment do
     end
 
     it "returns root parent comment if exists" do
-      child_comment = build(:comment, parent: comment)
+      child_comment = build(:comment, parent: comment, user: user, commentable: article)
       expect(child_comment.parent_or_root_article).to eq(comment)
     end
   end
@@ -433,14 +635,19 @@ RSpec.describe Comment do
     end
 
     it "returns the root parent comment's user if root parent comment exists" do
-      child_comment_user = build(:user)
-      child_comment = build(:comment, parent: comment, user: child_comment_user)
+      child_comment_user = build_stubbed(:user)
+      child_comment = build(:comment, parent: comment, user: child_comment_user, commentable: article)
       expect(child_comment.parent_user).not_to eq(child_comment_user)
       expect(child_comment.parent_user).to eq(comment.user)
     end
   end
 
   describe "#title" do
+    let(:comment) do
+      build_stubbed(:comment, user: build_stubbed(:user), commentable: nil,
+                              processed_html: "<p>#{'a' * 100}</p>")
+    end
+
     it "is no more than 80 characters" do
       expect(comment.title.length).to be <= 80
     end
@@ -480,9 +687,37 @@ RSpec.describe Comment do
       comment.validate!
       expect(comment.title).to eq("élan")
     end
+
+    context "with HTML the native kernel handles or declines" do
+      let(:titles_html) do
+        [
+          "<p>Tom &amp; Jerry &lt;3 \"quotes\" 'apostrophes' &copy; 🚀</p>",
+          "<p>#{'x' * 72}&amp;yyyyyyyy</p>",
+          "<p>#{'x' * 76}&amp;yy</p>", # truncation cuts the reference: falls back to Ruby
+          "<p>a&#13;b</p>", # carriage return: falls back to Ruby
+          "<p>\u2003</p>", # blank text without images: falls back to Ruby
+        ]
+      end
+
+      it "matches the legacy pipeline" do
+        titles_html.each do |html|
+          comment.processed_html = html
+          expect(comment.title).to eq(comment.__send__(:legacy_title, 80)), html
+        end
+      end
+    end
+
+    it "falls back to the legacy pipeline when the native kernel declines" do
+      comment.processed_html = "<p><img src=\"https://example.com/a.png\"></p>"
+      allow(ForemNative).to receive(:comment_title).and_call_original
+      expect(comment.title).to eq("[image]")
+      expect(ForemNative).to have_received(:comment_title).with(comment.processed_html, 80)
+    end
   end
 
   describe "#custom_css" do
+    let(:comment) { described_class.new(id: 1000, body_markdown: "plain text") }
+
     it "returns nothing when no liquid tag was used" do
       expect(comment.custom_css).to be_blank
     end
@@ -526,9 +761,7 @@ RSpec.describe Comment do
       child_comment_user = create(:user, badge_achievements_count: 0)
       child_comment = build(:comment, parent: comment, user: child_comment_user, commentable: article)
 
-      expect do
-        child_comment.save!
-      end.not_to change(Comments::SendEmailNotificationWorker.jobs, :size)
+      expect { child_comment.save! }.not_to change(Comments::SendEmailNotificationWorker.jobs, :size)
     end
 
     it "enqueues a worker to bust comment cache" do
@@ -623,6 +856,15 @@ RSpec.describe Comment do
       comment = create(:comment, user: user, commentable: article)
       expect(comment.score).to eq(-5)
     end
+
+    it "produces the same spam score via native title extraction and the legacy fallback" do
+      allow(Settings::RateLimit).to receive(:spam_trigger_terms).and_return(["buy & win"])
+      native = create(:comment, user: user, commentable: article, body_markdown: "buy &amp; win")
+      allow(ForemNative).to receive(:comment_title).and_return(nil)
+      # A separate article keeps identical markdown from tripping the scoped uniqueness validation.
+      legacy = create(:comment, user: user, commentable: create(:article, user: user), body_markdown: "buy &amp; win")
+      expect([native.score, legacy.score]).to eq([-5, -5])
+    end
   end
 
   describe "#privileged_reaction_counts" do
@@ -663,15 +905,17 @@ RSpec.describe Comment do
     end
 
     context "when the commentable is not present" do
+      let(:stubbed_user) { build_stubbed(:user) }
+
       it "raises a validation error with message 'item has been deleted'", :aggregate_failures do
-        comment = build(:comment, user: user, commentable: nil, commentable_type: nil)
+        comment = build(:comment, user: stubbed_user, commentable: nil, commentable_type: nil)
         comment.validate
         expect(comment).not_to be_valid
         expect(comment.errors_as_sentence).to match("item has been deleted")
       end
 
       it "raises a validation error with commentable_type, if commentable_type is present", :aggregate_failures do
-        comment = build(:comment, user: user, commentable: nil, commentable_type: "Article")
+        comment = build(:comment, user: stubbed_user, commentable: nil, commentable_type: "Article")
         comment.validate
         expect(comment).not_to be_valid
         expect(comment.errors_as_sentence).to match("Article has been deleted")
@@ -718,14 +962,14 @@ RSpec.describe Comment do
   end
 
   context "when callbacks are triggered after destroy" do
-    let!(:comment) { create(:comment, user: user, commentable: article) }
-
     it "updates user's last_comment_at" do
-      comment = create(:comment, user: user)
+      comment
+      user.update_column(:last_comment_at, 1.month.ago)
       expect { comment.destroy }.to change(user, :last_comment_at)
     end
 
     it "busts the comment cache" do
+      comment
       sidekiq_assert_enqueued_with(job: Comments::BustCacheWorker, args: [comment.id]) do
         comment.destroy
       end
@@ -747,10 +991,10 @@ RSpec.describe Comment do
   end
 
   describe "#by_staff_account?" do
-    let(:regular_user) { create(:user) }
-    let(:staff_account) { create(:user) }
-    let(:comment) { build(:comment, user: regular_user) }
-    let(:staff_comment) { build(:comment, user: staff_account) }
+    let(:regular_user) { build_stubbed(:user) }
+    let(:staff_account) { build_stubbed(:user) }
+    let(:comment) { described_class.new(user: regular_user) }
+    let(:staff_comment) { described_class.new(user: staff_account) }
 
     before do
       allow(User).to receive(:staff_account).and_return(staff_account)
@@ -775,6 +1019,7 @@ RSpec.describe Comment do
   end
 
   describe "#processed_html_final" do
+    let(:comment) { described_class.new }
     let(:prior_domain) { "https://old.cdn.com" }
     let(:new_domain) { "https://new.cdn.com" }
 
@@ -786,13 +1031,29 @@ RSpec.describe Comment do
 
     context "when the prior domain and new domain are both present" do
       it "replaces instances of the prior domain with the new domain" do
-        comment.processed_html = "Here is an image <img src='#{prior_domain}/image1.jpg'> and another <img src='#{prior_domain}/image2.jpg'>."
-        expect(comment.processed_html_final).to eq("Here is an image <img src='#{new_domain}/image1.jpg'> and another <img src='#{new_domain}/image2.jpg'>.")
+        comment.processed_html =
+          "Here is an image <img src='#{prior_domain}/image1.jpg'> and another <img src='#{prior_domain}/image2.jpg'>."
+        expect(comment.processed_html_final).to eq(
+          "Here is an image <img src='#{new_domain}/image1.jpg'> and another <img src='#{new_domain}/image2.jpg'>.",
+        )
       end
 
       it "does not modify text if the prior domain is not present in the processed_html" do
         comment.processed_html = "Content with no images or domains."
         expect(comment.processed_html_final).to eq("Content with no images or domains.")
+      end
+
+      it "returns the stored processed_html without copying it when the prior domain is absent" do
+        comment.processed_html = "Content with no images or domains."
+        expect(comment.processed_html_final).to equal(comment.processed_html)
+      end
+
+      it "falls back to String#gsub when the new domain contains a backslash" do
+        backslash_domain = "https://new.cdn.com/\\0"
+        allow(ApplicationConfig).to receive(:[]).with("CLOUDFLARE_IMAGES_DOMAIN").and_return(backslash_domain)
+        html = "<img src='#{prior_domain}/image1.jpg'>"
+        comment.processed_html = html
+        expect(comment.processed_html_final).to eq(html.gsub(prior_domain, backslash_domain))
       end
     end
 
@@ -815,8 +1076,7 @@ RSpec.describe Comment do
       allow(Articles::UpdateArticleActivityWorker).to receive(:perform_async)
       comment.destroy
       expect(Articles::UpdateArticleActivityWorker)
-        .to have_received(:perform_async)
-        .with(article.id, "comment", "destroy", hash_including("iso"))
+        .to have_received(:perform_async).with(article.id, "comment", "destroy", hash_including("iso"))
     end
 
     it "does not enqueue when destroying a comment whose score is not positive" do
@@ -837,7 +1097,7 @@ RSpec.describe Comment do
   describe "update user interest embedding" do
     it "enqueues the worker when a comment is created on an article" do
       allow(UpdateUserInterestEmbeddingWorker).to receive(:perform_async)
-      comment = create(:comment, commentable: article, user: user)
+      create(:comment, commentable: article, user: user)
       expect(UpdateUserInterestEmbeddingWorker).to have_received(:perform_async).with(user.id, article.id, 0.3)
     end
 
@@ -846,6 +1106,27 @@ RSpec.describe Comment do
       allow(UpdateUserInterestEmbeddingWorker).to receive(:perform_async)
       create(:comment, commentable: podcast, user: user)
       expect(UpdateUserInterestEmbeddingWorker).not_to have_received(:perform_async)
+    end
+  end
+
+  describe "dependent article embed scheduling" do
+    before { allow(Articles::UpdateDependentEmbedsWorker).to receive(:schedule_for_engagement) }
+
+    it "schedules engagement updates on create and soft-delete, ignoring body edits" do
+      created_comment = create(:comment, commentable: article, user: user, body_markdown: "Initial comment")
+      created_comment.update!(body_markdown: "Edited comment body")
+      created_comment.update!(deleted: true)
+
+      expect(Articles::UpdateDependentEmbedsWorker)
+        .to have_received(:schedule_for_engagement).with(article.id).twice
+    end
+
+    it "schedules engagement updates on comment destroy" do
+      created_comment = create(:comment, commentable: article, user: user, body_markdown: "Doomed comment")
+      created_comment.destroy!
+
+      expect(Articles::UpdateDependentEmbedsWorker)
+        .to have_received(:schedule_for_engagement).with(article.id).twice
     end
   end
 end

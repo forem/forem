@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Comments::Tree do
-  let(:user) { create(:user) }
-  let(:article) { create(:article) }
+  let(:user) { create(:user, profile_image: nil) }
+  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
   let!(:comment) { create(:comment, user: user, commentable: article) }
   let!(:other_comment) { create(:comment, commentable: article, user: user, created_at: 1.hour.from_now) }
   let!(:child_comment) { create(:comment, commentable: article, parent: comment, user: user) }
@@ -10,19 +10,67 @@ RSpec.describe Comments::Tree do
   before { comment.update_column(:score, 1) }
 
   describe "#for_commentable" do
-    it "returns a full tree" do
+    it "returns the full or limited tree and preloads user associations on returned comments", :aggregate_failures do
       comments = described_class.for_commentable(article)
       expect(comments).to eq(comment => { child_comment => {} }, other_comment => {})
-    end
 
-    it "preloads user roles, profile, and setting on returned comments" do
-      comments = described_class.for_commentable(article)
       root_comment = comments.keys.first
-
       expect(root_comment.user.association(:roles)).to be_loaded
       expect(root_comment.user.association(:profile)).to be_loaded
       expect(root_comment.user.association(:setting)).to be_loaded
-      expect(root_comment.user.association(:organization_memberships)).to be_loaded
+      expect(root_comment.user.association(:organization_memberships)).not_to be_loaded
+
+      expect(described_class.for_commentable(article, limit: 1)).to eq(comment => { child_comment => {} })
+    end
+
+    it "skips organization_memberships preload unless the article belongs to an organization", :aggregate_failures do
+      org_queries = []
+      callback = lambda do |*, payload|
+        org_queries << payload[:sql] if payload[:sql].include?('FROM "organization_memberships"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_commentable(article)
+      end
+      expect(org_queries).to be_empty
+
+      organization = create(:organization)
+      article.update_column(:organization_id, organization.id)
+      org_tree = described_class.for_commentable(article.reload)
+      expect(org_tree.keys.first.user.association(:organization_memberships)).to be_loaded
+    end
+
+    it "does not hydrate body_markdown or semantic_embedding and projects has_youtube_markdown", :aggregate_failures do
+      youtube_comment = create(
+        :comment,
+        commentable: article,
+        parent: comment,
+        user: user,
+        body_markdown: "Watch https://www.youtube.com/watch?v=example123",
+      )
+      sql = []
+      callback = ->(*, payload) { sql << payload[:sql] if payload[:sql].include?('FROM "comments"') }
+      comments = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_commentable(article, preload: false)
+      end
+
+      expect(sql).to all(
+        exclude('"comments".*').and(exclude("semantic_embedding")).and(exclude('"comments"."body_markdown"')),
+      )
+      nodes = Comment.flatten_arranged_nodes(comments)
+      expect(nodes).to contain_exactly(comment, child_comment, other_comment, youtube_comment)
+      expect(nodes).to all(
+        satisfy { |node| !node.has_attribute?(:semantic_embedding) && !node.has_attribute?(:body_markdown) },
+      )
+      expect(nodes.map(&:processed_html)).to all(be_present)
+
+      by_id = nodes.index_by(&:id)
+      expect(by_id[youtube_comment.id][:has_youtube_markdown]).to be(true)
+      expect(by_id[comment.id][:has_youtube_markdown]).to be(false)
+
+      helper = Class.new { include ArticlesHelper }.new
+      expect(helper.__send__(:comment_tree_includes_youtube?, comments)).to be(true)
+      expect(helper.__send__(:comment_tree_includes_youtube?, { by_id[other_comment.id] => {} })).to be(false)
     end
 
     it "reuses the passed article and its loaded user instead of re-fetching them" do
@@ -63,9 +111,41 @@ RSpec.describe Comments::Tree do
       expect(user_queries).to be_empty
     end
 
-    it "returns part of the tree" do
-      comments = described_class.for_commentable(article, limit: 1)
-      expect(comments).to eq(comment => { child_comment => {} })
+    it "supports deferring association preloads via preload: false and preload_for_tree", :aggregate_failures do
+      create(:comment, commentable: article, parent: other_comment, user: user)
+
+      user_queries = []
+      callback = lambda do |*, payload|
+        sql = payload[:sql]
+        user_queries << sql if sql.include?('FROM "users"') || sql.include?('FROM "profiles"')
+      end
+
+      full_tree = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_commentable(article, preload: false)
+      end
+
+      included_root, excluded_root = full_tree.keys
+      retained_child = full_tree[included_root].keys.first
+      excluded_child = full_tree[excluded_root].keys.first
+
+      expect(user_queries).to be_empty
+      expect(included_root.association(:user)).not_to be_loaded
+
+      trimmed_tree = { included_root => { retained_child => {} } }
+      described_class.preload_for_tree(trimmed_tree, commentable: article)
+
+      expect(included_root.association(:user)).to be_loaded
+      expect(included_root.user.association(:profile)).to be_loaded
+      expect(included_root.user.association(:setting)).to be_loaded
+      expect(included_root.user.association(:roles)).to be_loaded
+      expect(included_root.user.association(:organization_memberships)).not_to be_loaded
+      expect(retained_child.association(:user)).to be_loaded
+      expect(retained_child.user.association(:profile)).to be_loaded
+      expect(retained_child.user.association(:setting)).to be_loaded
+      expect(retained_child.user.association(:roles)).to be_loaded
+      expect(retained_child.user.association(:organization_memberships)).not_to be_loaded
+      expect(excluded_root.association(:user)).not_to be_loaded
+      expect(excluded_child.association(:user)).not_to be_loaded
     end
 
     context "with include_negative" do
@@ -90,37 +170,25 @@ RSpec.describe Comments::Tree do
 
       before { comment }
 
-      it "returns comments in the right order when order is oldest" do
-        comments = described_class.for_commentable(article, limit: 0, order: "oldest")
-        comments = comments.map { |key, _| key.id }
-        expect(comments).to contain_exactly(old_comment.id, comment.id, other_comment.id, new_comment.id)
-      end
+      it "orders comments by oldest, latest, and top score", :aggregate_failures do
+        oldest_ids = described_class.for_commentable(article, limit: 0, order: "oldest").map { |key, _| key.id }
+        expect(oldest_ids).to contain_exactly(old_comment.id, comment.id, other_comment.id, new_comment.id)
 
-      it "returns comments in the right order when order is latest" do
-        comments = described_class.for_commentable(article, limit: 0, order: "latest")
-        comments = comments.map { |key, _| key.id }
-        expect(comments).to contain_exactly(new_comment.id, other_comment.id, comment.id, old_comment.id)
-      end
+        latest_ids = described_class.for_commentable(article, limit: 0, order: "latest").map { |key, _| key.id }
+        expect(latest_ids).to contain_exactly(new_comment.id, other_comment.id, comment.id, old_comment.id)
 
-      it "returns comments in the right order when order is top" do
         comment.update_column(:score, 5)
-        highest_rated_comment = comment
         new_comment.update_column(:score, 1)
-        lowest_rated_comment = new_comment
         old_comment.update_column(:score, 3)
-        mid_high_rated_comment = old_comment
         other_comment.update_column(:score, 2)
-        mid_low_rated_comment = other_comment
-        comments = described_class.for_commentable(article, limit: 0)
-
-        comments = comments.map { |key, _| key.id }
-        expect(comments).to eq([highest_rated_comment.id, mid_high_rated_comment.id, mid_low_rated_comment.id, lowest_rated_comment.id]) # rubocop:disable Layout/LineLength
+        top_ids = described_class.for_commentable(article, limit: 0).map { |key, _| key.id }
+        expect(top_ids).to eq([comment.id, old_comment.id, other_comment.id, new_comment.id])
       end
     end
   end
 
   describe "#for_root_comment" do
-    let!(:low_comment) { create(:comment, commentable: article, parent: comment, score: -100) }
+    let!(:low_comment) { create(:comment, commentable: article, parent: comment, user: user, score: -100) }
 
     it "returns tree for a particular comment" do
       comments = described_class.for_root_comment(comment)
@@ -159,7 +227,24 @@ RSpec.describe Comments::Tree do
       expect(root_comment.user.association(:roles)).to be_loaded
       expect(root_comment.user.association(:profile)).to be_loaded
       expect(root_comment.user.association(:setting)).to be_loaded
-      expect(root_comment.user.association(:organization_memberships)).to be_loaded
+      expect(root_comment.user.association(:organization_memberships)).not_to be_loaded
+    end
+
+    it "skips organization_memberships preload unless the root article has an organization", :aggregate_failures do
+      org_queries = []
+      callback = lambda do |*, payload|
+        org_queries << payload[:sql] if payload[:sql].include?('FROM "organization_memberships"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_root_comment(Comment.find(comment.id))
+      end
+      expect(org_queries).to be_empty
+
+      organization = create(:organization)
+      article.update_column(:organization_id, organization.id)
+      org_tree = described_class.for_root_comment(Comment.find(comment.id))
+      expect(org_tree.keys.first.user.association(:organization_memberships)).to be_loaded
     end
 
     it "reuses the root comment's loaded user instead of re-fetching it" do
@@ -179,6 +264,26 @@ RSpec.describe Comments::Tree do
       expect(nodes.map(&:user)).to all(be(root.user))
       expect(root.user.association(:profile)).to be_loaded
       expect(root.user.association(:setting)).to be_loaded
+    end
+
+    it "scopes descendant lookup by commentable and avoids re-fetching root_comment by id", :aggregate_failures do
+      root = Comment.find(comment.id)
+
+      comment_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
+      end
+      tree = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_root_comment(root)
+      end
+
+      expect(tree).to eq(comment => { child_comment => {} })
+      expect(comment_queries.size).to eq(1)
+      expect(comment_queries.first).to include('"comments"."commentable_id"')
+      expect(comment_queries.first).to include('"comments"."commentable_type"')
+      expect(comment_queries.first).not_to include('"comments"."id" =')
     end
   end
 end

@@ -50,6 +50,9 @@ en:
             description: The "Secret" portion of the MyMLH applications portal
           providers:
             description: How can users sign in?
+          captcha_provider:
+            label: CAPTCHA provider
+            description: Select the provider for email/password signup and report-abuse forms. Only the selected provider's keys are used.
           recaptcha_secret:
             description: Add the secret key for Google reCAPTCHA, which is used for reporting abuse
             placeholder: What is the Google reCAPTCHA secret key?
@@ -57,7 +60,24 @@ en:
             description: Add the site key for Google reCAPTCHA, which is used for reporting abuse
             placeholder: What is the Google reCAPTCHA site key?
           require_recaptcha:
-            description: People will be required to fill out a captcha when they're creating a new account in your community
+            label: Enable CAPTCHA for email password registration
+            description: Require CAPTCHA for email/password signup. This checkbox does not control CAPTCHA on report-abuse forms.
+          turnstile_site:
+            label: Cloudflare Turnstile site key
+            description: The public site key for your Cloudflare Turnstile widget, used on signup and report-abuse forms when Turnstile is selected.
+            placeholder: What is the Cloudflare Turnstile site key?
+          turnstile_secret:
+            label: Cloudflare Turnstile secret key
+            description: The private secret key used to verify Cloudflare Turnstile responses on the server.
+            placeholder: What is the Cloudflare Turnstile secret key?
+          hcaptcha_site:
+            label: hCaptcha site key
+            description: The public site key for your visible hCaptcha widget, used on signup and report-abuse forms when hCaptcha is selected.
+            placeholder: What is the hCaptcha site key?
+          hcaptcha_secret:
+            label: hCaptcha secret key
+            description: The private secret key used to verify hCaptcha responses on the server.
+            placeholder: What is the hCaptcha secret key?
           twitter_key:
             description: The "API key" portion of consumer keys in the Twitter developer portal.
           twitter_secret:
@@ -200,6 +220,33 @@ en:
               other: "Note: UI changes may take up to %{count} minutes to take effect for all members due to caching."
           appeal_auto_unflag_threshold:
             description: Minimum AI confidence score (0.0 to 1.0) required to automatically approve an appeal when the AI recommends auto_unflag (only applies to automated restrictions, never human moderator bans). Set above 1.0 (e.g. 1.01) to disable automatic unflagging and route every appeal to human review.
+          agent_pages_enabled:
+            description: Master switch for serving Markdown or slim HTML agent pages to enabled AI user-agents. Keep unchecked to leave all live agent traffic untouched while testing via ?agent_view=1.
+          agent_pages_preview_enabled:
+            description: Allow previewing the agent version of any public page by appending ?agent_view=1 (Markdown), ?agent_view=md, ?agent_view=html (slim HTML), or ?agent_view=auto. Preview responses carry noindex and never record billboard impressions.
+          agent_pages_enabled_user_agents:
+            description: Select individual AI user-agent tokens to roll out gradually. Only checked agents are routed to agent pages when the master switch is enabled. Syncs live to the Fastly forem_agent_routing Edge Dictionary on save.
+          agent_pages_custom_user_agents:
+            description: Comma-separated custom User-Agent tokens for testing or new agents not in the built-in list. Matched as case-insensitive substrings in Rails and as exact lowercase User-Agent strings in Fastly Edge Dictionary.
+            placeholder: 'e.g. MyTestAgent/1.0, custom-agent'
+          agent_pages_html_user_agents:
+            description: Comma-separated agent tokens that receive slim HTML instead of Markdown when they do not explicitly send Accept text/markdown.
+            placeholder: 'e.g. google-agent, google-notebooklm, google-gemini-app'
+          agent_pages_allowed_path_prefixes:
+            description: Optional comma-separated URL path prefixes to limit live agent rollout to part of the site (e.g. /t/javascript, /ben/). Leave empty to allow all supported public pages.
+            placeholder: 'e.g. /t/, /ben/'
+          agent_pages_ad_mode:
+            description: Controls whether agent pages insert native Forem Agent Billboards (agent_post / agent_page), call an optional external decision provider, combine both with fallback, or render ad-free.
+          agent_pages_billboard_insert_after_paragraph:
+            description: Number of body paragraphs after which inline agent billboards are inserted (0 inserts at the top of the body; if a page has fewer paragraphs, inserts at the end of the body).
+          agent_pages_external_decision_url:
+            description: Optional HTTPS endpoint for a vendor-agnostic external agent ad decision API (POST JSON). Leave blank when using native Forem Billboards only.
+          agent_pages_external_confirm_url:
+            description: Optional HTTPS endpoint for asynchronous impression delivery confirmations (POST {"impression_ids":[...]} via Sidekiq).
+          agent_pages_external_decision_timeout_ms:
+            description: Maximum time in milliseconds to wait for an external decision API response before failing open (25-2000ms; 150ms recommended).
+          agent_pages_external_provider_name:
+            description: Optional identifier emitted in X-Forem-Agent-Ad-Source response headers when an external decision provider serves an ad.
           video:
             description: Secret key used to allow AWS video encoding through the VideoStatesController
         rate_limit:
@@ -254,6 +301,17 @@ en:
           feed_lookback_days:
             description: Determines how far back the feed looks for new posts (in days)
             placeholder: '10'
+          feed_config_sticky_hours:
+            label: Sticky feed duration (hours)
+            description: How long a home-feed configuration stays assigned to a member. Set to 0 to disable sticky feeds.
+          feed_config_sticky_percentage:
+            label: Sticky feed traffic (%)
+            description: Percentage of home-feed loads that use the assigned configuration. Other loads use normal selection. Set to 0 to disable sticky feeds.
+          feed_config_repeat_visit_minutes:
+            label: Repeat home-feed visit interval (minutes)
+            description: Minimum time between credited visible visits to the assigned home feed (capped at 20 repeat visits per assignment). Each return adds 1 click (1.5 for power-user configurations) to its success score; the first visible visit earns no credit.
+          feed_repeat_visits:
+            label: Repeat home-feed visits
           home_feed:
             description: Minimum score needed for a post to show up on the unauthenticated home page.
           index_minimum_date:
@@ -270,3 +328,32 @@ en:
           bottom_of_body_content:
             description: Content that will be appended to the bottom of the body tag on every page (WARNING — This will cache within the page request unevenly. Proceed with care).
             placeholder: 'Leave empty if you do not want to add anything.'
+    sub_permissions:
+      admin:
+        full_access: Full access
+        granted_restricted: Granted restricted %{resource} Admin access to %{username}
+        restricted: Restricted
+        restricted_hint: Restricted grants can only do what is checked below. New sub-permissions added later start unchecked.
+        save: Save sub-permissions
+        summary: Sub-permissions
+        updated: Updated %{resource} sub-permissions for %{username}
+      baseline_hints:
+        billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
+      clause_descriptions:
+        billboard:
+          approve: Mark billboards as approved for display.
+          modify_approved: Edit attributes of or delete billboards that are already approved.
+          publish: Set billboards live so they appear to members.
+      clauses:
+        billboard:
+          approve: approve billboards
+          modify_approved: change or delete approved billboards and Event billboards
+          publish: publish billboards
+      errors:
+        malformed: The %{resource} sub-permissions are not in a recognized format.
+        missing: 'Your %{resource} admin access does not include: %{clauses}.'
+        mode_required: Choose Full access or Restricted.
+        no_grant: The user does not have %{resource} admin access to restrict.
+        not_configurable: "%{resource} admin access has no sub-permissions."
+        unknown_clauses: 'Unknown %{resource} sub-permissions: %{clauses}.'
+        unsupported_version: The %{resource} sub-permissions use an unsupported version.

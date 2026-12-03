@@ -215,10 +215,11 @@ class SubforemsController < ApplicationController
     allowed_params = if @page.is_top_level_path
                        # For top-level pages, mods can update title, description, body_markdown, and social_image
                        # but cannot change slug, template, or is_top_level_path
-                       page_params.slice(:title, :description, :body_markdown, :social_image)
+                       update_page_params.slice(:title, :description, :body_markdown, :social_image,
+                                                :remove_social_image)
                      else
                        # For subforem pages, allow full markdown editing
-                       params_to_use = page_params
+                       params_to_use = update_page_params
                        # Force markdown-only, no HTML/JSON/CSS for subforem moderators
                        params_to_use = params_to_use.except(:body_html, :body_json, :body_css)
                        params_to_use.merge(template: "contained", is_top_level_path: false)
@@ -293,6 +294,14 @@ class SubforemsController < ApplicationController
     params.require(:page).permit(:title, :slug, :description, :body_markdown, :social_image)
   end
 
+  def update_page_params
+    permitted = params.require(:page).permit(:title, :slug, :description, :body_markdown, :social_image,
+                                             :remove_social_image)
+    # CarrierWave discards a newly cached file when the remove flag is set, so a replacement wins.
+    permitted.delete(:remove_social_image) if permitted[:social_image].present?
+    permitted
+  end
+
   def admin_params
     params.require(:subforem).permit(:domain, :discoverable, :root, :name)
   end
@@ -310,7 +319,7 @@ class SubforemsController < ApplicationController
     return unless params[:community_name].present? || params[:community_description].present? || 
                   params[:tagline].present? || params[:member_label].present? || 
                   params[:internal_content_description_spec].present? || 
-                  params[:expanded_content_advisement_spec].present? || params[:sidebar_tags].present?
+                  params[:expanded_content_advisement_spec].present? || params.key?(:sidebar_tags)
 
     # Only admins can update community_name
     if params[:community_name].present? && current_user.any_admin?
@@ -340,13 +349,13 @@ class SubforemsController < ApplicationController
                                                                subforem_id: @subforem.id)
     end
 
-    return unless params[:sidebar_tags].present?
+    return unless params.key?(:sidebar_tags)
 
     # Parse and set sidebar tags
     sidebar_tags = params[:sidebar_tags].to_s.downcase.delete(" ").split(",").reject(&:blank?)
     Settings::General.set_sidebar_tags(sidebar_tags, subforem_id: @subforem.id)
     # Create tags if they don't exist
-    Tag.find_or_create_all_with_like_by_name(sidebar_tags)
+    Tag.find_or_create_all_with_like_by_name(sidebar_tags) if sidebar_tags.any?
   end
 
   def update_user_experience_settings
@@ -405,7 +414,10 @@ class SubforemsController < ApplicationController
     Rails.cache.delete("navigation_links")
     Rails.cache.delete("navigation_links-true-#{@subforem.id}")
     Rails.cache.delete("navigation_links-false-#{@subforem.id}")
-    EdgeCache::Bust.call("/async_info/navigation_links")
+    EdgeCache::PurgeByKey.call(
+      ["navigation_links", "navigation_links-#{@subforem.id}"],
+      fallback_paths: "/async_info/navigation_links",
+    )
   end
 
   def render_forbidden

@@ -16,6 +16,25 @@ class StoriesController < ApplicationController
 
   SIGNED_OUT_RECORD_COUNT = 60
   REDIRECT_VIEW_PARAMS = %w[moderate admin].freeze
+  UNRENDERED_ARTICLE_COLUMNS = %w[body_markdown semantic_embedding reading_list_document].freeze
+  # ArticleDecorator#long_markdown? only checks whether body_markdown is non-blank and > 900 chars;
+  # compute that boolean in SQL so article show never transfers the full Markdown payload.
+  # Match Rails' Unicode whitespace explicitly, independent of PostgreSQL collation.
+  # Keep database work bounded: OCTET_LENGTH reads the TOAST header without detoasting, and the
+  # length/non-blank checks inspect only a (threshold + 1)-character prefix slice. The full value
+  # is scanned only when that whole prefix is whitespace.
+  LONG_MARKDOWN_NON_BLANK = "'[^\t\n\v\f\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" \
+                            "\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000]'".freeze
+  LONG_MARKDOWN_PREFIX =
+    "SUBSTRING(articles.body_markdown FROM 1 FOR #{ArticleDecorator::LONG_MARKDOWN_THRESHOLD + 1})".freeze
+  LONG_MARKDOWN_PROJECTION = Arel.sql(
+    "CASE WHEN COALESCE(OCTET_LENGTH(articles.body_markdown), 0) <= #{ArticleDecorator::LONG_MARKDOWN_THRESHOLD} " \
+    "THEN FALSE WHEN CHAR_LENGTH(#{LONG_MARKDOWN_PREFIX}) <= #{ArticleDecorator::LONG_MARKDOWN_THRESHOLD} THEN FALSE " \
+    "WHEN #{LONG_MARKDOWN_PREFIX} ~ #{LONG_MARKDOWN_NON_BLANK} THEN TRUE " \
+    "ELSE articles.body_markdown ~ #{LONG_MARKDOWN_NON_BLANK} END",
+    retryable: true,
+  ).as("long_markdown")
+  UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
   before_action :authenticate_user!, except: %i[index show custom_domain_index custom_domain_show]
   before_action :set_cache_control_headers, only: %i[index show custom_domain_index custom_domain_show]
@@ -25,14 +44,14 @@ class StoriesController < ApplicationController
   rescue_from ArgumentError, with: :bad_request
 
   def index
-    @page = (params[:page] || 1).to_i
+    @page = page_number_param
     return handle_user_or_organization_or_podcast_or_page_index if params[:username]
 
     handle_base_index
   end
 
   def custom_domain_index
-    @page = (params[:page] || 1).to_i
+    @page = page_number_param
     @organization = request.env["forem.custom_domain_org"] || Organization.find_by(custom_domain: request.host&.downcase)
     not_found unless @organization
 
@@ -46,17 +65,20 @@ class StoriesController < ApplicationController
     not_found if params[:org_slug].present? && params[:org_slug] != @organization.slug
 
     @article = Article.includes(user: %i[profile setting roles])
+      .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
       .find_by(slug: params[:slug], organization_id: @organization.id)&.decorate
     if @article
       previous_subforem_id = RequestStore.store[:subforem_id]
-      RequestStore.store[:subforem_id] = @article.subforem_id if @article.subforem_id.present?
+      if @article.subforem_id.present? && !Subforem.disabled_by_env?
+        RequestStore.store[:subforem_id] = @article.subforem_id
+      end
       begin
         handle_article_show
       ensure
         RequestStore.store[:subforem_id] = previous_subforem_id
       end
     elsif FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) &&
-          (@org_page = @organization.pages.find_by(slug: "#{@organization.slug}/#{params[:slug]}"))
+        (@org_page = @organization.pages.non_embed_html.find_by(slug: "#{@organization.slug}/#{params[:slug]}"))
       params[:page_suffix] = params[:slug]
       handle_organization_index
       return if performed?
@@ -69,7 +91,11 @@ class StoriesController < ApplicationController
   def show
     @story_show = true
     path = "/#{params[:username].downcase}/#{params[:slug]}"
-    if (@article = Article.includes(:organization, user: %i[profile setting roles]).find_by(path: path)&.decorate)
+    # Story cards still need the serialized author/organization snapshots.
+    # The page never reads the embedding or search document, so skip those payloads.
+    if (@article = Article.includes(:organization, user: %i[profile setting roles])
+        .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
+        .find_by(path: path)&.decorate)
       handle_article_show
     # The slug fallback only redirects or 404s, so skip hydrating the heavy body/embedding columns.
     elsif (@article = Article.select(:id, :path, :organization_id).find_by(slug: params[:slug])&.decorate)
@@ -77,7 +103,7 @@ class StoriesController < ApplicationController
     elsif (@podcast = Podcast.available.find_by(slug: params[:username]))
       @episode = @podcast.podcast_episodes.available.find_by!(slug: params[:slug])
       handle_podcast_show
-    elsif (@page = Page.find_by(slug: "#{params[:username]}/#{params[:slug]}", is_top_level_path: true))
+    elsif (@page = Page.non_embed_html.find_by(slug: "#{params[:username]}/#{params[:slug]}", is_top_level_path: true))
       handle_page_display
     else
       not_found
@@ -100,6 +126,17 @@ class StoriesController < ApplicationController
 
   def assign_hero_banner
     @hero_billboard = Billboard.for_display(area: "home_hero", user_signed_in: user_signed_in?)
+  end
+
+  def assign_upcoming_events
+    return unless Events::UpcomingSidebarEvents.enabled_for?(user: nil)
+
+    result = Events::UpcomingSidebarEvents.call(
+      stream_embed_checker: ->(event) { helpers.sidebar_event_stream_embed_url(event).present? },
+    )
+    @upcoming_events = result.events
+    @featured_live_stream = result.featured_live_stream
+    @has_more_upcoming_events = result.has_more
   end
 
   def assign_hero_html
@@ -146,7 +183,8 @@ class StoriesController < ApplicationController
                 .where.not(username: potential_username)
                 .order(profile_updated_at: :desc)
                 .first
-    if @user&.articles&.find_by(slug: params[:slug])
+    # Only existence matters here, so probe the (slug, user_id) index instead of hydrating the full row.
+    if @user&.articles&.exists?(slug: params[:slug])
       set_surrogate_key_header(@article.record_key, *@user.profile_cache_keys)
       redirect_permanently_to(Addressable::URI.parse("/#{@user.username}/#{params[:slug]}").path)
       return
@@ -160,7 +198,7 @@ class StoriesController < ApplicationController
       handle_user_index
     elsif (@organization = Organization.find_by(slug: params[:username]))
       handle_organization_index
-    elsif (@page = Page.find_by(slug: params[:username], is_top_level_path: true))
+    elsif (@page = Page.non_embed_html.find_by(slug: params[:username], is_top_level_path: true))
       if FeatureFlag.accessible?(@page.feature_flag_name, current_user)
         handle_page_display
       else
@@ -174,6 +212,9 @@ class StoriesController < ApplicationController
   end
 
   def handle_page_display
+    not_found if @page.embed_html?
+    set_surrogate_key_header "show-page-#{@page.slug}", @page.organization&.record_key
+
     redirect_page_if_different_subforem
     return if performed?
 
@@ -185,10 +226,11 @@ class StoriesController < ApplicationController
     end
 
     @story_show = true
-    set_surrogate_key_header "show-page-#{@page.slug}"
 
     if @page.template == "json"
       render json: @page.body_json
+    elsif agent_page_request?
+      render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
     else
       render template: "pages/show"
     end
@@ -196,18 +238,47 @@ class StoriesController < ApplicationController
 
   def handle_base_index
     @home_page = true
-    assign_feed_stories unless user_signed_in? # Feed fetched async for signed-in users
+    if agent_page_request?
+      unset_cache_control_headers
+      assign_feed_stories(anonymous: true)
+      return render_agent_page(
+        AgentPages::Builders::FeedBuilder.build(
+          stories: @stories,
+          canonical_url: canonical_agent_url,
+          pinned_article: @pinned_article,
+          featured_story: @featured_story,
+          page: @page,
+          timeframe: params[:timeframe],
+          feed_type: params[:feed_type],
+        ),
+      )
+    end
+
+    unless user_signed_in?
+      assign_feed_stories # Feed fetched async for signed-in users
+      assign_upcoming_events
+    end
     assign_hero_banner
     assign_hero_html
     assign_podcasts
     get_latest_campaign_articles if Campaign.current.show_in_sidebar?
 
-    set_surrogate_key_header "main_app_home_page"
+    set_base_index_surrogate_keys
     set_cache_control_headers(60,
                               stale_while_revalidate: 60,
                               stale_if_error: 86_400)
 
     render template: "articles/index"
+  end
+
+  def set_base_index_surrogate_keys
+    if params[:timeframe].in?(Timeframe::FILTER_TIMEFRAMES)
+      set_surrogate_key_header "main_app_home_page", "stories-top-#{params[:timeframe]}", *@stories&.map(&:record_key)
+    elsif params[:timeframe].in?([Timeframe::LATEST_TIMEFRAME, "latest_less_filtered"])
+      set_surrogate_key_header "main_app_home_page", "stories-latest", *@stories&.map(&:record_key)
+    else
+      set_surrogate_key_header "main_app_home_page"
+    end
   end
 
   def pinned_article
@@ -223,12 +294,21 @@ class StoriesController < ApplicationController
     @list_of = "podcast-episodes"
     @podcast_episodes = @podcast.podcast_episodes
       .reachable.order(published_at: :desc).page(params[:page]).per(30)
-    set_surrogate_key_header "podcast_episodes"
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::PodcastBuilder.build_index(podcast: @podcast, episodes: @podcast_episodes),
+      )
+    end
+
+    set_surrogate_key_header "podcast_episodes", @podcast.record_key, "podcasts/#{@podcast.slug}",
+                             *@podcast_episodes.map(&:record_key)
     render template: "podcast_episodes/index"
   end
 
   def handle_organization_index
     @user = @organization
+    set_surrogate_key_header @organization.record_key
+
     redirect_if_organization_view_param
     return if performed?
 
@@ -240,25 +320,34 @@ class StoriesController < ApplicationController
     @org_page = nil
     if params[:page_suffix].present?
       if FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization])
-        @org_page = @organization.pages.find_by(slug: "#{@organization.slug}/#{params[:page_suffix]}")
+        @org_page = @organization.pages.non_embed_html.find_by(slug: "#{@organization.slug}/#{params[:page_suffix]}")
       end
       not_found if @org_page.nil?
     elsif has_readme && params[:mode] != "all-posts"
       @org_page = main_page
     end
     is_readme = @org_page.present?
+    set_surrogate_key_header @organization.record_key, ("show-page-#{@org_page.slug}" if is_readme)
+    @pinned_stories = if is_readme
+                        Article.none
+                      else
+                        @organization.articles.published.from_subforem.full_posts
+                          .where(id: @organization.profile_pins.select(:pinnable_id))
+                          .limited_column_select.order(published_at: :desc).decorate
+                      end
     @stories = ArticleDecorator.decorate_collection(@organization.articles.published.from_subforem
       .limited_column_select
+      .where.not(id: @pinned_stories.map(&:id))
       .order(published_at: :desc).page(@page).per(8))
     unless is_readme
-      preload_context_notes(@stories)
-      preload_reaction_counts(@stories)
+      preload_context_notes(@pinned_stories + @stories)
+      preload_reaction_counts(@pinned_stories + @stories)
     end
     @organization_article_index = !is_readme
 
     # Anti-spam/visibility guard: apply for both README and non-README views
     user_score = @organization.active_users.sum(:score)
-    if !user_signed_in? && user_score.negative? && @stories.sum(&:score) <= 0
+    if !user_signed_in? && user_score.negative? && (@pinned_stories + @stories).sum(&:score) <= 0
       not_found
     end
 
@@ -295,10 +384,21 @@ class StoriesController < ApplicationController
     redirect_if_inactive_in_subforem_for_organization
     return if performed?
 
-    set_organization_json_ld
-    set_surrogate_key_header @organization.record_key
+    set_organization_json_ld unless internal_navigation? || user_signed_in?
 
     @cover_image_url = @organization.cover_image_url if @organization.cover_image.present?
+
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::OrganizationBuilder.build(
+          organization: @organization,
+          org_page: @org_page,
+          pinned_stories: @pinned_stories,
+          stories: @stories,
+          canonical_url: canonical_agent_url,
+        ),
+      )
+    end
 
     if is_readme
       @readme_html = @org_page.processed_html
@@ -323,6 +423,8 @@ class StoriesController < ApplicationController
     if !user_signed_in? && (@user.suspended? && @user.has_no_published_content?)
       not_found
     end
+    set_surrogate_key_header(*@user.profile_cache_keys)
+
     assign_user_comments
     assign_user_stories
     @list_of = "articles"
@@ -336,15 +438,31 @@ class StoriesController < ApplicationController
 
     @profile = @user&.profile&.decorate || Profile.create(user: @user)&.decorate
 
-    set_surrogate_key_header(*@user.profile_cache_keys)
-    set_user_json_ld
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::UserBuilder.build(
+          user: @user,
+          profile: @profile,
+          pinned_stories: @pinned_stories,
+          stories: @stories,
+        ),
+      )
+    end
+
+    set_user_json_ld unless internal_navigation? || user_signed_in?
 
     render template: "users/show"
   end
 
   def handle_podcast_show
-    set_surrogate_key_header @episode.record_key
+    set_surrogate_key_header @episode.record_key, @podcast.record_key, "podcasts/#{@podcast.slug}"
     @episode = @episode.decorate
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::PodcastBuilder.build_episode(podcast: @podcast, episode: @episode),
+      )
+    end
+
     @podcast_episode_show = true
     @comments_to_show_count = 25
     @comment = Comment.new
@@ -361,23 +479,32 @@ class StoriesController < ApplicationController
   end
 
   def redirect_if_inactive_in_subforem_for_user
-    return unless @comments.none? &&
+    return if Subforem.disabled_by_env?
+    return if RequestStore.store[:default_subforem_id].blank?
+    return unless RequestStore.store[:subforem_id] != RequestStore.store[:default_subforem_id] &&
+      @comments.none? &&
       @pinned_stories.none? &&
-      @stories.none? &&
-      RequestStore.store[:subforem_id] != RequestStore.store[:default_subforem_id]
+      @stories.none?
 
-    subforem = Subforem.find(RequestStore.store[:default_subforem_id])
-    redirect_to URL.url(@user.username, subforem), allow_other_host: true, status: :moved_permanently
+    default_domain = RequestStore.store[:default_subforem_domain] || Subforem.cached_default_domain
+    return if default_domain.blank?
+
+    redirect_to URL.url(@user.username, default_domain), allow_other_host: true, status: :moved_permanently
   end
 
   def redirect_if_inactive_in_subforem_for_organization
+    return if Subforem.disabled_by_env?
+    return if RequestStore.store[:default_subforem_id].blank?
     return if @org_page.present?
     return if request.env["forem.custom_domain_org"].present?
-    return unless @stories.none? &&
-      RequestStore.store[:subforem_id] != RequestStore.store[:default_subforem_id]
+    return unless RequestStore.store[:subforem_id] != RequestStore.store[:default_subforem_id] &&
+      @pinned_stories.none? &&
+      @stories.none?
 
-    subforem = Subforem.find(RequestStore.store[:default_subforem_id])
-    redirect_to URL.url(@organization.slug, subforem), allow_other_host: true, status: :moved_permanently
+    default_domain = RequestStore.store[:default_subforem_domain] || Subforem.cached_default_domain
+    return if default_domain.blank?
+
+    redirect_to URL.url(@organization.slug, default_domain), allow_other_host: true, status: :moved_permanently
   end
 
   def redirect_if_appropriate
@@ -398,7 +525,7 @@ class StoriesController < ApplicationController
       response.headers["Expires"] = "0"
     else
       user_keys = @article.user&.profile_identity_cache_keys
-      set_surrogate_key_header(*[@article.record_key, *user_keys].compact)
+      set_surrogate_key_header(@article.record_key, *user_keys, @article.organization&.record_key)
     end
 
     redirect_if_appropriate
@@ -407,10 +534,21 @@ class StoriesController < ApplicationController
     redirect_article_to_custom_domain_if_needed
     return if performed?
 
+    if agent_page_request?
+      return render_agent_page(
+        AgentPages::Builders::ArticleBuilder.build(
+          article: @article,
+          comments_count: @comments_count,
+          collection_articles: @collection_articles,
+        ),
+      )
+    end
+
     render template: "articles/show"
   end
 
-  def assign_feed_stories
+  def assign_feed_stories(anonymous: false)
+    signed_in_feed = !anonymous && user_signed_in?
     if params[:timeframe].in?(Timeframe::FILTER_TIMEFRAMES)
       @stories = Articles::Feeds::Timeframe.call(params[:timeframe])
     elsif params[:feed_type] == "curated"
@@ -420,12 +558,12 @@ class StoriesController < ApplicationController
     elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
       base_relation = Articles::Feeds::Latest.call(minimum_score: Settings::UserExperience.home_feed_minimum_score, page: @page)
       score_minimum = Settings::UserExperience.index_minimum_score
-      author_id = current_user&.id || -1
+      author_id = (signed_in_feed ? current_user&.id : nil) || -1
       @stories = base_relation.where("articles.score >= ? OR articles.user_id = ?", score_minimum, author_id)
     else
       @default_home_feed = true
       feed = Articles::Feeds::LargeForemExperimental.new(page: @page, tag: params[:tag])
-      @featured_story, @stories = feed.featured_story_and_default_home_feed(user_signed_in: user_signed_in?)
+      @featured_story, @stories = feed.featured_story_and_default_home_feed(user_signed_in: signed_in_feed)
       @stories = @stories.to_a
       @stories = @stories.reject { |article| article.title == "[Boost]" }
     end
@@ -438,7 +576,7 @@ class StoriesController < ApplicationController
     feed_stories = [*@stories, @featured_story, @pinned_article].compact
     preload_context_notes(feed_stories)
     preload_reaction_counts(feed_stories)
-    preload_organizations(feed_stories) unless user_signed_in?
+    preload_organizations(feed_stories) unless signed_in_feed
   end
 
   def assign_article_show_variables
@@ -470,6 +608,8 @@ class StoriesController < ApplicationController
 
     if @article.collection
       @collection = @article.collection
+      # Collection#path reads collection.user.username; reuse the already-loaded author when it matches.
+      @collection.association(:user).target = @user if @collection.user_id == @user.id
 
       # we need to make sure that articles that were cross posted after their
       # original publication date appear in the correct order in the collection,
@@ -483,7 +623,6 @@ class StoriesController < ApplicationController
     @comments_to_show_count = @article.cached_tag_list_array.include?("discuss") ? 50 : 30
     @comments_to_show_count = 10 unless user_signed_in?
     set_article_json_ld unless internal_navigation? || user_signed_in?
-    assign_co_authors
     @comment = Comment.new(body_markdown: @article&.comment_template)
     @context_note = @article.context_notes.first
   end
@@ -511,12 +650,6 @@ class StoriesController < ApplicationController
     (!@article.published || @article.scheduled?) && params[:preview] != @article.password
   end
 
-  def assign_co_authors
-    return if @article.co_author_ids.blank?
-
-    @co_author_ids = User.find(@article.co_author_ids)
-  end
-
   def assign_user_comments
     comment_count = helpers.comment_count(params[:view])
     @comments = []
@@ -525,12 +658,20 @@ class StoriesController < ApplicationController
 
     @user_profile_comments = user_profile_comments
     @user_profile_comments_count = @user_profile_comments.count
-    return unless user_signed_in?
+    return unless user_signed_in? && @user_profile_comments_count.positive?
 
+    # Force index_comments_on_user_id instead of a backward scan on index_comments_on_created_at
+    # across the entire comments table when fetching a user's recent profile comments.
     @comments = @user_profile_comments
-      .order(created_at: :desc)
-      .includes(commentable: [:podcast])
+      .select(Comment.column_names - UNRENDERED_COMMENT_COLUMNS)
+      .order(Arel.sql("(comments.created_at + INTERVAL '0 seconds') DESC"))
       .limit(comment_count)
+      .to_a
+    ActiveRecord::Associations::Preloader.new(
+      records: @comments,
+      associations: :commentable,
+      scope: Article.select(:id, :title, :published),
+    ).call
   end
 
   def user_profile_comments
@@ -541,11 +682,17 @@ class StoriesController < ApplicationController
   end
 
   def assign_user_stories
+    @pinned_stories = []
+    @stories = []
+    return unless @user.articles_count.positive?
+
+    # Profile stories are full posts only, and the story card reads processed_html just for
+    # status posts (Article#body_preview), so skip loading that large column for up to 60 rows.
     @pinned_stories = Article.published.from_subforem.full_posts.where(id: @user.profile_pins.select(:pinnable_id))
-      .limited_column_select
+      .minimal_feed_column_select
       .order(published_at: :desc).decorate
     @stories = ArticleDecorator.decorate_collection(@user.articles.published.from_subforem.full_posts
-      .limited_column_select
+      .minimal_feed_column_select
       .where.not(id: @pinned_stories.map(&:id))
       .order(published_at: :desc).page(@page).per(user_signed_in? ? 2 : SIGNED_OUT_RECORD_COUNT))
     preload_context_notes(@pinned_stories + @stories)
@@ -577,8 +724,11 @@ class StoriesController < ApplicationController
     )
   end
 
+  # users/_github_repositories_area only reads these columns, so skip the large
+  # YAML-serialized info_hash blob (and the rest of the row) when loading repos.
   def assign_user_github_repositories
     @github_repositories = @user.github_repos.featured
+      .select(:id, :name, :description, :url, :language, :stargazers_count, :fork)
   end
 
   def assign_podcasts
@@ -600,35 +750,157 @@ class StoriesController < ApplicationController
   def set_user_json_ld
     # For more info on structuring data with JSON-LD,
     # please refer to this link: https://moz.com/blog/json-ld-for-beginners
-    decorated_user = @user.decorate
-    @user_json_ld = {
+    user_url = URL.user(@user)
+    image_url = @user.profile_image_url_for(length: 320)
+    description = @user.decorate.profile_summary
+
+    native = native_user_json_ld(user_url, image_url, description)
+    @user_json_ld = native || legacy_build_user_json_ld(user_url, image_url, description)
+  end
+
+  def native_user_json_ld(user_url, image_url, description)
+    return unless native_json_ld_encoder_active?
+
+    json = ForemNative.serialize_user_json_ld(
+      user_url,
+      @user.twitter_username,
+      @user.github_username,
+      @user&.profile&.website_url,
+      image_url,
+      @user.name,
+      description,
+      escape_html_entities: ActiveSupport::JSON::Encoding.escape_html_entities_in_json,
+    )
+    ForemNative::PreEncodedJson.new(json) if json
+  end
+
+  def legacy_build_user_json_ld(user_url, image_url, description)
+    {
       "@context": "http://schema.org",
       "@type": "Person",
       mainEntityOfPage: {
         "@type": "WebPage",
-        "@id": URL.user(@user)
+        "@id": user_url
       },
-      url: URL.user(@user),
+      url: user_url,
       sameAs: user_same_as,
-      image: @user.profile_image_url_for(length: 320),
+      image: image_url,
       name: @user.name,
-      description: decorated_user.profile_summary
+      description: description
     }.compact_blank
   end
 
   def set_article_json_ld
-    @article_json_ld = build_article_json_ld
+    comments_tree = nil
+    @article_json_ld = native_article_json_ld { |tree| comments_tree = tree } ||
+      build_article_json_ld(comments_tree: comments_tree)
   end
 
-  def build_article_json_ld
+  def native_article_json_ld(&on_comments_tree)
+    return unless native_json_ld_encoder_active?
+
+    edited_at_sec = json_ld_utc_epoch_sec(@article.edited_at)
+    return if edited_at_sec == :invalid
+
+    article_url = URL.article(@article)
+    author_url = URL.user(@user)
+    roots, replies = native_article_json_ld_comments(author_url, &on_comments_tree)
+    return if roots == :invalid
+
+    article_fields = [
+      @article.id,
+      article_url,
+      seo_optimized_images,
+      Settings::Community.community_name.to_s,
+      ApplicationController.helpers.optimized_image_url(
+        Settings::General.logo_png, width: 192, fetch_format: "png"
+      ),
+      @article.title,
+      author_url,
+      @user.name,
+      @article.published_timestamp,
+      edited_at_sec,
+      @comments_count,
+      @comments_count.positive? ? @article.processed_html_final : nil,
+      @article.public_reactions_count,
+    ]
+    json = ForemNative.serialize_article_json_ld(
+      article_fields, roots, replies,
+      escape_html_entities: ActiveSupport::JSON::Encoding.escape_html_entities_in_json
+    )
+    ForemNative::PreEncodedJson.new(json) if json
+  end
+
+  def native_article_json_ld_comments(author_url)
+    return [nil, nil] unless @comments_count.positive?
+
+    comments_tree = @article.comment_tree(limit: 10, order: "top", include_negative: false)
+    yield comments_tree if block_given?
+    return [nil, nil] if comments_tree.empty?
+
+    user_urls = { @user.id => author_url }
+    roots = []
+    replies = []
+    comments_tree.each do |root_comment, sub_comments|
+      return [:invalid, nil] unless append_json_ld_comment(roots, root_comment, user_urls, sub_comments.size)
+
+      sub_comments.each_key do |reply|
+        return [:invalid, nil] unless append_json_ld_comment(replies, reply, user_urls)
+      end
+    end
+    [roots, replies]
+  end
+
+  def append_json_ld_comment(target, comment, user_urls, reply_count = nil)
+    created_sec = json_ld_utc_epoch_sec(comment.created_at)
+    edited_sec = json_ld_utc_epoch_sec(comment.edited_at)
+    return false if created_sec.nil? || created_sec == :invalid || edited_sec == :invalid
+
+    comment_user = comment.user
+    comment_author_url = if comment_user
+                           user_urls[comment_user.id] ||= URL.user(comment_user)
+                         else
+                           URL.user(nil)
+                         end
+    target.push(
+      comment.id,
+      comment.processed_html_final,
+      comment_user&.name,
+      comment_author_url,
+      created_sec,
+      edited_sec,
+      URL.comment(comment),
+      comment.public_reactions_count,
+      comment.ancestry,
+    )
+    target.push(reply_count) unless reply_count.nil?
+    true
+  end
+
+  def native_json_ld_encoder_active?
+    encoding = ActiveSupport::JSON::Encoding
+    encoding.json_encoder == encoding::JSONGemEncoder
+  end
+
+  def json_ld_utc_epoch_sec(time)
+    return if time.nil?
+    return :invalid unless time.respond_to?(:utc?) && time.utc? && time.respond_to?(:tv_sec)
+
+    time.tv_sec
+  end
+
+  def build_article_json_ld(comments_tree: nil)
+    article_url = URL.article(@article)
+    author_url = URL.user(@user)
+    date_modified = @article.edited_at&.iso8601 || @article.published_timestamp
     json_ld = {
       "@context": "http://schema.org",
       "@type": "Article",
       mainEntityOfPage: {
         "@type": "WebPage",
-        "@id": URL.article(@article)
+        "@id": article_url
       },
-      url: URL.article(@article),
+      url: article_url,
       image: seo_optimized_images,
       publisher: {
         "@context": "http://schema.org",
@@ -647,11 +919,11 @@ class StoriesController < ApplicationController
       author: {
         "@context": "http://schema.org",
         "@type": "Person",
-        url: URL.user(@user),
+        url: author_url,
         name: @user.name
       },
       datePublished: @article.published_timestamp,
-      dateModified: @article.edited_at&.iso8601 || @article.published_timestamp
+      dateModified: date_modified
     }
 
     # Add discussion forum structured data if article has comments
@@ -666,11 +938,11 @@ class StoriesController < ApplicationController
       author: {
         "@type": "Person",
         name: @user.name,
-        url: URL.user(@user)
+        url: author_url
       },
       datePublished: @article.published_timestamp,
-      dateModified: @article.edited_at&.iso8601 || @article.published_timestamp,
-      url: URL.article(@article),
+      dateModified: date_modified,
+      url: article_url,
       interactionStatistic: [
         {
           "@type": "InteractionCounter",
@@ -686,16 +958,16 @@ class StoriesController < ApplicationController
     }
 
     # Add comment structured data
-    comments_data = fetch_comments_for_json_ld
+    comments_data = fetch_comments_for_json_ld(comments_tree: comments_tree)
     return json_ld unless comments_data.any?
 
     json_ld[:mainEntity][:comment] = comments_data
     json_ld
   end
 
-  def fetch_comments_for_json_ld
+  def fetch_comments_for_json_ld(comments_tree: nil)
     # Fetch top-level comments with their nested replies
-    comments_tree = @article.comment_tree(limit: 10, order: "top", include_negative: false)
+    comments_tree ||= @article.comment_tree(limit: 10, order: "top", include_negative: false)
 
     comments_data = []
     comments_tree.each do |root_comment, sub_comments|
@@ -713,6 +985,7 @@ class StoriesController < ApplicationController
   end
 
   def build_comment_json_ld(comment)
+    created_iso = comment.created_at.iso8601
     comment_data = {
       "@type": "Comment",
       "@id": "#comment-#{comment.id}",
@@ -722,8 +995,8 @@ class StoriesController < ApplicationController
         name: comment&.user&.name,
         url: URL.user(comment&.user)
       },
-      datePublished: comment.created_at.iso8601,
-      dateModified: comment.edited_at&.iso8601 || comment.created_at.iso8601,
+      datePublished: created_iso,
+      dateModified: comment.edited_at&.iso8601 || created_iso,
       url: URL.comment(comment),
       interactionStatistic: [
         {
@@ -757,17 +1030,39 @@ class StoriesController < ApplicationController
   end
 
   def set_organization_json_ld
-    @organization_json_ld = {
+    org_url = URL.organization(@organization)
+    image_url = @organization.profile_image_url_for(length: 320)
+    description = @organization.summary.presence || I18n.t("stories_controller.404_bio_not_found")
+
+    native = native_organization_json_ld(org_url, image_url, description)
+    @organization_json_ld = native || legacy_build_organization_json_ld(org_url, image_url, description)
+  end
+
+  def native_organization_json_ld(org_url, image_url, description)
+    return unless native_json_ld_encoder_active?
+
+    json = ForemNative.serialize_organization_json_ld(
+      org_url,
+      image_url,
+      @organization.name,
+      description,
+      escape_html_entities: ActiveSupport::JSON::Encoding.escape_html_entities_in_json,
+    )
+    ForemNative::PreEncodedJson.new(json) if json
+  end
+
+  def legacy_build_organization_json_ld(org_url, image_url, description)
+    {
       "@context": "http://schema.org",
       "@type": "Organization",
       mainEntityOfPage: {
         "@type": "WebPage",
-        "@id": URL.organization(@organization)
+        "@id": org_url
       },
-      url: URL.organization(@organization),
-      image: @organization.profile_image_url_for(length: 320),
+      url: org_url,
+      image: image_url,
       name: @organization.name,
-      description: @organization.summary.presence || I18n.t("stories_controller.404_bio_not_found")
+      description: description
     }
   end
 
@@ -788,7 +1083,7 @@ class StoriesController < ApplicationController
   end
 
   def redirect_organization_to_custom_domain_if_needed
-    return if user_signed_in?
+    return if user_signed_in? || embedded_view?
     return if @organization.custom_domain.blank?
     return if request.host&.downcase == @organization.custom_domain&.downcase
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))

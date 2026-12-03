@@ -10,6 +10,13 @@ RSpec.describe "ArticlesFeed" do
     expect(response.body).to include("<pubDate>#{article.published_at.to_fs(:rfc822)}</pubDate>")
   end
 
+  it "treats a non-scalar page param as the first page" do
+    get "/feed", params: { page: [1] }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include(article.title)
+  end
+
   context "when item descriptions are cached" do
     let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
 
@@ -41,6 +48,31 @@ RSpec.describe "ArticlesFeed" do
 
     before { create(:article, user: user, tags: "ruby, rails") }
 
+    [nil, "rss-avatar.png"].each do |profile_image|
+      it "preserves the channel and cache tags with a narrow user lookup (image: #{profile_image.inspect})" do
+        user.update_column(:profile_image, profile_image)
+        user.reload
+        queries = []
+        callback = lambda do |*, payload|
+          queries << payload[:sql] if payload[:sql].include?('FROM "users"') && !payload[:cached]
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/feed/#{user.username}"
+        end
+
+        channel = Nokogiri::XML(response.body).at_xpath("/rss/channel")
+        expect(response).to have_http_status(:ok)
+        expect(channel.at_xpath("title").text).to eq("#{Settings::Community.community_name}: #{user.name}")
+        expect(channel.at_xpath("description").text).to include("#{user.name} (@#{user.username})")
+        expect(channel.at_xpath("link").text).to end_with(user.path)
+        expect(channel.at_xpath("image/url").text).to end_with(user.profile_image_90)
+        expect(response.headers["Surrogate-Key"].split).to include(*user.profile_identity_cache_keys)
+        expect(queries.size).to eq(1)
+        expect(queries.first).not_to include('"users".*')
+      end
+    end
+
     def article_and_tagging_queries
       queries = []
       callback = lambda do |*, payload|
@@ -64,6 +96,40 @@ RSpec.describe "ArticlesFeed" do
 
     it "returns not found when the requested page is past the last article" do
       expect { get "/feed/#{user.username}?page=50" }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+  end
+
+  context "with an organization feed" do
+    let(:organization) { create(:organization) }
+
+    before { article.update!(organization: organization) }
+
+    [nil, "rss-organization.png"].each do |profile_image|
+      it "preserves the channel and cache tag with a narrow organization lookup (image: #{profile_image.inspect})" do
+        organization.update_column(:profile_image, profile_image)
+        organization.reload
+        queries = []
+        callback = lambda do |*, payload|
+          queries << payload[:sql] if payload[:sql].include?('"organizations"."slug" =') && !payload[:cached]
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/feed/#{organization.slug}"
+        end
+
+        channel = Nokogiri::XML(response.body).at_xpath("/rss/channel")
+        expect(response).to have_http_status(:ok)
+        expect(channel.at_xpath("title").text).to eq("#{Settings::Community.community_name}: #{organization.name}")
+        expect(channel.at_xpath("description").text).to include("#{organization.name} (#{organization.slug})")
+        expect(channel.at_xpath("link").text).to end_with(organization.path)
+        expect(channel.at_xpath("image/url").text).to end_with(organization.profile_image_90)
+        expect(channel.xpath("item/title").map(&:text)).to eq([article.title])
+        expect(response.headers["Surrogate-Key"].split).to include(organization.record_key)
+        expect(queries).to contain_exactly(
+          a_string_starting_with('SELECT "organizations"."id", "organizations"."name", ' \
+                                 '"organizations"."slug", "organizations"."profile_image"'),
+        )
+      end
     end
   end
 
@@ -98,6 +164,73 @@ RSpec.describe "ArticlesFeed" do
       expect(response.body).to include("<dc:creator>#{article.user.name}</dc:creator>")
       expect(queries.grep(/FROM "tags"/).size).to eq(1)
       expect(queries.grep(/FROM "users"/)).to be_empty
+    end
+
+    it "produces byte-for-byte identical XML between ForemNative and Builder across feed types", :aggregate_failures do
+      organization = create(:organization, name: "Forem & <Friends>")
+      article.user.update!(name: "Alice & <Co.>")
+      article.update!(
+        title: "Rust & Ruby <3 \"Quotes\" \u0093CP1252\u0094 🚀",
+        organization: organization,
+        score: 10,
+      )
+
+      [
+        "/feed?page=1&sort=a&b=c",
+        "/feed/latest?page=1&sort=a&b=c",
+        "/feed/tag/#{tag.name}?page=1&sort=a&b=c",
+        "/feed/#{article.user.username}?page=1&sort=a&b=c",
+        "/feed/#{organization.slug}?page=1&sort=a&b=c",
+      ].each do |path|
+        native_results = []
+        allow(ForemNative).to receive(:serialize_rss_feed_xml).and_wrap_original do |method, *args|
+          method.call(*args).tap { |res| native_results << res }
+        end
+
+        get path
+        expect(response).to have_http_status(:ok)
+        native_body = response.body
+        native_content_type = response.headers["Content-Type"]
+        expect(native_results.length).to eq(1)
+        expect(native_results.first).to be_a(String)
+        expect(native_body).to include("page=1&amp;sort=a&amp;b=c")
+
+        allow(ForemNative).to receive(:serialize_rss_feed_xml).and_return(nil)
+        get path
+
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Content-Type"]).to eq(native_content_type)
+        expect(response.body).to eq(native_body)
+      end
+    end
+
+    it "produces identical XML when sanitize_feed_html runs natively vs falls back to Ruby" do
+      article.update!(
+        score: 10,
+        processed_html: '<div class="highlight"><pre><code>puts 1</code></pre>' \
+                        '<div class="highlight__panel"><svg><path d="M0 0"/></svg></div></div>' \
+                        '<p><a href="#top">Anchor</a> <a href="https://dev.to" target="_blank">Link</a></p>',
+      )
+
+      allow(Nokogiri::HTML).to receive(:fragment).and_call_original
+      get "/feed"
+      expect(response).to have_http_status(:ok)
+      native_body = response.body
+      expect(Nokogiri::HTML).not_to have_received(:fragment)
+
+      allow(ForemNative).to receive(:sanitize_feed_html).and_return(nil)
+      get "/feed"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq(native_body)
+    end
+
+    it "does not bypass format negotiation for non-RSS requests" do
+      allow(ForemNative).to receive(:serialize_rss_feed_xml).and_call_original
+
+      get "/feed.json"
+
+      expect(response).to have_http_status(:not_found)
+      expect(ForemNative).not_to have_received(:serialize_rss_feed_xml)
     end
   end
 end

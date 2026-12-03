@@ -55,6 +55,7 @@ class Organization < ApplicationRecord
   has_many :collections, dependent: :nullify
   has_many :credits, dependent: :restrict_with_error
   has_many :billboards, class_name: "Billboard", dependent: :destroy
+  has_many :events, dependent: :nullify
   has_many :listings, dependent: :destroy
   has_many :notifications, dependent: :delete_all
   has_many :lead_forms, class_name: "OrganizationLeadForm", dependent: :destroy
@@ -194,7 +195,11 @@ class Organization < ApplicationRecord
   end
 
   def ordered_pages
-    pages.order(:position, :created_at, :id)
+    pages.non_embed_html.order(:position, :created_at, :id)
+  end
+
+  def ordered_embed_pages
+    pages.embed_html.order(:created_at, :id)
   end
 
   def main_page

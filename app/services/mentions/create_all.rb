@@ -11,14 +11,46 @@ module Mentions
       @notifiable = notifiable
     end
 
+    # Creates Mention records and notifications for the notifiable, respecting per-post and hourly rate limits.
     def call
-      mentioned_users = users_mentioned_in_text_excluding_author
+      return if notifiable_flagged_or_author_restricted?
 
-      delete_mentions_removed_from_notifiable_text(mentioned_users)
-      create_mentions_for(mentioned_users)
+      with_author_mention_lock do
+        mentioned_users = users_mentioned_in_text_excluding_author
+        if notifiable.user.present?
+          mentioned_users = mentioned_users.first(allowed_mentions_count)
+        end
+
+        delete_mentions_removed_from_notifiable_text(mentioned_users)
+        create_mentions_for(mentioned_users)
+      end
     end
 
     private
+
+    # Acquires the author's mention rate limit lock when an author is present.
+    def with_author_mention_lock(&block)
+      return yield if notifiable.user.blank?
+
+      notifiable.user.rate_limiter.with_user_mention_lock(&block)
+    end
+
+    # Calculates the maximum number of mentions allowed for this notifiable under both per-post and hourly limits.
+    def allowed_mentions_count
+      rate_limiter = notifiable.user.rate_limiter
+      remaining_hourly = [
+        rate_limiter.hourly_mention_limit - rate_limiter.recent_mention_count(exclude_notifiable: notifiable),
+        0,
+      ].max
+      [rate_limiter.max_mentions_per_post, remaining_hourly].min
+    end
+
+    # Returns true if the author is spam/suspended or the notifiable has an active mascot spam reaction.
+    def notifiable_flagged_or_author_restricted?
+      return true if notifiable.user&.spam_or_suspended?
+
+      Spam::Handler.active_spam_reaction_for?(reactable: notifiable)
+    end
 
     def users_mentioned_in_text_excluding_author
       mentioned_usernames = extract_usernames_from_mentions_in_text
@@ -33,8 +65,13 @@ module Mentions
       User.registered.where(username: usernames)
     end
 
+    # Creates mentions for the given users and records the created count in the author's hourly mention cache.
     def create_mentions_for(users)
-      users.each { |user| create_mention_for(user) }
+      created_count = users.count do |user|
+        mention = create_mention_for(user)
+        mention&.persisted?
+      end
+      notifiable.user&.rate_limiter&.track_mentions(created_count, notifiable: notifiable) if created_count.positive?
     end
 
     def extract_usernames_from_mentions_in_text
@@ -79,9 +116,22 @@ module Mentions
         return
       end
 
+      # Re-runs (e.g. Articles::Updater on edit) must not re-notify users who were already mentioned.
+      return if Mention.exists?(user_id: user.id, mentionable_id: notifiable.id,
+                                mentionable_type: notifiable.class.name)
+
       # The mentionable_type is the model that created the mention, the user is the user to be mentioned.
-      mention = Mention.create(user_id: user.id, mentionable_id: notifiable.id,
-                               mentionable_type: notifiable.class.name)
+      mention = persist_mention_for(user)
+      return unless mention
+
+      # Never send a notification for a mention that failed to save; log it so failures are visible.
+      unless mention.persisted?
+        Rails.logger.warn(
+          "Mentions::CreateAll could not create mention for user #{user.id} on " \
+          "#{notifiable.class.name} #{notifiable.id}: #{mention.errors.full_messages.to_sentence}",
+        )
+        return mention
+      end
 
       # If notifiable is an Article, we need to create the notification for the mention immediately so
       # that the notification exists in the database before we attempt to create other Article-related notifications.
@@ -94,6 +144,15 @@ module Mentions
       end
 
       mention
+    end
+
+    def persist_mention_for(user)
+      Mention.transaction(requires_new: true) do
+        Mention.create(user_id: user.id, mentionable_id: notifiable.id,
+                       mentionable_type: notifiable.class.name)
+      end
+    rescue ActiveRecord::RecordNotUnique
+      nil
     end
 
     attr_reader :notifiable

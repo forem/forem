@@ -38,7 +38,7 @@
         "tags": [
           "agent_sessions"
         ],
-        "description": "Upload a new agent session.\n\n### S3 Upload Workflow:\n1. Call the S3 presign endpoint to obtain a direct upload URL for the raw session transcript file.\n2. Upload the raw transcript to S3.\n3. Send a POST request to this endpoint with the S3 key (`s3_key`) and the pre-parsed, curated JSON payload (`curated_data`).",
+        "description": "Upload a new agent session.\n\n### S3 Upload Workflow:\n1. Call the S3 presign endpoint to obtain a direct upload URL for the raw session transcript file.\n2. Upload the raw transcript to S3 with a PUT to `presigned_url`, sending exactly the returned `headers`.\n3. Send a POST request to this endpoint with the S3 key (`s3_key`) and the pre-parsed, curated JSON payload (`curated_data`).",
         "operationId": "createAgentSession",
         "parameters": [
 
@@ -149,8 +149,11 @@
         "tags": [
           "agent_sessions"
         ],
-        "description": "Generate an S3 presigned PUT URL and object key for uploading raw session transcripts directly to S3.",
+        "description": "Generate an S3 presigned PUT URL and object key for uploading raw session transcripts directly to S3.\n\n### Upload Rules:\n- Declare the exact size of the file in bytes as `content_length`. The maximum is 10485760 bytes (10MB), the same limit applied to curated session data.\n- PUT the file to `presigned_url` within 15 minutes, sending exactly the returned `headers`. The size is part of the signature, so S3 rejects a body of any other length.\n- Rate limited per user to a configurable number of URLs per configurable window (by default 20 per hour), counted whether or not a session is later created. Exceeding it returns `429` with a `Retry-After` header. Forem admins can change both values, or set the limit to 0 to disable uploads.",
         "operationId": "presignAgentSession",
+        "parameters": [
+
+        ],
         "responses": {
           "200": {
             "description": "successful",
@@ -164,11 +167,32 @@
                     },
                     "presigned_url": {
                       "type": "string"
+                    },
+                    "headers": {
+                      "type": "object",
+                      "description": "Headers to send with the PUT to presigned_url. Each is part of the signature.",
+                      "properties": {
+                        "Content-Type": {
+                          "type": "string"
+                        },
+                        "Content-Length": {
+                          "type": "string"
+                        },
+                        "x-amz-acl": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "Content-Type",
+                        "Content-Length",
+                        "x-amz-acl"
+                      ]
                     }
                   },
                   "required": [
                     "s3_key",
-                    "presigned_url"
+                    "presigned_url",
+                    "headers"
                   ]
                 }
               }
@@ -177,9 +201,36 @@
           "401": {
             "description": "unauthorized"
           },
+          "422": {
+            "description": "missing or too large content_length"
+          },
+          "429": {
+            "description": "too many requests"
+          },
           "503": {
             "description": "service unavailable"
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "content_length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10485760,
+                    "description": "Exact size of the raw transcript in bytes."
+                  }
+                },
+                "required": [
+                  "content_length"
+                ]
+              }
+            }
+          },
+          "description": "Size of the file to upload."
         }
       }
     },
@@ -566,7 +617,7 @@
         "tags": [
           "articles"
         ],
-        "description": "This endpoint allows the client to create a new article.\n\n\"Articles\" are all the posts that users create on DEV/Forem that typically show up in the feed. They can be a blog post, a discussion question, a help thread etc. but are referred to as articles within the code.\n\n### Body Parameter Tips:\n- **title**: A compelling and descriptive title for the article.\n- **body_markdown**: The main text of the article in Markdown format. You can use standard Markdown as well as Forem-specific Liquid tags (e.g., `{% embed ... %}`). You can also include YAML front matter at the very beginning of the markdown to specify metadata such as tags, series, and cover image.\n- **published**: Set to `true` to immediately publish the article and make it visible in feeds. Set to `false` (default) to save it as a draft.\n- **tags**: An array of up to 4 tag strings, e.g. `['ruby', 'rails']`. Tags help categorize your post and improve discoverability.\n- **series**: Group articles together by specifying a series name. If the series does not exist, it will be created.\n- **main_image**: Absolute URL of the cover image for the article. Use `POST /api/images` to upload an image, or `POST /api/images/generate` to generate one, and get back a URL to use here or in `body_markdown`.\n- **canonical_url**: If this post was originally published elsewhere, specify the canonical URL to maintain SEO integrity.\n- **description**: A short summary of the article used for previews and SEO meta description.\n- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`).",
+        "description": "This endpoint allows the client to create a new article.\n\n\"Articles\" are all the posts that users create on DEV/Forem that typically show up in the feed. They can be a blog post, a discussion question, a help thread etc. but are referred to as articles within the code.\n\n### Body Parameter Tips:\n- **title**: A compelling and descriptive title for the article.\n- **body_markdown**: The main text of the article in Markdown format. You can use standard Markdown as well as Forem-specific Liquid tags (e.g., `{% embed ... %}`). You can also include YAML front matter at the very beginning of the markdown to specify metadata such as tags, series, and cover image.\n- **published**: Set to `true` to immediately publish the article and make it visible in feeds. Set to `false` (default) to save it as a draft.\n- **tags**: An array of up to 4 tag strings, e.g. `['ruby', 'rails']`. Tags help categorize your post and improve discoverability.\n- **series**: Group articles together by specifying a series name. If the series does not exist, it will be created.\n- **main_image**: Absolute URL of the cover image for the article. Use `POST /api/images` to upload an image, or `POST /api/images/generate` to generate one, and get back a URL to use here or in `body_markdown`.\n- **canonical_url**: If this post was originally published elsewhere, specify the canonical URL to maintain SEO integrity.\n- **description**: A short summary of the article used for previews and SEO meta description.\n- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Omitting it records `not_disclosed`; an unrecognized value returns `422`. Ignored when the Forem has AI disclosure turned off.",
         "operationId": "createArticle",
         "parameters": [
 
@@ -601,7 +652,7 @@
         "tags": [
           "articles"
         ],
-        "description": "This endpoint allows the client to retrieve a list of articles.\n\n\"Articles\" are all the posts that users create on DEV/Forem that typically show up in the feed. They can be a blog post, a discussion question, a help thread etc. but are referred to as articles within the code.\n\nBy default it will return featured, published articles ordered by descending popularity.\n\nIt supports pagination, each page will contain `30` articles by default.\n\n### Query Parameter Usage Tips:\n- **Filtering by Tags**:\n  - Use `tag` to filter articles containing a single exact tag (e.g. `tag=discuss`).\n  - Use `tags` to retrieve articles containing *any* of the comma-separated list of tags (e.g. `tags=javascript,css`).\n  - Use `tags_exclude` to filter out articles containing any of the comma-separated list of tags (e.g. `tags_exclude=node,java`).\n- **Filtering by User / Organization**:\n  - Use `username` to retrieve articles belonging to a specific User or Organization. Articles are returned in reverse chronological publication order.\n- **State Options**:\n  - Use `state=fresh` to fetch fresh articles.\n  - Use `state=rising` to fetch rising/trending articles.\n  - Combine `state=all` with `username` to fetch up to `1000` articles (both published and unpublished) from that user/organization in a single page.\n- **Top / Popularity**:\n  - Use `top=N` to return the most popular articles published in the last `N` days (e.g. `top=7` for top articles of the week, `top=30` for top of the month). This parameter can be combined with `tag` to find top articles in a specific niche.\n- **Collections**:\n  - Use `collection_id` to retrieve articles belonging to a specific collection/series, sorted chronologically.",
+        "description": "This endpoint allows the client to retrieve a list of articles.\n\n\"Articles\" are all the posts that users create on DEV/Forem that typically show up in the feed. They can be a blog post, a discussion question, a help thread etc. but are referred to as articles within the code.\n\nBy default it will return featured, published articles ordered by descending popularity.\n\nIt supports pagination, each page will contain `30` articles by default.\n\n### Query Parameter Usage Tips:\n- **Filtering by Tags**:\n  - Use `tag` to filter articles containing a single exact tag (e.g. `tag=discuss`).\n  - Use `tags` to retrieve articles containing *any* of the comma-separated list of tags (e.g. `tags=javascript,css`).\n  - Use `tags_exclude` to filter out articles containing any of the comma-separated list of tags (e.g. `tags_exclude=node,java`).\n- **Filtering by User / Organization**:\n  - Use `username` to retrieve articles belonging to a specific User or Organization. Articles are returned in reverse chronological publication order.\n- **State Options**:\n  - Use `state=fresh` to fetch fresh articles.\n  - Use `state=rising` to fetch rising/trending articles.\n  - Combine `state=all` with `username` to fetch up to `1000` articles (both published and unpublished) from that user/organization in a single page.\n- **Top / Popularity**:\n  - Use `top=N` to return the most popular articles published in the last `N` days (e.g. `top=7` for top articles of the week, `top=30` for top of the month). This parameter can be combined with `tag` to find top articles in a specific niche.\n- **Collections**:\n  - Use `collection_id` to retrieve articles belonging to a specific collection/series, sorted chronologically.\n- **Pagination Limits**:\n  - Unauthenticated requests are limited to `page <= 1000` and a maximum pagination offset (`(page - 1) * per_page`) of `30000`. Provide a valid `api-key` header to paginate deeper.",
         "operationId": "getArticles",
         "parameters": [
           {
@@ -669,11 +720,12 @@
             "name": "top",
             "in": "query",
             "required": false,
-            "description": "Using this parameter will allow the client to return the most popular articles\nin the last `N` days.\n`top` indicates the number of days since publication of the articles returned.\nThis param can be used in conjuction with `tag`.",
+            "description": "Using this parameter will allow the client to return the most popular articles\nin the last `N` days (clamped to a maximum of `730` days).\n`top` indicates the number of days since publication of the articles returned.\nThis param can be used in conjuction with `tag`.",
             "schema": {
               "type": "integer",
               "format": "int32",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 730
             },
             "example": 2
           },
@@ -715,7 +767,7 @@
         "tags": [
           "articles"
         ],
-        "description": "This endpoint allows the client to search for articles.\n\n### Search Guidance:\n- **q**: The search query term. Matches against article titles, tags, and body content.\n- **top**: Restricts search results to articles published within the last `N` days.\n- **page** & **per_page**: Standard pagination support. Use this to display results sequentially on a search results page.",
+        "description": "This endpoint allows the client to search for articles.\n\n### Search Guidance:\n- **q**: The search query term. Matches against article titles, tags, and body content.\n- **top**: Restricts search results to articles published within the last `N` days.\n- **page** & **per_page**: Standard pagination support. Unauthenticated requests are limited to `page <= 1000` and a maximum pagination offset (`(page - 1) * per_page`) of `30000`; provide a valid `api-key` header to paginate deeper.",
         "operationId": "searchArticles",
         "parameters": [
           {
@@ -731,9 +783,11 @@
             "name": "top",
             "in": "query",
             "required": false,
-            "description": "Restricts search results to articles published within the last `N` days.",
+            "description": "Restricts search results to articles published within the last `N` days (clamped to a maximum of `730` days).",
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 730
             }
           },
           {
@@ -781,7 +835,7 @@
         "tags": [
           "articles"
         ],
-        "description": "This endpoint allows the client to retrieve a list of articles ordered strictly by descending publication date.\n\n### Usage Tips:\n- Bypasses all Forem/DEV feed personalization and popularity algorithms.\n- Ideal for building RSS feeds, chronological timelines, or \"latest posts\" widgets.\n- Supports standard `page` and `per_page` query parameters.",
+        "description": "This endpoint allows the client to retrieve a list of articles ordered strictly by descending publication date.\n\n### Usage Tips:\n- Bypasses all Forem/DEV feed personalization and popularity algorithms.\n- Ideal for building RSS feeds, chronological timelines, or \"latest posts\" widgets.\n- Supports standard `page` and `per_page` query parameters. Unauthenticated requests are limited to `page <= 1000` and a maximum pagination offset (`(page - 1) * per_page`) of `30000`; provide a valid `api-key` header to paginate deeper.",
         "operationId": "getLatestArticles",
         "parameters": [
           {
@@ -854,7 +908,7 @@
         "tags": [
           "articles"
         ],
-        "description": "This endpoint allows the client to update an existing article by its unique numerical `id`.\n\n### Authorization Constraints:\n- The API key provided must belong to the author of the article, an admin of the article's organization, or a site admin.\n- Edits by anyone other than the author are recorded in the audit log.\n- Returns `404` if the article does not exist or the API key's user may not edit it.\n- Supports updating individual fields such as `title`, `body_markdown`, `published`, `tags`, `ai_disclosure_level`, etc.\n- Setting `published: false` on an already published article will revert it to draft status.",
+        "description": "This endpoint allows the client to update an existing article by its unique numerical `id`.\n\n### Authorization Constraints:\n- The API key provided must belong to the author of the article, an admin of the article's organization, or a site admin.\n- Edits by anyone other than the author are recorded in the audit log.\n- Returns `404` if the article does not exist or the API key's user may not edit it.\n- Supports updating individual fields such as `title`, `body_markdown`, `published`, `tags`, `ai_disclosure_level`, etc.\n- An unrecognized `ai_disclosure_level` returns `422` (allowed: `not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`).\n- Setting `published: false` on an already published article will revert it to draft status.",
         "operationId": "updateArticle",
         "parameters": [
           {
@@ -1631,7 +1685,7 @@
         "tags": [
           "badge_achievements"
         ],
-        "description": "Award a badge to a user. Requires administrator privileges.\n\n### Integration Tips:\n- **user_id**: The numeric ID of the user receiving the badge.\n- **badge_id**: The numeric ID of the badge being awarded.\n- **rewarding_context_message_markdown**: Optional personalized message shown in the notification or profile feed to explain why the user was awarded the badge.\n- **metadata**: Optional key/value data stored with the achievement for context.\n- If the badge cannot be awarded more than once and the user already holds it, the request is rejected with `409 Conflict`, and the conflicting `achievement_id` is included in the response. A `422` is returned for other request errors.",
+        "description": "Award a badge to a user. Requires administrator privileges.  Successful writes log `api_badge_achievement_create` with the actor and target ids in the admin API audit log.\n\n### Integration Tips:\n- **user_id**: The numeric ID of the user receiving the badge.\n- **badge_id**: The numeric ID of the badge being awarded.\n- **rewarding_context_message_markdown**: Optional personalized message shown in the notification or profile feed to explain why the user was awarded the badge.\n- **metadata**: Optional key/value data stored with the achievement for context.\n- If the badge cannot be awarded more than once and the user already holds it, the request is rejected with `409 Conflict`, and the conflicting `achievement_id` is included in the response. A `422` is returned for other request errors.",
         "parameters": [
 
         ],
@@ -1751,7 +1805,7 @@
         "tags": [
           "badge_achievements"
         ],
-        "description": "Revoke a badge award by deleting the badge achievement. Requires administrator privileges.",
+        "description": "Revoke a badge award by deleting the badge achievement. Requires administrator privileges.  Successful writes log `api_badge_achievement_destroy` with the actor and target ids in the admin API audit log.",
         "parameters": [
           {
             "name": "id",
@@ -1809,7 +1863,7 @@
         "tags": [
           "badges"
         ],
-        "description": "Create a new badge. Requires administrator privileges.\n\n### Body Parameter Guidelines:\n- **title**: Unique name for the badge.\n- **description**: Text explanation of the achievement.\n- **remote_badge_image_url**: Public URL to an image asset (PNG, GIF, or SVG) representing the badge icon.\n- **allow_multiple_awards**: Set to `true` if a user can earn the same badge multiple times (e.g. weekly challenges).",
+        "description": "Create a new badge. Requires administrator privileges.  Successful writes log `api_badge_create` with the actor and target ids in the admin API audit log.\n\n### Body Parameter Guidelines:\n- **title**: Unique name for the badge.\n- **description**: Text explanation of the achievement.\n- **remote_badge_image_url**: Public URL to an image asset (PNG, GIF, or SVG) representing the badge icon.\n- **allow_multiple_awards**: Set to `true` if a user can earn the same badge multiple times (e.g. weekly challenges).",
         "parameters": [
 
         ],
@@ -1900,7 +1954,7 @@
         "tags": [
           "badges"
         ],
-        "description": "Update badge details (title, description, credits awarded, etc.) by unique ID. Requires administrator privileges.",
+        "description": "Update badge details (title, description, credits awarded, etc.) by unique ID. Requires administrator privileges.  Successful writes log `api_badge_update` with the actor and target ids in the admin API audit log.",
         "parameters": [
           {
             "name": "id",
@@ -1959,7 +2013,7 @@
         "tags": [
           "badges"
         ],
-        "description": "Delete a badge configuration from the system by ID. Requires administrator privileges.",
+        "description": "Delete a badge configuration from the system by ID. Requires administrator privileges.  Successful writes log `api_badge_destroy` with the actor and target ids in the admin API audit log.",
         "parameters": [
           {
             "name": "id",
@@ -1975,6 +2029,147 @@
           "204": {
             "description": "no content"
           }
+        }
+      }
+    },
+    "/api/billboard_campaigns": {
+      "get": {
+        "summary": "Billboard campaigns",
+        "tags": [
+          "billboard_campaigns"
+        ],
+        "description": "Retrieve a paginated list of billboard campaigns. Requires Billboard admin privileges.",
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BillboardCampaign"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a billboard campaign",
+        "tags": [
+          "billboard_campaigns"
+        ],
+        "description": "Create a billboard campaign to group billboards under shared delivery caps, an optional end date,\n        and an automated `ideal_daily_impressions` titration target.",
+        "parameters": [
+
+        ],
+        "responses": {
+          "201": {
+            "description": "A billboard campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillboardCampaign"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "422": {
+            "description": "unprocessable"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillboardCampaign"
+              }
+            }
+          },
+          "description": "Billboard campaign parameters."
+        }
+      }
+    },
+    "/api/billboard_campaigns/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "description": "The ID of the billboard campaign.",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "get": {
+        "summary": "A billboard campaign",
+        "tags": [
+          "billboard_campaigns"
+        ],
+        "description": "Retrieve a single billboard campaign by ID. Requires Billboard admin privileges.",
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillboardCampaign"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "not found"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update a billboard campaign",
+        "tags": [
+          "billboard_campaigns"
+        ],
+        "description": "Update a billboard campaign's name, caps, end date, or `ideal_daily_impressions` titration target.\n        Modifying a campaign that governs an approved or Event-owned billboard requires the `modify_approved`\n        Billboard sub-permission. Saving an already-expired `expires_at` or a cap already reached by the\n        campaign's billboards immediately unapproves all approved member billboards and purges affected caches.",
+        "parameters": [
+
+        ],
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillboardCampaign"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "403": {
+            "description": "missing sub-permissions"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillboardCampaign"
+              }
+            }
+          },
+          "description": "Billboard campaign parameters."
         }
       }
     },
@@ -2009,7 +2204,7 @@
         "tags": [
           "billboards"
         ],
-        "description": "Create a new billboard.\n\n        ### Parameter Options & Tips:\n        - **body_markdown**: The HTML/Markdown advertisement copy.\n        - **placement_area**: Target region in layouts (e.g. `post_comments` below comments, `sidebar` in sidebars, `home_feed` between posts).\n        - **display_to**: Cohort target rules (e.g. `all` for everyone, `logged_in`, `guests`, or customized segments).\n        - **target_geolocations**: Comma-separated ISO codes for country/region targeting.\n        - **approved** & **published**: Set to `true` to activate billboard rotation instantly.",
+        "description": "Create a new billboard.  Successful writes log `api_billboard_create` with the actor and target ids in the admin API audit log.\n\n        ### Parameter Options & Tips:\n        - **body_markdown**: The HTML/Markdown advertisement copy.\n        - **placement_area**: Target region in layouts (e.g. `post_comments` below comments, `sidebar` in sidebars, `home_feed` between posts).\n        - **display_to**: Cohort target rules (e.g. `all` for everyone, `logged_in`, `guests`, or customized segments).\n        - **target_geolocations**: Comma-separated ISO codes for country/region targeting.\n        - **approved** & **published**: Set to `true` to activate billboard rotation instantly.\n\n        ### Restricted Billboard admins:\n        A Billboard admin whose grant has restricted sub-permissions gets a 403 naming what is missing when the\n        request would approve or publish a billboard without the `approve` or `publish` sub-permission.",
         "parameters": [
 
         ],
@@ -2029,6 +2224,9 @@
           },
           "401": {
             "description": "unauthorized"
+          },
+          "403": {
+            "description": "missing sub-permissions"
           },
           "422": {
             "description": "unprocessable"
@@ -2087,7 +2285,7 @@
         "tags": [
           "billboards"
         ],
-        "description": "Update an existing billboard's configurations.\n\n        ### Integration Guidance:\n        - Allows changing placement area, geolocations, target segments, or text copy.\n        - Updating an active billboard takes effect instantly in the layout delivery cache.",
+        "description": "Update an existing billboard's configurations.  Successful writes log `api_billboard_update` with the actor and target ids in the admin API audit log.\n\n        ### Integration Guidance:\n        - Allows changing placement area, geolocations, target segments, or text copy.\n        - Updating an active billboard takes effect instantly in the layout delivery cache.\n\n        ### Restricted Billboard admins:\n        A Billboard admin whose grant has restricted sub-permissions gets a 403 naming what is missing when the\n        update would approve or publish the billboard, or change one that is already approved, without the\n        matching sub-permission (`approve`, `publish` or `modify_approved`). Unpublishing or unapproving a\n        billboard never needs a sub-permission.",
         "parameters": [
           {
             "name": "id",
@@ -2115,6 +2313,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "missing sub-permissions"
           },
           "404": {
             "description": "not found"
@@ -2144,7 +2345,7 @@
         "tags": [
           "billboards"
         ],
-        "description": "Remove a billboard from active rotation by unpublishing it.\n\n        ### Usage:\n        - Instantly disables display across all pages while keeping the configuration stored in the database for later reactivations or historical reporting.",
+        "description": "Remove a billboard from active rotation by unpublishing it.  Successful writes log `api_billboard_unpublish` with the actor and target ids in the admin API audit log.\n\n        ### Usage:\n        - Instantly disables display across all pages while keeping the configuration stored in the database for later reactivations or historical reporting.",
         "parameters": [
           {
             "name": "id",
@@ -2250,7 +2451,9 @@
                       "post_comments_mid",
                       "digest_first",
                       "digest_second",
-                      "external_feed"
+                      "external_feed",
+                      "agent_post",
+                      "agent_page"
                     ],
                     "nullable": true
                   },
@@ -3007,7 +3210,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`).",
+        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.",
         "operationId": "getEvents",
         "parameters": [
           {
@@ -3021,8 +3224,49 @@
                 "live_stream",
                 "takeover",
                 "other",
-                "challenge"
+                "challenge",
+                "meetup",
+                "conference"
               ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Set to `top_level` to return only root events.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "top_level"
+              ]
+            }
+          },
+          {
+            "name": "members",
+            "in": "query",
+            "required": false,
+            "description": "Set to `true` to expand `sub_events`, `parent_events`, and `schedule`.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "parent_event_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter to sub-events belonging to the given parent event ID.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "child_event_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter to parent events containing the given sub-event ID.",
+            "schema": {
+              "type": "integer"
             }
           }
         ],
@@ -3047,7 +3291,7 @@
         "tags": [
           "events"
         ],
-        "description": "Create a new event. Requires administrator privileges.",
+        "description": "Create a new event. Requires administrator privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to link hierarchy relationships atomically.\n\nSuccessful writes log `api_event_create` with the actor and target ids in the admin API audit log.",
         "operationId": "createEvent",
         "parameters": [
 
@@ -3085,7 +3329,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a single event by ID.",
+        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.",
         "operationId": "getEventById",
         "parameters": [
           {
@@ -3116,7 +3360,7 @@
         "tags": [
           "events"
         ],
-        "description": "Update an existing event. Requires administrator privileges.",
+        "description": "Update an existing event. Requires administrator privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to synchronize hierarchy relationships atomically.\n\nSuccessful writes log `api_event_update` with the actor and target ids in the admin API audit log.",
         "operationId": "updateEvent",
         "parameters": [
           {
@@ -3157,7 +3401,7 @@
         "tags": [
           "events"
         ],
-        "description": "Delete an event. Requires administrator privileges.",
+        "description": "Delete an event. Requires administrator privileges.\n\nSuccessful writes log `api_event_destroy` with the actor and target ids in the admin API audit log.",
         "operationId": "deleteEvent",
         "parameters": [
           {
@@ -3173,6 +3417,168 @@
         "responses": {
           "204": {
             "description": "Event deleted"
+          }
+        }
+      }
+    },
+    "/api/events/{event_id}/memberships": {
+      "get": {
+        "summary": "Retrieve event hierarchy memberships and schedule",
+        "tags": [
+          "events"
+        ],
+        "security": [
+
+        ],
+        "description": "Retrieve an event's parent events, sub-events, and live/upcoming/past schedule hero resolution.",
+        "operationId": "getEventMemberships",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event hierarchy memberships",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventMembershipsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Attach a sub-event to a parent event",
+        "tags": [
+          "events"
+        ],
+        "description": "Attach an existing event as a sub-event of the given parent event. Requires administrator privileges.\nEnforces self-reference, duplicate, cycle, and maximum depth safeguards.\n\nSuccessful writes log `api_event_membership_create` in the admin API audit log.",
+        "operationId": "createEventMembership",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the parent event.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Event membership created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventMembership"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventMembershipInput"
+              }
+            }
+          },
+          "description": "Sub-event membership attributes."
+        }
+      }
+    },
+    "/api/events/{event_id}/memberships/{id}": {
+      "patch": {
+        "summary": "Update a sub-event membership",
+        "tags": [
+          "events"
+        ],
+        "description": "Update ordering, track/role label, or featured flag on a sub-event membership. Requires administrator privileges.\n\nSuccessful writes log `api_event_membership_update` in the admin API audit log.",
+        "operationId": "updateEventMembership",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the parent event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event membership.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event membership updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventMembership"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventMembershipInput"
+              }
+            }
+          },
+          "description": "Updated membership attributes."
+        }
+      },
+      "delete": {
+        "summary": "Detach a sub-event from a parent event",
+        "tags": [
+          "events"
+        ],
+        "description": "Remove the membership link between a parent event and a sub-event without deleting either event. Requires administrator privileges.\n\nSuccessful writes log `api_event_membership_destroy` in the admin API audit log.",
+        "operationId": "deleteEventMembership",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the parent event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event membership.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Event membership deleted"
           }
         }
       }
@@ -3650,6 +4056,356 @@
         }
       }
     },
+    "/api/organizations/{organization_id}/article_analytics": {
+      "get": {
+        "summary": "Export article analytics for an organization",
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "getOrganizationArticleAnalytics",
+        "description": "Requires the org_article_analytics organization feature and active membership. Members and admins can export published organization posts with stored lifetime counters. This includes article identifiers, URLs, page views, public reactions and comments. Counters are eventual lifetime totals. updated_at describes the article and is not a cursor for metric changes. Results use the current subforem and ID order. Page size is capped at 100 and page depth at 1000. Pass start and end together (YYYY-MM-DD, UTC, inclusive, at most 90 days) to add a daily series to each article with page views, comments and reactions by category, including reading list saves (counts only). reactions.total includes saves, as in the historical analytics endpoint. Days without activity are returned with zero counts. Daily values come from eventual rollups, so recent days may still be revised. An article whose rollup has not been built yet returns zeros for every day even if it had activity, and its past days can change once the rollup is first populated. Independent posts that mention the organization are excluded. Responses are never cached.",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "description": "First day of the daily series (YYYY-MM-DD). Requires end.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-01"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "description": "Last day of the daily series (YYYY-MM-DD), at most 89 days after start. Requires start.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-31"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization article metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "title",
+                      "path",
+                      "url",
+                      "user_id",
+                      "organization_id",
+                      "published_at",
+                      "updated_at",
+                      "page_views_count",
+                      "public_reactions_count",
+                      "comments_count"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "user_id": {
+                        "type": "integer"
+                      },
+                      "organization_id": {
+                        "type": "integer"
+                      },
+                      "published_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "updated_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "page_views_count": {
+                        "type": "integer"
+                      },
+                      "public_reactions_count": {
+                        "type": "integer"
+                      },
+                      "comments_count": {
+                        "type": "integer"
+                      },
+                      "daily": {
+                        "type": "array",
+                        "description": "Present only when start and end are given.",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "date",
+                            "page_views",
+                            "comments",
+                            "reactions"
+                          ],
+                          "properties": {
+                            "date": {
+                              "type": "string",
+                              "format": "date"
+                            },
+                            "page_views": {
+                              "type": "integer"
+                            },
+                            "comments": {
+                              "type": "integer"
+                            },
+                            "reactions": {
+                              "type": "object",
+                              "required": [
+                                "total",
+                                "like",
+                                "readinglist",
+                                "unicorn",
+                                "exploding_head",
+                                "raised_hands",
+                                "fire"
+                              ],
+                              "properties": {
+                                "total": {
+                                  "type": "integer"
+                                },
+                                "like": {
+                                  "type": "integer"
+                                },
+                                "readinglist": {
+                                  "type": "integer"
+                                },
+                                "unicorn": {
+                                  "type": "integer"
+                                },
+                                "exploding_head": {
+                                  "type": "integer"
+                                },
+                                "raised_hands": {
+                                  "type": "integer"
+                                },
+                                "fire": {
+                                  "type": "integer"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Organization membership or feature access required"
+          },
+          "422": {
+            "description": "Invalid date range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "status"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "example": 422
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization not found"
+          }
+        }
+      }
+    },
+    "/api/organizations/{organization_id}/article_reactions": {
+      "get": {
+        "summary": "List reactions on an organization's articles",
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "getOrganizationArticleReactions",
+        "description": "Requires the org_article_reactions organization feature and organization admin access. Lists public reactions on the organization's published articles in the current subforem, newest first (created_at, then id). Reading list saves and privileged moderation reactions are never included. Results reflect current reactions, not an event log: removed reactions and reactions from deleted users disappear. Page size is capped at 100 (blank or non-positive values use 30); pages past 1000 return an empty array. Responses are never cached.",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "article_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Only reactions on this article; must be a positive integer, otherwise 422. Articles outside the organization return no results."
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only reactions created at or after this RFC 3339 timestamp, which must include a UTC offset (for example 2026-11-18T00:00:00Z)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Article reactions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "article_id",
+                      "category",
+                      "created_at",
+                      "user"
+                    ],
+                    "properties": {
+                      "article_id": {
+                        "type": "integer"
+                      },
+                      "category": {
+                        "type": "string"
+                      },
+                      "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "user": {
+                        "type": "object",
+                        "required": [
+                          "user_id",
+                          "username",
+                          "name",
+                          "github_username",
+                          "twitter_username"
+                        ],
+                        "properties": {
+                          "user_id": {
+                            "type": "integer"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "github_username": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "twitter_username": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Organization admin access or feature access required"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid since timestamp or article_id"
+          }
+        }
+      }
+    },
     "/api/organizations/{username}": {
       "get": {
         "summary": "An organization (by username)",
@@ -3730,6 +4486,49 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/organizations/{organization_id_or_username}/listings": {
+      "get": {
+        "summary": "Organization's listings",
+        "tags": [
+          "organizations",
+          "listings"
+        ],
+        "security": [
+
+        ],
+        "description": "This endpoint has been retired and always returns an empty array for an existing organization.\n\n### Path Parameter Options:\n- **organization_id_or_username**: Supports either the organization's numerical ID or its string username (slug).",
+        "operationId": "getOrgListings",
+        "parameters": [
+          {
+            "name": "organization_id_or_username",
+            "in": "path",
+            "required": true,
+            "description": "The organization's numerical ID or string username.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An Organization's listings (with ID)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
                   }
                 }
               }
@@ -3982,7 +4781,7 @@
         "tags": [
           "pages"
         ],
-        "description": "Retrieve details for all Page objects in the system.\n\n        ### Pages Overview:\n        - Pages are custom static or dynamic views hosted on the Forem instance.\n        - Publicly visible unless restricted.\n        - Helpful for building custom menus, rendering site policies, or embedding custom forms.",
+        "description": "Retrieve details for all Page objects in the system.\n\n        ### Pages Overview:\n        - Pages are custom static or dynamic views hosted on the Forem instance.\n        - Publicly visible unless restricted; pages belonging to unpublished events require page or event admin authentication.\n        - Helpful for building custom menus, rendering site policies, or embedding custom forms.\n        - Embed-only HTML pages (`template: \"embed_html\"`) are never included in this listing.\n\n        ### Organization embed pages:\n        Pass `kind=embed` with `organization_id` to list that organization's embed-only HTML pages instead, ordered by creation and including `body_html`, so a client can compare content before updating. This requires authentication as a site page admin, or, when the organization pages feature is enabled for the organization, as one of its admins or a holder of the `Resource Admin: OrganizationPageManagement` role. Other callers receive `401`, and responses are sent with `Cache-Control: private, no-store`.",
         "parameters": [
           {
             "name": "organization_id",
@@ -3992,6 +4791,28 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "event_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter pages belonging to a specific event ID, ordered by position.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Set to `embed` with `organization_id` to list the organization's embed-only HTML pages. Requires authorization.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "embed"
+              ]
             }
           }
         ],
@@ -4008,6 +4829,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "unauthorized embed page listing"
           }
         }
       },
@@ -4016,7 +4840,7 @@
         "tags": [
           "pages"
         ],
-        "description": "Create a new custom page. Requires site administrative privileges, or organization admin privileges for the specified `organization_id` (when the organization pages feature is enabled).\n\n        ### Body Parameter Guidelines:\n        - **title**: Heading displayed at the top of the page.\n        - **slug**: URL path identifier. Must be unique and URL-safe. For organization pages, scoped under `{org_slug}/{suffix}` (with the first page defaulting to `{org_slug}/readme`).\n        - **body_markdown**: Content written in Markdown format.\n        - **body_json**: Optional JSON payload for API-consumed/structured data pages.\n        - **is_top_level_path**: Set to `true` to serve the page directly at the root (e.g. `/{slug}`) instead of under the default namespace `/page/{slug}`. Use with caution to avoid namespace collisions with core Forem paths.\n        - **template**: Layout styling options (`contained` or custom layouts). Organization pages always use `full_within_layout`.\n        - **organization_id**: Optional ID of the organization this page belongs to.\n        - **position**: Optional display order position for organization pages.",
+        "description": "Create a new custom page. Requires site administrative privileges, or organization admin privileges for the specified `organization_id` (when the organization pages feature is enabled). Holders of the `Resource Admin: OrganizationPageManagement` role can also create pages of any organization with the organization pages feature enabled, without being a member; those writes add `via` and `organization_id` to the audit log entry.  Successful writes log `api_page_create` with the actor and target ids in the admin API audit log.\n\n        ### Body Parameter Guidelines:\n        - **title**: Heading displayed at the top of the page.\n        - **slug**: URL path identifier. Must be unique and URL-safe. For organization pages, scoped under `{org_slug}/{suffix}` (with the first page defaulting to `{org_slug}/readme`). For event pages, scoped under `events/{event_name_slug}/{event_variation_slug}/{suffix}` (with `.../readme` acting as the optional Showcase/README landing view).\n        - **body_markdown**: Content written in Markdown format.\n        - **body_json**: Optional JSON payload for API-consumed/structured data pages.\n        - **is_top_level_path**: Set to `true` to serve the page directly at the root (e.g. `/{slug}`) instead of under the default namespace `/page/{slug}`. Use with caution to avoid namespace collisions with core Forem paths.\n        - **template**: Layout styling options (`contained` or custom layouts). Organization Markdown pages always use `full_within_layout`; send `embed_html` to create an organization embed page (see below).\n        - **organization_id**: Optional ID of the organization this page belongs to.\n        - **event_id**: Optional ID of the event this page belongs to.\n        - **position**: Optional display order position for organization or event pages.\n        - **show_in_navigation**: Whether the page appears in organization or event tabs. Defaults to true. Only non-Showcase organization or event pages can set false. Hidden pages remain public at their URL and through the API.\n\n        ### Organization embed pages:\n        Send `template: \"embed_html\"` with `organization_id` to create an embed-only HTML page, served only inside sandboxed iframes through `{% embed %}`. The same callers who manage the organization's pages can create one, and site page admins must supply `organization_id` too.\n        - Only `title`, `description`, `body_html` and `slug` (or `slug_suffix`) are used. The slug is always `{org_slug}/embed/{suffix}`, and either the suffix or the full slug is accepted.\n        - `body_html` is stored as is and never rendered as Markdown or Liquid. It must be at most 256 KB and stay within the HTML nesting depth and element count limits.\n        - An organization can have at most 50 embed pages.\n        - The template is fixed at creation: an embed page can never become a Markdown page, and a Markdown page can never become an embed page.",
         "parameters": [
 
         ],
@@ -4051,7 +4875,15 @@
                   },
                   "body_markdown": {
                     "type": "string",
-                    "description": "The text (in markdown) of the page (required)"
+                    "description": "The text (in markdown) of the page (required unless the template is embed_html)"
+                  },
+                  "body_html": {
+                    "type": "string",
+                    "description": "For embed_html organization pages, the HTML document (required for them)"
+                  },
+                  "slug_suffix": {
+                    "type": "string",
+                    "description": "For organization pages, the part of the slug after the organization prefix"
                   },
                   "body_json": {
                     "type": "string",
@@ -4066,10 +4898,20 @@
                     "format": "int64",
                     "description": "The ID of the organization the page belongs to"
                   },
+                  "event_id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "The ID of the event the page belongs to"
+                  },
                   "position": {
                     "type": "integer",
                     "format": "int32",
                     "description": "Display order position for organization pages"
+                  },
+                  "show_in_navigation": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether the page appears in organization tabs. Defaults to true. Only non-Showcase organization pages can set false. Hidden pages remain public at their URL and through the API."
                   },
                   "template": {
                     "type": "string",
@@ -4079,7 +4921,8 @@
                       "nav_bar_included",
                       "json",
                       "css",
-                      "txt"
+                      "txt",
+                      "embed_html"
                     ],
                     "default": "contained",
                     "description": "Controls what kind of layout the page is rendered in"
@@ -4101,7 +4944,7 @@
         "tags": [
           "pages"
         ],
-        "description": "Retrieve details for a single Page object specified by ID.",
+        "description": "Retrieve details for a single Page object specified by ID. Embed-only HTML pages (`template: \"embed_html\"`) return `404` unless the caller is authenticated and may manage the organization's pages (see `GET /api/pages` with `kind=embed`).",
         "parameters": [
           {
             "name": "id",
@@ -4134,7 +4977,7 @@
         "tags": [
           "pages"
         ],
-        "description": "Update an existing page's details by ID. Requires site administrative privileges, or organization admin privileges for pages belonging to an organization.",
+        "description": "Update an existing page's details by ID. `show_in_navigation` controls organization tabs only. Hidden pages remain public at their URL and through the API. Only non-Showcase organization pages can set it to false. Requires site administrative privileges, or organization admin privileges for pages belonging to an organization. Holders of the `Resource Admin: OrganizationPageManagement` role can also update pages of any organization with the organization pages feature enabled, without being a member; those writes add `via` and `organization_id` to the audit log entry. For embed-only HTML pages, only `title`, `description`, `body_html` and `slug` (or `slug_suffix`) are used, the slug stays under `{org_slug}/embed/`, and changing `template` returns `422`; callers who cannot manage the organization's pages receive `404`.  Successful writes log `api_page_update` with the actor and target ids in the admin API audit log.",
         "parameters": [
           {
             "name": "id",
@@ -4183,7 +5026,7 @@
         "tags": [
           "pages"
         ],
-        "description": "Delete a custom page from the system by ID. Requires site administrative privileges, or organization admin privileges for pages belonging to an organization.",
+        "description": "Delete a custom page from the system by ID, including organization embed-only HTML pages. Requires site administrative privileges, or organization admin privileges for pages belonging to an organization. The `Resource Admin: OrganizationPageManagement` role cannot delete pages.  Successful writes log `api_page_destroy` with the actor and target ids in the admin API audit log.",
         "parameters": [
           {
             "name": "id",
@@ -4224,7 +5067,7 @@
         "tags": [
           "pages"
         ],
-        "description": "Render a page's Markdown (including organization Liquid tags when `organization_id` is supplied) into HTML without saving it.",
+        "description": "Render a page's Markdown (including organization Liquid tags when `organization_id` is supplied) into HTML without saving it. Requires site administrative privileges, or, for the supplied `organization_id` when the organization pages feature is enabled, organization admin privileges or the `Resource Admin: OrganizationPageManagement` role.",
         "operationId": "previewPage",
         "parameters": [
 
@@ -4715,6 +5558,156 @@
             }
           },
           "description": "Updated list parameters."
+        }
+      }
+    },
+    "/api/related_articles": {
+      "get": {
+        "summary": "Discover public community articles",
+        "tags": [
+          "articles"
+        ],
+        "operationId": "getRelatedArticles",
+        "description": "Requires active membership and the org_related_articles feature for organization_id. Query supports up to five comma-separated alternative names and date bounds. In keyword matching, a name of several words matches those words next to each other; hybrid semantic candidates are not phrase-filtered and need not contain the phrase. Page size is capped at 100, page at 1000. Keyword mode sorts newest first unless sort=relevance. Each result carries discovery_rank, a relevance score comparable within one response but not across responses. Hybrid mode fuses at most 100 keyword and 100 semantic candidates using reciprocal rank fusion; it is not an exhaustive export. Semantic candidates require cosine distance <= 0.4. Query embeddings are cached for one hour. Missing vectors remain eligible for keyword matches; provider failures fall back to keyword. X-Discovery-Mode reports the effective mode; hybrid also returns X-Discovery-Candidate-Limit: 200 and X-Discovery-Exhaustive: false. discovery_match identifies keyword/semantic sources. Visibility, community, score and publication-date filters apply before candidate limits. Keyword matches include author/org metadata and are not literal body-mention counts.",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Organization granting discovery access; caller must be an active member."
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "keyword",
+                "hybrid"
+              ],
+              "default": "keyword"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "description": "Technology names, for example PostgreSQL,Postgres. Up to five comma-separated searches. In keyword matching, a search of several words matches those words next to each other, so Tiger Data matches that phrase rather than mentions of tiger and data separately; hybrid semantic candidates are not phrase-filtered and need not contain the phrase."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recent",
+                "relevance"
+              ],
+              "default": "recent"
+            },
+            "description": "recent returns newest first. relevance ranks by match strength, which accounts for how often a term occurs and whether it appears in the title rather than the body."
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive publication date (YYYY-MM-DD)."
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive publication date (YYYY-MM-DD)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public articles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/ArticleIndex"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "discovery_match"
+                        ],
+                        "properties": {
+                          "discovery_match": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "keyword",
+                                "semantic"
+                              ]
+                            }
+                          },
+                          "discovery_rank": {
+                            "type": "number",
+                            "description": "Relevance score, comparable within one response only."
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid query or date interval"
+          }
         }
       }
     },
@@ -5281,7 +6274,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a list of tags used on the platform, ordered by popularity.\n\n### Integration Tips:\n- Bypasses authentication (can be accessed publicly).\n- Ordered by overall popularity/usage metrics on the platform.\n- Useful for autocomplete inputs in article editors, tag selection screens in settings, or rendering global navigation/explore lists.\n\nIt supports pagination, each page will contain 10 tags by default.",
+        "description": "Retrieve a list of tags used on the platform, ordered by popularity.\n\n### Integration Tips:\n- Bypasses authentication (can be accessed publicly).\n- Ordered by overall popularity/usage metrics on the platform.\n- Useful for autocomplete inputs in article editors and tag selection screens in settings.\n- Supports global navigation and explore lists.\n- Pass `name` to look up one tag by its exact name, for example to find its ID.\n  The lookup also finds tags that are not supported.\n\nIt supports pagination, each page will contain 10 tags by default.",
         "operationId": "getTags",
         "parameters": [
           {
@@ -5289,6 +6282,16 @@
           },
           {
             "$ref": "#/components/parameters/perPageParam10to1000"
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Return only the tag with this exact name (case-insensitive).  The result is an empty list if there is no such tag.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "javascript"
           }
         ],
         "responses": {
@@ -5305,6 +6308,109 @@
               }
             }
           }
+        }
+      },
+      "post": {
+        "summary": "Create a tag",
+        "tags": [
+          "tags"
+        ],
+        "description": "Create a tag before it appears on an article.\n\nRequires an API key for an admin, super admin, or single resource admin on Tag.  Each successful creation writes an admin API audit entry.\nAccepts a required alphanumeric name of at most 30 characters, plus the optional fields accepted by tag update.\nReturns the same fields as tag update.  A duplicate name returns 422 with an error and the existing tag's id, without changing that tag.",
+        "operationId": "createTag",
+        "parameters": [
+
+        ],
+        "responses": {
+          "201": {
+            "description": "The created tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtendedTag"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "422": {
+            "description": "Invalid tag or duplicate name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "status"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "example": 422
+                    },
+                    "id": {
+                      "type": "integer",
+                      "description": "Existing tag id, present only for duplicate names"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "example": "javascript"
+                  },
+                  "pretty_name": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "short_summary": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "wiki_body_markdown": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "supported": {
+                    "type": "boolean"
+                  },
+                  "bg_color_hex": {
+                    "type": "string",
+                    "nullable": true,
+                    "example": "#1E90FF"
+                  },
+                  "text_color_hex": {
+                    "type": "string",
+                    "nullable": true,
+                    "example": "#FFFFFF"
+                  },
+                  "context_note_instructions": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "Tag name and optional display fields"
         }
       }
     },
@@ -5420,6 +6526,182 @@
           },
           "required": true,
           "description": "Tag fields to update"
+        }
+      }
+    },
+    "/api/tags/{id}/moderators": {
+      "post": {
+        "summary": "Add a tag moderator",
+        "tags": [
+          "tags"
+        ],
+        "description": "Make a user a moderator of a tag, with the same effects as adding them on the admin tag page: the tag moderator role, the trusted role, tag moderator newsletter emails, a confirmation email, and the tag marked as supported.\n\nRequires an API key for an admin, super admin, or single resource admin on Tag.  Each successful change writes an admin API audit entry.\nReturns 422 if the user is already a moderator of the tag.",
+        "operationId": "addTagModerator",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the tag.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The moderator was added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tag_id",
+                    "tag_name",
+                    "user_id",
+                    "username"
+                  ],
+                  "properties": {
+                    "tag_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "tag_name": {
+                      "type": "string"
+                    },
+                    "user_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Tag or user not found"
+          },
+          "422": {
+            "description": "The user is already a moderator of the tag"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "example": 1
+                  },
+                  "username": {
+                    "type": "string",
+                    "example": "ben"
+                  }
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "The user, by `user_id` or `username`.  `user_id` is used if both are sent."
+        }
+      },
+      "delete": {
+        "summary": "Remove a tag moderator",
+        "tags": [
+          "tags"
+        ],
+        "description": "Remove a user's moderator role on a tag, with the same effects as removing them on the admin tag page.\n\nRequires an API key for an admin, super admin, or single resource admin on Tag.  Each successful change writes an admin API audit entry.\nReturns 422 if the user is not a moderator of the tag.",
+        "operationId": "removeTagModerator",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the tag.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The moderator was removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tag_id",
+                    "tag_name",
+                    "user_id",
+                    "username"
+                  ],
+                  "properties": {
+                    "tag_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "tag_name": {
+                      "type": "string"
+                    },
+                    "user_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Tag or user not found"
+          },
+          "422": {
+            "description": "The user is not a moderator of the tag"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "example": 1
+                  },
+                  "username": {
+                    "type": "string",
+                    "example": "ben"
+                  }
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "The user, by `user_id` or `username`.  `user_id` is used if both are sent."
         }
       }
     },
@@ -7190,6 +8472,11 @@
             "description": "For JSON pages, the JSON body",
             "nullable": true
           },
+          "body_html": {
+            "type": "string",
+            "nullable": true,
+            "description": "Raw HTML. For embed_html organization pages, the sandboxed HTML document"
+          },
           "is_top_level_path": {
             "type": "boolean",
             "description": "If true, the page is available at '/{slug}' instead of '/page/{slug}', use with caution"
@@ -7204,10 +8491,21 @@
             "nullable": true,
             "description": "The ID of the organization the page belongs to, if any"
           },
+          "event_id": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "The ID of the event the page belongs to, if any"
+          },
           "position": {
             "type": "integer",
             "format": "int32",
             "description": "Display order position for organization pages"
+          },
+          "show_in_navigation": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether the page appears in organization tabs. Defaults to true. Only non-Showcase organization pages can set false. Hidden pages remain public at their URL and through the API."
           },
           "template": {
             "type": "string",
@@ -7217,7 +8515,8 @@
               "nav_bar_included",
               "json",
               "css",
-              "txt"
+              "txt",
+              "embed_html"
             ],
             "default": "contained",
             "description": "Controls what kind of layout the page is rendered in"
@@ -7635,7 +8934,9 @@
               "post_comments_mid",
               "digest_first",
               "digest_second",
-              "external_feed"
+              "external_feed",
+              "agent_post",
+              "agent_page"
             ],
             "description": "Identifies which area of site layout the ad can appear in"
           },
@@ -7687,6 +8988,20 @@
             "default": "all",
             "description": "Potentially limits visitors to whom the ad is visible"
           },
+          "render_mode": {
+            "type": "string",
+            "enum": [
+              "forem_markdown",
+              "raw"
+            ],
+            "default": "forem_markdown",
+            "description": "Controls whether body_markdown is rendered as Forem Markdown or raw HTML"
+          },
+          "isolate_content": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true for raw billboards, wraps content in an open Shadow DOM and scoped JS sandbox"
+          },
           "type_of": {
             "type": "string",
             "enum": [
@@ -7702,6 +9017,58 @@
           "name",
           "body_markdown",
           "placement_area"
+        ]
+      },
+      "BillboardCampaign": {
+        "description": "Groups billboards that share delivery caps, an end date, and ideal daily impression pacing",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The ID of the BillboardCampaign"
+          },
+          "name": {
+            "type": "string",
+            "description": "The campaign name (required)"
+          },
+          "organization_id": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Optional organization that owns the campaign"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Timestamp when the campaign expires and its billboards are taken down"
+          },
+          "max_impressions_count": {
+            "type": "integer",
+            "description": "Total impression cap across the campaign's billboards (0 means no cap)"
+          },
+          "max_clicks_count": {
+            "type": "integer",
+            "description": "Total click cap across the campaign's billboards (0 means no cap)"
+          },
+          "ideal_daily_impressions": {
+            "type": "integer",
+            "description": "Target daily impressions for automated 10-minute titration (0 disables pacing)"
+          },
+          "delivery_throttle_rate": {
+            "type": "number",
+            "description": "Current automated pass-through delivery rate (0.0 to 1.0) managed by the titration worker"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "Segment": {
@@ -8780,6 +10147,352 @@
           "cover_image_url"
         ]
       },
+      "EventSummary": {
+        "description": "Compact event summary with hierarchy membership metadata",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "membership_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "event_name_slug": {
+            "type": "string"
+          },
+          "event_variation_slug": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "type_of": {
+            "type": "string",
+            "enum": [
+              "live_stream",
+              "takeover",
+              "other",
+              "challenge",
+              "meetup",
+              "conference"
+            ]
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "primary_stream_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "bg_color_hex": {
+            "type": "string",
+            "nullable": true
+          },
+          "cover_image_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "banner_image_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "live",
+              "upcoming",
+              "ended"
+            ]
+          },
+          "position": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
+          },
+          "featured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "event_name_slug",
+          "event_variation_slug",
+          "path",
+          "type_of",
+          "start_time",
+          "end_time",
+          "published",
+          "status"
+        ]
+      },
+      "EventScheduleSummary": {
+        "description": "Live and upcoming sub-event schedule summary for a parent event",
+        "type": "object",
+        "properties": {
+          "hero_state": {
+            "type": "string",
+            "enum": [
+              "live",
+              "upcoming",
+              "past",
+              "empty"
+            ]
+          },
+          "hero_sub_event": {
+            "$ref": "#/components/schemas/EventSummary",
+            "nullable": true
+          },
+          "live_count": {
+            "type": "integer"
+          },
+          "upcoming_count": {
+            "type": "integer"
+          },
+          "past_count": {
+            "type": "integer"
+          },
+          "total_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hero_state",
+          "live_count",
+          "upcoming_count",
+          "past_count",
+          "total_count"
+        ]
+      },
+      "EventMembership": {
+        "description": "Many-to-many parent/child relationship between two events",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "parent_event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "child_event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "child_event": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "title": {
+                "type": "string"
+              },
+              "event_name_slug": {
+                "type": "string"
+              },
+              "event_variation_slug": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "nullable": true
+              },
+              "type_of": {
+                "type": "string",
+                "enum": [
+                  "live_stream",
+                  "takeover",
+                  "other",
+                  "challenge",
+                  "meetup",
+                  "conference"
+                ]
+              },
+              "start_time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end_time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "published": {
+                "type": "boolean"
+              },
+              "primary_stream_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "bg_color_hex": {
+                "type": "string",
+                "nullable": true
+              },
+              "cover_image_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "banner_image_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "upcoming",
+                  "ended"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "parent_event_id",
+          "child_event_id",
+          "position",
+          "featured",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "EventMembershipInput": {
+        "description": "Parameters to attach or update a sub-event membership",
+        "type": "object",
+        "properties": {
+          "event_membership": {
+            "type": "object",
+            "properties": {
+              "child_event_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "position": {
+                "type": "integer",
+                "description": "Ordering index within the parent event. On POST, omitting position appends after existing sub-events; on PATCH, omitting position preserves the existing order."
+              },
+              "role": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 64
+              },
+              "featured": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        },
+        "required": [
+          "event_membership"
+        ]
+      },
+      "EventMembershipsResponse": {
+        "description": "Full hierarchy and categorized sub-event schedule for an event",
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hero_state": {
+            "type": "string",
+            "enum": [
+              "live",
+              "upcoming",
+              "past",
+              "empty"
+            ]
+          },
+          "hero_sub_event": {
+            "$ref": "#/components/schemas/EventSummary",
+            "nullable": true
+          },
+          "live_sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "upcoming_sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "past_sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "parent_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          }
+        },
+        "required": [
+          "event_id",
+          "hero_state",
+          "live_sub_events",
+          "upcoming_sub_events",
+          "past_sub_events",
+          "sub_events",
+          "parent_events"
+        ]
+      },
       "Event": {
         "description": "Representation of an event",
         "type": "object",
@@ -8812,7 +10525,9 @@
               "live_stream",
               "takeover",
               "other",
-              "challenge"
+              "challenge",
+              "meetup",
+              "conference"
             ]
           },
           "start_time": {
@@ -8826,6 +10541,15 @@
           "published": {
             "type": "boolean"
           },
+          "elevated": {
+            "type": "boolean"
+          },
+          "priority_elevation": {
+            "type": "boolean"
+          },
+          "allow_articles": {
+            "type": "boolean"
+          },
           "primary_stream_url": {
             "type": "string",
             "nullable": true
@@ -8833,6 +10557,16 @@
           "bg_color_hex": {
             "type": "string",
             "nullable": true
+          },
+          "banner_image_url": {
+            "type": "string",
+            "nullable": true,
+            "description": "Wide page banner image URL (1600x320, 5:1)."
+          },
+          "social_image_url": {
+            "type": "string",
+            "nullable": true,
+            "description": "Social sharing (og:image) and event card image URL (1200x630, 1.91:1)."
           },
           "broadcast_config": {
             "type": "string",
@@ -8876,6 +10610,35 @@
             "type": "string",
             "nullable": true
           },
+          "parent_event_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "sub_event_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "parent_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "sub_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/EventScheduleSummary"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -8918,6 +10681,10 @@
                 "type": "string",
                 "nullable": true
               },
+              "body_markdown": {
+                "type": "string",
+                "nullable": true
+              },
               "full_details": {
                 "type": "string",
                 "nullable": true,
@@ -8930,6 +10697,23 @@
               "published": {
                 "type": "boolean",
                 "default": false
+              },
+              "elevated": {
+                "type": "boolean",
+                "default": false
+              },
+              "priority_elevation": {
+                "type": "boolean",
+                "default": false,
+                "description": "Prioritize this event first (chronologically) in the elevated homepage sidebar section. Setting this to true also marks the event as elevated."
+              },
+              "allow_articles": {
+                "type": "boolean",
+                "default": false
+              },
+              "bg_color_hex": {
+                "type": "string",
+                "nullable": true
               },
               "start_time": {
                 "type": "string",
@@ -8945,16 +10729,69 @@
                   "live_stream",
                   "takeover",
                   "other",
-                  "challenge"
+                  "challenge",
+                  "meetup",
+                  "conference"
                 ]
               },
               "organization_id": {
                 "type": "integer",
                 "nullable": true
               },
+              "cover_image": {
+                "type": "string",
+                "format": "binary",
+                "nullable": true,
+                "description": "Social sharing (og:image) and event card image upload (1200x630, 1.91:1; multipart/form-data)."
+              },
+              "banner_image": {
+                "type": "string",
+                "format": "binary",
+                "nullable": true,
+                "description": "Wide page banner image upload (1600x320, 5:1; multipart/form-data)."
+              },
               "tag_list": {
                 "type": "string",
                 "nullable": true
+              },
+              "parent_event_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "sub_event_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "sub_event_memberships": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "child_event_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "role": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "featured": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "child_event_id"
+                  ]
+                }
               },
               "data": {
                 "type": "object",

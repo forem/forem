@@ -867,6 +867,15 @@ RSpec.describe ApplicationHelper do
 
       expect(helper.subforem_aware_sign_up_url(path)).to eq("http://#{root_subforem.domain}/enter?state=new-user")
     end
+
+    it "returns the path unchanged without querying subforems when Subforem.disabled_by_env? is true" do
+      RequestStore.store[:subforem_id] = other_subforem.id
+      allow(Subforem).to receive(:disabled_by_env?).and_return(true)
+      allow(Subforem).to receive(:cached_root_domain)
+
+      expect(helper.subforem_aware_sign_up_url(path)).to eq(path)
+      expect(Subforem).not_to have_received(:cached_root_domain)
+    end
   end
 
   describe "#main_stylesheets_fingerprint" do
@@ -875,6 +884,38 @@ RSpec.describe ApplicationHelper do
       expect(fingerprint).to be_a(String)
       expect(fingerprint.length).to eq(10)
       expect(fingerprint).to eq(helper.main_stylesheets_fingerprint)
+    end
+  end
+
+  describe "#sanitize_rendered_markdown" do
+    let(:fast_path_html) do
+      '<div class="highlight"><pre class="highlight ruby" onclick="x()">' \
+        '<code><span class="k">def</span></code></pre></div>' \
+        '<table><tbody><tr><td style="text-align: center">x</td></tr></tbody></table>'
+    end
+    let(:fallback_html) { '<p>Hi <a href="javascript:alert(1)">xss</a></p>' }
+
+    def legacy_sanitize(html)
+      ActionController::Base.helpers.sanitize(html, scrubber: RenderedMarkdownScrubber.new).to_str
+    end
+
+    it "uses the native sanitizer for in-domain HTML and matches RenderedMarkdownScrubber" do
+      expect(ForemNative.sanitize_rendered_markdown(fast_path_html)).not_to be_nil
+
+      result = helper.sanitize_rendered_markdown(fast_path_html)
+
+      expect(result).to be_html_safe
+      expect(result.to_str).to eq(legacy_sanitize(fast_path_html))
+    end
+
+    it "falls back to RenderedMarkdownScrubber for out-of-domain HTML" do
+      expect(ForemNative.sanitize_rendered_markdown(fallback_html)).to be_nil
+
+      result = helper.sanitize_rendered_markdown(fallback_html)
+
+      expect(result).to be_html_safe
+      expect(result.to_str).to eq(legacy_sanitize(fallback_html))
+      expect(result.to_str).not_to include("javascript:")
     end
   end
 end

@@ -54,12 +54,13 @@ RSpec.describe OrganizationPolicy, type: :policy do
     let(:user) { create(:user, :admin) }
 
     it { is_expected.to permit_action(:update) }
+    it { is_expected.to forbid_action(:admin_delete) }
   end
 
   context "when user is a super admin but not an org member" do
     let(:user) { create(:user, :super_admin) }
 
-    it { is_expected.to permit_action(:update) }
+    it { is_expected.to permit_actions(%i[update admin_delete]) }
   end
 
   context "when user is an org admin of another org" do
@@ -72,5 +73,33 @@ RSpec.describe OrganizationPolicy, type: :policy do
     before { create(:organization_membership, user: user, organization: org, type_of_user: "admin") }
 
     it { is_expected.to forbid_actions(%i[analytics update]) }
+  end
+
+  describe "#article_analytics?" do
+    subject(:organization_policy) { described_class.new(user, org) }
+
+    let(:user) { create(:user) }
+    let(:org) { create(:organization) }
+
+    after { FeatureFlag.remove(:org_article_analytics) }
+
+    it "permits active members when the org feature is enabled" do
+      create(:organization_membership, user: user, organization: org)
+      FeatureFlag.enable(:org_article_analytics, FeatureFlag::Actor[org])
+
+      expect(organization_policy).to permit_action(:article_analytics)
+    end
+
+    it "forbids active members when the org feature is disabled" do
+      create(:organization_membership, user: user, organization: org)
+
+      expect(organization_policy).to forbid_action(:article_analytics)
+    end
+
+    it "forbids non-members even when the feature is globally enabled" do
+      FeatureFlag.enable(:org_article_analytics)
+
+      expect(organization_policy).to forbid_action(:article_analytics)
+    end
   end
 end

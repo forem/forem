@@ -64,7 +64,17 @@ RSpec.describe Users::DeleteWorker, type: :worker do
       end
 
       it "enqueues the notification with the details it renders" do
-        sidekiq_assert_enqueued_with(job: Users::SendAccountDeletedEmailWorker, args: [user.name, user.email]) do
+        sidekiq_assert_enqueued_with(job: Users::SendAccountDeletedEmailWorker, args: [user.name, user.email, nil]) do
+          worker.perform(user.id)
+        end
+      end
+
+      it "passes on the Customer.io id captured before the user is destroyed" do
+        omniauth_mock_mlh_payload
+        create(:identity, provider: "mlh", user: user, uid: "core-99")
+
+        sidekiq_assert_enqueued_with(job: Users::SendAccountDeletedEmailWorker,
+                                     args: [user.name, user.email, "core-99"]) do
           worker.perform(user.id)
         end
       end
@@ -76,7 +86,7 @@ RSpec.describe Users::DeleteWorker, type: :worker do
 
         sidekiq_perform_enqueued_jobs { worker.perform(user.id) }
 
-        expect(mailer_class).to have_received(:with).with(name: user.name, email: user.email)
+        expect(mailer_class).to have_received(:with).with(name: user.name, email: user.email, customerio_id: nil)
         expect(mailer).to have_received(:account_deleted_email)
         expect(message_delivery).to have_received(:deliver_now)
       end
@@ -145,10 +155,13 @@ RSpec.describe Users::DeleteWorker, type: :worker do
       end
 
       it "records the failure" do
+        allow(Rails.error).to receive(:set_context).and_call_original
+
         expect { worker.perform(user.id, true) }.to raise_error(ActiveRecord::QueryCanceled)
 
         expect(ForemStatsClient).to have_received(:count)
           .with("users.delete", 1, tags: ["action:failed", "user_id:#{user.id}"])
+        expect(Rails.error).to have_received(:set_context).with(user_id: user.id)
       end
 
       it "doesn't create a gdpr-delete record or notify the user" do
@@ -224,7 +237,7 @@ RSpec.describe Users::DeleteWorker, type: :worker do
         expect(User.exists?(user.id)).to be(true)
 
         allow(Users::SendAccountDeletedEmailWorker).to receive(:perform_async).and_call_original
-        sidekiq_assert_enqueued_with(job: Users::SendAccountDeletedEmailWorker, args: [user.name, user.email]) do
+        sidekiq_assert_enqueued_with(job: Users::SendAccountDeletedEmailWorker, args: [user.name, user.email, nil]) do
           worker.perform(user.id)
         end
         expect(User.exists?(user.id)).to be(false)

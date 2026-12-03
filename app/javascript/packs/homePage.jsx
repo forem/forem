@@ -1,5 +1,5 @@
 import { h, render } from 'preact';
-import ahoy from 'ahoy.js';
+import { ahoy } from '@utilities/ahoy/client';
 import { TagsFollowed } from '../leftSidebar/TagsFollowed';
 import {
   observeBillboards,
@@ -8,7 +8,7 @@ import {
 } from '../packs/billboardAfterRenderActions';
 import { observeFeedElements } from '../packs/feedEvents';
 import { setupBillboardInteractivity } from '@utilities/billboardInteractivity';
-import { trackCreateAccountClicks } from '@utilities/ahoy/trackEvents';
+import { cleanupBillboardShadowHostsIn } from '../utilities/billboardShadowDom';
 
 /* global userData */
 const frontPageFeedPathNames = new Map([
@@ -101,6 +101,7 @@ function renderSidebar() {
       .fetch('/sidebars/home')
       .then((res) => res.text())
       .then((response) => {
+        cleanupBillboardShadowHostsIn(sidebarContainer);
         sidebarContainer.innerHTML = response;
         initializeBillboardVisibility();
         observeBillboards();
@@ -197,5 +198,3 @@ if (!window._homePageSidebarListenersRegistered) {
   window._homePageSidebarListenersRegistered = true;
 }
 InstantClick.init();
-
-trackCreateAccountClicks('sidebar-wrapper-left');

@@ -23,8 +23,13 @@ class AudienceSegment < ApplicationRecord
   validates :name, uniqueness: { case_sensitive: false }, allow_nil: true, if: -> { name.present? }
   validate :name_cannot_be_cleared, if: -> { manual? && persisted? && name_was.present? }
 
+  SYSTEM_USER_COUNTS_CACHE_KEY = "audience_segments/system_user_counts".freeze
+
+  attr_writer :user_count
+
   after_validation :persist_recently_active_users, unless: :manual?
   before_destroy :ensure_not_in_use_and_destroyable
+  after_commit :expire_system_user_counts_cache, unless: :manual?
 
   QUERIES = {
     manual: ->(scope = User) { scope.where(id: nil) },
@@ -63,9 +68,34 @@ class AudienceSegment < ApplicationRecord
   end
 
   def self.including_user_counts
-    left_joins(:segmented_users)
-      .select("audience_segments.*, COUNT(segmented_users.id) AS user_count")
-      .group("audience_segments.id")
+    select(
+      "audience_segments.*, " \
+      "(SELECT COUNT(*) FROM segmented_users " \
+      "WHERE segmented_users.audience_segment_id = audience_segments.id) AS user_count",
+    )
+  end
+
+  def self.cached_system_user_counts(segment_ids = nil)
+    Rails.cache.fetch(SYSTEM_USER_COUNTS_CACHE_KEY, expires_in: 15.minutes) do
+      ids = segment_ids || not_manual.ids
+      ids.empty? ? {} : SegmentedUser.where(audience_segment_id: ids).group(:audience_segment_id).count
+    end
+  end
+
+  def self.system_segments_with_cached_counts
+    segments = not_manual.order(:type_of).to_a
+    return segments if segments.empty?
+
+    counts = cached_system_user_counts(segments.map(&:id))
+    segments.each { |segment| segment.user_count = counts[segment.id].to_i }
+  end
+
+  def self.with_cached_user_counts
+    manual_segments = manual.including_user_counts.to_a
+    system_segments = system_segments_with_cached_counts
+    (manual_segments + system_segments).sort_by do |segment|
+      [segment.name.nil? ? 1 : 0, segment.name.to_s, type_ofs[segment.type_of], segment.id]
+    end
   end
 
   def persist_recently_active_users
@@ -88,7 +118,15 @@ class AudienceSegment < ApplicationRecord
   end
 
   def user_count
-    has_attribute?(:user_count) ? self[:user_count].to_i : segmented_users.count
+    return @user_count if defined?(@user_count)
+
+    @user_count = if has_attribute?(:user_count)
+                    self[:user_count].to_i
+                  elsif !manual?
+                    self.class.cached_system_user_counts[id].to_i
+                  else
+                    segmented_users.count
+                  end
   end
 
   def email_eligible_users
@@ -118,5 +156,9 @@ class AudienceSegment < ApplicationRecord
 
   def name_cannot_be_cleared
     errors.add(:name, :blank) if name.blank?
+  end
+
+  def expire_system_user_counts_cache
+    Rails.cache.delete(SYSTEM_USER_COUNTS_CACHE_KEY)
   end
 end
