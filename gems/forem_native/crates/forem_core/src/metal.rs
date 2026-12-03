@@ -892,9 +892,14 @@ pub enum BillboardEventInsertOutcome {
     DeferToRuby,
 }
 
+const BILLBOARD_PARTNER_IMPRESSION: &str = "partner_impression";
+
 #[inline]
 pub fn is_valid_billboard_category(category: &str) -> bool {
-    matches!(category, "click" | "impression" | "signup" | "conversion")
+    matches!(
+        category,
+        "click" | "impression" | "signup" | "conversion" | BILLBOARD_PARTNER_IMPRESSION
+    )
 }
 
 #[inline]
@@ -1393,7 +1398,7 @@ pub enum BillboardJsonCreateOutcome {
     BlankId,
     Parsed {
         sql: Option<String>,
-        raw_billboard_id: String,
+        tabulation_billboard_id: Option<String>,
     },
 }
 
@@ -1681,14 +1686,17 @@ pub fn billboard_event_create_from_json_sql(
         None => return Some(BillboardJsonCreateOutcome::BlankId),
     };
 
+    let partner_impression = ev.category.as_deref() == Some(BILLBOARD_PARTNER_IMPRESSION);
+    let parsed = |sql| {
+        Some(BillboardJsonCreateOutcome::Parsed {
+            sql,
+            tabulation_billboard_id: (!partner_impression).then(|| raw_id_str.to_owned()),
+        })
+    };
+
     let display_ad_id = match cast_active_record_bigint_bytes(raw_id_str.as_bytes()) {
         ActiveRecordIntCast::Value(n) => n,
-        ActiveRecordIntCast::Null => {
-            return Some(BillboardJsonCreateOutcome::Parsed {
-                sql: None,
-                raw_billboard_id: raw_id_str.to_owned(),
-            });
-        }
+        ActiveRecordIntCast::Null => return parsed(None),
         ActiveRecordIntCast::DeferToRuby => return None,
     };
 
@@ -1715,23 +1723,13 @@ pub fn billboard_event_create_from_json_sql(
     } else {
         match ev.context_type.as_deref() {
             Some(c) => c,
-            None => {
-                return Some(BillboardJsonCreateOutcome::Parsed {
-                    sql: None,
-                    raw_billboard_id: raw_id_str.to_owned(),
-                });
-            }
+            None => return parsed(None),
         }
     };
 
     let category = match ev.category.as_deref() {
         Some(c) => c,
-        None => {
-            return Some(BillboardJsonCreateOutcome::Parsed {
-                sql: None,
-                raw_billboard_id: raw_id_str.to_owned(),
-            });
-        }
+        None => return parsed(None),
     };
 
     let effective_user_id = if is_embed { None } else { user_id };
@@ -1748,21 +1746,15 @@ pub fn billboard_event_create_from_json_sql(
         geolocation,
         user_agent: effective_user_agent,
         counts_for: 1,
-        seconds_visible: 10,
+        seconds_visible: if partner_impression { 0 } else { 10 },
         now_sec,
         now_usec,
         verify_billboard_exists: true,
     });
 
     match insert_outcome {
-        BillboardEventInsertOutcome::Sql(sql) => Some(BillboardJsonCreateOutcome::Parsed {
-            sql: Some(sql),
-            raw_billboard_id: raw_id_str.to_owned(),
-        }),
-        BillboardEventInsertOutcome::Invalid => Some(BillboardJsonCreateOutcome::Parsed {
-            sql: None,
-            raw_billboard_id: raw_id_str.to_owned(),
-        }),
+        BillboardEventInsertOutcome::Sql(sql) => parsed(Some(sql)),
+        BillboardEventInsertOutcome::Invalid => parsed(None),
         BillboardEventInsertOutcome::DeferToRuby => None,
     }
 }
@@ -3188,9 +3180,9 @@ mod tests {
         match res {
             Some(BillboardJsonCreateOutcome::Parsed {
                 sql: Some(sql),
-                raw_billboard_id,
+                tabulation_billboard_id,
             }) => {
-                assert_eq!(raw_billboard_id, "555");
+                assert_eq!(tabulation_billboard_id.as_deref(), Some("555"));
                 assert!(sql.contains("SELECT 42, 'impression', 'home', 1"));
                 assert!(sql.ends_with(
                     "WHERE EXISTS (SELECT 1 FROM \"display_ads\" WHERE \"display_ads\".\"id\" = 555) RETURNING \"id\""

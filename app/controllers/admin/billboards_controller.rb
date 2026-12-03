@@ -9,6 +9,9 @@ module Admin
       billboard_campaign_id organization_id cached_tag_list
       render_mode isolate_content updated_at
     ].freeze
+    ADMIN_EVENT_CATEGORIES = [
+      BillboardEvent::CATEGORY_CLICK, BillboardEvent::CATEGORY_SIGNUP, BillboardEvent::CATEGORY_CONVERSION
+    ].freeze
     EVENT_COLUMNS = %i[id display_ad_id user_id category created_at].freeze
     RECENT_EVENTS_WINDOW = 30.days
     CAMPAIGN_FILTER_LIMIT = 200
@@ -48,7 +51,7 @@ module Admin
         .select(*EVENT_COLUMNS)
         .where("created_at >= ?", RECENT_EVENTS_WINDOW.ago)
         .where.not(user_id: nil)
-        .where.not(category: "impression")
+        .where(category: ADMIN_EVENT_CATEGORIES)
         .order(created_at: :desc)
         .limit(25)
         .to_a

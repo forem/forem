@@ -53,6 +53,16 @@ RSpec.describe BillboardEventsController, type: :controller do
       end
     end
 
+    it "records a partner impression without enqueuing a data update", :aggregate_failures do
+      valid_params[:billboard_event][:category] = "partner_impression"
+
+      expect { post :create, params: valid_params }.not_to change(Billboards::DataUpdateWorker.jobs, :size)
+
+      expect(response).to have_http_status(:ok)
+      event = BillboardEvent.find(response.parsed_body.fetch("id"))
+      expect(event).to have_attributes(category: "partner_impression", seconds_visible: 0)
+    end
+
     context "when event params are missing entirely" do
       it "does not raise an error and returns ok" do
         post :create, params: {}

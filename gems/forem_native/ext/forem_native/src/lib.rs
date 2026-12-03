@@ -4574,7 +4574,7 @@ fn billboard_event_create_from_json_sql(
         Some(BillboardJsonCreateOutcome::BlankId) => ruby.to_symbol("blank_id").as_value(),
         Some(BillboardJsonCreateOutcome::Parsed {
             sql,
-            raw_billboard_id,
+            tabulation_billboard_id,
         }) => {
             let arr = ruby.ary_new_capa(2);
             match sql {
@@ -4585,7 +4585,7 @@ fn billboard_event_create_from_json_sql(
                     let _ = arr.push(ruby.to_symbol("invalid"));
                 }
             }
-            let _ = arr.push(ruby.str_new(&raw_billboard_id));
+            let _ = arr.push(tabulation_billboard_id.as_deref());
             arr.as_value()
         }
         None => ruby.qnil().as_value(),

@@ -129,9 +129,9 @@ module Middlewares
         if outcome == :blank_id
           return head_response(200)
         elsif outcome.is_a?(Array)
-          sql_or_invalid, raw_billboard_id = outcome
+          sql_or_invalid, tabulation_billboard_id = outcome
           billboard_event_id = execute_billboard_insert(sql_or_invalid)
-          enqueue_billboard_data_update(raw_billboard_id)
+          enqueue_billboard_data_update(tabulation_billboard_id) if tabulation_billboard_id
           return billboard_create_response(billboard_event_id)
         end
       end
@@ -141,7 +141,9 @@ module Middlewares
       return head_response(200) if raw_billboard_id.blank?
 
       billboard_event_id = BillboardEvent.create_with_async_commit(create_params)
-      enqueue_billboard_data_update(raw_billboard_id)
+      if create_params[:category] != BillboardEvent::CATEGORY_PARTNER_IMPRESSION
+        enqueue_billboard_data_update(raw_billboard_id)
+      end
       billboard_create_response(billboard_event_id)
     end
 

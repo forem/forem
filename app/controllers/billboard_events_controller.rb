@@ -16,7 +16,8 @@ class BillboardEventsController < ApplicationMetalController
 
     billboard_event_id = BillboardEvent.create_with_async_commit(billboard_event_create_params)
 
-    unless ApplicationConfig["DISABLE_BILLBOARD_DATA_UPDATE"] == "yes"
+    unless billboard_event_create_params[:category] == BillboardEvent::CATEGORY_PARTNER_IMPRESSION ||
+        ApplicationConfig["DISABLE_BILLBOARD_DATA_UPDATE"] == "yes"
       # Enqueue the worker instead of doing the update inline
       throttle_minutes = (ApplicationConfig["BILLBOARD_EVENT_THROTTLE_TIME"] || THROTTLE_TIME).to_i
       throttle_key = "billboards_data_update-#{raw_billboard_id}"

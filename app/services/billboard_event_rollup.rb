@@ -4,13 +4,16 @@ class BillboardEventRollup
   STATEMENT_TIMEOUT = ENV.fetch("STATEMENT_TIMEOUT_BULK_DELETE", 10_000).to_i.seconds / 1_000.to_f
 
   class EventAggregator
-    Compact = Struct.new(:events, :user_id, :display_ad_id, :category, :context_type) do
+    Compact = Struct.new(:events, :user_id, :display_ad_id, :category, :context) do
       def to_h
+        context_type, geolocation, user_agent = context
         {
           user_id: user_id,
           display_ad_id: display_ad_id,
           category: category,
           context_type: context_type,
+          geolocation: geolocation,
+          user_agent: user_agent,
           counts_for: events.sum(&:counts_for),
           seconds_visible: events.sum(&:seconds_visible),
           created_at: events.first.created_at
@@ -31,17 +34,21 @@ class BillboardEventRollup
     end
 
     def <<(event)
-      @aggregator[event.user_id][event.display_ad_id][event.category][event.context_type] << event
+      context = event.context_type
+      if event.category == BillboardEvent::CATEGORY_PARTNER_IMPRESSION
+        context = [context, event.geolocation, event.user_agent]
+      end
+      @aggregator[event.user_id][event.display_ad_id][event.category][context] << event
     end
 
     def each
       @aggregator.each_pair do |user_id, grouped_by_user|
         grouped_by_user.each_pair do |display_ad_id, grouped_by_display_ad|
           grouped_by_display_ad.each_pair do |category, grouped_by_category|
-            grouped_by_category.each_pair do |context_type, events|
+            grouped_by_category.each_pair do |context, events|
               next unless events.size > 1
 
-              yield Compact.new(events, user_id, display_ad_id, category, context_type)
+              yield Compact.new(events, user_id, display_ad_id, category, context)
             end
           end
         end

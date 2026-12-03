@@ -124,6 +124,8 @@ RSpec.describe Billboards::AdminAnalytics do
                                created_at: now - 1.hour)
       create(:billboard_event, billboard: billboard, category: "conversion", counts_for: 2,
                                created_at: now - 1.hour)
+      create(:billboard_event, billboard: billboard, category: "partner_impression", counts_for: 300,
+                               created_at: now - 1.hour)
 
       series = described_class.campaign_daily_series([billboard.id], days: 14, now: now)
 

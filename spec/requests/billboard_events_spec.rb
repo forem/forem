@@ -47,6 +47,24 @@ RSpec.describe "BillboardEvents", type: :request do
       expect(json["id"]).to eq(event.id)
     end
 
+    [nil, :json].each do |format|
+      it "records a partner impression from a crawler via #{format || 'form data'} without tabulating it",
+         :aggregate_failures do
+        crawler_ua = "Mozilla/5.0 (compatible; GoogleOther)"
+        event_params = base_params.merge(category: "partner_impression", user_agent: crawler_ua)
+
+        expect do
+          post bb_tabulations_path, params: { billboard_event: event_params }, as: format
+        end.not_to change(Billboards::DataUpdateWorker.jobs, :size)
+
+        expect(response).to have_http_status(:ok)
+        event = BillboardEvent.find(response.parsed_body.fetch("id"))
+        expect(event).to have_attributes(category: "partner_impression", user_agent: crawler_ua,
+                                         geolocation: "test-geo", billboard_id: billboard.id, article_id: article.id,
+                                         context_type: "home", user_id: user.id, seconds_visible: 0)
+      end
+    end
+
     it "checks the billboard exists inline without a separate SELECT query" do
       billboard
       queries = []
@@ -233,6 +251,14 @@ RSpec.describe "BillboardEvents", type: :request do
         expect(response.status).to eq(200)
         expect(event.reload.seconds_visible).to eq(10)
       end
+    end
+
+    it "does not add visible time to a partner impression" do
+      event = create(:billboard_event, billboard: billboard, category: "partner_impression", user: user,
+                                       seconds_visible: 0, updated_at: 10.seconds.ago)
+
+      expect { patch "/bb_tabulations/#{event.id}" }.not_to(change { event.reload.seconds_visible })
+      expect(response).to have_http_status(:ok)
     end
 
     context "when event is for another user" do

@@ -5571,7 +5571,7 @@ RSpec.describe ForemNative do
         )
 
         rng = Random.new(20_261_106)
-        categories = %w[impression click signup conversion invalid_cat] + [nil]
+        categories = %w[impression click signup conversion partner_impression invalid_cat] + [nil]
         contexts = %w[home article email embed invalid_ctx] + [nil]
         geos = [nil, "US-NY", "CA-ON", "O'Brien"]
         uas = [nil, "Mozilla/5.0 (Macintosh)", "Custom'Agent\\1.0", ""]
@@ -5593,7 +5593,8 @@ RSpec.describe ForemNative do
           }
           ts = Time.at(1_700_000_000 + rng.rand(0..100_000_000), rng.rand < 0.2 ? 0 : rng.rand(1..999_999)).utc
 
-          expected = BillboardEvent.__send__(:legacy_create_with_async_commit_sql, attrs, now: ts)
+          legacy_attrs = cat == "partner_impression" ? attrs.merge(seconds_visible: 0) : attrs
+          expected = BillboardEvent.__send__(:legacy_create_with_async_commit_sql, legacy_attrs, now: ts)
           actual = BillboardEvent.build_create_with_async_commit_sql(attrs, now: ts)
           expect(actual).to eq(expected), "iteration #{i}: attrs=#{attrs.inspect}"
         end
@@ -5805,7 +5806,7 @@ RSpec.describe ForemNative do
         expect(ascii_8bit_insert).to include("'Mozilla/5.0'")
 
         rng = Random.new(20_261_110)
-        categories = %w[impression click signup conversion invalid_cat]
+        categories = %w[impression click signup conversion partner_impression invalid_cat]
         contexts = %w[home article email embed invalid_ctx]
         geos = [nil, "US-NY", "CA-ON", "O'Brien"]
         uas = [nil, "Mozilla/5.0 (Macintosh)", "Custom'Agent\\1.0"]
@@ -5839,6 +5840,7 @@ RSpec.describe ForemNative do
           if bb_id.to_s.strip.empty?
             expect(outcome).to eq(:blank_id), "iteration #{i}: expected :blank_id for #{json}"
           else
+            partner_impression = cat == "partner_impression"
             expected_sql = BillboardEvent.build_create_with_async_commit_sql(
               {
                 billboard_id: bb_id.to_s,
@@ -5851,7 +5853,8 @@ RSpec.describe ForemNative do
               },
               now: now,
             )
-            expect(outcome).to eq([expected_sql || :invalid, bb_id.to_s]), "iteration #{i}: json=#{json}"
+            tabulation_billboard_id = partner_impression ? nil : bb_id.to_s
+            expect(outcome).to eq([expected_sql || :invalid, tabulation_billboard_id]), "iteration #{i}: json=#{json}"
           end
         end
       end

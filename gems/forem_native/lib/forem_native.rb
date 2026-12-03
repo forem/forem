@@ -1385,6 +1385,7 @@ module ForemNative
 
     # Parses a `POST /bb_tabulations` JSON payload and builds the `BillboardEvent` `INSERT` SQL
     # in a single native call without `ActiveSupport::JSON.decode` or `ActionController::Parameters`.
+    # Returns `[sql_or_invalid, tabulation_billboard_id]` for a parsed event, with no ID for partner impressions.
     def billboard_event_create_from_json_sql(json_body, user_id, geolocation, header_user_agent, is_embed, now_time)
       return unless Native.respond_to?(:billboard_event_create_from_json_sql)
       return unless json_body.instance_of?(String) && (user_id.nil? || user_id.is_a?(Integer)) &&

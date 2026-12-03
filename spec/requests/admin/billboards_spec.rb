@@ -176,6 +176,18 @@ RSpec.describe "/admin/customization/billboards" do
         expect(response).to have_http_status(:ok)
       end
 
+      it "lists clicks, signups, and conversions without either impression category" do
+        reader = create(:user, :without_profile, profile_image: nil)
+        %w[click signup conversion impression partner_impression].each do |category|
+          create(:billboard_event, billboard: billboard, user: reader, category: category)
+        end
+
+        get admin_billboard_path(billboard.id)
+
+        categories = Nokogiri::HTML(response.body).css("table.admin-bb-table tbody .admin-bb-meta-tag").map(&:text)
+        expect(categories).to match_array(%w[click signup conversion])
+      end
+
       it "bounds billboard events to the recent 30-day window and preloads event users", :aggregate_failures do
         recent_user_one = create(:user, :without_profile, profile_image: nil)
         recent_user_two = create(:user, :without_profile, profile_image: nil)
