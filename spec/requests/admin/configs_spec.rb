@@ -480,6 +480,24 @@ RSpec.describe "/admin/customization/config" do
           expect(Settings::General.sidebar_tags).to eq(%w[hey haha hoho bobofofo])
           expect(Tag.find_by(name: "bobofofo")).to be_valid
         end
+
+        it "clears sidebar_tags to an empty array even when a legacy global setting exists", :aggregate_failures do
+          subforem = create(:subforem, domain: "dev-sidebar.example.com")
+          Settings::General.set_sidebar_tags(%w[discuss watercooler], subforem_id: nil)
+
+          host! subforem.domain
+          post admin_settings_general_settings_path, params: {
+            settings_general: { sidebar_tags: "" }
+          }
+
+          expect(response).to have_http_status(:ok)
+          expect(Settings::General.sidebar_tags(subforem_id: subforem.id)).to eq([])
+
+          get admin_config_path
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include('name="settings_general[sidebar_tags]"')
+          expect(response.body).not_to include('value="discuss,watercooler"')
+        end
       end
 
       describe "User Experience" do
