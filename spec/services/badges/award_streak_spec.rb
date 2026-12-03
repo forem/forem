@@ -183,22 +183,23 @@ RSpec.describe Badges::AwardStreak, type: :service do
     end
 
     it "keeps the default statement timeout for recurring runs" do
-      allow(ApplicationRecord).to receive(:with_statement_timeout).and_call_original
+      allow(ApplicationRecord.connection).to receive(:execute).and_call_original
       publish_rolling_streak(user)
 
       described_class.call(weeks: 4)
 
-      expect(ApplicationRecord).not_to have_received(:with_statement_timeout)
+      expect(ApplicationRecord.connection).not_to have_received(:execute).with(/SET LOCAL statement_timeout/)
     end
 
     it "raises the statement timeout for the historical full-history scan" do
-      allow(ApplicationRecord).to receive(:with_statement_timeout).and_call_original
+      allow(ApplicationRecord.connection).to receive(:execute).and_call_original
       publish_rolling_streak(user)
 
       described_class.call(weeks: 4, historical: true)
 
-      expect(ApplicationRecord).to have_received(:with_statement_timeout)
-        .with(described_class::HISTORICAL_STATEMENT_TIMEOUT)
+      timeout_ms = described_class::HISTORICAL_STATEMENT_TIMEOUT.in_milliseconds.to_i
+      expect(ApplicationRecord.connection).to have_received(:execute)
+        .with("SET LOCAL statement_timeout = #{timeout_ms}")
       expect(user.reload.badges.size).to eq(1)
     end
   end

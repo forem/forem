@@ -162,7 +162,13 @@ module Badges
       connection = ApplicationRecord.connection
 
       if historical
-        ApplicationRecord.with_statement_timeout(HISTORICAL_STATEMENT_TIMEOUT) { connection.select_values(sql) }
+        # SET LOCAL keeps both statements on one pooled backend (PgBouncer
+        # transaction pooling) and resets automatically on commit/rollback.
+        timeout_ms = HISTORICAL_STATEMENT_TIMEOUT.in_milliseconds.to_i
+        connection.transaction(requires_new: true) do
+          connection.execute("SET LOCAL statement_timeout = #{timeout_ms}")
+          connection.select_values(sql)
+        end
       else
         connection.select_values(sql)
       end
@@ -175,7 +181,9 @@ module Badges
     # Recurring runs only reward streaks that include the current or previous
     # calendar week, so they are bounded twice:
     #   * active_authors limits the scan to users with a qualifying post since
-    #     the start of the previous week (index on published_at, score), and
+    #     the start of the previous week (index on published_at, score) who have
+    #     at least `weeks` published articles (users.articles_count), since a
+    #     streak needs one post per week, and
     #   * their history is only read back to current_week_start - weeks * 7
     #     days, i.e. the current week plus the `weeks` weeks before it. Any run
     #     of at least `weeks` weeks ending in the current or previous week fits
@@ -210,6 +218,11 @@ module Badges
                 SELECT DISTINCT user_id FROM articles
                 WHERE #{quality_filter}
                   AND published_at >= #{connection.quote(previous_week_start)}
+                  AND EXISTS (
+                    SELECT 1 FROM users
+                    WHERE users.id = articles.user_id
+                      AND users.articles_count >= #{weeks.to_i}
+                  )
                   AND NOT EXISTS (
                     SELECT 1 FROM badge_achievements
                     WHERE badge_achievements.user_id = articles.user_id
