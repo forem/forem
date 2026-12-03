@@ -1,14 +1,15 @@
+<% scope = @curator_gems ? "views.sidebars.gems_to_give.curator" : "views.sidebars.gems_to_give" %>
 <section class="crayons-card crayons-card--secondary p-4" id="sidebar-gems-to-give">
   <h3 class="crayons-subtitle-2 flex items-center mb-2">
     <span class="mr-2 inline-flex items-center" style="color: var(--reaction-favorite-color);">
       <%= crayons_icon_tag("favorite-checked", native: true, width: 20, height: 20, title: t("views.sidebars.gems_to_give.icon")) %>
     </span>
-    <%= t("views.sidebars.gems_to_give.heading", count: @gems_to_give) %>
+    <%= t("heading", scope: scope, count: @gems_to_give) %>
   </h3>
   <p class="fs-s color-base-70 mb-3">
-    <%= t("views.sidebars.gems_to_give.body") %>
+    <%= t("body", scope: scope) %>
   </p>
-  <a href="<%= dashboard_gems_path %>" class="crayons-link fs-s fw-medium">
-    <%= t("views.sidebars.gems_to_give.cta") %> &rarr;
+  <a href="<%= @curator_gems ? curation_path : dashboard_gems_path %>" class="crayons-link fs-s fw-medium">
+    <%= t("cta", scope: scope) %> &rarr;
   </a>
 </section>

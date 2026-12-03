@@ -819,8 +819,16 @@ RSpec.describe "Sidebars" do
       expect(response.body).not_to include("sidebar-gems-to-give")
     end
 
-    it "does not show the card to a community leader, who has an allowance instead" do
+    it "shows a community leader what's left of their daily allowance", :aggregate_failures do
+      allow(Settings::UserExperience).to receive(:community_leader_l1_favorite_allowance).and_return(4)
       sign_in create(:user, :community_leader_level_1, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(I18n.t("views.sidebars.gems_to_give.curator.heading", count: 4))
+      expect(response.body).to include("/curation")
+    end
+
+    it "does not show the card to an unmetered curator" do
+      sign_in create(:user, :admin, :community_leader_level_1)
       get "/sidebars/home"
       expect(response.body).not_to include("sidebar-gems-to-give")
     end

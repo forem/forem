@@ -3,6 +3,13 @@ en:
   views:
     sidebars:
       gems_to_give:
+        curator:
+          heading:
+            zero: "You have no gems left to give today"
+            one: "You have 1 gem left to give today"
+            other: "You have %{count} gems left to give today"
+          body: "Your curator allowance refreshes daily. Save your picks for posts and comments that deserve more love."
+          cta: "Open curation"
         icon: "Gem"
         heading:
           one: "You have 1 gem to give"

@@ -3,6 +3,13 @@ fr:
   views:
     sidebars:
       gems_to_give:
+        curator:
+          heading:
+            zero: "Vous n'avez plus de pépites à offrir aujourd'hui"
+            one: "Il vous reste 1 pépite à offrir aujourd'hui"
+            other: "Il vous reste %{count} pépites à offrir aujourd'hui"
+          body: "Votre quota de curateur est renouvelé chaque jour. Gardez vos choix pour les articles et commentaires qui méritent plus d'attention."
+          cta: "Ouvrir la curation"
         icon: "Pépite"
         heading:
           one: "Vous avez 1 pépite à offrir"

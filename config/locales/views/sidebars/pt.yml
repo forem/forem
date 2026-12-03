@@ -3,6 +3,13 @@ pt:
   views:
     sidebars:
       gems_to_give:
+        curator:
+          heading:
+            zero: "Você não tem mais joias para dar hoje"
+            one: "Você tem 1 joia para dar hoje"
+            other: "Você tem %{count} joias para dar hoje"
+          body: "Seu limite de curador é renovado diariamente. Guarde suas escolhas para posts e comentários que merecem mais carinho."
+          cta: "Abrir curadoria"
         icon: "Joia"
         heading:
           one: "Você tem 1 joia para dar"
