@@ -8,7 +8,7 @@
 //! HTML5 tree-construction constructs (unclosed or mismatched tags, foreign `<svg>`/`<math>`,
 //! `<table>` implicit `<tbody>`, `<p>` containing block elements, `<noscript>`/`<template>`,
 //! non-trivial HTML entities, duplicate attributes, or `<!--` inside rawtext) so the
-//! Ruby caller transparently falls back to `Nokogiri::HTML5.parse` with 100% parity.
+//! Ruby caller transparently falls back to `Nokogiri::HTML5.parse`.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -197,7 +197,7 @@ pub fn is_unsafe_uri_scheme(value: &str) -> bool {
 /// Returns `true` when the `href` must be removed.
 #[must_use]
 pub fn is_unsafe_link_href(href: &str) -> bool {
-    let trimmed = href.trim();
+    let trimmed = ruby_strip(href);
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return false;
     }
@@ -341,6 +341,16 @@ fn split_leading_ascii_ws(s: &str) -> (&str, &str) {
         .position(|b| !is_ascii_html_ws(b))
         .unwrap_or(s.len());
     (&s[..split_at], &s[split_at..])
+}
+
+#[inline]
+fn ruby_strip(s: &str) -> &str {
+    s.trim_matches(|c| matches!(c, '\0' | ' ' | '\t' | '\n' | '\r' | '\x0B' | '\x0C'))
+}
+
+fn ruby_split_whitespace(s: &str) -> impl Iterator<Item = &str> {
+    s.split(|c: char| c.is_ascii_whitespace() || c == '\x0B')
+        .filter(|token| !token.is_empty())
 }
 
 #[inline]
@@ -820,6 +830,8 @@ impl<'a> EmbedHtmlParser<'a> {
 
             if tag_lower == "html" {
                 if self.seen_html
+                    || self.fragment_has_head_node
+                    || self.body_content_started
                     || self.seen_head
                     || self.seen_body
                     || !self.stack.is_empty()
@@ -835,6 +847,8 @@ impl<'a> EmbedHtmlParser<'a> {
             }
             if tag_lower == "head" {
                 if self.seen_head
+                    || self.fragment_has_head_node
+                    || self.body_content_started
                     || self.seen_body
                     || !self.stack.is_empty()
                     || self_closing
@@ -849,8 +863,15 @@ impl<'a> EmbedHtmlParser<'a> {
                 continue;
             }
             if tag_lower == "body" {
-                if self.seen_body || !self.stack.is_empty() || self_closing {
+                if self.seen_body
+                    || self.body_content_started
+                    || !self.stack.is_empty()
+                    || self_closing
+                {
                     return ParseOutcome::Defer;
+                }
+                if self.fragment_has_head_node {
+                    self.head_buf.push_str(&self.pending_fragment_ws);
                 }
                 self.seen_body = true;
                 self.in_head = false;
@@ -1199,13 +1220,13 @@ fn is_dangerous_meta(attrs: &[Attr]) -> bool {
             return true;
         }
         if attr.name == "http-equiv" {
-            let equiv = attr.value.trim().to_ascii_lowercase();
+            let equiv = ruby_strip(&attr.value).to_lowercase();
             if DANGEROUS_META_HTTP_EQUIV.contains(&equiv.as_str()) {
                 return true;
             }
         }
         if attr.name == "name" {
-            let name = attr.value.trim().to_ascii_lowercase();
+            let name = ruby_strip(&attr.value).to_lowercase();
             if DISALLOWED_META_NAMES.contains(&name.as_str()) {
                 return true;
             }
@@ -1217,8 +1238,8 @@ fn is_dangerous_meta(attrs: &[Attr]) -> bool {
 fn is_disallowed_link(attrs: &[Attr]) -> bool {
     for attr in attrs {
         if attr.name == "rel" {
-            for token in attr.value.split_whitespace() {
-                let lower = token.to_ascii_lowercase();
+            for token in ruby_split_whitespace(&attr.value) {
+                let lower = token.to_lowercase();
                 if DISALLOWED_LINK_RELS.contains(&lower.as_str()) {
                     return true;
                 }
@@ -1257,7 +1278,7 @@ fn sanitize_element_attrs(tag: &str, attrs: Vec<Attr>) -> Option<Vec<Attr>> {
                 continue;
             }
             if attr.name == "target" {
-                let target = attr.value.trim().to_ascii_lowercase();
+                let target = ruby_strip(&attr.value).to_lowercase();
                 if DISALLOWED_FORM_TARGETS.contains(&target.as_str()) {
                     continue;
                 }
@@ -1269,7 +1290,7 @@ fn sanitize_element_attrs(tag: &str, attrs: Vec<Attr>) -> Option<Vec<Attr>> {
     // a[href], area[href]
     if tag == "a" || tag == "area" {
         if let Some(href_idx) = out.iter().position(|a| a.name == "href") {
-            let trimmed = out[href_idx].value.trim();
+            let trimmed = ruby_strip(&out[href_idx].value);
             if !is_blank_rails(trimmed) && !trimmed.starts_with('#') {
                 if is_unsafe_link_href(trimmed) {
                     out.remove(href_idx);
@@ -1322,8 +1343,8 @@ fn set_or_append_attr(attrs: &mut Vec<Attr>, name: &str, value: String) {
 
 fn merge_link_rel(existing: &str) -> String {
     let mut tokens: Vec<&str> = Vec::with_capacity(4);
-    for tok in existing.split_whitespace() {
-        if !tok.is_empty() && !tokens.contains(&tok) {
+    for tok in ruby_split_whitespace(existing) {
+        if !is_blank_rails(tok) && !tokens.contains(&tok) {
             tokens.push(tok);
         }
     }
@@ -1803,6 +1824,18 @@ mod tests {
         assert!(is_unsafe_link_href("java\tscript:alert(1)"));
         assert!(is_unsafe_link_href("ftp://files.example.com"));
         assert!(is_unsafe_link_href("data:text/html,hi"));
+    }
+
+    #[test]
+    fn preserves_ruby_attribute_whitespace() {
+        assert_eq!(
+            ruby_strip("\0\t\u{a0}#top\u{3000}\x0b "),
+            "\u{a0}#top\u{3000}"
+        );
+        assert_eq!(
+            merge_link_rel("author\u{a0}next \u{3000}"),
+            "author\u{a0}next noopener noreferrer"
+        );
     }
 
     #[test]

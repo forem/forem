@@ -17243,6 +17243,39 @@ RSpec.describe ForemNative do
       end
     end
 
+    it "matches the wrapper for Unicode whitespace in HTML attributes", :aggregate_failures do
+      html = <<~HTML
+        <meta name="\u00A0viewport">
+        <meta http-equiv="\u3000refresh">
+        <link rel="author\u00A0preconnect" href="https://example.com">
+        <a href="\u00A0#top" rel="author\u00A0next \u3000">Top</a>
+        <form target="\u3000_parent"><button>Submit</button></form>
+        <img loading="\u00A0" decoding="\u3000" src="icon.png">
+      HTML
+      wrapper = Pages::EmbedHtmlWrapper.new(html, blocked_hosts: [], local_http: false)
+
+      actual = described_class.embed_html_sanitize_and_wrap(
+        html,
+        csp_content: Pages::EmbedHtmlWrapper.meta_csp_content(local_http: false),
+        base_css: Pages::EmbedHtmlWrapper::BASE_WRAPPER_CSS,
+        guard_bootstrap_js: wrapper.__send__(:build_guard_bootstrap_js),
+        max_depth: 256,
+        max_nodes: 15_000,
+      )
+
+      expect(actual).to eq(wrapper.__send__(:legacy_call))
+      expect(Nokogiri::HTML5.parse(actual).at_css("a")["target"]).to eq("_blank")
+    end
+
+    it "keeps implicit head whitespace when an explicit body follows" do
+      html = "<style>p { color: blue }</style> \n<body>hello</body>"
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+        .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+    end
+
     it "defers to nil on out-of-domain HTML5 inputs (entities in href, unclosed tags, svg, tables)",
        :aggregate_failures do
       opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",

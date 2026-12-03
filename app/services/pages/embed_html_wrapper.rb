@@ -158,6 +158,7 @@ module Pages
     private_class_method :load_inner_guard_source
 
     def initialize(raw_html, blocked_hosts:, local_http:)
+      raw_html = raw_html.to_s
       cleaned = self.class.clean_raw_string(raw_html)
       @raw_html = cleaned.equal?(raw_html) && !cleaned.frozen? ? cleaned.dup : cleaned
       @blocked_hosts = Array(blocked_hosts).compact_blank.map(&:downcase).uniq
@@ -197,23 +198,22 @@ module Pages
     end
 
     def sanitize_tree!(doc)
-      to_remove = []
+      strip_dangerous_elements!(doc)
+      strip_dangerous_meta_tags!(doc)
+      sanitize_link_elements!(doc)
+      sanitize_attributes!(doc)
+    end
 
-      doc.traverse do |node|
-        next unless node.element?
+    def strip_dangerous_elements!(doc)
+      doc.css(DANGEROUS_ELEMENTS.join(", ")).each(&:remove)
+    end
 
-        tag = node.name
-        if DANGEROUS_ELEMENTS.include?(tag) ||
-            (tag == "meta" && dangerous_meta?(node)) ||
-            (tag == "link" && disallowed_link?(node))
-          to_remove << node
-          next
-        end
+    def strip_dangerous_meta_tags!(doc)
+      doc.css("meta").each do |meta|
+        next unless dangerous_meta?(meta)
 
-        sanitize_element_attributes!(node, tag)
+        meta.remove
       end
-
-      to_remove.each(&:remove)
     end
 
     def dangerous_meta?(meta)
@@ -224,40 +224,45 @@ module Pages
         meta.key?("charset")
     end
 
-    def disallowed_link?(link)
-      rel_tokens = link["rel"].to_s.downcase.split(/\s+/)
-      return true if (rel_tokens & DISALLOWED_LINK_RELS).any?
+    def sanitize_link_elements!(doc)
+      doc.css("link").each do |link|
+        rel_tokens = link["rel"].to_s.downcase.split(/\s+/)
+        if (rel_tokens & DISALLOWED_LINK_RELS).any?
+          link.remove
+          next
+        end
 
-      link["href"].to_s.match?(UNSAFE_URI_SCHEME_REGEXP)
-    end
-
-    def sanitize_element_attributes!(node, tag)
-      node.remove_attribute("autofocus") if node.key?("autofocus")
-
-      case tag
-      when "a", "area"
-        node.remove_attribute("ping") if node.key?("ping")
-        sanitize_link_node!(node) if node.key?("href")
-      when "button", "input"
-        node.remove_attribute("formaction") if node.key?("formaction")
-      when "form"
-        sanitize_form_attributes!(node)
-      when "img"
-        sanitize_img_attributes!(node)
-      when "audio", "video"
-        node.remove_attribute("autoplay") if node.key?("autoplay")
+        href = link["href"].to_s
+        if href.match?(UNSAFE_URI_SCHEME_REGEXP)
+          link.remove
+        end
       end
     end
 
-    def sanitize_form_attributes!(form)
-      form.remove_attribute("action") if form["action"].to_s.match?(UNSAFE_URI_SCHEME_REGEXP)
-      target = form["target"].to_s.strip.downcase
-      form.remove_attribute("target") if DISALLOWED_FORM_TARGETS.include?(target)
-    end
+    def sanitize_attributes!(doc)
+      doc.css("[autofocus]").each { |node| node.remove_attribute("autofocus") }
+      doc.css("a[ping], area[ping]").each { |node| node.remove_attribute("ping") }
+      doc.css("button[formaction], input[formaction]").each { |node| node.remove_attribute("formaction") }
 
-    def sanitize_img_attributes!(img)
-      img["loading"] = "lazy" if img["loading"].blank?
-      img["decoding"] = "async" if img["decoding"].blank?
+      doc.css("form").each do |form|
+        action = form["action"].to_s
+        form.remove_attribute("action") if action.match?(UNSAFE_URI_SCHEME_REGEXP)
+        target = form["target"].to_s.strip.downcase
+        form.remove_attribute("target") if DISALLOWED_FORM_TARGETS.include?(target)
+      end
+
+      doc.css("a[href], area[href]").each do |link|
+        sanitize_link_node!(link)
+      end
+
+      doc.css("img").each do |img|
+        img["loading"] = "lazy" if img["loading"].blank?
+        img["decoding"] = "async" if img["decoding"].blank?
+      end
+
+      doc.css("audio[autoplay], video[autoplay]").each do |media|
+        media.remove_attribute("autoplay")
+      end
     end
 
     def sanitize_link_node!(link)
