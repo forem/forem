@@ -29,6 +29,7 @@ RSpec.describe "Article notices" do
     expect(banner.text).to include(notice.message)
     expect(banner.at_css("em")).to be_nil
     expect(banner.at_css("a")["href"]).to eq(notice.link_url)
+    expect(banner.at_css("a")["rel"]).to be_nil
     expect(banner.next_element["id"]).to eq("article-body")
   end
 
@@ -72,17 +73,21 @@ RSpec.describe "Article notices" do
     organization = create(:organization)
     fullscreen = create(:article, user: admin, organization: organization, type_of: :fullscreen_embed,
                                   with_tags: false, with_main_image: false)
-    fullscreen.create_site_notice!(message: "Context for this embed.", placement: "body")
-    notice = fullscreen.create_organization_notice!(organization: organization, message: "A note from the org.",
-                                                    placement: "body")
+    site_message = ("Read the site's updated instructions before continuing. " * 6).first(300)
+    org_message = ("Follow the migration guide before using this version. " * 6).first(300)
+    fullscreen.create_site_notice!(message: site_message, placement: "body")
+    notice = fullscreen.create_organization_notice!(organization: organization, message: org_message, placement: "body")
 
     get fullscreen.path
 
     expect(response).to have_http_status(:ok)
-    expect(html.css("#fullscreen-body > .article-notice h2").map(&:text)).to eq(
+    notice_stack = html.at_css("#fullscreen-body > .fullscreen-embed-notices[role='region'][tabindex='0']")
+    expect(notice_stack.css("h2").map(&:text)).to eq(
       ["Notice from #{community_name}", "Organization notice from #{organization.name}"],
     )
-    expect(html.at_css("#fullscreen-body > .article-notice + .fullscreen-embed-content")).to be_present
+    expect(notice_stack["aria-labelledby"].split).to eq(notice_stack.css("h2").pluck("id"))
+    expect(notice_stack.text).to include(site_message, org_message)
+    expect(notice_stack.next_element["class"]).to eq("fullscreen-embed-content")
     expect(html.at_css("#fullscreen-body .fullscreen-embed-content").inner_html)
       .to include(fullscreen.processed_html_final)
 
@@ -124,6 +129,8 @@ RSpec.describe "Article notices" do
     expect(labels).to eq(banners.map { |banner| banner.at_css("h2")["id"] })
     expect(banners.last.at_css("time")["datetime"]).to eq(organization_notice.created_at.utc.iso8601)
     expect(banners.last.at_css("a")["href"]).to eq(organization_notice.link_url)
+    expect(banners.last.at_css("a").text).to include("example.com")
+    expect(banners.last.at_css("a")["rel"].split).to contain_exactly("nofollow", "ugc")
     expect(html.at_css(".article-notice + #article-body")).to be_present
   end
 

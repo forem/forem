@@ -45,6 +45,16 @@
     flex-direction: column;
   }
 
+  #article-body .fullscreen-embed-notices {
+    max-height: 50%;
+    overflow-y: auto;
+  }
+
+  #article-body .fullscreen-embed-notices:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
   #article-body .fullscreen-embed-content {
     position: relative;
     flex: 1;
@@ -83,6 +93,11 @@
       width: 100vw;
       top: 0;
       height: calc(100vh - 80px); /* Leave room for bottom actions bar */
+    }
+
+    #article-body #fullscreen-body.fullscreen-body--with-notice {
+      top: var(--header-height);
+      height: calc(100vh - var(--header-height) - 80px);
     }
     
     /* When main_side_bar is visible on mobile */
@@ -249,7 +264,10 @@
   
   <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if body_notices.any? %>">
     <% if body_notices.any? %>
-      <%= render partial: "articles/notice", collection: body_notices, locals: { article: @article, heading_level: :h2 } %>
+      <div class="fullscreen-embed-notices" tabindex="0" role="region"
+        aria-labelledby="<%= body_notices.map { |notice| dom_id(notice, :heading) }.join(" ") %>">
+        <%= render partial: "articles/notice", collection: body_notices, locals: { article: @article, heading_level: :h2 } %>
+      </div>
       <div class="fullscreen-embed-content">
         <%= @article.processed_html_final.html_safe %>
       </div>

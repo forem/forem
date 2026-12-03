@@ -7,12 +7,14 @@ RSpec.describe "Organization article notices", :proper_status do
   let(:article) { create(:article, user: author, organization: organization, with_tags: false, with_main_image: false) }
   let(:manage_path) { "#{article.path}/manage" }
   let(:notice_path) { "#{manage_path}/organization_notice" }
+  let(:moderator_audits) { AuditLog.where(category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY) }
   let(:notice_attributes) do
     { message: "The API has moved.", placement: "body", link_url: "https://example.com/migration" }
   end
 
   shared_examples "denied organization notice mutations" do
-    it "blocks saving and removing the organization's notice", :aggregate_failures do
+    it "blocks saving and removing the organization's notice without auditing", :aggregate_failures do
+      Audit::Subscribe.listen(:moderator)
       notice = article.create_organization_notice!(organization: organization, **notice_attributes)
 
       patch notice_path, params: { organization_article_notice: { message: "Different notice" } }
@@ -21,6 +23,9 @@ RSpec.describe "Organization article notices", :proper_status do
 
       expect { delete notice_path }.not_to change(OrganizationArticleNotice, :count)
       expect(response).to have_http_status(:not_found)
+      expect(moderator_audits).to be_empty
+    ensure
+      Audit::Subscribe.forget(:moderator)
     end
   end
 
@@ -28,6 +33,24 @@ RSpec.describe "Organization article notices", :proper_status do
     before do
       create(:organization_membership, organization: organization, user: org_admin, type_of_user: "admin")
       sign_in org_admin
+    end
+
+    it "audits only completed changes using actor and object IDs, not notice content", :aggregate_failures do
+      Audit::Subscribe.listen(:moderator)
+      patch notice_path, params: { organization_article_notice: notice_attributes }
+      patch notice_path, params: { organization_article_notice: notice_attributes }
+      patch notice_path, params: { organization_article_notice: { message: "" } }
+      expect(response).to have_http_status(:unprocessable_entity)
+      patch notice_path, params: { organization_article_notice: { placement: "discussion" } }
+      delete notice_path
+      delete notice_path
+
+      expected = %w[create_organization_notice update_organization_notice remove_organization_notice].map do |action|
+        [org_admin.id, { "action" => action, "article_id" => article.id, "organization_id" => organization.id }]
+      end
+      expect(moderator_audits.order(:id).pluck(:user_id, :data)).to eq(expected)
+    ensure
+      Audit::Subscribe.forget(:moderator)
     end
 
     it "adds, edits, moves, and removes an organization notice without changing the site notice", :aggregate_failures do

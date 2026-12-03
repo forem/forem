@@ -12,6 +12,11 @@
   <p class="fs-s color-base-70 mb-2"><%= local_date(notice.created_at) %></p>
   <p><%= notice.message %></p>
   <% if notice.link_url.present? %>
-    <p class="mt-2"><%= link_to t("views.article_notices.link", source_name: source_name), notice.link_url, class: "c-link text-underline" %></p>
+    <% label = if organization_notice
+                 t("views.article_notices.organization_link", source_name: source_name, host: Addressable::URI.parse(notice.link_url).host)
+               else
+                 t("views.article_notices.link", source_name: source_name)
+               end %>
+    <p class="mt-2"><%= link_to label, notice.link_url, rel: ("nofollow ugc" if organization_notice), class: "c-link text-underline" %></p>
   <% end %>
 </aside>

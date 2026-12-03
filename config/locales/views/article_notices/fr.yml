@@ -5,3 +5,4 @@ fr:
       heading: "Avis de %{community_name}"
       organization_heading: "Avis de l’organisation %{organization_name}"
       link: "En savoir plus sur l’avis de %{source_name}"
+      organization_link: "En savoir plus sur l’avis de %{source_name} (%{host})"

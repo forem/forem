@@ -130,7 +130,13 @@ class ArticlesController < ApplicationController
     saved = with_organization_notice_article do
       @organization_notice = @article.organization_notice ||
         @article.build_organization_notice(organization: @article.organization)
-      @organization_notice.update(params.expect(organization_article_notice: %i[message link_url placement]))
+      attributes = params.expect(organization_article_notice: %i[message link_url placement])
+      next false unless @organization_notice.update(attributes)
+
+      if @organization_notice.saved_changes?
+        log_organization_notice(@organization_notice.previously_new_record? ? :create : :update)
+      end
+      true
     end
 
     if saved
@@ -142,7 +148,9 @@ class ArticlesController < ApplicationController
   end
 
   def remove_organization_notice
-    with_organization_notice_article { @article.organization_notice&.destroy! }
+    with_organization_notice_article do
+      log_organization_notice(:remove) if @article.organization_notice&.destroy!
+    end
     redirect_to_organization_notice(:removed)
   end
 
@@ -350,6 +358,15 @@ class ArticlesController < ApplicationController
       authorize @article, :manage_organization_notice?
       yield
     end
+  end
+
+  def log_organization_notice(operation)
+    Audit::Logger.log(
+      :moderator,
+      current_user,
+      { "action" => "#{operation}_organization_notice", "article_id" => @article.id,
+        "organization_id" => @article.organization_id },
+    )
   end
 
   def redirect_to_organization_notice(status)
