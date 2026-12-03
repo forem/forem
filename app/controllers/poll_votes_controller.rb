@@ -5,6 +5,8 @@ class PollVotesController < ApplicationController
 
   def show
     @poll = Poll.find(params[:id]) # Querying the poll instead of the poll vote
+    return head :not_found if @poll.survey&.draft?
+
     @poll_vote = @poll.poll_votes.where(user_id: current_user).first
     @poll_skip = @poll.poll_skips.where(user_id: current_user).first if @poll_vote.blank?
     render json: { voting_data: @poll.voting_data,
@@ -17,6 +19,8 @@ class PollVotesController < ApplicationController
     option_id = poll_vote_params[:poll_option_id] || Array(poll_vote_params[:poll_option_ids]).first
     poll_option = PollOption.find(option_id)
     poll = poll_option.poll
+    return head :not_found if poll.survey&.draft?
+
     session_start = poll_vote_params[:session_start]&.to_i || 0
 
     # Check if this poll belongs to a survey and if submission is allowed

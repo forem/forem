@@ -157,6 +157,8 @@ class PollTag < LiquidTagBase
   end
 
   def render(_context)
+    return "" if @poll.survey&.draft?
+
     ApplicationController.render(
       partial: PARTIAL,
       locals: {

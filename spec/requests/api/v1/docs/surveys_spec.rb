@@ -240,7 +240,8 @@ RSpec.describe "Api::V1::Docs::Surveys" do
     path "/api/surveys" do
       post "Create a survey" do
         tags "surveys"
-        description "Create a new survey with optional nested polls and poll options. Requires Administrator privileges."
+        description "Create a survey with optional polls and options. " \
+                    "Set draft to true to keep it private until launch. Requires survey admin access."
         consumes "application/json"
         produces "application/json"
         parameter name: :survey_input, in: :body,
@@ -296,7 +297,8 @@ RSpec.describe "Api::V1::Docs::Surveys" do
     path "/api/surveys/{id_or_slug}" do
       patch "Update a survey" do
         tags "surveys"
-        description "Update an existing survey, including its polls and options. Requires Administrator privileges."
+        description "Update a survey, including its polls and options. " \
+                    "Set active to true on an existing draft to launch it. Requires survey admin access."
         consumes "application/json"
         produces "application/json"
         parameter name: :id_or_slug, in: :path, required: true,

@@ -14,6 +14,14 @@ RSpec.describe SurveyTag, type: :liquid_tag do
     let(:source) { create(:article, user: admin_user) }
     let(:liquid_tag_options) { { source: source, user: admin_user } }
 
+    it "does not render a draft survey or its embedded polls" do
+      draft = create(:survey, draft: true)
+      draft_poll = create(:poll, survey: draft)
+      result = Liquid::Template.parse("{% survey #{draft.id} %}{% poll #{draft_poll.id} %}", liquid_tag_options).render
+
+      expect(result).to be_empty
+    end
+
     it "renders survey with polls" do
       result = Liquid::Template.parse("{% survey #{survey.id} %}", liquid_tag_options).render
       expect(result).to include("survey_#{survey.id}")

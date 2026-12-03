@@ -28,7 +28,7 @@ module Api
     def show; end
 
     def create
-      @survey = Survey.new(survey_params)
+      @survey = Survey.new(survey_params.merge(params.require(:survey).permit(:draft)))
       if @survey.save
         render :show, status: :created
       else

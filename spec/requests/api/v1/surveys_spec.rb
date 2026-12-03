@@ -6,6 +6,22 @@ RSpec.describe "Api::V1::Surveys" do
   let(:api_secret) { create(:api_secret, user: user) }
   let(:auth_headers) { headers.merge({ "api-key" => api_secret.secret }) }
 
+  it "creates a private draft and only clears draft status when explicitly launched" do
+    user.add_role(:admin)
+    post api_surveys_path,
+         params: { survey: { title: "Draft survey", draft: true, active: true } }, headers: auth_headers
+    expect(response).to have_http_status(:created)
+    expect(response.parsed_body).to include("draft" => true, "active" => false)
+    path = api_survey_path(response.parsed_body.fetch("id"))
+
+    patch path, params: { survey: { active: true } }, headers: auth_headers
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("draft" => false, "active" => true)
+
+    patch path, params: { survey: { active: false, draft: true } }, headers: auth_headers
+    expect(response.parsed_body).to include("draft" => false, "active" => false)
+  end
+
   describe "GET /api/surveys" do
     context "when unauthenticated" do
       it "returns unauthorized" do

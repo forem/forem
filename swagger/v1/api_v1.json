@@ -6000,7 +6000,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Create a new survey with optional nested polls and poll options. Requires Administrator privileges.",
+        "description": "Create a survey with optional polls and options. Set draft to true to keep it private until launch. Requires survey admin access.",
         "parameters": [
 
         ],
@@ -6078,7 +6078,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Update an existing survey, including its polls and options. Requires Administrator privileges.",
+        "description": "Update a survey, including its polls and options. Set active to true on an existing draft to launch it. Requires survey admin access.",
         "parameters": [
           {
             "name": "id_or_slug",
@@ -9415,6 +9415,10 @@
             "nullable": true,
             "description": "Whether the survey is currently active"
           },
+          "draft": {
+            "type": "boolean",
+            "description": "Whether this is a private, never-launched draft"
+          },
           "display_title": {
             "type": "boolean",
             "description": "Whether to show the title to respondents"
@@ -9459,6 +9463,7 @@
           "title",
           "slug",
           "survey_type_of",
+          "draft",
           "display_title",
           "allow_resubmission",
           "created_at",
@@ -9521,7 +9526,11 @@
               },
               "active": {
                 "type": "boolean",
-                "description": "Whether the survey is active"
+                "description": "Whether the survey is active. Updating a draft to active launches it."
+              },
+              "draft": {
+                "type": "boolean",
+                "description": "Create only. Creates a private draft and leaves the survey inactive."
               },
               "display_title": {
                 "type": "boolean",

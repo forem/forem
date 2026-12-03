@@ -460,6 +460,8 @@ class SurveyTag < LiquidTagBase
   end
 
   def render(_context)
+    return "" if @survey.draft?
+
     ApplicationController.render(
       partial: PARTIAL,
       locals: {

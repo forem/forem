@@ -8,6 +8,26 @@ RSpec.describe "Admin::Surveys", type: :request do
     login_as admin
   end
 
+  describe "draft preview" do
+    let(:survey) { create(:survey, draft: true) }
+
+    it "renders draft questions without an interactive form or cacheable response" do
+      create(:poll, survey: survey, prompt_markdown: "How is this draft?")
+      get preview_admin_survey_path(survey)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
+      expect(response.body).to include("How is this draft?", "<fieldset disabled")
+    end
+
+    it "does not preview a previously launched survey" do
+      survey.update!(active: true)
+      survey.update!(active: false)
+
+      expect { get preview_admin_survey_path(survey) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+  end
+
   describe "GET /admin/content_manager/surveys" do
     context "when logged in as a super admin" do
       it "renders the index page" do

@@ -3,6 +3,8 @@ class PollTextResponsesController < ApplicationController
   before_action :set_poll
 
   def create
+    return head :not_found if @poll.survey&.draft?
+
     session_start = params[:poll_text_response][:session_start]&.to_i || 0
 
     # Check if this poll belongs to a survey and if resubmission is allowed

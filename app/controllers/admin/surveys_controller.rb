@@ -37,7 +37,7 @@ module Admin
     end
 
     def new
-      @survey = Survey.new
+      @survey = Survey.new(draft: true, active: false)
       @survey.polls.build
     end
 
@@ -45,8 +45,13 @@ module Admin
       @survey = Survey.includes(polls: :poll_options).find(params[:id])
     end
 
+    def preview
+      @survey = Survey.where(draft: true).includes(polls: :poll_options).find(params[:id])
+      no_store
+    end
+
     def create
-      @survey = Survey.new(survey_params)
+      @survey = Survey.new(survey_params.merge(params.require(:survey).permit(:draft)))
 
       if @survey.save
         flash[:success] = I18n.t("admin.surveys_controller.created")

@@ -7,6 +7,13 @@ RSpec.describe Survey, type: :model do
   let(:poll2) { create(:poll, survey: survey, type_of: :text_input) }
   let(:option1) { create(:poll_option, poll: poll1, markdown: "Option 1") }
 
+  it "deletes draft polls instead of detaching them as standalone polls" do
+    draft = create(:survey, draft: true)
+    poll = create(:poll, survey: draft)
+
+    expect { draft.destroy! }.to change { Poll.exists?(poll.id) }.from(true).to(false)
+  end
+
   describe "#slug" do
     it "is generated from title on create" do
       survey = create(:survey, title: "My Great Survey")

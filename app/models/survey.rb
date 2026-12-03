@@ -6,8 +6,10 @@ class Survey < ApplicationRecord
   validate :target_completion_date_in_future, if: -> { target_completion_date.present? && target_completion_date_changed? }
 
   before_validation :generate_slug, on: :create
+  before_validation :apply_draft_transition
   before_validation :set_default_daily_email_distributions
   before_save :check_for_slug_change
+  before_destroy :destroy_draft_polls, prepend: true
   after_commit :trigger_extra_email_context_generation, on: [:create, :update], if: -> { extra_email_context_paragraph.blank? && Ai::Base::DEFAULT_KEY.present? }
   has_many :polls, -> { order(:position) }, dependent: :nullify, inverse_of: :survey
   has_many :poll_votes, through: :polls
@@ -97,6 +99,20 @@ class Survey < ApplicationRecord
   end
 
   private
+
+  def destroy_draft_polls
+    polls.destroy_all if draft?
+  end
+
+  def apply_draft_transition
+    return unless draft?
+
+    if new_record?
+      self.active = false
+    elsif active?
+      self.draft = false
+    end
+  end
 
   def target_completion_date_in_future
     if target_completion_date < Time.current
