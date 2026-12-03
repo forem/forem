@@ -38,8 +38,8 @@ class SidebarsController < ApplicationController
 
       Event.published.elevated.includes(:page, :organization, :user)
         .where("end_time >= ?", now)
-        .order(priority_elevation: :desc)
-        .order(Arel.sql(live_stream_priority), start_time: :asc, id: :asc)
+        .order(Arel.sql(live_stream_priority))
+        .order(priority_elevation: :desc, start_time: :asc, id: :asc)
         .limit(UPCOMING_EVENTS_LIMIT + 1)
         .to_a
     end
@@ -52,8 +52,8 @@ class SidebarsController < ApplicationController
     end
     active_events = active_events.sort_by do |event|
       [
-        event.priority_elevation? ? 0 : 1,
         embeddable_live_ids[event.id] ? 0 : 1,
+        event.priority_elevation? ? 0 : 1,
         event.start_time || Time.zone.at(0),
         event.id,
       ]

@@ -726,7 +726,7 @@ pt:
           allow_articles: "Permitir Artigos"
           allow_articles_description: "Permitir que artigos sejam marcados diretamente neste evento e exibidos na página do evento após o início."
           priority_elevation: "Destaque Prioritário"
-          priority_elevation_description: "Exibe este evento primeiro (em ordem cronológica) na barra lateral em destaque, acima dos demais eventos em destaque. Ativa automaticamente o destaque."
+          priority_elevation_description: "Exibe este evento primeiro (em ordem cronológica) na barra lateral em destaque, acima dos demais eventos em destaque (exceto quando outra transmissão ao vivo em destaque estiver acontecendo agora). Ativa automaticamente o destaque."
           time_zone: "Fuso Horário de Exibição"
           time_zone_description: "Fuso IANA opcional (ex.: 'America/New_York', 'UTC')."
           registration_url: "URL de Inscrição Externa"
