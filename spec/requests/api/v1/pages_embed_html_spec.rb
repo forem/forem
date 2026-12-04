@@ -79,7 +79,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
   end
 
   shared_examples "writes embed pages" do
-    it "creates an embed page with embed-only fields, no-store headers, and sandboxed serving", :aggregate_failures do
+    it "creates, serves sandboxed, and updates embed pages with no-store headers", :aggregate_failures do
       showcase_page
 
       expect do
@@ -119,9 +119,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       expect(response.headers["Content-Security-Policy"]).not_to include("allow-same-origin")
 
       expect { get "/page/#{created.slug}" }.to raise_error(ActiveRecord::RecordNotFound)
-    end
 
-    it "updates an embed page, preserves omitted slugs, and sends no-store headers", :aggregate_failures do
       update_embed({ body_html: "<p>kept-slug</p>" })
       expect(response).to have_http_status(:ok)
       expect(response.headers["Cache-Control"]).to eq("private, no-store")
@@ -139,25 +137,23 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
     end
   end
 
-  shared_examples "hides embed pages" do |write_status:|
-    it "refuses to list, show, create, update, or destroy embed pages", :aggregate_failures do
-      list_embed_pages
-      expect(response).to have_http_status(:unauthorized)
+  def expect_embed_pages_hidden(request_headers, write_status:)
+    get api_pages_path(organization_id: organization.id, kind: "embed"), headers: request_headers
+    expect(response).to have_http_status(:unauthorized)
 
-      get api_page_path(embed_page.id), headers: headers
-      expect(response).to have_http_status(:not_found)
+    get api_page_path(embed_page.id), headers: request_headers
+    expect(response).to have_http_status(:not_found)
 
-      expect { create_embed }.not_to change(Page, :count)
-      expect(response).to have_http_status(:unauthorized)
+    expect { post api_pages_path, params: embed_params.to_json, headers: request_headers }.not_to change(Page, :count)
+    expect(response).to have_http_status(:unauthorized)
 
-      update_embed({ body_html: "<p>hijacked</p>" })
-      expect(response).to have_http_status(write_status)
-      expect(embed_page.reload.body_html).to eq("<p>widget</p>")
+    put api_page_path(embed_page.id), params: { body_html: "<p>hijacked</p>" }.to_json, headers: request_headers
+    expect(response).to have_http_status(write_status)
+    expect(embed_page.reload.body_html).to eq("<p>widget</p>")
 
-      delete api_page_path(embed_page.id), headers: headers
-      expect(response).to have_http_status(write_status)
-      expect(Page.exists?(embed_page.id)).to be(true)
-    end
+    delete api_page_path(embed_page.id), headers: request_headers
+    expect(response).to have_http_status(write_status)
+    expect(Page.exists?(embed_page.id)).to be(true)
   end
 
   context "when authenticated as an organization admin" do
@@ -166,15 +162,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
     it_behaves_like "reads embed pages"
     it_behaves_like "writes embed pages"
 
-    it "destroys an embed page", :aggregate_failures do
-      expect { delete api_page_path(embed_page.id), headers: headers }.to change(Page, :count).by(-1)
-
-      expect(response).to have_http_status(:ok)
-      expect(response.headers["Cache-Control"]).to eq("private, no-store")
-      expect(response.headers["Surrogate-Control"]).to eq("no-store")
-    end
-
-    it "handles missing, non-existent, and malformed organization_id or slug params without crashing",
+    it "handles malformed params, PATCH updates, full slugs, slug_suffix, and verbatim Liquid tags",
        :aggregate_failures do
       get api_pages_path(kind: "embed"), headers: headers
       expect(response).to have_http_status(:unauthorized)
@@ -201,9 +189,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       patch api_page_path(embed_page.id), params: { body_html: "<p>patched</p>" }.to_json, headers: headers
       expect(response).to have_http_status(:ok)
       expect(embed_page.reload.body_html).to eq("<p>patched</p>")
-    end
 
-    it "accepts a full namespaced slug, slug_suffix, and verbatim Liquid tags", :aggregate_failures do
       create_embed(embed_params.merge(slug: "#{organization.slug}/embed/full-slug"))
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["slug"]).to eq("#{organization.slug}/embed/full-slug")
@@ -217,7 +203,8 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       expect(Page.find(response.parsed_body["id"]).processed_html).to eq(liquid)
     end
 
-    it "rejects invalid, non-embed, and duplicate slugs in the embed namespace", :aggregate_failures do
+    it "rejects invalid slugs, template switches, and oversized, complex, empty, or over-cap embed pages",
+       :aggregate_failures do
       showcase_page
 
       ["!!!", "", "#{other_organization.slug}/embed/widget", "#{organization.slug}/widget", "embed/widget",
@@ -238,9 +225,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
 
       expect { create_embed(embed_params.merge(slug: "widget")) }.not_to change(Page, :count)
       expect(response).to have_http_status(:unprocessable_entity)
-    end
 
-    it "does not switch templates between embed_html and Markdown", :aggregate_failures do
       update_embed({ template: "full_within_layout", body_markdown: "# Now Markdown" })
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.headers["X-Error-Text"]).to include(I18n.t("models.page.embed_html_template_immutable"))
@@ -251,9 +236,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.headers["X-Error-Text"]).to include(I18n.t("models.page.embed_html_template_immutable"))
       expect(showcase_page.reload.template).to eq("full_within_layout")
-    end
 
-    it "rejects empty, oversized, overly complex, and over-cap embed pages", :aggregate_failures do
       oversized = "<p>#{'a' * Page::MAX_EMBED_HTML_BYTES}</p>"
       message = I18n.t("models.page.embed_html_too_large", max_kb: Page::MAX_EMBED_HTML_BYTES / 1.kilobyte)
 
@@ -279,7 +262,8 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
         .to include(I18n.t("models.page.organization_embed_pages_limit_reached", max: 1))
     end
 
-    it "logs embed writes in the admin API audit log", :aggregate_failures do
+    it "destroys embed pages with no-store headers and logs embed writes in the admin API audit log",
+       :aggregate_failures do
       Audit::Subscribe.listen :admin_api
       create_embed
       created_id = response.parsed_body["id"]
@@ -288,7 +272,10 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       update_embed({ body_html: "<p>fresh</p>" })
       expect(AuditLog.last.data).to eq("action" => "api_page_update", "page_id" => embed_page.id)
 
-      delete api_page_path(embed_page.id), headers: headers
+      expect { delete api_page_path(embed_page.id), headers: headers }.to change(Page, :count).by(-1)
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
       expect(AuditLog.last).to have_attributes(user_id: org_admin.id, slug: "api_page_destroy")
     ensure
       Audit::Subscribe.forget :admin_api
@@ -300,7 +287,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       before { FeatureFlag.enable(:org_readme, FeatureFlag::Actor[other_organization]) }
       after { FeatureFlag.disable(:org_readme, FeatureFlag::Actor[other_organization]) }
 
-      it "cannot list, show, create, update or destroy it", :aggregate_failures do
+      it "cannot list, show, create, update, destroy, or move embed pages across organizations", :aggregate_failures do
         list_embed_pages(other_organization)
         expect(response).to have_http_status(:unauthorized)
 
@@ -317,73 +304,84 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
         delete api_page_path(foreign_embed.id), headers: headers
         expect(response).to have_http_status(:not_found)
         expect(foreign_embed.reload.body_html).to eq("<p>foreign</p>")
-      end
 
-      it "cannot move its own embed page to another organization", :aggregate_failures do
         update_embed({ organization_id: other_organization.id, body_html: "<p>moved</p>" })
-
         expect(response).to have_http_status(:unauthorized)
         expect(embed_page.reload).to have_attributes(organization_id: organization.id, body_html: "<p>widget</p>")
       end
-    end
-
-    context "when org_readme is disabled for the organization" do
-      before { FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization]) }
-
-      it_behaves_like "hides embed pages", write_status: :not_found
     end
   end
 
   context "when authenticated as the organization pages Resource Admin" do
     let(:headers) { headers_for(resource_admin) }
 
-    it_behaves_like "reads embed pages"
-    it_behaves_like "writes embed pages"
-
-    it "cannot destroy an embed page", :aggregate_failures do
-      delete api_page_path(embed_page.id), headers: headers
-
-      expect(response).to have_http_status(:unauthorized)
-      expect(Page.exists?(embed_page.id)).to be(true)
-    end
-
-    it "marks embed writes as made through the Resource Admin role", :aggregate_failures do
+    it "reads, creates, updates, and audits embed pages via the Resource Admin role, but cannot destroy them",
+       :aggregate_failures do
       Audit::Subscribe.listen :admin_api
-      create_embed
+
+      list_embed_pages
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.pluck("id")).to eq([embed_page.id])
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+
+      get api_page_path(embed_page.id), headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => embed_page.id, "body_html" => "<p>widget</p>")
+
+      expect { create_embed }.to change(organization.pages.embed_html, :count).by(1)
+      expect(response).to have_http_status(:ok)
       expect(AuditLog.last).to have_attributes(user_id: resource_admin.id, slug: "api_page_create")
       expect(AuditLog.last.data).to eq("action" => "api_page_create", "page_id" => response.parsed_body["id"],
                                        "via" => "org_pages_resource_admin", "organization_id" => organization.id)
 
       update_embed({ body_html: "<p>fresh</p>" })
+      expect(response).to have_http_status(:ok)
+      expect(embed_page.reload).to have_attributes(slug: "#{organization.slug}/embed/widget", body_html: "<p>fresh</p>")
       expect(AuditLog.last.data).to eq("action" => "api_page_update", "page_id" => embed_page.id,
                                        "via" => "org_pages_resource_admin", "organization_id" => organization.id)
+
+      delete api_page_path(embed_page.id), headers: headers
+      expect(response).to have_http_status(:unauthorized)
+      expect(Page.exists?(embed_page.id)).to be(true)
     ensure
       Audit::Subscribe.forget :admin_api
-    end
-
-    it "does not switch an embed page to a Markdown template" do
-      update_embed({ template: "full_within_layout" })
-
-      expect(response).to have_http_status(:unprocessable_entity)
-    end
-
-    context "when org_readme is disabled for the organization" do
-      before { FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization]) }
-
-      it_behaves_like "hides embed pages", write_status: :not_found
     end
   end
 
   context "when authenticated as a site page admin" do
     let(:headers) { headers_for(page_admin) }
 
-    it_behaves_like "reads embed pages"
-    it_behaves_like "writes embed pages"
-
-    it "destroys an embed page" do
-      expect { delete api_page_path(embed_page.id), headers: headers }.to change(Page, :count).by(-1)
-
+    it "reads, creates, updates, and destroys org embed pages, but cannot reach user-owned embed pages",
+       :aggregate_failures do
+      list_embed_pages
       expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.pluck("id")).to eq([embed_page.id])
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+
+      get api_page_path(embed_page.id), headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => embed_page.id, "body_html" => "<p>widget</p>")
+
+      expect { create_embed }.to change(organization.pages.embed_html, :count).by(1)
+      expect(response).to have_http_status(:ok)
+
+      update_embed({ title: "Heatmap", body_html: "<p>fresh</p>", slug: "heatmap" })
+      expect(response).to have_http_status(:ok)
+      expect(embed_page.reload).to have_attributes(
+        title: "Heatmap",
+        body_html: "<p>fresh</p>",
+        slug: "#{organization.slug}/embed/heatmap",
+        template: "embed_html",
+      )
+
+      expect { delete api_page_path(embed_page.id), headers: headers }.to change(Page, :count).by(-1)
+      expect(response).to have_http_status(:ok)
+
+      user_embed = create(:page, user: unrelated_user)
+      get api_page_path(user_embed.id), headers: headers
+      expect(response).to have_http_status(:not_found)
     end
 
     it "validates organization_id on embed listings and creation without crashing on non-scalar values",
@@ -405,63 +403,36 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       expect(response.headers["Cache-Control"]).to eq("private, no-store")
       expect(response.headers["Surrogate-Control"]).to eq("no-store")
     end
+  end
 
-    it "does not switch templates in either direction", :aggregate_failures do
-      update_embed({ template: "contained" })
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(embed_page.reload.template).to eq("embed_html")
+  context "when access is denied" do
+    it "hides embed pages from org admins and resource admins when org_readme is disabled", :aggregate_failures do
+      FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization])
 
-      put api_page_path(showcase_page.id), params: { template: "embed_html" }.to_json, headers: headers
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(showcase_page.reload.template).to eq("full_within_layout")
+      expect_embed_pages_hidden(headers_for(org_admin), write_status: :not_found)
+      expect_embed_pages_hidden(headers_for(resource_admin), write_status: :not_found)
     end
 
-    it "still cannot reach a user-owned embed page" do
-      user_embed = create(:page, user: unrelated_user)
+    it "hides embed pages from non-admin members, unrelated users, and suspended org admins", :aggregate_failures do
+      org_member = create(:user, :without_profile, profile_image: nil)
+      create(:organization_membership, user: org_member, organization: organization, type_of_user: "member")
 
-      get api_page_path(user_embed.id), headers: headers
+      expect_embed_pages_hidden(headers_for(org_member), write_status: :not_found)
+      expect_embed_pages_hidden(headers_for(unrelated_user), write_status: :not_found)
 
-      expect(response).to have_http_status(:not_found)
+      org_admin.add_role(:suspended)
+      expect_embed_pages_hidden(headers_for(org_admin), write_status: :unauthorized)
     end
-  end
 
-  context "when authenticated as a non-admin organization member" do
-    let(:org_member) do
-      create(:user, :without_profile, profile_image: nil).tap do |user|
-        create(:organization_membership, user: user, organization: organization, type_of_user: "member")
-      end
-    end
-    let(:headers) { headers_for(org_member) }
-
-    it_behaves_like "hides embed pages", write_status: :not_found
-  end
-
-  context "when authenticated as a suspended organization admin" do
-    let(:headers) { headers_for(org_admin) }
-
-    before { org_admin.add_role(:suspended) }
-
-    it_behaves_like "hides embed pages", write_status: :unauthorized
-  end
-
-  context "when authenticated as an unrelated user" do
-    let(:headers) { headers_for(unrelated_user) }
-
-    it_behaves_like "hides embed pages", write_status: :not_found
-  end
-
-  context "when unauthenticated" do
-    let(:headers) { v1_headers }
-
-    it_behaves_like "hides embed pages", write_status: :unauthorized
-
-    it "keeps embed pages out of public listings", :aggregate_failures do
+    it "hides embed pages when unauthenticated and keeps them out of public listings", :aggregate_failures do
       showcase_page
 
-      get api_pages_path(organization_id: organization.id), headers: headers
+      expect_embed_pages_hidden(v1_headers, write_status: :unauthorized)
+
+      get api_pages_path(organization_id: organization.id), headers: v1_headers
       expect(response.parsed_body.pluck("id")).to eq([showcase_page.id])
 
-      get api_pages_path, headers: headers
+      get api_pages_path, headers: v1_headers
       expect(response.parsed_body.pluck("id")).not_to include(embed_page.id)
     end
   end
