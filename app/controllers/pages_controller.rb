@@ -126,6 +126,7 @@ class PagesController < ApplicationController
   def llms
     # Machine-readable guidance for AI agents and other automated clients.
     # Served at /llms.txt, mirroring the robots.txt convention.
+    Settings::Base.bypass_memory_cache_for_request!
     custom_domain_org
     respond_to :text
     set_surrogate_key_header "llms_page"

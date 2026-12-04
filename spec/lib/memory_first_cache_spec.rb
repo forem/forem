@@ -19,6 +19,7 @@ RSpec.describe MemoryFirstCache do
 
     # Set up expectations for clear method
     allow(memory_store).to receive(:clear)
+    allow(memory_store).to receive(:delete).with(any_args)
 
     # Allow Rails cache to handle any unexpected calls during test setup
     allow(rails_cache).to receive(:delete).with(any_args)
@@ -203,6 +204,8 @@ RSpec.describe MemoryFirstCache do
   end
 
   describe "memory store initialization" do
+    after { described_class.instance_variable_set(:@memory_store, nil) }
+
     it "creates a memory store with default expiration" do
       # Reset the memory store to test initialization
       described_class.instance_variable_set(:@memory_store, nil)
@@ -210,7 +213,9 @@ RSpec.describe MemoryFirstCache do
       # Temporarily remove the mock for this test
       allow(described_class).to receive(:memory_store).and_call_original
 
-      expect(ActiveSupport::Cache::MemoryStore).to receive(:new).with(expires_in: described_class::DEFAULT_MEMORY_EXPIRES_IN)
+      expect(ActiveSupport::Cache::MemoryStore).to receive(:new)
+        .with(expires_in: described_class::DEFAULT_MEMORY_EXPIRES_IN)
+        .and_return(memory_store)
       described_class.send(:memory_store)
     end
   end
