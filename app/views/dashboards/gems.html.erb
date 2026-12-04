@@ -1,0 +1,64 @@
+<% title t("views.dashboard.meta.title", site: community_name) %>
+
+<main id="main-content" class="crayons-layout crayons-layout--header-inside crayons-layout--2-cols">
+  <%= render("header_and_action", page_title: t("views.dashboard.gems.heading")) %>
+  <div class="crayons-layout__content mb-5" id="user-dashboard">
+    <section class="crayons-card p-6 mb-4" id="gem-balance">
+      <div class="flex items-center mb-3">
+        <span class="mr-2 inline-flex items-center" style="color: var(--reaction-favorite-color);">
+          <%= crayons_icon_tag("favorite-checked", native: true, width: 32, height: 32, title: t("views.dashboard.gems.icon")) %>
+        </span>
+        <h2 class="crayons-subtitle-1">
+          <% if @gem_balance.nil? %>
+            <%= t("views.dashboard.gems.balance.unlimited") %>
+          <% elsif @user.community_leader? %>
+            <%= t("views.dashboard.gems.balance.leader", count: @gem_balance) %>
+          <% else %>
+            <%= t("views.dashboard.gems.balance.earned", count: @gem_balance) %>
+          <% end %>
+        </h2>
+      </div>
+      <p class="color-base-70 mb-3">
+        <%= @user.community_leader? ? t("views.dashboard.gems.explainer.leader") : t("views.dashboard.gems.explainer.earned") %>
+      </p>
+      <% if @user.community_leader? %>
+        <a href="<%= curation_path %>" class="crayons-btn crayons-btn--secondary"><%= t("views.dashboard.gems.curation_cta") %></a>
+      <% elsif @gem_balance.to_i.positive? %>
+        <a href="<%= root_path %>" class="crayons-btn"><%= t("views.dashboard.gems.give_cta") %></a>
+      <% end %>
+    </section>
+
+    <nav class="mb-4" aria-label="<%= t("views.dashboard.gems.sections.label") %>">
+      <div class="crayons-tabs crayons-tabs--wrapped">
+        <ul class="crayons-tabs__list inline-flex gap-2" style="width: auto;">
+          <% DashboardsController::GEM_SECTIONS.each do |section| %>
+            <% label = t("views.dashboard.gems.sections.#{section}") %>
+            <li style="width: auto;">
+              <a
+                data-text="<%= label %>"
+                class="crayons-tabs__item <%= "crayons-tabs__item--current" if @section == section %>"
+                href="<%= dashboard_gems_path(section: section) %>"
+                aria-current="<%= "page" if @section == section %>"
+                style="width: auto;">
+                <%= label %>
+              </a>
+            </li>
+          <% end %>
+        </ul>
+      </div>
+    </nav>
+
+    <div class="substories" id="substories">
+      <% if @favorited.any? %>
+        <%= render partial: "leadership_dashboards/favorited_row", collection: @favorited, as: :favoritable %>
+        <div class="p-4 m:p-6 pt-4 m:pt-4 pb-0 m:pb-0">
+          <%= paginate @favorited %>
+        </div>
+      <% else %>
+        <div class="crayons-card crayons-card--secondary p-6 m:p-8 text-center">
+          <p class="color-base-70 fs-base m-0"><%= t("views.dashboard.gems.sections.#{@section}_empty") %></p>
+        </div>
+      <% end %>
+    </div>
+  </div>
+</main>

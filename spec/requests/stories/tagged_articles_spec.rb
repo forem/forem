@@ -19,17 +19,15 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           super(name, *traits, **opts)
         end
 
+        def create_list(name, amount, *traits, **options)
+          Array.new(amount) { create(name, *traits, **options) }
+        end
+
         before do
           stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 10)
         end
 
         context "with caching headers" do
-          it "treats a non-scalar page param as the first page" do
-            get "/t/#{tag.name}", params: { page: [2] }
-
-            expect(response).to have_http_status(:ok)
-          end
-
           it "renders page and sets proper headers", :aggregate_failures do
             article
             allow(Articles::ActiveThreadsQuery).to receive(:call).and_call_original
@@ -50,6 +48,9 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
 
             get "/t/#{tag.name}", params: { i: "i" }
             expect(response.body).to include('href="/assets/tags')
+
+            get "/t/#{tag.name}", params: { page: [2] }
+            expect(response).to have_http_status(:ok)
           end
 
           def renders_page
@@ -278,6 +279,12 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             has_mod_action_button
             does_not_paginate
             sets_remember_token
+
+            allow(Settings::UserExperience).to receive(:public).and_return(false)
+            get "/t/#{tag.name}/latest"
+            expect(response.body).to include("crayons-navigation__item crayons-navigation__item--current")
+            # The link should be `/t/tag2` (without a trailing slash) instead of `/t/tag2/`
+            expect(response.body).to include("<a data-text=\"Relevant\" href=\"/t/#{tag.name}\"")
           end
 
           def has_mod_action_button
@@ -290,15 +297,6 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
 
           def sets_remember_token
             expect(response.cookies["remember_user_token"]).not_to be_nil
-          end
-
-          it "renders properly on private sites and links to Relevant from latest", :aggregate_failures do
-            allow(Settings::UserExperience).to receive(:public).and_return(false)
-            get "/t/#{tag.name}/latest"
-
-            expect(response.body).to include("crayons-navigation__item crayons-navigation__item--current")
-            # The link should be `/t/tag2` (without a trailing slash) instead of `/t/tag2/`
-            expect(response.body).to include("<a data-text=\"Relevant\" href=\"/t/#{tag.name}\"")
           end
         end
 
