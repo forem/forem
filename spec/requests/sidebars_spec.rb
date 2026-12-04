@@ -499,7 +499,7 @@ RSpec.describe "Sidebars" do
         expect(more_link.text).to include(I18n.t("views.main.side.events.view_all"))
       end
 
-      it "orders priority_elevation events first chronologically above regular elevated events",
+      it "lists selected events chronologically, soonest first, regardless of priority_elevation",
          :aggregate_failures do
         create(
           :event,
@@ -535,10 +535,10 @@ RSpec.describe "Sidebars" do
         titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
         expect(titles).to eq(
           [
-            "Earlier Priority Event",
-            "Later Priority Event",
             "Elevated Upcoming Event",
             "Second Regular Event",
+            "Earlier Priority Event",
+            "Later Priority Event",
           ],
         )
       end
@@ -569,7 +569,7 @@ RSpec.describe "Sidebars" do
         doc = Nokogiri::HTML.fragment(response.body)
         titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
         expect(titles.size).to eq(5)
-        expect(titles.first).to eq("Far Future Priority Event")
+        expect(titles.last).to eq("Far Future Priority Event")
         expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_present
       end
 
@@ -684,7 +684,7 @@ RSpec.describe "Sidebars" do
         expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_present
       end
 
-      it "keeps priority_elevation events above a regular elevated live stream that is not yet streaming",
+      it "lists a sooner regular elevated live stream that is not yet streaming above later priority_elevation events",
          :aggregate_failures do
         create(
           :event,
@@ -700,7 +700,7 @@ RSpec.describe "Sidebars" do
 
         doc = Nokogiri::HTML.fragment(response.body)
         titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
-        expect(titles).to eq(["Priority Flagship Event", "Elevated Upcoming Event"])
+        expect(titles).to eq(["Elevated Upcoming Event", "Priority Flagship Event"])
         expect(doc.css("#upcoming-events iframe")).to be_empty
       end
 
