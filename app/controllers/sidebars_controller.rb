@@ -1,22 +1,32 @@
 class SidebarsController < ApplicationController
   ACTIVE_DISCUSSION_LIMIT = 8
   RECENTLY_VIEWED_ARTICLE_LIMIT = 30
+  UPCOMING_EVENTS_LIMIT = Events::UpcomingSidebarEvents::LIMIT
+  ELEVATED_EVENTS_SIDEBAR_FLAG = Events::UpcomingSidebarEvents::FEATURE_FLAG
   layout false
 
   def show
     if user_signed_in?
       get_active_discussions
       set_onboarding_checklist
+      set_gems_to_give
     end
-    get_upcoming_events
+    get_upcoming_events if elevated_events_sidebar_enabled?
   end
 
   private
 
+  def elevated_events_sidebar_enabled?
+    Events::UpcomingSidebarEvents.enabled_for?(user: user_signed_in? ? current_user : nil)
+  end
+
   def get_upcoming_events
-    @upcoming_events = Rails.cache.fetch("upcoming_elevated_events", expires_in: 5.minutes) do
-      Event.published.elevated.includes(:page).where("end_time >= ?", Time.current).order(start_time: :asc).limit(5).to_a
-    end
+    result = Events::UpcomingSidebarEvents.call(
+      stream_embed_checker: ->(event) { helpers.sidebar_event_stream_embed_url(event).present? },
+    )
+    @upcoming_events = result.events
+    @featured_live_stream = result.featured_live_stream
+    @has_more_upcoming_events = result.has_more
   end
 
   def get_active_discussions
@@ -58,6 +68,21 @@ class SidebarsController < ApplicationController
     return unless checklist && !checklist.completed?
 
     @onboarding_checklist = checklist
+  end
+
+  # Community leaders see what's left of their refreshing allowance. Everyone
+  # else earns gems when their own content is picked, so remind them they have
+  # some to pass on. Unmetered curators have no count to show.
+  def set_gems_to_give
+    return unless FeatureFlag.enabled?(:community_favorites)
+    return if current_user.unlimited_favorites?
+
+    if current_user.community_leader?
+      @curator_gems = true
+      @gems_to_give = current_user.favorite_allowance
+    elsif current_user.earned_favorites_count.positive?
+      @gems_to_give = current_user.earned_favorites_count
+    end
   end
 
   # UserActivity keeps the user's latest page views (newest first) as [article_id, created_at, seconds],

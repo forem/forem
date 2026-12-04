@@ -91,6 +91,79 @@ RSpec.describe "Event Hierarchy Public UI and Livestream Experience" do
       expect(response).to have_http_status(:success)
       expect(response.body).to include("Featured Speakers", "HAPPENING NOW", "Live Keynote on Stage")
     end
+
+    it "renders the top event nav above page content on both Overview and sub-pages without duplicate tag buttons" do
+      create(:page, event: conference, slug: conference.page_slug_for("speakers"),
+                    title: "Speakers", body_markdown: "## Featured Speakers", position: 1)
+
+      get event_path(conference.event_name_slug, conference.event_variation_slug)
+      expect(response).to have_http_status(:success)
+      expect(response.body.index("event-top-nav")).to be < response.body.index("event-show-layout")
+      expect(response.body).not_to include("js-follow-tag-button")
+      expect(response.body).not_to include("data-instant-keep-scroll")
+
+      get event_custom_page_path(conference.event_name_slug, conference.event_variation_slug, "speakers")
+      expect(response).to have_http_status(:success)
+      expect(response.body.index("event-top-nav")).to be < response.body.index("event-show-layout")
+    end
+
+    it "renders sub-pages with the same wide banner image and sticky sidebar as the main template" do
+      banner_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
+      conference.update!(banner_image: banner_file)
+      create(:page, event: conference, slug: conference.page_slug_for("speakers"),
+                    title: "Speakers", body_markdown: "## Featured Speakers", position: 1)
+
+      get event_custom_page_path(conference.event_name_slug, conference.event_variation_slug, "speakers")
+      expect(response).to have_http_status(:success)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css(".event-brand-shell .event-brand-cover img")["src"]).to include("banner_image")
+      expect(doc.at_css(".event-detail-columns__main .event-subpage-card").text).to include("Featured Speakers")
+      aside = doc.at_css(".event-detail-columns__aside")
+      expect(aside).to be_present
+      expect(aside.text).to include(
+        I18n.t("views.events.gathering.register_heading"),
+        I18n.t("views.events.gathering.details"),
+        "San Francisco, CA",
+      )
+    end
+
+    it "renders community and event story cards inside the main column alongside the sticky sidebar" do
+      conference.update!(tag_list: "aieconf", allow_articles: true)
+      author = create(:user)
+      create(:article, user: author, title: "Tagged Community Post", tags: "aieconf", published: true)
+      create(:article, user: author, title: "Official Event Post", event: conference, published: true)
+
+      get event_path(conference.event_name_slug, conference.event_variation_slug)
+      expect(response).to have_http_status(:success)
+
+      doc = Nokogiri::HTML(response.body)
+      main_col = doc.at_css(".event-detail-columns__main")
+      expect(main_col).to be_present
+      expect(main_col.css("#event-articles-container.substories .crayons-story").text).to include("Official Event Post")
+      expect(main_col.css("#feed-container.substories .crayons-story").text).to include("Tagged Community Post")
+      expect(doc.at_css(".event-detail-columns__aside")).to be_present
+    end
+
+    it "keeps wide banner_image distinct from social cover_image on conference pages" do
+      image_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
+      conference.update!(cover_image: image_file)
+
+      get event_path(conference.event_name_slug, conference.event_variation_slug)
+      expect(response).to have_http_status(:success)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('meta[property="og:image"]')["content"]).to include("cover_image")
+      expect(doc.at_css(".event-brand-cover")).to be_nil
+
+      banner_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
+      conference.update!(banner_image: banner_file)
+
+      get event_path(conference.event_name_slug, conference.event_variation_slug)
+      expect(response).to have_http_status(:success)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('meta[property="og:image"]')["content"]).to include("cover_image")
+      expect(doc.at_css(".event-brand-cover img")["src"]).to include("banner_image")
+    end
   end
 
   describe "draft conference preview for admins" do
@@ -136,6 +209,28 @@ RSpec.describe "Event Hierarchy Public UI and Livestream Experience" do
         "Database Internals Live",
         "stream-coming-soon",
       )
+    end
+
+    it "links host profile cards to /<username> and /<org_slug> instead of /users/:id or /organizations/:id" do
+      host_user = create(:user, username: "hostben", name: "Host Ben")
+      host_org = create(:organization, slug: "hostorg", name: "Host Org")
+
+      user_stream = create(:event, type_of: :live_stream, title: "User Hosted Stream", published: true,
+                                   user: host_user, organization: nil,
+                                   start_time: 1.hour.from_now, end_time: 2.hours.from_now)
+      org_conf = create(:event, type_of: :conference, title: "Org Hosted Conf", published: true,
+                                user: host_user, organization: host_org,
+                                start_time: 1.hour.from_now, end_time: 2.days.from_now)
+
+      get event_path(user_stream.event_name_slug, user_stream.event_variation_slug)
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include('href="/hostben"')
+      expect(response.body).not_to include("/users/#{host_user.id}")
+
+      get event_path(org_conf.event_name_slug, org_conf.event_variation_slug)
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include('href="/hostorg"')
+      expect(response.body).not_to include("/organizations/#{host_org.id}")
     end
   end
 

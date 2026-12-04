@@ -57,6 +57,14 @@ module EventsHelper
     "other" => "views.main.side.events.types.other"
   }.freeze
 
+  ALLOWED_SIDEBAR_STREAM_HOSTS = %w[
+    youtube.com
+    youtu.be
+    youtube-nocookie.com
+    twitch.tv
+    streamyard.com
+  ].freeze
+
   def event_link_target(event)
     if event.delegate_to_page? && event.page.present?
       event.page.path
@@ -93,6 +101,31 @@ module EventsHelper
     return value if value.start_with?("/") && !value.start_with?("//")
 
     nil
+  end
+
+  def event_banner_image_url(event, width: 1600, fallback_to_cover: false)
+    candidate = event.banner_image_url
+    candidate = event.cover_image.presence&.url if candidate.blank? && fallback_to_cover
+    raw_url = safe_event_url(candidate)
+    return if raw_url.blank?
+
+    optimized_image_url(raw_url, width: width, random_fallback: false)
+  end
+
+  def event_card_image_url(event, width: 640)
+    candidate = event.cover_image.presence&.url || event.banner_image_url
+    raw_url = safe_event_url(candidate)
+    return if raw_url.blank?
+
+    optimized_image_url(raw_url, width: width, random_fallback: false)
+  end
+
+  def event_host_path(event)
+    if event.organization.present?
+      event.organization.path
+    elsif event.user.present?
+      event.user.path
+    end
   end
 
   def event_has_tabs?(showcase_page, nav_pages)
@@ -246,7 +279,71 @@ module EventsHelper
     t(key)
   end
 
+  def sidebar_event_visual(event)
+    banner_url = event_banner_image_url(event, width: 800, fallback_to_cover: false)
+    return { url: banner_url, variant: :banner } if banner_url.present?
+
+    cover_url = event_banner_image_url(event, width: 640, fallback_to_cover: true)
+    return { url: cover_url, variant: :cover } if cover_url.present?
+
+    nil
+  end
+
+  def sidebar_event_stream_embed_url(event, parent_host: nil)
+    return unless event.live_stream? && event.primary_stream_url.present?
+
+    uri = URI.parse(event.primary_stream_url.to_s.strip)
+    return unless uri.scheme == "https" && host_matches_domain?(uri.host.to_s.downcase, *ALLOWED_SIDEBAR_STREAM_HOSTS)
+
+    embed_url = event_embed_stream_url(event, autoplay: true, muted: true)
+    return if embed_url.blank?
+    return embed_url if parent_host.blank?
+
+    apply_twitch_parent_host(embed_url, parent_host)
+  rescue URI::InvalidURIError
+    nil
+  end
+
+  def sidebar_event_location(event)
+    custom_location = event.data&.dig("location").presence || event.data&.dig(:location).presence
+    return custom_location.to_s if custom_location.present?
+    return event.location_display if event.meetup? || event.conference?
+
+    nil
+  end
+
+  def sidebar_event_schedule_label(event, is_live: false)
+    return "" if event.start_time.blank?
+
+    zone = event.time_zone
+    start_in_zone = event.start_time.in_time_zone(zone)
+    end_in_zone = event.end_time&.in_time_zone(zone)
+
+    if is_live
+      if end_in_zone.present? && start_in_zone.to_date == end_in_zone.to_date
+        event_time_slot_label(event, time_zone: zone)
+      else
+        event.formatted_date_range
+      end
+    else
+      start_in_zone.strftime("%b %-d, %-I:%M %p %Z")
+    end
+  end
+
   private
+
+  def apply_twitch_parent_host(embed_url, parent_host)
+    embed_uri = URI.parse(embed_url)
+    return embed_url unless host_matches_domain?(embed_uri.host.to_s.downcase, "twitch.tv")
+
+    normalized_host = parent_host.to_s.split(":").first.to_s.strip.downcase
+    return embed_url if normalized_host.blank?
+
+    params = Rack::Utils.parse_query(embed_uri.query)
+    params["parent"] = normalized_host
+    embed_uri.query = params.to_query.presence
+    embed_uri.to_s
+  end
 
   def sidebar_events_status(events, now)
     has_live = events.any? { |event| event.live?(now) }

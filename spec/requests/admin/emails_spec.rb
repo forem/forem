@@ -18,6 +18,26 @@ RSpec.describe "/admin/emails" do
       get admin_emails_path
       expect(response.body).to include("First Email", "Second Email")
     end
+
+    it "preloads event, user_query, and audience_segment with trimmed columns" do
+      event = create(:event, title: "Launch Event")
+      user_query = create(:user_query, name: "Active Devs", created_by: admin_user)
+      create(:email, subject: "Event Mail", event: event)
+      create(:email, subject: "Query Mail", user_query: user_query)
+      create(:segmented_user, audience_segment: audience_segment, user: admin_user)
+      create(:email, subject: "Segment Mail", audience_segment: audience_segment)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get admin_emails_path
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Event: Launch Event", "Active Devs")
+      expect(queries.none? { |sql| sql.include?('"events".*') }).to be(true)
+      expect(queries.none? { |sql| sql.include?('"user_queries".*') }).to be(true)
+    end
   end
 
   describe "GET /admin/emails/new" do
@@ -56,6 +76,33 @@ RSpec.describe "/admin/emails" do
       doc = Nokogiri::HTML(response.body)
       option = doc.at_css("select#audience_segment_select option[value='#{auto_segment.id}']")
       expect(option&.text).to include(auto_segment.display_name)
+    end
+
+    it "uses cached system segment counts and trimmed event/user_query columns" do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      auto_segment = create(:audience_segment, type_of: :trusted, name: nil)
+      auto_segment.segmented_users.create!(user: admin_user)
+      create(:event, title: "Summit Event")
+      create(:user_query, name: "Power Users", created_by: admin_user)
+
+      # Warm the system segment counts cache
+      get new_admin_email_path
+      expect(response).to have_http_status(:ok)
+      expect(memory_store.read(AudienceSegment::SYSTEM_USER_COUNTS_CACHE_KEY)).to include(auto_segment.id => 1)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get new_admin_email_path
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("#{auto_segment.display_name} (1 user)")
+      expect(queries.none? { |sql| sql.include?('"events".*') }).to be(true)
+      expect(queries.none? { |sql| sql.include?('"user_queries".*') }).to be(true)
+      expect(queries.none? { |sql| sql.include?("segmented_users") && sql.include?("GROUP BY") }).to be(true)
     end
   end
 
@@ -203,6 +250,27 @@ RSpec.describe "/admin/emails" do
       email = create(:email, audience_segment: auto_segment)
       get admin_email_path(email)
       expect(response.body).to include(auto_segment.display_name)
+    end
+
+    it "reuses cached system segment user counts when showing an email targeting a system segment" do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      auto_segment = create(:audience_segment, type_of: :trusted, name: nil)
+      email = create(:email, audience_segment: auto_segment)
+
+      # Warm the cache
+      get admin_email_path(email)
+      expect(response).to have_http_status(:ok)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("segmented_users") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get admin_email_path(email)
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(queries).to be_empty
     end
   end
 

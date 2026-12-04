@@ -7,6 +7,7 @@ en:
       uninferrable: Could not infer a decorator for %{class}.
     article:
       a_post_by: A post by %{user_name}
+      marked_as_spam: "This post was marked as spam by a moderator and cannot be published."
       video_unpermitted: cannot be added by member without permission
       video_processing: cannot be set to true if video is still processing
       cannot_search_tags_for: 'Cannot search tags for: %{tag}'
@@ -64,6 +65,7 @@ en:
       image_only: '[image]'
       is_not_valid: is not valid.
       locked: the discussion is locked on this Post
+      parent_deleted: You can't reply to a comment that has been deleted.
       published_article: is not a published article
       ai_disclosure:
         not_disclosed: Not Disclosed

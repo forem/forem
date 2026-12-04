@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 
-const MAX_TAG_DEPTH: usize = 64;
+pub(crate) const MAX_TAG_DEPTH: usize = 64;
 const RAW_TAG: &str = "{----% raw %----}";
 const END_RAW_TAG: &str = "{----% endraw %----}";
 const RAW_TAG_UNESCAPED: &str = "{% raw %}";
@@ -17,7 +17,7 @@ const END_RAW_TAG_UNESCAPED: &str = "{% endraw %}";
 const RAW_TAG_DELIMITERS: [&str; 5] = ["{", "}", "raw", "endraw", "----"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tag {
+pub(crate) enum Tag {
     // Void tags
     Br,
     Img,
@@ -115,7 +115,7 @@ impl Tag {
     }
 
     #[inline]
-    fn is_void(self) -> bool {
+    pub(crate) fn is_void(self) -> bool {
         matches!(self, Self::Br | Self::Img | Self::Hr | Self::Col)
     }
 
@@ -222,22 +222,22 @@ impl Tag {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Frame {
-    raw_name_start: usize,
-    raw_name_end: usize,
-    open_tag_start: usize,
-    open_tag_end: usize,
-    tag: Tag,
-    child_count: usize,
-    first_child_is_text: bool,
-    last_child_is_text: bool,
-    first_child_was_block_elem: bool,
-    prev_child_was_block_elem: bool,
-    flag: bool,
+pub(crate) struct Frame {
+    pub(crate) raw_name_start: usize,
+    pub(crate) raw_name_end: usize,
+    pub(crate) open_tag_start: usize,
+    pub(crate) open_tag_end: usize,
+    pub(crate) tag: Tag,
+    pub(crate) child_count: usize,
+    pub(crate) first_child_is_text: bool,
+    pub(crate) last_child_is_text: bool,
+    pub(crate) first_child_was_block_elem: bool,
+    pub(crate) prev_child_was_block_elem: bool,
+    pub(crate) flag: bool,
 }
 
 impl Frame {
-    const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         raw_name_start: 0,
         raw_name_end: 0,
         open_tag_start: 0,
@@ -252,7 +252,12 @@ impl Frame {
     };
 }
 
-fn is_valid_child(parent: Option<Tag>, child: Tag, stack: &[Frame], in_code: bool) -> bool {
+pub(crate) fn is_valid_child(
+    parent: Option<Tag>,
+    child: Tag,
+    stack: &[Frame],
+    in_code: bool,
+) -> bool {
     if in_code && child == Tag::Code {
         return false;
     }
@@ -356,17 +361,17 @@ fn is_disallowed_libxml_byte(bytes: &[u8], idx: usize) -> bool {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct ParsedOpenTag {
-    name_start: usize,
-    name_end: usize,
-    tag: Tag,
-    tag_end: usize,
-    class_range: Option<(usize, usize)>,
-    src_range: Option<(usize, usize)>,
+pub(crate) struct ParsedOpenTag {
+    pub(crate) name_start: usize,
+    pub(crate) name_end: usize,
+    pub(crate) tag: Tag,
+    pub(crate) tag_end: usize,
+    pub(crate) class_range: Option<(usize, usize)>,
+    pub(crate) src_range: Option<(usize, usize)>,
 }
 
 /// Parses and validates a canonical opening tag starting at `tag_start` (`bytes[tag_start] == b'<'`).
-fn parse_opening_tag(bytes: &[u8], tag_start: usize) -> Option<ParsedOpenTag> {
+pub(crate) fn parse_opening_tag(bytes: &[u8], tag_start: usize) -> Option<ParsedOpenTag> {
     let name_start = tag_start + 1;
     let first = *bytes.get(name_start)?;
     if !first.is_ascii_lowercase() {
@@ -463,7 +468,10 @@ fn parse_opening_tag(bytes: &[u8], tag_start: usize) -> Option<ParsedOpenTag> {
 }
 
 #[inline]
-fn parse_closing_tag_name(bytes: &[u8], tag_start: usize) -> Option<(usize, usize, usize)> {
+pub(crate) fn parse_closing_tag_name(
+    bytes: &[u8],
+    tag_start: usize,
+) -> Option<(usize, usize, usize)> {
     let name_start = tag_start + 2;
     let mut name_end = name_start;
     while let Some(&b) = bytes.get(name_end) {
@@ -480,7 +488,7 @@ fn parse_closing_tag_name(bytes: &[u8], tag_start: usize) -> Option<(usize, usiz
 }
 
 #[inline]
-fn validate_text_node(text_bytes: &[u8], parent_tag: Option<Tag>) -> bool {
+pub(crate) fn validate_text_node(text_bytes: &[u8], parent_tag: Option<Tag>) -> bool {
     if parent_tag.is_some_and(Tag::requires_whitespace_only_text)
         && !text_bytes
             .iter()
@@ -505,7 +513,7 @@ fn validate_text_node(text_bytes: &[u8], parent_tag: Option<Tag>) -> bool {
 }
 
 #[inline]
-fn record_element_on_parent(stack: &mut [Frame], depth: usize, tag: Tag) -> bool {
+pub(crate) fn record_element_on_parent(stack: &mut [Frame], depth: usize, tag: Tag) -> bool {
     if depth > 0 {
         let parent = &mut stack[depth - 1];
         if parent.prev_child_was_block_elem {
@@ -523,7 +531,7 @@ fn record_element_on_parent(stack: &mut [Frame], depth: usize, tag: Tag) -> bool
 }
 
 #[inline]
-fn record_text_on_parent(stack: &mut [Frame], depth: usize) {
+pub(crate) fn record_text_on_parent(stack: &mut [Frame], depth: usize) {
     if depth > 0 {
         let parent = &mut stack[depth - 1];
         if parent.child_count == 0 {
@@ -537,7 +545,12 @@ fn record_text_on_parent(stack: &mut [Frame], depth: usize) {
 }
 
 #[inline]
-fn validate_closed_frame(frame: &Frame, bytes: &[u8], name_start: usize, name_end: usize) -> bool {
+pub(crate) fn validate_closed_frame(
+    frame: &Frame,
+    bytes: &[u8],
+    name_start: usize,
+    name_end: usize,
+) -> bool {
     if bytes[frame.raw_name_start..frame.raw_name_end] != bytes[name_start..name_end] {
         return false;
     }
@@ -4448,6 +4461,412 @@ pub fn postprocess_rendered_html<'a>(
     )
 }
 
+/// Container classes matching `Articles::EnrichImageAttributes::IMAGES_IN_LIQUID_TAGS_SELECTORS`.
+const ENRICH_IMAGE_EXCLUDED_CLASSES: [&str; 12] = [
+    "liquid-comment",
+    "ltag-github-readme-tag",
+    "ltag__link__pic",
+    "ltag__link__servicename",
+    "ltag__link__taglist",
+    "ltag__reddit--container",
+    "ltag__stackexchange--container",
+    "ltag__twitter-tweet",
+    "ltag__user",
+    "ltag__user-subscription-tag",
+    "ltag_github-liquid-tag",
+    "podcastliquidtag",
+];
+
+#[inline]
+fn is_enrich_image_excluded_class(class_str: &str) -> bool {
+    class_str
+        .split_ascii_whitespace()
+        .any(|tok| ENRICH_IMAGE_EXCLUDED_CLASSES.contains(&tok))
+}
+
+#[inline]
+fn contains_img_tag_ascii_case_insensitive(bytes: &[u8]) -> bool {
+    bytes.windows(4).any(|w| w.eq_ignore_ascii_case(b"<img"))
+}
+
+#[inline]
+fn is_safe_dimension_attr(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|b| (0x20..=0x7E).contains(&b) && !matches!(b, b'"' | b'<' | b'>' | b'&'))
+}
+
+/// Dimension and animation metadata to apply to an enrichable `<img>` element.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageEnrichment {
+    pub width: String,
+    pub height: String,
+    pub animated: bool,
+}
+
+/// Extracts decoded `src` attributes (or `None` when an `<img>` has no `src` attribute) for
+/// every `<img>` element outside the 12 Liquid tag containers matched by
+/// `Articles::EnrichImageAttributes::IMAGES_IN_LIQUID_TAGS_SELECTORS`.
+///
+/// Validates canonical `Nokogiri::HTML.fragment(html).to_html` structure so callers can
+/// safely skip `Nokogiri::HTML.fragment` parsing, returning `None` on non-canonical HTML
+/// so Ruby transparently falls back to Nokogiri.
+pub fn extract_enrichable_image_srcs(html: &str) -> Option<Vec<Option<String>>> {
+    if html.is_empty() || !contains_img_tag_ascii_case_insensitive(html.as_bytes()) {
+        return Some(Vec::new());
+    }
+    if html.starts_with('\u{FEFF}') {
+        return None;
+    }
+
+    let bytes = html.as_bytes();
+    let mut stack = [Frame::EMPTY; MAX_TAG_DEPTH];
+    let mut depth = 0usize;
+    let mut liquid_depth = 0usize;
+    let mut in_code = false;
+    let mut srcs: Vec<Option<String>> = Vec::new();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            if bytes.get(i + 1) == Some(&b'/') {
+                let (name_start, name_end, close_end) = parse_closing_tag_name(bytes, i)?;
+                if depth == 0 {
+                    return None;
+                }
+                depth -= 1;
+                let frame = stack[depth];
+                if !validate_closed_frame(&frame, bytes, name_start, name_end) {
+                    return None;
+                }
+                if frame.tag == Tag::Code {
+                    in_code = false;
+                }
+                if frame.flag {
+                    liquid_depth -= 1;
+                }
+                i = close_end;
+            } else {
+                let parsed = parse_opening_tag(bytes, i)?;
+                let active_stack = &stack[..depth];
+                let parent_tag = active_stack.last().map(|f| f.tag);
+                if !is_valid_child(parent_tag, parsed.tag, active_stack, in_code) {
+                    return None;
+                }
+                if !record_element_on_parent(&mut stack, depth, parsed.tag) {
+                    return None;
+                }
+
+                let mut is_liquid = false;
+                if let Some((cs, ce)) = parsed.class_range {
+                    let class_str = &html[cs..ce];
+                    if class_str.as_bytes().contains(&b'&') {
+                        return None;
+                    }
+                    is_liquid = is_enrich_image_excluded_class(class_str);
+                }
+
+                if parsed.tag == Tag::Img && liquid_depth == 0 {
+                    let decoded_src = parsed
+                        .src_range
+                        .map(|(ss, se)| decode_canonical_entities(&html[ss..se]).into_owned());
+                    srcs.push(decoded_src);
+                }
+
+                if !parsed.tag.is_void() {
+                    if depth >= MAX_TAG_DEPTH {
+                        return None;
+                    }
+                    if parsed.tag == Tag::Code {
+                        in_code = true;
+                    }
+                    if is_liquid {
+                        liquid_depth += 1;
+                    }
+                    stack[depth] = Frame {
+                        raw_name_start: parsed.name_start,
+                        raw_name_end: parsed.name_end,
+                        open_tag_start: i,
+                        open_tag_end: parsed.tag_end,
+                        tag: parsed.tag,
+                        child_count: 0,
+                        first_child_is_text: false,
+                        last_child_is_text: false,
+                        first_child_was_block_elem: false,
+                        prev_child_was_block_elem: false,
+                        flag: is_liquid,
+                    };
+                    depth += 1;
+                }
+                i = parsed.tag_end;
+            }
+        } else {
+            let text_start = i;
+            while i < bytes.len() && bytes[i] != b'<' {
+                i += 1;
+            }
+            let parent_tag = if depth > 0 {
+                Some(stack[depth - 1].tag)
+            } else {
+                None
+            };
+            if !validate_text_node(&bytes[text_start..i], parent_tag) {
+                return None;
+            }
+            record_text_on_parent(&mut stack, depth);
+        }
+    }
+
+    if depth != 0 {
+        return None;
+    }
+
+    Some(srcs)
+}
+
+/// Applies `width`, `height`, and optional `data-animated="true"` attributes to enrichable
+/// `<img>` elements (outside the 12 Liquid tag containers) in a single streaming pass over
+/// canonical `Nokogiri::HTML.fragment(html).to_html` inputs.
+///
+/// `enrichments` must be aligned 1-to-1 with `extract_enrichable_image_srcs(html)`: `None`
+/// entries leave the corresponding `<img>` untouched, while `Some(e)` updates existing
+/// `width`/`height`/`data-animated` attributes in-place and appends missing ones in exact
+/// Nokogiri assignment order (`width`, `height`, `data-animated`).
+///
+/// Returns `Some(Cow::Borrowed(html))` with zero output allocations when no `<img>` is
+/// modified, or `None` on non-canonical HTML, unsafe attribute values, or length mismatch.
+pub fn enrich_html_image_attributes<'a>(
+    html: &'a str,
+    enrichments: &[Option<ImageEnrichment>],
+) -> Option<Cow<'a, str>> {
+    for enrichment in enrichments.iter().flatten() {
+        if !is_safe_dimension_attr(&enrichment.width) || !is_safe_dimension_attr(&enrichment.height)
+        {
+            return None;
+        }
+    }
+
+    if html.is_empty() || !contains_img_tag_ascii_case_insensitive(html.as_bytes()) {
+        return if enrichments.is_empty() {
+            Some(Cow::Borrowed(html))
+        } else {
+            None
+        };
+    }
+    if html.starts_with('\u{FEFF}') {
+        return None;
+    }
+
+    let bytes = html.as_bytes();
+    let mut stack = [Frame::EMPTY; MAX_TAG_DEPTH];
+    let mut depth = 0usize;
+    let mut liquid_depth = 0usize;
+    let mut in_code = false;
+    let mut img_idx = 0usize;
+    let mut out: Option<String> = None;
+    let mut last_copied = 0usize;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            if bytes.get(i + 1) == Some(&b'/') {
+                let (name_start, name_end, close_end) = parse_closing_tag_name(bytes, i)?;
+                if depth == 0 {
+                    return None;
+                }
+                depth -= 1;
+                let frame = stack[depth];
+                if !validate_closed_frame(&frame, bytes, name_start, name_end) {
+                    return None;
+                }
+                if frame.tag == Tag::Code {
+                    in_code = false;
+                }
+                if frame.flag {
+                    liquid_depth -= 1;
+                }
+                i = close_end;
+            } else {
+                let parsed = parse_opening_tag(bytes, i)?;
+                let active_stack = &stack[..depth];
+                let parent_tag = active_stack.last().map(|f| f.tag);
+                if !is_valid_child(parent_tag, parsed.tag, active_stack, in_code) {
+                    return None;
+                }
+                if !record_element_on_parent(&mut stack, depth, parsed.tag) {
+                    return None;
+                }
+
+                let mut is_liquid = false;
+                if let Some((cs, ce)) = parsed.class_range {
+                    let class_str = &html[cs..ce];
+                    if class_str.as_bytes().contains(&b'&') {
+                        return None;
+                    }
+                    is_liquid = is_enrich_image_excluded_class(class_str);
+                }
+
+                if parsed.tag == Tag::Img && liquid_depth == 0 {
+                    let enrichment_slot = enrichments.get(img_idx)?;
+                    img_idx += 1;
+
+                    if let Some(enrichment) = enrichment_slot {
+                        let (attrs, count) =
+                            parse_canonical_tag_attrs(bytes, parsed.name_end, parsed.tag_end);
+                        if count >= attrs.len() {
+                            return None;
+                        }
+
+                        let mut width_matches = false;
+                        let mut height_matches = false;
+                        let mut animated_matches = !enrichment.animated;
+                        let mut attr_differs = false;
+
+                        for span in &attrs[..count] {
+                            match &bytes[span.name_start..span.name_end] {
+                                b"width" => {
+                                    if &bytes[span.val_start..span.val_end]
+                                        == enrichment.width.as_bytes()
+                                    {
+                                        width_matches = true;
+                                    } else {
+                                        attr_differs = true;
+                                    }
+                                }
+                                b"height" => {
+                                    if &bytes[span.val_start..span.val_end]
+                                        == enrichment.height.as_bytes()
+                                    {
+                                        height_matches = true;
+                                    } else {
+                                        attr_differs = true;
+                                    }
+                                }
+                                b"data-animated" if enrichment.animated => {
+                                    if &bytes[span.val_start..span.val_end] == b"true" {
+                                        animated_matches = true;
+                                    } else {
+                                        attr_differs = true;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+
+                        if !(!attr_differs && width_matches && height_matches && animated_matches) {
+                            let buf = out.get_or_insert_with(|| {
+                                String::with_capacity(html.len() + enrichments.len() * 48)
+                            });
+                            buf.push_str(&html[last_copied..parsed.name_end]);
+
+                            let mut has_width = false;
+                            let mut has_height = false;
+                            let mut has_data_animated = false;
+
+                            for span in &attrs[..count] {
+                                match &bytes[span.name_start..span.name_end] {
+                                    b"width" => {
+                                        has_width = true;
+                                        buf.push_str(" width=\"");
+                                        buf.push_str(&enrichment.width);
+                                        buf.push('"');
+                                    }
+                                    b"height" => {
+                                        has_height = true;
+                                        buf.push_str(" height=\"");
+                                        buf.push_str(&enrichment.height);
+                                        buf.push('"');
+                                    }
+                                    b"data-animated" if enrichment.animated => {
+                                        has_data_animated = true;
+                                        buf.push_str(" data-animated=\"true\"");
+                                    }
+                                    _ => {
+                                        buf.push(' ');
+                                        buf.push_str(&html[span.name_start..span.name_end]);
+                                        buf.push_str("=\"");
+                                        buf.push_str(&html[span.val_start..span.val_end]);
+                                        buf.push('"');
+                                    }
+                                }
+                            }
+
+                            if !has_width {
+                                buf.push_str(" width=\"");
+                                buf.push_str(&enrichment.width);
+                                buf.push('"');
+                            }
+                            if !has_height {
+                                buf.push_str(" height=\"");
+                                buf.push_str(&enrichment.height);
+                                buf.push('"');
+                            }
+                            if enrichment.animated && !has_data_animated {
+                                buf.push_str(" data-animated=\"true\"");
+                            }
+                            buf.push('>');
+                            last_copied = parsed.tag_end;
+                        }
+                    }
+                }
+
+                if !parsed.tag.is_void() {
+                    if depth >= MAX_TAG_DEPTH {
+                        return None;
+                    }
+                    if parsed.tag == Tag::Code {
+                        in_code = true;
+                    }
+                    if is_liquid {
+                        liquid_depth += 1;
+                    }
+                    stack[depth] = Frame {
+                        raw_name_start: parsed.name_start,
+                        raw_name_end: parsed.name_end,
+                        open_tag_start: i,
+                        open_tag_end: parsed.tag_end,
+                        tag: parsed.tag,
+                        child_count: 0,
+                        first_child_is_text: false,
+                        last_child_is_text: false,
+                        first_child_was_block_elem: false,
+                        prev_child_was_block_elem: false,
+                        flag: is_liquid,
+                    };
+                    depth += 1;
+                }
+                i = parsed.tag_end;
+            }
+        } else {
+            let text_start = i;
+            while i < bytes.len() && bytes[i] != b'<' {
+                i += 1;
+            }
+            let parent_tag = if depth > 0 {
+                Some(stack[depth - 1].tag)
+            } else {
+                None
+            };
+            if !validate_text_node(&bytes[text_start..i], parent_tag) {
+                return None;
+            }
+            record_text_on_parent(&mut stack, depth);
+        }
+    }
+
+    if depth != 0 || img_idx != enrichments.len() {
+        return None;
+    }
+
+    match out {
+        None => Some(Cow::Borrowed(html)),
+        Some(mut buf) => {
+            buf.push_str(&html[last_copied..]);
+            Some(Cow::Owned(buf))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4796,5 +5215,133 @@ mod tests {
         assert!(result.contains("<figcaption>A caption</figcaption></figure>"));
         assert!(result.contains("<blockquote data-alert=\"tip\">"));
         assert!(result.contains("<p data-alert-label=\"tip\">Tip</p>"));
+    }
+
+    #[test]
+    fn extracts_enrichable_image_srcs_excluding_liquid_containers() {
+        assert_eq!(extract_enrichable_image_srcs(""), Some(vec![]));
+        assert_eq!(
+            extract_enrichable_image_srcs("<p>No images here</p>"),
+            Some(vec![])
+        );
+        // Non-canonical HTML without `<img` still short-circuits to empty vec.
+        assert_eq!(
+            extract_enrichable_image_srcs("<p>Unclosed paragraph"),
+            Some(vec![])
+        );
+
+        let html = concat!(
+            "<p><img src=\"https://example.com/a.png?x=1&amp;y=2\" alt=\"a\"></p>",
+            "<div class=\"ltag__user\"><a href=\"/u\"><img src=\"https://example.com/u.png\"></a></div>",
+            "<div class=\"wrapper ltag__twitter-tweet\"><p><img src=\"https://example.com/t.png\"></p></div>",
+            "<div class=\"liquid-comment\"><img src=\"https://example.com/c.png\"></div>",
+            "<p><img class=\"ltag__user\" src=\"https://example.com/self.gif\"></p>",
+            "<p><img alt=\"missing-src\"></p>"
+        );
+        assert_eq!(
+            extract_enrichable_image_srcs(html),
+            Some(vec![
+                Some("https://example.com/a.png?x=1&y=2".to_string()),
+                Some("https://example.com/self.gif".to_string()),
+                None,
+            ])
+        );
+
+        // Every one of the 12 Liquid container classes excludes descendant images.
+        for cls in ENRICH_IMAGE_EXCLUDED_CLASSES {
+            let liquid_html =
+                format!("<div class=\"{cls}\"><img src=\"https://example.com/x.png\"></div>");
+            assert_eq!(
+                extract_enrichable_image_srcs(&liquid_html),
+                Some(vec![]),
+                "expected class {cls} to exclude descendant img"
+            );
+        }
+
+        // Non-canonical HTML with `<img>` returns None for Nokogiri fallback.
+        assert_eq!(
+            extract_enrichable_image_srcs("<p><IMG src=\"https://example.com/a.png\"></p>"),
+            None
+        );
+        assert_eq!(
+            extract_enrichable_image_srcs("<p><img src=\"https://example.com/a.png\">"),
+            None
+        );
+    }
+
+    #[test]
+    fn enriches_html_image_attributes_matching_nokogiri_order() {
+        let html = concat!(
+            "<p><img src=\"https://example.com/a.png\" alt=\"hi\"></p>",
+            "<div class=\"ltag__link__pic\"><img src=\"https://example.com/skip.png\"></div>",
+            "<p><img src=\"https://example.com/b.gif\" data-animated=\"false\" height=\"5\"></p>",
+            "<p><img src=\"https://example.com/c.png\" width=\"10\" height=\"20\"></p>"
+        );
+
+        // All-None enrichments return Borrowed with zero allocation.
+        let untouched = enrich_html_image_attributes(html, &[None, None, None]);
+        assert!(matches!(untouched, Some(Cow::Borrowed(_))));
+
+        let enrichments = vec![
+            Some(ImageEnrichment {
+                width: "800".to_string(),
+                height: "600".to_string(),
+                animated: false,
+            }),
+            Some(ImageEnrichment {
+                width: "320".to_string(),
+                height: "240".to_string(),
+                animated: true,
+            }),
+            None,
+        ];
+        let enriched = enrich_html_image_attributes(html, &enrichments).unwrap();
+        assert_eq!(
+            enriched.as_ref(),
+            concat!(
+                "<p><img src=\"https://example.com/a.png\" alt=\"hi\" width=\"800\" height=\"600\"></p>",
+                "<div class=\"ltag__link__pic\"><img src=\"https://example.com/skip.png\"></div>",
+                "<p><img src=\"https://example.com/b.gif\" data-animated=\"true\" height=\"240\" width=\"320\"></p>",
+                "<p><img src=\"https://example.com/c.png\" width=\"10\" height=\"20\"></p>"
+            )
+        );
+
+        // Already-enriched images remain unchanged and borrowed with zero allocation.
+        let already_enriched = concat!(
+            "<p><img src=\"https://example.com/a.png\" width=\"800\" height=\"600\"></p>",
+            "<p><img src=\"https://example.com/b.gif\" width=\"320\" height=\"240\" data-animated=\"true\"></p>"
+        );
+        let unchanged = enrich_html_image_attributes(
+            already_enriched,
+            &[
+                Some(ImageEnrichment {
+                    width: "800".to_string(),
+                    height: "600".to_string(),
+                    animated: false,
+                }),
+                Some(ImageEnrichment {
+                    width: "320".to_string(),
+                    height: "240".to_string(),
+                    animated: true,
+                }),
+            ],
+        );
+        assert!(matches!(unchanged, Some(Cow::Borrowed(s)) if s == already_enriched));
+
+        // Length mismatch returns None.
+        assert_eq!(enrich_html_image_attributes(html, &[None]), None);
+
+        // Unsafe attribute value returns None.
+        assert_eq!(
+            enrich_html_image_attributes(
+                "<p><img src=\"https://example.com/a.png\"></p>",
+                &[Some(ImageEnrichment {
+                    width: "100\" onclick=\"x".to_string(),
+                    height: "100".to_string(),
+                    animated: false,
+                })]
+            ),
+            None
+        );
     }
 }

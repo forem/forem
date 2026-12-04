@@ -8,6 +8,7 @@ class Comment < ApplicationRecord
   include Reactable
   include AlgoliaSearchable
   include ActivityTrackable
+  include ProcessedHtmlFinalizable
   include AiDisclosable
 
   BODY_MARKDOWN_SIZE_RANGE = (1..25_000)
@@ -86,6 +87,7 @@ class Comment < ApplicationRecord
   after_rollback :release_hourly_mention_reservation
 
   validate :discussion_not_locked, if: :commentable, on: :create
+  validate :parent_not_deleted, if: :parent_id, on: :create
   validate :published_article, if: :commentable
   validate :user_mentions_in_markdown
   validate :body_has_content
@@ -252,38 +254,6 @@ class Comment < ApplicationRecord
   end
   alias async_score_calc calculate_score
 
-  def processed_html_final
-    processed_html = replace_legacy_code_html(self.processed_html)
-
-    return processed_html if ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"].blank? || ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"].blank?
-
-    processed_html.gsub(ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"],
-                        ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"])
-  end
-
-  def replace_legacy_code_html(html)
-    return html if html.blank?
-    return html unless html.include?("runkit-element")
-
-    fragment = Nokogiri::HTML.fragment(html)
-    fragment.css('.runkit-element').each do |element|
-      preamble = element.at_css('code:nth-of-type(1)')&.text.to_s
-      content = element.at_css('code:nth-of-type(2)')&.text.to_s
-
-      replacement_html = LegacyCodeTag.fallback_html(
-        preamble: preamble,
-        parsed_content: content,
-      )
-
-      element.replace(Nokogiri::HTML.fragment(replacement_html))
-    end
-
-    fragment.to_html
-  rescue StandardError
-    html
-  end
-  private :replace_legacy_code_html
-
   def subforem_id
     commentable&.subforem_id
   end
@@ -406,6 +376,11 @@ class Comment < ApplicationRecord
   end
 
   def shorten_urls!
+    shortened = ForemNative.shorten_comment_urls(processed_html) || legacy_shorten_urls
+    self.processed_html = shortened.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  def legacy_shorten_urls
     doc = Nokogiri::HTML.fragment(processed_html)
     doc.css("a").each do |anchor|
       next if anchor.inner_html.include?("<img")
@@ -417,7 +392,7 @@ class Comment < ApplicationRecord
       end
       anchor.inner_html = anchor.inner_html.sub(/#{Regexp.escape(anchor.content)}/, anchor_content)
     end
-    self.processed_html = doc.to_html.html_safe # rubocop:disable Rails/OutputSafety
+    doc.to_html
   end
 
   def after_create_checks
@@ -509,6 +484,12 @@ class Comment < ApplicationRecord
     errors.add(:commentable_id, I18n.t("models.comment.locked"))
   end
 
+  def parent_not_deleted
+    return unless Comment.exists?(id: parent_id, deleted: true)
+
+    errors.add(:base, I18n.t("models.comment.parent_deleted"))
+  end
+
   def published_article
     return unless commentable_type == "Article" && !commentable.published
 
@@ -593,19 +574,25 @@ class Comment < ApplicationRecord
     return if body_markdown.blank?
     return if processed_html.blank?
 
+    native = ForemNative.comment_html_has_content(processed_html)
+    return if native == true
+    return if native.nil? && legacy_body_has_content?
+
+    errors.add(:body_markdown, I18n.t("models.comment.cannot_be_empty"))
+  end
+
+  def legacy_body_has_content?
     # Allow comments with media content (images, videos, iframes, etc.)
     # Note: hr (horizontal rule) is not included as it's not meaningful content
     media_tags = %w[img iframe video audio object embed script]
 
-    return if processed_html.match?(/<(#{media_tags.join('|')})(>|\s)/i)
+    return true if processed_html.match?(/<(#{media_tags.join('|')})(>|\s)/i)
 
     # Strip HTML tags and unescape HTML entities to check for actual text content
     text_content = ActionController::Base.helpers.strip_tags(processed_html)
     text_content = CGI.unescapeHTML(text_content).strip
 
-    return if text_content.present?
-
-    errors.add(:body_markdown, I18n.t("models.comment.cannot_be_empty"))
+    text_content.present?
   end
 
   def record_field_test_event
@@ -645,12 +632,15 @@ class Comment < ApplicationRecord
   NON_APOSTROPHE_NUMERIC_ENTITY_REGEX = /&#(?!39;)/
   private_constant :NON_APOSTROPHE_NUMERIC_ENTITY_REGEX
 
-  # Counts `.mentioned-user` links (added by Html::Parser#user_link_if_exists). Most comments
-  # mention nobody, so skip building a full libxml2 document unless the class name (or a numeric
-  # character reference other than `&#39;` that could spell it inside an attribute) appears in the
-  # HTML at all.
+  # Counts `.mentioned-user` links (added by Html::Parser#user_link_if_exists) via the
+  # single-pass ForemNative kernel, falling back to Nokogiri on entity-encoded classes or
+  # malformed HTML.
   def mentioned_user_link_count
     html = processed_html.to_s
+    ForemNative.count_mentioned_user_links(html) || legacy_mentioned_user_link_count(html)
+  end
+
+  def legacy_mentioned_user_link_count(html)
     unless html.include?("mentioned-user") ||
         (html.include?("&#") && html.match?(NON_APOSTROPHE_NUMERIC_ENTITY_REGEX))
       return 0

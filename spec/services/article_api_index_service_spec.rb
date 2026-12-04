@@ -22,6 +22,51 @@ RSpec.describe ArticleApiIndexService do
 
       expect(relation.limit_value).to eq(10)
     end
+
+    it "picks only the user id without eagerly querying profiles", :aggregate_failures do
+      username = user.username
+      queries = []
+      callback = lambda { |_name, _started, _finished, _unique_id, payload|
+        next if payload[:name] == "SCHEMA" || payload[:cached]
+
+        queries << payload[:sql]
+      }
+
+      relation = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.new(username: username).get
+      end
+
+      expect(queries.size).to eq(1)
+      expect(queries.first).to include('SELECT "users"."id" FROM "users"')
+      expect(queries).to all(satisfy { |sql| !sql.include?('"profiles"') })
+      expect(relation.includes_values).to eq([{ user: :profile }, :organization])
+    end
+
+    it "picks only the organization id when username matches an organization slug", :aggregate_failures do
+      organization = create(:organization)
+      article = create(:article, :past, organization: organization)
+      slug = organization.slug
+
+      queries = []
+      callback = lambda { |_name, _started, _finished, _unique_id, payload|
+        next if payload[:name] == "SCHEMA" || payload[:cached]
+
+        queries << payload[:sql]
+      }
+
+      relation = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.new(username: slug).get
+      end
+
+      expect(queries).to include(a_string_including('SELECT "organizations"."id" FROM "organizations"'))
+      expect(relation.to_a).to eq([article])
+    end
+
+    it "returns Article.none when username matches neither a user nor an organization" do
+      relation = described_class.new(username: "nonexistent-user-or-org").get
+
+      expect(relation).to be_empty
+    end
   end
 
   describe "#get default base_articles" do

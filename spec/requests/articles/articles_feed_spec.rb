@@ -10,6 +10,13 @@ RSpec.describe "ArticlesFeed" do
     expect(response.body).to include("<pubDate>#{article.published_at.to_fs(:rfc822)}</pubDate>")
   end
 
+  it "treats a non-scalar page param as the first page" do
+    get "/feed", params: { page: [1] }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include(article.title)
+  end
+
   context "when item descriptions are cached" do
     let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
 
@@ -195,6 +202,26 @@ RSpec.describe "ArticlesFeed" do
         expect(response.headers["Content-Type"]).to eq(native_content_type)
         expect(response.body).to eq(native_body)
       end
+    end
+
+    it "produces identical XML when sanitize_feed_html runs natively vs falls back to Ruby" do
+      article.update!(
+        score: 10,
+        processed_html: '<div class="highlight"><pre><code>puts 1</code></pre>' \
+                        '<div class="highlight__panel"><svg><path d="M0 0"/></svg></div></div>' \
+                        '<p><a href="#top">Anchor</a> <a href="https://dev.to" target="_blank">Link</a></p>',
+      )
+
+      allow(Nokogiri::HTML).to receive(:fragment).and_call_original
+      get "/feed"
+      expect(response).to have_http_status(:ok)
+      native_body = response.body
+      expect(Nokogiri::HTML).not_to have_received(:fragment)
+
+      allow(ForemNative).to receive(:sanitize_feed_html).and_return(nil)
+      get "/feed"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq(native_body)
     end
 
     it "does not bypass format negotiation for non-RSS requests" do

@@ -22,6 +22,7 @@ class DashboardsController < ApplicationController
   LIMIT_PER_PAGE_DEFAULT = 80
   LIMIT_PER_PAGE_MAX = 1000
   ARTICLES_PER_PAGE = 25
+  GEM_SECTIONS = %w[received given].freeze
 
   def show
     fetch_and_authorize_user
@@ -133,10 +134,21 @@ class DashboardsController < ApplicationController
     @collections_count = collections_count(@user)
   end
 
+  def gems
+    return head :not_found unless FeatureFlag.enabled?(:community_favorites)
+
+    fetch_and_authorize_user
+    @section = GEM_SECTIONS.include?(params[:section]) ? params[:section] : "received"
+    @gem_balance = @user.favorite_allowance_for_client
+    filter = @section == "given" ? { user: @user } : { author: @user }
+    @favorited = Favorites::Fetch.call(**filter, page: params[:page])
+    @collections_count = collections_count(@user)
+  end
+
   def feed_imports
     fetch_and_authorize_user
     @feed_sources = @user.feed_sources.includes(:organization, :author).order(:created_at)
-    @user_organizations = @user.organizations
+    @user_organizations = @user.organizations.merge(OrganizationMembership.active)
     admin_org_ids = OrganizationMembership
       .where(user_id: @user.id, type_of_user: "admin")
       .pluck(:organization_id)

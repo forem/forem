@@ -1420,10 +1420,16 @@ class User < ApplicationRecord
     refresh_auto_audience_segments
     trusted?
 
+    user_class = self.class
+    target_user_id = id
+    ActiveRecord.after_all_transactions_commit do
+      user_class.where(id: target_user_id).touch_all
+      Users::BustCacheWorker.perform_async(target_user_id)
+    end
+
     # Check for spam patterns when user gets spam or suspended role
     return unless role.name.in?(%w[spam suspended])
 
-    target_user_id = id
     ActiveRecord.after_all_transactions_commit do
       Page.embed_html.where(user_id: target_user_id).pluck(:slug).each do |page_slug|
         Pages::BustCacheWorker.perform_async(page_slug, nil, target_user_id)

@@ -73,7 +73,7 @@ module Articles
         # rubocop:enable Layout/LineLength
         if user_signed_in
           hot_stories = experimental_hot_story_grab
-          hot_stories = hot_stories.not_authored_by(UserBlock.cached_blocked_ids_for_blocker(@user.id))
+          hot_stories = hot_stories.not_authored_by(UserBlock.cached_blocked_ids_for_blocker(@user.id)) if @user
           if @user&.setting&.hide_fully_autonomous_feed_ai?
             hot_stories = hot_stories.where.not(ai_disclosure_level: :fully_autonomous)
           end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -191,6 +191,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.string "main_image_background_hex_color", default: "#dddddd"
     t.boolean "main_image_from_frontmatter", default: false
     t.integer "main_image_height", default: 420
+    t.datetime "marked_as_spam_at"
     t.integer "max_score", default: 0
     t.integer "nth_published_by_author", default: 0
     t.integer "organic_page_views_count", default: 0
@@ -283,6 +284,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.check_constraint "public_reactions_count >= 0", name: "check_articles_public_reactions_count_non_negative"
   end
 
+  add_check_constraint "articles", "marked_as_spam_at IS NULL OR published = false", name: "check_articles_marked_as_spam_unpublished", validate: false
+
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "name"
@@ -300,6 +303,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.bigint "user_id"
     t.index ["created_at"], name: "index_audit_logs_on_created_at_brin", using: :brin
     t.index ["data"], name: "index_audit_logs_on_data", using: :gin
+    t.index "((data ->> 'target_user_id'::text))", name: "index_audit_logs_on_unpublish_all_target_user_id", where: "((slug)::text = ANY ((ARRAY['api_user_unpublish'::character varying, 'unpublish_all_articles'::character varying])::text[]))"
     t.index ["user_id"], name: "index_audit_logs_on_user_id"
   end
 
@@ -315,6 +319,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.bigint "user_id", null: false
     t.index ["rewarder_id"], name: "index_badge_achievements_on_rewarder_id", where: "(rewarder_id IS NOT NULL)"
     t.index ["user_id", "badge_id"], name: "index_badge_achievements_on_user_id_and_badge_id"
+    t.index ["user_id", "id", "badge_id"], name: "index_badge_achievements_on_user_id_id_desc_and_badge_id", order: { id: :desc }
   end
 
   create_table "badges", force: :cascade do |t|
@@ -834,6 +839,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
 
   create_table "events", force: :cascade do |t|
     t.boolean "allow_articles", default: false, null: false
+    t.string "banner_image"
     t.string "bg_color_hex"
     t.text "body_markdown"
     t.integer "broadcast_config", default: 0
@@ -853,6 +859,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.bigint "organization_id"
     t.bigint "page_id"
     t.string "primary_stream_url"
+    t.boolean "priority_elevation", default: false, null: false
     t.text "processed_html"
     t.boolean "published", default: false
     t.datetime "start_time", null: false
@@ -1230,6 +1237,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "user_id"
     t.index ["mentionable_id", "mentionable_type"], name: "index_mentions_on_mentionable_id_and_mentionable_type"
+    t.index ["mentionable_type", "created_at", "mentionable_id"], name: "index_mentions_on_mentionable_type_created_at_mentionable_id"
     t.index ["user_id", "mentionable_id", "mentionable_type"], name: "index_mentions_on_user_id_and_mentionable_id_mentionable_type", unique: true
   end
 
@@ -1257,6 +1265,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.string "noteable_type"
     t.string "reason"
     t.datetime "updated_at", precision: nil, null: false
+    t.index ["author_id"], name: "index_notes_on_author_id", where: "(author_id IS NOT NULL)"
+    t.index ["noteable_type", "noteable_id", "created_at"], name: "index_notes_on_noteable_type_noteable_id_and_created_at", order: { created_at: :desc }
   end
 
   create_table "notification_subscriptions", force: :cascade do |t|
@@ -1267,6 +1277,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "user_id", null: false
     t.index ["notifiable_id", "notifiable_type", "config"], name: "index_notification_subscriptions_on_notifiable_and_config"
+    t.index ["user_id", "id"], name: "index_notification_subscriptions_on_user_id_and_id"
     t.index ["user_id", "notifiable_type", "notifiable_id"], name: "idx_notification_subs_on_user_id_notifiable_type_notifiable_id", unique: true
   end
 
@@ -1289,6 +1300,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.index ["notified_at"], name: "index_notifications_on_notified_at"
     t.index ["organization_id", "notifiable_id", "notifiable_type", "action"], name: "index_notifications_on_org_notifiable_and_action_not_null", unique: true, where: "(action IS NOT NULL)"
     t.index ["organization_id", "notifiable_id", "notifiable_type"], name: "index_notifications_on_org_notifiable_action_is_null", unique: true, where: "(action IS NULL)"
+    t.index ["organization_id"], name: "index_notifications_on_organization_id", where: "(organization_id IS NOT NULL)"
     t.index ["subforem_id"], name: "index_notifications_on_subforem_id"
     t.index ["user_id", "notifiable_id", "notifiable_type", "action"], name: "index_notifications_on_user_notifiable_and_action_not_null", unique: true, where: "(action IS NOT NULL)"
     t.index ["user_id", "notifiable_id", "notifiable_type"], name: "index_notifications_on_user_notifiable_action_is_null", unique: true, where: "(action IS NULL)"
@@ -1505,6 +1517,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.index ["guid"], name: "index_podcast_episodes_on_guid", unique: true
     t.index ["media_url"], name: "index_podcast_episodes_on_media_url", unique: true
     t.index ["podcast_id"], name: "index_podcast_episodes_on_podcast_id"
+    t.index ["published_at"], name: "index_podcast_episodes_on_published_at", order: :desc
     t.index ["title"], name: "index_podcast_episodes_on_title"
     t.index ["website_url"], name: "index_podcast_episodes_on_website_url"
   end
@@ -1687,6 +1700,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.index ["reactable_id", "reactable_type", "category"], name: "index_reactions_on_reactable_id_type_and_category"
     t.index ["reactable_type"], name: "index_reactions_on_reactable_type"
     t.index ["status"], name: "index_reactions_on_status"
+    t.index ["user_id", "created_at"], name: "index_reactions_on_user_id_created_at_for_readinglist", order: { created_at: :desc }, where: "((category)::text = 'readinglist'::text)"
     t.index ["user_id", "reactable_id", "reactable_type", "category"], name: "index_reactions_on_user_id_reactable_id_reactable_type_category", unique: true
   end
 
@@ -2218,6 +2232,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_25_150200) do
     t.index ["base_email_eligible"], name: "index_users_on_base_email_eligible", where: "(base_email_eligible = true)"
     t.index ["confirmation_token"], name: "index_users_on_confirmation_token", unique: true
     t.index ["created_at"], name: "index_users_on_created_at"
+    t.index ["created_at"], name: "index_users_on_created_at_where_unregistered", order: :desc, where: "(registered = false)"
     t.index ["current_subscriber_status"], name: "index_users_on_current_subscriber_status"
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["facebook_username"], name: "index_users_on_facebook_username"

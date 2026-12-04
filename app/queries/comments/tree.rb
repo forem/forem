@@ -2,13 +2,19 @@ module Comments
   module Tree
     module_function
 
-    # The tree loads every comment on the commentable, so skip the ~3KB TOASTed
-    # vector that rendering never reads.
-    UNRENDERED_COLUMNS = %w[semantic_embedding].freeze
+    # The tree loads every comment on the commentable, so skip the full Markdown
+    # source and ~3KB TOASTed vector that rendering never reads.
+    UNRENDERED_COLUMNS = %w[body_markdown semantic_embedding].freeze
+    # ArticlesHelper#comment_tree_includes_youtube? only checks whether any comment's
+    # body_markdown contains "youtube"; project that boolean in SQL instead.
+    YOUTUBE_MARKDOWN_PROJECTION = Arel.sql(
+      "COALESCE(STRPOS(comments.body_markdown, 'youtube'), 0) > 0",
+      retryable: true,
+    ).as("has_youtube_markdown")
 
     def for_commentable(commentable, limit: 0, order: nil, include_negative: false, preload: true)
       arranged = commentable.comments
-        .select(Comment.column_names - UNRENDERED_COLUMNS)
+        .select(*(Comment.column_names - UNRENDERED_COLUMNS), YOUTUBE_MARKDOWN_PROJECTION)
         .arrange(order: build_sort_query(order))
       record_any_negative_comments(commentable, arranged)
       collection = arranged
@@ -20,11 +26,14 @@ module Comments
       collection
     end
 
+    USER_PRELOAD_ASSOCIATIONS = %i[setting profile roles].freeze
+    ORG_USER_PRELOAD_ASSOCIATIONS = %i[setting profile organization_memberships roles].freeze
+
     def preload_for_tree(collection, commentable:)
       records = Comment.flatten_arranged_nodes(collection)
       return collection if records.empty?
 
-      includes = [{ user: %i[setting profile organization_memberships roles] }]
+      includes = [{ user: user_preload_associations(commentable) }]
       commentable_user = commentable.user if commentable.respond_to?(:user) && commentable.association(:user).loaded?
       records.each do |node|
         node.association(:commentable).target = commentable
@@ -42,8 +51,6 @@ module Comments
     end
 
     def for_root_comment(root_comment, include_negative: false)
-      includes = [{ user: %i[setting profile organization_memberships roles] }]
-
       nodes = [root_comment, *root_comment.descendants.select(Comment.column_names - UNRENDERED_COLUMNS).to_a]
       sub_comments = Comment.arrange_nodes(nodes)[root_comment]
       sub_comments.reject! { |comment| comment.score.negative? } unless include_negative
@@ -54,6 +61,7 @@ module Comments
       # commentable is already loaded, so hand it to every node that shares it;
       # the preloader then reuses it instead of re-fetching the full row.
       commentable = root_comment.commentable
+      includes = [{ user: user_preload_associations(commentable) }]
       if commentable.is_a?(Article)
         records.each do |node|
           next unless node.commentable_type == root_comment.commentable_type &&
@@ -98,6 +106,17 @@ module Comments
       end
     end
 
-    private_class_method :build_sort_query, :record_any_negative_comments, :tree_has_negative_comment?
+    def user_preload_associations(commentable)
+      # Only commenter_organization_membership reads organization_memberships, and it
+      # returns early whenever the commentable has no organization (~97% of articles).
+      if commentable.is_a?(Article) && commentable.organization_id.present?
+        ORG_USER_PRELOAD_ASSOCIATIONS
+      else
+        USER_PRELOAD_ASSOCIATIONS
+      end
+    end
+
+    private_class_method :build_sort_query, :record_any_negative_comments, :tree_has_negative_comment?,
+                         :user_preload_associations
   end
 end

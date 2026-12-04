@@ -137,6 +137,7 @@ Rails.application.routes.draw do
 
         resources :organizations, only: %i[index create update destroy]
         get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
+        get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"
 
         scope("/users/:id") do
           constraints(role: /suspend|suspended|limited|spam|trusted|base_subscriber/) do
@@ -215,6 +216,8 @@ Rails.application.routes.draw do
     resources :messages, only: [:create]
     resources :articles, only: %i[update create destroy] do
       patch "/admin_unpublish", to: "articles#admin_unpublish"
+      patch "/admin_mark_as_spam", to: "articles#admin_mark_as_spam"
+      patch "/admin_unmark_as_spam", to: "articles#admin_unmark_as_spam"
       patch "/admin_featured_toggle", to: "articles#admin_featured_toggle"
     end
     resources :events, only: %i[index]
@@ -587,6 +590,7 @@ Rails.application.routes.draw do
     get "dashboard/following_organizations", to: "dashboards#following_organizations"
     get "dashboard/following_podcasts", to: "dashboards#following_podcasts"
     get "dashboard/hidden_tags", to: "dashboards#hidden_tags"
+    get "dashboard/gems", to: "dashboards#gems", as: :dashboard_gems
     get "dashboard/feed_imports", to: "dashboards#feed_imports"
     get "/dashboard/subscriptions", to: "dashboards#subscriptions"
     scope "/dashboard", as: :dashboard do

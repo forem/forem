@@ -16,12 +16,24 @@ module Stories
         return
       end
 
-      @page = (params[:page] || 1).to_i
+      @page = page_number_param
       not_found if @page < 1 || @page > MAX_PAGE
 
       set_number_of_articles(tag: @tag)
 
       set_stories(number_of_articles: @number_of_articles, tag: @tag, page: @page)
+
+      if agent_page_request?
+        return render_agent_page(
+          AgentPages::Builders::TagBuilder.build(
+            tag: @tag,
+            stories: @stories,
+            page: @page,
+            timeframe: params[:timeframe],
+            canonical_url: canonical_agent_url,
+          ),
+        )
+      end
 
       set_surrogate_key_header @stories.map(&:record_key), @tag.record_key, tag_feed_surrogate_key
       set_cache_control_headers(86_400,
@@ -42,7 +54,7 @@ module Stories
     end
 
     def set_number_of_articles(tag:)
-      @number_of_articles = user_signed_in? ? 5 : SIGNED_OUT_RECORD_COUNT
+      @number_of_articles = user_signed_in? && !agent_page_request? ? 5 : SIGNED_OUT_RECORD_COUNT
       # stories/tagged_articles/_sidebar only renders pagination (which reads
       # @num_published_articles) for signed-out requests on supported tags.
       return if user_signed_in? || !tag.supported?
@@ -71,9 +83,9 @@ module Stories
       # Full-post feed cards never read processed_html (only status previews do),
       # so skip hydrating that heavy column for every story on the page.
       stories = stories.reselect(*(stories.select_values - [:processed_html]))
-      # Signed-out renders go through URL.article, which reads each org story's
+      # Signed-out and agent renders go through URL.article, which reads each org story's
       # organization (custom domain check); batch those into one query.
-      stories = stories.preload(:organization) unless user_signed_in?
+      stories = stories.preload(:organization) if !user_signed_in? || agent_page_request?
       @stories = stories.decorate
 
       # NOTE: We want to check if there are any stories regardless of timeframe. Any story on
@@ -132,7 +144,7 @@ module Stories
         # can narrow the scan before sorting by hotness_score. Supported tags always
         # have plenty of recent content, so this is safe and avoids scanning the
         # full history of a high-volume tag.
-        if @page == 1 && !user_signed_in?
+        if @page == 1 && (!user_signed_in? || agent_page_request?)
           stories = stories.where("published_at > ?", 3.months.ago)
         end
         stories.order(hotness_score: :desc).where(home_feed_eligibility_clause)

@@ -86,11 +86,16 @@ RSpec.describe "/admin/content_manager/articles" do
       expect(response.body).to include("Moderator note on author", "mod_note_author")
       expect(articles.size).to eq(3)
 
+      article_queries = queries.select { |sql| sql.include?('FROM "articles"') }
       reaction_queries = queries.select { |sql| sql.include?('FROM "reactions"') }
       note_queries = queries.select { |sql| sql.include?('FROM "notes"') }
       context_note_queries = queries.select { |sql| sql.include?('FROM "context_notes"') }
       warned_role_count_queries = queries.select { |sql| sql.include?('FROM "roles"') && sql.include?("COUNT(*)") }
 
+      expect(article_queries).not_to be_empty
+      expect(article_queries).to all(satisfy do |s|
+        s.exclude?("body_markdown") && s.exclude?("processed_html") && !s.match?(/\bSELECT\s+(?:"articles"\.)?\*/i)
+      end)
       expect(reaction_queries.size).to eq(1)
       expect(note_queries.size).to eq(1)
       expect(context_note_queries.size).to eq(1)
@@ -101,15 +106,20 @@ RSpec.describe "/admin/content_manager/articles" do
   describe "GET /admin/content_manager/articles/:id" do
     before { sign_in super_admin }
 
-    it "preloads privileged reactions and author notes without hydrating public reaction users", :aggregate_failures do
+    it "trims article columns, scopes active tab reactions, and caches author notes", :aggregate_failures do
       author = create(:user, :warned, :without_profile, profile_image: nil)
       note_author = create(:user, :without_profile, profile_image: nil, username: "show_note_author")
       Note.create!(noteable: author, author: note_author, content: "Show page author note", reason: "note")
       target_article = create(:article, user: author, with_tags: false, with_main_image: false)
       flagger = create(:user, :trusted, :without_profile, profile_image: nil, name: "Trusted Flagger")
+      quality_reactor = create(:user, :trusted, :without_profile, profile_image: nil, name: "Quality Reactor")
       public_liker = create(:user, :without_profile, profile_image: nil, name: "Public Liker")
       create(:reaction, reactable: target_article, user: flagger, category: "vomit", status: "valid")
+      create(:reaction, reactable: target_article, user: quality_reactor, category: "thumbsup")
       create(:reaction, reactable: target_article, user: public_liker, category: "like")
+
+      memory_cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_cache)
 
       queries = []
       subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
@@ -124,14 +134,61 @@ RSpec.describe "/admin/content_manager/articles" do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Trusted Flagger", "Show page author note", "show_note_author")
-      expect(response.body).not_to include("Public Liker")
+      expect(response.body).not_to include("Quality Reactor", "Public Liker")
 
+      article_queries = queries.select { |sql| sql.include?('FROM "articles"') }
       reaction_queries = queries.select { |sql| sql.include?('FROM "reactions"') }
       note_queries = queries.select { |sql| sql.include?('FROM "notes"') }
 
-      expect(reaction_queries.size).to eq(1)
-      expect(reaction_queries.first).to include('"reactions"."category" IN')
+      expect(article_queries).not_to be_empty
+      expect(article_queries).to all(satisfy do |s|
+        s.exclude?("body_markdown") && s.exclude?("processed_html") && !s.match?(/\bSELECT\s+(?:"articles"\.)?\*/i)
+      end)
+      expect(reaction_queries.size).to eq(2)
+      expect(reaction_queries.first).to include("GROUP BY")
+      expect(reaction_queries.last).to include("LIMIT")
       expect(note_queries.size).to eq(1)
+
+      # Warm cache avoids re-scanning the unindexed notes table and switches cleanly to quality_reactions tab
+      queries.clear
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        get admin_article_path(target_article.id, tab: :quality_reactions)
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Quality Reactor", "Show page author note")
+      expect(response.body).not_to include("Trusted Flagger", "Public Liker")
+      expect(queries.select { |sql| sql.include?('FROM "notes"') }).to be_empty
+    end
+
+    it "paginates flags beyond 100 so older flags remain reachable", :aggregate_failures do
+      now = Time.current
+      flagger_ids = User.insert_all!(
+        Array.new(101) do |i|
+          { username: "flagger_#{i}", email: "flagger_#{i}@example.com", name: i.zero? ? "Oldest Flag" : "Flag #{i}",
+            encrypted_password: super_admin.encrypted_password, created_at: now, updated_at: now }
+        end,
+        returning: %w[id],
+      ).rows.flatten
+      Reaction.insert_all!(
+        flagger_ids.map do |uid|
+          { user_id: uid, reactable_id: article.id, reactable_type: "Article", category: "vomit", status: "valid",
+            points: -10.0, created_at: now, updated_at: now }
+        end,
+      )
+
+      get admin_article_path(article.id)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Flag 100")
+      expect(response.body).not_to include("Oldest Flag")
+      next_link = Nokogiri::HTML(response.body).at_css('nav.admin-pagination a[rel="next"]')
+      expect(next_link).to be_present
+      get next_link["href"]
+      page2 = Nokogiri::HTML(response.body)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Oldest Flag")
+      expect(page2.at_css('nav.admin-pagination a[rel="prev"]')).to be_present
+      expect(page2.at_css('nav.admin-pagination a[rel="next"]')).to be_nil
     end
   end
 

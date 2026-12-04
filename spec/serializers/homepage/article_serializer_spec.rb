@@ -26,6 +26,29 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
       expect(response.first[:favorited_by_user_id]).to eq(leader.id)
     end
 
+    it "includes the AI disclosure level so search results can show the AI label" do
+      article.update_columns(ai_disclosure_level: Article.ai_disclosure_levels[:some_ai])
+
+      response = described_class.serialized_collection_from(relation: Article.all)
+
+      expect(response.first[:ai_disclosure_level]).to eq("some_ai")
+    end
+
+    it "includes the AI disclosure level when serializing Homepage::ArticlesQuery results" do
+      article.update_columns(ai_disclosure_level: Article.ai_disclosure_levels[:fully_autonomous])
+
+      relation = Homepage::ArticlesQuery.call(sort_by: :hotness_score, sort_direction: :desc)
+      response = described_class.serialized_collection_from(relation: relation)
+
+      expect(response.first[:ai_disclosure_level]).to eq("fully_autonomous")
+    end
+
+    it "reports not_disclosed for articles without AI disclosure" do
+      response = described_class.serialized_collection_from(relation: Article.all)
+
+      expect(response.first[:ai_disclosure_level]).to eq("not_disclosed")
+    end
+
     it "reports no favoriter for unfavorited articles" do
       response = described_class.serialized_collection_from(relation: Article.all)
 
@@ -178,6 +201,23 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
       Time.use_zone("UTC") do
         encoded = described_class.serialized_json_from(relation: Article.none)
         expect(encoded.to_str).to eq('{"result":[]}')
+      end
+    end
+
+    it "preserves mixed ai_disclosure_level values bit-for-bit on the native fast path", :aggregate_failures do
+      Time.use_zone("UTC") do
+        some_ai_article = create(:article, user: user, ai_disclosure_level: :some_ai)
+        auto_ai_article = create(:article, user: user, ai_disclosure_level: :fully_autonomous)
+        ids = [article.id, some_ai_article.id, auto_ai_article.id]
+
+        expected = {
+          result: described_class.serialized_collection_from(relation: Article.where(id: ids).order(:id))
+        }.to_json
+        actual = described_class.serialized_json_from(relation: Article.where(id: ids).order(:id)).to_str
+
+        expect(actual).to eq(expected)
+        expect(JSON.parse(actual)["result"].pluck("ai_disclosure_level"))
+          .to eq(%w[not_disclosed some_ai fully_autonomous])
       end
     end
 

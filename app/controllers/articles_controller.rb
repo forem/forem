@@ -3,7 +3,8 @@ class ArticlesController < ApplicationController
 
   # NOTE: It seems quite odd to not authenticate the user for the :new action.
   before_action :authenticate_user!, except: %i[feed new short_link]
-  before_action :set_article, only: %i[edit manage update destroy stats admin_unpublish admin_featured_toggle]
+  before_action :set_article, only: %i[edit manage update destroy stats admin_unpublish admin_featured_toggle
+                                       admin_mark_as_spam admin_unmark_as_spam]
   # NOTE: Consider pushing this check into the associated Policy.  We could choose to raise a
   #       different error which we could then rescue as part of our exception handling.
   before_action :check_suspended, only: %i[new create update edit manage destroy delete_confirm]
@@ -33,7 +34,7 @@ class ArticlesController < ApplicationController
     #              do with a comment.
     skip_authorization
 
-    @articles = Article.feed.select(:cached_user_name).order(published_at: :desc).page(params[:page].to_i).per(12)
+    @articles = Article.feed.select(:cached_user_name).order(published_at: :desc).page(page_number_param).per(12)
     @latest = request.path == latest_feed_path
 
     @organization = custom_domain_org
@@ -264,6 +265,34 @@ class ArticlesController < ApplicationController
     end
   end
 
+  def admin_mark_as_spam
+    authorize @article
+
+    result = Articles::MarkAsSpam.call(current_user, @article)
+
+    if result.success
+      record_spam_moderation(reason: "mark_article_as_spam",
+                             content: "#{current_user.username} marked post with ID #{@article.id} as spam")
+
+      render json: { message: "success", path: @article.current_state_path }, status: :ok
+    else
+      render json: { message: @article.errors.full_messages }, status: :unprocessable_entity
+    end
+  end
+
+  def admin_unmark_as_spam
+    authorize @article
+
+    if @article.update(marked_as_spam_at: nil)
+      record_spam_moderation(reason: "unmark_article_as_spam",
+                             content: "#{current_user.username} removed the spam mark from post with ID #{@article.id}")
+
+      render json: { message: "success", path: @article.current_state_path }, status: :ok
+    else
+      render json: { message: @article.errors.full_messages }, status: :unprocessable_entity
+    end
+  end
+
   def admin_featured_toggle
     authorize @article
 
@@ -350,16 +379,44 @@ class ArticlesController < ApplicationController
   end
 
   def serialize_rss_feed_natively(allowed_tags:, allowed_attributes:, scrubber:)
-    descriptions = helpers.feed_item_descriptions(
-      @articles,
-      tags: allowed_tags,
-      attributes: allowed_attributes,
+    descriptions = native_feed_item_descriptions(
+      allowed_tags: allowed_tags,
+      allowed_attributes: allowed_attributes,
       scrubber: scrubber,
     )
     items_flat = native_rss_items_flat(descriptions)
     return unless items_flat
 
     ForemNative.serialize_rss_feed_xml(native_rss_channel_fields, items_flat)
+  end
+
+  def native_feed_item_descriptions(allowed_tags:, allowed_attributes:, scrubber:)
+    descriptions = {}
+    fallback_articles = nil
+
+    @articles.each do |article|
+      html = article.processed_html.to_s
+      if html.empty?
+        descriptions[article.id] = ""
+      elsif (sanitized = ForemNative.sanitize_feed_html(html))
+        descriptions[article.id] = sanitized
+      else
+        (fallback_articles ||= []) << article
+      end
+    end
+
+    if fallback_articles
+      descriptions.merge!(
+        helpers.feed_item_descriptions(
+          fallback_articles,
+          tags: allowed_tags,
+          attributes: allowed_attributes,
+          scrubber: scrubber,
+        ),
+      )
+    end
+
+    descriptions
   end
 
   def native_rss_channel_fields
@@ -430,6 +487,12 @@ class ArticlesController < ApplicationController
       idx += 8
     end
     items_flat
+  end
+
+  def record_spam_moderation(reason:, content:)
+    Audit::Logger.log(:moderator, current_user,
+                      { "controller" => controller_name, "action" => action_name, "article_id" => @article.id })
+    Note.create(noteable: @article.user, reason: reason, content: content, author: current_user)
   end
 
   def set_article
@@ -513,19 +576,32 @@ class ArticlesController < ApplicationController
   end
 
   def allowed_to_change_org_id?
-    potential_user = @article&.user || current_user
+    return true if current_user.any_admin?
+
+    potential_user_id = effective_author_id
     potential_org_id = requested_organization_id || @article&.organization_id
-    OrganizationMembership.member.exists?(user: potential_user, organization_id: potential_org_id) ||
-      current_user.any_admin?
+    return false unless OrganizationMembership.member.exists?(user_id: potential_user_id,
+                                                              organization_id: potential_org_id)
+
+    # Require admin membership in the target organization when editing or attributing to another author
+    potential_user_id == current_user.id || current_user.org_admin?(potential_org_id)
   end
 
   def org_admin_user_change_privilege
-    params[:article][:user_id] &&
-      # if current_user is an org admin of the article's org
-      current_user.org_admin?(@article.organization_id) &&
+    return false unless @article && params.dig(:article, :user_id).present?
+    return false if params["article"].key?("organization_id") && requested_organization_id.blank?
+
+    # if current_user is an org admin of the article's org
+    current_user.org_admin?(@article.organization_id) &&
       # and if the author being changed to belongs to the article's org
       OrganizationMembership.member.exists?(user_id: params[:article][:user_id],
                                             organization_id: @article.organization_id)
+  end
+
+  def effective_author_id
+    return params[:article][:user_id].to_i if org_admin_user_change_privilege
+
+    @article&.user_id || current_user.id
   end
 
   def allowed_to_manage_org_co_authors?

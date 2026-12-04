@@ -77,6 +77,55 @@ RSpec.describe Organizations::DeleteWorker, type: :worker do
       # rubocop:enable RSpec/NestedGroups
     end
 
+    context "when organization destruction is blocked by dependent records" do
+      before { Credit.add_to(org, 1) }
+
+      it "records and reports the failure without creating an audit log or re-raising" do
+        allow(ForemStatsClient).to receive(:count)
+        allow(Rails.error).to receive(:report)
+        allow(Rails.logger).to receive(:error)
+
+        expect do
+          worker.perform(org.id, user.id, false)
+        end.not_to change(AuditLog, :count)
+
+        expect(Organization.exists?(id: org.id)).to be(true)
+        expect(ForemStatsClient).to have_received(:count).with(
+          "organizations.delete", 1,
+          tags: ["action:failed", "organization_id:#{org.id}", "user_id:#{user.id}"]
+        )
+        expect(Rails.error).to have_received(:report).with(
+          an_instance_of(ActiveRecord::RecordNotDestroyed),
+          context: { organization_id: org.id, user_id: user.id },
+        )
+        expect(Rails.logger).to have_received(:error).with(include("organization_id=#{org.id}"))
+      end
+    end
+
+    context "when a transient error occurs" do
+      before do
+        allow(delete).to receive(:call).and_raise(ActiveRecord::QueryCanceled, "statement timeout")
+      end
+
+      it "records failure metrics and re-raises so Sidekiq retries" do
+        allow(ForemStatsClient).to receive(:count)
+        allow(Rails.error).to receive(:set_context)
+        allow(Rails.logger).to receive(:error)
+
+        expect do
+          worker.perform(org.id, user.id, false)
+        end.to raise_error(ActiveRecord::QueryCanceled)
+
+        expect(AuditLog.where(slug: "organization_delete")).to be_empty
+        expect(ForemStatsClient).to have_received(:count).with(
+          "organizations.delete", 1,
+          tags: ["action:failed", "organization_id:#{org.id}", "user_id:#{user.id}"]
+        )
+        expect(Rails.error).to have_received(:set_context).with(organization_id: org.id, user_id: user.id)
+        expect(Rails.logger).to have_received(:error).with(include("ActiveRecord::QueryCanceled"))
+      end
+    end
+
     context "when an org or a user is not found" do
       it "doesn't fail" do
         worker.perform(-1, -1, update_and_notify_user)
