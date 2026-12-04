@@ -40,23 +40,23 @@ RSpec.describe "StoriesIndex" do
       expect(response).to have_http_status(:ok)
     end
 
-    it "preserves the configured Discover preload for visibility acknowledgements" do
+    it "preserves Discover preloads across feed strategies and toggles the onboarding task card", :aggregate_failures do
       sign_in user
       allow(Settings::UserExperience).to receive(:feed_strategy).and_return("configured")
       get root_path
 
       preloads = Nokogiri::HTML(response.body).css('link[rel="preload"]').pluck("href")
-      expect(preloads).to include("/stories/feed/?page=1&type_of=discover")
-      expect(preloads).to include("/sidebars/home")
-    end
+      expect(preloads).to include("/stories/feed/?page=1&type_of=discover", "/sidebars/home")
+      expect(response.body).to include("onboarding-task-card")
 
-    it "preserves the basic Discover preload" do
-      sign_in user
       allow(Settings::UserExperience).to receive(:feed_strategy).and_return("basic")
+      allow(FeatureFlag).to receive(:enabled?).and_call_original
+      allow(FeatureFlag).to receive(:enabled?).with(:hide_onboarding_task_card).and_return(true)
       get root_path
 
       preloads = Nokogiri::HTML(response.body).css('link[rel="preload"]').pluck("href")
       expect(preloads).to include("/stories/feed/?page=1&type_of=discover")
+      expect(response.body).not_to include("onboarding-task-card")
     end
 
     it "redirects www to non-www if ENV var set" do
@@ -64,17 +64,6 @@ RSpec.describe "StoriesIndex" do
       get "http://www.example.com/"
       expect(response).to have_http_status(:moved_permanently)
       expect(response).to redirect_to("http://example.com/")
-    end
-
-    it "does not redirect www to non-www if ENV var not set" do
-      get "http://www.example.com/"
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "renders head content if present" do
-      allow(Settings::UserExperience).to receive(:head_content).and_return("head content")
-      get "/"
-      expect(response.body).to include("head content")
     end
 
     it "redirects unfound subforem to root if ENV var set" do
@@ -136,95 +125,76 @@ RSpec.describe "StoriesIndex" do
         expect(response).not_to redirect_to("http://default.example.com/")
       end
 
-      it "does not redirect the default subforem domain itself" do
+      it "serves the default subforem domain without redirect and emits auth_pass/iframe only when signed in",
+         :aggregate_failures do
         allow(Subforem).to receive(:cached_id_by_domain).with("default.example.com").and_return(3)
         get "http://default.example.com"
         expect(response).to have_http_status(:ok)
         expect(response).not_to redirect_to("http://default.example.com/")
-      end
-
-      it "does not emit URL jwt login or a cross-domain auth_pass/iframe for signed-out default domain visitors" do
-        allow(Subforem).to receive(:cached_id_by_domain).with("default.example.com").and_return(3)
-        get "http://default.example.com"
         expect(response.body).not_to include("authenticateUser(paramToken)")
         expect(response.body).not_to include("/auth_pass/iframe")
-      end
 
-      it "emits same-origin auth_pass/iframe for signed-in visitors on the default domain" do
-        allow(Subforem).to receive(:cached_id_by_domain).with("default.example.com").and_return(3)
-        sign_in create(:user)
+        sign_in user
         get "http://default.example.com"
         expect(response.body).to include("iframe.src = '/auth_pass/iframe?passed_domain=")
       end
     end
 
-    context "when General settings has a resized logo" do
-      before do
-        allow(Settings::General).to receive(:resized_logo).and_return("default.png")
-      end
+    it "renders configured layout settings, social handles, meta keywords, cache headers, and shell styles",
+       :aggregate_failures do
+      allow(Settings::UserExperience).to receive_messages(
+        head_content: "head content",
+        accent_background_color_hex: "#000000",
+        bottom_of_body_content: "bottom of body content",
+      )
+      allow(Settings::General).to receive_messages(
+        resized_logo: "default.png",
+        social_media_handles: { twitter: "twix", facebook: "fb", linkedin: "lnkdn", youtube: "whytube" },
+        meta_keywords: { default: "cool developers, civil engineers" },
+      )
 
-      it "renders the resized logo" do
-        get "/"
-        expect(response.body).to include("site-logo")
-        expect(response.body).to include("default.png")
-      end
+      get "http://www.example.com/"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(
+        "head content", "site-logo", "default.png",
+        "body:not(.dark-theme) #topbar {background", "bottom of body content",
+        "x.com/twix", "facebook.com/fb", "linkedin.com/in/lnkdn", "youtube.com/@whytube",
+        '<meta name="keywords" content="cool developers, civil engineers">',
+        "data-style-fingerprint=", 'id="main-minimal-stylesheet"'
+      )
+      expect(response.body).not_to include("expectedStyles")
+      sets_fastly_headers
+      sets_nginx_headers
     end
 
-    context "when General settings does not have a resized logo" do
-      before do
-        allow(Settings::General).to receive(:resized_logo).and_return(nil)
-      end
-
-      it "renders the community name" do
-        get "/"
-        expect(response.body).to include("DEV(local)")
-      end
-    end
-
-    it "renders topbar styles if Settings::UserExperience.accent_background_color_hex is set" do
-      allow(Settings::UserExperience).to receive(:accent_background_color_hex).and_return("#000000")
-      get "/"
-      expect(response.body).to include("body:not(.dark-theme) #topbar {background")
-    end
-
-    it "does not render topbar styles if Settings::UserExperience.accent_background_color_hex is not set" do
+    it "falls back cleanly when optional layout settings are unset", :aggregate_failures do
+      allow(Settings::General).to receive_messages(resized_logo: nil, meta_keywords: { default: "" })
       allow(Settings::UserExperience).to receive(:accent_background_color_hex).and_return(nil)
+
       get "/"
-      expect(response.body).not_to include("body:not(.dark-theme) #topbar {background")
+      expect(response.body).to include("DEV(local)")
+      expect(response.body).not_to include(
+        "body:not(.dark-theme) #topbar {background",
+        '<meta name="keywords" content="cool developers, civil engineers">',
+      )
     end
 
-    it "renders bottom of body content if present" do
-      allow(Settings::UserExperience).to receive(:bottom_of_body_content).and_return("bottom of body content")
-      get "/"
-      expect(response.body).to include("bottom of body content")
-    end
-
-    it "renders page with article list and proper attributes", :aggregate_failures do
+    it "renders featured articles with proper attributes while excluding [Boost] and scheduled posts",
+       :aggregate_failures do
       article = create(:article, featured: true)
+      boost_article = create(:article, title: "[Boost]", score: 1000, featured: true,
+                                       type_of: "status", body_markdown: "", main_image: "")
+      scheduled_article = create(:article, featured: true, published_at: 1.hour.from_now)
       navigation_link = create(:navigation_link)
 
       get "/"
       expect(response.body).to include(CGI.escapeHTML(article.title))
+      expect(response.body).not_to include(CGI.escapeHTML(boost_article.title))
+      expect(response.body).not_to include(CGI.escapeHTML(scheduled_article.title))
       renders_ga_tracking_fields
       renders_proper_description
       renders_min_read_time
       renders_proper_sidebar(navigation_link)
-    end
-
-    it "Does not render article with [Boost] as the title" do
-      boost_article = create(:article, title: "[Boost]", score: 1000, featured: true,
-                                       type_of: "status", body_markdown: "", main_image: "")
-      non_boost_article = create(:article, title: "Not a boost article", score: 1000, featured: true)
-
-      get "/"
-      expect(response.body).not_to include(CGI.escapeHTML(boost_article.title))
-      expect(response.body).to include(CGI.escapeHTML(non_boost_article.title))
-    end
-
-    it "doesn't render a featured scheduled article" do
-      article = create(:article, featured: true, published_at: 1.hour.from_now)
-      get "/"
-      expect(response.body).not_to include(CGI.escapeHTML(article.title))
     end
 
     it "renders a favorited (gemmed) article even if below home feed minimum score" do
@@ -255,19 +225,19 @@ RSpec.describe "StoriesIndex" do
       expect(response.body).to include("data-ga4-tracking-id=\"#{Settings::General.ga_analytics_4_id}\"")
     end
 
-    it "renders registration page if the Forem instance is private" do
+    it "renders registration or landing page without cache headers when the Forem instance is private",
+       :aggregate_failures do
       allow(Settings::UserExperience).to receive(:public).and_return(false)
       allow(Authentication::Providers).to receive(:enabled).and_return(%i[github twitter])
 
       get root_path
-      expect(response.body).to include("Continue with GitHub")
-      expect(response.body).to include("Continue with Twitter")
-    end
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Continue with GitHub", "Continue with Twitter")
+      expect(response.headers["X-Accel-Expires"]).to be_nil
+      expect(response.headers["Cache-Control"]).not_to eq("public, no-cache")
+      expect(response.headers["Surrogate-Key"]).to be_nil
 
-    it "renders a landing page if one is active and if the site config is set to private" do
-      allow(Settings::UserExperience).to receive(:public).and_return(false)
       create(:page, title: "This is a landing page!", landing_page: true)
-
       get root_path
       expect(response.body).to include("This is a landing page!")
     end
@@ -311,34 +281,6 @@ RSpec.describe "StoriesIndex" do
       expect(response.body).to include("sponsorship-dropdown-trigger-").once
     end
 
-    it "does not set cache-related headers if private" do
-      allow(Settings::UserExperience).to receive(:public).and_return(false)
-      get "/"
-      expect(response).to have_http_status(:ok)
-
-      expect(response.headers["X-Accel-Expires"]).to be_nil
-      expect(response.headers["Cache-Control"]).not_to eq("public, no-cache")
-      expect(response.headers["Surrogate-Key"]).to be_nil
-    end
-
-    it "renders social media handles if set" do
-      allow(Settings::General).to receive(:social_media_handles)
-        .and_return({ twitter: "twix", facebook: "fb", linkedin: "lnkdn", youtube: "whytube" })
-      get "/"
-      expect(response.body).to include("x.com/twix")
-      expect(response.body).to include("facebook.com/fb")
-      expect(response.body).to include("linkedin.com/in/lnkdn")
-      expect(response.body).to include("youtube.com/@whytube")
-    end
-
-    it "sets correct cache headers", :aggregate_failures do
-      get "/"
-
-      expect(response).to have_http_status(:ok)
-      sets_fastly_headers
-      sets_nginx_headers
-    end
-
     it "sets dedicated surrogate keys on timeframe and latest feeds", :aggregate_failures do
       story = create(:article, score: 25, published: true)
 
@@ -377,25 +319,6 @@ RSpec.describe "StoriesIndex" do
       end
     end
 
-    context "with the onboarding task card" do
-      before { sign_in create(:user) }
-
-      it "renders the task card by default" do
-        get "/"
-
-        expect(response.body).to include("onboarding-task-card")
-      end
-
-      it "does not render the task card when :hide_onboarding_task_card is enabled" do
-        allow(FeatureFlag).to receive(:enabled?).and_call_original
-        allow(FeatureFlag).to receive(:enabled?).with(:hide_onboarding_task_card).and_return(true)
-
-        get "/"
-
-        expect(response.body).not_to include("onboarding-task-card")
-      end
-    end
-
     def sets_fastly_headers
       expected_surrogate_key_headers = %w[main_app_home_page]
       expect(response.headers["Surrogate-Key"].split(", ")).to match_array(expected_surrogate_key_headers)
@@ -406,30 +329,12 @@ RSpec.describe "StoriesIndex" do
       expect(response.headers["X-Accel-Expires"]).to eq("60")
     end
 
-    it "shows default meta keywords if set" do
-      allow(Settings::General).to receive(:meta_keywords).and_return({ default: "cool developers, civil engineers" })
-      get "/"
-      expect(response.body).to include("<meta name=\"keywords\" content=\"cool developers, civil engineers\">")
-    end
-
-    it "does not show default meta keywords if not set" do
-      allow(Settings::General).to receive(:meta_keywords).and_return({ default: "" })
-      get "/"
-      expect(response.body).not_to include(
-        "<meta name=\"keywords\" content=\"cool developers, civil engineers\">",
-      )
-    end
-
-    it "shows only one cover if basic feed style" do
-      create_list(:article, 3, featured: true, score: 20, main_image: "https://example.com/image.jpg")
+    it "shows one cover image for basic feed style and multiple for rich feed style", :aggregate_failures do
+      create_list(:article, 2, featured: true, score: 20, main_image: "https://example.com/image.jpg")
 
       allow(Settings::UserExperience).to receive(:feed_style).and_return("basic")
       get "/"
       expect(response.body.scan(/(?=class="crayons-article__cover crayons-article__cover__image__feed)/).count).to be 1
-    end
-
-    it "shows multiple cover images if rich feed style" do
-      create_list(:article, 3, featured: true, score: 20, main_image: "https://example.com/image.jpg")
 
       allow(Settings::UserExperience).to receive(:feed_style).and_return("rich")
       get "/"
@@ -467,16 +372,10 @@ RSpec.describe "StoriesIndex" do
     end
 
     context "with default_locale configured to fr" do
-      before do
+      it "sets the configured locale and renders localized content", :aggregate_failures do
         allow(Settings::UserExperience).to receive(:default_locale).and_return("fr")
         get "/"
-      end
-
-      it "names proper locale" do
         expect(I18n.locale).to eq(:fr)
-      end
-
-      it "has proper locale content on page" do
         expect(response.body).to include("Recherche")
       end
     end
@@ -536,17 +435,11 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET locale index" do
-    it "names proper locale" do
+    it "applies valid locales and falls back to en for invalid locales", :aggregate_failures do
       get "/locale/fr"
       expect(I18n.locale).to eq(:fr)
-    end
-
-    it "has proper locale content on page" do
-      get "/locale/fr"
       expect(response.body).to include("Recherche")
-    end
 
-    it "uses fallback locale if invalid locale passed" do
       get "/locale/fake"
       expect(I18n.locale).to eq(:en)
     end
@@ -703,7 +596,8 @@ RSpec.describe "StoriesIndex" do
           post "/users/password", params: { user: { email: user.email } }
         end
 
-        it "does not edge cache the response that renders the flash", :aggregate_failures do
+        it "skips edge caching while rendering the flash and becomes cacheable again once consumed",
+           :aggregate_failures do
           expect(response).to redirect_to(page_url)
           follow_redirect!
 
@@ -712,10 +606,7 @@ RSpec.describe "StoriesIndex" do
           expect(response.headers["Surrogate-Control"]).to be_nil
           expect(response.headers["X-Accel-Expires"]).to be_nil
           expect(response.headers["Cache-Control"]).not_to eq("public, no-cache")
-        end
 
-        it "consumes the flash so the next request is cacheable again", :aggregate_failures do
-          follow_redirect!
           get page_path
 
           expect(response).to have_http_status(:ok)
@@ -932,15 +823,6 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "InstantClick stylesheet fingerprinting and layout behavior" do
-    it "renders data-style-fingerprint and outer shell link tags under normal navigation" do
-      get "/"
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("data-style-fingerprint=")
-      expect(response.body).not_to include("expectedStyles")
-      # Expect outer shell link tags
-      expect(response.body).to include('id="main-minimal-stylesheet"')
-    end
-
     it "renders internal navigation fragment without alignment script or outer shell links" do
       get "/", params: { i: "i" }
       expect(response).to have_http_status(:ok)
@@ -1112,6 +994,115 @@ RSpec.describe "StoriesIndex" do
       expect(count_org_queries.call).to be <= baseline
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(CGI.escapeHTML(org.name))
+    end
+  end
+
+  describe "signed-out homepage elevated events sidebar" do
+    after do
+      FeatureFlag.remove(Events::UpcomingSidebarEvents::FEATURE_FLAG)
+    end
+
+    it "omits the events sidebar and keeps #sticky-billboard sticky unless the flag is enabled globally",
+       :aggregate_failures do
+      create(
+        :event,
+        title: "Hidden Signed-Out Event",
+        elevated: true,
+        published: true,
+        start_time: 1.hour.from_now,
+        end_time: 2.hours.from_now,
+      )
+      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+
+      allow(Events::UpcomingSidebarEvents).to receive(:call).and_call_original
+      get "/"
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css("#upcoming-events")).to be_nil
+      expect(doc.at_css("#sticky-billboard")["class"].to_s.split).to include("sidebar-sticky-element")
+      expect(Events::UpcomingSidebarEvents).not_to have_received(:call)
+
+      FeatureFlag.enable(Events::UpcomingSidebarEvents::FEATURE_FLAG, user)
+      get "/"
+
+      expect(response.body).not_to include("Hidden Signed-Out Event")
+      expect(Events::UpcomingSidebarEvents).not_to have_received(:call)
+    end
+
+    it "renders elevated events last and sticky for signed-out visitors when enabled globally",
+       :aggregate_failures do
+      FeatureFlag.enable(Events::UpcomingSidebarEvents::FEATURE_FLAG)
+      create(:tag, name: "rubymagoo")
+      allow(Settings::General).to receive(:sidebar_tags).and_return(["rubymagoo"])
+      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+      create(
+        :event,
+        title: "Priority Signed-Out Challenge",
+        type_of: "challenge",
+        priority_elevation: true,
+        published: true,
+        start_time: 2.days.from_now,
+        end_time: 4.days.from_now,
+      )
+      create(
+        :event,
+        title: "Signed-Out Live Stream",
+        type_of: "live_stream",
+        elevated: true,
+        published: true,
+        primary_stream_url: "https://www.youtube.com/watch?v=signedoutlv",
+        start_time: 15.minutes.ago,
+        end_time: 45.minutes.from_now,
+      )
+      4.times do |i|
+        create(
+          :event,
+          title: "Extra Signed-Out Event #{i + 1}",
+          elevated: true,
+          published: true,
+          start_time: (i + 5).days.from_now,
+          end_time: (i + 6).days.from_now,
+        )
+      end
+
+      get "/"
+
+      expect(response).to have_http_status(:ok)
+      doc = Nokogiri::HTML(response.body)
+      aside = doc.at_css("aside#sidebar-additional")
+      expect(aside).to be_present
+      expect(aside.element_children.last["id"]).to eq("upcoming-events")
+      expect(aside.element_children.last["class"].to_s.split).to include("sidebar-sticky-element")
+
+      sticky_billboard = doc.at_css("#sticky-billboard")
+      expect(sticky_billboard).to be_present
+      expect(sticky_billboard["class"].to_s.split).not_to include("sidebar-sticky-element")
+
+      titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+      expect(titles.size).to eq(5)
+      expect(titles.first(2)).to eq(["Signed-Out Live Stream", "Priority Signed-Out Challenge"])
+      expect(doc.css("#upcoming-events iframe.sidebar-event-item__iframe").size).to eq(1)
+      expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")["href"]).to eq("/events")
+    end
+
+    it "skips loading sidebar events on signed-in homepage HTML since the sidebar loads asynchronously" do
+      FeatureFlag.enable(Events::UpcomingSidebarEvents::FEATURE_FLAG)
+      create(
+        :event,
+        title: "Async Signed-In Event",
+        elevated: true,
+        published: true,
+        start_time: 1.hour.from_now,
+        end_time: 2.hours.from_now,
+      )
+      allow(Events::UpcomingSidebarEvents).to receive(:call).and_call_original
+
+      sign_in user
+      get "/"
+
+      expect(response).to have_http_status(:ok)
+      expect(Events::UpcomingSidebarEvents).not_to have_received(:call)
+      expect(response.body).not_to include("Async Signed-In Event")
     end
   end
 end

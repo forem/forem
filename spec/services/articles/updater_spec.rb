@@ -248,13 +248,14 @@ description:\ntags: heytag\n---\n\nHey this is the article"
     context "when an article is being unpublished" do
       before { attributes[:published] = false }
 
-      it "preserves published_at, skips new notifications/mentions, and removes preexisting notifications",
+      it "preserves published_at, skips new notifications/mentions, removes preexisting notifications, and busts cache",
          :aggregate_failures do
         published_at = 1.day.ago
         article.update_column(:published_at, published_at)
         create(:context_notification, context: article, action: "Published")
         allow(Mentions::CreateAll).to receive(:call)
         allow(Notification).to receive(:remove_all_by_action_without_delay).and_call_original
+        allow(EdgeCache::BustUser).to receive(:call)
 
         expect do
           sidekiq_assert_not_enqueued_with(job: Notifications::NotifiableActionWorker) do
@@ -270,6 +271,7 @@ description:\ntags: heytag\n---\n\nHey this is the article"
         expect(Notification).to have_received(:remove_all_by_action_without_delay).with(
           notifiable_ids: article.id, notifiable_type: "Article", action: "CoAuthor",
         )
+        expect(EdgeCache::BustUser).to have_received(:call).with(user)
       end
     end
 

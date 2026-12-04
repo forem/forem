@@ -21,8 +21,10 @@ RSpec.describe Pages::EmbedHtmlWrapper do
       expect(wrapped).to include('<div id="demo">Hello</div>')
       expect(wrapped).to include("<script>window.demo = 1;</script>")
 
+      csp_idx = wrapped.index('http-equiv="Content-Security-Policy"')
       wrapper_idx = wrapped.index("data-forem-wrapper-script")
       user_script_idx = wrapped.index("window.demo = 1")
+      expect(csp_idx).to be < wrapper_idx
       expect(wrapper_idx).to be < user_script_idx
     end
 
@@ -137,11 +139,117 @@ RSpec.describe Pages::EmbedHtmlWrapper do
       )
     end
 
+    it "serves the complexity notice when the guard asset is missing", :aggregate_failures do
+      allow(described_class).to receive(:inner_guard_source).and_raise(Errno::ENOENT)
+      deep_html = "#{'<div>' * 300}deep#{'</div>' * 300}"
+
+      expect(described_class.call(deep_html, blocked_hosts: [], local_http: false))
+        .to include(I18n.t("services.pages.embed_html_wrapper.complexity_fallback"))
+      expect { described_class.call("<p>Valid</p>", blocked_hosts: [], local_http: false) }
+        .to raise_error(Errno::ENOENT)
+    end
+
+    it "serves the complexity notice when the guard config cannot be serialized", :aggregate_failures do
+      options = { blocked_hosts: ["\xE9".b], local_http: false }
+      deep_html = "#{'<div>' * 300}deep#{'</div>' * 300}"
+
+      expect(described_class.call(deep_html, **options))
+        .to include(I18n.t("services.pages.embed_html_wrapper.complexity_fallback"))
+      expect { described_class.call("<p>Valid</p>", **options) }.to raise_error(JSON::GeneratorError)
+    end
+
     it "propagates unrelated ArgumentError exceptions from tree sanitization" do
       wrapper = described_class.new("<p>Hello</p>", blocked_hosts: [], local_http: false)
       allow(wrapper).to receive(:sanitize_tree!).and_raise(ArgumentError, "unexpected bug")
 
       expect { wrapper.call }.to raise_error(ArgumentError, "unexpected bug")
+    end
+
+    it "sanitizes out-of-domain HTML5 inputs via the Nokogiri fallback path", :aggregate_failures do
+      input = <<~HTML
+        <table><tr><td>
+          <a id="ent-js" href="&#106;avascript:alert(1)">Entity JS</a>
+          <a id="tbl-link" href="https://example.com" ping="https://track.test">Table Link</a>
+          <iframe src="https://evil.test/"></iframe>
+          <img src="https://cdn.example.test/t.png">
+        </td></tr></table>
+      HTML
+
+      wrapped = described_class.call(input, blocked_hosts: ["dev.to"], local_http: false)
+      doc = Nokogiri::HTML5.parse(wrapped)
+
+      expect(wrapped.index('http-equiv="Content-Security-Policy"')).to be < wrapped.index("<table")
+      expect(doc.css("iframe")).to be_empty
+      expect(doc.at_css("#ent-js")["href"]).to be_nil
+      expect(doc.at_css("#tbl-link")["target"]).to eq("_blank")
+      expect(doc.at_css("#tbl-link")["ping"]).to be_nil
+      expect(doc.at_css("img")["loading"]).to eq("lazy")
+      expect(doc.at_css("img")["decoding"]).to eq("async")
+    end
+
+    it "defers ambiguous HTML5 constructs to Nokogiri for parity", :aggregate_failures do
+      abrupt_comment = '<div><!--><img src="https://cdn.example.test/c.png"><!-- --></div>'
+      comment_doc = Nokogiri::HTML5.parse(described_class.call(abrupt_comment, blocked_hosts: [], local_http: false))
+      expect(comment_doc.at_css("img")["loading"]).to eq("lazy")
+      expect(comment_doc.at_css("img")["decoding"]).to eq("async")
+
+      ignored_frame = "<div><frame><p>Keep</p></frame></div>"
+      expect(described_class.call(ignored_frame, blocked_hosts: [], local_http: false)).to include("<p>Keep</p>")
+
+      noncanonical_rcdata = "<textarea>Draft</textarea/><p>Keep</p></textarea>"
+      rcdata_wrapped = described_class.call(noncanonical_rcdata, blocked_hosts: [], local_http: false)
+      rcdata_doc = Nokogiri::HTML5.parse(rcdata_wrapped)
+      expect(rcdata_doc.at_css("p")&.text).to eq("Keep")
+
+      unclosed_list = "<ul>#{'<li>item' * 255}</ul>"
+      expect(described_class.validate_complexity(unclosed_list)).to eq(:ok)
+
+      nested_headings = "#{'<h1>' * 255}x#{'</h1>' * 255}"
+      expect(described_class.validate_complexity(nested_headings)).to eq(:ok)
+
+      nested_buttons = "#{'<button>' * 255}x#{'</button>' * 255}"
+      expect(described_class.validate_complexity(nested_buttons)).to eq(:ok)
+
+      body_in_head = described_class.call("<head><div>hi</div></head>", blocked_hosts: [], local_http: false)
+      body_in_head_doc = Nokogiri::HTML5.parse(body_in_head)
+      expect(body_in_head_doc.at_css("body div")&.text).to eq("hi")
+      expect(body_in_head_doc.at_css("head div")).to be_nil
+
+      head_after_body = described_class.call('<p>a</p><head><img src="https://cdn.example.test/x.png"></head>',
+                                             blocked_hosts: [], local_http: false)
+      expect(head_after_body.index("<p>a</p>")).to be < head_after_body.index("<img ")
+
+      legacy_image_tag = '<p><image src="https://cdn.example.test/x.png"></image></p>'
+      legacy_image_doc = Nokogiri::HTML5.parse(described_class.call(legacy_image_tag, blocked_hosts: [],
+                                                                                      local_http: false))
+      expect(legacy_image_doc.at_css("img")["loading"]).to eq("lazy")
+      expect(legacy_image_doc.at_css("img")["decoding"]).to eq("async")
+
+      style_after_head = described_class.call("<head></head><style>p{color:red}</style><p>x</p>",
+                                              blocked_hosts: [], local_http: false)
+      style_after_head_doc = Nokogiri::HTML5.parse(style_after_head)
+      expect(style_after_head_doc.css("head style").map(&:text)).to include("p{color:red}")
+      expect(style_after_head_doc.at_css("body style")).to be_nil
+
+      leading_ws_doc = Nokogiri::HTML5.parse(described_class.call("  hello", blocked_hosts: [], local_http: false))
+      expect(leading_ws_doc.at_css("body").inner_html).to eq("hello")
+
+      attrs_401 = (0...401).map { |i| "data-a#{i}=\"1\"" }.join(" ")
+      wide_tag = "<div #{attrs_401}>wide</div>"
+      expect(described_class.validate_complexity(wide_tag)).to eq(:too_deep)
+      expect(described_class.call(wide_tag, blocked_hosts: [], local_http: false)).to include(
+        I18n.t("services.pages.embed_html_wrapper.complexity_fallback"),
+      )
+    end
+
+    it "snapshots the input string at initialization so later caller mutations do not alter output" do
+      mutable_html = +"<p>Original</p>"
+      wrapper = described_class.new(mutable_html, blocked_hosts: [], local_http: false)
+      mutable_html.replace("<p>Mutated</p>")
+
+      rendered = wrapper.call
+      expect(rendered).to include("<p>Original</p>")
+      expect(rendered).not_to include("<p>Mutated</p>")
     end
   end
 

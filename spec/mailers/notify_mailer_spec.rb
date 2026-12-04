@@ -259,20 +259,20 @@ RSpec.describe NotifyMailer do
       expect(email.html_part.body).to include("Gems are rare")
       expect(email.html_part.body).to include(CGI.escapeHTML(article.title))
       expect(email.text_part.body).to include(URL.article(article))
-      expect(email.html_part.body).to include("You have a gem to give")
-      expect(email.text_part.body).to include("Share the love!")
+      expect(email.html_part.body).to include("You also got a gem to give")
+      expect(email.text_part.body).to include(URL.url("/dashboard/gems"))
     end
 
     it "does not offer a gem to pass on to a community leader" do
       user.add_role(:community_leader_level_1)
 
-      expect(email.html_part.body).not_to include("You have a gem to give")
+      expect(email.html_part.body).not_to include("You also got a gem to give")
     end
 
     it "does not offer a gem to pass on to a suspended author" do
       user.add_role(:suspended)
 
-      expect(email.html_part.body).not_to include("You have a gem to give")
+      expect(email.html_part.body).not_to include("You also got a gem to give")
     end
 
     it "does not send when the author has turned off badge emails" do
@@ -302,9 +302,9 @@ RSpec.describe NotifyMailer do
         expect(email[:from].display_names).to eq(["Gem Community"])
         expect(email.text_part.body).to include("more people on Gem Community find it")
         expect(email.text_part.body).to include("The Gem Community Team")
-        expect(email.text_part.body).to include("#{URL.protocol}gems.example.com/\n")
+        expect(email.text_part.body).to include("#{URL.protocol}gems.example.com/dashboard/gems\n")
         # Ahoy wraps links for click tracking, so check the wrapped target.
-        expect(email.html_part.body).to include("u=#{CGI.escape("#{URL.protocol}gems.example.com/")}\"")
+        expect(email.html_part.body).to include("u=#{CGI.escape("#{URL.protocol}gems.example.com/dashboard/gems")}\"")
         expect(email.html_part.body).not_to include("default.example.com")
       end
     end

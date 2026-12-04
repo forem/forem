@@ -609,7 +609,7 @@ RSpec.describe "Sidebars" do
         expect(iframes.first["src"]).to include("priorityliv")
       end
 
-      it "keeps a priority_elevation upcoming event above a regular live stream while still embedding the stream",
+      it "prioritizes a currently streaming elevated live stream above priority_elevation events",
          :aggregate_failures do
         create(
           :event,
@@ -617,7 +617,7 @@ RSpec.describe "Sidebars" do
           type_of: "challenge",
           priority_elevation: true,
           published: true,
-          start_time: 3.days.from_now,
+          start_time: 1.day.ago,
           end_time: 10.days.from_now,
         )
         create(
@@ -636,11 +636,72 @@ RSpec.describe "Sidebars" do
 
         doc = Nokogiri::HTML.fragment(response.body)
         titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
-        expect(titles.first(2)).to eq(["Priority Flagship Event", "Regular Live Stream"])
+        expect(titles.first(2)).to eq(["Regular Live Stream", "Priority Flagship Event"])
 
         iframes = doc.css("#upcoming-events iframe.sidebar-event-item__iframe")
         expect(iframes.size).to eq(1)
         expect(iframes.first["src"]).to include("regularlive")
+      end
+
+      it "places a currently streaming elevated live stream first even when 5 priority_elevation events exist",
+         :aggregate_failures do
+        5.times do |i|
+          create(
+            :event,
+            title: "Priority Event #{i + 1}",
+            type_of: "challenge",
+            priority_elevation: true,
+            published: true,
+            start_time: (i + 1).days.from_now,
+            end_time: (i + 2).days.from_now,
+          )
+        end
+        create(
+          :event,
+          title: "Currently Streaming Elevated Event",
+          type_of: "live_stream",
+          elevated: true,
+          priority_elevation: false,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=streamingnw",
+          start_time: 5.minutes.ago,
+          end_time: 55.minutes.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles).to eq(
+          [
+            "Currently Streaming Elevated Event",
+            "Priority Event 1",
+            "Priority Event 2",
+            "Priority Event 3",
+            "Priority Event 4",
+          ],
+        )
+        expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_present
+      end
+
+      it "keeps priority_elevation events above a regular elevated live stream that is not yet streaming",
+         :aggregate_failures do
+        create(
+          :event,
+          title: "Priority Flagship Event",
+          type_of: "challenge",
+          priority_elevation: true,
+          published: true,
+          start_time: 5.days.from_now,
+          end_time: 10.days.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles).to eq(["Priority Flagship Event", "Elevated Upcoming Event"])
+        expect(doc.css("#upcoming-events iframe")).to be_empty
       end
 
       it "renders contextual headline 'Live and Upcoming Challenges' when both live and upcoming challenges exist" do
@@ -732,6 +793,44 @@ RSpec.describe "Sidebars" do
         expect(Event).not_to have_received(:published)
         expect(response.body).to include("Cached Elevated Event")
       end
+    end
+  end
+
+  describe "gems to give" do
+    let(:heading) { I18n.t("views.sidebars.gems_to_give.count", count: 3) }
+
+    before do
+      FeatureFlag.add(:community_favorites)
+      FeatureFlag.enable(:community_favorites)
+    end
+
+    after { FeatureFlag.remove(:community_favorites) }
+
+    it "reminds a member who earned gems that they have some to give", :aggregate_failures do
+      sign_in create(:user, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(heading)
+      expect(response.body).to include("/dashboard/gems")
+    end
+
+    it "does not show the card to a member with no gems to give" do
+      sign_in create(:user)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
+    end
+
+    it "shows a community leader what's left of their daily allowance", :aggregate_failures do
+      allow(Settings::UserExperience).to receive(:community_leader_l1_favorite_allowance).and_return(4)
+      sign_in create(:user, :community_leader_level_1, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(I18n.t("views.sidebars.gems_to_give.curator.count", count: 4))
+      expect(response.body).to include("/curation")
+    end
+
+    it "does not show the card to an unmetered curator" do
+      sign_in create(:user, :admin, :community_leader_level_1)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
     end
   end
 end
