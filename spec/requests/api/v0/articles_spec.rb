@@ -148,6 +148,23 @@ RSpec.describe "Api::V0::Articles" do
       expect(response.headers["Surrogate-Key"]).to be_nil
     end
 
+    it "includes api-articles-latest surrogate key only on latest-articles index requests", :aggregate_failures do
+      get "/api/articles/latest", params: { per_page: 10 }
+      expect(response.headers["Surrogate-Key"].split).to include("articles", article.record_key, "api-articles-latest")
+
+      get api_articles_path, params: { state: "recent" }
+      expect(response.headers["Surrogate-Key"].split).to include("api-articles-latest")
+
+      get api_articles_path
+      expect(response.headers["Surrogate-Key"].split).not_to include("api-articles-latest")
+
+      get "/api/articles/latest", params: { tag: "discuss" }
+      expect(response.headers["Surrogate-Key"].split).not_to include("api-articles-latest")
+
+      get api_articles_path, params: { top: 7 }
+      expect(response.headers["Surrogate-Key"].split).not_to include("api-articles-latest")
+    end
+
     context "without params" do
       it "returns featured articles as JSON with tag fields, flare tag, and edge caching surrogate key",
          :aggregate_failures do
