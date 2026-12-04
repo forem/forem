@@ -12,4 +12,8 @@
   <%= render partial: "pinned_article_modal" %>
 </div>
 
-<%= render "site_notice_form", notice: @site_notice, article: @article if @site_notice %>
+<% if @site_notice %>
+  <%= render "shared/article_notice_form", notice: @site_notice, notice_path: site_notice_admin_article_path(@article.id),
+                                           section_id: "site-notice-admin", field_prefix: "site-notice", copy: "views.admin.site_notice_admin",
+                                           remove_confirm: t("views.admin.site_notice_admin.remove_confirm") %>
+<% end %>

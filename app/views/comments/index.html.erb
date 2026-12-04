@@ -137,9 +137,9 @@
     data-commentable-co-author-ids="<%= @commentable&.co_author_ids&.join(",") %>">
 
     <% unless @root_comment %>
-      <% site_notice = @article.site_notice if @article&.published? && !@article.scheduled? %>
-      <% if site_notice&.placement == "discussion" %>
-        <%= render "articles/site_notice", notice: site_notice, heading_level: :h2 %>
+      <% if @article&.published? && !@article.scheduled? %>
+        <% discussion_notices = @article.visible_notices.select { |notice| notice.placement == "discussion" } %>
+        <%= render partial: "articles/notice", collection: discussion_notices, locals: { article: @article, heading_level: :h2 } if discussion_notices.any? %>
       <% end %>
 
       <% if @discussion_lock %>

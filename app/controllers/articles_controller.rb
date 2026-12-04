@@ -120,12 +120,38 @@ class ArticlesController < ApplicationController
   def manage
     authorize @article
 
-    @article = @article.decorate
-    @discussion_lock = @article.discussion_lock
-    @user = @article.user
-    @organizations = @user&.member_organizations
-    # TODO: fix this for multi orgs
-    @org_members = @organization.users.pluck(:name, :id) if @organization
+    if policy(@article).manage_organization_notice?
+      @organization_notice = @article.organization_notice || OrganizationArticleNotice.new(placement: "body")
+    end
+    load_manage_details
+  end
+
+  def save_organization_notice
+    saved = with_organization_notice_article do
+      @organization_notice = @article.organization_notice ||
+        @article.build_organization_notice(organization: @article.organization)
+      attributes = params.expect(organization_article_notice: %i[message link_url placement])
+      next false unless @organization_notice.update(attributes)
+
+      if @organization_notice.saved_changes?
+        log_organization_notice(@organization_notice.previously_new_record? ? :create : :update)
+      end
+      true
+    end
+
+    if saved
+      redirect_to_organization_notice(:saved)
+    else
+      load_manage_details
+      render :manage, status: :unprocessable_entity
+    end
+  end
+
+  def remove_organization_notice
+    with_organization_notice_article do
+      log_organization_notice(:remove) if @article.organization_notice&.destroy!
+    end
+    redirect_to_organization_notice(:removed)
   end
 
   def preview
@@ -324,6 +350,39 @@ class ArticlesController < ApplicationController
   end
 
   private
+
+  def with_organization_notice_article
+    organization = Organization.find_by!(slug: params[:username])
+    Article.transaction do
+      @article = organization.articles.lock.find_by!(slug: params[:slug])
+      authorize @article, :manage_organization_notice?
+      yield
+    end
+  end
+
+  def log_organization_notice(operation)
+    Audit::Logger.log(
+      :moderator,
+      current_user,
+      { "action" => "#{operation}_organization_notice", "article_id" => @article.id,
+        "organization_id" => @article.organization_id },
+    )
+  end
+
+  def redirect_to_organization_notice(status)
+    redirect_to article_manage_path(username: @article.organization.slug, slug: @article.slug,
+                                    anchor: "section-organization-notice"),
+                status: :see_other, flash: { success: I18n.t("views.manager.organization_notice.#{status}") }
+  end
+
+  def load_manage_details
+    @article = @article.decorate
+    @discussion_lock = @article.discussion_lock
+    @user = @article.user
+    @organizations = @user&.member_organizations
+    # TODO: fix this for multi orgs
+    @org_members = @organization.users.pluck(:name, :id) if @organization
+  end
 
   def base_editor_assignments
     @user = current_user
