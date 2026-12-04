@@ -86,7 +86,8 @@ en:
     top_contributors_empty: No engagers found for this period.
     top_contributors_reactions: reactions
     top_contributors_comments: comments
-    top_contributors_weight_note: Comments carry more weight
+    top_contributors_gems: gems
+    top_contributors_weight_note: Gems and comments carry more weight
     follower_engagement_ratio: "%{ratio}% of followers engaged"
     follower_engagement_detail: "(%{engaged} of %{total})"
     dashboard_analytics_no_data: No data available for this period
