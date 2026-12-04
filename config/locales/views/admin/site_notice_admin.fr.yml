@@ -1,0 +1,20 @@
+fr:
+  views:
+    admin:
+      site_notice_admin:
+        title: Note de l’équipe du site
+        description: Ajoutez une note de l’équipe du site sans modifier la publication ni fermer sa discussion.
+        message: Message (obligatoire)
+        message_help: Saisissez jusqu’à 300 caractères en texte brut.
+        link: Lien (facultatif)
+        link_help: Saisissez une URL complète commençant par https:// ou http://.
+        placement: Emplacement (obligatoire)
+        placements:
+          body: Avant le corps de la publication
+          discussion: Au-dessus du champ de commentaire
+        save: Enregistrer la note
+        save_error: Corrigez les erreurs ci-dessous pour enregistrer la note.
+        saved: La note a été enregistrée.
+        remove: Supprimer la note
+        remove_confirm: Supprimer cette note de la publication ?
+        removed: La note a été supprimée.

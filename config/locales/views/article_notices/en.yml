@@ -1,0 +1,6 @@
+---
+en:
+  views:
+    article_notices:
+      heading: "Notice from %{community_name}"
+      link: More about this notice

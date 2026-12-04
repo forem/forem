@@ -99,6 +99,8 @@ namespace :admin do
         delete :unpin
         post :pin
         delete :unfavorite
+        patch :site_notice, action: :save_site_notice
+        delete :site_notice, action: :remove_site_notice
       end
     end
 
