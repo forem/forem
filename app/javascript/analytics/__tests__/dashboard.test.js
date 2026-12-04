@@ -487,4 +487,21 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
     const topContribContainer = document.getElementById('top-contributors-container');
     expect(topContribContainer.textContent).toContain('2 top_contributors_gems');
   });
+
+  test('destroys leftover charts and returns cleanly when stats controls are absent', async () => {
+    callDashboardAPI.mockResolvedValue(bundle());
+    initCharts({ articleId: '10' });
+    await flushPromises();
+    expect(callDashboardAPI).toHaveBeenCalledTimes(1);
+
+    mockDestroy.mockClear();
+    callDashboardAPI.mockClear();
+
+    // Simulate navigating to a never-published draft/scheduled stats page without chart controls
+    document.body.innerHTML = '<a id="article" data-article-id="11">Draft Title</a>';
+
+    expect(() => initCharts({ articleId: '11' })).not.toThrow();
+    expect(mockDestroy).toHaveBeenCalled();
+    expect(callDashboardAPI).not.toHaveBeenCalled();
+  });
 });

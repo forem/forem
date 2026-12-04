@@ -258,20 +258,25 @@ class AnalyticsService
   end
 
   def load_article_scope
-    @article_data = Article.published.from_subforem.where("#{user_or_org.class.name.downcase}_id" => user_or_org.id)
+    owner_scope = Article.from_subforem.where("#{user_or_org.class.name.downcase}_id" => user_or_org.id)
     if @article_id
-      @article_data = @article_data.where(id: @article_id)
-      row = @article_data.pick(:id, :user_id, :published_at, :favorited_by_user_id, :favorited_at)
+      @article_data = owner_scope.where(id: @article_id)
+      article = @article_data.select(
+        :id, :user_id, :published, :published_at, :created_at,
+        :nth_published_by_author, :page_views_count, :reactions_count, :comments_count,
+        :favorited_by_user_id, :favorited_at
+      ).first
 
-      # check article_id is published and belongs to the user/org
-      raise ArgumentError, I18n.t("services.analytics_service.no_stats") unless row
+      # check article_id belongs to the user/org
+      raise ArgumentError, I18n.t("services.analytics_service.no_stats") unless article
 
-      id, user_id, published_at, fav_uid, fav_at = row
-      @article_ids = [id]
-      @author_ids = [user_id]
-      @article_published_at = published_at
-      @gem_entries = build_gem_entries([[fav_uid, fav_at || published_at]])
+      @article_ids = [article.id]
+      @author_ids = [article.user_id]
+      @article_published_at = article.ever_published? ? article.published_at : nil
+      @article_created_at = article.created_at
+      @gem_entries = build_gem_entries([[article.favorited_by_user_id, article.favorited_at || @article_published_at]])
     else
+      @article_data = owner_scope.ever_published
       rows = @article_data.pluck(:id, :user_id, :published_at, :favorited_by_user_id, :favorited_at)
       @article_ids = rows.map(&:first)
       @author_ids = user_or_org.is_a?(User) ? [user_or_org.id] : rows.filter_map { |r| r[1] }.uniq
@@ -985,15 +990,29 @@ class AnalyticsService
   end
 
   def scope_floor_at
-    return article_published_at if article_id && article_published_at
+    return article_floor_at if article_id && article_floor_at
 
     owner_registered_at
+  end
+
+  def article_floor_at
+    article_published_at || article_created_at
   end
 
   def article_published_at
     return @article_published_at if defined?(@article_published_at)
 
-    @article_published_at = Article.where(id: article_id).pick(:published_at)
+    article = Article.select(
+      :id, :published, :published_at, :nth_published_by_author,
+      :page_views_count, :reactions_count, :comments_count
+    ).find_by(id: article_id)
+    @article_published_at = article&.ever_published? ? article.published_at : nil
+  end
+
+  def article_created_at
+    return @article_created_at if defined?(@article_created_at)
+
+    @article_created_at = Article.where(id: article_id).pick(:created_at)
   end
 
   # SQL expression used to bucket created_at into either a daily date or the

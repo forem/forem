@@ -115,6 +115,13 @@ pt:
       gem: Joia
       top_contributors:
         heading: Principais Engajadores
+      status:
+        unpublished: Despublicado
+      unpublished_description: "Este post está despublicado no momento. Mostrando o histórico de atividade de quando estava no ar."
+      never_published:
+        draft_heading: "Este post nunca foi publicado"
+        scheduled_heading: "Este post ainda não foi publicado"
+        description: "As estatísticas aparecerão aqui assim que este post for publicado."
     sticky:
       joined: Joined
       default_cta: Learn more
