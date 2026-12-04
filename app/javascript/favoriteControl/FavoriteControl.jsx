@@ -126,9 +126,13 @@ export const FavoriteControl = ({
   modalRemainingOne = 'You have 1 more gem left to give out today.',
   modalRemainingOther = 'You have %{count} more gems left to give out today.',
   modalRemainingUnlimited = 'You have unlimited gems to give out.',
+  modalRemainingEarnedZero = 'You have no gems left to give.',
+  modalRemainingEarnedOne = 'You have 1 more gem to give.',
+  modalRemainingEarnedOther = 'You have %{count} more gems to give.',
   modalClose = 'Got it',
   modalExhaustedTitle = 'Out of Gems',
   modalExhaustedBody = 'You have no more gems left to give out today. Your allowance will refresh soon!',
+  modalExhaustedBodyEarned = 'You have no gems left to give. Each time one of your posts or comments is picked as a gem, you get another one to pass on.',
   modalExhaustedClose = 'Got it',
 }) => {
   const [favorited, setFavorited] = useState(
@@ -155,14 +159,16 @@ export const FavoriteControl = ({
       return null;
     }
 
-    // A null allowance means the curator is not metered.
+    // A null allowance means the curator is not metered. Members who aren't
+    // community leaders spend earned gems, which never refresh.
+    const earned = currentUser?.community_leader !== true;
     let remainingText = modalRemainingUnlimited;
     if (remainingAllowance === 1) {
-      remainingText = modalRemainingOne;
+      remainingText = earned ? modalRemainingEarnedOne : modalRemainingOne;
     } else if (remainingAllowance === 0) {
-      remainingText = modalRemainingZero;
+      remainingText = earned ? modalRemainingEarnedZero : modalRemainingZero;
     } else if (remainingAllowance != null) {
-      remainingText = modalRemainingOther.replace(
+      remainingText = (earned ? modalRemainingEarnedOther : modalRemainingOther).replace(
         '%{count}',
         String(remainingAllowance),
       );
@@ -237,7 +243,11 @@ export const FavoriteControl = ({
               style={{ width: '96px', height: '96px' }}
             />
           </div>
-          <p class="fs-base color-base-70 m-0">{modalExhaustedBody}</p>
+          <p class="fs-base color-base-70 m-0">
+            {currentUser?.community_leader === true
+              ? modalExhaustedBody
+              : modalExhaustedBodyEarned}
+          </p>
           <div class="mt-2">
             <Button
               variant="secondary"

@@ -795,4 +795,42 @@ RSpec.describe "Sidebars" do
       end
     end
   end
+
+  describe "gems to give" do
+    let(:heading) { I18n.t("views.sidebars.gems_to_give.count", count: 3) }
+
+    before do
+      FeatureFlag.add(:community_favorites)
+      FeatureFlag.enable(:community_favorites)
+    end
+
+    after { FeatureFlag.remove(:community_favorites) }
+
+    it "reminds a member who earned gems that they have some to give", :aggregate_failures do
+      sign_in create(:user, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(heading)
+      expect(response.body).to include("/dashboard/gems")
+    end
+
+    it "does not show the card to a member with no gems to give" do
+      sign_in create(:user)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
+    end
+
+    it "shows a community leader what's left of their daily allowance", :aggregate_failures do
+      allow(Settings::UserExperience).to receive(:community_leader_l1_favorite_allowance).and_return(4)
+      sign_in create(:user, :community_leader_level_1, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(I18n.t("views.sidebars.gems_to_give.curator.count", count: 4))
+      expect(response.body).to include("/curation")
+    end
+
+    it "does not show the card to an unmetered curator" do
+      sign_in create(:user, :admin, :community_leader_level_1)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
+    end
+  end
 end
