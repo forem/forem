@@ -818,7 +818,7 @@ en:
           allow_articles: "Allow Articles"
           allow_articles_description: "Allow articles to be tagged directly to this event and displayed on the event page once the event starts."
           priority_elevation: "Priority Elevation"
-          priority_elevation_description: "Shows this event first (chronologically) in the elevated homepage sidebar above regular elevated events (except when another elevated live stream is currently live). Automatically enables Elevated."
+          priority_elevation_description: "Guarantees this event a spot in the elevated homepage sidebar, which lists events chronologically (soonest first). Automatically enables Elevated."
           time_zone: "Display Time Zone"
           time_zone_description: "Optional IANA zone (e.g. 'America/New_York', 'UTC')."
           registration_url: "External Registration URL"

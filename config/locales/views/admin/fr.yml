@@ -809,7 +809,7 @@ fr:
           allow_articles: "Autoriser les articles"
           allow_articles_description: "Permettre d'associer directement des articles à cet événement et de les afficher sur la page de l'événement une fois celui-ci commencé."
           priority_elevation: "Mise en avant prioritaire"
-          priority_elevation_description: "Affiche cet événement en premier (par ordre chronologique) dans la barre latérale mise en avant, au-dessus des autres événements mis en avant (sauf lorsqu'un autre livestream mis en avant est en direct). Active automatiquement la mise en avant."
+          priority_elevation_description: "Garantit à cet événement une place dans la barre latérale mise en avant, qui liste les événements par ordre chronologique (les plus proches en premier). Active automatiquement la mise en avant."
           time_zone: "Fuseau horaire d'affichage"
           time_zone_description: "Fuseau IANA optionnel (ex. 'America/New_York', 'UTC')."
           registration_url: "URL d'inscription externe"
