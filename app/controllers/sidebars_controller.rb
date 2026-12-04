@@ -70,14 +70,19 @@ class SidebarsController < ApplicationController
     @onboarding_checklist = checklist
   end
 
-  # Members who aren't community leaders earn gems when their own content is
-  # picked, so remind them they have some to pass on.
+  # Community leaders see what's left of their refreshing allowance. Everyone
+  # else earns gems when their own content is picked, so remind them they have
+  # some to pass on. Unmetered curators have no count to show.
   def set_gems_to_give
     return unless FeatureFlag.enabled?(:community_favorites)
-    return if current_user.community_leader? || current_user.unlimited_favorites?
-    return unless current_user.earned_favorites_count.positive?
+    return if current_user.unlimited_favorites?
 
-    @gems_to_give = current_user.earned_favorites_count
+    if current_user.community_leader?
+      @curator_gems = true
+      @gems_to_give = current_user.favorite_allowance
+    elsif current_user.earned_favorites_count.positive?
+      @gems_to_give = current_user.earned_favorites_count
+    end
   end
 
   # UserActivity keeps the user's latest page views (newest first) as [article_id, created_at, seconds],
