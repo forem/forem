@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { render } from '@testing-library/preact';
+import { render, fireEvent } from '@testing-library/preact';
 import fetch from 'jest-fetch-mock';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
@@ -161,6 +161,24 @@ describe('ProfileForm', () => {
 
     const bioDescription = getByText('Bio');
     expect(bioDescription).toBeInTheDocument();
+  });
+
+  it('should update the Bio character counter live on input without blur', () => {
+    const { getByPlaceholderText, getByText } = renderProfileForm();
+
+    const bioTextArea = getByPlaceholderText('Tell us a little about yourself');
+    expect(bioTextArea.tagName).toBe('TEXTAREA');
+    expect(getByText('0/200')).toBeInTheDocument();
+
+    fireEvent.input(bioTextArea, { target: { value: 'Hello world' } });
+
+    expect(getByText('11/200')).toBeInTheDocument();
+    expect(getByText('Remaining characters: 189')).toBeInTheDocument();
+
+    fireEvent.input(bioTextArea, { target: { value: 'Hi' } });
+
+    expect(getByText('2/200')).toBeInTheDocument();
+    expect(getByText('Remaining characters: 198')).toBeInTheDocument();
   });
 
   it('should show the correct name and username', () => {
