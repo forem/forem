@@ -1,9 +1,10 @@
 class Email < ApplicationRecord
+  include AudienceSegmentTargeting
+
   # Test sends are the same broadcast with a marked subject. Several guards key
   # off it, so keep the marker in one place.
   TEST_SUBJECT_PREFIX = "[TEST] ".freeze
 
-  belongs_to :audience_segment, optional: true
   belongs_to :user_query, optional: true
   belongs_to :event, optional: true
   has_many :email_messages

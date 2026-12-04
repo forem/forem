@@ -24,6 +24,8 @@ en:
       mobile_auth_controller:
         email_not_verified: Email address is not verified
     v1:
+      audience_segments_controller:
+        invalid_review_state: Only drafts can be created with an explicit review state.
       images_controller:
         image_required: An 'image' file is required (multipart/form-data)
         prompt_required: A 'prompt' is required

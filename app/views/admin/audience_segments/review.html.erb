@@ -1,0 +1,48 @@
+<% content_for :title, @audience_segment.name %>
+<% count = @audience_segment.user_count %>
+
+<div class="crayons-card p-4 m:p-6">
+  <p class="fs-s mb-4">
+    <%= link_to t("views.admin.audience_segments.back"), admin_audience_segments_path, class: "c-link" %>
+  </p>
+  <div class="flex flex-wrap items-center gap-2 mb-2">
+    <h1 class="crayons-title"><%= @audience_segment.name %></h1>
+    <%= render "review_state", segment: @audience_segment %>
+  </div>
+  <p class="color-base-70 mb-6">
+    <%= t(@audience_segment.draft? ? "views.admin.audience_segments.draft_notice" : "views.admin.audience_segments.approved_description") %>
+  </p>
+
+  <section class="crayons-card crayons-card--secondary p-4 mb-4">
+    <h2 class="crayons-subtitle-2 mb-2">
+      <%= t("views.admin.audience_segments.member_count", count: count, total: number_with_delimiter(count)) %>
+    </h2>
+    <p class="mb-2"><%= t("views.admin.audience_segments.read_api") %></p>
+    <code>GET <%= users_api_segment_path(@audience_segment, per_page: 100) %></code>
+    <% if @audience_segment.draft? %>
+      <details class="mt-3">
+        <summary><%= t("views.admin.audience_segments.prepare") %></summary>
+        <p class="my-2"><%= t("views.admin.audience_segments.write_api") %></p>
+        <p><code>PUT <%= add_users_api_segment_path(@audience_segment) %></code></p>
+        <p><code>PUT <%= remove_users_api_segment_path(@audience_segment) %></code></p>
+      </details>
+    <% end %>
+  </section>
+
+  <% if @audience_segment.draft? %>
+    <p class="mb-3"><%= t(count.zero? ? "models.audience_segment.empty_draft" : "views.admin.audience_segments.review_description") %></p>
+    <div class="flex flex-wrap items-center gap-2">
+      <% if count.positive? && drafts_enabled? %>
+        <%= button_to t("views.admin.audience_segments.approve"), approve_admin_audience_segment_path(@audience_segment),
+                      method: :post, params: { review_token: @audience_segment.review_token }, class: "crayons-btn" %>
+      <% end %>
+      <%= link_to t("views.admin.audience_segments.edit_name"), edit_admin_audience_segment_path(@audience_segment), class: "crayons-btn crayons-btn--secondary" %>
+      <% if count.zero? %>
+        <%= button_to t("views.admin.audience_segments.delete_empty"), admin_audience_segment_path(@audience_segment),
+                      method: :delete, class: "crayons-btn crayons-btn--danger" %>
+      <% end %>
+    </div>
+  <% else %>
+    <%= link_to t("views.admin.audience_segments.compose_email"), new_admin_email_path(audience_segment_id: @audience_segment.id), class: "crayons-btn" %>
+  <% end %>
+</div>

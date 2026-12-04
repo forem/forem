@@ -31,25 +31,7 @@ module Emails
                               .where("sent_at >= ?", 12.hours.ago)
                               .exists?
 
-          # pick template based on user's onboarding_subforem_id
-          email_template = if Subforem.disabled_by_env? || default_onboarding_ids.include?(user.onboarding_subforem_id)
-                             Email.where(
-                               type_of: "onboarding_drip",
-                               drip_day: drip_day,
-                               status: "active"
-                             )
-                             .where(onboarding_subforem_id: default_onboarding_ids)
-                             .order(:id)
-                             .first
-                           else
-                             Email.find_by(
-                               type_of: "onboarding_drip",
-                               drip_day: drip_day,
-                               status: "active",
-                               onboarding_subforem_id: user.onboarding_subforem_id
-                             )
-                           end
-
+          email_template = template_for(user, drip_day, default_onboarding_ids)
           next unless email_template
 
           CustomMailer.with(
@@ -68,6 +50,18 @@ module Emails
           Rails.logger.error("Error sending drip email to user \#{user.id}: \#{e.message}")
         end
       end
+    end
+
+    private
+
+    def template_for(user, drip_day, default_ids)
+      onboarding_ids = user.onboarding_subforem_id
+      onboarding_ids = default_ids if Subforem.disabled_by_env? || default_ids.include?(onboarding_ids)
+      templates = Email.where(type_of: :onboarding_drip, status: :active, drip_day: drip_day,
+                              onboarding_subforem_id: onboarding_ids)
+      memberships = SegmentedUser.where(user_id: user.id).select(:audience_segment_id)
+      audiences = AudienceSegment.legacy.or(AudienceSegment.approved.where(id: memberships))
+      templates.where(audience_segment_id: nil).or(templates.where(audience_segment_id: audiences)).order(:id).first
     end
   end
 end

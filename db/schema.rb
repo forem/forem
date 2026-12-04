@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_03_030000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -288,7 +288,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
 
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.bigint "members_count", default: 0, null: false
+    t.bigint "membership_revision", default: 0, null: false
     t.string "name"
+    t.integer "review_state", default: 0, null: false
     t.integer "type_of"
     t.datetime "updated_at", null: false
   end
@@ -2518,6 +2521,32 @@ NEW.reading_list_document :=
       )
     )
   ), 'D');
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_added_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:insert).
+      for_each(:statement).
+      new_as(:added) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count + batch.size, membership_revision = membership_revision + 1
+FROM (SELECT audience_segment_id, COUNT(*) AS size FROM added GROUP BY audience_segment_id) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_removed_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:delete).
+      for_each(:statement).
+      old_as(:removed) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count - batch.size, membership_revision = membership_revision + 1
+FROM (SELECT audience_segment_id, COUNT(*) AS size FROM removed GROUP BY audience_segment_id) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
     SQL_ACTIONS
   end
 

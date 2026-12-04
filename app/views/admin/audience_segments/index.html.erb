@@ -9,7 +9,7 @@
       </p>
     </div>
     <div class="flex items-center gap-3">
-      <%= link_to "New Custom Segment", new_admin_audience_segment_path, class: "crayons-btn crayons-btn--primary" %>
+      <%= link_to drafts_enabled? ? t("views.admin.audience_segments.new_draft") : "New Custom Segment", new_admin_audience_segment_path, class: "crayons-btn crayons-btn--primary" %>
     </div>
   </div>
 
@@ -46,6 +46,7 @@
             <tr>
               <td>
                 <%= link_to segment.name, admin_audience_segment_path(segment), class: "crayons-link font-medium" %>
+                <%= render "review_state", segment: segment unless segment.legacy? %>
               </td>
               <td>
                 <span class="crayons-tag crayons-tag--secondary">
@@ -61,8 +62,12 @@
               <td>
                 <div class="flex gap-2">
                   <%= link_to "View", admin_audience_segment_path(segment), class: "crayons-btn crayons-btn--s" %>
-                  <%= link_to "Edit", edit_admin_audience_segment_path(segment), class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
-                  <%= link_to "Email", new_admin_email_path(audience_segment_id: segment.id), class: "crayons-btn crayons-btn--primary crayons-btn--s" %>
+                  <% unless segment.approved? %>
+                    <%= link_to "Edit", edit_admin_audience_segment_path(segment), class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
+                  <% end %>
+                  <% unless segment.draft? %>
+                    <%= link_to "Email", new_admin_email_path(audience_segment_id: segment.id), class: "crayons-btn crayons-btn--primary crayons-btn--s" %>
+                  <% end %>
                 </div>
               </td>
             </tr>
@@ -75,7 +80,7 @@
   <% else %>
     <div class="p-6 text-center text-gray-500 bg-gray-50 rounded-lg">
       <p class="mb-3">No custom audience segments found.</p>
-      <%= link_to "Create your first segment", new_admin_audience_segment_path, class: "crayons-btn crayons-btn--primary" %>
+      <%= link_to drafts_enabled? ? t("views.admin.audience_segments.create_draft") : "Create your first segment", new_admin_audience_segment_path, class: "crayons-btn crayons-btn--primary" %>
     </div>
   <% end %>
 </div>

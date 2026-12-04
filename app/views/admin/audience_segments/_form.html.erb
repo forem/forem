@@ -16,7 +16,10 @@
     <p class="crayons-field__description">A unique and descriptive name for this custom segment.</p>
   </div>
 
-  <% unless audience_segment.persisted? %>
+  <% if audience_segment.new_record? && audience_segment.draft? %>
+    <%= hidden_field_tag :create_draft, "1" %>
+    <p class="crayons-notice crayons-notice--info mt-4"><%= t("views.admin.audience_segments.initial_members") %></p>
+  <% elsif audience_segment.new_record? %>
     <div class="crayons-card crayons-card--secondary p-4 mt-6">
       <h3 class="crayons-subtitle-2 mb-3">Add Initial Members (Optional)</h3>
       <p class="text-sm text-gray-600 mb-4">
@@ -42,7 +45,8 @@
   <% end %>
 
   <div class="flex items-center gap-3 mt-6">
-    <%= f.submit audience_segment.persisted? ? "Update Segment" : "Create Segment", class: "crayons-btn crayons-btn--primary" %>
+    <% create_label = audience_segment.draft? ? t("views.admin.audience_segments.create_draft") : "Create Segment" %>
+    <%= f.submit audience_segment.persisted? ? "Update Segment" : create_label, class: "crayons-btn crayons-btn--primary" %>
     <%= link_to "Cancel", admin_audience_segments_path, class: "crayons-btn crayons-btn--ghost" %>
   </div>
 <% end %>

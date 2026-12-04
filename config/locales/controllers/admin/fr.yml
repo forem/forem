@@ -99,6 +99,8 @@ fr:
       activated: La requête utilisateur a été activée avec succès.
       deactivated: La requête utilisateur a été désactivée avec succès.
     audience_segments_controller:
+      use_membership_api: Utilisez l’API des segments pour ajouter ou retirer des membres du brouillon par lots.
+      approved: Audience approuvée.
       created: Le segment d'audience a été créé avec succès.
       updated: Le segment d'audience a été mis à jour avec succès.
       deleted: Le segment d'audience a été supprimé avec succès.

@@ -24,6 +24,8 @@ fr:
       mobile_auth_controller:
         email_not_verified: "L'adresse e-mail n'est pas vérifiée"
     v1:
+      audience_segments_controller:
+        invalid_review_state: Seul un brouillon peut être créé avec un état de révision explicite.
       images_controller:
         image_required: Un fichier 'image' est requis (multipart/form-data)
         prompt_required: Un 'prompt' est requis

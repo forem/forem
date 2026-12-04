@@ -36,6 +36,11 @@ module Billboards
     end
 
     def call
+      if @user_id
+        @filtered_billboards = @filtered_billboards.where(audience_segment_id: nil)
+          .or(@filtered_billboards.where(audience_segment_id: AudienceSegment.targetable.select(:id)))
+      end
+
       if (native_relation = build_native_filtered_relation)
         return native_relation
       end
