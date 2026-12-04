@@ -2165,7 +2165,7 @@ class Article < ApplicationRecord
   end
 
   def set_nth_published_at
-    if !published && scheduled?
+    if !published && (scheduled? || published_at_was&.future?)
       self.nth_published_by_author = 0
       return
     end

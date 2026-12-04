@@ -744,5 +744,34 @@ RSpec.describe AnalyticsService, type: :service do
         expect(article_service.start_date_floor).to eq(scheduled.created_at.to_date)
       end
     end
+
+    it "clears nth_published_by_author when canceling a scheduled post with a current or cleared published_at",
+       :aggregate_failures do
+      scheduled_to_now = create(:published_article, user: user, published_at: 2.days.from_now, tag_list: "")
+      expect(scheduled_to_now.nth_published_by_author).to be_positive
+
+      result = Articles::Updater.call(user, scheduled_to_now, { published: false, published_at: Time.current })
+      expect(result.success).to be(true)
+      expect(scheduled_to_now.reload.nth_published_by_author).to eq(0)
+      expect(scheduled_to_now.ever_published?).to be(false)
+      expect(Article.ever_published.where(id: scheduled_to_now.id)).to be_empty
+
+      scheduled_to_nil = create(:published_article, user: user, published_at: 2.days.from_now, tag_list: "")
+      result = Articles::Updater.call(user, scheduled_to_nil, { published: false, published_at: nil })
+      expect(result.success).to be(true)
+      expect(scheduled_to_nil.reload.nth_published_by_author).to eq(0)
+      expect(scheduled_to_nil.ever_published?).to be(false)
+      expect(Article.ever_published.where(id: scheduled_to_nil.id)).to be_empty
+
+      live_post = create(:article, :past, user: user, past_published_at: 1.day.ago,
+                                          with_tags: false, with_main_image: false)
+      original_nth = live_post.nth_published_by_author
+      expect(original_nth).to be_positive
+
+      Articles::Unpublish.call(user, live_post)
+      expect(live_post.reload.nth_published_by_author).to eq(original_nth)
+      expect(live_post.ever_published?).to be(true)
+      expect(Article.ever_published.where(id: live_post.id)).to exist
+    end
   end
 end

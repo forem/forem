@@ -1,4 +1,5 @@
 <% title t("views.stats.meta.title") %>
+<% is_scheduled = @article.published? && @article.scheduled? %>
 
 <main class="dashboard-container analytics-container crayons-layout mb-6" id="main-content">
   <div class="mt-5 mx-5">
@@ -8,7 +9,7 @@
       </h1>
       <% if !@article.published? && @article.ever_published? %>
         <span class="c-indicator c-indicator--warning fw-normal"><%= t("views.stats.status.unpublished") %></span>
-      <% elsif @article.scheduled? %>
+      <% elsif is_scheduled %>
         <span class="c-indicator c-indicator--warning fw-normal"><%= t("views.dashboard.article.scheduled") %></span>
       <% elsif !@article.ever_published? %>
         <span class="c-indicator c-indicator--warning fw-normal"><%= t("views.dashboard.article.draft") %></span>
@@ -22,9 +23,9 @@
   <% if @article.ever_published? %>
     <%= render "shared/stats" %>
   <% else %>
-    <div class="crayons-card p-6 mx-5 mt-4 align-center" data-testid="never-published-stats-notice">
+    <div class="crayons-card p-6 mx-5 mt-4 align-center analytics-empty-state" data-testid="never-published-stats-notice">
       <p class="fs-l fw-bold color-base-90 mb-1">
-        <%= t(@article.scheduled? ? "views.stats.never_published.scheduled_heading" : "views.stats.never_published.draft_heading") %>
+        <%= t(is_scheduled ? "views.stats.never_published.scheduled_heading" : "views.stats.never_published.draft_heading") %>
       </p>
       <p class="fs-base color-base-60">
         <%= t("views.stats.never_published.description") %>
