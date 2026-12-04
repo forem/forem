@@ -60,7 +60,7 @@ RSpec.describe OrganizationPolicy, type: :policy do
   context "when user is a super admin but not an org member" do
     let(:user) { create(:user, :super_admin) }
 
-    it { is_expected.to permit_actions(%i[update admin_delete]) }
+    it { is_expected.to permit_actions(%i[update admin_delete analytics]) }
   end
 
   context "when user is an org admin of another org" do

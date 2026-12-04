@@ -118,41 +118,36 @@ RSpec.describe Comment do
 
     # rubocop:disable RSpec/NamedSubject
     describe "commentable" do
+      subject { build_stubbed(:comment, user: build_stubbed(:user), commentable: build_stubbed(:published_article)) }
+
       it "is invalid if commentable is an unpublished article" do
-        subject.commentable = build(:article, published: false)
+        subject.commentable = build_stubbed(:article, published: false)
 
         expect(subject).not_to be_valid
         expect(subject.errors.full_messages).to include "Commentable is not a published article"
       end
 
       it "is invalid if commentable is an article and the discussion is locked" do
-        subject.commentable = build(:article, :with_discussion_lock)
+        locked_article = build_stubbed(:published_article, discussion_lock: build_stubbed(:discussion_lock))
+        locked_comment = build(:comment, user: build_stubbed(:user), commentable: locked_article)
 
-        expect(subject).not_to be_valid
+        expect(locked_comment).not_to be_valid
+        expect(locked_comment.errors[:commentable_id]).to include(I18n.t("models.comment.locked"))
       end
 
-      it "is invalid on create when replying to a deleted comment" do
-        parent_comment = create(:comment, commentable: article)
-        parent_comment.update!(deleted: true)
-        reply = build(:comment, user: user, commentable: article, parent: parent_comment)
-
-        expect(reply).not_to be_valid
-        expect(reply.errors.full_messages).to include(I18n.t("models.comment.parent_deleted"))
-      end
-
-      it "is valid when replying to a comment that is not deleted" do
+      it "allows replies to active parents, rejects new replies to deleted parents, and keeps existing replies valid",
+         :aggregate_failures do
         parent_comment = create(:comment, commentable: article)
         reply = build(:comment, user: user, commentable: article, parent: parent_comment)
-
         expect(reply).to be_valid
-      end
 
-      it "keeps existing replies valid after their parent is deleted" do
-        parent_comment = create(:comment, commentable: article)
-        reply = create(:comment, commentable: article, parent: parent_comment)
+        existing_reply = create(:comment, commentable: article, parent: parent_comment)
         parent_comment.update!(deleted: true)
 
-        expect(reply.reload).to be_valid
+        new_reply = build(:comment, user: user, commentable: article, parent: parent_comment)
+        expect(new_reply).not_to be_valid
+        expect(new_reply.errors.full_messages).to include(I18n.t("models.comment.parent_deleted"))
+        expect(existing_reply.reload).to be_valid
       end
 
       it "is valid without a commentable" do
@@ -262,8 +257,22 @@ RSpec.describe Comment do
     end
 
     describe "#user_mentions_in_markdown" do
+      subject { build(:comment, user: user, commentable: build_stubbed(:published_article, user: user)) }
+
       before do
         stub_const("Comment::MAX_USER_MENTION_LIVE_AT", 1.day.ago) # Set live_at date to a time in the past
+      end
+
+      def insert_mentioned_usernames(count)
+        now = Time.current
+        suffix = SecureRandom.hex(4)
+        rows = Array.new(count) do |i|
+          username = "mentioned_#{suffix}_#{i}"
+          { name: "Mentioned #{i}", username: username, email: "#{username}@example.com",
+            registered: true, created_at: now, updated_at: now }
+        end
+        User.insert_all!(rows)
+        rows.pluck(:username)
       end
 
       it "is valid with any number of mentions if created before MAX_USER_MENTION_LIVE_AT date" do
@@ -291,34 +300,25 @@ RSpec.describe Comment do
           .to include("You cannot mention more than #{Settings::RateLimit.mention_creation} users in a comment!")
       end
 
-      it "restricts untrusted users from mentioning more than mention_antispam_creation other users in a comment" do
-        other_users = create_list(:user, 3)
-        subject.commentable_type = "Article"
-        subject.body_markdown = other_users.map { |u| "@#{u.username}" }.join(" ")
-
+      it "restricts untrusted users to mention_antispam_creation and allows trusted users up to mention_creation",
+         :aggregate_failures do
+        usernames = insert_mentioned_usernames(5)
+        subject.body_markdown = usernames.first(3).map { |name| "@#{name}" }.join(" ")
         expect(subject).not_to be_valid
         limit = Settings::RateLimit.mention_antispam_creation
         expect(subject.errors[:base]).to include("You cannot mention more than #{limit} users in a comment!")
-      end
 
-      it "allows trusted users to mention up to mention_creation other users in a comment" do
         user.add_role(:trusted)
-        other_users = create_list(:user, 5)
-        subject.commentable_type = "Article"
-        subject.body_markdown = other_users.map { |u| "@#{u.username}" }.join(" ")
-
+        subject.body_markdown = usernames.map { |name| "@#{name}" }.join(" ")
         expect(subject).to be_valid
       end
 
       it "blocks comments that exceed the user's hourly mention rate limit across multiple comments" do
-        other_users = create_list(:user, 5)
-        create(:comment, user: user, commentable: article,
-                         body_markdown: "@#{other_users[0].username} @#{other_users[1].username}")
-        create(:comment, user: user, commentable: article,
-                         body_markdown: "@#{other_users[2].username} @#{other_users[3].username}")
+        usernames = insert_mentioned_usernames(5)
+        create(:comment, user: user, commentable: article, body_markdown: "@#{usernames[0]} @#{usernames[1]}")
+        create(:comment, user: user, commentable: article, body_markdown: "@#{usernames[2]} @#{usernames[3]}")
 
-        subject.commentable_type = "Article"
-        subject.body_markdown = "Hello @#{other_users[4].username}"
+        subject.body_markdown = "Hello @#{usernames[4]}"
 
         expect(subject).not_to be_valid
         expect(subject.errors[:base]).to include(I18n.t("models.comment.mention_rate_limit_reached"))
@@ -383,7 +383,9 @@ RSpec.describe Comment do
     end
 
     describe "#processed_html" do
-      let(:comment) { build(:comment, user: user, commentable: article) }
+      let(:stubbed_user) { build_stubbed(:user) }
+      let(:stubbed_article) { build_stubbed(:published_article, user: stubbed_user) }
+      let(:comment) { build(:comment, user: stubbed_user, commentable: stubbed_article) }
 
       it "converts body_markdown to proper processed_html" do
         comment.body_markdown = "# hello\n\nhy hey hey"
@@ -515,7 +517,7 @@ RSpec.describe Comment do
       end
 
       it "adds timestamp url if commentable has video and timestamp", :aggregate_failures do
-        article.video = "https://example.com"
+        stubbed_article.video = "https://example.com"
 
         comment.body_markdown = "I like the part at 4:30"
         comment.validate!
@@ -538,10 +540,9 @@ RSpec.describe Comment do
         expect(comment.processed_html.include?(">1:52:30</a>")).to be(true)
         expect(comment.processed_html.include?(">1:20</a>")).to be(true)
       end
-      # rubocop:enable RSpec/ExampleLength
 
       it "does not add timestamp if commentable does not have video" do
-        article.video = nil
+        stubbed_article.video = nil
 
         comment.body_markdown = "I like the part at 1:52:30 and 1:20"
         comment.validate!
@@ -618,25 +619,15 @@ RSpec.describe Comment do
     end
   end
 
-  describe "#parent_or_root_article" do
-    it "returns root article if no parent comment" do
-      expect(comment.parent_or_root_article).to eq(comment.commentable)
-    end
-
-    it "returns root parent comment if exists" do
-      child_comment = build(:comment, parent: comment, user: user, commentable: article)
-      expect(child_comment.parent_or_root_article).to eq(comment)
-    end
-  end
-
-  describe "#parent_user" do
-    it "returns the root article's user if no parent comment" do
+  describe "#parent_or_root_article and #parent_user" do
+    it "returns the commentable and its user when no parent exists, or the parent and its user when present",
+       :aggregate_failures do
+      expect(comment.parent_or_root_article).to eq(article)
       expect(comment.parent_user).to eq(user)
-    end
 
-    it "returns the root parent comment's user if root parent comment exists" do
       child_comment_user = build_stubbed(:user)
       child_comment = build(:comment, parent: comment, user: child_comment_user, commentable: article)
+      expect(child_comment.parent_or_root_article).to eq(comment)
       expect(child_comment.parent_user).not_to eq(child_comment_user)
       expect(child_comment.parent_user).to eq(comment.user)
     end
@@ -732,56 +723,29 @@ RSpec.describe Comment do
   context "when callbacks are triggered after create" do
     let(:comment) { build(:comment, user: user, commentable: article) }
 
-    it "creates an id code" do
-      comment.save
+    it "sets id_code, enqueues score and cache workers, and touches user timestamps", :aggregate_failures do
+      user.update_columns(updated_at: 1.month.ago, last_comment_at: 1.month.ago)
+
+      expect do
+        comment.save!
+      end.to change(Comments::CalculateScoreWorker.jobs, :size).by(1)
+        .and change(Comments::BustCacheWorker.jobs, :size).by(1)
+        .and change(user, :updated_at)
+        .and change(user, :last_comment_at)
 
       expect(comment.reload.id_code).to eq(comment.id.to_s(26))
     end
 
-    it "enqueues a worker to calculate comment score" do
-      expect do
-        comment.save
-      end.to change(Comments::CalculateScoreWorker.jobs, :size).by(1)
-    end
-
-    # rubocop:disable RSpec/ExampleLength
-    it "enqueues a worker to send email" do
+    it "enqueues an email notification only when the replying commenter has badges", :aggregate_failures do
       comment.save!
-      child_comment_user = create(:user, badge_achievements_count: 1)
-      child_comment = build(:comment, parent: comment, user: child_comment_user, commentable: article)
 
-      expect do
-        child_comment.save!
-      end.to change(Comments::SendEmailNotificationWorker.jobs, :size).by(1)
-    end
-    # rubocop:enable RSpec/ExampleLength
+      badgeless_user = create(:user, badge_achievements_count: 0)
+      badgeless_reply = build(:comment, parent: comment, user: badgeless_user, commentable: article)
+      expect { badgeless_reply.save! }.not_to change(Comments::SendEmailNotificationWorker.jobs, :size)
 
-    it "does not send email notification if commenter has no badges" do
-      comment.save!
-      child_comment_user = create(:user, badge_achievements_count: 0)
-      child_comment = build(:comment, parent: comment, user: child_comment_user, commentable: article)
-
-      expect { child_comment.save! }.not_to change(Comments::SendEmailNotificationWorker.jobs, :size)
-    end
-
-    it "enqueues a worker to bust comment cache" do
-      expect do
-        comment.save
-      end.to change(Comments::BustCacheWorker.jobs, :size).by(1)
-    end
-
-    it "touches user updated_at" do
-      user.updated_at = 1.month.ago
-      user.save
-
-      expect { comment.save }.to change(user, :updated_at)
-    end
-
-    it "touches user last_comment_at" do
-      user.last_comment_at = 1.month.ago
-      user.save
-
-      expect { comment.save }.to change(user, :last_comment_at)
+      badged_user = create(:user, badge_achievements_count: 1)
+      badged_reply = build(:comment, parent: comment, user: badged_user, commentable: article)
+      expect { badged_reply.save! }.to change(Comments::SendEmailNotificationWorker.jobs, :size).by(1)
     end
 
     describe "onboarding checklist" do
@@ -791,38 +755,25 @@ RSpec.describe Comment do
       let(:admin) { create(:user, :admin) }
       let!(:welcome_article) { create(:article, user: admin, tags: "welcome") }
 
-      it "completes comment_in_welcome when user comments on the welcome article" do
-        create(:comment, user: checklist_user, commentable: welcome_article)
-        expect(checklist_user.onboarding_checklist.reload.items["comment_in_welcome"]).to be_present
-      end
-
-      it "does not complete comment_in_welcome when user comments on a regular article" do
+      it "completes comment_in_welcome only when user comments on the welcome article", :aggregate_failures do
         create(:comment, user: checklist_user, commentable: article)
         expect(checklist_user.onboarding_checklist.reload.items["comment_in_welcome"]).to be_nil
+
+        create(:comment, user: checklist_user, commentable: welcome_article)
+        expect(checklist_user.onboarding_checklist.reload.items["comment_in_welcome"]).to be_present
       end
     end
 
     describe "slack messages" do
-      let!(:user) { create(:user) }
+      it "queues a slack message only when a warned user leaves a comment", :aggregate_failures do
+        sidekiq_assert_no_enqueued_jobs(only: Slack::Messengers::Worker) do
+          create(:comment, commentable: article, user: user)
+        end
 
-      before do
-        article
-        comment
-        # making sure there are no other enqueued jobs from other tests
-        sidekiq_perform_enqueued_jobs(only: Slack::Messengers::Worker)
-      end
-
-      it "queues a slack message when a warned user leaves a comment" do
         user.add_role(:warned)
 
         sidekiq_assert_enqueued_jobs(1, only: Slack::Messengers::Worker) do
           create(:comment, user: user, commentable: article)
-        end
-      end
-
-      it "does not send notification if a regular user leaves a comment" do
-        sidekiq_assert_no_enqueued_jobs(only: Slack::Messengers::Worker) do
-          create(:comment, commentable: article, user: user)
         end
       end
     end
@@ -868,31 +819,19 @@ RSpec.describe Comment do
   end
 
   describe "#privileged_reaction_counts" do
-    it "contains correct vomit count" do
-      user = create(:user, :trusted)
-      create(:reaction, reactable: comment, category: "vomit", user: user)
-      counts = comment.privileged_reaction_counts
+    it "returns an empty hash without privileged reactions and counts vomit, thumbsup, and thumbsdown",
+       :aggregate_failures do
+      expect(comment.privileged_reaction_counts).to be_empty
+
+      trusted_user = create(:user, :trusted)
+      %w[vomit thumbsup thumbsdown].each do |category|
+        create(:reaction, reactable: comment, category: category, user: trusted_user)
+      end
+
+      counts = described_class.find(comment.id).privileged_reaction_counts
       expect(counts["vomit"]).to eq(1)
-    end
-
-    it "contains correct thumbsup count" do
-      user = create(:user, :trusted)
-      create(:reaction, reactable: comment, category: "thumbsup", user: user)
-      counts = comment.privileged_reaction_counts
       expect(counts["thumbsup"]).to eq(1)
-    end
-
-    it "contains correct thumbsdown count" do
-      user = create(:user, :trusted)
-      create(:reaction, reactable: comment, category: "thumbsdown", user: user)
-      counts = comment.privileged_reaction_counts
       expect(counts["thumbsdown"]).to eq(1)
-    end
-
-    it "returns an empty hash if there are no privileged reactions" do
-      counts = comment.privileged_reaction_counts
-
-      expect(counts).to be_empty
     end
   end
 
@@ -931,34 +870,26 @@ RSpec.describe Comment do
   end
 
   context "when callbacks are triggered after update" do
-    it "deletes the comment's notifications when deleted is set to true" do
+    it "deletes notifications and updates descendant notifications with [deleted] when deleted",
+       :aggregate_failures do
+      child_comment = create(:comment, parent: comment, commentable: article, user: user)
       create(:notification, notifiable: comment, user: user)
-      sidekiq_perform_enqueued_jobs do
-        comment.update(deleted: true)
+      create(:notification, notifiable: child_comment, user: user)
+
+      sidekiq_perform_enqueued_jobs(only: Notifications::UpdateWorker) do
+        comment.update!(deleted: true)
       end
+
       expect(comment.notifications).to be_empty
+      notification = child_comment.notifications.first
+      expect(notification.json_data["comment"]["ancestors"][0]["title"]).to eq("[deleted]")
     end
 
     it "deletes the comment's notifications when hidden_by_commentable_user is set to true" do
       create(:notification, notifiable: comment, user: user)
-      sidekiq_perform_enqueued_jobs do
-        comment.update(hidden_by_commentable_user: true)
-      end
+      comment.update!(hidden_by_commentable_user: true)
       expect(comment.notifications).to be_empty
     end
-
-    # rubocop:disable RSpec/ExampleLength
-    it "updates the notifications of the descendants with [deleted]" do
-      comment = create(:comment, commentable: article)
-      child_comment = create(:comment, parent: comment, commentable: article, user: user)
-      create(:notification, notifiable: child_comment, user: user)
-      sidekiq_perform_enqueued_jobs do
-        comment.update(deleted: true)
-      end
-      notification = child_comment.notifications.first
-      expect(notification.json_data["comment"]["ancestors"][0]["title"]).to eq("[deleted]")
-    end
-    # rubocop:enable RSpec/ExampleLength
   end
 
   context "when callbacks are triggered after destroy" do

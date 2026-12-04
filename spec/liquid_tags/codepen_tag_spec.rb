@@ -104,6 +104,12 @@ RSpec.describe CodepenTag, type: :liquid_tag do
       end.not_to raise_error
     end
 
+    it "rejects a blank codepen tag with the invalid input message" do
+      expect do
+        generate_new_liquid("")
+      end.to raise_error(StandardError, I18n.t("liquid_tags.codepen_tag.invalid_codepen_url"))
+    end
+
     it "rejects invalid codepen link" do
       expect do
         generate_new_liquid("invalid_codepen_link")

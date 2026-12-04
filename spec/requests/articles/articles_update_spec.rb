@@ -29,36 +29,26 @@ RSpec.describe "ArticlesUpdate" do
     sign_in user
   end
 
-  it "updates ordinary article with proper params" do
+  it "updates ordinary, front matter, and video thumbnail params while rejecting invalid or unpermitted attributes",
+     :aggregate_failures do
     new_title = "NEW TITLE #{rand(100)}"
     put "/articles/#{article.id}", params: {
-      article: { title: new_title, body_markdown: "Yo ho ho#{rand(100)}", tag_list: "yo" }
+      article: {
+        title: new_title,
+        body_markdown: "Yo ho ho#{rand(100)}",
+        tag_list: "yo",
+        hidden_billboard_locations: ["post_fixed_bottom"]
+      }
     }
     expect(article.reload.title).to eq(new_title)
-  end
-
-  it "does not let an author hide billboard locations through the editor", :aggregate_failures do
-    params = {
-      title: "Updated title",
-      body_markdown: "Updated content",
-      hidden_billboard_locations: ["post_fixed_bottom"]
-    }
-    put "/articles/#{article.id}", params: { article: params }
-
-    expect(article.reload.title).to eq("Updated title")
     expect(article.hidden_billboard_locations).to eq([])
-  end
 
-  it "returns an unprocessable status with invalid params" do
     put "/articles/#{article.id}", params: {
       article: { title: "", body_markdown: "Hello World" },
       format: :json
     }
-
     expect(response).to have_http_status(:unprocessable_entity)
-  end
 
-  it "updates article with front matter params" do
     put "/articles/#{article.id}", params: {
       article: {
         title: "hello",
@@ -69,6 +59,16 @@ RSpec.describe "ArticlesUpdate" do
     }
     expect(article.reload.edited_at).to be > 5.seconds.ago
     expect(article.reload.title).to eq("hey hey hahuu")
+
+    put "/articles/#{article.id}", params: {
+      article: { video_thumbnail_url: "https://i.imgur.com/HPiu7N4.jpg" }
+    }
+    expect(response).to redirect_to "#{article.path}/edit"
+    expect(article.reload.video_thumbnail_url).to include "https://i.imgur.com/HPiu7N4.jpg"
+
+    put "/articles/#{article.id}", params: { article: { archived: true } }
+    expect(article.archived).to be(false)
+    expect(article.reload.archived).to be(true)
   end
 
   it "adds, preserves, and removes organization ID when user updates", :aggregate_failures do
@@ -88,16 +88,6 @@ RSpec.describe "ArticlesUpdate" do
       article: { organization_id: "" }
     }
     expect(article.reload.organization_id).to be_nil
-  end
-
-  it "does not modify the organization ID when updating someone else's article as an admin" do
-    create(:organization_membership, user: user2, organization: organization2)
-    article.update_columns(organization_id: organization2.id, user_id: user2.id)
-    user.add_role(:super_admin)
-    put "/articles/#{article.id}", params: {
-      article: { post_under_org: true }
-    }
-    expect(article.reload.organization_id).to be_in(user2.organization_ids)
   end
 
   it "allows an org admin to manage member co-authors and reassign the author while rejecting outsiders",
@@ -120,60 +110,34 @@ RSpec.describe "ArticlesUpdate" do
     expect(article.reload.co_author_ids).to eq([user.id])
   end
 
-  it "does not move another author's article to an organization the editor does not administer",
+  it "enforces org admin permissions when moving articles between orgs or combining user_id and organization_id",
      :aggregate_failures do
     admin_org = user_org
     create(:organization_membership, user: user2, organization: admin_org)
-    create(:organization_membership, user: user2, organization: organization2)
     other_article.update_columns(organization_id: admin_org.id)
+    article.update_columns(organization_id: admin_org.id)
 
     put "/articles/#{other_article.id}", params: { article: { organization_id: organization2.id } }
-
     expect(response).to have_http_status(:ok)
     expect(other_article.reload.organization_id).to eq(admin_org.id)
 
     # Even if the editor is a regular member of the target organization, only admins of that org may reassign into it
-    create(:organization_membership, user: user, organization: organization2, type_of_user: "member")
-    put "/articles/#{other_article.id}", params: { article: { organization_id: organization2.id } }
-
-    expect(response).to have_http_status(:ok)
-    expect(other_article.reload.organization_id).to eq(admin_org.id)
-  end
-
-  it "allows an org admin of both organizations to move a shared member's article between them" do
-    admin_org = user_org
-    create(:organization_membership, user: user2, organization: admin_org)
-    create(:organization_membership, user: user2, organization: organization2)
-    create(:organization_membership, user: user, organization: organization2, type_of_user: "admin")
-    other_article.update_columns(organization_id: admin_org.id)
-
-    put "/articles/#{other_article.id}", params: { article: { organization_id: organization2.id } }
-
-    expect(response).to have_http_status(:ok)
-    expect(other_article.reload.organization_id).to eq(organization2.id)
-  end
-
-  it "validates the final author and organization pair when user_id and organization_id are submitted together",
-     :aggregate_failures do
-    admin_org = user_org
-    create(:organization_membership, user: user2, organization: admin_org)
-    create(:organization_membership, user: user, organization: organization2, type_of_user: "member")
-    article.update_columns(organization_id: admin_org.id)
-
+    editor_org2_membership = create(:organization_membership, user: user, organization: organization2,
+                                                              type_of_user: "member")
     # Cannot simultaneously reassign author to user2 and move to organization2 where user2 is not a member
-    # (and editor is only a regular member)
     put "/articles/#{article.id}", params: { article: { user_id: user2.id, organization_id: organization2.id } }
-
     expect(response).to have_http_status(:ok)
     expect(article.reload.organization_id).to eq(admin_org.id)
     expect(article.user_id).to eq(user2.id)
 
-    # Reset back to editor and add user2 as a member of organization2, but editor is still only a member of org2
-    article.update_columns(user_id: user.id, organization_id: admin_org.id)
+    # Add user2 as a member of organization2; editor is still only a member of org2
     create(:organization_membership, user: user2, organization: organization2, type_of_user: "member")
+    put "/articles/#{other_article.id}", params: { article: { organization_id: organization2.id } }
+    expect(response).to have_http_status(:ok)
+    expect(other_article.reload.organization_id).to eq(admin_org.id)
 
+    article.update_columns(user_id: user.id, organization_id: admin_org.id)
     put "/articles/#{article.id}", params: { article: { user_id: user2.id, organization_id: organization2.id } }
-
     expect(response).to have_http_status(:ok)
     expect(article.reload.organization_id).to eq(admin_org.id)
     expect(article.user_id).to eq(user2.id)
@@ -181,10 +145,15 @@ RSpec.describe "ArticlesUpdate" do
     # Cannot simultaneously detach an org article into a personal post while reassigning authorship to another user
     article.update_columns(user_id: user.id, organization_id: admin_org.id)
     put "/articles/#{article.id}", params: { article: { user_id: user2.id, organization_id: "" } }
-
     expect(response).to have_http_status(:ok)
     expect(article.reload.organization_id).to be_nil
     expect(article.user_id).to eq(user.id)
+
+    # Promoting editor to admin of organization2 allows moving a shared member's article between them
+    editor_org2_membership.update!(type_of_user: "admin")
+    put "/articles/#{other_article.id}", params: { article: { organization_id: organization2.id } }
+    expect(response).to have_http_status(:ok)
+    expect(other_article.reload.organization_id).to eq(organization2.id)
   end
 
   describe "co-author invitations" do
@@ -196,19 +165,18 @@ RSpec.describe "ArticlesUpdate" do
 
     before { follower.follow(user) }
 
-    it "ignores the invitee list while the feature is disabled" do
-      put_invitees([follower.id])
-
-      expect(article.co_author_invitations).to be_empty
-    end
-
-    context "when the feature is enabled" do
+    context "when toggling and using the feature" do
       before { FeatureFlag.enable(:co_author_invitations) }
 
-      it "invites listed followers, leaves invitations untouched when omitted, and withdraws dropped invitations",
+      it "ignores invitees when disabled, then invites, preserves when omitted, and withdraws when enabled",
          :aggregate_failures do
+        FeatureFlag.disable(:co_author_invitations)
         put_invitees([follower.id])
-        expect(article.co_author_invitations.pluck(:user_id)).to eq([follower.id])
+        expect(article.co_author_invitations).to be_empty
+
+        FeatureFlag.enable(:co_author_invitations)
+        put_invitees([follower.id])
+        expect(article.co_author_invitations.reload.pluck(:user_id)).to eq([follower.id])
 
         put "/articles/#{article.id}", params: { article: { title: "A new title" } }, as: :json
         expect(article.co_author_invitations.count).to eq(1)
@@ -237,21 +205,19 @@ RSpec.describe "ArticlesUpdate" do
     end
   end
 
-  it "forbids other users from editing an article unless super_admin", :aggregate_failures do
+  it "forbids other users from editing an article unless super_admin and preserves org ownership",
+     :aggregate_failures do
     expect do
       put "/articles/#{other_article.id}", params: { article: { body_markdown: "hello" } }
     end.to raise_error(Pundit::NotAuthorizedError)
 
+    create(:organization_membership, user: user2, organization: organization2)
+    other_article.update_columns(organization_id: organization2.id)
     user.add_role(:super_admin)
-    put "/articles/#{other_article.id}", params: { article: { title: "new", body_markdown: "hello" } }
+    put "/articles/#{other_article.id}",
+        params: { article: { title: "new", body_markdown: "hello", post_under_org: true } }
     expect(other_article.reload.title).to eq("new")
-  end
-
-  it "archives" do
-    put "/articles/#{article.id}", params: {
-      article: { archived: true }
-    }
-    expect(article.archived).to be(false)
+    expect(other_article.organization_id).to be_in(user2.organization_ids)
   end
 
   it "creates a new collection, assigns an existing series, and resets when empty series is passed",
@@ -274,20 +240,12 @@ RSpec.describe "ArticlesUpdate" do
     expect(article.reload.collection).to be_nil
   end
 
-  it "does not create a notification job if published the second time" do
-    article.update_column(:published, false)
-    sidekiq_assert_not_enqueued_with(job: Notifications::NotifiableActionWorker) do
-      put "/articles/#{article.id}", params: {
-        article: { published: true, body_markdown: "blah", version: "v1" }
-      }
-    end
-  end
-
-  it "removes all published notifications if unpublished" do
+  it "removes published notifications on unpublish, busts author cache, and skips re-notifying on republish",
+     :aggregate_failures do
     user2.follow(user)
     allow(EdgeCache::BustUser).to receive(:call)
 
-    sidekiq_perform_enqueued_jobs do
+    sidekiq_perform_enqueued_jobs(only: Notifications::NotifiableActionWorker) do
       Notification.send_to_followers(article, "Published")
     end
     expect(article.notifications.size).to eq 1
@@ -295,16 +253,14 @@ RSpec.describe "ArticlesUpdate" do
     put "/articles/#{article.id}", params: {
       article: { body_markdown: article.body_markdown.gsub("published: true", "published: false"), version: "v1" }
     }
-    expect(article.notifications.size).to eq 0
+    expect(article.notifications.reload.size).to eq 0
     expect(EdgeCache::BustUser).to have_received(:call).with(user)
-  end
 
-  it "changes video_thumbnail_url effectively" do
-    put "/articles/#{article.id}", params: {
-      article: { video_thumbnail_url: "https://i.imgur.com/HPiu7N4.jpg" }
-    }
-    expect(response).to redirect_to "#{article.path}/edit"
-    expect(article.reload.video_thumbnail_url).to include "https://i.imgur.com/HPiu7N4.jpg"
+    sidekiq_assert_not_enqueued_with(job: Notifications::NotifiableActionWorker) do
+      put "/articles/#{article.id}", params: {
+        article: { published: true, body_markdown: "blah", version: "v1" }
+      }
+    end
   end
 
   it "preserves video_source_url when omitted or unsupported and clears it when empty or null",
@@ -349,54 +305,39 @@ RSpec.describe "ArticlesUpdate" do
         published_at_date: published_at_date, published_at_time: published_at_time }
     end
 
-    # scheduled => scheduled
-    it "updates published_at from scheduled to scheduled" do
+    it "handles scheduled => scheduled, scheduled => immediate, draft => scheduled, and published => published",
+       :aggregate_failures do
+      # scheduled => scheduled
       article.update_column(:published_at, 3.days.from_now)
-      attributes[:timezone] = "Europe/Moscow"
-      attributes[:published] = true
-      put "/articles/#{article.id}", params: { article: attributes }
-      article.reload
-      published_at_utc = article.published_at.in_time_zone("UTC").strftime("%m/%d/%Y %H:%M")
+      put "/articles/#{article.id}", params: { article: attributes.merge(published: true, timezone: "Europe/Moscow") }
+      published_at_utc = article.reload.published_at.in_time_zone("UTC").strftime("%m/%d/%Y %H:%M")
       expect(published_at_utc).to eq("#{tomorrow.strftime('%m/%d/%Y')} 15:00")
-    end
 
-    # scheduled => published immediately
-    it "udpates published_at to current when removing published_at date" do
+      # scheduled => published immediately
       article.update_column(:published_at, 3.days.from_now)
-      attributes.delete :published_at_date
-      attributes[:published] = true
       now = Time.current
-      put "/articles/#{article.id}", params: { article: attributes }
+      put "/articles/#{article.id}", params: { article: attributes.except(:published_at_date).merge(published: true) }
+      expect(article.reload.published_at).to be_within(1.minute).of(now)
+
+      # draft => scheduled
+      article.update_columns(published: false, published_at: nil)
+      put "/articles/#{article.id}",
+          params: { article: attributes.merge(published: true, timezone: "America/Mexico_City") }
       article.reload
-      expect(article.published_at).to be_within(1.minute).of(now)
-    end
+      expect(article.published_at.in_time_zone("UTC").strftime("%m/%d/%Y %H:%M"))
+        .to eq("#{(tomorrow + 1.day).strftime('%m/%d/%Y')} 00:00")
+      expect(article.published).to be true
 
-    # draft => scheduled
-    it "sets published_at according to the timezone when updating draft => scheduled" do
-      draft = create(:unpublished_article, user_id: user.id, published_at: nil)
-      attributes[:published] = true
-      attributes[:timezone] = "America/Mexico_City"
-      put "/articles/#{draft.id}", params: { article: attributes }
-      draft.reload
-      published_at_utc = draft.published_at.in_time_zone("UTC").strftime("%m/%d/%Y %H:%M")
-      draft.published_at.in_time_zone(attributes[:timezone])
-      expected_time = "#{(tomorrow + 1.day).strftime('%m/%d/%Y')} 00:00"
-      expect(published_at_utc).to eq(expected_time)
-      expect(draft.published).to be true
-    end
-
-    it "doesn't update published_at when published => published" do
+      # published => published
       published_at = DateTime.parse("2022-01-01 15:00 -0400")
       article.update_column(:published_at, published_at)
-      attributes[:timezone] = "Europe/Moscow"
-      put "/articles/#{article.id}", params: { article: attributes }
-      article.reload
-      expect(article.published_at).to eq(published_at)
+      put "/articles/#{article.id}", params: { article: attributes.merge(timezone: "Europe/Moscow") }
+      expect(article.reload.published_at).to eq(published_at)
     end
   end
 
   context "when setting published_at in editor v1" do
-    it "updates published_at when scheduled => scheduled and preserves it when published => published",
+    it "handles scheduled => scheduled, published => published, draft => published, and exported date frontmatter",
        :aggregate_failures do
       published_at = 3.days.from_now.in_time_zone("Asia/Dhaka")
       article.update_columns(published: true, published_at: 1.day.from_now)
@@ -413,33 +354,27 @@ RSpec.describe "ArticlesUpdate" do
 
       put "/articles/#{article.id}", params: { article: { body_markdown: next_markdown } }
       expect(article.reload.published_at).to eq(past_published_at)
-    end
 
-    it "sets current published_at when draft => published and no published_at specified" do
-      draft = create(:article, published: false, user_id: user.id, published_at: nil)
-      body_markdown = "---\ntitle: super-article\npublished: true\ndescription:\ntags: heytag
+      article.update_columns(published: false, published_at: nil)
+      draft_markdown = "---\ntitle: super-article\npublished: true\ndescription:\ntags: heytag
       \n---\n\nHey this is the article"
-      put "/articles/#{draft.id}", params: { article: { body_markdown: body_markdown } }
-      draft.reload
-      expect(draft.published_at).to be_within(1.minute).of(Time.current)
-    end
+      put "/articles/#{article.id}", params: { article: { body_markdown: draft_markdown } }
+      expect(article.reload.published_at).to be_within(1.minute).of(Time.current)
 
-    it "sets past published_at on initial publish for exported articles and prevents later changes",
-       :aggregate_failures do
       date_was = "2022-05-02 19:00:30 UTC"
       date_new = "2022-08-30 19:00:30 UTC"
-      draft = create(:article, published: false, user_id: user.id, published_from_feed: true, published_at: nil)
-      body_markdown = "---\ntitle: super-article\npublished: true\ndescription:\ntags: heytag
+      article.update_columns(published: false, published_from_feed: true, published_at: nil)
+      exported_markdown = "---\ntitle: super-article\npublished: true\ndescription:\ntags: heytag
       \ndate: #{date_was}---\n\nHey this is the article"
-      put "/articles/#{draft.id}", params: { article: { body_markdown: body_markdown, version: "v1" } }
-      draft.reload
-      expect(draft.published).to be true
-      expect(draft.published_at).to be_within(1.minute).of(DateTime.parse(date_was))
+      put "/articles/#{article.id}", params: { article: { body_markdown: exported_markdown, version: "v1" } }
+      article.reload
+      expect(article.published).to be true
+      expect(article.published_at).to be_within(1.minute).of(DateTime.parse(date_was))
 
       updated_markdown = "---\ntitle: super-article\npublished: true\ndescription:\ntags: heytag
       \ndate: #{date_new}---\n\nHey this is the article"
-      put "/articles/#{draft.id}", params: { article: { body_markdown: updated_markdown, version: "v1" } }
-      expect(draft.reload.published_at).to be_within(1.minute).of(DateTime.parse(date_was))
+      put "/articles/#{article.id}", params: { article: { body_markdown: updated_markdown, version: "v1" } }
+      expect(article.reload.published_at).to be_within(1.minute).of(DateTime.parse(date_was))
     end
   end
 

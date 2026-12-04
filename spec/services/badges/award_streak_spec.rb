@@ -8,64 +8,78 @@ RSpec.describe Badges::AwardStreak, type: :service do
 
   around { |example| Timecop.freeze(now) { example.run } }
 
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if name == :user
+
+    super
+  end
+
+  # Inserts minimal published article rows for author and updates articles_count.
+  # Badges::AwardStreak queries only (user_id, published, published_at, score) and users.articles_count.
+  def publish_many(author, timestamps, score: 0)
+    rows = Array(timestamps).map do |at|
+      utc_at = at.utc
+      {
+        user_id: author.id,
+        published: true,
+        published_at: utc_at,
+        score: score,
+        created_at: utc_at,
+        updated_at: utc_at
+      }
+    end
+    Article.insert_all!(rows)
+    User.update_counters(author.id, articles_count: rows.size)
+  end
+
   # Creates a published article for author backdated to at.
-  def publish(author, at, **attrs)
-    create(:article, :past, user: author, published: true, past_published_at: at, **attrs)
+  def publish(author, at, score: 0)
+    publish_many(author, [at], score: score)
   end
 
   # Publishes one article in each of the four most recent 7 day windows.
-  def publish_rolling_streak(author, **attrs)
-    [26, 19, 12, 5].each { |days| publish(author, days.days.ago, **attrs) }
+  def publish_rolling_streak(author, score: 0)
+    publish_many(author, [26, 19, 12, 5].map { |days| days.days.ago }, score: score)
   end
 
   context "with the original '4-week-streak' badge slug" do
     before do
       create(:badge, title: "4 Week Streak", slug: "4-week-streak")
-      publish(user, 26.days.ago)
-      publish(user, 19.days.ago)
-      publish(user, 5.days.ago)
     end
 
-    it "awards badge to users with four straight weeks of articles" do
-      publish(user, 12.days.ago)
-      expect do
-        described_class.call(weeks: 4)
-      end.to change { user.reload.badges.size }.by(1)
-    end
+    it "awards badge to users with four straight weeks of articles and does not award it twice",
+       :aggregate_failures do
+      publish_rolling_streak(user)
 
-    it "does not award a streak that ended long ago unless historical" do
-      other = create(:user)
-      [100, 93, 86, 79].each { |days| publish(other, days.days.ago) }
-
-      expect { described_class.call(weeks: 4) }.not_to change { other.reload.badges.size }
-      expect { described_class.call(weeks: 4, historical: true) }.to change { other.reload.badges.size }.by(1)
-    end
-
-    it "does not award the badge twice" do
-      publish(user, 12.days.ago)
-      described_class.call(weeks: 4)
-
+      expect { described_class.call(weeks: 4) }.to change { user.reload.badges.size }.by(1)
       expect { described_class.call(weeks: 4) }.not_to change { user.reload.badges.size }
     end
 
-    it "does not award the badge to not qualified users" do
-      expect do
-        described_class.call(weeks: 4)
-      end.not_to change { user.reload.badges.size }
+    it "does not award a streak that ended long ago unless historical", :aggregate_failures do
+      publish_many(user, [100, 93, 86, 79].map { |days| days.days.ago })
+
+      expect { described_class.call(weeks: 4) }.not_to change { user.reload.badges.size }
+      expect { described_class.call(weeks: 4, historical: true) }.to change { user.reload.badges.size }.by(1)
     end
 
-    it "does not award when week 1 article score is at or below MINIMUM_QUALITY" do
-      publish(user, 12.days.ago)
-      user.articles.where("published_at > ?", 1.week.ago).update_all(score: described_class::MINIMUM_QUALITY)
+    it "does not award to unqualified users or when week 1 score is at or below MINIMUM_QUALITY",
+       :aggregate_failures do
+      publish_many(user, [26, 19, 12].map { |days| days.days.ago })
+      expect { described_class.call(weeks: 4) }.not_to change { user.reload.badges.size }
 
-      expect do
-        described_class.call(weeks: 4)
-      end.not_to change(BadgeAchievement, :count)
+      publish(user, 5.days.ago, score: described_class::MINIMUM_QUALITY)
+      expect { described_class.call(weeks: 4) }.not_to change(BadgeAchievement, :count)
     end
 
     it "skips users who already hold the badge in active_authors before scanning weekly history",
        :aggregate_failures do
-      publish(user, 12.days.ago)
+      publish_rolling_streak(user)
       described_class.call(weeks: 4)
       expect(user.reload.badges.size).to eq(1)
 
@@ -126,81 +140,92 @@ RSpec.describe Badges::AwardStreak, type: :service do
 
     # Monday of one week, then Sunday of the next: 13 days apart, which the old
     # rolling 7 day windows (counted back from "now") rejected.
-    it "awards the badge across four consecutive Monday-Sunday weeks" do
-      publish(user, Time.utc(2026, 10, 19, 9))  # Monday, week of Oct 19
-      publish(user, Time.utc(2026, 11, 1, 20))  # Sunday, week of Oct 26
-      publish(user, Time.utc(2026, 11, 2, 9))   # Monday, week of Nov 2
-      publish(user, Time.utc(2026, 11, 15, 20)) # Sunday, week of Nov 9
+    it "awards consecutive Monday-Sunday weeks and rejects skipped or single-week clusters",
+       :aggregate_failures do
+      skipped_user = create(:user)
+      clustered_user = create(:user)
 
-      expect { described_class.call(weeks: 4) }.to change { user.reload.badges.size }.by(1)
-    end
+      publish_many(
+        user,
+        [
+          Time.utc(2026, 10, 19, 9),  # Monday, week of Oct 19
+          Time.utc(2026, 11, 1, 20),  # Sunday, week of Oct 26
+          Time.utc(2026, 11, 2, 9),   # Monday, week of Nov 2
+          Time.utc(2026, 11, 15, 20), # Sunday, week of Nov 9
+        ],
+      )
+      publish_many(
+        skipped_user,
+        [
+          Time.utc(2026, 10, 19, 9), # week of Oct 19
+          Time.utc(2026, 11, 1, 20), # week of Oct 26
+          # nothing in the week of Nov 2
+          Time.utc(2026, 11, 9, 9),  # week of Nov 9
+          Time.utc(2026, 11, 17, 9), # week of Nov 16 (current)
+        ],
+      )
+      publish_many(
+        clustered_user,
+        [
+          Time.utc(2026, 11, 9, 9),
+          Time.utc(2026, 11, 10, 9),
+          Time.utc(2026, 11, 11, 9),
+          Time.utc(2026, 11, 12, 9),
+        ],
+      )
 
-    it "does not award the badge when a calendar week is skipped" do
-      publish(user, Time.utc(2026, 10, 19, 9))  # week of Oct 19
-      publish(user, Time.utc(2026, 11, 1, 20))  # week of Oct 26
-      # nothing in the week of Nov 2
-      publish(user, Time.utc(2026, 11, 9, 9))   # week of Nov 9
-      publish(user, Time.utc(2026, 11, 17, 9))  # week of Nov 16 (current)
+      described_class.call(weeks: 4)
 
-      expect { described_class.call(weeks: 4) }.not_to change { user.reload.badges.size }
-    end
-
-    it "does not count several posts in one calendar week as separate weeks" do
-      publish(user, Time.utc(2026, 11, 9, 9))
-      publish(user, Time.utc(2026, 11, 10, 9))
-      publish(user, Time.utc(2026, 11, 11, 9))
-      publish(user, Time.utc(2026, 11, 12, 9))
-
-      expect { described_class.call(weeks: 4) }.not_to change { user.reload.badges.size }
+      expect(user.reload.badges.size).to eq(1)
+      expect(skipped_user.reload.badges).to be_empty
+      expect(clustered_user.reload.badges).to be_empty
     end
   end
 
   context "with the bounded recurring scan" do
     before { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
 
-    it "awards a long streak that started before the scan window" do
+    it "awards streaks inside the scan window and excludes authors without a recent post", :aggregate_failures do
+      boundary_user = create(:user)
+      stale_user = create(:user)
+
       # Ten consecutive Mondays from Sep 14 to Nov 16; only the last 5 weeks
       # fall inside the recurring history window.
-      10.times { |i| publish(user, Time.utc(2026, 11, 16, 9) - i.weeks) }
-
-      expect { described_class.call(weeks: 4) }.to change { user.reload.badges.size }.by(1)
-    end
-
-    it "awards a streak that ends in the previous week and starts at the window boundary" do
+      publish_many(user, Array.new(10) { |i| Time.utc(2026, 11, 16, 9) - i.weeks })
       # Weeks of Oct 19, Oct 26, Nov 2 and Nov 9; Oct 19 00:00 UTC is exactly
       # current_week_start - 4 weeks.
-      [Time.utc(2026, 10, 19, 0), Time.utc(2026, 10, 26, 9), Time.utc(2026, 11, 2, 9), Time.utc(2026, 11, 9, 9)]
-        .each { |at| publish(user, at) }
-
-      expect { described_class.call(weeks: 4) }.to change { user.reload.badges.size }.by(1)
-    end
-
-    it "does not award authors without a post in the current or previous week" do
+      publish_many(
+        boundary_user,
+        [Time.utc(2026, 10, 19, 0), Time.utc(2026, 10, 26, 9), Time.utc(2026, 11, 2, 9), Time.utc(2026, 11, 9, 9)],
+      )
       # Weeks of Oct 12 to Nov 2: a full streak, but it ended two weeks ago.
-      4.times { |i| publish(user, Time.utc(2026, 11, 2, 9) - i.weeks) }
+      publish_many(stale_user, Array.new(4) { |i| Time.utc(2026, 11, 2, 9) - i.weeks })
 
-      expect { described_class.call(weeks: 4) }.not_to change { user.reload.badges.size }
+      described_class.call(weeks: 4)
+
+      expect(user.reload.badges.size).to eq(1)
+      expect(boundary_user.reload.badges.size).to eq(1)
+      expect(stale_user.reload.badges).to be_empty
     end
 
-    it "keeps the default statement timeout for recurring runs" do
+    it "keeps the default statement timeout for recurring runs and raises it for historical runs",
+       :aggregate_failures do
       allow(ApplicationRecord.connection).to receive(:execute).and_call_original
+      historical_user = create(:user)
       publish_rolling_streak(user)
+      publish_many(historical_user, [100, 93, 86, 79].map { |days| days.days.ago })
 
       described_class.call(weeks: 4)
 
       expect(ApplicationRecord.connection).not_to have_received(:execute).with(/SET LOCAL statement_timeout/)
-    end
-
-    it "raises the statement timeout for the historical full-history scan" do
-      allow(ApplicationRecord.connection).to receive(:execute).and_call_original
-      publish_rolling_streak(user)
+      expect(user.reload.badges.size).to eq(1)
 
       described_class.call(weeks: 4, historical: true)
 
       timeout_ms = described_class::HISTORICAL_STATEMENT_TIMEOUT.in_milliseconds.to_i
       expect(ApplicationRecord.connection).to have_received(:execute)
         .with("SET LOCAL statement_timeout = #{timeout_ms}")
-      expect(user.reload.badges.size).to eq(1)
+      expect(historical_user.reload.badges.size).to eq(1)
     end
   end
 
@@ -282,7 +307,7 @@ RSpec.describe Badges::AwardStreak, type: :service do
       allow(Rails.error).to receive(:report)
       eight_week_badge = create(:badge, title: "8 Week Streak", slug: "8-week-streak")
       publish_rolling_streak(failing_user)
-      8.times { |i| publish(user, ((i * 7) + 2).days.ago) }
+      publish_many(user, Array.new(8) { |i| ((i * 7) + 2).days.ago })
       fail_awards_for(failing_user)
 
       expect { described_class.backfill }.to raise_error(described_class::IncompleteError)
@@ -293,47 +318,30 @@ RSpec.describe Badges::AwardStreak, type: :service do
   context "with quality and moderation guards" do
     before { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
 
-    it "does not count articles scored at or below the minimum quality" do
-      [26, 19, 12].each { |days| publish(user, days.days.ago) }
-      publish(user, 5.days.ago).update_column(:score, described_class::MINIMUM_QUALITY)
+    it "counts only articles scored strictly above the minimum quality", :aggregate_failures do
+      publish_many(user, [26, 19, 12].map { |days| days.days.ago })
+      publish(user, 5.days.ago, score: described_class::MINIMUM_QUALITY)
 
       expect { described_class.call(weeks: 4) }.not_to change { user.reload.badges.size }
-    end
 
-    it "counts articles scored just above the minimum quality" do
-      [26, 19, 12].each { |days| publish(user, days.days.ago) }
-      publish(user, 5.days.ago).update_column(:score, described_class::MINIMUM_QUALITY + 1)
+      publish(user, 4.days.ago, score: described_class::MINIMUM_QUALITY + 1)
 
       expect { described_class.call(weeks: 4) }.to change { user.reload.badges.size }.by(1)
     end
 
-    it "does not award the badge to spam users" do
+    it "excludes spam, suspended, and banished users while still awarding eligible users", :aggregate_failures do
       spammer = create(:user).tap { |u| u.add_role(:spam) }
-      publish_rolling_streak(spammer)
-
-      expect { described_class.call(weeks: 4) }.not_to change { spammer.reload.badges.size }
-    end
-
-    it "does not award the badge to suspended users" do
       suspended = create(:user).tap { |u| u.add_role(:suspended) }
-      publish_rolling_streak(suspended)
-
-      expect { described_class.call(weeks: 4) }.not_to change { suspended.reload.badges.size }
-    end
-
-    it "does not award the badge to banished users" do
       banished = create(:user, username: "spam_#{SecureRandom.hex(4)}")
-      publish_rolling_streak(banished)
 
-      expect { described_class.call(weeks: 4) }.not_to change { banished.reload.badges.size }
-    end
+      [spammer, suspended, banished, user].each { |author| publish_rolling_streak(author) }
 
-    it "still awards eligible users alongside excluded ones" do
-      spammer = create(:user).tap { |u| u.add_role(:spam) }
-      publish_rolling_streak(spammer)
-      publish_rolling_streak(user)
+      described_class.call(weeks: 4)
 
-      expect { described_class.call(weeks: 4) }.to change { user.reload.badges.size }.by(1)
+      expect(spammer.reload.badges).to be_empty
+      expect(suspended.reload.badges).to be_empty
+      expect(banished.reload.badges).to be_empty
+      expect(user.reload.badges.size).to eq(1)
     end
   end
 end
