@@ -26,6 +26,12 @@ RSpec.describe GlitchTag, type: :liquid_tag do
       expect { generate_tag(valid_id) }.not_to raise_error
     end
 
+    it "rejects a blank glitch tag with the invalid input message" do
+      expect do
+        generate_tag("")
+      end.to raise_error(StandardError, I18n.t("liquid_tags.glitch_tag.invalid_glitch_id"))
+    end
+
     it "does not accept double quotes" do
       expect { generate_tag(id_with_quotes) }.to raise_error(StandardError)
     end
