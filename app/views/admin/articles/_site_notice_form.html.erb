@@ -1,0 +1,64 @@
+<% notice_path = site_notice_admin_article_path(article.id) %>
+<section id="site-notice-admin" class="crayons-card p-6 flex flex-col gap-4 mt-4" aria-labelledby="site-notice-admin-heading">
+  <h2 id="site-notice-admin-heading" class="crayons-subtitle-2"><%= t("views.admin.site_notice_admin.title") %></h2>
+  <p class="color-secondary"><%= t("views.admin.site_notice_admin.description") %></p>
+
+  <%= form_with model: notice, url: notice_path, method: :patch, local: true,
+                class: "flex flex-col gap-4", html: { aria: { labelledby: "site-notice-admin-heading" } } do |form| %>
+    <% if notice.errors.any? %>
+      <p class="crayons-notice crayons-notice--danger" tabindex="-1" autofocus>
+        <%= t("views.admin.site_notice_admin.save_error") %>
+      </p>
+    <% end %>
+
+    <div class="crayons-field">
+      <%= form.label :message, t("views.admin.site_notice_admin.message"), for: "site-notice-message", class: "crayons-field__label" %>
+      <%= form.text_area :message, id: "site-notice-message", class: "crayons-textfield", rows: 3, required: true, maxlength: 300,
+                                   aria: { describedby: "site-notice-message-description", invalid: (true if notice.errors[:message].any?) } %>
+      <div id="site-notice-message-description">
+        <p class="crayons-field__description"><%= t("views.admin.site_notice_admin.message_help") %></p>
+        <% if notice.errors[:message].any? %>
+          <p class="color-accent-danger"><%= notice.errors[:message].to_sentence %></p>
+        <% end %>
+      </div>
+    </div>
+
+    <div class="crayons-field">
+      <%= form.label :link_url, t("views.admin.site_notice_admin.link"), for: "site-notice-link", class: "crayons-field__label" %>
+      <%= form.url_field :link_url, id: "site-notice-link", class: "crayons-textfield", spellcheck: false, autocapitalize: "none", autocorrect: "off",
+                                    aria: { describedby: "site-notice-link-description", invalid: (true if notice.errors[:link_url].any?) } %>
+      <div id="site-notice-link-description">
+        <p class="crayons-field__description"><%= t("views.admin.site_notice_admin.link_help") %></p>
+        <% if notice.errors[:link_url].any? %>
+          <p class="color-accent-danger"><%= notice.errors[:link_url].to_sentence %></p>
+        <% end %>
+      </div>
+    </div>
+
+    <fieldset class="crayons-field">
+      <legend class="crayons-field__label pl-0"><%= t("views.admin.site_notice_admin.placement") %></legend>
+      <% placement_error = notice.errors[:placement].any? %>
+      <% %w[body discussion].each do |placement| %>
+        <% field_id = "site-notice-placement-#{placement}" %>
+        <div class="crayons-field crayons-field--checkbox">
+          <%= form.radio_button :placement, placement, id: field_id, class: "crayons-radio", required: true,
+                                                       aria: (placement_error ? { describedby: "site-notice-placement-error", invalid: true } : {}) %>
+          <%= form.label :placement, t("views.admin.site_notice_admin.placements.#{placement}"), for: field_id, class: "crayons-field__label" %>
+        </div>
+      <% end %>
+      <% if placement_error %>
+        <p id="site-notice-placement-error" class="color-accent-danger"><%= notice.errors[:placement].to_sentence %></p>
+      <% end %>
+    </fieldset>
+
+    <div>
+      <button type="submit" class="c-btn c-btn--primary"><%= t("views.admin.site_notice_admin.save") %></button>
+    </div>
+  <% end %>
+
+  <% if notice.persisted? %>
+    <% remove_label = t("views.admin.site_notice_admin.remove") %>
+    <%= button_to remove_label, notice_path, method: :delete, class: "c-btn c-btn--danger",
+                                             data: { confirm: t("views.admin.site_notice_admin.remove_confirm") }, form: { aria: { label: remove_label } } %>
+  <% end %>
+</section>

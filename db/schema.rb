@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_03_005000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -138,6 +138,16 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.integer "total_reactions", default: 0, null: false
     t.datetime "updated_at", null: false
     t.index ["article_id"], name: "index_article_activities_on_article_id", unique: true
+  end
+
+  create_table "article_notices", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.datetime "created_at", null: false
+    t.text "link_url"
+    t.string "message", limit: 300, null: false
+    t.string "placement", null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id"], name: "index_article_notices_on_article_id", unique: true
   end
 
   create_table "articles", force: :cascade do |t|
@@ -2360,6 +2370,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
   add_foreign_key "ai_audits", "users", column: "affected_user_id"
   add_foreign_key "api_secrets", "users", on_delete: :cascade
   add_foreign_key "article_activities", "articles"
+  add_foreign_key "article_notices", "articles", on_delete: :cascade
   add_foreign_key "articles", "collections", on_delete: :nullify
   add_foreign_key "articles", "events", on_delete: :nullify
   add_foreign_key "articles", "organizations", on_delete: :nullify

@@ -1,4 +1,5 @@
 <% title @article.title_with_query_preamble(user_signed_in?) %>
+<% site_notice = @article.site_notice if @article.published? && !@article.scheduled? %>
 
 <style>
   .html-variant-wrapper { display: none}
@@ -70,7 +71,7 @@
 <% end %>
 
     <% if @article.type_of == "fullscreen_embed" %>
-      <%= render "articles/fullscreen_embed" %>
+      <%= render "articles/fullscreen_embed", site_notice: site_notice %>
       <%= render "moderations/modals/mark_spam_post_modal" if user_signed_in? %>
 <% else %>
   <div class="crayons-layout crayons-layout--3-cols crayons-layout--article">
@@ -246,6 +247,9 @@
                 <%= @context_note.processed_html.html_safe %>
               </div>
             <% end %>
+            <% if site_notice&.placement == "body" %>
+              <%= render "articles/site_notice", notice: site_notice, heading_level: :h2 %>
+            <% end %>
             <div class="crayons-article__body text-styles spec__body" data-article-id="<%= @article.id %>"
               <% if FeatureFlag.enabled?(:comment_cue_popup) %>
                 data-cue-message="<%= comment_cue_message(@comments_count) %>"
@@ -286,7 +290,7 @@
               <% end %>
             <% end %>
           </div>
-          <%= render "articles/full_comment_area" %>
+          <%= render "articles/full_comment_area", site_notice: site_notice %>
 
         </article>
 

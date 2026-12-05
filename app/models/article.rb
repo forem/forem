@@ -208,6 +208,7 @@ class Article < ApplicationRecord
   }
 
   has_one :discussion_lock, dependent: :delete
+  has_one :site_notice, class_name: "ArticleNotice", inverse_of: :article, dependent: :delete
 
   has_many :mentions, as: :mentionable, inverse_of: :mentionable, dependent: :delete_all
   has_many :co_author_invitations, dependent: :destroy
