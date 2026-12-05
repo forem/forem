@@ -83,6 +83,93 @@ RSpec.describe Deliverable do
       end
     end
 
+    describe "security mail to a confirmed, unlinked account outside the DEV -> Core sync" do
+      let(:changer) { create(:user) }
+      let(:new_email) { "changed-#{SecureRandom.hex(4)}@example.com" }
+
+      before do
+        FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[changer])
+        changer.update!(email: new_email)
+      end
+
+      it "sends the email-change confirmation now, keyed by the new address" do
+        message = DeviseMailer.confirmation_instructions(changer, "faketoken", to: new_email).message
+
+        expect(message.perform_deliveries).to be(true)
+        expect(message.delivery_method).to be_a(DeliveryMethods::CustomerIo)
+        expect(message.delivery_method.settings[:identifiers]).to eq(email: new_email)
+      end
+
+      it "sends password reset and unlock mail now, keyed by the address on file", :aggregate_failures do
+        [
+          DeviseMailer.reset_password_instructions(changer, "faketoken").message,
+          DeviseMailer.unlock_instructions(changer, "faketoken").message,
+        ].each do |message|
+          expect(message.perform_deliveries).to be(true)
+          expect(message.delivery_method.settings[:identifiers]).to eq(email: changer.email)
+          expect(message.delivery_method.settings[:disable_message_retention]).to be(true)
+        end
+      end
+
+      it "still holds a confirmation going to some other address" do
+        message = DeviseMailer.confirmation_instructions(changer, "faketoken", to: "other@example.com").message
+
+        expect(message.perform_deliveries).to be(false)
+      end
+    end
+
+    describe "security mail to a confirmed, unlinked account in the DEV -> Core sync" do
+      let(:changer) { create(:user) }
+      let(:new_email) { "changed-#{SecureRandom.hex(4)}@example.com" }
+
+      before do
+        FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[changer])
+        changer.update!(email: new_email)
+        Settings::General.customerio_cdp_enabled = true
+        FeatureFlag.enable(:dev_core_user_sync)
+      end
+
+      after do
+        Settings::General.customerio_cdp_enabled = false
+        FeatureFlag.remove(:dev_core_user_sync)
+      end
+
+      it "holds briefly and asks Core to sync the account now", :aggregate_failures do
+        allow(changer).to receive(:track!)
+
+        expect { DeviseMailer.reset_password_instructions(changer, "faketoken").message }
+          .to have_enqueued_mail(DeviseMailer, :reset_password_instructions)
+        expect(changer).to have_received(:track!).with("user_updated").once
+      end
+
+      it "does not re-request a sync on later holds" do
+        allow(changer).to receive(:track!)
+
+        DeviseMailer.with(customerio_link_hold: 1).reset_password_instructions(changer, "faketoken").message
+
+        expect(changer).not_to have_received(:track!)
+      end
+
+      it "sends keyed by email once the short hold is used up, instead of dropping" do
+        message = nil
+        expect do
+          message = DeviseMailer.with(customerio_link_hold: Deliverable::SECURITY_LINK_HOLD_ATTEMPTS)
+            .reset_password_instructions(changer, "faketoken").message
+        end.not_to have_enqueued_mail(DeviseMailer, :reset_password_instructions)
+
+        expect(message.perform_deliveries).to be(true)
+        expect(message.delivery_method.settings[:identifiers]).to eq(email: changer.email)
+      end
+
+      it "keeps the full hold for non-security mail" do
+        message = DeliverableTestMailer
+          .with(to: changer.email, customerio_link_hold: Deliverable::SECURITY_LINK_HOLD_ATTEMPTS)
+          .test_email.message
+
+        expect(message.perform_deliveries).to be(false)
+      end
+    end
+
     it "passes customerio_delivery_options through to the delivery method" do
       FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
 
