@@ -1,0 +1,36 @@
+---
+ar:
+  views:
+    calendar:
+      meta:
+        title: التقويم
+      heading: التقويم
+      range:
+        from: من
+        to: إلى
+        apply: تطبيق
+      nav:
+        previous_month: الشهر السابق
+        next_month: الشهر التالي
+      weekdays:
+      - أحد
+      - اثنين
+      - ثلاثاء
+      - أربعاء
+      - خميس
+      - جمعة
+      - سبت
+      hint: اضغط على يوم البداية ثم على يوم النهاية لتحديد نطاق.
+      legend:
+        selected: محدد
+        today: اليوم
+        has_events: توجد فعاليات
+      today: اليوم
+      empty: لا توجد فعاليات في هذا النطاق. جرّب شهرًا آخر!
+      event:
+        attending: سأحضر
+        view: عرض الفعالية
+      pagination:
+        label: صفحات الفعاليات
+        previous: الصفحة السابقة
+        next: الصفحة التالية

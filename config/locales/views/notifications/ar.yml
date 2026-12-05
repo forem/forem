@@ -1,0 +1,156 @@
+---
+ar:
+  views:
+    notifications:
+      meta:
+        description: صندوق الإشعارات على %{community}
+        og:
+          title: الإشعارات - %{community}
+      heading: الإشعارات
+      article:
+        published_html: '%{user} نشر %{title}'
+        mod_greeting: مرحبًا %{user} 👋
+        welcome_html: '%{user} جديد في المجتمع. يرجى الاطلاع على منشوره وكتابة رد لطيف ليشعر بالترحيب!'
+        mod_opt_out: لا ترغب في تلقي هذه الإشعارات؟
+        change_settings: تغيير الإعدادات
+      badge:
+        heading_html: حصلت على شارة %{badge}
+        awarded_html: تحصل أيضًا على %{credits} لاستخدامه في %{listings} إن كان لديك ما ترغب في الترويج له. 🎉
+        credits:
+          zero: لا يوجد رصيد جديد
+          one: '%{count} رصيد جديد'
+          two: رصيدين جديدين
+          few: '%{count} أرصدة جديدة'
+          many: '%{count} رصيدًا جديدًا'
+          other: '%{count} رصيد جديد'
+        listings: الإعلانات المبوّبة للمجتمع
+        more: مزيد من المعلومات حول الإعلانات المبوّبة
+        profile: زيارة ملفك الشخصي
+      broadcast:
+        visit_html: زر %{settings} لإدارة إشعاراتك.
+        settings: الإعدادات
+      event:
+        reminder_html: 'تذكير: تبدأ %{event_link} خلال %{time}!'
+      co_author:
+        if_org_html: ' ضمن %{org}'
+        verb_html: '%{user} نشر منشورًا تم ذكرك فيه كمؤلف مشارك %{if_org}'
+      co_author_invitation:
+        accept: قبول
+        accepted_html: '%{user} قبل دعوتك للمشاركة في تأليف %{title}'
+        credited: تم ذكرك كمؤلف مشارك في هذا المنشور.
+        decline: رفض
+        declined: لقد رفضت هذه الدعوة.
+        invited_html: '%{user} دعاك للمشاركة في تأليف %{title}'
+        pending: إذا قبلت، فسيتم ذكرك كمؤلف مشارك في هذا المنشور.
+        remove: إزالتي من قائمة المؤلفين المشاركين
+      comment:
+        commented_html: '%{user} علّق على %{title}'
+        first_html: '%{user} كتب أول تعليق له على %{title}'
+        first_reply: كن أول من يردّ عليه! 🎉
+        left_html: '%{user} ترك للتو تعليقًا على %{title}.'
+        replied_html: '%{user} ردّ على سلسلة نقاش في %{title}'
+        mod_greeting: مرحبًا %{user} 👋
+        welcome_html: '%{user} جديد في المجتمع. يرجى كتابة رد لطيف ليشعر بالترحيب.'
+        mod_opt_out: لا ترغب في تلقي هذه الإشعارات؟
+        change_settings: تغيير الإعدادات
+      error:
+        subtitle: حدث خطأ!
+        desc: تم تسجيل هذا الخطأ ونحن نتابعه.
+      follow:
+        and_html: '%{first} و %{second} بدآ متابعتك!'
+        and_other_html:
+          zero: '%{first} و %{others} بدأوا متابعتك!'
+          one: '%{first} و %{others} بدأوا متابعتك!'
+          two: '%{first} و %{others} بدأوا متابعتك!'
+          few: '%{first} و %{others} بدأوا متابعتك!'
+          many: '%{first} و %{others} بدأوا متابعتك!'
+          other: '%{first} و %{others} بدأوا متابعتك!'
+        others:
+          zero: لا أحد آخر
+          one: '%{count} آخر'
+          two: شخصين آخرين
+          few: '%{count} آخرين'
+          many: '%{count} شخصًا آخر'
+          other: '%{count} آخرين'
+        single_html: '%{name} بدأ متابعتك!'
+      load: تحميل المزيد
+      mention:
+        article_html: '%{user} أشار إليك في منشور %{if_org}'
+        comment_html: '%{user} أشار إليك في تعليق'
+        article_mobile: '%{user} أشار إليك في المنشور %{title}'
+        comment_mobile: '%{user} أشار إليك في تعليق على %{title}'
+        if_org_html: ' ضمن %{org}'
+      milestone:
+        heading_html: تجاوز منشورك %{title} %{type}!
+        check: تحقق من لوحة التحكم
+        intro: 🎉🎉🎉🎉🎉🎉🎉🎉
+        type:
+          View:
+            zero: '%{count} مشاهدة'
+            one: '%{count} مشاهدة'
+            two: مشاهدتين
+            few: '%{count} مشاهدات'
+            many: '%{count} مشاهدةً'
+            other: '%{count} مشاهدة'
+          Reaction:
+            zero: '%{count} تفاعل'
+            one: '%{count} تفاعل'
+            two: تفاعلين
+            few: '%{count} تفاعلات'
+            many: '%{count} تفاعلًا'
+            other: '%{count} تفاعل'
+      nav:
+        aria_label: الإشعارات
+        all: الكل
+        comments: التعليقات
+        posts: المنشورات
+      new_post:
+        if_org_html: ' ضمن %{org}'
+        verb_html: '%{user} أنشأ منشورًا جديدًا %{if_org}'
+      reacted:
+        and_html: '%{first} و %{last}'
+        and_other_html:
+          zero: '%{first} و %{count} آخرين'
+          one: '%{first} و %{count} آخر'
+          two: '%{first} وشخصين آخرين'
+          few: '%{first} و %{count} آخرين'
+          many: '%{first} و %{count} شخصًا آخر'
+          other: '%{first} و %{count} آخرين'
+        verb_html:
+          zero: '%{start}%{actors} تفاعلوا مع %{title} باستخدام %{end}%{reactions}'
+          one: '%{start}%{actors} تفاعل مع %{title} باستخدام %{end}%{reactions}'
+          two: '%{start}%{actors} تفاعلا مع %{title} باستخدام %{end}%{reactions}'
+          few: '%{start}%{actors} تفاعلوا مع %{title} باستخدام %{end}%{reactions}'
+          many: '%{start}%{actors} تفاعلوا مع %{title} باستخدام %{end}%{reactions}'
+          other: '%{start}%{actors} تفاعلوا مع %{title} باستخدام %{end}%{reactions}'
+        your:
+          article: منشورك
+          comment: تعليقك
+          unknown: محتواك
+      organization:
+        deverification_heading: تم سحب التحقق
+        deverification_html: تم سحب التحقق من %{org} لأننا لم نعد نعثر على رابط يعود إلى صفحة مؤسستك في عنوان URL الذي جرى التحقق منه سابقًا.
+        reverify: إعادة التحقق من مؤسستك
+      organization_invitation:
+        accept: قبول
+        decline: رفض
+        invited_by_html: '%{user} دعاك للانضمام إلى مؤسسة %{org}'
+        invited_html: تمت دعوتك للانضمام إلى مؤسسة %{org}
+        joined: لقد انضممت إلى هذه المؤسسة.
+        pending: إذا قبلت، فستصبح عضوًا في هذه المؤسسة.
+      settings: الإعدادات
+      tag:
+        heading: مرحبًا 👋
+        add_html: أضاف المشرفون الوسم <strong>%{tag}</strong> إلى منشورك %{title}. رأى المشرفون أن هذا الوسم يعبّر عن منشورك.
+        check_html: اطّلع على %{other} فقد تكون أنسب
+        other: وسوم شائعة أخرى
+        reason: 'سبب الإجراء:'
+        remove_html: أزال المشرفون الوسم <strong>%{tag}</strong> من منشورك %{title}. بعض الوسوم لها إرشادات تقديم خاصة، ويحتاج المشرفون إلى تعديل الوسوم لتناسب المجتمع على أفضل وجه.
+        support_html: شكرًا لكونك جزءًا من %{community}! %{email} 🤗
+      subforem:
+        heading: تم نقل منشورك 👋
+        change_html: تم نقل منشورك %{title} تلقائيًا من %{old_community_link} إلى %{new_community_link}.
+        reason: 'سبب النقل:'
+        misc_explanation: هذه مساحتنا للنقاش المفتوح، ويُرحَّب فيها بجميع أنواع المحتوى للمحادثات العامة والتفاعل المجتمعي مما قد لا يناسب مجتمعاتنا الأخرى.
+        explanation_html: يساعد ذلك على ضمان وصول محتواك إلى الجمهور الأنسب داخل شبكتنا والحفاظ على جودة كل مجتمع.
+        support_html: شكرًا لكونك جزءًا من %{community}! %{email} 🤗

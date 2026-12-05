@@ -1,0 +1,212 @@
+---
+ar:
+  views:
+    events:
+      challenge:
+        upcoming: قادمة
+        starts_on: يبدأ في %{date}
+      meta:
+        title: الفعاليات القادمة
+        description: اكتشف الفعاليات الافتراضية والتحديات والبث المباشر والهاكاثونات القادمة.
+      view_on_calendar: عرض في التقويم
+      no_events: لا توجد فعاليات قادمة مجدولة حاليًا. عاود الزيارة قريبًا!
+      nav:
+        all_events: جميع الفعاليات
+        meetups: اللقاءات
+        conferences: المؤتمرات
+      landings:
+        meetup:
+          meta:
+            title: اللقاءات
+            description: اكتشف لقاءات المطورين القادمة والسابقة في المجتمع.
+          heading: اللقاءات
+          subtitle: تواصل مع زملائك المطورين حضوريًا وعبر الإنترنت في لقاءات المجتمع.
+          upcoming_heading: اللقاءات القادمة
+          past_heading: اللقاءات السابقة
+          no_upcoming: لا توجد لقاءات قادمة مجدولة حاليًا. عاود الزيارة قريبًا!
+          view_all_events: عرض جميع الفعاليات
+        conference:
+          meta:
+            title: المؤتمرات
+            description: استكشف مؤتمرات المطورين والقمم والتجمعات المجتمعية القادمة والسابقة.
+          heading: المؤتمرات
+          subtitle: استكشف مؤتمرات المطورين والقمم والتجمعات المجتمعية متعددة الأيام.
+          upcoming_heading: المؤتمرات القادمة
+          past_heading: المؤتمرات السابقة
+          no_upcoming: لا توجد مؤتمرات قادمة مجدولة حاليًا. عاود الزيارة قريبًا!
+          view_all_events: عرض جميع الفعاليات
+      gathering:
+        events: الفعاليات
+        meetups: اللقاءات
+        conferences: المؤتمرات
+        live: مباشر
+        upcoming: قادمة
+        ended: انتهت
+        details: تفاصيل الفعالية
+        dates: التواريخ
+        location: الموقع
+        format: الصيغة
+        host: المضيف
+        register_heading: هل ترغب في الحضور؟
+        register_description: أخبر المنظمين باهتمامك لتصلك تذكيرات الفعالية.
+        visit_website: زيارة موقع الفعالية
+        register_external: التسجيل في الفعالية
+        about_heading: حول هذه الفعالية
+        explore_pages: صفحات الفعالية
+      duration:
+        days:
+          zero: '%{count} يوم'
+          one: يوم واحد
+          two: يومان
+          few: '%{count} أيام'
+          many: '%{count} يومًا'
+          other: '%{count} يوم'
+        hours:
+          zero: '%{count} ساعة'
+          one: ساعة واحدة
+          two: ساعتان
+          few: '%{count} ساعات'
+          many: '%{count} ساعةً'
+          other: '%{count} ساعة'
+        hours_minutes: '%{hours} س %{minutes} د'
+        minutes:
+          zero: '%{count} دقيقة'
+          one: دقيقة واحدة
+          two: دقيقتان
+          few: '%{count} دقائق'
+          many: '%{count} دقيقةً'
+          other: '%{count} دقيقة'
+      stream:
+        live_now: مباشر الآن
+        coming_soon: قريبًا
+        replay_badge: انتهى البث · إعادة العرض
+        replay_short: إعادة العرض
+        theater_mode: وضع المسرح
+        starts_in_label: يبدأ البث المباشر خلال
+        units:
+          days: أيام
+          hours: ساعات
+          minutes: دقائق
+          seconds: ثوانٍ
+        add_to_calendar: إضافة إلى التقويم
+        stream_not_configured_eyebrow: البث قريبًا
+        stream_coming_soon_placeholder: سيظهر مشغّل البث هنا بمجرد نشر رابط البث. سجّل اهتمامك أدناه لتتلقى تذكيرًا عند بدء البث!
+        not_configured: لم يتم إعداد رابط البث.
+        live_chat: الدردشة المباشرة
+        chat_pre_show: دردشة ما قبل العرض
+        share: مشاركة
+        link_copied: تم النسخ!
+        about_session: حول هذه الجلسة
+        duration_label: المدة
+      draft_notice:
+        heading: هذه الفعالية غير منشورة!
+        body: يمكن للمسؤولين فقط رؤية هذه الصفحة.
+        edit: تعديل الفعالية
+      hierarchy:
+        part_of_aria: الفعاليات الأصل
+        part_of: جزء من
+        part_of_inline: جزء من %{title}
+        draft: مسودة
+        view_full_schedule: عرض الجدول الكامل
+        happening_now: يحدث الآن
+        more_live_count:
+          zero: لا توجد جلسات أخرى مباشرة
+          one: جلسة أخرى واحدة مباشرة
+          two: جلستان أخريان مباشرتان
+          few: '%{count} جلسات أخرى مباشرة'
+          many: '%{count} جلسةً أخرى مباشرة'
+          other: '%{count} جلسة أخرى مباشرة'
+        watch_live: مشاهدة البث المباشر
+        join_session: الانضمام إلى الجلسة
+        live_hero_aria: الجلسة المباشرة حاليًا
+        open_full_stream_chat: فتح البث الكامل والدردشة
+        open_session: فتح صفحة الجلسة
+        hosted_by: 'المضيف: %{name}'
+        watch_with_chat: المشاهدة مع الدردشة المباشرة
+        full_schedule_cta:
+          zero: الجدول الكامل (لا توجد جلسات)
+          one: الجدول الكامل (جلسة واحدة)
+          two: الجدول الكامل (جلستان)
+          few: الجدول الكامل (%{count} جلسات)
+          many: الجدول الكامل (%{count} جلسةً)
+          other: الجدول الكامل (%{count} جلسة)
+        also_live_now: مباشرة الآن أيضًا
+        upcoming_hero_aria: الجلسة القادمة التالية
+        up_next: التالية
+        view_session: عرض الجلسة
+        browse_upcoming:
+          zero: لا توجد جلسات قادمة
+          one: استعراض جلسة قادمة واحدة
+          two: استعراض جلستين قادمتين
+          few: استعراض جميع الجلسات القادمة (%{count})
+          many: استعراض جميع الجلسات القادمة (%{count})
+          other: استعراض جميع الجلسات القادمة (%{count})
+        starts_in: يبدأ خلال
+        archive_badge: انتهت الفعالية
+        archive_heading: شاهد الجلسات عند الطلب
+        archive_subtitle:
+          zero: لا توجد جلسات متاحة من هذه الفعالية في أرشيف الجدول.
+          one: جلسة واحدة من هذه الفعالية متاحة في أرشيف الجدول أدناه.
+          two: جلستان من هذه الفعالية متاحتان في أرشيف الجدول أدناه.
+          few: جميع جلسات هذه الفعالية، وعددها %{count}، متاحة في أرشيف الجدول أدناه.
+          many: جميع جلسات هذه الفعالية، وعددها %{count}، متاحة في أرشيف الجدول أدناه.
+          other: جميع جلسات هذه الفعالية، وعددها %{count}، متاحة في أرشيف الجدول أدناه.
+        browse_replays: استعراض الإعادات
+        schedule_heading: الجدول والجلسات
+        sessions_count:
+          zero: لا توجد جلسات
+          one: جلسة واحدة
+          two: جلستان
+          few: '%{count} جلسات'
+          many: '%{count} جلسةً'
+          other: '%{count} جلسة'
+        schedule_subtitle: تُضبط الأوقات تلقائيًا بحسب منطقتك الزمنية المحلية.
+        live_count:
+          zero: لا توجد جلسات مباشرة الآن
+          one: جلسة واحدة مباشرة الآن
+          two: جلستان مباشرتان الآن
+          few: '%{count} جلسات مباشرة الآن'
+          many: '%{count} جلسةً مباشرة الآن'
+          other: '%{count} جلسة مباشرة الآن'
+        upcoming_count:
+          zero: لا توجد جلسات قادمة
+          one: جلسة واحدة قادمة
+          two: جلستان قادمتان
+          few: '%{count} جلسات قادمة'
+          many: '%{count} جلسةً قادمة'
+          other: '%{count} جلسة قادمة'
+        filter_tracks: تصفية الجلسات حسب المسار
+        all_tracks: جميع المسارات
+        live_now_section: مباشر الآن
+        upcoming_section: الجدول القادم
+        past_section:
+          zero: المكتملة والإعادات (0)
+          one: المكتملة والإعادات (1)
+          two: المكتملة والإعادات (2)
+          few: المكتملة والإعادات (%{count})
+          many: المكتملة والإعادات (%{count})
+          other: المكتملة والإعادات (%{count})
+        featured: مميز
+        details: التفاصيل
+        watch_replay: مشاهدة الإعادة
+        recap: عرض الملخص
+        more_from_parent: المزيد من %{title}
+        live_now_inline: مباشر الآن
+      pages:
+        breadcrumbs:
+          challenges: التحديات
+        tabs:
+          nav_label: التنقل في الفعالية
+          overview: نظرة عامة
+          live_stream: البث المباشر
+          challenge_details: تفاصيل التحدي
+          event_details: تفاصيل الفعالية
+          showcase: المعرض
+      event_articles:
+        heading: منشورات من %{event_title}
+        badge: خلاصة الفعالية
+        subtitle: تحديثات ومنشورات نُشرت خصيصًا لهذه الفعالية.
+      community_articles:
+        heading_with_tag: ما يكتب عنه مجتمع %{tag_name}
+        heading: ما يكتب عنه المجتمع
+        explore_tag: 'عرض جميع منشورات #%{tag_name}'

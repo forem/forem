@@ -1,0 +1,131 @@
+---
+ar:
+  views:
+    users:
+      meta:
+        og:
+          title: '%{user} — الملف الشخصي على %{community}'
+      comments_locked_cta:
+        title: هل تريد التواصل مع %{user}؟
+        description: أنشئ حسابًا للتواصل مع %{user}. يمكنك أيضًا تسجيل الدخول أدناه للمتابعة إن كان لديك حساب بالفعل.
+        create_account: إنشاء حساب
+        already_have_an_account: لديك حساب بالفعل؟
+        sign_in: تسجيل الدخول
+      comments:
+        all:
+          zero: كل التعليقات
+          one: كل التعليقات
+          two: كل التعليقات
+          few: كل التعليقات
+          many: كل التعليقات
+          other: كل التعليقات
+        last:
+          zero: التعليقات الأخيرة
+          one: التعليقات الأخيرة
+          two: التعليقات الأخيرة
+          few: التعليقات الأخيرة
+          many: التعليقات الأخيرة
+          other: التعليقات الأخيرة
+        recent: التعليقات الأخيرة
+        view: عرض كل النشاط
+        view_all:
+          zero: عرض كل التعليقات
+          one: عرض كل التعليقات
+          two: عرض كل التعليقات
+          few: عرض كل التعليقات
+          many: عرض كل التعليقات
+          other: عرض كل التعليقات
+        view_last:
+          zero: عرض التعليقات الأخيرة
+          one: عرض التعليقات الأخيرة
+          two: عرض التعليقات الأخيرة
+          few: عرض التعليقات الأخيرة
+          many: عرض التعليقات الأخيرة
+          other: عرض التعليقات الأخيرة
+      github:
+        heading: مستودعات GitHub
+        fork: Fork
+        stars:
+          zero: لا نجوم
+          one: نجمة واحدة
+          two: نجمتان
+          few: '%{count} نجوم'
+          many: '%{count} نجمةً'
+          other: '%{count} نجمة'
+      pin_icon: تثبيت
+      pinned: مثبّت
+      profile_fields:
+        bio:
+          label: نبذة
+          placeholder: نبذة قصيرة...
+        display_email_on_profile: عرض البريد الإلكتروني في الملف الشخصي
+        location:
+          label: الموقع
+          placeholder: هاليفاكس، نوفا سكوشا
+        website:
+          label: رابط الموقع الإلكتروني
+          placeholder: https://yoursite.com
+        education: التعليم
+        currently learning: أتعلّم حاليًا
+        currently hacking on: أعمل حاليًا على
+        available for: متاح لـ
+        skills/languages: المهارات/اللغات
+        work: العمل
+      side:
+        comment:
+          icon: تعليق
+          text:
+            zero: لا توجد تعليقات مكتوبة
+            one: تعليق واحد مكتوب
+            two: تعليقان مكتوبان
+            few: '%{count} تعليقات مكتوبة'
+            many: '%{count} تعليقًا مكتوبًا'
+            other: '%{count} تعليق مكتوب'
+        org: المؤسسات
+        post:
+          icon: منشور
+          text:
+            zero: لم يُنشر أي منشور
+            one: نُشر منشور واحد
+            two: نُشر منشوران
+            few: نُشرت %{count} منشورات
+            many: نُشر %{count} منشورًا
+            other: نُشر %{count} منشور
+        tag:
+          icon: وسم
+          text:
+            zero: لا وسوم متابَعة
+            one: وسم واحد متابَع
+            two: وسمان متابَعان
+            few: '%{count} وسوم متابَعة'
+            many: '%{count} وسمًا متابَعًا'
+            other: '%{count} وسم متابَع'
+      signout:
+        meta:
+          title: تأكيد تسجيل الخروج - %{community}
+        heading: هل تريد تسجيل الخروج؟
+        'yes': تسجيل الخروج
+      block: حظر @%{user}
+      details: تفاصيل الملف الشخصي لـ %{user}
+      dropdown: إجراءات المستخدم
+      email_icon: عنوان البريد الإلكتروني
+      empty: 404 لم يُعثر على النبذة
+      flag: الإبلاغ عن @%{user}
+      follow: متابعة
+      joined:
+        icon: تاريخ الانضمام
+        text_html: انضم في %{date}
+      location_icon: الموقع
+      logo: الصورة الشخصية لـ %{user}
+      more: مزيد من المعلومات عن @%{user}
+      send_pm:
+        code: مدونة السلوك
+        notice_html: يجب على جميع التفاعلات الخاصة الالتزام <b>حتمًا</b> بـ %{code}.
+        placeholder: اكتب رسالتك هنا...
+        submit: إرسال
+      spam: وسم @%{user} كمحتوى مزعج
+      social: موقع %{service}
+      unflag: إلغاء الإبلاغ عن @%{user}
+      unspam: إعادة @%{user} إلى الحالة الجيدة
+      view_admin_profile: عرض الملف الشخصي للمسؤول
+      website: الموقع الشخصي

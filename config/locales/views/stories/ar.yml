@@ -1,0 +1,59 @@
+---
+ar:
+  views:
+    stories:
+      meta:
+        description_tagged: محتوى %{tag} على %{name}
+        page: ' الصفحة %{page}'
+        rss: خلاصة RSS الخاصة بـ %{name}
+      status_placeholder: بماذا تفكر؟
+      status_expanded_placeholder: هل لديك ما تضيفه؟
+      submit: نشر
+      status_hint_html: <strong>المنشورات السريعة</strong> تظهر في الخلاصة ولا تظهر في الإشعارات أو ملفك الشخصي — <a href='/new'>فتح المحرر الكامل</a>
+      heading: المنشورات
+      discuss: '#discuss'
+      follow: متابعة
+      menu:
+        aria_left: زر التنقل السابق
+        aria_right: زر التنقل التالي
+      sort:
+        aria_label: عرض المنشورات حسب
+        aria_tagged: عرض المنشورات الموسومة حسب
+        relevant: الأكثر صلة
+        week: الأسبوع
+        month: الشهر
+        year: السنة
+        infinity: كل الأوقات
+        latest: الأحدث
+        latest_less_filtered: الأحدث (تصفية أقل)
+        signin_html: 👋 <a href="%{path}">سجّل الدخول</a> لتتمكن من فرز المنشورات حسب <strong>الأكثر صلة</strong> أو <strong>الأحدث</strong> أو <strong>الأعلى</strong>.
+        top: الأعلى
+      feed:
+        discover: استكشاف
+        following: المتابَعة
+        curated: المختارة
+        top_this_week: الأعلى هذا الأسبوع
+        top_this_month: الأعلى هذا الشهر
+        top_this_year: الأعلى هذا العام
+        top_this_infinity: الأعلى على مر الزمن
+        no_results:
+          discover:
+            title: لم يُعثر على منشورات
+            description: عد لاحقًا أو أنشئ منشورك الخاص!
+            action_text: إنشاء منشور
+            action_href: /new
+          following:
+            title: لا توجد منشورات من أشخاص تتابعهم
+            description: تابع بعض الأعضاء لترى أحدث منشوراتهم في خلاصتك.
+            action_text: العودة إلى علامة تبويب الاستكشاف
+            action_href: /discover
+          curated:
+            title: لم يُعثر على منشورات مختارة
+            description: عد لاحقًا لترى المنشورات التي فضّلها المجتمع!
+            action_text: العودة إلى علامة تبويب الاستكشاف
+            action_href: /discover
+          default:
+            title: لم يُعثر على منشورات
+            description: عد لاحقًا أو أنشئ منشورك الخاص!
+            action_text: إنشاء منشور
+            action_href: /new

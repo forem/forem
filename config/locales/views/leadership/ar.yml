@@ -1,0 +1,44 @@
+---
+ar:
+  views:
+    leadership:
+      heading: انتقاء المجتمع
+      subtitle: انتقاء المحتوى الجيد، والارتقاء بالمساهمين المتميزين، وإطلاق نقاشات هادفة.
+      icon:
+        leader_alt: منتقي المجتمع
+      nav:
+        aria_label: الأقسام
+        community: اختيارات المجتمع (24 ساعة)
+        yours: اختياراتك
+      allowance:
+        remaining_html: 'المتبقي لديك من اختيارات الجواهر: <strong class="color-base-100">%{count}</strong>.'
+        replenish_note: تتجدد الجواهر عندما تحقق اختياراتك أثرًا في المجتمع ونقاشات هادفة.
+        unlimited_html: لديك اختيارات جواهر <strong class="color-base-100">غير محدودة</strong>.
+        unlimited_note: بصفتك منتقيًا مسؤولًا، لا تُقيَّد اختياراتك للجواهر أبدًا.
+      explainer:
+        heading: كيف يعمل الانتقاء
+        human_touch_title: قوة الانتقاء البشري
+        human_touch_body: تقيس الخوارزميات النقرات، لكن القرّاء من البشر وحدهم يدركون البصيرة الحقيقية والإتقان والفائدة. بصفتك منتقي المجتمع، تُبرز اختياراتك المنشورات عالية القيمة وتساعدها على الظهور عبر المنصة.
+        spark_discussions_title: أشعل النقاش
+        spark_discussions_body: الكتابة الرائعة تحتاج غالبًا إلى بداية للحوار فقط. عندما تختار منشورًا بتعليقات قليلة، اترك ردًا مدروسًا لإطلاق الحوار.
+        principles_title: إرشادات المنتقي
+        principles_body: ركّز على العمق والفائدة والأفكار البنّاءة. ابحث عن مؤلفين جدد واعدين إلى جانب الأصوات الراسخة.
+      sections:
+        community_heading: جواهر المجتمع (آخر 24 ساعة)
+        community_empty: لم تُختر أي جواهر خلال آخر 24 ساعة. كن أول من يختار!
+        yours_heading: الجواهر التي اخترتها
+        yours_empty: لم تختر أي جواهر بعد. تصفّح المجتمع واختر المنشورات أو التعليقات التي تستحق مزيدًا من الاهتمام.
+      cards:
+        picked_by_you: من اختيارك
+        picked_by_user: من اختيار @%{username}
+        comments_count:
+          zero: لا توجد تعليقات
+          one: '%{count} تعليق'
+          two: تعليقان
+          few: '%{count} تعليقات'
+          many: '%{count} تعليقًا'
+          other: '%{count} تعليق'
+        start_discussion: بدء النقاش
+        further_discussion: تعزيز النقاش
+        view_discussion: عرض النقاش
+        comment_on: التعليق على «%{title}»

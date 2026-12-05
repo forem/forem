@@ -1,0 +1,604 @@
+---
+ar:
+  helpers:
+    label:
+      listing:
+        body_markdown: نص المحتوى (Markdown)
+        expires_at: تاريخ انتهاء مخصص
+        location: الموقع
+        organization_id: النشر باسم مؤسسة
+        tag_list: الوسوم
+        title: العنوان
+      organization:
+        name: الاسم
+        slug: اسم المستخدم
+        profile_image: صورة الملف الشخصي
+        twitter_username: اسم مستخدم Twitter
+        github_username: اسم مستخدم GitHub
+        url: عنوان URL للموقع الإلكتروني
+        tag_line: الشعار النصي
+        summary: الملخص
+        location: الموقع
+        email: البريد الإلكتروني للدعم
+        company_size: حجم المؤسسة
+        story: قصتنا
+        tech_stack: التقنيات التي نستخدمها
+        cta_body_markdown: نص المحتوى
+        cta_button_text: نص الرابط
+        cta_button_url: عنوان URL للرابط
+        proof: الإثبات
+      podcast:
+        android_url: عنوان URL لتطبيق Android
+        description: الوصف
+        feed_url: عنوان URL للخلاصة
+        image: الصورة
+        itunes_url: عنوان URL في iTunes
+        main_color_hex: اللون الرئيسي (Hex)
+        overcast_url: عنوان URL في Overcast
+        pattern_image: صورة النمط
+        slug: المعرّف النصي (Slug)
+        soundcloud_url: عنوان URL في Soundcloud
+        title: العنوان
+        twitter_username: اسم مستخدم Twitter
+        website_url: عنوان URL للموقع الإلكتروني
+      response_template:
+        title: العنوان
+        content: نص التعليق (Markdown)
+      user:
+        name: الاسم
+        email: البريد الإلكتروني
+        username: اسم المستخدم
+        profile_image: صورة الملف الشخصي
+      users_notification_setting:
+        email_newsletter: أرسل لي رسائل النشرة الأسبوعية عبر البريد الإلكتروني
+        email_digest_periodic: أرسل لي ملخصًا دوريًا لأفضل المنشورات من وسومي
+        email_tag_mod_newsletter: أرسل لي رسائل نشرة مشرفي الوسوم عبر البريد الإلكتروني
+        email_community_mod_newsletter: أرسل لي رسائل نشرة مشرفي المجتمع عبر البريد الإلكتروني
+        email_comment_notifications: أرسل لي بريدًا إلكترونيًا عندما يرد عليّ أحد في سلسلة تعليقات
+        email_follower_notifications: أرسل لي بريدًا إلكترونيًا عندما يتابعني شخص جديد
+        email_mention_notifications: أرسل لي بريدًا إلكترونيًا عندما يشير إليّ أحد
+        email_badge_notifications: أرسل لي بريدًا إلكترونيًا عندما أحصل على شارة
+        email_unread_notifications: أرسل لي تذكيرات من حين لآخر بوجود إشعارات غير مقروءة في %{community}
+        mobile_mention_notifications: أرسل لي إشعارًا فوريًا عندما يشير إليّ أحد
+        mobile_comment_notifications: أرسل لي إشعارًا فوريًا عندما يرد عليّ أحد في سلسلة تعليقات
+        welcome_notifications: أرسل لي نصائح من حين لآخر لتحسين تجربتي في %{community}
+        email_community_broadcast: أرسل لي رسائل البث الجماعي للمجتمع عبر البريد الإلكتروني
+        mobile_new_follower_notifications: أرسل لي إشعارات فورية عندما يتابعني شخص جديد
+        mobile_unread_notifications: أرسل لي إشعارات فورية عندما تكون لدي إشعارات غير مقروءة في %{community}
+        mod_team_notifications: أرسل لي إشعارات فريق الإشراف
+        reaction_notifications: أرسل إشعارات عندما يتفاعل أحد مع محتواي، مثل التعليقات أو المنشورات
+        mod_roundrobin_notifications: أرسل لي إشعارات عن نشاط الأعضاء الجدد
+      users_setting:
+        feed_url: عنوان URL لخلاصة RSS
+        email_community_broadcast: أرسل لي رسائل البث الجماعي للمجتمع عبر البريد الإلكتروني
+        mobile_new_follower_notifications: أرسل لي إشعارات فورية عندما يتابعني شخص جديد
+        mobile_unread_notifications: أرسل لي إشعارات فورية عندما تكون لدي إشعارات غير مقروءة في %{community}
+        mod_team_notifications: أرسل لي إشعارات فريق الإشراف
+        reaction_notifications: أرسل إشعارات عندما يتفاعل أحد مع محتواي، مثل التعليقات أو المنشورات
+      placeholder:
+        user:
+          name: محمد أحمد
+          email: john.doe@example.com
+          username: johndoe
+          feed_url: https://yoursite.com/feed
+        organization:
+          name: Acme Inc.
+          slug: acmeinc
+          url: https://yoursite.com
+          location: هاليفاكس، نوفا سكوشا
+          email: mail@example.com
+          company_size: '...'
+          story: '...'
+          tech_stack: '...'
+          cta_body_markdown: '...'
+          cta_button_text: زيارة موقع Acme
+          cta_button_url: https://example.com
+          proof: '...'
+        response_template:
+          title: '...'
+      page_entries_info:
+        more_pages:
+          display_entries: عرض %{entry_name} %{from}-%{to} من إجمالي %{count}
+      listing_helper:
+        option:
+          zero: لا توجد خيارات
+          one: '%{count} خيار'
+          two: خياران
+          few: '%{count} خيارات'
+          many: '%{count} خيارًا'
+          other: '%{count} خيار'
+      video:
+        title: العنوان
+        description: الوصف
+        video_url: عنوان URL للفيديو
+        video_source_url_key: مفتاح عنوان URL لمصدر الفيديو
+        video_thumbnail_url: عنوان URL للصورة المصغرة للفيديو
+        video_closed_caption_track_url: عنوان URL لمسار الترجمة النصية للفيديو
+        video_source_url: عنوان URL لمصدر الفيديو
+        video_code: رمز الفيديو
+        video_source: مصدر الفيديو
+        video_embed: تضمين الفيديو
+        video_embed_html: تضمين الفيديو بصيغة HTML
+        video_embed_html_5: تضمين فيديو HTML5
+        video_embed_html_5_with_caption: تضمين فيديو HTML5 مع ترجمة نصية
+        video_embed_html_5_with_caption_and_autoplay: تضمين فيديو HTML5 مع ترجمة نصية وتشغيل تلقائي
+        video_embed_html_5_with_autoplay: تضمين فيديو HTML5 مع تشغيل تلقائي
+        video_embed_html_5_with_caption_and_autoplay_and_loop: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي وتكرار
+        video_embed_html_5_with_autoplay_and_loop: تضمين فيديو HTML5 مع تشغيل تلقائي وتكرار
+        video_embed_html_5_with_caption_and_loop: تضمين فيديو HTML5 مع ترجمة نصية وتكرار
+        video_embed_html_5_with_loop: تضمين فيديو HTML5 مع تكرار
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_muted: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار وكتم الصوت
+        video_embed_html_5_with_autoplay_and_loop_and_muted: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار وكتم الصوت
+        video_embed_html_5_with_caption_and_loop_and_muted: تضمين فيديو HTML5 مع ترجمة نصية، تكرار وكتم الصوت
+        video_embed_html_5_with_loop_and_muted: تضمين فيديو HTML5 مع تكرار وكتم الصوت
+        video_embed_html_5_with_caption_and_autoplay_and_muted: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي وكتم الصوت
+        video_embed_html_5_with_autoplay_and_muted: تضمين فيديو HTML5 مع تشغيل تلقائي وكتم الصوت
+        video_embed_html_5_with_caption_and_muted: تضمين فيديو HTML5 مع ترجمة نصية وكتم الصوت
+        video_embed_html_5_with_muted: تضمين فيديو HTML5 مع كتم الصوت
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_muted_and_controls: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_autoplay_and_loop_and_muted_and_controls: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_caption_and_loop_and_muted_and_controls: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_loop_and_muted_and_controls: تضمين فيديو HTML5 مع تكرار، كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_caption_and_autoplay_and_muted_and_controls: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_autoplay_and_muted_and_controls: تضمين فيديو HTML5 مع تشغيل تلقائي، كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_caption_and_muted_and_controls: تضمين فيديو HTML5 مع ترجمة نصية، كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_muted_and_controls: تضمين فيديو HTML5 مع كتم الصوت وعناصر التحكم
+        video_embed_html_5_with_caption_and_autoplay_and_controls: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي وعناصر التحكم
+        video_embed_html_5_with_autoplay_and_controls: تضمين فيديو HTML5 مع تشغيل تلقائي وعناصر التحكم
+        video_embed_html_5_with_caption_and_controls: تضمين فيديو HTML5 مع ترجمة نصية وعناصر التحكم
+        video_embed_html_5_with_controls: تضمين فيديو HTML5 مع عناصر التحكم
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_controls: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار وعناصر التحكم
+        video_embed_html_5_with_autoplay_and_loop_and_controls: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار وعناصر التحكم
+        video_embed_html_5_with_caption_and_loop_and_controls: تضمين فيديو HTML5 مع ترجمة نصية، تكرار وعناصر التحكم
+        video_embed_html_5_with_loop_and_controls: تضمين فيديو HTML5 مع تكرار وعناصر التحكم
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_loop_and_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_loop_and_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_loop_and_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع تكرار، كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي، كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_muted_and_controls_and_playsinline: تضمين فيديو HTML5 مع كتم الصوت، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_controls_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_controls_and_playsinline: تضمين فيديو HTML5 مع عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_loop_and_controls_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_loop_and_controls_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_loop_and_controls_and_playsinline: تضمين فيديو HTML5 مع تكرار، عناصر التحكم وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_muted_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_loop_and_muted_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_loop_and_muted_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_loop_and_muted_and_playsinline: تضمين فيديو HTML5 مع تكرار، كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_muted_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_muted_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي، كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_muted_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_muted_and_playsinline: تضمين فيديو HTML5 مع كتم الصوت وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية وتشغيل مضمّن
+        video_embed_html_5_with_playsinline: تضمين فيديو HTML5 مع تشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار وتشغيل مضمّن
+        video_embed_html_5_with_autoplay_and_loop_and_playsinline: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_loop_and_playsinline: تضمين فيديو HTML5 مع ترجمة نصية، تكرار وتشغيل مضمّن
+        video_embed_html_5_with_loop_and_playsinline: تضمين فيديو HTML5 مع تكرار وتشغيل مضمّن
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_loop_and_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_loop_and_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_loop_and_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع تكرار، كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_autoplay_and_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_muted_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع كتم الصوت، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_autoplay_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_loop_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_loop_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_loop_and_controls_and_playsinline_and_poster: تضمين فيديو HTML5 مع تكرار، عناصر التحكم، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_loop_and_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_loop_and_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_loop_and_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع تكرار، كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_autoplay_and_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_muted_and_playsinline_and_poster: تضمين فيديو HTML5 مع كتم الصوت، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_autoplay_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_autoplay_and_loop_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تشغيل تلقائي، تكرار، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_autoplay_and_loop_and_playsinline_and_poster: تضمين فيديو HTML5 مع تشغيل تلقائي، تكرار، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_caption_and_loop_and_playsinline_and_poster: تضمين فيديو HTML5 مع ترجمة نصية، تكرار، تشغيل مضمّن وصورة معاينة
+        video_embed_html_5_with_loop_and_playsinline_and_poster: تضمين فيديو HTML5 مع تكرار، تشغيل مضمّن وصورة معاينة
+      admin:
+        user_helper:
+          today: اليوم
+          yesterday: أمس
+          org_join: المؤسسة المنضم إليها
+          org_overflow:
+            zero: '%{count} آخرين'
+            one: '%{count} آخر'
+            two: آخران
+            few: '%{count} آخرين'
+            many: '%{count} آخرين'
+            other: '%{count} آخرين'
+      application_helper:
+        subtitle:
+          week: أسبوع
+          month: شهر
+          year: سنة
+          infinity: ما لا نهاية
+          latest: الأحدث
+        title_text: العنوان
+        follow:
+          text:
+            default: متابعة
+            Organization: متابعة
+            Tag: متابعة
+            User: متابعة
+          aria_label:
+            default: 'متابعة %{type}: %{name}'
+            Organization: 'متابعة المؤسسة: %{name}'
+            Tag: 'متابعة الوسم: %{name}'
+            User: 'متابعة المستخدم: %{name}'
+        app_logo: شعار التطبيق
+        required: مطلوب
+      articles_helper:
+        recently_created: أُنشئ مؤخرًا
+        recently_published: نُشر مؤخرًا
+        most_views: الأكثر مشاهدة
+        most_reactions: الأكثر تفاعلًا
+        most_comments: الأكثر تعليقًا
+        logo: الشعار
+      authentication_helper:
+        email_password: البريد الإلكتروني أو كلمة المرور
+        any_of_those: أيٍّ منها
+        that: ذلك
+        reminder: تذكير
+        invite_only: بالدعوة فقط
+      comments_helper:
+        ama: AMA
+        ask_me_anything: اسألني أي شيء
+        author: الكاتب
+        nbsp_likes_html:
+          zero: '&nbsp;%{count} إعجاب'
+          one: '&nbsp;%{count} إعجاب'
+          two: '&nbsp;إعجابان'
+          few: '&nbsp;%{count} إعجابات'
+          many: '&nbsp;%{count} إعجابًا'
+          other: '&nbsp;%{count} إعجاب'
+      feedback_messages_helper:
+        offender:
+          body: نص الرسالة الموجهة إلى المخالف
+          subject: عنوان الرسالة الموجهة إلى المخالف
+        reporter:
+          body: نص الرسالة الموجهة إلى المُبلِّغ
+          subject: عنوان الرسالة الموجهة إلى المُبلِّغ
+        affected:
+          body: نص الرسالة الموجهة إلى المتأثر
+          subject: عنوان الرسالة الموجهة إلى المتأثر
+      organization_helper:
+        option: خيار
+      rate_limit_checker_helper:
+        day:
+          zero: لا أيام
+          one: '%{count} يوم'
+          two: يومان
+          few: '%{count} أيام'
+          many: '%{count} يومًا'
+          other: '%{count} يوم'
+        general: عام
+        published:
+          title: عنوان النشر
+          description: وصف النشر
+        antispam:
+          title: عنوان مكافحة المحتوى المزعج
+        thing:
+          posts: المنشورات
+          comments: التعليقات
+        update:
+          title: عنوان التحديث
+          description: وصف التحديث
+        upload:
+          title: عنوان الرفع
+          description: وصف الرفع
+        user:
+          title: عنوان المستخدم
+          description: وصف المستخدم
+        follow:
+          title: عنوان المتابعة
+          description: وصف المتابعة
+        reaction:
+          title: عنوان التفاعل
+          description: وصف التفاعل
+        feedback:
+          title: عنوان الملاحظات
+          description: وصف الملاحظات
+        comment:
+          title: عنوان التعليق
+          description: وصف التعليق
+        comment_antispam:
+          title: عنوان مكافحة المحتوى المزعج في التعليقات
+        mention:
+          title: عنوان الإشارة
+          description: وصف الإشارة
+        mention_antispam:
+          title: عنوان مكافحة المحتوى المزعج في الإشارات
+          description: وصف مكافحة المحتوى المزعج في الإشارات
+        mention_hourly:
+          title: عنوان الإشارات في الساعة
+          description: وصف الإشارات في الساعة
+        mention_antispam_hourly:
+          title: عنوان مكافحة المحتوى المزعج في الإشارات في الساعة
+          description: وصف مكافحة المحتوى المزعج في الإشارات في الساعة
+        organization:
+          title: عنوان المؤسسة
+          description: وصف المؤسسة
+        subscription:
+          title: عنوان الاشتراك
+          description: وصف الاشتراك
+        recipient:
+          title: عنوان المستلم
+          description: وصف المستلم
+        confirmation:
+          title: عنوان التأكيد
+          description: وصف التأكيد
+        listing:
+          title: عنوان الإعلان المبوّب
+          description: وصف الإعلان المبوّب
+      settings_helper:
+        novice: مستجد
+        beginner: مبتدئ
+        mid_level: متوسط
+        advanced: متقدم
+        expert: خبير
+      social_link_helper:
+        n_a: غير متاح
+    social_link_helper:
+      n_a: غير متاح
+    placeholder:
+      organization:
+        name: Acme Inc.
+        slug: acmeinc
+        url: https://yoursite.com
+        location: هاليفاكس، نوفا سكوشا
+        email: mail@example.com
+        company_size: '...'
+        story: '...'
+        tech_stack: '...'
+        cta_body_markdown: '...'
+        cta_button_text: زيارة موقع Acme
+        cta_button_url: https://example.com
+        proof: '...'
+      response_template:
+        title: '...'
+      user:
+        name: محمد أحمد
+        email: john.doe@example.com
+        username: johndoe
+        feed_url: https://yoursite.com/feed
+    application_helper:
+      app_logo: شعار التطبيق
+      follow:
+        aria_label:
+          Organization: 'متابعة المؤسسة: %{name}'
+          Tag: 'متابعة الوسم: %{name}'
+          User: 'متابعة المستخدم: %{name}'
+          default: 'متابعة %{type}: %{name}'
+        text:
+          Organization: متابعة
+          Tag: متابعة
+          User: متابعة
+          default: متابعة
+      required: مطلوب
+      subtitle:
+        week: أفضل المنشورات هذا الأسبوع
+        month: أفضل المنشورات هذا الشهر
+        year: أفضل المنشورات هذا العام
+        infinity: جميع المنشورات
+        latest: أحدث المنشورات
+      title_text: '%{title} - %{timeframe}'
+    articles_helper:
+      logo: شعار %{service_name}
+      most_comments: الأكثر تعليقًا
+      most_reactions: الأكثر تفاعلًا
+      most_views: الأكثر مشاهدة
+      recently_created: أُنشئ مؤخرًا
+      recently_published: نُشر مؤخرًا
+    authentication_helper:
+      any_of_those: أيٍّ منها
+      email_password: البريد الإلكتروني وكلمة المرور
+      reminder: استخدمت %{method} في الأصل لمصادقة حسابك، لذا يمكنك استخدام %{dem} — أو إرسال <a href="%{link}" style="color:black">رابط دخول سحري</a> إلى نفسك.
+      that: ذلك لتسجيل الدخول مجددًا إلى %{community}
+      invite_only: لا يمكنك تنفيذ هذا الإجراء حتى تعطّل وضع الدعوة فقط
+    comments_helper:
+      ama: ama
+      ask_me_anything: اسألني أي شيء
+      author: الكاتب
+      nbsp_likes_html:
+        zero: '&nbsp;إعجاب'
+        one: '&nbsp;إعجاب'
+        two: '&nbsp;إعجابان'
+        few: '&nbsp;إعجابات'
+        many: '&nbsp;إعجابًا'
+        other: '&nbsp;إعجاب'
+    feedback_messages_helper:
+      offender:
+        body: 'مرحبًا،
+
+
+          لفت انتباهنا أنك انتهكت مدونة السلوك و/أو شروط الاستخدام في %{community}.
+
+
+          إذا استمر هذا السلوك، فقد نضطر إلى تعليق حسابك في %{community}.
+
+
+          إذا كنت ترى أن هناك خطأً، يرجى الرد على هذا البريد الإلكتروني وسنعيد النظر في الأمر.
+
+
+          فريق %{community}
+
+          '
+        subject: انتهاك مدونة السلوك في %{community}
+      reporter:
+        body: 'مرحبًا،
+
+          شكرًا لإبلاغك عن محتوى قد ينتهك مدونة السلوك في %{community} و/أو شروط الاستخدام. نحن ندرس بلاغك وسنتخذ الإجراء
+
+          المناسب.
+
+          نقدّر مساعدتك في سعينا إلى بناء بيئة إيجابية وشاملة للجميع!
+
+          فريق %{community}
+
+          '
+        subject: بلاغ %{community}
+      affected:
+        body: 'مرحبًا،
+
+
+          لاحظنا بعض التعليقات (كتبها آخرون) على منشورك تنتهك مدونة السلوك في %{community} و/أو شروط الاستخدام. نحن لا نتسامح مطلقًا مع هذا السلوك
+
+          وسنتخذ الإجراء المناسب.
+
+
+          شكرًا لدعمك، ولا تتردد في مراسلتنا عبر البريد الإلكتروني لأي استفسار! نرحب بجميع الملاحظات والأفكار بينما نواصل العمل على بناء مجتمع منفتح وشامل.
+
+
+          فريق %{community}
+
+          '
+        subject: إشعار مجاملة من %{community}
+    listing_helper:
+      option:
+        zero: '%{cl_name} (0 رصيد)'
+        one: '%{cl_name} (%{count} رصيد)'
+        two: '%{cl_name} (رصيدان)'
+        few: '%{cl_name} (%{count} أرصدة)'
+        many: '%{cl_name} (%{count} رصيدًا)'
+        other: '%{cl_name} (%{count} رصيد)'
+    organization_helper:
+      option: '%{org_name} (%{unspent})'
+    rate_limit_checker_helper:
+      day:
+        zero: أيام
+        one: يوم
+        two: يومين
+        few: أيام
+        many: أيام
+        other: أيام
+      general: كم عدد %{thing} التي يمكن لعضو جديد (%{timeframe} أو أقل) إنشاؤها خلال نافذة الإنشاء للأعضاء الجدد؟
+      published:
+        title: الحد من عدد المنشورات المنشأة
+        description: كم عدد المنشورات التي يمكن لأي شخص إنشاؤها خلال نافذة إنشاء المنشورات؟
+      antispam:
+        title: الحد من عدد المنشورات التي ينشئها عضو جديد
+      published_window:
+        title: نافذة إنشاء المنشورات (بالثواني)
+        description: مدة النافذة بالثواني التي يُحتسب خلالها حد إنشاء المنشورات (30 افتراضيًا). الحد الأقصى 86400 (24 ساعة).
+      antispam_window:
+        title: نافذة إنشاء المنشورات للأعضاء الجدد (بالثواني)
+        description: مدة النافذة بالثواني التي يُحتسب خلالها حد المنشورات للأعضاء الجدد (300 افتراضيًا). الحد الأقصى 86400 (24 ساعة).
+      update:
+        title: الحد من عدد التحديثات على المنشور
+        description: كم عدد التحديثات التي يمكن لأي شخص إجراؤها خلال أي فترة مدتها 30 ثانية؟ حدّث وثائق API عند تغييرها.
+      upload:
+        title: الحد من عدد الصور المرفوعة
+        description: كم عدد الصور التي يمكن لأي شخص رفعها خلال أي فترة مدتها 30 ثانية؟
+      api_upload:
+        title: الحد من عدد الصور المرفوعة عبر API
+        description: كم عدد الصور التي يمكن لأي شخص رفعها عبر API خلال نافذة رفع الصور عبر API؟ اضبط القيمة على 0 لتعطيل رفع الصور عبر API.
+      api_upload_window:
+        title: نافذة رفع الصور عبر API (بالثواني)
+        description: مدة النافذة بالثواني لحد رفع الصور عبر API (مثلًا 3600 لساعة واحدة).
+      api_generation:
+        title: الحد من عدد صور الذكاء الاصطناعي المولَّدة عبر API
+        description: كم عدد صور الذكاء الاصطناعي التي يمكن لأي شخص توليدها عبر API خلال نافذة توليد الصور عبر API؟ تُحتسب المحاولات الفاشلة أيضًا. اضبط القيمة على 0 لتعطيل توليد الصور عبر API.
+      api_generation_window:
+        title: نافذة توليد صور الذكاء الاصطناعي عبر API (بالثواني)
+        description: مدة النافذة بالثواني لحد توليد صور الذكاء الاصطناعي عبر API (مثلًا 86400 ليوم واحد).
+      agent_session_presign:
+        title: الحد من عدد عناوين URL لرفع جلسات الوكيل
+        description: كم عدد عناوين URL الموقَّعة مسبقًا لرفع جلسات الوكيل التي يمكن لأي شخص طلبها خلال نافذة رفع جلسات الوكيل؟ اضبط القيمة على 0 لتعطيل رفع النصوص الخام للجلسات.
+      agent_session_presign_window:
+        title: نافذة رفع جلسات الوكيل (بالثواني)
+        description: مدة النافذة بالثواني لحد عناوين URL لرفع جلسات الوكيل (مثلًا 3600 لساعة واحدة).
+      user:
+        title: الحد من عدد التغييرات التي يمكن لأي شخص إجراؤها على حسابه
+        description: كم عدد التغييرات التي يمكن لأي شخص إجراؤها على حساب المستخدم الخاص به خلال أي فترة مدتها 30 ثانية؟
+      follow:
+        title: الحد من عدد الأشخاص الذين يمكن لأي شخص متابعتهم يوميًا
+        description: كم عدد الأشخاص الذين يمكن لأي شخص متابعتهم في اليوم؟
+      reaction:
+        title: الحد من عدد التفاعلات مع منشور أو تعليق
+        description: كم مرة يمكن لأي شخص التفاعل مع منشور أو تعليق خلال أي فترة مدتها 30 ثانية؟
+      feedback:
+        title: الحد من عدد مرات الإبلاغ عن إساءة
+        description: كم مرة يمكن لأي شخص الإبلاغ عن إساءة خلال أي فترة مدتها 5 دقائق؟
+      flag_appeal:
+        title: الحد من عدد الاعتراضات على قرارات الإشراف التي يمكن لأي شخص تقديمها
+        description: كم عدد الاعتراضات على بلاغات الإشراف التي يمكن لأي شخص تقديمها خلال أي فترة مدتها 5 دقائق؟
+      comment:
+        title: الحد من عدد التعليقات المنشأة
+        description: كم عدد التعليقات التي يمكن لأي شخص إنشاؤها خلال نافذة إنشاء التعليقات؟
+      comment_antispam:
+        title: الحد من عدد التعليقات التي ينشئها عضو جديد
+      comment_window:
+        title: نافذة إنشاء التعليقات (بالثواني)
+        description: مدة النافذة بالثواني التي يُحتسب خلالها حد إنشاء التعليقات (30 افتراضيًا). الحد الأقصى 86400 (24 ساعة).
+      comment_antispam_window:
+        title: نافذة إنشاء التعليقات للأعضاء الجدد (بالثواني)
+        description: مدة النافذة بالثواني التي يُحتسب خلالها حد التعليقات للأعضاء الجدد (300 افتراضيًا). الحد الأقصى 86400 (24 ساعة).
+      mention:
+        title: الحد من عدد الإشارات بـ @ في منشور أو تعليق
+        description: كم مرة يمكن لأي شخص الإشارة بـ @ إلى مستخدمين آخرين في منشور أو تعليق؟
+      mention_antispam:
+        title: الحد من عدد الإشارات بـ @ في منشور أو تعليق لدى عضو جديد أو منخفض الثقة
+        description: كم عدد المستخدمين الآخرين الذين يمكن لعضو جديد أو منخفض الثقة الإشارة إليهم بـ @ في منشور أو تعليق واحد؟
+      mention_hourly:
+        title: الحد من عدد الإشارات بـ @ في الساعة
+        description: كم عدد المستخدمين الآخرين الذين يمكن لعضو راسخ الإشارة إليهم بـ @ خلال أي فترة مدتها ساعة واحدة؟
+      mention_antispam_hourly:
+        title: الحد من عدد الإشارات بـ @ في الساعة لدى عضو جديد أو منخفض الثقة
+        description: كم عدد المستخدمين الآخرين الذين يمكن لعضو جديد أو منخفض الثقة الإشارة إليهم بـ @ خلال أي فترة مدتها ساعة واحدة؟
+      listing:
+        title: الحد من عدد الإعلانات المبوّبة المنشأة
+        description: كم عدد الإعلانات المبوّبة التي يمكن لأي شخص إنشاؤها خلال أي فترة مدتها دقيقة واحدة؟
+      organization:
+        title: الحد من عدد المؤسسات المنشأة
+        description: كم عدد المؤسسات التي يمكن لأي شخص إنشاؤها خلال أي فترة مدتها 5 دقائق؟
+      subscription:
+        title: الحد من عدد مرات الاشتراك في وسم Liquid الخاص بالقائمة البريدية
+        description: كم مرة يمكن لأي شخص الاشتراك في قائمة بريدية خلال أي فترة مدتها 30 ثانية؟
+      recipient:
+        title: الحد من عدد الرسائل العامة التي نرسلها
+        description: كم عدد الرسائل الإلكترونية التي يمكننا إرسالها إلى أي شخص خلال أي فترة مدتها دقيقتان؟
+      confirmation:
+        title: الحد من عدد رسائل التأكيد التي نرسلها
+        description: كم مرة يمكننا إرسال رسالة تأكيد إلى أي شخص خلال فترة مدتها دقيقتان؟
+      thing:
+        posts: المنشورات
+        comments: التعليقات
+    settings_helper:
+      advanced: متقدم
+      beginner: مبتدئ
+      expert: خبير
+      mid_level: متوسط
+      novice: مستجد
+    admin:
+      user_helper:
+        today: اليوم، %{date}
+        yesterday: أمس، %{date}
+        org_join: '، '
+        org_overflow:
+          zero: '%{orgs} و %{count} آخرين'
+          one: '%{orgs} و %{count} آخر'
+          two: '%{orgs} وآخران'
+          few: '%{orgs} و %{count} آخرين'
+          many: '%{orgs} و %{count} آخرين'
+          other: '%{orgs} و %{count} آخرين'

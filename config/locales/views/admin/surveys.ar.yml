@@ -1,0 +1,20 @@
+---
+ar:
+  admin:
+    surveys:
+      index:
+        title: إدارة الاستبيانات
+        create: إنشاء استبيان جديد
+        empty: لم يُعثر على استبيانات.
+        table:
+          title: العنوان
+          active: نشط
+          polls_count: الاستطلاعات
+          created_at: تاريخ الإنشاء
+          actions: الإجراءات
+      new:
+        title: استبيان جديد
+      edit:
+        title: تعديل الاستبيان
+      show:
+        title: تفاصيل الاستبيان
