@@ -1,0 +1,33 @@
+---
+ar:
+  devise:
+    failure:
+      invited: لديك دعوة معلّقة، اقبلها لإكمال إنشاء حسابك.
+    invitations:
+      edit:
+        header: تعيين كلمة المرور
+        submit_button: هيا بنا نبدأ
+      invitation_removed: تمت إزالة دعوتك.
+      invitation_token_invalid: رمز الدعوة المقدّم غير صالح!
+      new:
+        header: إرسال دعوة
+        submit_button: إرسال دعوة
+      no_invitations_remaining: لا توجد دعوات متبقية
+      send_instructions: تم إرسال رسالة دعوة إلى %{email}.
+      updated: تم تعيين كلمة المرور بنجاح. لقد سجّلت الدخول الآن.
+      updated_not_active: تم تعيين كلمة المرور بنجاح.
+    mailer:
+      invitation_instructions:
+        accept_instructions: يمكنك قبول الدعوة بالنقر على هذا الرابط
+        accept: قبول الدعوة
+        accept_until: ستنتهي صلاحية هذه الدعوة بعد %{due_date}.
+        hello: مرحبًا
+        ignore: إذا كنت لا ترغب في قبول الدعوة، فيرجى تجاهل هذه الرسالة. لن يتم إنشاء حسابك حتى تفتح الرابط أعلاه وتعيّن كلمة المرور.
+        someone_invited_you: تمت دعوتك للانضمام إلى مجتمع %{community_name} على %{url}.
+        subject: تعليمات الدعوة
+  time:
+    formats:
+      devise:
+        mailer:
+          invitation_instructions:
+            accept_until_format: '%B %d, %Y %I:%M %p'

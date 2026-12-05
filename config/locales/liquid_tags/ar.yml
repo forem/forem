@@ -1,0 +1,213 @@
+---
+ar:
+  liquid_tags:
+    invalid_url_scheme: 'عنوان URL غير صالح لـ ''%{option}'': يُسمح بعناوين http و https فقط'
+    asciinema_tag:
+      invalid_asciinema_id: 'معرّف Asciinema غير صالح: %{id}'
+    blogcast_tag:
+      invalid_blogcast_id: معرّف Blogcast غير صالح
+    bolt_tag:
+      invalid_url: عنوان URL غير صالح لـ Bolt
+    cloud_run_tag:
+      invalid_cloud_run_url: عنوان URL غير صالح لـ Cloud Run
+    codepen_tag:
+      invalid_codepen_url: عنوان URL غير صالح لـ CodePen
+      invalid_options: خيارات غير صالحة
+    codesandbox_tag:
+      invalid_id: 'خطأ CodeSandbox: معرّف غير صالح'
+    comment_tag:
+      invalid_comment: معرّف التعليق أو رابطه غير صالح
+    dotnet_fiddle_tag:
+      invalid_dotnetfiddle_url: عنوان URL غير صالح لـ DotnetFiddle
+    event_tag:
+      not_found: الفعالية غير موجودة
+    descript_tag:
+      invalid_descript_url: عنوان URL غير صالح لـ Descript.
+    gist_tag:
+      invalid_filename: اسم الملف غير صالح
+      invalid_format: 'رابط Gist غير صالح: %{link} يجب أن تتبع الروابط هذه الصيغة: https://gist.github.com/username/gist_id'
+      invalid_gist_link: 'رابط Gist غير صالح: يجب تقديم رابط Gist'
+    git_pitch_tag:
+      invalid_gitpitch_url: عنوان URL غير صالح لـ GitPitch
+    github_tag:
+      github_issue_tag:
+        comment_for: تعليق على
+        commented_on: علّق في
+        invalid_github_issue_pull: رابط مشكلة GitHub أو طلب الدمج أو التعليق غير صالح
+        posted_on: نُشر في
+      github_readme_tag:
+        invalid_options: 'وسم GitHub: خيارات غير صالحة: %{invalid} | الخيارات المدعومة: %{valid}'
+        invalid_github_repository: مسار مستودع GitHub أو عنوان URL الخاص به غير صالح
+    glitch_tag:
+      invalid_glitch_id: معرّف Glitch غير صالح
+      invalid_options: خيارات غير صالحة
+    huggingface_tag:
+      invalid_url: عنوان URL غير صالح لـ Hugging Face Space
+    instagram_tag:
+      invalid_instagram_id: معرّف Instagram غير صالح
+      view_post: عرض هذا المنشور على Instagram
+    js_fiddle_tag:
+      invalid_jsfiddle_url: عنوان URL غير صالح لـ JSFiddle
+      invalid_options: خيارات غير صالحة
+    jsitor_tag:
+      invalid_jsitor_link: رابط JSitor غير صالح. يرجى قراءة دليل المحرر لمزيد من المعلومات
+    kotlin_tag:
+      invalid_kotlin_playground: عنوان URL غير صالح لـ Kotlin Playground
+    link_tag:
+      not_exist: 'المنشور الذي تبحث عنه غير موجود: %{slug}'
+      not_exist_link: 'المنشور الذي تبحث عنه غير موجود: {% link %{slug} %}'
+    liquid_tag_base:
+      invalid_context: سياق غير صالح. لا يمكن استخدام وسم Liquid هذا إلا في %{valid}.
+      no_source_found: لم يُعثر على مصدر
+    listing_tag:
+      invalid_url_or_slug: عنوان URL أو معرّف نصي غير صالح. لم يُعثر على الإعلان المبوّب.
+    livecodes_tag:
+      invalid_livecodes_url: عنوان URL غير صالح لـ LiveCodes
+      invalid_option: 'خيار غير صالح: %{option}. الخيارات المدعومة: height (مثل height=500)'
+    lovable_tag:
+      invalid_url: عنوان URL غير صالح لـ Lovable
+    loom_tag:
+      invalid_loom_url: عنوان URL غير صالح لـ Loom.
+    medium_tag:
+      invalid_link_url: عنوان URL للرابط غير صالح أو غير موجود
+    mux_tag:
+      invalid_mux_url: عنوان URL غير صالح لـ Mux.
+    next_tech_tag:
+      invalid_url: عنوان URL غير صالح لمشاركة Next Tech
+    null_tag:
+      liquid_tag_is_disabled: وسم Liquid#%{tag_name} معطّل
+    organization_tag:
+      invalid_slug: المعرّف النصي للمؤسسة غير صالح
+      invalid_url: عنوان URL غير صالح للمؤسسة
+    page_tag:
+      invalid_page: عنوان URL أو مسار الصفحة غير صالح أو غير موجود
+    parler_tag:
+      invalid_parler_url: عنوان URL غير صالح لـ Parler
+    podcast_tag:
+      invalid_podcast_link: رابط البودكاست غير صالح
+    reddit_tag:
+      invalid_reddit_link: 'رابط Reddit غير صالح: %{url}'
+    replit_tag:
+      invalid_replit_id: عنوان URL لـ Replit أو @user/slug غير صالح
+    legacy_code_tag:
+      invalid_tag: وسم الكود القديم غير صالح
+    slideshare_tag:
+      invalid_slideshare_key: مفتاح Slideshare غير صالح
+    soundcloud_tag:
+      invalid_soundcloud_url: 'عنوان URL غير صالح لـ Soundcloud - جرّب إزالة أي معلمات من العنوان مثل: ''?something=value'''
+    speakerdeck_tag:
+      invalid_speakerdeck_id: معرّف Speakerdeck غير صالح
+    spotify_tag:
+      invalid_spotify_uri: URI أو عنوان URL غير صالح لـ Spotify.
+    stackblitz_tag:
+      invalid_options: خيارات غير صالحة
+      invalid_stackblitz_id: معرّف Stackblitz غير صالح
+    stackery_tag:
+      missing_argument: Stackery - وسيطتا اسم المالك و/أو اسم المستودع مفقودتان
+    stackexchange_tag:
+      post_not_found: 'تعذّر العثور على منشور بهذا المعرّف: {% %{tag} %{input} %}'
+      invalid_id: 'معرّف Stack Exchange غير صالح: {% %{tag} %{input} %}'
+      invalid_site: 'موقع Stack Exchange غير صالح: {% %{tag} %{input} %}'
+    tag_tag:
+      invalid_tag_name: اسم الوسم غير صالح
+    trecs_tag:
+      invalid_trecs_id: 'معرّف تسجيل trecs غير صالح: %{id}'
+    tweet_tag:
+      invalid_twitter_id: معرّف Twitter أو عنوان URL غير صالح
+    twitch_tag:
+      invalid_twitch_id: معرّف Twitch أو المعرّف النصي أو عنوان URL غير صالح
+    twitter_timeline_tag:
+      invalid_url: عنوان URL غير صالح لـ Twitter Timeline
+    unified_embed:
+      tag:
+        invalid_url: قد يحتوي عنوان URL المقدَّم على خطأ مطبعي أو خلل؛ يرجى التحقق منه والمحاولة مرة أخرى
+        not_found: لم يُعثر على عنوان URL المقدَّم؛ يرجى التحقق منه والمحاولة مرة أخرى
+        listings_disabled: الإعلانات المبوّبة معطّلة على Forem هذا؛ لا يمكن تضمين رابط إعلان مبوّب
+        too_many_redirects: أُعيد توجيه الرابط المضمَّن مرات كثيرة جدًا.
+    user_subscription_tag:
+      submit: إرسال
+      submitting: جارٍ الإرسال...
+      subscribed: أنت مشترك بالفعل.
+    warp_tag:
+      invalid_url: عنوان URL غير صالح لـ Warp
+    wikipedia_tag:
+      section_not_found: تعذّر العثور على قسم مقالة Wikipedia - %{input}
+      article_not_found: 'تعذّر العثور على مقالة Wikipedia - %{input}: %{response_detail}'
+      invalid_wikipedia_url: عنوان URL غير صالح لـ Wikipedia
+    agent_session_tag:
+      invalid: 'صيغة agent_session غير صالحة. استخدم: {% agent_session ID %} أو {% agent_session ID start..end %} أو {% agent_session ID slice_name %}'
+      not_found: لم يُعثر على جلسة الوكيل
+      unpublished: يمكن لمالك الجلسة فقط تضمين هذه الجلسة
+    feed_tag:
+      missing_source: 'يتطلب وسم feed مصدرًا واحدًا على الأقل: org أو tag أو tags'
+      invalid_option: خيار غير صالح '%{option}' لوسم feed
+      invalid_org: المؤسسة '%{slug}' غير موجودة
+      invalid_tags: يتطلب خيار tags اسم وسم واحدًا على الأقل
+      invalid_limit: يجب أن تكون قيمة limit بين 1 و 30
+      invalid_sort: 'يجب أن تكون قيمة sort إحدى القيم التالية: recent, reactions, comments, score'
+      invalid_since: يجب أن تكون قيمة since مدة نسبية (مثل 30d) أو تاريخًا (YYYY-MM-DD)
+    row_tag:
+      no_args: لا يقبل وسم row أي وسائط
+    col_tag:
+      invalid_background: 'يجب أن تكون قيمة background إحدى القيم التالية: default, subtle'
+      invalid_option: خيار غير صالح '%{option}' لوسم col
+      invalid_span: يجب أن تكون قيمة span بين 1 و 4
+    org_posts_tag:
+      invalid_slug: المعرّف النصي للمؤسسة غير صالح
+      invalid_option: خيار غير صالح '%{option}' لوسم org_posts
+      invalid_limit: يجب أن تكون قيمة limit بين 1 و 30
+      invalid_sort: 'يجب أن تكون قيمة sort إحدى القيم التالية: recent, reactions, comments, score'
+      invalid_since: يجب أن تكون قيمة since مدة نسبية (مثل 30d) أو تاريخًا (YYYY-MM-DD)
+    org_team_tag:
+      invalid_slug: المعرّف النصي للمؤسسة غير صالح
+      invalid_option: خيار غير صالح '%{option}' لوسم org_team
+      invalid_limit: يجب أن تكون قيمة limit بين 1 و 50
+      invalid_role: 'يجب أن تكون قيمة role إحدى القيم التالية: all, admins, members'
+    netlify_tag:
+      invalid_url: عنوان URL غير صالح لـ Netlify. يجب أن يكون من النمط https://*.netlify.app
+    features_tag:
+      no_args: لا يقبل وسم features أي وسائط
+    feature_tag:
+      missing_title: يتطلب وسم feature الخيار title
+      invalid_icon: 'أيقونة غير صالحة ''%{icon}'' لوسم feature. استخدم رمزًا تعبيريًا أو إحدى القيم التالية: %{valid_icons}'
+    offer_tag:
+      default_button: معرفة المزيد
+    quote_tag:
+      missing_author: يتطلب وسم quote الخيار author
+      invalid_rating: يجب أن تكون قيمة rating بين 1 و 5
+      learn_more: معرفة المزيد
+    quotes_tag:
+      no_args: لا يقبل وسم quotes أي وسائط
+    slide_tag:
+      missing_image: يتطلب وسم slide الخيار image
+      missing_content: 'يتطلب وسم slide واحدًا على الأقل من الخيارات التالية: image أو video أو link'
+    slides_tag:
+      invalid_mode: يجب أن يكون وضع slides إما 'default' أو 'carousel'
+      gallery_label: معرض الوسائط
+      previous: الشريحة السابقة
+      next: الشريحة التالية
+    org_lead_form_tag:
+      not_found: لم يُعثر على نموذج العملاء المحتملين
+      inactive: لم يعد نموذج العملاء المحتملين هذا نشطًا
+      invalid_id: 'معرّف نموذج العملاء المحتملين غير صالح. استخدم: {% org_lead_form ID %}'
+      data_shared: تتم مشاركة اسمك وبريدك الإلكتروني وشركتك ومسمّاك الوظيفي مع هذه المؤسسة.
+      submitting: جارٍ الإرسال...
+      submitted: تم الإرسال
+      already_submitted: أرسلت هذا النموذج في %{date}
+      error: حدث خطأ ما. يرجى المحاولة مرة أخرى.
+      sign_in_required: يرجى تسجيل الدخول لإرسال هذا النموذج.
+      field_name: الاسم
+      field_email: البريد الإلكتروني
+      field_company: الشركة
+      field_job_title: المسمى الوظيفي
+      name_email_required: الاسم والبريد الإلكتروني مطلوبان.
+      wrong_organization: هذا النموذج لا يتبع هذه المؤسسة.
+    org_lead_gate_tag:
+      invalid_id: 'معرّف نموذج العملاء المحتملين غير صالح. استخدم: {% org_lead_gate ID %}...{% endorg_lead_gate %}'
+      sign_in_required: سجّل الدخول بحسابك على %{community} لإرسال هذا النموذج وفتح المحتوى.
+      sign_in: تسجيل الدخول لفتح المحتوى
+      data_shared: تتم مشاركة اسمك وبريدك الإلكتروني واسم المستخدم وشركتك ومسمّاك الوظيفي مع هذه المؤسسة.
+    vimeo_tag:
+      invalid_vimeo_id: معرّف Vimeo غير صالح
+    youtube_tag:
+      invalid_youtube_id: معرّف YouTube أو عنوان URL غير صالح

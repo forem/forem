@@ -1,0 +1,35 @@
+---
+ar:
+  views:
+    editor:
+      meta:
+        title: تعديل المنشور
+      heading:
+        new: منشور جديد
+      create: إنشاء منشور
+      close:
+        icon: إغلاق
+        title: إغلاق المحرر
+      cover_image:
+        add: رفع صورة الغلاف
+        change: تغيير
+      cover_video_link:
+        add: رابط فيديو الغلاف
+        change: تغيير رابط الفيديو
+      edit: تعديل
+      modes: عرض أوضاع المنشور
+      new_title: عنوان المنشور الجديد هنا...
+      preview: معاينة
+      ai_helper:
+        sidecar_title: رفيق %{community_name}
+        title: رفيق %{community_name}
+        greeting: مرحبًا! أنا مساعدك في الكتابة. أعرف إرشادات محرر %{community_name}. هل تحتاج إلى مساعدة في Markdown أو التضمينات أو التنسيق، أو إلى نصيحة حول إرشادات المجتمع وما يُتوقع منك؟
+      video:
+        progress:
+          heading: ⏳ جارٍ ترميز الفيديو ⏳
+          notice_1: ستصلك رسالة بريد إلكتروني عند انتهاء هذه العملية.
+          notice_2: هذا منشور عادي غير منشور. أضف العنوان والوسوم والمحتوى وغيرها، ثم انشره بعد انتهاء معالجة الفيديو.
+        submit_image:
+          button: إرسال التغيير
+          text: 'عنوان URL لصورة المعاينة: '
+          placeholder: عنوان URL للصورة المصغّرة الجديدة

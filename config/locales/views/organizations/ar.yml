@@ -1,0 +1,260 @@
+---
+ar:
+  views:
+    organization_settings:
+      page:
+        heading: صفحة مؤسسة قابلة للتخصيص بالكامل
+        cover_image: صورة الغلاف
+        cover_image_hint: 'نسبة العرض إلى الارتفاع الموصى بها: 8:1 (مثل 1600×200 أو 2400×300)'
+        remove_cover_image: إزالة صورة الغلاف
+        readme: محتوى الصفحة (Markdown)
+        readme_placeholder: 'استخدم Markdown ووسوم Liquid لتخصيص صفحة مؤسستك.
+
+
+          مثال:
+
+          {% org_team your-org-slug %}
+
+          {% org_team your-org-slug limit=5 %}
+
+          {% org_posts your-org-slug %}
+
+          {% org_posts your-org-slug limit=5 sort=reactions min_reactions=10 since=30d %}
+
+          {% org_lead_form 42 %}'
+        default_notice: تستخدم صفحتك حاليًا التخطيط الافتراضي.
+        default_explanation: افتراضيًا، تعرض صفحة مؤسستك أعضاء الفريق وأحدث المنشورات تلقائيًا. إضافة محتوى مخصص أدناه ستستبدل التخطيط الافتراضي بالكامل.
+        default_example_toggle: إظهار مثال لتكرار الصفحة الافتراضية
+        default_example: '## تعرّف على الفريق
+
+          {%% org_team %{slug} %%}
+
+
+          ## أحدث المنشورات
+
+          {%% org_posts %{slug} %%}'
+        save: حفظ الصفحة
+        preview: معاينة
+      pages:
+        show_in_navigation: إظهار في علامات تبويب المؤسسة
+        navigation_hint: تظل الصفحات المخفية قابلة للفتح عبر رابطها.
+        hidden_from_tabs: مخفية من علامات التبويب
+        heading: الصفحات المخصصة
+        new_page: إنشاء صفحة جديدة
+        edit_page: تعديل الصفحة
+        title: العنوان
+        slug: لاحقة المعرّف النصي (Slug)
+        description: الوصف
+        created: تم إنشاء الصفحة بنجاح.
+        updated: تم تحديث الصفحة بنجاح.
+        deleted: تم حذف الصفحة بنجاح.
+        reordered: تم تحديث ترتيب الصفحات.
+        confirm_delete: هل تريد حذف هذه الصفحة؟
+        showcase: Showcase
+        showcase_hint: هذه هي صفحة Showcase الافتراضية.
+        no_pages: لم يتم إنشاء صفحات مخصصة بعد. اضغط «إنشاء صفحة جديدة» للبدء.
+        edit: تعديل
+        manage_pages: إدارة الصفحات
+        description_help: أدر صفحات مؤسستك، بما في ذلك صفحة Showcase الافتراضية.
+        create_heading: إنشاء صفحة جديدة
+        edit_heading: تعديل الصفحة
+        slug_help: أحرف إنجليزية صغيرة وأرقام وشرطات فقط (مثل "about-us").
+        showcase_slug_help: هذه هي صفحة Showcase (الافتراضية)، لذا فإن لاحقة المعرّف النصي ثابتة على "readme".
+        content_label: محتوى الصفحة (Markdown)
+        description_placeholder: وصف قصير لمحركات البحث والمشاركة...
+        cancel: إلغاء
+        your_pages: صفحاتك
+        order_help: استخدم الأسهم لتحديد ترتيب علامات التبويب المخصصة. تبقى Showcase أولًا دائمًا.
+        pinned_first: المثبّتة أولًا
+        reorder: إعادة ترتيب %{title}
+        move_up: نقل إلى الأعلى
+        move_down: نقل إلى الأسفل
+        move_up_title: نقل %{title} إلى الأعلى
+        move_down_title: نقل %{title} إلى الأسفل
+        back_to_pages: رجوع إلى الصفحات
+        embed_section_heading: صفحات HTML المضمّنة (معزولة)
+        embed_section_description: أنشئ أدوات HTML مخصصة وعناصر تفاعلية مضمّنة لا يمكن عرضها إلا داخل تضمينات المنشورات أو Showcase. لأسباب أمنية، تُعزل هذه الصفحات بصرامة داخل iframe معزول دون أي وصول إلى ملفات تعريف الارتباط أو تخزين المتصفح أو بيانات المستخدم.
+        new_embed_page: إنشاء صفحة HTML للتضمين
+        edit_embed_page: تعديل صفحة HTML للتضمين
+        no_embed_pages: لم يتم إنشاء صفحات HTML مضمّنة بعد. اضغط «إنشاء صفحة HTML للتضمين» لبناء أداة تضمين معزولة.
+        embed_only_badge: للتضمين فقط · معزولة
+        embed_slug_help: أحرف إنجليزية صغيرة وأرقام وشرطات فقط (مثل "pricing-calculator"). لا يمكن الوصول إليها مباشرة عبر الرابط؛ التضمين فقط عبر وسم Liquid.
+        embed_content_label: HTML مخصص (معزول)
+        embed_content_placeholder: "<!DOCTYPE html>\n<html>\n  <head>\n    <meta charset=\"utf-8\">\n    <style>\n      body { font-family: system-ui, sans-serif; margin: 16px; }\n    </style>\n  </head>\n  <body>\n    <h2>Interactive Widget</h2>\n    <script>\n      // Runs inside a strictly sandboxed opaque origin (no cookie or user data access)\n    </script>\n  </body>\n</html>"
+        embed_sandbox_notice_title: عزل صارم
+        embed_sandbox_notice_body: يمكن عرض هذه الصفحة فقط عبر إطارات iframe من {% embed ... %} أو {% page ... %}، ولا يمكن فتحها مباشرة في علامة تبويب بالمتصفح. تدعم الصفحة العناصر <style> و<script> والنماذج وروابط target="_blank" المخصصة، بينما تُحظر ملفات تعريف الارتباط وتخزين المتصفح وبيانات مستخدم الصفحة الأصلية حظرًا تامًا.
+        embed_preview_error: تعذّر عرض المعاينة المعزولة حاليًا.
+        embed_usage_label: وسم تضمين Liquid
+      header_cta:
+        heading: زر الدعوة إلى اتخاذ إجراء في الترويسة
+        description: أضف زرًا للدعوة إلى اتخاذ إجراء في ترويسة صفحة مؤسستك. يمكنك إنشاء زر بسيط أو قائمة منسدلة تحتوي على عدة روابط.
+        button_text: نص الزر
+        button_text_placeholder: جرّب منتجنا
+        button_text_help: التسمية التي تظهر على زر الدعوة إلى اتخاذ إجراء في ترويسة صفحة مؤسستك.
+        button_url: رابط الزر (URL)
+        button_url_help: في حالة الزر البسيط، ينتقل الزوار إلى هذا الرابط عند النقر. اتركه فارغًا إذا كنت تستخدم روابط القائمة المنسدلة.
+        button_url_overridden: متجاهَل - روابط القائمة المنسدلة هي المفعّلة.
+        dropdown_links: روابط القائمة المنسدلة (اختياري)
+        dropdown_links_help: أضف عدة روابط لتحويل الزر إلى قائمة منسدلة. يحتاج كل رابط إلى تسمية ورابط URL. عند إضافتها، تُعرض بدلًا من رابط الزر الواحد.
+        link_text_placeholder: تسمية الرابط
+        link_image_placeholder: رابط الصورة (اختياري)
+        add_link: إضافة رابط
+        remove_link: إزالة الرابط
+        save: حفظ زر الترويسة
+      lead_forms:
+        heading: نماذج جمع العملاء المحتملين
+        sidebar_link: نماذج جمع العملاء المحتملين
+        back_to_settings: رجوع إلى الإعدادات
+        create_heading: إنشاء نموذج جديد لجمع العملاء المحتملين
+        form_title: العنوان
+        form_title_placeholder: احصل على نشرتنا الأسبوعية
+        form_description: الوصف
+        form_description_placeholder: اشترك لتصلك أخبار منتجاتنا وإعلاناتنا الأحدث.
+        form_description_help: نص اختياري يظهر فوق زر الإرسال لتوضيح ما يشترك فيه المستخدمون.
+        form_button_text: نص الزر
+        create_button: إنشاء النموذج
+        your_forms: نماذجك
+        status_active: نشط
+        status_inactive: غير نشط
+        submissions_count:
+          zero: لا توجد عمليات إرسال بعد
+          one: عملية إرسال واحدة
+          two: عمليتا إرسال
+          few: '%{count} عمليات إرسال'
+          many: '%{count} عملية إرسال'
+          other: '%{count} عملية إرسال'
+        embed_code: تضمين
+        copy_embed: نسخ كود التضمين
+        download_csv: تنزيل CSV
+        activate: تنشيط
+        deactivate: إلغاء التنشيط
+        delete: حذف
+        confirm_delete: هل تريد حذف نموذج جمع العملاء المحتملين هذا وجميع عمليات الإرسال الخاصة به؟
+        edit: تعديل
+        edit_heading: تعديل نموذج جمع العملاء المحتملين
+        save_button: حفظ التغييرات
+        cancel: إلغاء
+        created: تم إنشاء النموذج بنجاح.
+        updated: تم تحديث النموذج بنجاح.
+        deleted: تم حذف النموذج.
+        activated: تم تنشيط النموذج.
+        deactivated: تم إلغاء تنشيط النموذج.
+        csv:
+          name: الاسم
+          email: البريد الإلكتروني
+          company: الشركة
+          job_title: المسمى الوظيفي
+          username: اسم المستخدم
+          submitted_at: تاريخ الإرسال
+      verification:
+        heading: التحقق
+        description: تحقق من مؤسستك بوضع رابط يعود إلى صفحة مؤسستك في موقعك الإلكتروني. يضيف هذا شارة التحقق إلى ملفك الشخصي.
+        verified: تم التحقق من مؤسستك!
+        verified_on: تم التحقق في %{date}
+        verified_url_html: تم التحقق عبر <a href="%{url}" target="_blank" rel="noopener" class="crayons-link">%{url}</a>
+        website_required: عليك تحديد رابط موقع إلكتروني في تفاصيل ملفك الشخصي قبل أن تتمكن من التحقق من مؤسستك.
+        how_it_works: 'طريقة العمل:'
+        step_1_html: أضف رابطًا إلى صفحة مؤسستك من أي صفحة في موقعك الإلكتروني (<strong>%{url}</strong>)
+        step_2_html: يجب أن يشير الرابط إلى <strong>%{org_url}</strong>
+        step_3: أدخل أدناه رابط URL للصفحة التي تحتوي على الرابط وسنتحقق منه
+        url_label: رابط URL للصفحة المراد التحقق منها
+        url_placeholder: https://%{domain}/about
+        url_help: أدخل رابط URL الكامل لصفحة في موقعك الإلكتروني تحتوي على رابط يعود إلى صفحة مؤسستك.
+        submit: التحقق من المؤسسة
+        domain_mismatch: يجب أن يكون رابط التحقق على النطاق نفسه الذي يوجد عليه رابط موقعك الإلكتروني.
+        url_required: يرجى إدخال رابط URL للتحقق منه.
+        check_started: بدأ التحقق. حدّث هذه الصفحة بعد بضع ثوانٍ لمعرفة النتيجة.
+        status_pending: التحقق قيد التنفيذ. حدّث هذه الصفحة بعد بضع ثوانٍ لمعرفة النتيجة.
+        status_failed: تعذّر التحقق
+        reset_on_domain_change: تغيّر نطاق موقعك الإلكتروني، لذا أُعيد تعيين التحقق. يرجى إعادة التحقق باستخدام النطاق الجديد.
+      sidebar:
+        invitations: الدعوات
+      social_links:
+        heading: روابط التواصل الاجتماعي
+        description: اربط حسابات مؤسستك على وسائل التواصل الاجتماعي. أدخل أسماء المستخدمين أو الروابط الكاملة.
+        save: حفظ روابط التواصل الاجتماعي
+      org_features_upgrade:
+        heading: ميزة مدفوعة
+        cta_fallback: هذه ميزة مدفوعة. تواصل مع فريق الشراكات لدينا لمعرفة المزيد.
+        button_text: معرفة المزيد
+    organizations:
+      dropdown: إجراءات المؤسسة
+      empty: 404 لم يتم العثور على النبذة
+      verified_badge: مؤسسة تم التحقق منها
+      external:
+        icon: أيقونة رابط خارجي
+      follow: متابعة
+      social:
+        twitter: Twitter
+        github: GitHub
+        youtube: YouTube
+        discord: Discord
+        linkedin: LinkedIn
+        instagram: Instagram
+        facebook: Facebook
+        spotify: Spotify
+        twitch: Twitch
+        mastodon: Mastodon
+      header_cta:
+        expand: عرض الخيارات
+      github:
+        icon: شعار GitHub
+      joined:
+        icon: الانضمام
+        text_html: 'تاريخ الانضمام: %{date}'
+      location:
+        icon: الموقع
+      logo: صورة الملف الشخصي لـ %{org}
+      size: الموظفون
+      sponsor:
+        text: راعي المجتمع (%{level}) ❤️
+        level:
+          gold: ذهبي
+          silver: فضي
+          bronze: برونزي
+          tag: الوسوم
+          media: الإعلام
+          devrel: علاقات المطورين
+      stack: التقنيات التي نستخدمها
+      story: قصتنا
+      side:
+        post:
+          icon: منشور
+          text:
+            zero: لا توجد منشورات منشورة
+            one: منشور واحد
+            two: منشوران
+            few: '%{count} منشورات'
+            many: '%{count} منشورًا'
+            other: '%{count} منشور'
+        member:
+          icon: عضو
+          text:
+            zero: لا يوجد أعضاء
+            one: عضو واحد
+            two: عضوان
+            few: '%{count} أعضاء'
+            many: '%{count} عضوًا'
+            other: '%{count} عضو'
+      support: بريد الدعم الإلكتروني
+      team: تعرّف على الفريق
+      all_members: عرض جميع الأعضاء
+      twitter:
+        icon: شعار Twitter
+      cover_image_alt: صورة غلاف %{org}
+      settings_link: إعدادات المؤسسة
+      admin_link: المسؤول
+      showcase: Showcase
+      all_posts: جميع المنشورات
+      confirm_invitation:
+        title: تأكيد دعوة المؤسسة
+        greeting: مرحبًا %{name}!
+        invited_by_html: دعاك <strong>%{inviter_name}</strong> للانضمام إلى <strong>%{organization_name}</strong> كعضو.
+        invited_html: تمت دعوتك للانضمام إلى <strong>%{organization_name}</strong> كعضو.
+        what_is_organization: ما المؤسسة؟
+        organization_explanation: تتيح المؤسسات على %{community} للفرق والمجموعات التعاون ومشاركة المحتوى وبناء حضور جماعي. بصفتك عضوًا، ستتمكن من نشر المنشورات نيابةً عن المؤسسة والتعاون مع فريقك.
+        confirm_button: قبول الدعوة
+        wrong_user: يجب تسجيل الدخول بحساب المستخدم المدعو لتأكيد هذه الدعوة.
+        sign_in_required: يرجى تسجيل الدخول لتأكيد عضويتك في المؤسسة.
+        sign_in_button: تسجيل الدخول
+        invalid_token: رمز الدعوة غير صالح أو منتهي الصلاحية.

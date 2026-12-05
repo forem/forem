@@ -1,0 +1,363 @@
+---
+ar:
+  lib:
+    constants:
+      settings:
+        authentication:
+          allowed:
+            description: هل تريد حصر التسجيل في عناوين بريد إلكتروني معينة؟ (قائمة مفصولة بفواصل)
+            placeholder: dev.to, forem.com, codenewbie.org
+          apple_client:
+            description: رمز "App Bundle" لخدمة المصادقة المُعدّة في Apple Developer Portal
+          apple_key:
+            description: معرّف "Key ID" من خدمة المصادقة المُعدّة في Apple Developer Portal
+          apple_pem:
+            description: مفتاح "PEM" من خدمة المصادقة المُعدّة في Apple Developer Portal
+          apple_team:
+            description: معرّف "Team ID" لحساب Apple Developer الخاص بك
+          blocked:
+            description: هل تريد حظر التسجيل من نطاقات محددة؟ (قائمة مفصولة بفواصل)
+          display_list:
+            description: هل تريد عرض قائمة النطاقات المسموح بها أم إبقاءها خاصة؟
+          facebook_key:
+            description: جزء "App ID" من قسم Basic Settings في صفحة التطبيق على Facebook Developer Portal
+          facebook_secret:
+            description: جزء "App Secret" من قسم Basic Settings في صفحة التطبيق على Facebook Developer Portal
+          forem_key:
+            description: مفتاح Forem
+          forem_secret:
+            description: سر Forem
+          github_key:
+            description: جزء "Client ID" من بوابة GitHub OAuth Apps
+          github_secret:
+            description: جزء "Client Secret" من بوابة GitHub OAuth Apps
+          google_key:
+            description: جزء "Client ID" من صفحة OAuth 2.0 في بوابة Google Cloud Platform
+          google_secret:
+            description: جزء "Client Secret" من صفحة OAuth 2.0 في بوابة Google Cloud Platform
+          google_ios_key:
+            description: معرّف العميل (Client ID) الأصلي لنظام iOS المُعدّ في بوابة Google Cloud Platform
+          google_android_key:
+            description: معرّف العميل (Client ID) الأصلي لنظام Android المُعدّ في بوابة Google Cloud Platform
+          invite_only:
+            description: يمكن للمستخدمين المدعوين عبر البريد الإلكتروني فقط الانضمام إلى هذا المجتمع.
+          new_user_status:
+            description: ما الحالة التي تريد تطبيقها على المستخدمين الجدد؟
+            placeholder: حالة جيدة
+          mlh_key:
+            description: جزء "Application ID" من بوابة تطبيقات MyMLH
+          mlh_secret:
+            description: جزء "Secret" من بوابة تطبيقات MyMLH
+          providers:
+            description: كيف يمكن للمستخدمين تسجيل الدخول؟
+          captcha_provider:
+            label: مزوّد CAPTCHA
+            description: اختر المزوّد المستخدم في نماذج التسجيل بالبريد الإلكتروني وكلمة المرور ونماذج الإبلاغ عن إساءة. تُستخدم مفاتيح المزوّد المحدد فقط.
+          recaptcha_secret:
+            description: أضف المفتاح السري لـ Google reCAPTCHA، ويُستخدم في الإبلاغ عن إساءة
+            placeholder: ما المفتاح السري لـ Google reCAPTCHA؟
+          recaptcha_site:
+            description: أضف مفتاح الموقع لـ Google reCAPTCHA، ويُستخدم في الإبلاغ عن إساءة
+            placeholder: ما مفتاح الموقع لـ Google reCAPTCHA؟
+          require_recaptcha:
+            label: تفعيل CAPTCHA للتسجيل بالبريد الإلكتروني وكلمة المرور
+            description: اشترط CAPTCHA عند التسجيل بالبريد الإلكتروني وكلمة المرور. لا يتحكم مربع الاختيار هذا في CAPTCHA على نماذج الإبلاغ عن إساءة.
+          turnstile_site:
+            label: مفتاح موقع Cloudflare Turnstile
+            description: مفتاح الموقع العام لأداة Cloudflare Turnstile، ويُستخدم في نماذج التسجيل والإبلاغ عن إساءة عند اختيار Turnstile.
+            placeholder: ما مفتاح موقع Cloudflare Turnstile؟
+          turnstile_secret:
+            label: المفتاح السري لـ Cloudflare Turnstile
+            description: المفتاح السري الخاص المستخدم للتحقق من استجابات Cloudflare Turnstile على الخادم.
+            placeholder: ما المفتاح السري لـ Cloudflare Turnstile؟
+          hcaptcha_site:
+            label: مفتاح موقع hCaptcha
+            description: مفتاح الموقع العام لأداة hCaptcha المرئية، ويُستخدم في نماذج التسجيل والإبلاغ عن إساءة عند اختيار hCaptcha.
+            placeholder: ما مفتاح موقع hCaptcha؟
+          hcaptcha_secret:
+            label: المفتاح السري لـ hCaptcha
+            description: المفتاح السري الخاص المستخدم للتحقق من استجابات hCaptcha على الخادم.
+            placeholder: ما المفتاح السري لـ hCaptcha؟
+          twitter_key:
+            description: جزء "API key" من مفاتيح المستهلك في بوابة مطوري Twitter.
+          twitter_secret:
+            description: جزء "API secret key" من مفاتيح المستهلك في بوابة مطوري Twitter.
+        campaign:
+          articles_approval:
+            placeholder: هل تظهر قصص الحملة في الشريط الجانبي بعد الموافقة عليها؟
+          articles_expiry:
+            description: يحدد مدة صلاحية المنشورات (بالأسابيع) المعروضة في الشريط الجانبي للحملة
+          call_to_action:
+            description: يملأ هذا النص زر الدعوة إلى اتخاذ إجراء في الشريط الجانبي للحملة
+            placeholder: شارك مشروعك
+          display_name:
+            description: يُعرض هذا النص للإشارة إلى الحملة في العناوين وغيرها.
+            placeholder: حملتي الرائعة
+          featured:
+            description: المنشورات التي تحمل هذه الوسوم ستُعرض في الشريط الجانبي للحملة (مفصولة بفواصل، أحرف فقط)
+            placeholder: 'قائمة وسوم الحملة: مفصولة بفواصل، أحرف فقط، مثل shecoded,theycoded'
+          hero_html:
+            description: اسم HtmlVariant الخاص بالبانر الرئيسي (Hero)
+          sidebar_enabled:
+            placeholder: هل الشريط الجانبي للحملة مفعّل أم لا
+          sidebar_image:
+            placeholder: يُستخدم في أعلى الشريط الجانبي للحملة
+          url:
+            description: https://url.com/lander
+            placeholder: عنوان URL الذي ستشير إليه صورة الشريط الجانبي للحملة
+        community:
+          copyright:
+            description: يُستخدم لتحديد سنة بدء مجتمع Forem هذا.
+          description:
+            description: يُستخدم في وسوم meta description وغيرها.
+            placeholder: مجتمع رائع من أشخاص لطفاء ومرحّبين.
+          emoji:
+            description: يُستخدم في وسوم العنوان عبر الموقع بجانب اسم المجتمع
+          member:
+            description: يحدد ما يُسمّى به العضو، مثل مطوّر أو هاوٍ وغير ذلك.
+            placeholder: مستخدم
+          name:
+            description: يُستخدم اسمًا أساسيًا لـ Forem الخاص بك، مثل DEV أو DEV Community أو The DEV Community وغيرها.
+            placeholder: Forem جديد
+          staff:
+            description: حساب يعمل بصفة «طاقم» آلي، ويُستخدم أساسًا في منشور الترحيب.
+          tagline:
+            description: يُستخدم في نافذة إنشاء الحساب.
+            placeholder: نحن مكان يشارك فيه المبرمجون ويواكبون الجديد وينمّون مسيرتهم المهنية.
+        general:
+          ahoy_tracking:
+            description: تتبّع الزيارات والأحداث — تُخزَّن البيانات في قاعدة بياناتك. يلزم إعادة التشغيل لتصبح تغييرات هذا الإعداد سارية.
+          customerio_cdp_enabled:
+            description: المفتاح الرئيسي لإرسال أحداث تسجيل المستخدمين وتحديث الملفات الشخصية إلى Customer.io CDP (مزامنة DEV إلى MLH Core). يُتحكم في الطرح لكل حساب بشكل منفصل عبر علامة الميزة dev_core_user_sync.
+          billboard_enabled_countries:
+            description: الدول التي يمكن للوحات الإعلانية استهدافها جغرافيًا. انقر على دولة محددة لتفعيل الاستهداف أو تعطيله على مستوى أدنى من الدولة.
+          contact_email:
+            description: يُستخدم لروابط التواصل. يرجى تقديم عنوان بريد إلكتروني يمكن للمستخدمين التواصل معك أو مع فريقك عبره.
+          credit:
+            large:
+              description: سعر شراء رصيد كبير (من 100 إلى 999 وحدة).
+            medium:
+              description: سعر شراء رصيد متوسط (من 10 إلى 99 وحدة).
+            small:
+              description: سعر شراء رصيد صغير (أقل من 10 وحدات).
+            xlarge:
+              description: سعر شراء رصيد كبير جدًا (1000 وحدة أو أكثر).
+          favicon:
+            description: يُستخدم كأيقونة الموقع (favicon)
+          ga_tracking:
+            description: معرّف تتبع Google Universal Analytics، مثل UA-XXXXXXXX-1
+          ga_analytics_4:
+            description: معرّف القياس في Google Analytics 4، مثل G-XXXXXXXXX
+          cookie_banner_user_context:
+            description: يُستخدم لتحديد ما إذا كان يجب عرض شريط ملفات تعريف الارتباط بحسب سياق المستخدم (أي مسجّل الدخول أم لا)
+          coolie_banner_platform_context:
+            description: يُستخدم لتحديد ما إذا كان يجب عرض شريط ملفات تعريف الارتباط بحسب المنصة (أي الويب أو الجوال)
+          hashtag:
+            description: يُستخدم كوسم (هاشتاغ) المجتمع على Twitter
+            placeholder: '#DEVCommunity'
+          health:
+            description: يُستخدم للمصادقة مع نقاط نهاية فحص الصحة لديك.
+            placeholder: رمز آمن
+          logo_png:
+            description: يُستخدم شعارًا ثانويًا في أماكن مثل نوافذ تسجيل الدخول وصفحات الإعداد الأولي وأيقونات Apple touch. يُوصى بحد أدنى 512x512px
+          logo_svg:
+            description: هذا هو الشعار المستخدم حاليًا في أعلى صفحة Forem الخاص بك. لكنه سيُهمَل بعد الإصدار لصالح الشعار أعلاه.
+          mailchimp_api:
+            description: مفتاح API المستخدم لربط حساب Mailchimp. يوجد في لوحة إدارة Mailchimp
+          mailchimp_mod:
+            description: معرّف النشرة البريدية لمشرفي المجتمع
+          mailchimp_news:
+            description: معرّف النشرة البريدية الرئيسية، ويُعرف أيضًا بمعرّف الجمهور (Audience ID)
+          mailchimp_tag_mod:
+            description: معرّف النشرة البريدية لمشرفي الوسوم
+          main_social:
+            description: يُستخدم صورةً رئيسية في الشبكات الاجتماعية وفي OpenGraph. النسبة الموصى بها 16:9 (600x337px، 1200x675px)
+          mascot_image:
+            description: تُستخدم صورةً للتميمة.
+          mascot_user:
+            description: حساب التميمة
+          meta_keywords:
+            description: 'قائمة الكلمات المفتاحية الصالحة: مفصولة بفواصل، أحرف فقط، مثل engineering, development'
+          onboarding_newsletter_content:
+            description: استخدم هذا الحقل لتحديد العنوان والعنوان الفرعي لخطوة عرض النشرة البريدية. اجعله موجزًا.
+            placeholder: يمكنك ضبط الصورة والعنوان والعنوان الفرعي عبر Markdown
+          onboarding_newsletter_opt_in_head:
+            description: عنوان مربع اختيار النشرة البريدية
+            placeholder: 'مثال: نعم، اشترك بي في النشرة البريدية الأسبوعية'
+          onboarding_newsletter_opt_in_subhead:
+            description: العنوان الفرعي لمربع اختيار النشرة البريدية
+            placeholder: 'مثال: كن مطمئنًا، فنحن نحترم خصوصيتك. لن يُستخدم بريدك الإلكتروني إلا لنشرتنا البريدية ولن يُشارك مع أحد.'
+          geos_with_allowed_anonymous_tracking:
+            description: الدول أو المناطق (مثل US، CA، US-CA) التي يُمنح فيها الزوار غير المسجلين معرّفًا مجهولًا في متصفحهم مع سجل بالوسوم التي يقرؤونها، لنتمكن من تقديم محتوى أفضل لهم. أدرج فقط الأماكن التي يُسمح فيها بتخزين ذلك دون موافقة مسبقة (ولا تشمل مثلًا الاتحاد الأوروبي أو المملكة المتحدة). إذا استُخدمت هذه البيانات للإعلانات، فيجب أن يكون ذلك مسموحًا به للإعلان هناك و/أو أن يعمل مع شريط ملفات تعريف الارتباط لديك. اتركه فارغًا لإيقافه في كل مكان.
+            placeholder: رموز دول أو مناطق مفصولة بفواصل، مثل US,CA
+          geos_with_allowed_default_email_opt_in:
+            description: قائمة الدول التي يسمح فيها المسؤول بالاشتراك الافتراضي في رسائل البريد الإلكتروني
+            placeholder: 'قائمة الدول الصالحة: مفصولة بفواصل، أحرف فقط، مثل US,CA'
+          payment:
+            description: 'يُستخدم لتحقيق الدخل عبر الويب على مستوى الموقع. راجع: https://github.com/forem/forem/pull/6345'
+          periodic:
+            description: يحدد وتيرة إرسال ملخصات البريد الإلكتروني الدورية (بالأيام)
+          sidebar:
+            description: يحدد الوسوم المعروضة في الشريط الجانبي للصفحة الرئيسية
+            placeholder: قائمة وسوم صالحة مفصولة بفواصل، مثل help,discuss,explainlikeimfive,meta
+          stripe_api:
+            description: 'مفتاح Stripe السري لاستقبال المدفوعات. راجع: https://stripe.com/docs/keys'
+          stripe_key:
+            description: 'مفتاح Stripe العام لاستقبال المدفوعات. راجع: https://stripe.com/docs/keys'
+          tags:
+            description: يحدد الوسوم المقترحة على المستخدمين الجدد أثناء الإعداد الأولي (مفصولة بفواصل، أحرف فقط)
+            placeholder: 'قائمة وسوم صالحة: مفصولة بفواصل، أحرف فقط، مثل beginners,javascript,ruby,swift,kotlin'
+          display_sidebar_onboarding_checklist:
+            description: عرض قائمة مهام الإعداد الأولي في الشريط الجانبي للمستخدمين الجدد الذين لم يكملوا جميع الخطوات.
+          enable_agent_sessions:
+            description: تفعيل ميزة جلسات الوكيل لرفع نصوص جلسات وكلاء البرمجة وتضمينها.
+          enable_ai_disclosure:
+            description: السماح للمؤلفين بالإفصاح عن استخدام أدوات الذكاء الاصطناعي عند نشر المنشورات أو تعديلها.
+          limit_post_creation_to_admins:
+            description: يمكن للمسؤولين فقط إنشاء منشورات جديدة (بما في ذلك نيابةً عن مؤسسة)؛ ولا يزال بإمكان مؤلفيها تعديل المسودات الموجودة ونشرها، ويمكن للأعضاء الآخرين التفاعل مع المنشورات والتعليق عليها.
+            cache_expiry_note:
+              zero: 'ملاحظة: قد لا تستغرق تغييرات الواجهة أي وقت لتسري على جميع الأعضاء بسبب التخزين المؤقت.'
+              one: 'ملاحظة: قد تستغرق تغييرات الواجهة حتى %{count} دقيقة لتسري على جميع الأعضاء بسبب التخزين المؤقت.'
+              two: 'ملاحظة: قد تستغرق تغييرات الواجهة حتى دقيقتين لتسري على جميع الأعضاء بسبب التخزين المؤقت.'
+              few: 'ملاحظة: قد تستغرق تغييرات الواجهة حتى %{count} دقائق لتسري على جميع الأعضاء بسبب التخزين المؤقت.'
+              many: 'ملاحظة: قد تستغرق تغييرات الواجهة حتى %{count} دقيقةً لتسري على جميع الأعضاء بسبب التخزين المؤقت.'
+              other: 'ملاحظة: قد تستغرق تغييرات الواجهة حتى %{count} دقيقة لتسري على جميع الأعضاء بسبب التخزين المؤقت.'
+          appeal_auto_unflag_threshold:
+            description: الحد الأدنى لدرجة ثقة الذكاء الاصطناعي (من 0.0 إلى 1.0) المطلوبة للموافقة تلقائيًا على اعتراض عندما يوصي الذكاء الاصطناعي بـ auto_unflag (ينطبق فقط على القيود الآلية، وليس على حظر المشرفين البشر أبدًا). اضبطه فوق 1.0 (مثل 1.01) لتعطيل إلغاء الإبلاغ التلقائي وتحويل كل اعتراض إلى مراجعة بشرية.
+          agent_pages_enabled:
+            description: المفتاح الرئيسي لتقديم صفحات الوكيل بصيغة Markdown أو HTML مبسّط لوكلاء المستخدم من الذكاء الاصطناعي المفعّلين. اتركه غير محدد لإبقاء كل حركة الوكلاء الفعلية دون تغيير أثناء الاختبار عبر ?agent_view=1.
+          agent_pages_preview_enabled:
+            description: السماح بمعاينة نسخة الوكيل من أي صفحة عامة بإلحاق ?agent_view=1 (Markdown) أو ?agent_view=md أو ?agent_view=html (HTML مبسّط) أو ?agent_view=auto. تحمل استجابات المعاينة noindex ولا تسجّل أبدًا مرات ظهور اللوحات الإعلانية.
+          agent_pages_enabled_user_agents:
+            description: حدّد رموز User-Agent لوكلاء الذكاء الاصطناعي لطرحها تدريجيًا. لا تُوجَّه إلى صفحات الوكيل سوى الوكلاء المحددة عند تفعيل المفتاح الرئيسي. تتم المزامنة مباشرة مع Fastly forem_agent_routing Edge Dictionary عند الحفظ.
+          agent_pages_custom_user_agents:
+            description: رموز User-Agent مخصصة مفصولة بفواصل للاختبار أو للوكلاء الجدد غير الموجودين في القائمة المدمجة. تُطابَق كسلاسل فرعية غير حساسة لحالة الأحرف في Rails، وكسلاسل User-Agent بأحرف صغيرة مطابقة تمامًا في Fastly Edge Dictionary.
+            placeholder: 'مثال: MyTestAgent/1.0, custom-agent'
+          agent_pages_html_user_agents:
+            description: رموز وكلاء مفصولة بفواصل تتلقى HTML مبسّطًا بدلًا من Markdown عندما لا ترسل Accept text/markdown صراحةً.
+            placeholder: 'مثال: google-agent, google-notebooklm, google-gemini-app'
+          agent_pages_allowed_path_prefixes:
+            description: بادئات مسارات URL اختيارية مفصولة بفواصل لحصر الطرح الفعلي للوكلاء في جزء من الموقع (مثل /t/javascript، /ben/). اتركه فارغًا للسماح بجميع الصفحات العامة المدعومة.
+            placeholder: 'مثال: /t/, /ben/'
+          agent_pages_ad_mode:
+            description: يتحكم فيما إذا كانت صفحات الوكيل تُدرج لوحات Forem Agent الإعلانية الأصلية (agent_post / agent_page)، أو تستدعي مزوّد قرار خارجيًا اختياريًا، أو تجمع بين الاثنين مع بديل احتياطي، أو تُعرض دون إعلانات.
+          agent_pages_billboard_insert_after_paragraph:
+            description: عدد فقرات المتن التي تُدرج بعدها اللوحات الإعلانية المضمّنة للوكيل (0 تُدرجها في أعلى المتن؛ وإذا كان في الصفحة فقرات أقل فتُدرج في نهاية المتن).
+          agent_pages_external_decision_url:
+            description: نقطة نهاية HTTPS اختيارية لواجهة API خارجية لقرارات إعلانات الوكيل مستقلة عن المزوّد (POST JSON). اتركها فارغة عند استخدام لوحات Forem الأصلية فقط.
+          agent_pages_external_confirm_url:
+            description: نقطة نهاية HTTPS اختيارية لتأكيدات تسليم مرات الظهور بشكل غير متزامن (POST {"impression_ids":[...]} عبر Sidekiq).
+          agent_pages_external_decision_timeout_ms:
+            description: أقصى مدة بالمللي ثانية لانتظار استجابة واجهة API لقرارات خارجية قبل التجاوز وإكمال العرض (fail open) (25-2000ms؛ يُوصى بـ 150ms).
+          agent_pages_external_provider_name:
+            description: معرّف اختياري يُرسَل في ترويسات الاستجابة X-Forem-Agent-Ad-Source عندما يقدّم مزوّد قرار خارجي إعلانًا.
+          video:
+            description: المفتاح السري المستخدم للسماح بترميز فيديو AWS عبر VideoStatesController
+        rate_limit:
+          new_days:
+            description: عدد الأيام التي يُعدّ فيها المستخدم جديدًا. القيمة الافتراضية 3 أيام، ويمكنك تعطيل ذلك بالكامل بإدخال 0.
+          spam:
+            description: عبارات فردية (غير حساسة لحالة الأحرف) تُطلق تنبيهات المحتوى المزعج، مفصولة بفواصل.
+            placeholder: سيارات مستعملة قربك، حيل بوكيمون غو
+          content_spec:
+            description: وصف داخلي للمحتوى الذي يُعدّ عمومًا «ضمن الموضوع» — كن وصفيًا جدًا لتمييزه بأفضل شكل عن المجتمعات الأخرى..
+            placeholder: 'مثال: «مكان للمطورين لمشاركة أعمالهم وطرح الأسئلة والتعلم من بعضهم بعضًا.... لكن بصياغة أطول وأكثر تحديدًا»'
+          expanded_advisement_spec:
+            description: إرشادات ونصائح مفصّلة تُقدَّم إلى محرّر الذكاء الاصطناعي عند مساعدة المستخدمين فيما يخص المحتوى الناجح جدًا أو المرغوب فيه.
+            placeholder: 'مثال: «حاول تشجيع المستخدمين على مشاركة مقتطفات الشيفرة والحديث عن تحدياتهم الهندسية، وابتعد عن المحتوى الترويجي العام...»'
+        smtp:
+          address:
+            description: عنوان خادم البريد البعيد
+            placeholder: 'مثال: smtp.gmail.com'
+          authentication:
+            description: إذا كان خادم البريد لديك يتطلب مصادقة، فعليك تحديد نوع المصادقة هنا
+            placeholder: 'مثال: plain أو login أو cram_md5'
+          domain:
+            description: إذا كنت بحاجة إلى تحديد نطاق HELO، يمكنك فعل ذلك هنا
+          password:
+            description: إذا كان خادم البريد لديك يتطلب مصادقة، فانسخ كلمة المرور من خادمك
+          port:
+            description: المنفذ الذي يعمل عليه خادم البريد لديك
+            placeholder: '25'
+          user_name:
+            description: إذا كان خادم البريد لديك يتطلب مصادقة، فانسخ اسم المستخدم من خادمك
+          from_email:
+            description: عنوان البريد الإلكتروني الذي تُرسل منه الرسائل
+          reply_to:
+            description: عنوان البريد الإلكتروني الذي يمكن للمستخدمين الرد عليه
+        user_experience:
+          default_font:
+            description: يحدد خط القراءة الافتراضي (يمكن للمستخدمين المسجلين تغييره من إعدادات تجربة الاستخدام لديهم)
+          default_locale:
+            description: يحدد اللغة والتوطين الافتراضيين لـ Forem (حاليًا في مرحلة تجريبية بيتا)
+          feed_strategy:
+            description: 'يحدد نهج خوارزمية الخلاصة الرئيسية الذي يتبعه التطبيق: basic أو large_forem_experimental (ولا يُستخدم إلا للمجتمعات التي تضم أكثر من 10 آلاف عضو)'
+            placeholder: basic
+          feed_style:
+            description: يحدد الخلاصة الافتراضية التي يراها المستخدمون (محتوى غني، أكثر بساطة، وغير ذلك)
+            placeholder: basic أو rich أو compact
+          cover_image_height:
+            description: يحدد ارتفاع صور الغلاف بالنسبة إلى عرض 1000px
+            placeholder: '420'
+          cover_image_fit:
+            description: يحدد استراتيجية اقتصاص صور الغلاف
+            placeholder: crop, limit
+          feed_lookback_days:
+            description: يحدد المدى الزمني الذي تبحث فيه الخلاصة عن المنشورات الجديدة (بالأيام)
+            placeholder: '10'
+          feed_config_sticky_hours:
+            label: مدة ثبات الخلاصة (بالساعات)
+            description: المدة التي تبقى فيها إعدادات الخلاصة الرئيسية مخصصة للعضو. اضبطها على 0 لتعطيل الخلاصات الثابتة.
+          feed_config_sticky_percentage:
+            label: نسبة حركة الخلاصة الثابتة (%)
+            description: نسبة تحميلات الخلاصة الرئيسية التي تستخدم الإعدادات المخصصة. تستخدم التحميلات الأخرى الاختيار العادي. اضبطها على 0 لتعطيل الخلاصات الثابتة.
+          feed_config_repeat_visit_minutes:
+            label: الفاصل بين زيارات الخلاصة الرئيسية المتكررة (بالدقائق)
+            description: الحد الأدنى للوقت بين الزيارات المرئية المحتسبة للخلاصة الرئيسية المخصصة (بحد أقصى 20 زيارة متكررة لكل تخصيص). تضيف كل عودة نقرة واحدة (1.5 لإعدادات المستخدمين المحترفين) إلى درجة نجاحها؛ ولا تُحتسب أول زيارة مرئية.
+          feed_repeat_visits:
+            label: زيارات الخلاصة الرئيسية المتكررة
+          home_feed:
+            description: الحد الأدنى من الدرجة اللازمة لظهور المنشور في الصفحة الرئيسية لغير المسجلين.
+          index_minimum_date:
+            description: الحد الأدنى للتاريخ اللازم لفهرسة المنشور في محركات البحث (طابع Unix الزمني).
+          index_minimum_score:
+            description: الحد الأدنى من الدرجة اللازمة لفهرسة المنشور في محركات البحث.
+          primary_hex:
+            description: يحدد خلفية/حدود الأزرار وغيرها. يجب أن يكون داكنًا بما يكفي ليتباين مع النص الأبيض.
+          tag_feed:
+            description: الحد الأدنى من الدرجة اللازمة لظهور المنشور في صفحة الوسم الافتراضية.
+          head_content:
+            description: محتوى يُلحق بنهاية وسم head في كل صفحة (تحذير — سيُخزَّن مؤقتًا ضمن طلب الصفحة بشكل غير متساوٍ. تابع بحذر).
+            placeholder: اتركه فارغًا إذا كنت لا تريد إضافة أي شيء.
+          bottom_of_body_content:
+            description: محتوى يُلحق بنهاية وسم body في كل صفحة (تحذير — سيُخزَّن مؤقتًا ضمن طلب الصفحة بشكل غير متساوٍ. تابع بحذر).
+            placeholder: اتركه فارغًا إذا كنت لا تريد إضافة أي شيء.
+    sub_permissions:
+      admin:
+        full_access: وصول كامل
+        granted_restricted: تم منح %{username} وصول مسؤول مقيّدًا إلى %{resource}
+        restricted: مقيّد
+        restricted_hint: المنح المقيّدة لا تتيح إلا ما هو محدد أدناه. تبدأ الصلاحيات الفرعية المضافة لاحقًا غير محددة.
+        save: حفظ الصلاحيات الفرعية
+        summary: الصلاحيات الفرعية
+        updated: تم تحديث الصلاحيات الفرعية لـ %{resource} للمستخدم %{username}
+      baseline_hints:
+        billboard: مسموح دائمًا حتى مع التقييد — إنشاء المسودات غير المعتمدة وتعديلها، وحذف المسودات غير المعتمدة، وإلغاء نشر اللوحات الإعلانية المنشورة أو إلغاء اعتمادها.
+      clause_descriptions:
+        billboard:
+          approve: وضع علامة على اللوحات الإعلانية بأنها معتمدة للعرض.
+          modify_approved: تعديل خصائص اللوحات الإعلانية المعتمدة بالفعل أو حذفها.
+          publish: تفعيل اللوحات الإعلانية لتظهر للأعضاء.
+      clauses:
+        billboard:
+          approve: اعتماد اللوحات الإعلانية
+          modify_approved: تغيير اللوحات الإعلانية المعتمدة ولوحات الفعاليات الإعلانية أو حذفها
+          publish: نشر اللوحات الإعلانية
+      errors:
+        malformed: الصلاحيات الفرعية لـ %{resource} ليست بصيغة معروفة.
+        missing: 'وصول المسؤول الخاص بك إلى %{resource} لا يتضمن: %{clauses}.'
+        mode_required: اختر وصولًا كاملًا أو مقيّدًا.
+        no_grant: لا يملك المستخدم وصول مسؤول إلى %{resource} لتقييده.
+        not_configurable: لا توجد صلاحيات فرعية لوصول المسؤول إلى %{resource}.
+        unknown_clauses: 'صلاحيات فرعية غير معروفة لـ %{resource}: %{clauses}.'
+        unsupported_version: الصلاحيات الفرعية لـ %{resource} تستخدم إصدارًا غير مدعوم.

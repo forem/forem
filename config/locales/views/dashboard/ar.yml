@@ -1,0 +1,361 @@
+---
+ar:
+  views:
+    dashboard:
+      gems:
+        heading: لوحة التحكم » الجواهر
+        icon: جوهرة
+        balance:
+          unlimited: لديك عدد غير محدود من الجواهر لمنحها
+          leader:
+            zero: لا تملك أي جواهر لمنحها اليوم
+            one: بقيت لديك جوهرة واحدة لمنحها اليوم
+            two: بقيت لديك جوهرتان لمنحهما اليوم
+            few: بقيت لديك %{count} جواهر لمنحها اليوم
+            many: بقيت لديك %{count} جوهرةً لمنحها اليوم
+            other: بقيت لديك %{count} جوهرة لمنحها اليوم
+          earned:
+            zero: لا تملك أي جواهر لمنحها حاليًا
+            one: لديك جوهرة واحدة لمنحها
+            two: لديك جوهرتان لمنحهما
+            few: لديك %{count} جواهر لمنحها
+            many: لديك %{count} جوهرةً لمنحها
+            other: لديك %{count} جوهرة لمنحها
+        explainer:
+          earned: في كل مرة يختار فيها أحدهم منشورًا أو تعليقًا لك كجوهرة، تحصل على جوهرة خاصة بك لتمنحها لغيرك. الجواهر نادرة، لذا احتفظ بجواهرك لمنشور أو تعليق علّمك شيئًا، أو أطلق نقاشًا رائعًا، أو أسعد يومك. لمنح جوهرة، اختر أيقونة الجوهرة عليه.
+          leader: بصفتك قائدًا في المجتمع، يتجدد رصيدك من الجواهر بانتظام. احتفظ بجواهرك للمنشورات والتعليقات التي علّمتك شيئًا، أو أطلقت نقاشًا رائعًا، أو أسعدت يوم أحدهم.
+        give_cta: ابحث عما يستحق جوهرة
+        curation_cta: فتح لوحة الانتقاء
+        sections:
+          label: الجواهر
+          received: المستلمة
+          given: الممنوحة
+          received_empty: لم يُختر أي من منشوراتك أو تعليقاتك كجوهرة بعد.
+          given_empty: لم تمنح أي جواهر بعد.
+      meta:
+        title: لوحة التحكم - %{site}
+      heading: لوحة التحكم
+      actions:
+        mobile:
+          posts: المنشورات (%{num})
+          followers: المتابعون (%{num})
+          following_tags: الوسوم المتابَعة (%{num})
+          following_users: المستخدمون المتابَعون (%{num})
+          following_orgs: المؤسسات المتابَعة (%{num})
+          following_pods: البودكاست المتابَع (%{num})
+          hidden_tags: الوسوم المخفية (%{num})
+          agent_sessions: جلسات الوكيل (%{num})
+          embed_pages: الصفحات المضمّنة (%{num})
+          feed_imports: خلاصات استيراد RSS
+        agent_sessions: جلسات الوكيل
+        embed_pages: الصفحات المضمّنة
+        posts: المنشورات
+        series: السلاسل
+        followers: المتابعون
+        following_tags: الوسوم المتابَعة
+        following_users: المستخدمون المتابَعون
+        following_orgs: المؤسسات المتابَعة
+        following_pods: البودكاست المتابَع
+        gems: الجواهر
+        hidden_tags: الوسوم المخفية
+        listings: الإعلانات المبوّبة
+        analytics: التحليلات
+        org_analytics: تحليلات المؤسسة
+        feed_imports: خلاصات استيراد RSS
+        for_org: التحليلات الخاصة بـ %{org}
+        upload: رفع فيديو
+      embed_pages:
+        heading: الصفحات المضمّنة
+        section_heading: صفحات HTML المضمّنة المعزولة
+        section_description: أنشئ عناصر واجهة HTML مستقلة وعروضًا تفاعلية لا يمكن عرضها إلا داخل إطارات iframe معزولة وخالية من ملفات تعريف الارتباط عبر {% embed %} أو {% page %}.
+        new_button: صفحة مضمّنة جديدة
+        new_heading: صفحة HTML مضمّنة جديدة
+        edit_heading: تعديل صفحة HTML المضمّنة
+        slug_help: أحرف إنجليزية صغيرة وأرقام وواصلات فقط. ضمّنها في المنشورات باستخدام {% embed <url> %} أو حدّد ارتفاعًا مخصصًا باستخدام {% embed <url> 450 %}.
+        empty: لم تنشئ أي صفحات HTML مضمّنة بعد.
+        confirm_delete: هل تريد حذف هذه الصفحة المضمّنة؟ ستتوقف أي منشورات تضمّنها عن عرضها.
+        created: تم إنشاء الصفحة المضمّنة.
+        updated: تم تحديث الصفحة المضمّنة.
+        deleted: تم حذف الصفحة المضمّنة.
+      analytics:
+        meta:
+          title: التحليلات
+        heading: تحليلات %{name}
+        audience_heading: جمهورك
+        back: رجوع إلى لوحة التحكم الرئيسية
+        your: لوحة التحكم الخاصة بك
+        organizations_menu: المؤسسات
+        org: لوحة تحليلات %{org}
+        readers: القراء
+        comments: التعليقات
+        reactions: التفاعلات
+        heatmap:
+          title: نشاطك اليومي
+          subtitle: 'عدد المساهمات خلال العام الأخير: %{count}'
+          subtitle_year: 'عدد المساهمات في %{year}: %{count}'
+          year_picker_label: الفترة
+          last_year_option: آخر 12 شهرًا
+          loading: جارٍ تحميل النشاط…
+          empty: لا يوجد نشاط في العام الأخير.
+          error: تعذّر تحميل النشاط.
+          day: يوم
+          days: أيام
+          articles: المنشورات
+          comments: التعليقات
+          reactions: التفاعلات
+          contribution: مساهمة
+          contributions: مساهمات
+          no_activity: لا يوجد نشاط بعد
+          detail_hint: انقر على أي يوم لتثبيت التفاصيل.
+          stats:
+            total: الإجمالي
+            current_streak: السلسلة الحالية
+            longest_streak: أطول سلسلة
+            best_day: أفضل يوم
+      article:
+        heading:
+          text_html: '%{archived}%{title}'
+          archived: '[مؤرشف] '
+        archived: مؤرشف
+        published: 'تاريخ النشر:'
+        published_html: 'تاريخ النشر: %{date}'
+        edited: 'آخر تعديل:'
+        edited_html: 'آخر تعديل: %{date}'
+        series: 'السلسلة:'
+        series_html: <strong>السلسلة:</strong> %{series}
+        draft: مسودة
+        scheduled: مجدول
+        scheduled_at: 'موعد النشر:'
+        language: 'اللغة:'
+        reactions:
+          title: التفاعلات
+          icon: التفاعلات
+          text_html:
+            zero: لا توجد تفاعلات
+            one: '%{num} تفاعل'
+            two: تفاعلان
+            few: '%{num} تفاعلات'
+            many: '%{num} تفاعلًا'
+            other: '%{num} تفاعل'
+        comments:
+          title: التعليقات
+          icon: التعليقات
+          text_html:
+            zero: لا توجد تعليقات
+            one: '%{num} تعليق'
+            two: تعليقان
+            few: '%{num} تعليقات'
+            many: '%{num} تعليقًا'
+            other: '%{num} تعليق'
+        views:
+          title: المشاهدات
+          icon: المشاهدات
+          lt_25: < 25
+          text_html:
+            zero: 'المشاهدات: %{scale}'
+            one: 'المشاهدات: %{scale}'
+            two: 'المشاهدات: %{scale}'
+            few: 'المشاهدات: %{scale}'
+            many: 'المشاهدات: %{scale}'
+            other: 'المشاهدات: %{scale}'
+          u_25: أقل من 25
+        subscriptions:
+          title: الاشتراكات
+          icon: البيانات
+          number: الاشتراكات (%{num})
+        delete: حذف
+        unpin: إلغاء التثبيت
+        pin:
+          title: تثبيت في الملف الشخصي
+          button: تثبيت في الملف الشخصي
+          text: تثبيت
+        manage:
+          aria_label: 'إدارة المنشور: %{title}'
+          text: إدارة
+        lock: قفل النقاش
+        unlock: إلغاء قفل النقاش
+        edit:
+          aria_label: 'تعديل المنشور: %{title}'
+          text: تعديل
+        more:
+          title: 'مزيد من الخيارات للمنشور: %{title}'
+          icon: المزيد...
+        stats: الإحصاءات
+        archive: أرشفة المنشور
+        unarchive: إلغاء أرشفة المنشور
+        author: الكاتب
+        co_authors: الكتّاب المشاركون
+        series_author_change_warning: لا يُسمح بتغيير الكاتب في منشورات السلسلة.
+        icon: التفاصيل
+        author_is: 'الكاتب: '
+        save: حفظ
+        submit: إرسال تغيير الكاتب
+      followers:
+        heading: لوحة التحكم » المتابعون
+        empty: ليس لديك أي متابعين بعد...
+      following_orgs:
+        heading: لوحة التحكم » المؤسسات المتابَعة
+        empty: أنت لا تتابع أي مؤسسات بعد...
+      following_pods:
+        heading: لوحة التحكم » البودكاست المتابَع
+        empty: أنت لا تتابع أي بودكاست بعد...
+      following_tags:
+        heading: لوحة التحكم » الوسوم المتابَعة
+        empty_html: <span>تابع الوسوم لتخصيص خلاصتك. يمكنك استكشاف الوسوم الشائعة <a href=%{link}>من هنا</a></span>.
+      following_users:
+        heading: لوحة التحكم » المستخدمون المتابَعون
+        empty: أنت لا تتابع أي مستخدمين...
+      hidden_tags:
+        heading: لوحة التحكم » الوسوم المخفية
+        empty_html: <span>ليس لديك أي وسوم مخفية...</span>
+      tags:
+        following_button: متابَع
+        options:
+          icon: خيارات
+          hide: إخفاء الوسم
+        unhide_button: إلغاء الإخفاء
+      listings:
+        meta:
+          title: لوحة تحكم الإعلانات المبوّبة
+      posts:
+        heading: المنشورات
+        archived: عرض المؤرشف
+        hide_archived: إخفاء المؤرشف
+        statuses: عرض المنشورات السريعة
+        full: عرض المنشورات الكاملة
+        option:
+          creation-desc: الأحدث إنشاءً
+          published-desc: الأحدث نشرًا
+          views-desc: الأكثر مشاهدة
+          reactions-desc: الأكثر تفاعلًا
+          comments-desc: الأكثر تعليقًا
+          aria_label: الفرز حسب
+        org: '%{name} (%{num})'
+        personal: شخصي
+        empty:
+          desc: من هنا يمكنك إدارة منشوراتك، لكنك لم تكتب أي شيء بعد.
+          new: اكتب منشورك الأول الآن
+          status_desc: ليس لديك أي منشورات سريعة هنا بعد...
+      subscriptions:
+        meta:
+          title: الاشتراكات %{title}
+        heading: الاشتراكات
+        subhead:
+          text_html: '%{for} %{source}'
+          for: بخصوص
+        empty: ليس لديك أي مشتركين لهذا المصدر (%{kind}) بعد...
+      feed_imports:
+        heading: لوحة التحكم » خلاصات استيراد RSS
+        empty: أضف مصدر خلاصة RSS أدناه لبدء استيراد المنشورات كمسودات.
+        no_history: لا يوجد سجل استيراد بعد. ستُفحص خلاصتك تلقائيًا.
+        no_notable_history: لم تعثر جميع عمليات الفحص الأخيرة على منشورات جديدة.
+        history_heading: سجل الاستيراد
+        routine_checks:
+          zero: لا توجد عمليات فحص روتينية
+          one: عرض %{count} فحص روتيني (بلا منشورات جديدة)
+          two: عرض فحصين روتينيين (بلا منشورات جديدة)
+          few: عرض %{count} عمليات فحص روتينية (بلا منشورات جديدة)
+          many: عرض %{count} فحصًا روتينيًا (بلا منشورات جديدة)
+          other: عرض %{count} فحص روتيني (بلا منشورات جديدة)
+        source_filter: تصفية حسب المصدر
+        all_sources: جميع المصادر
+        source_label: 'المصدر:'
+        overview:
+          status:
+            healthy: سليمة
+            degraded: متدهورة
+            failing: متعثرة
+            inactive: غير نشطة
+          last_success: آخر استيراد ناجح قبل %{time}
+        summary:
+          total_imported: المنشورات المستوردة
+          total_skipped: عناصر أخرى تم تخطيها
+          total_failed: عناصر تعذّر استيرادها
+        health:
+          healthy: تعمل خلاصتك بشكل صحيح.
+          degraded: شهدت خلاصتك إخفاقات حديثة. ربما فاتت بعض عمليات الاستيراد.
+          failing: تفشل خلاصتك باستمرار. يرجى التحقق من رابط الخلاصة أعلاه.
+        status:
+          pending: قيد الانتظار
+          fetching: جارٍ الجلب
+          parsing: جارٍ التحليل
+          importing: جارٍ الاستيراد
+          completed: مكتمل
+          no_new_posts: لا توجد منشورات جديدة
+          failed: فشل
+        counts:
+          items_in_feed: العناصر في الخلاصة
+          imported: تم الاستيراد
+          skipped: تم التخطي
+          failed: فشل
+          duration: 'المدة: %{seconds} ث'
+        items:
+          heading: تفاصيل الاستيراد
+          title: العنوان
+          status: الحالة
+          article: المنشور
+          statuses:
+            imported: تم الاستيراد
+            skipped_duplicate: تم التخطي (مكرر)
+            skipped_medium_reply: تم التخطي (رد على Medium)
+            failed: فشل
+          show_duplicates:
+            zero: لا توجد عناصر مكررة تم تخطيها
+            one: عرض %{count} عنصر مكرر تم تخطيه
+            two: عرض عنصرين مكررين تم تخطيهما
+            few: عرض %{count} عناصر مكررة تم تخطيها
+            many: عرض %{count} عنصرًا مكررًا تم تخطيه
+            other: عرض %{count} عنصر مكرر تم تخطيه
+        sources:
+          your_sources: مصادر الخلاصة الخاصة بك
+          add_heading: إضافة مصدر خلاصة
+          welcome_heading: النشر من RSS
+          welcome_desc1_html: ستصل المنشورات إلى لوحة التحكم الخاصة بك <strong>كمسودات</strong>، ثم يمكنك نشرها من هناك.
+          welcome_desc2: عادةً يبدو التنسيق جيدًا، لكن قد تحتاج إلى إجراء بعض التصحيحات يدويًا. في حالة Medium، قد تحتاج إلى تصحيح التضمينات يدويًا.
+          welcome_desc3_html: لمعرفة المزيد حول كيفية إنشاء المسودات من خلاصتك، اقرأ هذا %{guide}.
+          welcome_desc4: سيتم جلب خلاصتك في كل مرة تضيف فيها مصدرًا، ثم ستُجلب التحديثات تلقائيًا بشكل دوري.
+          welcome_desc5_html: 'للعلم: روابط خلاصات Medium RSS هي <em>https://medium.com/feed/@your_username</em>'
+          welcome_desc6: بإرسال رابط خلاصة RSS الخاص بك، فإنك تقر بأنك تملك المحتوى المرتبط و/أو لديك إذن بنشره في أماكن أخرى.
+          guide: الدليل
+          url_label: رابط خلاصة RSS
+          url_placeholder: https://example.com/feed.xml
+          name_label: الاسم (اختياري)
+          name_placeholder: مدونتي
+          org_label: المؤسسة (اختياري)
+          org_description: ستُنشر المنشورات المستوردة تحت هذه المؤسسة.
+          org_none: بلا مؤسسة (شخصي)
+          org_no_orgs: لست عضوًا في أي مؤسسة. ستُنشر المنشورات تحت حسابك الشخصي.
+          author_label: الكاتب الافتراضي
+          author_description: عندما لا يطابق كاتب عنصر RSS حسابًا موجودًا، سيُنسب المنشور المستورد إلى هذا المستخدم. لتعيين عضو آخر، اختر مؤسسة وتأكد من أن لديك صلاحيات مسؤول المؤسسة.
+          author_self: أنا (افتراضي)
+          submit: إضافة مصدر خلاصة
+          edit: تعديل
+          save: حفظ التغييرات
+          delete: إزالة
+          delete_confirm: هل تريد إزالة مصدر الخلاصة هذا؟
+          mark_canonical_html: تعيين مصدر RSS كرابط أساسي (Canonical URL) افتراضيًا <p class='crayons-field__description'>إذا حددت هذا المربع، فسيعيّن المنشور مصدر الخلاصة تلقائيًا كرابط أساسي.</p>
+          referential_html: استبدال الروابط ذاتية الإحالة بروابط خاصة بـ %{community} <p class='crayons-field__description'>إذا حددت هذا المربع، فسيغيّر المنشور تلقائيًا أي روابط مضمّنة فيه لتشير إلى نسخة ذلك المنشور على %{community} إن كانت متوفرة. يهدف هذا أساسًا إلى مساعدة من ينقلون مدوّناتهم بالكامل إلى %{community}.</p>
+          status:
+            healthy: سليمة
+            degraded: متدهورة
+            failing: متعثرة
+            inactive: غير نشطة
+          last_fetched: 'آخر جلب: %{time}'
+          never_fetched: لم يُجلب أبدًا
+        xml_import:
+          heading: الاستيراد من XML (مرة واحدة)
+          description: إذا كان رابط خلاصتك محظورًا بسبب الحماية من الروبوتات (مثل Cloudflare)، يمكنك لصق XML الخام لخلاصة RSS/Atom أدناه. ستُنشأ المنشورات كمسودات.
+          url_blocked_hint_html: رابط الخلاصة لا يعمل؟ %{link} بدلًا من ذلك.
+          url_blocked_link: الصق XML الخاص بك مباشرة
+          note_label: 'مرة واحدة فقط:'
+          note: المنشورات التي تُنشر بعد هذا اللصق لن تظهر تلقائيًا؛ أعد لصق XML المحدّث لاستيراد المنشورات الجديدة.
+          textarea_label: محتوى XML لخلاصة RSS/Atom
+          placeholder: الصق XML لخلاصة RSS/Atom هنا...
+          submit: الاستيراد من XML
+      summary:
+        reactions: إجمالي تفاعلات المنشورات
+        views: إجمالي مشاهدات المنشورات
+        comments: إجمالي تعليقات المنشورات
+        listings: الإعلانات المبوّبة التي أُنشئت
+        credits: الرصيد المتاح
+        lt_500: < 500

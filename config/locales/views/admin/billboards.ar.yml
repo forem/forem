@@ -1,0 +1,155 @@
+---
+ar:
+  views:
+    admin:
+      billboards:
+        title: اللوحات الإعلانية
+        subtitle: أدر الوحدات الترويجية وقواعد الاستهداف وحدود التسليم وأداء المواضع المباشر.
+        new: لوحة إعلانية جديدة
+        confirm_destroy: تأكيد التغييرات
+        empty_title: لا توجد لوحات إعلانية تطابق عوامل التصفية هذه
+        empty_description: جرّب تعديل عوامل التصفية أو مسحها، أو أنشئ لوحة إعلانية جديدة.
+        yes_label: نعم
+        no_label: لا
+        subnav:
+          aria_label: أقسام إدارة اللوحات الإعلانية
+          billboards: اللوحات الإعلانية
+          placement_configs: مواضع العرض
+        kpis:
+          aria_label: مقاييس النظرة العامة على اللوحات الإعلانية
+          live: اللوحات الإعلانية النشطة
+          prioritized_count: 'ذات أولوية: %{count}'
+          expiring_soon: 'تنتهي خلال أقل من 48 ساعة: %{count}'
+          inactive: مسودة / متوقفة مؤقتًا
+          expired_count: 'منتهية: %{count}'
+          capped_count: 'بلغت الحد: %{count}'
+          active_campaigns: الحملات النشطة
+          manage_campaigns: إدارة الحملات ←
+          live_delivery: مرات الظهور الحالية
+          clicks_short: 'النقرات: %{count}'
+          ctr_short: 'CTR: %{ctr}'
+          all_time_short: 'الإجمالي: %{count}'
+          overview_timeout: انتهت مهلة مقاييس النظرة العامة على read replica. تظل قائمة اللوحات الإعلانية أدناه متاحة.
+          unavailable: غير متاح مؤقتًا
+        status:
+          live: نشطة
+          draft: مسودة
+          unapproved: غير معتمدة
+          draft_or_paused: مسودة / متوقفة مؤقتًا
+          expired: منتهية
+          capped: بلغت الحد
+        badges:
+          priority: أولوية
+          raw: HTML خام
+          isolated_raw: خام معزول
+        caps:
+          impressions_short: حد الظهور
+          clicks_short: حد النقرات
+          uncapped: بلا حد
+          uncapped_imp: ظهور (بلا حد)
+          of_cap: من حد %{cap}
+          reached: تم بلوغ الحد
+          remaining: 'المتبقي: %{count}'
+        schedule:
+          ends_in: تنتهي بعد %{time}
+          expired_ago: انتهت منذ %{time}
+          no_end_date: بلا تاريخ انتهاء
+        filters:
+          aria_label: تصفية اللوحات الإعلانية والبحث فيها
+          search: بحث
+          search_placeholder: 'الاسم أو #ID أو الوسم أو الموضع أو HTML...'
+          status: الحالة
+          all_statuses: كل الحالات
+          campaign: الحملة
+          all_campaigns: كل الحملات
+          standalone: مستقلة (بلا حملة)
+          placement: موضع العرض
+          all_placements: كل المواضع
+          sort: الفرز حسب
+          apply: تصفية
+          reset: مسح
+          more_filters: المزيد من عوامل التصفية (النوع، الجمهور، الأولوية، وضع العرض، الوسم، المؤسسة)
+          any: أي
+          type: النوع
+          audience: الجمهور
+          priority: الأولوية
+          prioritized_only: ذات الأولوية فقط
+          non_prioritized: بلا أولوية
+          render_mode: وضع العرض
+          tag: الوسم
+          org_id: معرّف المؤسسة
+          remove_chip: إزالة عامل التصفية %{filter}
+          types:
+            in_house: داخلية
+            community: مجتمعية
+            external: خارجية
+          audiences:
+            all: كل المستخدمين
+            logged_in: مسجّلو الدخول
+            logged_out: غير مسجّلي الدخول
+          render_modes:
+            forem_markdown: Forem Markdown
+            raw: HTML خام
+            isolated: خام معزول (Shadow DOM)
+        sort:
+          newest: الأحدث (ID ↓)
+          impressions: الأكثر ظهورًا
+          clicks: الأكثر نقرًا
+          success_rate: الأعلى في معدل النجاح
+          weight: الأعلى وزنًا
+          expiring_soon: الأقرب انتهاءً
+          updated: المحدّثة مؤخرًا
+        table:
+          billboard: اللوحة الإعلانية
+          status_campaign: الحالة والحملة
+          placement_audience: الموضع والجمهور
+          delivery: التسليم
+          performance: الأداء
+          actions: الإجراءات
+          imp_abbr: ظهور
+          clicks_abbr: نقرات
+          score_short: الدرجة %{score}
+          visible_short: 'متوسط مدة الظهور: %{time}'
+          weight_short: الوزن %{weight}
+        actions:
+          details: التفاصيل
+          edit: تعديل
+          preview: معاينة
+          destroy: حذف
+        form:
+          weight: 'الوزن (0–10,000):'
+          weight_help: الوزن النسبي للاختيار ضمن استراتيجية new_and_priority (ويُضبط تلقائيًا أيضًا بحسب وتيرة الحملة).
+          dismissal_sku: 'معرّف SKU للإغلاق:'
+        show:
+          created_by: أُنشئت بواسطة %{name}
+          metrics_aria: مقاييس أداء اللوحة الإعلانية
+          impressions: مرات الظهور
+          clicks_ctr: النقرات و CTR
+          success_rate: معدل النجاح
+          visibility: متوسط مدة الظهور
+          total_seconds: 'الإجمالي بالثواني: %{count}'
+          delivery_limits_heading: حدود التسليم والجدولة
+          open_campaign: فتح الحملة ←
+          expires_at: تاريخ الانتهاء
+          config_heading: الإعدادات والاستهداف
+          published: منشورة
+          approved: معتمدة
+          display_to: العرض لـ
+          placement_area: موضع العرض
+          render_mode: وضع العرض
+          template: القالب
+          organization: المؤسسة
+          custom_display_label: تسمية العرض المخصصة
+          tags: الوسوم المستهدفة
+          all_tags: كل الوسوم
+          dismissal_sku: معرّف SKU للإغلاق
+          target_geolocations: المواقع الجغرافية المستهدفة
+          target_roles: الأدوار المستهدفة
+          exclude_roles: الأدوار المستبعدة
+          recent_events_heading: أحدث التفاعلات (آخر 30 يومًا)
+          event_category: الحدث
+          event_user: العضو
+          event_time: الطابع الزمني
+          no_recent_events: لا توجد أحداث نقر أو تحويل لمستخدمين مسجّلي الدخول خلال آخر 30 يومًا.
+          preview_heading: المعاينة المعروضة
+          view_source: عرض مصدر Markdown / HTML الخام

@@ -1,0 +1,41 @@
+---
+ar:
+  views:
+    podcasts:
+      meta:
+        title: البودكاست
+        description: اكتشف بودكاست تقنية لـ %{member}
+        og:
+          title: البودكاست على %{community}
+      browse: تصفح
+      heading: البودكاست
+      close: ×
+      form:
+        heading: اقتراح بودكاست
+        errors:
+          zero: 'لا أخطاء أثناء إنشاء البودكاست:'
+          one: 'خطأ واحد أثناء إنشاء البودكاست:'
+          two: 'خطآن أثناء إنشاء البودكاست:'
+          few: '%{count} أخطاء أثناء إنشاء البودكاست:'
+          many: '%{count} خطأً أثناء إنشاء البودكاست:'
+          other: '%{count} خطأ أثناء إنشاء البودكاست:'
+        owner: أنا مالك هذا البودكاست
+        return: → العودة إلى البودكاست
+        suggest: اقتراح
+      list: البودكاست
+      listen: انقر هنا للتنزيل أو الاستماع
+      source: مصدر الحلقة
+      statuses:
+        ssl_failed: تعذّر التحقق من شهادة SSL أثناء جلب feed_url الخاص بالبودكاست
+        unparsable: تعذّر تحليل RSS الخاص بالبودكاست
+        unplayable: قد لا يمكن تشغيل هذا البودكاست في المتصفح
+        unreachable: تعذّر الوصول إلى feed_url الخاص بالبودكاست
+      speed: 1x
+      tag: بودكاست
+      initializing: جارٍ التهيئة...
+      unsupported: متصفحك لا يدعم عنصر الصوت.
+      featured_shows: برامج مميزة
+      latest_episodes: أحدث الحلقات
+      suggest_a_podcast: اقتراح بودكاست
+      view_all_podcasts: عرض كل البودكاست
+      follow: متابعة

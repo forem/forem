@@ -1,0 +1,97 @@
+---
+ar:
+  devise:
+    confirmations:
+      confirmed: تم تأكيد بريدك الإلكتروني بنجاح.
+      send_instructions: ستتلقى رسالة بريد إلكتروني تتضمن تعليمات تأكيد بريدك الإلكتروني خلال دقائق.
+      send_paranoid_instructions: إذا كان بريدك الإلكتروني موجودًا في قاعدة بياناتنا، فستتلقى رسالة بريد إلكتروني تتضمن تعليمات تأكيده خلال دقائق.
+    failure:
+      already_authenticated: لقد سجّلت الدخول بالفعل.
+      inactive: لم يتم تنشيط حسابك بعد.
+      invalid: تعذّر تسجيل الدخول.
+      last_attempt: تبقّت لديك محاولة واحدة قبل قفل حسابك.
+      locked: تعذّر تسجيل الدخول.
+      not_found_in_database: تعذّر تسجيل الدخول.
+      timeout: انتهت جلستك. يرجى تسجيل الدخول مرة أخرى للمتابعة.
+      unauthenticated: يجب تسجيل الدخول أو إنشاء حساب قبل المتابعة.
+      unconfirmed: يجب تأكيد بريدك الإلكتروني قبل المتابعة.
+      magic_link_invalid: رابط تسجيل الدخول غير صالح أو منتهي الصلاحية.
+    mailer:
+      confirmation_instructions:
+        subject: تعليمات التأكيد
+      email_changed:
+        subject: تم تغيير البريد الإلكتروني
+      password_change:
+        subject: تم تغيير كلمة المرور
+      reset_password_instructions:
+        subject: تعليمات إعادة تعيين كلمة المرور
+        admin_triggered_html: طلب أحد المسؤولين (%{admin}) إعادة تعيين كلمة المرور هذه لمساعدتك على استعادة الوصول إلى حسابك.
+      unlock_instructions:
+        subject: تعليمات إلغاء القفل
+      magic_link:
+        subject: إليك رابط تسجيل الدخول السحري ✨
+    omniauth_callbacks:
+      failure: تعذّرت مصادقتك عبر %{kind} بسبب «%{reason}».
+      success: تمت المصادقة بنجاح عبر حساب %{kind}.
+    passwords:
+      no_token: لا يمكنك الوصول إلى هذه الصفحة دون القدوم من رسالة بريد إلكتروني لإعادة تعيين كلمة المرور. وإذا كنت قادمًا من تلك الرسالة، فتأكد من استخدام الرابط الكامل المرسل إليك.
+      reset_instructions_sent: تم إرسال تعليمات إعادة تعيين كلمة المرور.
+      reset_password:
+        email_placeholder: you@email.com
+        forgot_password: إرسال رابط تسجيل الدخول إليّ
+        forgot_password_description: أدخل عنوان البريد الإلكتروني المرتبط بحسابك، وسنرسل إليك رابطًا لمرة واحدة أو رابطًا لإعادة تعيين كلمة المرور.
+        go_back: رجوع
+        send_reset_link_button: إرسال رابط إعادة تعيين كلمة المرور
+      send_instructions: ستتلقى رسالة بريد إلكتروني تتضمن تعليمات إعادة تعيين كلمة المرور خلال دقائق.
+      send_paranoid_instructions: إذا كان بريدك الإلكتروني موجودًا في قاعدة بياناتنا، فستتلقى رابط استرداد كلمة المرور على بريدك الإلكتروني خلال دقائق.
+      updated: تم تغيير كلمة المرور بنجاح. لقد سجّلت الدخول الآن.
+      updated_not_active: تم تغيير كلمة المرور بنجاح.
+    registrations:
+      agreement:
+        sign_in_html: بتسجيل الدخول، فإنك توافق على <a href="%{privacy_path}">سياسة الخصوصية</a> و<a href="%{terms_path}">شروط الاستخدام</a> و<a href="%{code_of_conduct_path}">مدونة السلوك</a> الخاصة بنا.
+        sign_up_html: بإنشاء حساب، فإنك توافق على <a href="%{privacy_path}">سياسة الخصوصية</a> و<a href="%{terms_path}">شروط الاستخدام</a> و<a href="%{code_of_conduct_path}">مدونة السلوك</a> الخاصة بنا.
+      already_have_an_account_html: لديك حساب بالفعل؟ <a href="%{sign_up_path}">تسجيل الدخول</a>.
+      create_account_html: جديد في %{community_name}؟ <a href="%{sign_up_path}">إنشاء حساب</a>.
+      destroyed: إلى اللقاء! تم إلغاء حسابك بنجاح. نأمل أن نراك مجددًا قريبًا.
+      errors:
+        bummer: نأسف لخيبة الأمل...
+        mobile_app_no_new_account_html: للأسف، لا ندعم إنشاء حسابات جديدة حاليًا على تطبيق الجوال. إذا كنت تريد إنشاء حساب جديد للانضمام إلى %{community_name}، فيرجى القيام بذلك عبر الويب على <a href="%{path}">%{path}></a>
+      invite_only_disclaimer_html: بما أن هذا المجتمع بالدعوة فقط، لا يمكنك الانضمام دون دعوة. إذا أردت طلب دعوة، يرجى التواصل مع مسؤول المجتمع عبر %{contact_link}
+      or: أو
+      signed_up: مرحبًا بك! تم إنشاء حسابك بنجاح.
+      signed_up_but_inactive: تم إنشاء حسابك بنجاح. ولكن تعذّر تسجيل دخولك لأن حسابك لم يُنشَّط بعد.
+      signed_up_but_locked: تم إنشاء حسابك بنجاح. ولكن تعذّر تسجيل دخولك لأن حسابك مقفل.
+      signed_up_but_unconfirmed: تم إرسال رسالة تحتوي على رابط التأكيد إلى بريدك الإلكتروني. يرجى اتباع الرابط لتنشيط حسابك.
+      title:
+        invite_only_commuty: '%{community_name} بالدعوة فقط.'
+        join_community: انضم إلى %{community_name}
+        welcome_back_community: انضم إلى %{community_name}
+      update_needs_confirmation: تم تحديث حسابك بنجاح، لكننا بحاجة إلى التحقق من عنوان بريدك الإلكتروني الجديد. يرجى مراجعة بريدك الإلكتروني واتباع رابط التأكيد لتأكيد عنوانك الجديد.
+      updated: تم تحديث حسابك بنجاح.
+      updated_but_not_signed_in: تم تحديث حسابك بنجاح، ولكن بما أنه تم تغيير كلمة المرور، يجب عليك تسجيل الدخول مرة أخرى.
+    sessions:
+      already_signed_out: تم تسجيل الخروج بنجاح.
+      signed_in: تم تسجيل الدخول بنجاح.
+      signed_out: تم تسجيل الخروج بنجاح.
+    unlocks:
+      send_instructions: ستتلقى رسالة بريد إلكتروني تتضمن تعليمات إلغاء قفل حسابك خلال دقائق.
+      send_paranoid_instructions: إذا كان حسابك موجودًا، فستتلقى رسالة بريد إلكتروني تتضمن تعليمات إلغاء قفله خلال دقائق.
+      unlocked: تم إلغاء قفل حسابك بنجاح. يرجى تسجيل الدخول للمتابعة.
+    passwordless:
+      not_found_in_database: لم يُعثر على مستخدم لهذا البريد الإلكتروني
+      magic_link_sent: تم إرسال رابط تسجيل الدخول إلى بريدك الإلكتروني. يرجى اتباع الرابط لتسجيل الدخول إلى حسابك.
+      magic_link_sent_paranoid: إذا كان حسابك موجودًا، فستتلقى رسالة بريد إلكتروني تتضمن رابط تسجيل الدخول. يرجى اتباع الرابط لتسجيل الدخول إلى حسابك.
+  errors:
+    messages:
+      already_confirmed: سبق تأكيده، يرجى محاولة تسجيل الدخول
+      confirmation_period_expired: يجب تأكيده خلال %{period}، يرجى طلب رمز جديد
+      expired: انتهت صلاحيته، يرجى طلب رمز جديد
+      not_found: غير موجود
+      not_locked: لم يكن مقفلًا
+      not_saved:
+        zero: 'لا توجد أخطاء تمنع حفظ %{resource}:'
+        one: 'منع خطأ واحد حفظ %{resource}:'
+        two: 'منع خطآن حفظ %{resource}:'
+        few: 'منعت %{count} أخطاء حفظ %{resource}:'
+        many: 'منع %{count} خطأً حفظ %{resource}:'
+        other: 'منع %{count} خطأ حفظ %{resource}:'

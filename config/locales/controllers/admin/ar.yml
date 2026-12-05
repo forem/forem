@@ -1,0 +1,308 @@
+---
+ar:
+  admin_controller:
+    dashboard:
+      title: لوحة تحكم المسؤول
+      welcome: مرحبًا بك في لوحة تحكم المسؤول
+    users:
+      title: إدارة المستخدمين
+      suspend: تعليق الحساب
+      unsuspend: إلغاء تعليق الحساب
+      ban: حظر
+      unban: إلغاء الحظر
+      delete: حذف
+      edit: تعديل
+      view: عرض
+    articles:
+      title: إدارة المنشورات
+      delete: حذف
+      edit: تعديل
+      view: عرض
+      publish: نشر
+      unpublish: إلغاء النشر
+    comments:
+      title: إدارة التعليقات
+      delete: حذف
+      edit: تعديل
+      view: عرض
+      moderate: إشراف
+    reports:
+      title: إدارة البلاغات
+      view: عرض
+      resolve: معالجة
+      dismiss: تجاهل
+    settings:
+      title: إدارة الإعدادات
+      save: حفظ
+      cancel: إلغاء
+  admin:
+    articles_controller:
+      saved: تم حفظ المنشور.
+      pinned: تم تثبيت المنشور.
+      unpinned: تم إلغاء تثبيت المنشور.
+      favorite_removed: تمت إزالة الجوهرة.
+    comments_controller:
+      favorite_removed: تمت إزالة الجوهرة.
+    badge_achievements_controller:
+      deleted: تم حذف إنجاز الشارة.
+      rewarded: جارٍ منح الشارات. ستنتهي المهمة قريبًا.
+      congrats: تهانينا على إنجازك! 🎉 وشكرًا لك على كونك جزءًا أساسيًا من مجتمع %{community}!
+      award: يرجى اختيار شارة لمنحها
+      wrong: حدث خطأ ما.
+    badges_controller:
+      created: تم إنشاء الشارة.
+      updated: تم تحديث الشارة.
+    broadcasts_controller:
+      created: تم إنشاء رسالة البث.
+      deleted: تم حذف رسالة البث.
+      updated: تم تحديث رسالة البث.
+      wrong: تعذّر حذف رسالة البث.
+    bulk_assign_role_controller:
+      role_assigment: تم منح الدور %{role} للمستخدم.
+      role_blank: يرجى اختيار دور لإضافته.
+      success_message: جارٍ إضافة الأدوار. ستنتهي المهمة قريبًا.
+    consumer_apps_controller:
+      created: تم إنشاء %{app}.
+      deleted: تم حذف %{app}.
+      updated: تم تحديث %{app}.
+      wrong: تعذّر حذف %{app}.
+    billboards_controller:
+      created: تم إنشاء اللوحة الإعلانية.
+      deleted: تم حذف اللوحة الإعلانية.
+      updated: تم تحديث اللوحة الإعلانية.
+      wrong: تعذّر حذف اللوحة الإعلانية.
+    emails:
+      customerio_cutover_notice: انتقل إرسال البريد الإلكتروني إلى Customer.io. السجلات أدناه تاريخية؛ أنشئ رسائل البث والنشرات الإخبارية الجديدة في مساحة عمل Customer.io.
+      override_footer_html: تجاوز تذييل HTML الخاص بالبريد الإلكتروني
+      override_footer_description: فعّل هذا الخيار لتجاوز تذييل البريد الإلكتروني العام للتطبيق في هذه الرسالة.
+      custom_footer_html: 'تذييل HTML مخصص:'
+      custom_footer_placeholder: '<p style="text-align: center; color: #666;">نص تذييل مخصص لهذه الرسالة</p>'
+      custom_footer_description: أدخل HTML مخصصًا لتذييل هذه الرسالة. اتركه فارغًا إن كنت لا تريد ظهور أي تذييل.
+      footer: 'التذييل:'
+      no_footer: (بلا تذييل)
+      invalid_footer_preview: (تعذّرت معاينة تذييل غير صالح)
+      override_footer_label: 'تجاوز التذييل:'
+      custom_footer_label: 'تذييل HTML المخصص:'
+      status_yes: نعم
+      status_no: لا
+    emails_controller:
+      created: تم إنشاء رسالة البريد الإلكتروني.
+      drafted: تم حفظ رسالة البريد الإلكتروني كمسودة.
+      activated: تم تفعيل رسالة البريد الإلكتروني.
+      deleted: تم حذف رسالة البريد الإلكتروني.
+      updated: تم تحديث رسالة البريد الإلكتروني.
+      wrong: تعذّر حذف رسالة البريد الإلكتروني.
+    user_queries_controller:
+      created: تم إنشاء استعلام المستخدمين.
+      updated: تم تحديث استعلام المستخدمين.
+      deleted: تم حذف استعلام المستخدمين.
+      activated: تم تفعيل استعلام المستخدمين.
+      deactivated: تم إلغاء تفعيل استعلام المستخدمين.
+    audience_segments_controller:
+      created: تم إنشاء شريحة الجمهور.
+      updated: تم تحديث شريحة الجمهور.
+      deleted: تم حذف شريحة الجمهور.
+      cannot_delete_in_use: لا يمكن حذف شريحة الجمهور أثناء استخدامها في رسائل بريد إلكتروني أو لوحات إعلانية.
+      users_added: 'تمت الإضافة إلى الشريحة. عدد المستخدمين: %{count}.'
+      user_removed: تمت إزالة المستخدم من الشريحة.
+      users_removed: 'تمت الإزالة من الشريحة. عدد المستخدمين: %{count}.'
+      system_segment_protected: لا يمكن تعديل شرائح الجمهور الخاصة بالنظام.
+      no_valid_users_found: لم يُعثر على مستخدمين صالحين ضمن المدخلات المقدَّمة.
+      no_users_selected: لم يتم تحديد أي مستخدمين للإزالة.
+      no_users_removed: لم يُعثر في هذه الشريحة على مستخدمين مطابقين لإزالتهم.
+      user_not_in_segment: تعذّرت إزالة المستخدم لأنه غير موجود في هذه الشريحة.
+      segment_created_with_users: 'تم إنشاء الشريحة. عدد المستخدمين: %{count}.'
+      could_not_resolve: 'تعذّر التعرّف على: %{unresolved}.'
+      already_in_segment: 'عدد المستخدمين الموجودين مسبقًا في هذه الشريحة: %{count}.'
+      ineligible_users_warning: 'تنبيه: عدد المستخدمين في هذه الشريحة غير المؤهلين حاليًا لتلقي البريد الإلكتروني: %{count}.'
+    gdpr_delete_requests_controller:
+      deleted: تم وسم الطلب كمحذوف بنجاح
+    extensions_controller:
+      update_success: تم تحديث الإضافات.
+    html_variants_controller:
+      fork: '%{name} FORK-%{rand}'
+      created: تم إنشاء متغير HTML.
+      deleted: تم حذف متغير HTML.
+      updated: تم تحديث متغير HTML.
+      wrong: تعذّر حذف متغير HTML.
+    invitations_controller:
+      duplicate: 'لم تُرسل الدعوة. يوجد مستخدم مسجّل بالفعل بهذا البريد الإلكتروني: %{email}'
+      create_success: تم إرسال الدعوة إلى البريد الإلكتروني للمستخدم.
+      destroy_success: تم إلغاء الدعوة المرسلة إلى %{email}.
+      resend_success: تمت إعادة إرسال الدعوة إلى %{email}.
+    listing_categories_controller:
+      created: تم إنشاء فئة الإعلانات المبوّبة.
+      updated: تم تحديث فئة الإعلانات المبوّبة.
+      deleted: تم حذف فئة الإعلانات المبوّبة.
+    listings_controller:
+      updated: تم تحديث الإعلان المبوّب
+      destroyed: تم حذف '%{title}'
+      no_credit: الرصيد المتاح غير كافٍ
+    mods_controller:
+      trusted: تم منح %{username} دور المستخدم الموثوق.
+    navigation_links_controller:
+      deleted: تم حذف رابط التنقل %{link}
+      created: 'تم إنشاء رابط التنقل: %{link}'
+      updated: 'تم تحديث رابط التنقل: %{link}'
+    organization_memberships_controller:
+      not_exist: 'المؤسسة #%{org_id} غير موجودة.'
+      wrong: تعذّرت إزالة المستخدم من %{org}
+      added: تمت إضافة المستخدم إلى %{org}
+      removed: تمت إزالة المستخدم من %{org}
+      updated: تم تغيير نوع عضوية المستخدم إلى %{type}
+    organizations_controller:
+      name_updated: تم تحديث اسم المؤسسة.
+      credit_updated: تم تحديث الرصيد.
+      deletion_scheduled: تمت جدولة حذف المؤسسة "%{organization_name}".
+      error: 'تعذّر حذف المؤسسة %{organization_name}: %{error}.'
+      fully_trusted_enabled: تم تفعيل حالة الموثوقية الكاملة لهذه المؤسسة.
+      fully_trusted_disabled: تم تعطيل حالة الموثوقية الكاملة لهذه المؤسسة.
+      baseline_score_updated: تم تحديث الدرجة الأساسية.
+      verified_enabled: تم توثيق هذه المؤسسة.
+      verified_disabled: تم سحب التوثيق من هذه المؤسسة.
+      org_feature_enabled: تم تفعيل %{feature} لهذه المؤسسة.
+      org_feature_disabled: تم تعطيل %{feature} لهذه المؤسسة.
+      org_feature_invalid: ميزة المؤسسة المحددة غير صالحة.
+      bulk_add_users:
+        added: 'تمت الإضافة إلى المؤسسة بنجاح. عدد المستخدمين: %{count} (%{usernames}).'
+        already_members: 'أعضاء بالفعل: %{usernames}.'
+        not_found: 'مستخدمون غير موجودين: %{usernames}.'
+        failed: 'تعذّرت إضافة بعض المستخدمين. العدد: %{count}. الأخطاء: %{errors}.'
+        empty_input: يرجى إدخال اسم مستخدم واحد على الأقل.
+    org_features_controller:
+      invalid_feature: الميزة المحددة غير صالحة.
+      global_enabled: تم تفعيل %{feature} لجميع المؤسسات.
+      global_disabled: تم تعطيل الوصول الشامل إلى %{feature}. لا يحتفظ بالوصول إلا المؤسسات التي فُعّلت لها الميزة بشكل فردي.
+      cta_updated: تم تحديث إعدادات زر الدعوة إلى الترقية.
+    pages_controller:
+      updated: تم تحديث الصفحة.
+      created: تم إنشاء الصفحة.
+      deleted: تم حذف الصفحة.
+      code_of_conduct:
+        title: مدونة السلوك
+        description: صفحة تصف السلوك المتوقع على هذه المنصة
+      privacy_policy:
+        title: سياسة الخصوصية
+        description: صفحة تصف سياسة الخصوصية
+      terms_of_use:
+        title: شروط الاستخدام
+        description: صفحة تصف شروط استخدام التطبيق
+    page_templates_controller:
+      created: تم إنشاء قالب الصفحة.
+      updated: تم تحديث قالب الصفحة.
+      deleted: تم حذف قالب الصفحة.
+      cannot_delete_with_pages: لا يمكن حذف القالب ما دامت مرتبطة به صفحات. أزل الصفحات أو انقلها إلى قالب آخر أولًا.
+    podcasts_controller:
+      new_owner_added: تمت إضافة مالك جديد.
+      no_such_user: لا يوجد مستخدم بهذا الاسم
+      scheduled: 'تمت جدولة جلب حلقات البودكاست (%{title}، #%{id})'
+      updated: تم تحديث البودكاست
+    profile_field_groups_controller:
+      deleted: تم حذف المجموعة %{group}
+      updated: تم تحديث المجموعة %{group}
+      created: 'تم إنشاء المجموعة: %{group}'
+    profile_fields_controller:
+      created: تم إنشاء حقل الملف الشخصي %{field}
+      deleted: تم حذف حقل الملف الشخصي %{field}
+      updated: تم تحديث حقل الملف الشخصي %{field}
+    response_templates_controller:
+      saved: تم حفظ قالب الرد "%{title}".
+      updated: تم تحديث قالب الرد "%{title}".
+      deleted: تم حذف قالب الرد "%{title}".
+    secrets_controller:
+      not_in_vault: غير موجود في Vault
+      updated: تم تحديث السر %{key} في Vault.
+      value: '%{first8}******'
+    settings_controller:
+      confirmation: اسم المستخدم الخاص بي هو @%{username} وهذا الإجراء آمن ومناسب بنسبة 100%.
+    spaces_controller:
+      update_success: تم تحديث المساحة.
+    subforems_controller:
+      created: تم إنشاء Subforem.
+      created_with_ai: تم إنشاء Subforem. جارٍ إنشاء التفاصيل في الخلفية.
+      updated: تم تحديث Subforem.
+      deleted: تم حذف Subforem.
+    tags:
+      moderators_controller:
+        not_found: لم يُعثر على اسم المستخدم "%{username}"
+        not_found_or: 'لم يُعثر على المستخدم صاحب المعرّف #%{user_id}، أو أن حسابه يحتوي على أخطاء: %{errors}'
+        removed: 'تمت إزالة @%{username} (المعرّف #%{user_id}) من مشرفي الوسم.'
+        added: تمت إضافة %{username} مشرفًا على الوسم.
+    tags_controller:
+      created: تم إنشاء %{tag_name}.
+      updated: تم تحديث الوسم %{tag_name}.
+      update_fail: 'تعذّر تحديث الوسم: %{errors}'
+      form:
+        moderation_instructions: تعليمات الإشراف
+        moderation_instructions_description: تعليمات إشراف مخصصة بالذكاء الاصطناعي للمنشورات الموسومة بهذا الوسم. في حال تقديمها، ستُضاف إلى موجّه الذكاء الاصطناعي لإشراف المحتوى.
+    surveys_controller:
+      created: تم إنشاء الاستبيان.
+      updated: تم تحديث الاستبيان.
+      deleted: تم حذف الاستبيان.
+      wrong: حدث خطأ ما أثناء عملية الاستبيان.
+    tools_controller:
+      article_busted: 'تم مسح ذاكرة التخزين المؤقت للمنشور #%{article}.'
+      user_busted: 'تم مسح ذاكرة التخزين المؤقت للمستخدم #%{user}.'
+      link_busted: تم مسح ذاكرة التخزين المؤقت للرابط %{link}.
+      social_images_queued: تمت إضافة إعادة إنشاء صور المشاركة إلى قائمة الانتظار للمستخدم @%{user}
+      user_not_found: لم يُعثر على المستخدم
+    flag_appeals_controller:
+      approved: تم قبول الاستئناف وإعادة المستخدم أو المحتوى بنجاح.
+      rejected: تم رفض الاستئناف.
+      invalid_action: إجراء الحسم غير صالح.
+      already_resolved: تم حسم هذا الاستئناف مسبقًا.
+    users_controller:
+      exported: تم تصدير البيانات إلى %{receiver}. ستكتمل المهمة خلال لحظات.
+      email_fail: تعذّر إرسال البريد الإلكتروني.
+      email_sent: تم إرسال البريد الإلكتروني.
+      confirm_sent: تم إرسال رسالة التأكيد.
+      verify_sent: تم إرسال رسالة التحقق.
+      manual_verification_sent: تم التحقق من البريد الإلكتروني يدويًا.
+      full_delete_html: 'جارٍ حذف @%{user} (البريد الإلكتروني: %{email}، user_id: %{id}). تتم إزالة حسابه ومحتواه في الخلفية، وقد يستغرق ذلك بضع دقائق للحسابات كثيرة النشاط. إذا كان هذا حذفًا بموجب GDPR، فبعد اكتمال الحذف احذفه من Mailchimp و Google Analytics وأكّد ذلك في %{the_page}.'
+      no_email: لا يوجد بريد إلكتروني
+      parameter_missing: الموضوع والمحتوى كلاهما مطلوب.
+      role_removed: تمت إزالة الدور %{role} من المستخدم.
+      identity_removed: تم حذف هوية %{provider} ونسخها احتياطيًا.
+      the_page: الصفحة
+      banished: جارٍ حظر هذا المستخدم نهائيًا في الخلفية. ستكتمل المهمة قريبًا.
+      unlocked: تم فتح قفل حساب المستخدم.
+      unpublished: جارٍ إلغاء نشر المنشورات في الخلفية. ستكتمل المهمة قريبًا.
+      updated: تم تحديث المستخدم
+      updated_json: تم تحديث %{username}.
+      credits_added: تمت إضافة الرصيد.
+      credits_removed: تمت إزالة الرصيد.
+      tag_not_found: لم يُعثر على الوسم "%{tag_name}"
+      email_confirmed: تم تأكيد البريد الإلكتروني.
+      email_confirm_fail: تعذّر تأكيد البريد الإلكتروني.
+      pending_email_confirmed: تم تأكيد تغيير البريد الإلكتروني المعلّق.
+      pending_email_confirm_fail: لا يوجد تغيير معلّق للبريد الإلكتروني لتأكيده.
+    welcome_controller:
+      thread_content: '---
+
+        title: موضوع الترحيب - v0
+
+        published: false
+
+        description: عرّف بنفسك للمجتمع!
+
+        tags: welcome
+
+        ---
+
+
+        مرحبًا بك! أهلًا بك في %{community}!
+
+
+        ![WELCOME TO THE INTERNET](https://slack-imgs.com/?c=1&url=http%3A%2F%2Fmedia0.giphy.com%2Fmedia%2FzhbrTTpmSCYog%2Fgiphy-downsized.gif)
+
+
+        اترك تعليقًا أدناه لتعرّف بنفسك للمجتمع!✌️
+
+        '
+    concepts_controller:
+      created: تم إنشاء المفهوم. أُضيفت عملية تصنيف المحتوى السابق إلى قائمة الانتظار.
+      updated: تم تحديث المفهوم. أُضيفت عملية تصنيف المحتوى السابق إلى قائمة الانتظار.
+      deleted: تم حذف المفهوم.
+      failed_deletion: تعذّر حذف المفهوم.
+      lookback_triggered: 'أُضيفت عملية الرجوع الزمني للمفهوم إلى قائمة الانتظار (عدد الأيام: %{days}).'
+      invalid_days: يرجى إدخال عدد أيام صالح أكبر من 0 وأكبر من تغطية الرجوع الحالية.

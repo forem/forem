@@ -1,0 +1,173 @@
+---
+ar:
+  services:
+    analytics_service:
+      no_stats: لا يمكنك عرض إحصائيات هذا المنشور
+    appeals:
+      resolver:
+        approved_note: تمت الموافقة على استئناف الإبلاغ رقم %{id} بواسطة %{resolver}.
+        automatic: مراجعة تلقائية بالذكاء الاصطناعي
+    article_with_video_creation_service:
+      unpublished_video: فيديو غير منشور ~ %{rand}
+    authentication:
+      authenticator:
+        not_allowed: عذرًا، نطاق بريدك الإلكتروني غير مسموح به. ربما قيّدت منصة Forem هذه التسجيل بنطاقات بريد محددة فقط أو حظرت هذا النطاق من الانضمام.
+        account_not_eligible: عذرًا، هذا الحساب غير مؤهل لتسجيل الدخول. يرجى التواصل مع فريق المجتمع إذا كنت تعتقد أن هذا خطأ.
+      providers:
+        apple:
+          name: '%{first} %{last}'
+        not_available: المزوّد %{name} غير متاح!
+        not_enabled: المزوّد %{name} غير مفعّل!
+    badges:
+      award_community_favorite:
+        article_first_gem_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! إذا حصلت على جوهرتين فستنال شارة جديدة في ملفك الشخصي.
+        comment_first_gem_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! إذا حصلت على جوهرتين فستنال شارة جديدة في ملفك الشخصي.
+        article_progress_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات — الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
+        comment_progress_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات — الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
+        article_max_progress_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات.
+        comment_max_progress_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات.
+        article_milestone_message: أحسنت! اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر! الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
+        comment_milestone_message: أحسنت! اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر! الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
+        article_max_milestone_message: رائع! اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر — وهي أعلى مرحلة!
+        comment_max_milestone_message: رائع! اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر — وهي أعلى مرحلة!
+      award_beloved_comment:
+        message: أنت مشهور! [هذا هو التعليق](%{comment}) الذي يتم تكريمك عليه. 😄
+      award_streak:
+        longest: 16 أسبوعًا! لقد حققت أطول سلسلة كتابة ممكنة. واصل مساهماتك الرائعة في مجتمعنا!
+        message:
+          zero: تهانينا على تحقيق هذه السلسلة! الكتابة المنتظمة أمر صعب. شارة السلسلة التالية التي يمكنك الحصول عليها هي شارة الأسابيع. 😉
+          one: تهانينا على تحقيق هذه السلسلة! الكتابة المنتظمة أمر صعب. شارة السلسلة التالية التي يمكنك الحصول عليها هي شارة %{count} أسبوع. 😉
+          two: تهانينا على تحقيق هذه السلسلة! الكتابة المنتظمة أمر صعب. شارة السلسلة التالية التي يمكنك الحصول عليها هي شارة أسبوعين (%{count}). 😉
+          few: تهانينا على تحقيق هذه السلسلة! الكتابة المنتظمة أمر صعب. شارة السلسلة التالية التي يمكنك الحصول عليها هي شارة %{count} أسابيع. 😉
+          many: تهانينا على تحقيق هذه السلسلة! الكتابة المنتظمة أمر صعب. شارة السلسلة التالية التي يمكنك الحصول عليها هي شارة %{count} أسبوعًا. 😉
+          other: تهانينا على تحقيق هذه السلسلة! الكتابة المنتظمة أمر صعب. شارة السلسلة التالية التي يمكنك الحصول عليها هي شارة %{count} أسبوع. 😉
+      award_yearly_club:
+        message:
+          zero: عيد ميلاد %{community} سعيد! أصبح عمره أقل من سنة.
+          one: عيد ميلاد %{community} سعيد! هل تصدق أن %{count} سنة قد مضت بالفعل؟!
+          two: عيد ميلاد %{community} سعيد! هل تصدق أن سنتين (%{count}) قد مضتا بالفعل؟!
+          few: عيد ميلاد %{community} سعيد! هل تصدق أن %{count} سنوات قد مضت بالفعل؟!
+          many: عيد ميلاد %{community} سعيد! هل تصدق أن %{count} سنةً قد مضت بالفعل؟!
+          other: عيد ميلاد %{community} سعيد! هل تصدق أن %{count} سنة قد مضت بالفعل؟!
+      congrats: تهانينا على إنجازك! 🎉 وشكرًا لأنك جزء أساسي من %{community}!
+      thank_you: شكرًا جزيلًا على مساهماتك!
+      community_wellness:
+        first: شكرًا لمشاركتك في نقاش بنّاء! لقد نشرت تعليقين أو أكثر هذا الأسبوع. واصل للحفاظ على السلسلة!
+        longest: 32 أسبوعًا! لقد حققت أطول سلسلة ممكنة لشارة سلامة المجتمع. عمل رائع في التفاعل داخل المجتمع. واصل مساهماتك الرائعة في مجتمعنا!
+        other: 'تهانينا على تحقيق سلسلة لشارة سلامة المجتمع (عدد الأسابيع: %{weeks})! واصل نشر التعليقات البنّاءة للحفاظ على السلسلة!'
+      thumbs_up: شكرًا لجهودك في مراجعة المنشورات وبلوغ %{count} تفاعل إعجاب!
+    broadcasts:
+      welcome_notification:
+        generator:
+          welcome: 'إشعار الترحيب: %{key}'
+    error_messages:
+      clean:
+        parse_error: حدثت مشكلة في تحليل YAML الخاص بالبيانات الأولية (front-matter). ربما تحتاج إلى تهريب علامة اقتباس أو نقطتين رأسيتين أو ما شابه. راسل %{email} إذا واجهت مشكلة.
+    html:
+      parser:
+        alerts:
+          caution: تنبيه
+          important: مهم
+          note: ملاحظة
+          tip: نصيحة
+          warning: تحذير
+        enter_fullscreen_mode: الدخول إلى وضع ملء الشاشة
+        exit_fullscreen_mode: الخروج من وضع ملء الشاشة
+        reload_embed: إعادة تحميل الأداة
+    markdown_processor:
+      parser:
+        invalid_markdown_detected: تم اكتشاف Markdown غير صالح!
+    moderator:
+      banish_user:
+        spam_account: حساب مزعج
+      manage_activity_and_roles:
+        need_super: تحتاج إلى صلاحية مسؤول عام لتنفيذ هذا الإجراء
+      merge_user:
+        duplicate: لدى المستخدم طرق مصادقة مكررة في الحسابين. يرجى التحقق جيدًا وحذف الهوية التي لم يعد المستخدم يستخدمها. وهي عادةً حساب التواصل الاجتماعي المحذوف بالفعل، أو طريقة المصادقة المرتبطة بالمستخدم المراد حذفه.
+        multiple: لدى المستخدم المراد حذفه بالفعل طريقتا مصادقة أو أكثر. هل أنت متأكد أن هذا هو المستخدم الصحيح المراد حذفه؟ إذا كان كذلك، فسيحتاج مسؤول عام إلى تنفيذ ذلك من وحدة التحكم للأمان.
+        same_user: لا يمكنك دمج معرّفَي المستخدم نفسه
+    notifications:
+      new_comment:
+        new: 💬 تعليق جديد
+      new_mention:
+        new: 🗣️ إشارة جديدة
+    pages:
+      embed_html_wrapper:
+        complexity_fallback: تتجاوز هذه الأداة المضمّنة حدود تعقيد HTML الآمنة ولا يمكن عرضها.
+    payments:
+      customer:
+        usd: usd
+      errors:
+        select_payment_method: يرجى اختيار طريقة الدفع
+      process_credit_purchase:
+        charge:
+          zero: شراء رصيد قدره %{count}.
+          one: شراء رصيد قدره %{count}.
+          two: شراء رصيد قدره %{count}.
+          few: شراء رصيد قدره %{count}.
+          many: شراء رصيد قدره %{count}.
+          other: شراء رصيد قدره %{count}.
+    rate_limit_checker:
+      invalid_key: 'مفتاح ذاكرة تخزين مؤقت غير صالح: لا يوجد مكوّن فريد'
+      limit_reached:
+        zero: تم بلوغ حد المعدل، يرجى المحاولة مرة أخرى بعد قليل
+        one: تم بلوغ حد المعدل، يرجى المحاولة مرة أخرى بعد %{count} ثانية
+        two: تم بلوغ حد المعدل، يرجى المحاولة مرة أخرى بعد ثانيتين
+        few: تم بلوغ حد المعدل، يرجى المحاولة مرة أخرى بعد %{count} ثوانٍ
+        many: تم بلوغ حد المعدل، يرجى المحاولة مرة أخرى بعد %{count} ثانيةً
+        other: تم بلوغ حد المعدل، يرجى المحاولة مرة أخرى بعد %{count} ثانية
+    slack:
+      messengers:
+        article_fetched_feed:
+          body: 'تم جلب منشور جديد عبر RSS: %{title}
+
+            %{url}
+
+            '
+        article_published:
+          body: 'تم نشر منشور جديد: %{title}
+
+            %{url}
+
+            '
+        feedback:
+          anonymous_report: '*بلاغ مجهول:'
+          final_message: '%{user_detail}
+
+            الفئة: %{category}
+
+            التقرير الداخلي: %{reports_url}
+
+            *_ الرابط المُبلَّغ عنه: %{reported_url} _*
+
+            -----
+
+            *الرسالة:* %{message}'
+          body: '*مستخدم مسجّل الدخول:*
+
+            المُبلِّغ: %{username} - %{url}
+
+            البريد الإلكتروني: <mailto:%{email}|%{email}>
+
+            '
+        potential_spammer:
+          body: 'مستخدم محتمل لنشر محتوى مزعج! %{url}
+
+            '
+    spam:
+      article_handler:
+        suspended_too_many: تم تعليق حساب المستخدم بسبب كثرة المنشورات المزعجة، وذلك بفعل autovomit.
+        marked_spam_repeat_auto_flags: تم وضع علامة محتوى مزعج على المستخدم بعد الإبلاغ التلقائي عن %{count} من منشوراته خلال الشهر الأخير كمحتوى مزعج أو مخالفات واضحة، وذلك بفعل autovomit.
+      comment_handler:
+        marked_spam_repeat_auto_flags: تم وضع علامة محتوى مزعج على المستخدم بعد الإبلاغ التلقائي عن %{count} من تعليقاته خلال الشهر الأخير كمحتوى مزعج، وذلك بفعل autovomit.
+        marked_spam_comment_flood: تم وضع علامة محتوى مزعج على الحساب الجديد بعد التعليق على %{count} منشورات في يوم واحد، وذلك بفعل autovomit.
+      phishing_or_signup:
+        marked_spam: تم وضع علامة محتوى مزعج على حساب منخفض الثقة بسبب انتحال المنصة أو التصيّد الاحتيالي أو الاستدراج المخادع للتسجيل، وذلك بفعل autovomit.
+    user_subscriptions:
+      create_from_controller_params:
+        source_not_found: لم يُعثر على المصدر.
+        email_mismatch: عدم تطابق البريد الإلكتروني للمشترك.
+    users:
+      remove_role:
+        remove_self: لا يمكن للمسؤولين إزالة الأدوار من أنفسهم.
+        error: حدثت مشكلة أثناء إزالة هذا الدور. %{e_message}

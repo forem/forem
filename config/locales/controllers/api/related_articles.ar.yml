@@ -1,0 +1,12 @@
+---
+ar:
+  api:
+    related_articles:
+      invalid_mode: يجب أن يكون mode إما keyword أو hybrid.
+      invalid_query: يجب أن يكون q سلسلة نصية غير فارغة بحد أقصى %{maximum} حرفًا
+      invalid_terms: يجب أن يحتوي q من 1 إلى %{maximum} عملية بحث مفصولة بفواصل
+      invalid_term: يجب أن يحتوي كل بحث على حرف أو رقم
+      invalid_interval: يجب أن يكون end في تاريخ start نفسه أو بعده
+      invalid_date: يجب أن يكون %{parameter} تاريخًا صالحًا بصيغة YYYY-MM-DD
+      invalid_pagination: يجب أن يكون %{parameter} رقمًا
+      invalid_sort: يجب أن يكون sort إما recent أو relevance

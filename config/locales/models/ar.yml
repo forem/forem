@@ -1,0 +1,216 @@
+---
+ar:
+  models:
+    api_secret:
+      api_limit_reached: تم بلوغ الحد الأقصى لمفاتيح API السرية وهو 10 لكل مستخدم
+    application_record:
+      uninferrable: تعذّر استنتاج مزخرف (decorator) للفئة %{class}.
+    article:
+      a_post_by: منشور بواسطة %{user_name}
+      marked_as_spam: تم وضع علامة محتوى مزعج على هذا المنشور من قبل مشرف، ولا يمكن نشره.
+      video_unpermitted: لا يمكن إضافته من قبل عضو بدون إذن
+      video_processing: لا يمكن تعيينه إلى «صحيح» أثناء معالجة الفيديو
+      cannot_search_tags_for: 'لا يمكن البحث في الوسوم عن: %{tag}'
+      cannot_search_tags_for_tags: 'لا يمكن البحث في الوسوم عن: %{tags}'
+      unique_coauthor: يجب أن تكون معرّفات الكتّاب المشاركين فريدة
+      too_many_tags: يتجاوز الحد الأقصى وهو 4 وسوم
+      is_too_long: طويل جدًا.
+      invalid_date: يجب إدخاله بصيغة DD/MM/YYYY مع تاريخ حالي أو سابق
+      series_unpermitted: يجب أن تكون سلسلة لديك صلاحية النشر فيها
+      event_not_found: يجب أن يشير إلى فعالية موجودة
+      event_articles_disabled: لا تسمح بالمنشورات الموسومة
+      event_not_accepting_articles: لا يمكن وسمها إلا أثناء بث الفعالية
+      invalid_coauthor: يجب أن تكون معرّفات مستخدمين صالحة
+      invalid_hidden_billboard_locations: يجب أن تكون مصفوفة من مواضع اللوحات الإعلانية الصالحة للمنشورات
+      invalid_hidden_billboard_locations_list: 'يحتوي على مواضع لوحات إعلانية غير صالحة: %{locations}'
+      same_author: يجب ألا يكون المستخدم نفسه كاتب المنشور
+      must_not_have_spaces: يجب ألا يحتوي على مسافات
+      published: منشور
+      unique_url: مستخدم بالفعل. راسل %{email} لمزيد من التفاصيل.
+      future_or_current_published_at: يُسمح فقط بقيمة published_at مستقبلية أو حالية
+      immutable_published_at: لا يُسمح بتحديث published_at للمنشورات التي سبق نشرها
+      mention_too_many:
+        zero: لا يمكنك الإشارة إلى أي مستخدم في منشور!
+        one: لا يمكنك الإشارة إلى أكثر من %{count} مستخدم في منشور!
+        two: لا يمكنك الإشارة إلى أكثر من مستخدمين اثنين في منشور!
+        few: لا يمكنك الإشارة إلى أكثر من %{count} مستخدمين في منشور!
+        many: لا يمكنك الإشارة إلى أكثر من %{count} مستخدمًا في منشور!
+        other: لا يمكنك الإشارة إلى أكثر من %{count} مستخدم في منشور!
+      mention_rate_limit_reached: لقد بلغت حد معدل الإشارة إلى المستخدمين. يرجى المحاولة لاحقًا.
+      ai_disclosure:
+        not_disclosed: غير معلن
+        no_ai: بدون ذكاء اصطناعي
+        some_ai: بمساعدة الذكاء الاصطناعي
+        fully_autonomous: مستقل بالكامل
+    audience_segment:
+      type_ofs:
+        manual: تتم إدارتها في مكان آخر
+        trusted: موثوقون
+        posted: لديهم منشور واحد على الأقل
+        no_posts_yet: لم ينشروا بعد
+        dark_theme: فعّلوا السمة الداكنة
+        light_theme: فعّلوا السمة الفاتحة
+        no_experience: لم يحددوا مستوى الخبرة
+        experience1: لديهم مستوى الخبرة الأول
+        experience2: لديهم مستوى الخبرة الثاني
+        experience3: لديهم مستوى الخبرة الثالث
+        experience4: لديهم مستوى الخبرة الرابع
+        experience5: لديهم مستوى الخبرة الخامس
+    billboard:
+      invalid_location: '%{location} ليس رمز ISO 3166-2 مستهدفًا مفعّلًا'
+    broadcast:
+      single_active: يمكنك امتلاك بث إعلان نشط واحد فقط
+    comment:
+      cannot_be_empty: لا يمكن أن يكون فارغًا. يرجى إدخال نص قبل الإرسال.
+      deleted: '[محذوف]'
+      has_been_deleted: تم حذف %{type}.
+      hidden: '[مخفي بواسطة كاتب المنشور]'
+      image_only: '[صورة]'
+      is_not_valid: غير صالح.
+      locked: النقاش مقفل على هذا المنشور
+      parent_deleted: لا يمكنك الرد على تعليق تم حذفه.
+      published_article: ليس منشورًا تم نشره
+      ai_disclosure:
+        not_disclosed: غير معلن
+        no_ai: بدون ذكاء اصطناعي
+        some_ai: بمساعدة الذكاء الاصطناعي
+        fully_autonomous: مستقل بالكامل
+      type:
+        Article: منشور
+        item: عنصر
+        PodcastEpisode: حلقة بودكاست
+      suspended_too_many: تم تعليق حساب المستخدم بسبب كثرة التفاعلات المزعجة، وذلك بفعل autovomit.
+      mention_too_many:
+        zero: لا يمكنك الإشارة إلى أي مستخدم في تعليق!
+        one: لا يمكنك الإشارة إلى أكثر من %{count} مستخدم في تعليق!
+        two: لا يمكنك الإشارة إلى أكثر من مستخدمين اثنين في تعليق!
+        few: لا يمكنك الإشارة إلى أكثر من %{count} مستخدمين في تعليق!
+        many: لا يمكنك الإشارة إلى أكثر من %{count} مستخدمًا في تعليق!
+        other: لا يمكنك الإشارة إلى أكثر من %{count} مستخدم في تعليق!
+      mention_rate_limit_reached: لقد بلغت حد معدل الإشارة إلى المستخدمين. يرجى المحاولة لاحقًا.
+    co_author_invitation:
+      declined: رفض @%{username} دعوتك للمشاركة في كتابة هذا المنشور.
+      must_follow_author: يجب أن يتابعك @%{username} قبل أن تتمكن من دعوته ككاتب مشارك.
+      personal_posts_only: دعوات الكتّاب المشاركين متاحة فقط للمنشورات الشخصية.
+      too_many:
+        zero: لا يمكنك دعوة أي مؤلف مشارك.
+        one: يمكنك دعوة %{count} كاتب مشارك على الأكثر.
+        two: يمكنك دعوة كاتبين مشاركين اثنين على الأكثر.
+        few: يمكنك دعوة %{count} كتّاب مشاركين على الأكثر.
+        many: يمكنك دعوة %{count} كاتبًا مشاركًا على الأكثر.
+        other: يمكنك دعوة %{count} كاتب مشارك على الأكثر.
+    event:
+      owned_page_slug_taken: يتعارض مع معرّف نصي (Slug) لصفحة موجودة
+    event_membership:
+      already_member: فعالية فرعية بالفعل ضمن هذه الفعالية الأم
+      cannot_belong_to_self: لا يمكن أن تنتمي إلى نفسها
+      would_create_cycle: سيؤدي إلى تسلسل هرمي دائري للفعاليات
+      max_depth_exceeded: لا يمكن أن يتجاوز التسلسل الهرمي للفعاليات %{max} مستويات عمقًا
+      parent_not_found: 'لم يُعثر على الفعالية الأم (المعرّفات: %{ids})'
+      child_not_found: 'لم يُعثر على الفعالية الفرعية (المعرّفات: %{ids})'
+      invalid_event_id: 'معرّف الفعالية غير صالح: %{value}'
+    feedback_message:
+      reported: (أنت) أبلغت سابقًا عن هذا الرابط.
+    github_issue:
+      issue_comment_not_found: لم يُعثر على تعليق المشكلة %{issue_id}
+      issue_not_found: لم يُعثر على المشكلة %{issue_id}
+    html_variant:
+      no_edits: لا يمكن تغييره بعد النشر والاعتماد
+    identity:
+      no_email_msg: لم يُعثر على بريد إلكتروني. يرجى إعادة ربط حسابك في %{provider} لتجنب الأخطاء.
+    listing:
+      too_many_tags: يتجاوز الحد الأقصى وهو 8 وسوم
+      too_many_linebreaks: يحتوي على فواصل أسطر كثيرة. الحد الأقصى المسموح 12.
+      image_not_allowed: لا يُسمح بتضمين الصور فيه.
+      liquid_not_allowed: لا يُسمح بتضمين وسوم Liquid فيه.
+    mention:
+      is_not_valid: غير صالحة.
+    organization:
+      integer_only: أعداد صحيحة فقط. لا يُسمح بإشارة الموجب أو السالب.
+      reserved_word: '%<value>s كلمة محجوزة. تواصل مع مسؤولي الموقع للمساعدة في تسجيل مؤسستك.'
+      unknown_platform: 'يحتوي على منصة غير معروفة: %{platform}'
+      social_link_too_long: رابط URL الخاص بـ %{platform} طويل جدًا (الحد الأقصى 200 حرف)
+      header_cta_text_too_long: نص الزر طويل جدًا (الحد الأقصى %{max} حرفًا)
+      header_cta_url_too_long: رابط URL طويل جدًا (الحد الأقصى %{max} حرفًا)
+      header_cta_links_invalid: يجب أن تكون الروابط مصفوفة
+      header_cta_too_many_links: يحتوي على روابط كثيرة جدًا (الحد الأقصى %{max})
+      header_cta_link_missing_fields: يجب أن يحتوي كل رابط على نص ورابط URL
+      header_cta_url_invalid: يجب أن يكون الرابط عنوان HTTP أو HTTPS أو Mailto صالحًا
+      social_link_invalid: يجب أن تكون روابط HTTP أو HTTPS صالحة
+      social_link_domain_mismatch: يجب أن يطابق نطاق الرابط المنصة المحددة (%{platform})
+    lead_submission:
+      already_submitted: لقد أرسلت هذا النموذج بالفعل.
+    page:
+      navigation_organization_only: لا يمكن إيقافه إلا لصفحات المؤسسات
+      navigation_showcase_required: يجب أن يبقى مفعّلًا لصفحة Showcase
+      body_must_exist: يجب أن يكون موجودًا إذا لم يوجد body_html أو body_json.
+      embed_html_invalid_slug: يجب أن يستخدم صيغة مسار التضمين (<owner>/embed/<slug>).
+      embed_html_requires_organization: يجب أن تنتمي إلى مؤسسة أو مستخدم في صفحات embed_html.
+      embed_html_template_immutable: لا يمكن تحويلها إلى embed_html أو منه.
+      embed_html_too_complex: يتجاوز حدود عمق تداخل HTML أو عدد العناصر الآمنة.
+      embed_html_too_large: لا يمكن أن يتجاوز %{max_kb} KB.
+      event_page_invalid_slug: يجب أن يستخدم صيغة مسار صفحة الفعالية (%{prefix}<slug>).
+      multiple_owners_not_allowed: يمكن أن تنتمي الصفحة إلى مالك واحد فقط (مؤسسة أو مستخدم أو فعالية).
+      slug_blank: لا يمكن أن يكون فارغًا
+      organization_embed_pages_limit_reached: بلغت هذه المؤسسة الحد الأقصى للصفحات المضمّنة وهو %{max}.
+      user_embed_pages_limit_reached: لقد بلغت الحد الأقصى للصفحات المضمّنة وهو %{max}.
+      user_page_must_be_embed_html: يجب أن تكون embed_html للصفحات المملوكة للمستخدمين.
+      redirect_to_url_invalid: يجب أن يكون رابط URL كاملًا (يبدأ بـ http:// أو https://) أو مسارًا في التطبيق (يبدأ بـ /).
+      redirect_to_url_invalid_path: ليس مسارًا معروفًا في هذا التطبيق.
+    podcast_episode_appearance:
+      provided_role_is_not_valid: الدور المقدَّم غير صالح
+    poll_skip:
+      cannot_vote_more_than_once: لا يمكن التصويت أكثر من مرة في استبيان واحد
+    poll_vote:
+      cannot_vote_more_than_once: لا يمكن التصويت أكثر من مرة في استبيان واحد
+    profile_pin:
+      only_five: لا يمكن أن يحتوي على أكثر من خمسة منشورات مثبّتة في المجموع
+      pin_unpermitted: يجب أن تتوفر الصلاحيات المناسبة للتثبيت
+    rating_vote:
+      not_permitted: غير مسموح له بتنفيذ هذا الإجراء.
+    reaction:
+      is_not_valid: غير صالح.
+    response_template:
+      user_nil_only: لا يمكن أن يرتبط بمعرّف مستخدم.
+      comment_markdown: يجب أن تستخدم قوالب التعليقات Markdown كنوع للمحتوى.
+      email_text: يجب أن تستخدم قوالب البريد الإلكتروني نصًا عاديًا أو HTML كنوع للمحتوى.
+      limit_reached: تم بلوغ حد قوالب الردود وهو 30 لكل مستخدم
+    settings:
+      campaign:
+        share_your_project: شارك مشروعك
+      community:
+        message: لا يجوز أن يتضمن الحرفين "<" و">"
+        new_forem: Forem جديد
+        user: مستخدم
+      general:
+        community_sponsors: رعاة المجتمع
+        the_community_mascot: تميمة المجتمع
+      user_experience:
+        message: 'يجب أن يكون رمز لون سداسيًا عشريًا من 3 أو 6 خانات (يبدأ بـ #)'
+    tag:
+      alias_for: يجب أن يشير alias_for إلى وسم موجود
+    tag_adjustment:
+      too_many_tags: 4 وسوم كحد أقصى لكل منشور.
+      unpermitted: ليست لديه صلاحية تعديل هذه الوسوم
+      not_live: المحدد للإزالة ليس وسمًا نشطًا حاليًا.
+      unique: لا يمكن أن يكون وسمًا تم تعديله بالفعل
+    tweet:
+      tweet_not_found: لم يُعثر على التغريدة
+      authentication_error: خطأ في المصادقة؛ يرجى التواصل مع مسؤول Forem بشأن احتمال فقدان مفاتيح Twitter
+    user:
+      could_not_send: تعذّر إرسال التأكيد. %{e_message}
+      password_not_matched: لا تطابق تأكيد كلمة المرور
+      has_been_banished: تم حظره.
+      user_could_not_be_saved: تعذّر حفظ المستخدم. %{e_message}
+    user_block:
+      cant_be_the_same: لا يمكن أن يكون مطابقًا لـ blocked_id
+    user_subscription:
+      non_apple: لا يمكن الاشتراك باستخدام البريد الخاص المستعار من Apple. يرجى تحديث البريد الإلكتروني.
+      source_not_found: لم يُعثر على المصدر. تأكد من أن %{source} نشط!
+      not_enabled: اشتراكات المستخدمين غير مفعّلة لهذا المصدر.
+    users:
+      deleted_user:
+        name: '[مستخدم محذوف]'
+      setting:
+        invalid_hex: ليس رمز لون سداسيًا عشريًا صالحًا
+        invalid_rss: ليس موجز RSS/Atom صالحًا
