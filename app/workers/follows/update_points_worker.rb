@@ -11,34 +11,45 @@ module Follows
       adjust_other_tag_follows_of_user(user.id)
       followed_tag_names =
         user.cached_followed_tag_names + user.cached_antifollowed_tag_names
-      article.tag_list.each do |tag_name|
-        if followed_tag_names.include?(tag_name)
-          recalculate_tag_follow_points(tag_name, user)
-        end
+      matching_tags = article.tag_list.select { |tag_name| followed_tag_names.include?(tag_name) }
+      return if matching_tags.empty?
+
+      tag_counts = recent_tag_counts(user)
+      matching_tags.each do |tag_name|
+        recalculate_tag_follow_points(tag_name, user, tag_counts: tag_counts)
       end
     end
 
-    def recalculate_tag_follow_points(tag_name, user)
+    def recalculate_tag_follow_points(tag_name, user, tag_counts: nil)
       tag = Tag.find_by(name: tag_name)
       follow = Follow.follower_tag(user.id).where(followable_id: tag.id).last
 
-      follow.implicit_points = calculate_implicit_points(tag, user)
+      follow.implicit_points = calculate_implicit_points(tag, user, tag_counts: tag_counts)
       follow.save
     end
 
-    def calculate_implicit_points(tag, user)
-      last_100_reactable_ids = user.reactions.where(reactable_type: "Article", points: 0..)
-        .pluck(:reactable_id).last(100)
-      last_100_long_page_view_article_ids = user.page_views.where(time_tracked_in_seconds: 45..)
-        .pluck(:article_id).last(100)
-      # tag_list loads each article's taggings, so preload them in one query
-      articles = Article.where(id: last_100_reactable_ids + last_100_long_page_view_article_ids)
-        .select(:id, :cached_tag_list)
-        .includes(:taggings)
-      tags = articles.map(&:tag_list).flatten
-      occurrences = tags.count(tag.name)
+    def calculate_implicit_points(tag, user, tag_counts: nil)
+      counts = tag_counts || recent_tag_counts(user)
+      occurrences = counts[tag.name] || 0
       bonus = inverse_popularity_bonus(tag)
       finalized_points(occurrences, bonus)
+    end
+
+    def recent_tag_counts(user)
+      last_100_reactable_ids = user.reactions.where(reactable_type: "Article", points: 0..)
+        .order(id: :desc).limit(100).pluck(:reactable_id)
+      last_100_long_page_view_article_ids = user.page_views.where(time_tracked_in_seconds: 45..)
+        .order(id: :desc).limit(100).pluck(:article_id)
+      article_ids = (last_100_reactable_ids + last_100_long_page_view_article_ids).uniq
+      return {} if article_ids.empty?
+
+      counts = Hash.new(0)
+      Article.where(id: article_ids).pluck(:cached_tag_list).each do |cached_list|
+        next if cached_list.blank?
+
+        cached_list.split(",").each { |name| counts[name.strip] += 1 }
+      end
+      counts
     end
 
     def adjust_other_tag_follows_of_user(user_id)
