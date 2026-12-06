@@ -58,10 +58,20 @@ class PageViewRollup
     (0..23).each do |hour|
       start_hour = fixed_date.change(hour: hour)
       end_hour = fixed_date.change(hour: hour + 1)
-      rows = relation.where(user_id: nil, created_at: start_hour...end_hour)
-      aggregate_into_groups(rows).each do |compacted_views|
-        created << compact_records(start_hour, compacted_views)
-      end
+      groups = relation.where(user_id: nil, created_at: start_hour...end_hour)
+        .group(:article_id, :viewable_id, :viewable_type)
+        .having("COUNT(*) > 1")
+        .pluck(
+          :article_id,
+          :viewable_id,
+          :viewable_type,
+          Arel.sql("SUM(counts_for_number_of_views)"),
+          Arel.sql("SUM(time_tracked_in_seconds)"),
+          Arel.sql("ARRAY_AGG(id)"),
+        )
+      next if groups.empty?
+
+      created.concat(compact_hour_groups(start_hour, groups))
     end
 
     created
@@ -69,26 +79,29 @@ class PageViewRollup
 
   private
 
-  def aggregate_into_groups(rows)
-    aggregator = ViewAggregator.new
-    rows.in_batches.each_record do |event|
-      aggregator << event
+  def compact_hour_groups(start_hour, groups)
+    now = Time.current
+    ids_to_delete = []
+    rows = groups.map do |article_id, viewable_id, viewable_type, view_count, time_tracked, ids|
+      ids_to_delete.concat(ids)
+      {
+        article_id: article_id,
+        viewable_id: viewable_id,
+        viewable_type: viewable_type,
+        user_id: nil,
+        counts_for_number_of_views: view_count,
+        time_tracked_in_seconds: time_tracked,
+        created_at: start_hour,
+        updated_at: now,
+      }
     end
 
-    aggregator
-  end
-
-  def compact_records(date, compacted)
-    result = nil
-
+    inserted_ids = nil
     relation.transaction do
-      result = relation.create!(compacted.to_h) do |event|
-        event.created_at = date
-      end
-
-      relation.where(id: compacted.views).delete_all
+      inserted_ids = relation.insert_all!(rows, returning: :id).rows.flatten
+      relation.where(id: ids_to_delete).delete_all
     end
 
-    result
+    relation.where(id: inserted_ids).to_a
   end
 end
