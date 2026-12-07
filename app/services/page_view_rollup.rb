@@ -108,6 +108,9 @@ class PageViewRollup
       relation.where(id: ids_to_delete).delete_all
     end
 
+    affected_article_ids = groups.map(&:first).compact.uniq
+    affected_article_ids.each { |article_id| Articles::UpdateArticleActivityWorker.perform_async(article_id) }
+
     relation.where(id: inserted_ids).to_a
   end
 end
