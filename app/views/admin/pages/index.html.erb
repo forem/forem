@@ -8,9 +8,9 @@
   </div>
 </header>
 
-<% if @page_templates.any? %>
+<% if @page_templates_count.positive? %>
   <div class="crayons-notice crayons-notice--info mb-6" aria-live="polite">
-    <strong>Tip:</strong> You have <%= @page_templates.count %> page template(s) available. 
+    <strong>Tip:</strong> You have <%= @page_templates_count %> page template(s) available. 
     <%= link_to "Create a page from a template", admin_page_templates_path, class: "crayons-link" %> 
     to quickly spin up new pages with pre-defined layouts.
   </div>
@@ -57,6 +57,21 @@
     </div>
   <% end %>
 </div>
+
+<% has_next_page = !@pages.last_page? && @pages.current_page < Admin::PagesController::MAX_PAGE %>
+<% if @pages.current_page > 1 || has_next_page %>
+  <nav class="admin-pagination my-4 flex gap-2 fs-s items-center" aria-label="Pagination">
+    <% if @pages.empty? && @pages.current_page > 1 %>
+      <%= link_to t("views.pagination.aria_previous"), admin_pages_path(page: @pages.current_page - 1),
+                  rel: "prev", class: "c-link c-link--block" %>
+    <% else %>
+      <%= link_to_previous_page @pages, t("views.pagination.aria_previous"), class: "c-link c-link--block" %>
+    <% end %>
+    <% if has_next_page %>
+      <%= link_to_next_page @pages, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+    <% end %>
+  </nav>
+<% end %>
 
 <div class="mt-8 pages__override_defaults">
   <div class="my-6">
