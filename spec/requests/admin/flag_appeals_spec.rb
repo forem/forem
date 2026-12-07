@@ -121,4 +121,54 @@ RSpec.describe "Admin::FlagAppeals" do
       expect(response.body).to include("Deleted from database")
     end
   end
+
+  describe "query efficiency and countless pagination on index" do
+    it "batches commentable/author preloads and trims heavy columns without N+1 or COUNT queries" do
+      article_a = create(:article, user: create(:user))
+      article_b = create(:article, user: create(:user))
+      comment_a = create(:comment, user: create(:user), commentable: article_a)
+      comment_b = create(:comment, user: create(:user), commentable: article_b)
+      create(:flag_appeal, user: comment_a.user, appealable: comment_a)
+      create(:flag_appeal, user: comment_b.user, appealable: comment_b)
+      create(:flag_appeal, user: article_a.user, appealable: article_a)
+
+      queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA" || payload[:cached]
+
+        queries << payload[:sql]
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get admin_flag_appeals_path
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(article_a.title, article_b.title, comment_a.path, comment_b.path)
+      expect(queries.grep(/COUNT\(\*\).*flag_appeals/i)).to be_empty
+      expect(queries.grep(/"articles"\.\*/)).to be_empty
+      expect(queries.grep(/"users"\.\*.*WHERE "users"\."id"/)).to be_empty
+      expect(queries.grep(/"comments"\.\*/)).to be_empty
+      expect(queries.grep(/FROM "articles"/).size).to eq(2)
+    end
+
+    it "paginates without COUNT(*) and preserves status across pages" do
+      stub_const("Admin::FlagAppealsController::PER_PAGE", 2)
+      resolver = create(:user, :super_admin)
+      3.times do
+        u = create(:user)
+        create(:flag_appeal, user: u, appealable: u, status: :approved, resolved_by: resolver)
+      end
+
+      get admin_flag_appeals_path(status: "approved")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(CGI.escapeHTML(resolver.name))
+      expect(response.body).to include("page=2")
+      expect(response.body).to include("status=approved")
+
+      get admin_flag_appeals_path(status: "approved", page: 2)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("views.pagination.aria_previous"))
+    end
+  end
 end
