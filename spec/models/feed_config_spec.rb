@@ -1,7 +1,47 @@
 require "rails_helper"
 
 RSpec.describe FeedConfig, type: :model do
-  subject(:feed_config) { described_class.create! }
+  subject(:feed_config) { described_class.new }
+
+  def create(name, *traits, **options)
+    if name == :user
+      options[:profile_image] = nil unless options.key?(:profile_image)
+      traits = [:without_profile, *traits] unless traits.include?(:without_profile)
+      return super(:user, *traits, **options)
+    end
+
+    if name == :feed_config_assignment && !options.key?(:user) && !options.key?(:user_id)
+      options = options.merge(user: create(:user))
+    end
+
+    super
+  end
+
+  def build_stubbed_feed_user(registered_at: 30.days.ago, user_activity: nil, feed_ai_preference: :show_all)
+    build_stubbed(
+      :user,
+      :without_profile,
+      profile_image: nil,
+      registered_at: registered_at,
+      setting: Users::Setting.new(feed_ai_preference: feed_ai_preference),
+      user_activity: user_activity,
+    )
+  end
+
+  def insert_comments_for(user, timestamps)
+    rows = timestamps.each_with_index.map do |timestamp, idx|
+      {
+        user_id: user.id,
+        commentable_type: "Article",
+        commentable_id: 1,
+        body_markdown: "Comment #{idx}",
+        processed_html: "<p>Comment #{idx}</p>",
+        created_at: timestamp,
+        updated_at: timestamp
+      }
+    end
+    Comment.insert_all!(rows)
+  end
 
   let(:cached_followed_tag_names) { ["tech", "ruby"] }
 
@@ -137,12 +177,10 @@ RSpec.describe FeedConfig, type: :model do
         feed_config.subforem_follow_weight        = 11.0
         feed_config.follow_status_weight          = 12.0
 
-        subforem = create(:subforem)
-        root_subforem = create(:subforem)
         allow(RequestStore).to receive(:store).and_return(
-          subforem_id: root_subforem.id,
-          default_subforem_id: root_subforem.id,
-          root_subforem_id: root_subforem.id
+          subforem_id: 1,
+          default_subforem_id: 1,
+          root_subforem_id: 1,
         )
       end
 
@@ -261,94 +299,43 @@ RSpec.describe FeedConfig, type: :model do
         feed_config.recently_active_past_day_bonus_weight = 1.5
       end
 
-      it "includes the suppression for recently viewed articles" do
-        sql = feed_config.score_sql(user)
-        expect(sql).to include("CASE WHEN articles.id IN (101,102)")
-        expect(sql).to include("-2.0")
-      end
-
-      it "includes the published today weight" do
-        sql = feed_config.score_sql(user)
-        published_since = 24.hours.ago.utc.to_fs(:db)
-        expect(sql).to include("articles.published_at >= '#{published_since}'")
-        expect(sql).to include("3.0")
-      end
-
-      it "includes the general past day bonus weight" do
-        sql = feed_config.score_sql(user)
-        published_since = 24.hours.ago.utc.to_fs(:db)
-        expect(sql).to include("articles.published_at >= '#{published_since}'")
-        expect(sql).to include("THEN 9.0")
-      end
-
-      it "includes the recently active past day bonus weight" do
+      it "includes suppression, bonuses, featured/favorited/status, clickbait, compellingness, language, and random",
+         :aggregate_failures do
+        feed_config.status_weight = 2.5
         sql = feed_config.score_sql(user)
         published_since = 24.hours.ago.utc.to_fs(:db)
         # 2 recent pageviews in `let(:recently_viewed_articles)`
         bonus = 1.5 * 2
+
+        expect(sql).to include("CASE WHEN articles.id IN (101,102)")
+        expect(sql).to include("-2.0")
         expect(sql).to include("articles.published_at >= '#{published_since}'")
+        expect(sql).to include("3.0")
+        expect(sql).to include("THEN 9.0")
         expect(sql).to include("THEN #{bonus.to_f}")
-      end
-
-      it "includes the featured weight" do
-        sql = feed_config.score_sql(user)
         expect(sql).to include("CASE WHEN articles.featured = TRUE THEN 4.0")
-      end
-
-      it "includes the favorited weight" do
-        sql = feed_config.score_sql(user)
         expect(sql).to include("CASE WHEN articles.favorited_by_user_id IS NOT NULL THEN 4.5")
-      end
-
-      it "includes the status weight" do
-        feed_config.status_weight = 2.5
-        sql = feed_config.score_sql(user)
         expect(sql).to include("CASE WHEN articles.type_of = 1 THEN 2.5")
-      end
-
-      it "includes the clickbait score subtraction" do
-        sql = feed_config.score_sql(user)
         expect(sql).to include("- (articles.clickbait_score * 5.0)")
-      end
-
-      it "includes the compellingness score" do
-        sql = feed_config.score_sql(user)
         expect(sql).to include("articles.compellingness_score * 6.0")
-      end
-
-      it "includes the language match weight" do
-        sql = feed_config.score_sql(user)
         expect(sql).to include("CASE WHEN articles.language IN ('en') THEN 7.0")
-      end
-
-      it "includes the randomness injection natively bypassing VOLATILE queries organically" do
-        sql = feed_config.score_sql(user)
         expect(sql).to match(/MOD\(\(articles\.id \* 137 \+ \d+\), 1000\) \/ 1000\.0 ELSE 0 END\) \* 8\.0/)
       end
 
-      it "includes the recent subforem weight if request is root" do
-        subforem = create(:subforem)
-        root_subforem = create(:subforem)
+      it "includes the recent subforem weight only when request is root", :aggregate_failures do
         allow(RequestStore).to receive(:store).and_return(
-          subforem_id: root_subforem.id,
-          default_subforem_id: root_subforem.id,
-          root_subforem_id: root_subforem.id
+          subforem_id: 1,
+          default_subforem_id: 1,
+          root_subforem_id: 1,
         )
-        sql = feed_config.score_sql(user)
-        expect(sql).to include("CASE WHEN articles.subforem_id = ANY(ARRAY[1]::bigint[])")
-      end
+        expect(feed_config.score_sql(user)).to include("CASE WHEN articles.subforem_id = ANY(ARRAY[1]::bigint[])")
 
-      it "does not include recent subforem weight if request is not root" do
-        subforem = create(:subforem)
-        default_subforem = create(:subforem)
-        root_subforem = create(:subforem)
         allow(RequestStore).to receive(:store).and_return(
-          subforem_id: subforem.id,
-          default_subforem_id: default_subforem.id,
-          root_subforem_id: root_subforem.id
+          subforem_id: 2,
+          default_subforem_id: 3,
+          root_subforem_id: 1,
         )
-        sql = feed_config.score_sql(user)
-        expect(sql).not_to include("CASE WHEN articles.subforem_id = ANY(ARRAY[1]::bigint[])")
+        expect(feed_config.score_sql(user)).not_to include("CASE WHEN articles.subforem_id = ANY(ARRAY[1]::bigint[])")
       end
     end
 
@@ -374,6 +361,8 @@ RSpec.describe FeedConfig, type: :model do
   end
 
   describe "#create_slightly_modified_clone!" do
+    subject(:feed_config) { described_class.create! }
+
     before do
       feed_config.feed_success_weight           = 1.0
       feed_config.comment_score_weight          = 2.0
@@ -529,8 +518,8 @@ RSpec.describe FeedConfig, type: :model do
     end
 
     it "assigns targeting_bucket based on context_type and user when cloning" do
-      new_user = create(:user, registered_at: 2.days.ago)
-      casual_user = create(:user, registered_at: 30.days.ago)
+      new_user = build_stubbed_feed_user(registered_at: 2.days.ago)
+      casual_user = build_stubbed_feed_user(registered_at: 30.days.ago)
 
       digest_clone = feed_config.create_slightly_modified_clone!(
         user: new_user,
@@ -692,10 +681,8 @@ RSpec.describe FeedConfig, type: :model do
   end
 
   describe ".targeting_bucket_for" do
-    let(:article) { create(:article) }
-
     it "returns digest when context_type is email or digest regardless of user type" do
-      new_user = create(:user, registered_at: 1.day.ago)
+      new_user = build_stubbed_feed_user(registered_at: 1.day.ago)
       expect(described_class.targeting_bucket_for(new_user, context_type: "email"))
         .to eq(described_class::BUCKET_DIGEST)
       expect(described_class.targeting_bucket_for(new_user, context_type: "digest"))
@@ -703,17 +690,15 @@ RSpec.describe FeedConfig, type: :model do
     end
 
     it "returns feed_new_user for users who signed up in the past week without active/power thresholds" do
-      new_user = create(:user, registered_at: 3.days.ago)
+      new_user = build_stubbed_feed_user(registered_at: 3.days.ago)
       expect(described_class.targeting_bucket_for(new_user, context_type: "home"))
         .to eq(described_class::BUCKET_FEED_NEW_USER)
     end
 
     it "returns feed_casual_user for users who signed up over a week ago with < 3 active days" do
-      casual_user = create(:user, registered_at: 20.days.ago)
-      create(
-        :user_activity,
-        user: casual_user,
-        recently_viewed_articles: [[article.id, 1.day.ago, 30], [article.id, 2.days.ago, 30]],
+      casual_user = build_stubbed_feed_user(
+        registered_at: 20.days.ago,
+        user_activity: UserActivity.new(recently_viewed_articles: [[101, 1.day.ago, 30], [101, 2.days.ago, 30]]),
       )
 
       expect(PageView).not_to receive(:where)
@@ -722,9 +707,11 @@ RSpec.describe FeedConfig, type: :model do
     end
 
     it "returns feed_active_user when user has pageviews on at least 3 distinct calendar days in the past week" do
-      active_user = create(:user, registered_at: 30.days.ago)
-      views = [1.day.ago, 2.days.ago, 4.days.ago].map { |ts| [article.id, ts, 30] }
-      create(:user_activity, user: active_user, recently_viewed_articles: views)
+      views = [1.day.ago, 2.days.ago, 4.days.ago].map { |ts| [101, ts, 30] }
+      active_user = build_stubbed_feed_user(
+        registered_at: 30.days.ago,
+        user_activity: UserActivity.new(recently_viewed_articles: views),
+      )
 
       expect(PageView).not_to receive(:where)
       expect(described_class.targeting_bucket_for(active_user, context_type: "home"))
@@ -732,10 +719,12 @@ RSpec.describe FeedConfig, type: :model do
     end
 
     it "does not classify as feed_active_user when 3 pageviews occur on fewer than 3 distinct days" do
-      same_day_user = create(:user, registered_at: 30.days.ago)
       day_time = 2.days.ago.beginning_of_day + 10.hours
-      views = Array.new(3) { |i| [article.id, day_time + i.minutes, 30] }
-      create(:user_activity, user: same_day_user, recently_viewed_articles: views)
+      views = Array.new(3) { |i| [101, day_time + i.minutes, 30] }
+      same_day_user = build_stubbed_feed_user(
+        registered_at: 30.days.ago,
+        user_activity: UserActivity.new(recently_viewed_articles: views),
+      )
 
       expect(described_class.targeting_bucket_for(same_day_user, context_type: "home"))
         .to eq(described_class::BUCKET_FEED_CASUAL_USER)
@@ -743,9 +732,7 @@ RSpec.describe FeedConfig, type: :model do
 
     it "returns feed_power_user when user has commented on at least 4 distinct calendar days in the past week" do
       power_user = create(:user, registered_at: 30.days.ago)
-      [1.day.ago, 2.days.ago, 3.days.ago, 5.days.ago].each do |timestamp|
-        create(:comment, user: power_user, commentable: article, created_at: timestamp)
-      end
+      insert_comments_for(power_user, [1.day.ago, 2.days.ago, 3.days.ago, 5.days.ago])
       power_user.update_column(:last_comment_at, 1.day.ago)
 
       expect(described_class.targeting_bucket_for(power_user, context_type: "home"))
@@ -755,9 +742,7 @@ RSpec.describe FeedConfig, type: :model do
     it "does not classify as feed_power_user when 4 comments occur on fewer than 4 distinct days" do
       commenter = create(:user, registered_at: 30.days.ago)
       day_time = 1.day.ago.beginning_of_day + 12.hours
-      4.times do |i|
-        create(:comment, user: commenter, commentable: article, created_at: day_time + i.minutes)
-      end
+      insert_comments_for(commenter, Array.new(4) { |i| day_time + i.minutes })
       commenter.update_column(:last_comment_at, day_time)
 
       expect(described_class.targeting_bucket_for(commenter, context_type: "home"))
@@ -767,13 +752,11 @@ RSpec.describe FeedConfig, type: :model do
     it "prioritizes feed_power_user > feed_active_user > feed_new_user > feed_casual_user" do
       active_new_user = create(:user, registered_at: 2.days.ago)
       today = Time.current
-      views = [today, 1.day.ago, 2.days.ago].map { |ts| [article.id, ts, 30] }
-      create(:user_activity, user: active_new_user, recently_viewed_articles: views)
+      views = [today, 1.day.ago, 2.days.ago].map { |ts| [101, ts, 30] }
+      active_new_user.association(:user_activity).target = UserActivity.new(recently_viewed_articles: views)
       expect(described_class.targeting_bucket_for(active_new_user)).to eq(described_class::BUCKET_FEED_ACTIVE_USER)
 
-      [today, 1.day.ago, 2.days.ago, 3.days.ago].each do |timestamp|
-        create(:comment, user: active_new_user, commentable: article, created_at: timestamp)
-      end
+      insert_comments_for(active_new_user, [today, 1.day.ago, 2.days.ago, 3.days.ago])
       active_new_user.update_column(:last_comment_at, today)
       expect(described_class.targeting_bucket_for(active_new_user)).to eq(described_class::BUCKET_FEED_POWER_USER)
     end
@@ -967,7 +950,7 @@ RSpec.describe FeedConfig, type: :model do
         allow(described_class).to receive(:rand).with(100).and_return(50)
         allow(described_class).to receive(:rand).with(1..described_class::TOP_POOL_LIMIT).and_return(1)
 
-        new_user = create(:user, registered_at: 1.day.ago)
+        new_user = build_stubbed_feed_user(registered_at: 1.day.ago)
         selected = described_class.select_for_feed(user: new_user, context_type: FeedEvent::CONTEXT_TYPE_HOME)
         expect(selected).to eq(proven_top_config)
         expect(selected.targeting_bucket).to eq(described_class::BUCKET_ALL)
@@ -1020,7 +1003,7 @@ RSpec.describe FeedConfig, type: :model do
   end
 
   describe "#score_sql" do
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed_feed_user }
     let(:feed_config) { described_class.new(semantic_similarity_weight: 10.0) }
     let(:interest_embedding) { [0.1, 0.2, 0.3] + Array.new(765, 0.0) }
 
@@ -1029,9 +1012,7 @@ RSpec.describe FeedConfig, type: :model do
     around { |example| Timecop.freeze { example.run } }
 
     it "includes semantic embedding calculation when activity store has a vector" do
-      user_activity = create(:user_activity, user: user)
-      # Simulating a pgvector array using standard ruby array to test the sql string generation
-      user_activity.update_column(:interest_embedding, interest_embedding)
+      user.association(:user_activity).target = UserActivity.new(interest_embedding: interest_embedding)
 
       sql = feed_config.score_sql(user)
       expect(sql).to include("articles.semantic_embedding <=> '[#{interest_embedding.join(',')}]'")
@@ -1042,7 +1023,7 @@ RSpec.describe FeedConfig, type: :model do
       before { feed_config.ai_disclosure_matching_weight = 12.0 }
 
       context "when user has minimize_ai feed preference" do
-        before { user.setting.update(feed_ai_preference: :minimize_ai) }
+        before { user.setting.feed_ai_preference = :minimize_ai }
 
         it "scales AI disclosure penalties by ai_disclosure_matching_weight" do
           sql = feed_config.score_sql(user)
@@ -1051,7 +1032,7 @@ RSpec.describe FeedConfig, type: :model do
       end
 
       context "when user has hide_fully_autonomous feed preference" do
-        before { user.setting.update(feed_ai_preference: :hide_fully_autonomous) }
+        before { user.setting.feed_ai_preference = :hide_fully_autonomous }
 
         it "scales some_ai penalties by ai_disclosure_matching_weight" do
           sql = feed_config.score_sql(user)
@@ -1060,7 +1041,7 @@ RSpec.describe FeedConfig, type: :model do
       end
 
       context "when user has show_all feed preference" do
-        before { user.setting.update(feed_ai_preference: :show_all) }
+        before { user.setting.feed_ai_preference = :show_all }
 
         it "does not include user AI disclosure penalty terms" do
           sql = feed_config.score_sql(user)
@@ -1072,7 +1053,7 @@ RSpec.describe FeedConfig, type: :model do
     context "when ai_disclosure_matching_weight is 0" do
       before do
         feed_config.ai_disclosure_matching_weight = 0.0
-        user.setting.update(feed_ai_preference: :minimize_ai)
+        user.setting.feed_ai_preference = :minimize_ai
       end
 
       it "does not include AI disclosure matching penalty terms" do
@@ -1150,9 +1131,7 @@ RSpec.describe FeedConfig, type: :model do
         now = Time.utc(2026, 4, 18, 12, 0, 0)
         allow(Time).to receive(:current).and_return(now)
 
-        user_activity = create(
-          :user_activity,
-          user: user,
+        user.association(:user_activity).target = UserActivity.new(
           recently_viewed_articles: [[101, (now - 2.hours).iso8601, 45], [102, (now - 2.days).iso8601, 30]],
           recent_users: [10],
           recent_organizations: [100],
@@ -1163,9 +1142,9 @@ RSpec.describe FeedConfig, type: :model do
           alltime_users: [10, 20],
           alltime_organizations: [100, 200],
           alltime_subforems: [1, 2, 3],
+          interest_embedding: interest_embedding,
         )
-        user_activity.update_column(:interest_embedding, interest_embedding)
-        user.setting.update(feed_ai_preference: :minimize_ai)
+        user.setting.feed_ai_preference = :minimize_ai
 
         full_config = described_class.new(
           feed_success_weight: 1.25,
@@ -1233,8 +1212,7 @@ RSpec.describe FeedConfig, type: :model do
         expect(feed_config.semantic_similarity_active?(user)).to be(false)
         expect(feed_config.semantic_similarity_sql(user)).to eq("0")
 
-        user_activity = create(:user_activity, user: user)
-        user_activity.update_column(:interest_embedding, interest_embedding)
+        user.association(:user_activity).target = UserActivity.new(interest_embedding: interest_embedding)
         expect(feed_config.semantic_similarity_active?(user)).to be(true)
 
         zero_weight_config = described_class.new(semantic_similarity_weight: 0.0, score_weight: 2.0)
