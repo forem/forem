@@ -1,148 +1,126 @@
 require "rails_helper"
 
 RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:second_user) { create(:user, :without_profile, profile_image: nil) }
+  let(:user) { create(:user) }
+  let(:second_user) { create(:user) }
   let(:feed) { described_class.new(user: user, number_of_articles: 100, page: 1) }
-  let!(:article) { create(:article, user: user, with_tags: false) }
-  let!(:hot_story) do
-    create(:article, :past, hotness_score: 1000, score: 1000, past_published_at: 3.hours.ago, user: second_user,
-                            with_tags: false)
+  let(:article) do
+    create(:article, :past, past_published_at: 1.week.ago, user: user, main_image: "https://example.com/article.png")
   end
-  let!(:old_story) { create(:article, :past, past_published_at: 3.days.ago, user: user, with_tags: false) }
-  let!(:low_scoring_article) { create(:article, score: -1000, user: user, with_tags: false) }
+  let(:hot_story) do
+    create(:article, :past, hotness_score: 1000, score: 1000, past_published_at: 3.hours.ago, user: second_user,
+                            main_image: "https://example.com/hot.png")
+  end
+  let(:old_story) { create(:article, :past, past_published_at: 3.days.ago, user: user) }
+  let(:low_scoring_article) { create(:article, score: -1000, user: user) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:user] ||= user unless options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
 
   describe "#featured_story_and_default_home_feed" do
-    let(:default_feed) { feed.featured_story_and_default_home_feed }
-    let(:featured_story) { default_feed.first }
-    let(:stories) { default_feed.second }
-    let!(:min_score_article) { create(:article, score: 0, user: user, with_tags: false) }
-
     before do
-      article.update(published_at: 1.week.ago)
       allow(Settings::UserExperience).to receive(:home_feed_minimum_score).and_return(0)
     end
 
-    it "returns a featured article and correctly scored other articles", :aggregate_failures do
+    it "returns a featured article and applies score, favorite, and featured rules", :aggregate_failures do
+      article
+      hot_story
+      low_scoring_article
+      min_score_article = create(:article, score: 0, user: user)
+      favorited_low_score_article = create(:article, score: -100, favorited_by_user: second_user,
+                                                     favorited_at: Time.current, user: user)
+      featured_low_score_article = create(:article, score: -100, featured: true, user: user)
+
+      featured_story, stories = feed.featured_story_and_default_home_feed
+
       expect(stories).to be_a(Array)
-      expect(featured_story).to eq hot_story
+      expect(featured_story).to eq(hot_story)
       expect(stories).not_to include(low_scoring_article)
-      expect(stories).to include(min_score_article)
-    end
-
-    it "includes favorited articles even if their score is below the home feed minimum score" do
-      favorited_low_score_article = create(:article, score: -100, favorited_by_user: create(:user),
-                                                     favorited_at: Time.current)
-      expect(stories).to include(favorited_low_score_article)
-    end
-
-    it "includes featured articles even if their score is below the home feed minimum score" do
-      featured_low_score_article = create(:article, score: -100, featured: true)
-      expect(stories).to include(featured_low_score_article)
+      expect(stories).to include(min_score_article, favorited_low_score_article, featured_low_score_article)
     end
 
     context "when user logged in" do
-      let(:result) { feed.featured_story_and_default_home_feed(user_signed_in: true) }
-      let(:featured_story) { result.first }
-      let(:stories) { result.second }
+      it "includes published stories and excludes blocked authors from featured selection", :aggregate_failures do
+        article
+        hot_story
+        old_story
 
-      it "only includes stories" do
-        expect(stories).to include(old_story)
-        expect(stories).to include(article)
-        expect(stories).to include(hot_story)
-      end
+        _featured_story, stories = feed.featured_story_and_default_home_feed(user_signed_in: true)
+        expect(stories).to include(old_story, article, hot_story)
 
-      it "does not load blocked articles" do
         create(:user_block, blocker: user, blocked: second_user, config: "default")
-        expect(result).not_to include(hot_story)
+        blocked_result = feed.featured_story_and_default_home_feed(user_signed_in: true)
+        expect(blocked_result).not_to include(hot_story)
       end
     end
 
-    [true, false].each do |signed_in|
-      it "defers comment loading when user_signed_in is #{signed_in}" do
-        create(:comment, commentable: hot_story, score: 20)
-        queries = []
-        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "comments"') }
+    it "defers comment loading and avoids subforem queries for signed-in and signed-out feeds", :aggregate_failures do
+      subforem = create(:subforem)
+      hot_story.update_column(:subforem_id, subforem.id)
+      create(:comment, commentable: hot_story, user: user, score: 20)
+      RequestStore.store[:subforem_id] = subforem.id
 
-        result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          feed.featured_story_and_default_home_feed(user_signed_in: signed_in)
-        end
-
-        expect(result.second).to include(hot_story)
-        expect(queries).to be_empty
-      end
-
-      it "loads the feed without querying subforems when user_signed_in is #{signed_in}", :aggregate_failures do
-        subforem = create(:subforem)
-        hot_story.update_column(:subforem_id, subforem.id)
-        RequestStore.store[:subforem_id] = subforem.id
-
+      [true, false].each do |signed_in|
+        comment_queries = []
         subforem_queries = []
-        callback = lambda do |_name, _start, _finish, _id, payload|
+        callback = lambda do |*, payload|
+          comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
           subforem_queries << payload[:sql] if payload[:sql].include?('"subforems"')
         end
+
         result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
           feed.featured_story_and_default_home_feed(user_signed_in: signed_in)
         end
 
         expect(result.second).to include(hot_story)
+        expect(comment_queries).to be_empty
         expect(subforem_queries).to be_empty
-      ensure
-        RequestStore.store.delete(:subforem_id)
       end
+    ensure
+      RequestStore.store.delete(:subforem_id)
     end
 
-    context "when ranking is true" do
-      it "performs article ranking" do
-        allow(feed).to receive(:rank_and_sort_articles).and_call_original
-        feed.featured_story_and_default_home_feed(ranking: true)
-        expect(feed).to have_received(:rank_and_sort_articles)
-      end
-    end
+    it "ranks articles by default and when ranking is true, and skips ranking when false", :aggregate_failures do
+      allow(feed).to receive(:rank_and_sort_articles).and_call_original
 
-    context "when ranking is false" do
-      it "does not perform article ranking" do
-        allow(feed).to receive(:rank_and_sort_articles).and_call_original
-        feed.featured_story_and_default_home_feed(ranking: false)
-        expect(feed).not_to have_received(:rank_and_sort_articles)
-      end
-    end
+      feed.featured_story_and_default_home_feed(ranking: false)
+      expect(feed).not_to have_received(:rank_and_sort_articles)
 
-    context "when ranking not passed" do
-      it "performs article ranking" do
-        allow(feed).to receive(:rank_and_sort_articles).and_call_original
-        feed.featured_story_and_default_home_feed
-        expect(feed).to have_received(:rank_and_sort_articles)
-      end
+      feed.featured_story_and_default_home_feed(ranking: true)
+      expect(feed).to have_received(:rank_and_sort_articles).once
+
+      feed.featured_story_and_default_home_feed
+      expect(feed).to have_received(:rank_and_sort_articles).twice
     end
   end
 
   describe "#default_home_feed" do
-    let!(:new_story) { create(:article, published_at: 10.minutes.ago, score: 10) }
+    it "returns eligible stories for both signed-out and signed-in users", :aggregate_failures do
+      article
+      old_story
+      low_scoring_article
+      new_story = create(:article, :past, past_published_at: 10.minutes.ago, score: 10, user: user)
 
-    context "when user is not logged in" do
-      let(:stories) { feed.default_home_feed(user_signed_in: false) }
+      signed_out_stories = feed.default_home_feed(user_signed_in: false)
+      expect(signed_out_stories).to be_a(Array)
+      expect(signed_out_stories.first).to be_a(Article)
+      expect(signed_out_stories).not_to include(low_scoring_article)
 
-      before { article.update(published_at: 1.week.ago) }
-
-      it "returns array of high scoring articles" do
-        expect(stories).to be_a(Array)
-        expect(stories.first).to be_a(Article)
-        expect(stories).not_to include(low_scoring_article)
-      end
-    end
-
-    context "when user logged in" do
-      let(:stories) { feed.default_home_feed(user_signed_in: true) }
-
-      it "includes stories" do
-        expect(stories).to include(old_story)
-        expect(stories).to include(new_story)
-      end
+      signed_in_stories = feed.default_home_feed(user_signed_in: true)
+      expect(signed_in_stories).to include(old_story, new_story)
     end
 
     context "when experiment is running" do
       it "works with every variant" do
+        old_story
         # Basic test to see that these all work.
         %i[base
            base_with_more_articles
@@ -161,7 +139,8 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
 
   describe "more_comments_minimal_weight_randomized" do
     it "returns articles" do
-      new_story = create(:article, published_at: 10.minutes.ago, score: 10)
+      old_story
+      new_story = create(:article, :past, past_published_at: 10.minutes.ago, score: 10, user: user)
       stories = feed.more_comments_minimal_weight_randomized
       expect(stories).to include(old_story)
       expect(stories).to include(new_story)
@@ -169,9 +148,10 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
   end
 
   describe "#rank_and_sort_articles" do
-    let(:article1) { build_stubbed(:article) }
-    let(:article2) { build_stubbed(:article) }
-    let(:article3) { build_stubbed(:article) }
+    let(:user) { build_stubbed(:user) }
+    let(:article1) { build_stubbed(:article, with_tags: false, with_main_image: false) }
+    let(:article2) { build_stubbed(:article, with_tags: false, with_main_image: false) }
+    let(:article3) { build_stubbed(:article, with_tags: false, with_main_image: false) }
     let(:articles) { [article1, article2, article3] }
 
     context "when number of articles specified" do
@@ -192,18 +172,17 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
   end
 
   describe ".globally_hot_articles" do
-    let!(:recently_published_article) { create(:article, :past, past_published_at: 3.hours.ago) }
     let(:globally_hot_articles) { feed.globally_hot_articles(true).second }
 
     it "returns hot recent stories" do
+      recently_published_article = create(:article, :past, past_published_at: 3.hours.ago, user: user)
       expect(globally_hot_articles).not_to be_empty
       expect(globally_hot_articles).to include(recently_published_article)
     end
 
     context "when low number of hot stories and no recently published articles" do
       before do
-        Article.delete_all
-        create(:article, :past, hotness_score: 1000, score: 1000, past_published_at: 3.hours.ago)
+        create(:article, :past, hotness_score: 1000, score: 1000, past_published_at: 3.hours.ago, user: user)
       end
 
       # This test handles a situation in which there are a low number of hot or new stories, and the user is logged in.
@@ -224,8 +203,7 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
 
     context "when no hot stories or recently published articles" do
       before do
-        Article.delete_all
-        create(:article, :past, hotness_score: 0, score: 0, past_published_at: 3.days.ago)
+        create(:article, :past, hotness_score: 0, score: 0, past_published_at: 3.days.ago, user: user)
       end
 
       it "still returns articles" do
@@ -233,58 +211,42 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
       end
     end
 
-    [true, false].each do |signed_in|
-      it "loads the feed without querying reactions when user_signed_in is #{signed_in}" do
-        create(:reaction, reactable: hot_story, category: "like")
+    it "avoids querying reactions while still exposing public_reaction_categories", :aggregate_failures do
+      create(:reaction, reactable: hot_story, user: user, category: "like")
+
+      [true, false].each do |signed_in|
         reaction_queries = []
         callback = lambda do |_name, _start, _finish, _id, payload|
           reaction_queries << payload[:sql] if payload[:sql].include?('"reactions"')
         end
 
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        stories = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
           feed.globally_hot_articles(signed_in).second.to_a
         end
 
         expect(reaction_queries).to be_empty
+        next if signed_in
+
+        story = stories.detect { |result| result.id == hot_story.id }
+        expect(story.public_reaction_categories.map(&:slug)).to eq([:like])
       end
-    end
-
-    it "still returns the reaction categories of each article" do
-      create(:reaction, reactable: hot_story, category: "like")
-
-      story = feed.globally_hot_articles(false).second.detect { |result| result.id == hot_story.id }
-
-      expect(story.public_reaction_categories.map(&:slug)).to eq([:like])
     end
   end
 
   describe "AI disclosure preferences" do
-    let!(:no_ai_article) do
-      create(:article, :past, past_published_at: 1.hour.ago, ai_disclosure_level: :no_ai,
-                              user: user, with_tags: false)
-    end
-    let!(:autonomous_article) do
-      create(:article, :past, past_published_at: 1.hour.ago, ai_disclosure_level: :fully_autonomous,
-                              user: user, with_tags: false)
-    end
+    it "filters out fully autonomous articles only when hide_fully_autonomous is enabled", :aggregate_failures do
+      no_ai_article = create(:article, :past, past_published_at: 1.hour.ago, ai_disclosure_level: :no_ai, user: user)
+      autonomous_article = create(:article, :past, past_published_at: 1.hour.ago,
+                                                   ai_disclosure_level: :fully_autonomous, user: user)
 
-    context "when user has hide_fully_autonomous preference" do
-      before { user.setting.update(feed_ai_preference: :hide_fully_autonomous) }
+      user.setting.update!(feed_ai_preference: :hide_fully_autonomous)
+      _featured, hidden_stories = feed.globally_hot_articles(true)
+      expect(hidden_stories).to include(no_ai_article)
+      expect(hidden_stories).not_to include(autonomous_article)
 
-      it "filters out fully autonomous articles from globally_hot_articles" do
-        _featured, stories = feed.globally_hot_articles(true)
-        expect(stories).to include(no_ai_article)
-        expect(stories).not_to include(autonomous_article)
-      end
-    end
-
-    context "when user has show_all preference" do
-      before { user.setting.update(feed_ai_preference: :show_all) }
-
-      it "includes all AI disclosure levels in globally_hot_articles" do
-        _featured, stories = feed.globally_hot_articles(true)
-        expect(stories).to include(no_ai_article, autonomous_article)
-      end
+      user.setting.update!(feed_ai_preference: :show_all)
+      _featured, all_stories = feed.globally_hot_articles(true)
+      expect(all_stories).to include(no_ai_article, autonomous_article)
     end
   end
 end
