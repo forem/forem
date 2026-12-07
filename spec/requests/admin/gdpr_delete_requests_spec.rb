@@ -129,6 +129,28 @@ RSpec.describe "/admin/member_manager/gdpr_delete_requests" do
       expect(GDPRDeleteRequest.cached_count).to eq(1)
     end
 
+    it "bypasses the ActiveRecord query cache when populating a cache miss", :aggregate_failures do
+      GDPRDeleteRequest.cache do
+        expect(GDPRDeleteRequest.count).to eq(0)
+
+        events = []
+        callback = lambda do |*, payload|
+          next unless payload[:sql].include?("users_gdpr_delete_requests")
+
+          events << { sql: payload[:sql], cached: payload[:cached] }
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          expect(GDPRDeleteRequest.count).to eq(0)
+          expect(GDPRDeleteRequest.cached_count).to eq(0)
+        end
+
+        expect(events.size).to eq(2)
+        expect(events.first[:cached]).to be(true)
+        expect(events.last[:cached]).to be_falsey
+      end
+    end
+
     it "falls back to deleting the generation key when every rotation write fails" do
       expect(GDPRDeleteRequest.cached_count).to eq(0)
       allow(Rails.cache).to receive(:write).and_call_original

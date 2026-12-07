@@ -18,7 +18,7 @@ class GDPRDeleteRequest < ApplicationRecord
       count_cache_key,
       expires_in: COUNT_CACHE_EXPIRY,
       race_condition_ttl: COUNT_CACHE_RACE_CONDITION_TTL,
-    ) { count }
+    ) { uncached { count } }
   end
 
   def self.count_cache_key
