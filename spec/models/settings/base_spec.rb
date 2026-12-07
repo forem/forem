@@ -428,6 +428,20 @@ RSpec.describe Settings::Base do
         described_class.bypass_memory_cache_for_request!
         expect(Settings::General.enable_ai_disclosure).to be(true)
       end
+
+      it "isolates L1 cached nested values from in-request mutations", :aggregate_failures do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        Settings::General.sidebar_tags = %w[ruby rails]
+        RequestStore.clear!
+
+        tags = Settings::General.sidebar_tags
+        tags << "mutated"
+        RequestStore.clear!
+
+        expect(Settings::General.sidebar_tags).to eq(%w[ruby rails])
+      end
     end
   end
 end

@@ -204,19 +204,19 @@ RSpec.describe MemoryFirstCache do
   end
 
   describe "memory store initialization" do
-    after { described_class.instance_variable_set(:@memory_store, nil) }
-
     it "creates a memory store with default expiration" do
       # Reset the memory store to test initialization
       described_class.instance_variable_set(:@memory_store, nil)
 
       # Temporarily remove the mock for this test
       allow(described_class).to receive(:memory_store).and_call_original
+      allow(ActiveSupport::Cache::MemoryStore).to receive(:new).and_call_original
 
-      expect(ActiveSupport::Cache::MemoryStore).to receive(:new)
+      store = described_class.__send__(:memory_store)
+      expect(store).to be_a(ActiveSupport::Cache::MemoryStore)
+      expect(ActiveSupport::Cache::MemoryStore).to have_received(:new)
         .with(expires_in: described_class::DEFAULT_MEMORY_EXPIRES_IN)
-        .and_return(memory_store)
-      described_class.send(:memory_store)
+        .once
     end
   end
 

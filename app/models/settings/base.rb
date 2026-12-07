@@ -210,7 +210,7 @@ module Settings
                                                       redis_expires_in: REDIS_CACHE_EXPIRY,
                                                     ) do
                                                       load_settings_for(subforem_id, default_subforem_id)
-                                                    end
+                                                    end.deep_dup
                                                   else
                                                     Rails.cache.fetch(
                                                       cache_key_with_subforem,
