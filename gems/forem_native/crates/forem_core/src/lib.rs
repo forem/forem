@@ -7,6 +7,7 @@
 //! 3. Compiled to `wasm32-unknown-unknown` (Option B) or standalone Rust services in future phases.
 
 pub mod agent_pages;
+pub mod agent_pages_html;
 pub mod ahoy_link;
 pub mod analytics;
 pub mod api_articles;
