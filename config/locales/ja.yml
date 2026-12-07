@@ -25,10 +25,14 @@ ja:
       remaining_one: "今日はあと1個贈れます。"
       remaining_other: "今日はあと%{count}個贈れます。"
       remaining_unlimited: "ジェムは何個でも贈れます。"
+      remaining_earned_zero: "贈れるジェムはもうありません。"
+      remaining_earned_one: "あと1個贈れます。"
+      remaining_earned_other: "あと%{count}個贈れます。"
       close: "OK"
     modal_exhausted:
-      title: "今日のジェムを使い切りました"
+      title: "ジェム切れ"
       body: "今日贈れるジェムはもうありません。しばらくすると、また贈れるようになります。"
+      body_earned: "贈れるジェムはもうありません。自分の投稿やコメントがジェムに選ばれるたびに、贈れる分が1個増えます。"
       close: "OK"
   core:
     add_comment: コメントを追加
@@ -82,7 +86,8 @@ ja:
     top_contributors_empty: "この期間に反応したユーザーはいません。"
     top_contributors_reactions: リアクション
     top_contributors_comments: コメント
-    top_contributors_weight_note: "コメントは重み付けを高くして集計しています。"
+    top_contributors_gems: ジェム
+    top_contributors_weight_note: "ジェムとコメントは、リアクションより重く数えています。"
     follower_engagement_ratio: "フォロワーの%{ratio}%が反応"
     follower_engagement_detail: "（%{total}人中%{engaged}人）"
     dashboard_analytics_no_data: "この期間のデータはありません。"
