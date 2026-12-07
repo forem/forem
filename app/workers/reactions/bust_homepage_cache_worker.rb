@@ -2,7 +2,7 @@ module Reactions
   class BustHomepageCacheWorker
     include Sidekiq::Job
 
-    sidekiq_options queue: :high_priority, retry: 10
+    sidekiq_options queue: :high_priority, retry: 10, lock: :until_executing, on_conflict: :replace
 
     def perform(reaction_id)
       reaction = Reaction.find_by(id: reaction_id, reactable_type: "Article")
