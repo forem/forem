@@ -45,6 +45,44 @@ RSpec.describe Follow do
     end
   end
 
+  context "when updating user activities" do
+    def users_selects(&block)
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].start_with?('SELECT "users".*') }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
+      queries
+    end
+
+    it "reuses the follower loaded by touch_follower instead of reloading it" do
+      follower = User.find(user.id)
+      followed = User.find(user_2.id)
+
+      queries = users_selects { follower.follow(followed) }
+
+      expect(queries.size).to eq(1)
+      activity = UserActivity.find_by(user_id: follower.id)
+      expect(activity.alltime_users).to eq([followed.id])
+      expect(activity.last_activity_at).to be_present
+    end
+
+    it "updates an existing activity row with the follower's current follows" do
+      UserActivity.create!(user: user)
+      described_class.create!(follower: user, followable: tag)
+      described_class.create!(follower: User.find(user.id), followable: user_2)
+
+      activity = UserActivity.find_by(user_id: user.id)
+      expect(activity.alltime_users).to eq([user_2.id])
+      expect(activity.alltime_tags).to eq([tag.name])
+    end
+
+    it "still refreshes activities when a follow is destroyed" do
+      follow = described_class.create!(follower: user, followable: user_2)
+      described_class.find(follow.id).destroy
+
+      expect(UserActivity.find_by(user_id: user.id).alltime_users).to eq([])
+    end
+  end
+
   context "when creating and inline" do
     it "touches the follower user while creating" do
       timestamp = 1.day.ago
