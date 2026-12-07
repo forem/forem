@@ -2,18 +2,13 @@ require "rails_helper"
 
 RSpec.describe "Calendar" do
   describe "GET /calendar" do
-    let!(:this_month_event) do
-      create(:event, title: "This Month Event", published: true,
-                     start_time: Time.zone.today.beginning_of_month + 9.hours,
-                     end_time: Time.zone.today.beginning_of_month + 11.hours)
-    end
-    let!(:draft_event) do
-      create(:event, title: "Secret Draft", published: false,
-                     start_time: Time.zone.today.beginning_of_month + 9.hours,
-                     end_time: Time.zone.today.beginning_of_month + 11.hours)
-    end
-
-    it "renders successfully and lists published events in the current month" do
+    it "renders successfully and lists published events in the current month", :aggregate_failures do
+      this_month_event = create(:event, title: "This Month Event", published: true,
+                                        start_time: Time.zone.today.beginning_of_month + 9.hours,
+                                        end_time: Time.zone.today.beginning_of_month + 11.hours)
+      draft_event = create(:event, title: "Secret Draft", published: false,
+                                   start_time: Time.zone.today.beginning_of_month + 9.hours,
+                                   end_time: Time.zone.today.beginning_of_month + 11.hours)
       get calendar_path
 
       expect(response).to have_http_status(:success)
@@ -22,25 +17,25 @@ RSpec.describe "Calendar" do
     end
 
     context "with a start/end range" do
-      let!(:in_range) do
+      let(:in_range) do
         create(:event, title: "In Range", published: true,
                        start_time: Date.new(2026, 3, 10).in_time_zone + 9.hours,
                        end_time: Date.new(2026, 3, 10).in_time_zone + 11.hours)
       end
-      let!(:out_of_range) do
+      let(:out_of_range) do
         create(:event, title: "Out Of Range", published: true,
                        start_time: Date.new(2026, 5, 10).in_time_zone + 9.hours,
                        end_time: Date.new(2026, 5, 10).in_time_zone + 11.hours)
       end
 
-      it "lists only events within the range" do
+      it "lists only events within a month range or a single-day range", :aggregate_failures do
+        in_range
+        out_of_range
         get calendar_path(start: "2026-03-01", end: "2026-03-31")
 
         expect(response.body).to include(in_range.title)
         expect(response.body).not_to include(out_of_range.title)
-      end
 
-      it "lists only that day's events for a single-day range" do
         other_march_day = create(:event, title: "Other March Day", published: true,
                                          start_time: Date.new(2026, 3, 20).in_time_zone + 9.hours,
                                          end_time: Date.new(2026, 3, 20).in_time_zone + 11.hours)
@@ -64,14 +59,11 @@ RSpec.describe "Calendar" do
                                   end_time: Time.zone.today.beginning_of_month + 11.hours)
       end
 
-      it "lists only events of the requested type" do
+      it "lists only events of the requested takeover, meetup, or conference type", :aggregate_failures do
         get calendar_path(type_of: "takeover")
-
         expect(response.body).to include(takeover.title)
         expect(response.body).not_to include(stream.title)
-      end
 
-      it "supports filtering by meetup and conference types" do
         meetup = create(:event, title: "Meetup One", published: true, type_of: "meetup",
                                 start_time: Time.zone.today.beginning_of_month + 9.hours,
                                 end_time: Time.zone.today.beginning_of_month + 11.hours)
@@ -105,12 +97,18 @@ RSpec.describe "Calendar" do
     end
 
     context "with calendar widget rendering" do
-      it "shows the displayed month name and prev/next navigation links" do
+      it "shows the displayed month name and prev/next links, ignoring a malformed month param",
+         :aggregate_failures do
         get calendar_path(start: "2026-03-01", end: "2026-03-31")
 
         expect(response.body).to include("March 2026")
         expect(response.body).to include("month=2026-02")
         expect(response.body).to include("month=2026-04")
+
+        get calendar_path(start: "2026-03-01", end: "2026-03-31", month: "not-a-month")
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("March 2026")
       end
 
       it "pages the grid to another month without changing the selected range" do
@@ -123,13 +121,6 @@ RSpec.describe "Calendar" do
         expect(response.body).to include('value="2026-03-12"')
         expect(response.body).to include("start=2026-03-10")
         expect(response.body).to include("end=2026-03-12")
-      end
-
-      it "ignores a malformed month param and falls back to the range month" do
-        get calendar_path(start: "2026-03-01", end: "2026-03-31", month: "not-a-month")
-
-        expect(response).to have_http_status(:success)
-        expect(response.body).to include("March 2026")
       end
 
       it "marks days that have events" do
@@ -176,28 +167,18 @@ RSpec.describe "Calendar" do
                        end_time: Time.zone.today.beginning_of_month + 11.hours)
       end
 
-      it "shows the type label" do
-        get calendar_path
-
-        expect(response.body).to include("Live Stream")
-      end
-
-      it "renders a view-event action linking to the event" do
-        get calendar_path
-
-        expect(response.body).to include("View event")
-        expect(response.body).to include(event_path(row_event.event_name_slug, row_event.event_variation_slug))
-      end
-
-      it "does not show an attendee count" do
+      it "shows the type label and a view-event link without an attendee count", :aggregate_failures do
         create(:event_signup, event: row_event)
         get calendar_path
 
+        expect(response.body).to include("Live Stream")
+        expect(response.body).to include("View event")
+        expect(response.body).to include(event_path(row_event.event_name_slug, row_event.event_variation_slug))
         expect(response.body).not_to include("attendee")
       end
     end
 
-    context "when signed in and attending an event" do
+    context "with the attending badge" do
       let(:user) { create(:user) }
       let!(:row_event) do
         create(:event, title: "Detailed Event", published: true, type_of: "live_stream",
@@ -205,73 +186,42 @@ RSpec.describe "Calendar" do
                        end_time: Time.zone.today.beginning_of_month + 11.hours)
       end
 
-      before do
-        create(:event_signup, event: row_event, user: user)
-        login_as(user)
-      end
-
-      it "shows an attending badge" do
+      it "shows it only to a signed-in user attending the event", :aggregate_failures do
         get calendar_path
-
-        expect(response.body).to include("Attending")
-      end
-    end
-
-    context "when not signed in" do
-      let!(:anon_event) do
-        create(:event, title: "Anon Event", published: true, type_of: "live_stream",
-                       start_time: Time.zone.today.beginning_of_month + 9.hours,
-                       end_time: Time.zone.today.beginning_of_month + 11.hours)
-      end
-
-      it "does not show an attending badge" do
-        get calendar_path
-
-        expect(response.body).to include(anon_event.title)
-        expect(response.body).not_to include("Attending")
-      end
-    end
-
-    context "when signed in but not attending an event" do
-      let(:user) { create(:user) }
-      let!(:row_event) do
-        create(:event, title: "Non-Attended Event", published: true, type_of: "live_stream",
-                       start_time: Time.zone.today.beginning_of_month + 9.hours,
-                       end_time: Time.zone.today.beginning_of_month + 11.hours)
-      end
-
-      before do
-        login_as(user)
-      end
-
-      it "does not show an attending badge" do
-        get calendar_path
-
         expect(response.body).to include(row_event.title)
         expect(response.body).not_to include("Attending")
+
+        login_as(user)
+        get calendar_path
+        expect(response.body).to include(row_event.title)
+        expect(response.body).not_to include("Attending")
+
+        create(:event_signup, event: row_event, user: user)
+        get calendar_path
+        expect(response.body).to include("Attending")
       end
     end
 
     context "with more events than fit on one page" do
       before do
+        stub_const("CalendarController::EVENTS_PER_PAGE", 2)
         month_start = Time.zone.today.beginning_of_month
-        15.times do |i|
+        3.times do |i|
           create(:event, title: "Paged Event #{i}", published: true,
                          start_time: month_start + 9.hours + i.minutes,
                          end_time: month_start + 11.hours + i.minutes)
         end
       end
 
-      it "shows only the first page and a next-page link" do
+      it "shows only the first page with a next-page link, and the remaining events on page two",
+         :aggregate_failures do
         get calendar_path
-        expect(response.body).to include("Paged Event 0")
-        expect(response.body).not_to include("Paged Event 12")
+        expect(response.body).to include("Paged Event 0", "Paged Event 1")
+        expect(response.body).not_to include("Paged Event 2")
         expect(response.body).to include("page=2")
-      end
 
-      it "shows the remaining events on page two" do
         get calendar_path(page: 2)
-        expect(response.body).to include("Paged Event 12")
+        expect(response.body).to include("Paged Event 2")
         expect(response.body).not_to include("Paged Event 0")
       end
     end
@@ -318,31 +268,21 @@ RSpec.describe "Calendar" do
                        end_time: Date.new(2026, 3, 20).in_time_zone + 17.hours)
       end
 
-      it "dots every day it spans" do
+      it "dots every spanned day once, and lists the event with its full range on any day it spans",
+         :aggregate_failures do
         get calendar_path(start: "2026-03-01", end: "2026-03-31")
 
         expect(response.body).to match(/calendar__day--has-event[^"]*"[^>]*>10</)
         expect(response.body).to match(/calendar__day--has-event[^"]*"[^>]*>14</)
         expect(response.body).to match(/calendar__day--has-event[^"]*"[^>]*>18</)
-      end
-
-      it "renders each overlapping day once in the calendar grid" do
-        get calendar_path(start: "2026-03-01", end: "2026-03-31")
-
         march_14_cell = Nokogiri::HTML(response.body).css('[data-calendar-day="2026-03-14"]')
         expect(march_14_cell.size).to eq(1)
         expect(march_14_cell.first["class"]).to include("calendar__day--has-event")
-      end
 
-      it "lists the event when a day within its span is selected" do
         get calendar_path(start: "2026-03-14", end: "2026-03-14")
+        expect(response.body).to include(multi_day.title, overlapping_event.title)
 
-        expect(response.body).to include(multi_day.title)
-      end
-
-      it "shows both the start and end date in the card" do
         get calendar_path(start: "2026-03-10", end: "2026-03-10")
-
         expect(response.body).to include(multi_day.title)
         expect(response.body).to include("10 Mar 09:00")
         expect(response.body).to include("18 Mar 17:00")
@@ -359,7 +299,7 @@ RSpec.describe "Calendar" do
       it "is clamped to the grid month and dots the visible days safely" do
         get calendar_path(start: "2026-03-01", end: "2026-03-31")
 
-        expect(response.body).to include("Year Long Event")
+        expect(response.body).to include(long_event.title)
         # Ensure it dots days in March 2026 safely
         expect(response.body).to match(/calendar__day--has-event[^"]*"[^>]*>15</)
       end
@@ -404,6 +344,9 @@ RSpec.describe "Calendar" do
       end
 
       it "selects only agenda columns without hydrating body_markdown or processed_html" do
+        create(:event, title: "Agenda Column Event", published: true,
+                       start_time: Time.zone.today.beginning_of_month + 9.hours,
+                       end_time: Time.zone.today.beginning_of_month + 11.hours)
         queries = []
         callback = lambda { |_name, _start, _finish, _id, payload|
           queries << payload[:sql] unless payload[:name] == "SCHEMA"
