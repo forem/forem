@@ -1,0 +1,16 @@
+app/views/admin/pages/index.html.erb
+  h_f968154a99632d 61-62,70-72
+spec/requests/admin/pages_spec.rb
+  h_f968154a99632d 177-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "085b2665abe6b804d2db51a05824555b2de05963",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
