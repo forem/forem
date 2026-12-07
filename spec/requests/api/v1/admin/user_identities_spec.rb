@@ -385,10 +385,14 @@ RSpec.describe "Api::V1::Admin::UserIdentities" do
       expect(linked.identities.find_by(provider: "mlh").uid).to eq("559")
     end
 
-    it "reports oversized uids as invalid without dropping the rest of the batch" do
-      bulk_post([{ user_id: user.id, uid: "x" * 2_001 }, { user_id: create(:user).id, uid: "562" }])
+    it "reports oversized or NUL-byte uids as invalid without dropping the rest of the batch" do
+      bulk_post([
+                  { user_id: user.id, uid: "x" * 2_001 },
+                  { user_id: create(:user).id, uid: "bad\0uid" },
+                  { user_id: create(:user).id, uid: "562" },
+                ])
 
-      expect(response.parsed_body["results"].pluck("status")).to eq(%w[invalid created])
+      expect(response.parsed_body["results"].pluck("status")).to eq(%w[invalid invalid created])
     end
 
     it "recovers from a deleted target user without rolling back unrelated links" do

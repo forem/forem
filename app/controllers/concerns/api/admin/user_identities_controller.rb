@@ -126,7 +126,10 @@ module Api
       def bulk_preload(provider, entries)
         objects = entries.select { |entry| bulk_entry_object?(entry) }
         user_ids = objects.filter_map { |entry| entry[:user_id].presence }
-        uids = objects.filter_map { |entry| entry[:uid].presence&.to_s }
+        uids = objects.filter_map do |entry|
+          uid = entry[:uid].to_s
+          uid unless invalid_bulk_uid?(uid)
+        end
         {
           user_ids: User.where(id: user_ids).ids.to_set,
           identities_by_user: Identity.where(provider: provider, user_id: user_ids)
@@ -139,6 +142,10 @@ module Api
       # Strings also respond to #[], so require an actual object entry.
       def bulk_entry_object?(entry)
         entry.is_a?(ActionController::Parameters) || entry.is_a?(Hash)
+      end
+
+      def invalid_bulk_uid?(uid)
+        uid.blank? || uid.bytesize > BULK_UID_MAX_BYTES || uid.include?("\0") || !uid.valid_encoding?
       end
 
       # Resolves invalid, missing, already-linked, and conflicting entries in
@@ -186,7 +193,7 @@ module Api
 
         user_id = entry[:user_id]
         uid = entry[:uid].to_s
-        if user_id.blank? || uid.blank? || uid.bytesize > BULK_UID_MAX_BYTES
+        if user_id.blank? || invalid_bulk_uid?(uid)
           return [{ "user_id" => user_id, "status" => "invalid" }, nil, nil]
         end
 

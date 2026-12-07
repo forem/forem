@@ -631,7 +631,9 @@ RSpec.describe "Api::V1::Docs::Users" do
     path "/api/admin/users/identities/bulk" do
       post "Bulk link identities (Admin)" do
         tags "users", "admin"
-        description "Bulk link OAuth identities across multiple users. Requires Super Admin credentials."
+        description "Bulk link OAuth identities across multiple users (up to 1,000 entries per request). " \
+                    "Entries with a blank, NUL-containing, or > 2,000-byte uid are reported per-entry with " \
+                    "status \"invalid\" without aborting the rest of the batch. Requires Super Admin credentials."
         consumes "application/json"
         produces "application/json"
         parameter name: :bulk_params, in: :body,
@@ -646,7 +648,10 @@ RSpec.describe "Api::V1::Docs::Users" do
                           type: :object,
                           properties: {
                             user_id: { type: :integer },
-                            uid: { type: :string }
+                            uid: {
+                              type: :string,
+                              description: "Provider UID (non-blank UTF-8 without NUL bytes, at most 2,000 bytes)."
+                            }
                           },
                           required: %w[user_id uid]
                         }
