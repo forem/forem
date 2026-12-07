@@ -5,10 +5,15 @@ module Api
 
       IDENTITY_RENDER_COLUMNS = %i[id user_id provider uid created_at].freeze
       BULK_IDENTITY_LIMIT = 1_000
+      BULK_RECOVERY_RETRIES = 2
+      # Keeps (provider, uid) well under PostgreSQL's ~2.7KB B-tree tuple limit
+      # so one oversized uid can't abort the whole batched INSERT.
+      BULK_UID_MAX_BYTES = 2_000
 
       def index
         target = User.select(:id).find(params[:user_id])
         @identities = target.identities.select(IDENTITY_RENDER_COLUMNS).order(created_at: :asc)
+        render json: { identities: @identities.map { |identity| serialize_identity(identity) } }
       end
 
       def create
@@ -29,7 +34,7 @@ module Api
         end
 
         if already_linked
-          render :create, status: :ok
+          render json: serialize_identity(@identity), status: :ok
           return
         end
 
@@ -40,7 +45,7 @@ module Api
                  "provider" => provider,
                  "uid" => uid
                })
-        render :create, status: :created
+        render json: serialize_identity(@identity), status: :created
       end
 
       def destroy
@@ -81,7 +86,7 @@ module Api
 
         entries = bulk_entries!
         preload = bulk_preload(provider, entries)
-        @results = entries.map { |entry| bulk_link_result(provider, entry, preload) }
+        @results = bulk_link_entries(provider, entries, preload)
 
         audit!(slug: "bulk_link_identities",
                data: {
@@ -89,7 +94,7 @@ module Api
                  "count" => entries.size,
                  "statuses" => @results.pluck("status").tally
                })
-        render :bulk_create, status: :ok
+        render json: { results: @results }, status: :ok
       end
 
       private
@@ -115,13 +120,16 @@ module Api
 
       # Three queries for the whole batch instead of three per row — at 1,000
       # rows per request and ~2M links total, per-row lookups would hammer
-      # the DB. Both preloaded indexes are mutated as rows link so same-batch
-      # duplicates (by uid or by user) resolve like pre-existing ones; the
-      # RecordNotUnique rescue still covers races with concurrent writers.
+      # the DB. Same-batch duplicates (by uid or by user) resolve against
+      # in-memory reservations; ON CONFLICT DO NOTHING covers races with
+      # concurrent writers.
       def bulk_preload(provider, entries)
         objects = entries.select { |entry| bulk_entry_object?(entry) }
         user_ids = objects.filter_map { |entry| entry[:user_id].presence }
-        uids = objects.filter_map { |entry| entry[:uid].presence&.to_s }
+        uids = objects.filter_map do |entry|
+          uid = entry[:uid].to_s
+          uid unless invalid_bulk_uid?(uid)
+        end
         {
           user_ids: User.where(id: user_ids).ids.to_set,
           identities_by_user: Identity.where(provider: provider, user_id: user_ids)
@@ -136,47 +144,205 @@ module Api
         entry.is_a?(ActionController::Parameters) || entry.is_a?(Hash)
       end
 
-      def bulk_link_result(provider, entry, preload)
-        return { "user_id" => nil, "status" => "invalid" } unless bulk_entry_object?(entry)
+      def invalid_bulk_uid?(uid)
+        uid.blank? || uid.bytesize > BULK_UID_MAX_BYTES || uid.include?("\0") || !uid.valid_encoding?
+      end
+
+      # Resolves invalid, missing, already-linked, and conflicting entries in
+      # memory, then writes all new identities in one batched INSERT ... ON
+      # CONFLICT DO NOTHING RETURNING query. When a concurrent write skips a
+      # reservation that has in-batch dependents, rolls back and replays in
+      # input order; on a deleted-user FK error, refreshes target users and
+      # retries with bounded recovery.
+      def bulk_link_entries(provider, entries, preload)
+        fk_attempts = 0
+        begin
+          plan = plan_bulk_entries(entries, preload)
+          return plan[:results] if plan[:pending_inserts].empty?
+          return plan[:results] if flush_bulk_inserts!(provider, plan)
+
+          entries.map { |entry| replay_bulk_entry(provider, entry, preload) }
+        rescue ActiveRecord::InvalidForeignKey
+          # Rebuild the whole preload: identities may also have changed since planning.
+          preload.replace(bulk_preload(provider, entries))
+          fk_attempts += 1
+          retry if fk_attempts <= BULK_RECOVERY_RETRIES
+
+          entries.map { |entry| replay_bulk_entry(provider, entry, preload) }
+        end
+      end
+
+      def plan_bulk_entries(entries, preload)
+        plan = {
+          results: Array.new(entries.size), pending_inserts: [],
+          pending_by_user: {}, reserved_uids: Set.new, has_dependents: false
+        }
+        entries.each_with_index do |entry, index|
+          error_result, user_id, uid = parse_bulk_entry(entry, preload)
+          if error_result
+            plan[:results][index] = error_result
+          else
+            queue_or_resolve_preloaded_identity(user_id, uid, index, preload, plan)
+          end
+        end
+        plan
+      end
+
+      def parse_bulk_entry(entry, preload)
+        return [{ "user_id" => nil, "status" => "invalid" }, nil, nil] unless bulk_entry_object?(entry)
 
         user_id = entry[:user_id]
         uid = entry[:uid].to_s
-        return { "user_id" => user_id, "status" => "invalid" } if user_id.blank? || uid.blank?
+        if user_id.blank? || invalid_bulk_uid?(uid)
+          return [{ "user_id" => user_id, "status" => "invalid" }, nil, nil]
+        end
 
         resolved_user_id = user_id.to_i
-        return { "user_id" => resolved_user_id, "status" => "not_found" } unless
-          preload[:user_ids].include?(resolved_user_id)
+        unless preload[:user_ids].include?(resolved_user_id)
+          return [{ "user_id" => resolved_user_id, "status" => "not_found" }, nil, nil]
+        end
 
-        link_preloaded_identity(provider, resolved_user_id, uid, preload)
+        [nil, resolved_user_id, uid]
       end
 
-      def link_preloaded_identity(provider, user_id, uid, preload)
+      def queue_or_resolve_preloaded_identity(user_id, uid, index, preload, plan)
         existing = preload[:identities_by_user][user_id]
         if existing
-          return { "user_id" => user_id, "identity_id" => existing.id, "status" => "already_linked" } if
-            existing.uid == uid
-
-          return { "user_id" => user_id, "status" => "conflict",
-                   "error_code" => "user_already_has_identity_for_provider" }
+          plan[:results][index] = existing_identity_result(user_id, uid, existing)
+          return
         end
 
-        if preload[:taken_uids].include?(uid)
-          return { "user_id" => user_id, "status" => "conflict", "error_code" => "identity_uid_taken" }
+        pending = plan[:pending_by_user][user_id]
+        if pending
+          if pending[:uid] == uid
+            pending[:repeat_slots] << index
+          else
+            plan[:has_dependents] = true
+            plan[:results][index] = conflict_result(user_id, "user_already_has_identity_for_provider")
+          end
+          return
         end
 
-        identity = insert_verified_identity!(user_id: user_id, provider: provider, uid: uid)
+        if preload[:taken_uids].include?(uid) || plan[:reserved_uids].include?(uid)
+          plan[:has_dependents] = true if plan[:reserved_uids].include?(uid)
+          plan[:results][index] = conflict_result(user_id, "identity_uid_taken")
+          return
+        end
+
+        plan[:pending_by_user][user_id] = { uid: uid, repeat_slots: [] }
+        plan[:reserved_uids] << uid
+        plan[:pending_inserts] << { slot: index, user_id: user_id, uid: uid }
+      end
+
+      def existing_identity_result(user_id, uid, existing)
+        if existing.uid == uid
+          return { "user_id" => user_id, "identity_id" => existing.id, "status" => "already_linked" }
+        end
+
+        conflict_result(user_id, "user_already_has_identity_for_provider")
+      end
+
+      def conflict_result(user_id, error_code)
+        { "user_id" => user_id, "status" => "conflict", "error_code" => error_code }
+      end
+
+      def flush_bulk_inserts!(provider, plan)
+        now = Time.current
+        rows = plan[:pending_inserts].map do |item|
+          { user_id: item[:user_id], provider: provider, uid: item[:uid], created_at: now, updated_at: now }
+        end
+        inserted_ids_by_user = execute_bulk_insert(rows, rollback_on_partial: plan[:has_dependents])
+        return false unless inserted_ids_by_user
+
+        apply_bulk_insert_results!(plan, inserted_ids_by_user)
+        true
+      end
+
+      def execute_bulk_insert(rows, rollback_on_partial:)
+        with_deadlock_retry do
+          inserted = nil
+          with_savepoint_if(rollback_on_partial) do
+            inserted = Identity.insert_all(rows, returning: %i[id user_id])
+              .each_with_object({}) { |row, memo| memo[row["user_id"].to_i] = row["id"].to_i }
+            if rollback_on_partial && inserted.size < rows.size
+              inserted = nil
+              raise ActiveRecord::Rollback
+            end
+          end
+          inserted
+        end
+      end
+
+      def apply_bulk_insert_results!(plan, inserted_ids_by_user)
+        results = plan[:results]
+        plan[:pending_inserts].each do |item|
+          user_id = item[:user_id]
+          inserted_id = inserted_ids_by_user[user_id]
+          repeat_slots = plan[:pending_by_user][user_id][:repeat_slots]
+
+          if inserted_id
+            results[item[:slot]] = { "user_id" => user_id, "identity_id" => inserted_id, "status" => "created" }
+            repeat_slots.each do |slot|
+              results[slot] = { "user_id" => user_id, "identity_id" => inserted_id, "status" => "already_linked" }
+            end
+          else
+            results[item[:slot]] = conflict_result(user_id, "identity_uid_taken")
+            repeat_slots.each { |slot| results[slot] = conflict_result(user_id, "identity_uid_taken") }
+          end
+        end
+      end
+
+      def replay_bulk_entry(provider, entry, preload)
+        error_result, user_id, uid = parse_bulk_entry(entry, preload)
+        return error_result if error_result
+
+        existing = preload[:identities_by_user][user_id]
+        return existing_identity_result(user_id, uid, existing) if existing
+        return conflict_result(user_id, "identity_uid_taken") if preload[:taken_uids].include?(uid)
+
+        identity = insert_replay_identity(user_id: user_id, provider: provider, uid: uid)
+        if identity == :not_found
+          preload[:user_ids].delete(user_id)
+          return { "user_id" => user_id, "status" => "not_found" }
+        end
+        return conflict_result(user_id, "identity_uid_taken") unless identity
+
         preload[:taken_uids] << uid
         preload[:identities_by_user][user_id] = identity
         { "user_id" => user_id, "identity_id" => identity.id, "status" => "created" }
-      rescue ActiveRecord::RecordNotUnique
-        { "user_id" => user_id, "status" => "conflict", "error_code" => "identity_uid_taken" }
+      end
+
+      def insert_replay_identity(user_id:, provider:, uid:)
+        with_deadlock_retry do
+          with_savepoint_if(false) { insert_verified_identity!(user_id: user_id, provider: provider, uid: uid) }
+        end
+      rescue ActiveRecord::InvalidForeignKey
+        :not_found
+      end
+
+      def with_savepoint_if(needed, &block)
+        return yield unless needed || Identity.connection.transaction_open?
+
+        ActiveRecord::Base.transaction(requires_new: true, &block)
+      end
+
+      # A deadlock aborts the whole statement/transaction (nothing written), so retry is safe.
+      def with_deadlock_retry
+        attempts = 0
+        begin
+          yield
+        rescue ActiveRecord::Deadlocked
+          attempts += 1
+          retry if attempts <= BULK_RECOVERY_RETRIES
+          raise
+        end
       end
 
       # Returns [identity, already_linked]. Raises Api::Admin::ApiError for the
       # strict-fail-closed conflict states (user has different uid for provider,
-      # or uid already linked to another user). Catches RecordNotUnique from
-      # the insert to handle the race window between the exists? pre-check
-      # and the insert.
+      # or uid already linked to another user). Uses ON CONFLICT DO NOTHING
+      # RETURNING to avoid a separate `Identity.exists?(provider:, uid:)` round-trip
+      # and handle concurrent insert races without PostgreSQL unique-violation errors.
       def resolve_identity_for_link(target, provider, uid)
         existing_for_user = target.identities.select(IDENTITY_RENDER_COLUMNS).find_by(provider: provider)
         if existing_for_user
@@ -189,16 +355,9 @@ module Api
           )
         end
 
-        if Identity.exists?(provider: provider, uid: uid)
-          raise Api::Admin::ApiError.new(
-            :identity_uid_taken,
-            I18n.t("admin_api.errors.identity_uid_taken", uid: uid, provider: provider),
-            status: 409,
-          )
-        end
+        identity = insert_verified_identity!(user_id: target.id, provider: provider, uid: uid)
+        return [identity, false] if identity
 
-        [insert_verified_identity!(user_id: target.id, provider: provider, uid: uid), false]
-      rescue ActiveRecord::RecordNotUnique
         raise Api::Admin::ApiError.new(
           :identity_uid_taken,
           I18n.t("admin_api.errors.identity_uid_taken", uid: uid, provider: provider),
@@ -207,17 +366,33 @@ module Api
       end
 
       # Skips ActiveRecord uniqueness queries on (provider, uid) and
-      # (provider, user_id) because callers have already checked both and
-      # unique DB indexes + rescue RecordNotUnique enforce them atomically.
+      # (provider, user_id) because unique DB indexes enforce them atomically
+      # via INSERT ... ON CONFLICT DO NOTHING RETURNING. Returns nil on conflict.
       def insert_verified_identity!(user_id:, provider:, uid:)
-        identity = Identity.new(user_id: user_id, provider: provider, uid: uid)
         if uid.blank?
+          identity = Identity.new(user_id: user_id, provider: provider, uid: uid)
           identity.validate
           raise ActiveRecord::RecordInvalid, identity
         end
 
-        identity.save!(validate: false)
-        identity
+        now = Time.current
+        result = Identity.insert_all(
+          [{ user_id: user_id, provider: provider, uid: uid, created_at: now, updated_at: now }],
+          returning: IDENTITY_RENDER_COLUMNS,
+        )
+        row = result.first
+        return unless row
+
+        Identity.instantiate(row)
+      end
+
+      def serialize_identity(identity)
+        {
+          id: identity.id,
+          provider: identity.provider,
+          uid: identity.uid,
+          created_at: identity.created_at
+        }
       end
 
       # Uses `update` (not `update_column`) so the User model's

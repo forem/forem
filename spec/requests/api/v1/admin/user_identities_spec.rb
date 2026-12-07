@@ -131,7 +131,7 @@ RSpec.describe "Api::V1::Admin::UserIdentities" do
 
       expect(response).to have_http_status(:created)
       identity_selects = queries.select { |sql| sql.include?('FROM "identities"') && sql.start_with?("SELECT") }
-      expect(identity_selects.size).to eq(2)
+      expect(identity_selects.size).to eq(1)
       expect(identity_selects.first).not_to include("auth_data_dump")
       expect(queries.none? { |sql| sql.start_with?('UPDATE "users"') }).to be(true)
     end
@@ -234,7 +234,7 @@ RSpec.describe "Api::V1::Admin::UserIdentities" do
       expect(users.first.identities.find_by(provider: "mlh").uid).to eq("1000")
     end
 
-    it "executes only the three batch preload SELECT queries without per-row uniqueness SELECTs" do
+    it "executes only the batch preload SELECTs and one batched INSERT without per-row writes" do
       users = create_list(:user, 3)
       entries = users.each_with_index.map { |u, i| { user_id: u.id, uid: (2000 + i).to_s } }
       headers = admin_api_headers
@@ -251,8 +251,10 @@ RSpec.describe "Api::V1::Admin::UserIdentities" do
 
       expect(response).to have_http_status(:ok)
       identity_selects = queries.select { |sql| sql.include?('FROM "identities"') && sql.start_with?("SELECT") }
+      identity_inserts = queries.select { |sql| sql.start_with?('INSERT INTO "identities"') }
       expect(identity_selects.size).to eq(2)
       expect(identity_selects.first).not_to include("auth_data_dump")
+      expect(identity_inserts.size).to eq(1)
     end
 
     it "reports already_linked for idempotent repeats" do
@@ -304,14 +306,139 @@ RSpec.describe "Api::V1::Admin::UserIdentities" do
       expect(results[second.id]["error_code"]).to eq("identity_uid_taken")
     end
 
+    it "replays in input order when a concurrent write skips a reservation with dependents" do
+      first = create(:user)
+      second = create(:user)
+      headers = admin_api_headers
+      raced = false
+      allow(ActiveRecord::Base).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+        if !raced && kwargs[:requires_new]
+          raced = true
+          create(:identity, user: first, provider: "mlh", uid: "race-other")
+        end
+        original.call(*args, **kwargs, &block)
+      end
+
+      bulk_post([
+                  { user_id: first.id, uid: "555" },
+                  { user_id: second.id, uid: "555" },
+                  { user_id: second.id, uid: "556" },
+                ], headers: headers)
+
+      results = response.parsed_body["results"]
+      persisted = second.identities.find_by(provider: "mlh")
+      expect(results.pluck("status")).to eq(%w[conflict created conflict])
+      expect(results.last["error_code"]).to eq("user_already_has_identity_for_provider")
+      expect(persisted.uid).to eq("555")
+      expect(results[1]["identity_id"]).to eq(persisted.id)
+    end
+
+    it "reconsiders a user's alternate uid and retries replay deadlocks when its first reservation fails" do
+      other = create(:user)
+      headers = admin_api_headers
+      raced = false
+      allow(ActiveRecord::Base).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+        if !raced && kwargs[:requires_new]
+          raced = true
+          create(:identity, user: other, provider: "mlh", uid: "555")
+        end
+        original.call(*args, **kwargs, &block)
+      end
+      alternate_attempts = 0
+      allow(Identity).to receive(:insert_all).and_wrap_original do |original, rows, **kwargs|
+        if rows.any? { |row| row[:uid] == "556" } && (alternate_attempts += 1) == 1
+          raise ActiveRecord::Deadlocked, "deadlock detected"
+        end
+
+        original.call(rows, **kwargs)
+      end
+
+      expect do
+        bulk_post([{ user_id: user.id, uid: "555" }, { user_id: user.id, uid: "556" }], headers: headers)
+      end.to change(AuditLog, :count).by(1)
+
+      results = response.parsed_body["results"]
+      expect(results.pluck("status")).to eq(%w[conflict created])
+      expect(alternate_attempts).to eq(2)
+      expect(user.identities.find_by(provider: "mlh").uid).to eq("556")
+    end
+
+    it "refreshes existing identities before retrying after a deleted target user" do
+      linked = create(:user)
+      linked_identity = create(:identity, user: linked, provider: "mlh", uid: "559")
+      deleted_user = create(:user)
+      headers = admin_api_headers
+      raced = false
+      allow(ActiveRecord::Base).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+        if !raced && kwargs[:requires_new]
+          raced = true
+          linked_identity.delete
+          deleted_user.destroy!
+        end
+        original.call(*args, **kwargs, &block)
+      end
+
+      bulk_post([{ user_id: linked.id, uid: "559" }, { user_id: deleted_user.id, uid: "560" },
+                 { user_id: user.id, uid: "561" }], headers: headers)
+
+      expect(response.parsed_body["results"].pluck("status")).to eq(%w[created not_found created])
+      expect(linked.identities.find_by(provider: "mlh").uid).to eq("559")
+    end
+
+    it "reports oversized or NUL-byte uids as invalid without dropping the rest of the batch" do
+      bulk_post([
+                  { user_id: user.id, uid: "x" * 2_001 },
+                  { user_id: create(:user).id, uid: "bad\0uid" },
+                  { user_id: create(:user).id, uid: "562" },
+                ])
+
+      expect(response.parsed_body["results"].pluck("status")).to eq(%w[invalid invalid created])
+    end
+
+    it "recovers from a deleted target user without rolling back unrelated links" do
+      deleted_user = create(:user)
+      headers = admin_api_headers
+      raced = false
+      allow(ActiveRecord::Base).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+        if !raced && kwargs[:requires_new]
+          raced = true
+          deleted_user.destroy!
+        end
+        original.call(*args, **kwargs, &block)
+      end
+
+      bulk_post([{ user_id: user.id, uid: "557" }, { user_id: deleted_user.id, uid: "558" }], headers: headers)
+
+      results = response.parsed_body["results"]
+      expect(results.pluck("status")).to eq(%w[created not_found])
+      expect(user.identities.find_by(provider: "mlh").uid).to eq("557")
+    end
+
+    it "retries the batched insert on deadlock and audits once" do
+      attempts = 0
+      allow(Identity).to receive(:insert_all).and_wrap_original do |original, *args, **kwargs|
+        raise ActiveRecord::Deadlocked, "deadlock detected" if (attempts += 1) == 1
+
+        original.call(*args, **kwargs)
+      end
+
+      expect { bulk_post([{ user_id: user.id, uid: "66" }]) }.to change(AuditLog, :count).by(1)
+
+      expect(attempts).to eq(2)
+      expect(response.parsed_body["results"].first["status"]).to eq("created")
+    end
+
     it "reports a same-batch repeat of the same user and uid as already_linked" do
       repeated = create(:user)
 
       bulk_post([{ user_id: repeated.id, uid: "888" }, { user_id: repeated.id, uid: "888" }])
 
       expect(response).to have_http_status(:ok)
-      statuses = response.parsed_body["results"].pluck("status")
-      expect(statuses).to eq(%w[created already_linked])
+      results = response.parsed_body["results"]
+      persisted = repeated.identities.find_by(provider: "mlh")
+      expect(results.pluck("status")).to eq(%w[created already_linked])
+      expect(results.first["identity_id"]).to eq(persisted.id)
+      expect(results.last["identity_id"]).to eq(persisted.id)
       expect(repeated.identities.where(provider: "mlh").count).to eq(1)
     end
 
