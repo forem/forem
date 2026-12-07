@@ -174,5 +174,14 @@ RSpec.describe "/admin/customization/pages" do
       expect(clamped_doc.at_css('nav.admin-pagination a[rel="prev"]')&.attr("href"))
         .to eq(admin_pages_path(page: Admin::PagesController::MAX_PAGE - 1))
     end
+
+    it "hides the next-page link when current_page reaches MAX_PAGE" do
+      stub_const("Admin::PagesController::MAX_PAGE", 1)
+      get admin_pages_path, params: { page: 1 }
+
+      capped_doc = Nokogiri::HTML(response.body)
+      expect(response).to have_http_status(:ok)
+      expect(capped_doc.at_css('nav.admin-pagination a[rel="next"]')).to be_nil
+    end
   end
 end
