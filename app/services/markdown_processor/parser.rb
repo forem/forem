@@ -9,6 +9,26 @@ module MarkdownProcessor
 
     CODE_BLOCKS_REGEX = /(~{3}|`{3}|`{2}|`)[\s\S]*?\1/
 
+    # Line break (`\r\n`, lone `\r`, or `\n`) followed by either a blank line or
+    # a fenced code block opener (at top level or inside blockquotes).
+    # Atomic groups keep the prefix scan linear on repeated `>` or whitespace.
+    INLINE_CODE_BOUNDARY = /
+      (?:\r\n|\r(?!\n)|\n)
+      (?>(?:[ ]{0,3}>[ \t]?)*)
+      (?:
+        [ \t]*+(?:\r|\n)
+        |[ ]{0,3}(?:`{3,}|~{3,})
+      )
+    /x
+
+    # Fenced blocks, then inline code spans. A span stops at a blank line or
+    # fenced code block opener (including inside blockquotes), matching Redcarpet/CommonMark.
+    ESCAPE_LIQUID_CODE_REGEX = /
+      ([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2
+      |`{2}(?:(?!#{INLINE_CODE_BOUNDARY}).)+?`{2}
+      |`{1}(?:(?!#{INLINE_CODE_BOUNDARY}).)+?`{1}
+    /mx
+
     WORDS_READ_PER_MINUTE = 275.0
 
     # Redcarpet drops list item text beyond this indentation depth
@@ -278,7 +298,9 @@ module MarkdownProcessor
     # Handles the inputs ForemNative declines (non-UTF-8 encodings, String subclasses,
     # invalid byte sequences).
     def legacy_escape_liquid_tags_in_codeblock(content)
-      content.gsub(/([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2|`{2}.+?`{2}|`{1}.+?`{1}/m) do |codeblock|
+      # Like Redcarpet/CommonMark, an inline code span cannot cross a blank line or
+      # fenced code block opener, so a stray backtick does not swallow later blocks.
+      content.gsub(ESCAPE_LIQUID_CODE_REGEX) do |codeblock|
         codeblock.gsub!("{% endraw %}", "{----% endraw %----}")
         codeblock.gsub!("{% raw %}", "{----% raw %----}")
         if codeblock.match?(/[[:space:]]*`{3,}/)
