@@ -26,7 +26,7 @@
     </div>
     <div class="p-4 bg-gray-50 rounded-lg border border-gray-200">
       <span class="text-xs uppercase font-semibold text-gray-500">Email Eligible</span>
-      <p class="text-2xl font-bold mt-1 text-green-700"><%= @audience_segment.email_eligible_users.count %></p>
+      <p class="text-2xl font-bold mt-1 text-green-700"><%= @email_eligible_count %></p>
     </div>
     <div class="p-4 bg-gray-50 rounded-lg border border-gray-200">
       <span class="text-xs uppercase font-semibold text-gray-500">Targeted Emails</span>
@@ -73,7 +73,9 @@
 
   <!-- Search Members -->
   <div class="flex justify-between items-center mb-4">
-    <h2 class="crayons-subtitle-2">Segment Members (<%= @segmented_users.total_count %>)</h2>
+    <h2 class="crayons-subtitle-2">
+      <%= params[:search].present? ? "Segment Members" : "Segment Members (#{@total_members_count})" %>
+    </h2>
     <%= form_with url: admin_audience_segment_path(@audience_segment), method: :get, local: true, class: "flex gap-2 items-center" do |f| %>
       <%= f.text_field :search, value: params[:search], placeholder: "Search members", class: "crayons-textfield crayons-textfield--s" %>
       <%= f.submit "Search", class: "crayons-btn crayons-btn--s crayons-btn--secondary" %>
@@ -139,12 +141,24 @@
         </table>
       </div>
     <% end %>
-
-    <%= paginate @segmented_users %>
   <% else %>
     <div class="p-6 text-center text-gray-500 bg-gray-50 rounded-lg">
       <p>No members currently in this segment.</p>
     </div>
+  <% end %>
+
+  <% if @segmented_users.any? || @segmented_users.current_page > 1 %>
+    <nav class="admin-pagination my-4 flex gap-2 fs-s items-center" aria-label="Pagination">
+      <% if @segmented_users.current_page > 1 %>
+        <%= link_to t("views.pagination.aria_previous"),
+                    admin_audience_segment_path(@audience_segment, search: params[:search].presence, page: (@segmented_users.current_page - 1 if @segmented_users.current_page > 2)),
+                    rel: "prev",
+                    class: "c-link c-link--block" %>
+      <% end %>
+      <% if @segmented_users.current_page < Admin::AudienceSegmentsController::MAX_PAGE %>
+        <%= link_to_next_page @segmented_users, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+      <% end %>
+    </nav>
   <% end %>
 </div>
 
