@@ -58,6 +58,23 @@ class PageViewRollup
     (0..23).each do |hour|
       start_hour = fixed_date.change(hour: hour)
       end_hour = fixed_date.change(hour: hour + 1)
+      created.concat(rollup_hour(start_hour, end_hour))
+    end
+
+    created
+  end
+
+  private
+
+  def rollup_hour(start_hour, end_hour)
+    inserted_ids = nil
+
+    relation.transaction do
+      # Serialize concurrent rollups for the same hour so two runs cannot
+      # aggregate the same source rows and double-count anonymous views.
+      lock_key = Zlib.crc32("page_view_rollup:#{start_hour.to_i}")
+      relation.connection.execute("SELECT pg_advisory_xact_lock(#{lock_key})")
+
       groups = relation.where(user_id: nil, created_at: start_hour...end_hour)
         .group(:article_id, :viewable_id, :viewable_type)
         .having("COUNT(*) > 1")
@@ -69,35 +86,24 @@ class PageViewRollup
           Arel.sql("SUM(time_tracked_in_seconds)"),
           Arel.sql("ARRAY_AGG(id)"),
         )
-      next if groups.empty?
+      return [] if groups.empty?
 
-      created.concat(compact_hour_groups(start_hour, groups))
-    end
+      now = Time.current
+      ids_to_delete = []
+      rows = groups.map do |article_id, viewable_id, viewable_type, view_count, time_tracked, ids|
+        ids_to_delete.concat(ids)
+        {
+          article_id: article_id,
+          viewable_id: viewable_id,
+          viewable_type: viewable_type,
+          user_id: nil,
+          counts_for_number_of_views: view_count,
+          time_tracked_in_seconds: time_tracked,
+          created_at: start_hour,
+          updated_at: now,
+        }
+      end
 
-    created
-  end
-
-  private
-
-  def compact_hour_groups(start_hour, groups)
-    now = Time.current
-    ids_to_delete = []
-    rows = groups.map do |article_id, viewable_id, viewable_type, view_count, time_tracked, ids|
-      ids_to_delete.concat(ids)
-      {
-        article_id: article_id,
-        viewable_id: viewable_id,
-        viewable_type: viewable_type,
-        user_id: nil,
-        counts_for_number_of_views: view_count,
-        time_tracked_in_seconds: time_tracked,
-        created_at: start_hour,
-        updated_at: now,
-      }
-    end
-
-    inserted_ids = nil
-    relation.transaction do
       inserted_ids = relation.insert_all!(rows, returning: :id).rows.flatten
       relation.where(id: ids_to_delete).delete_all
     end
