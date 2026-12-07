@@ -25,6 +25,7 @@ RSpec.describe "Identifier normalization property invariants" do # rubocop:disab
 
   describe Article do
     it "always generates a non-empty URL-safe slug across 300 randomized titles" do
+      author = create(:user)
       rng = Random.new(303_707)
       fragments = [
         "Hello World", "a" * 120, "!!!???...", "🔥🚀✨", "日本語のタイトル",
@@ -33,7 +34,7 @@ RSpec.describe "Identifier normalization property invariants" do # rubocop:disab
 
       300.times do |i|
         title = Array.new(rng.rand(1..2)) { fragments.sample(random: rng) }.join(" ")
-        article = build(:article, title: title, slug: nil)
+        article = build(:article, user: author, title: title, slug: nil)
         article.valid?
 
         expect(article.slug).to be_present, "Blank slug at #{i} for title #{title.inspect}"
