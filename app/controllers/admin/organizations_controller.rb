@@ -259,12 +259,24 @@ module Admin
         )
       end
 
+      if result.updated_users.any?
+        Note.create(
+          author_id: current_user.id,
+          noteable_id: org.id,
+          noteable_type: "Organization",
+          reason: "misc_note",
+          content: "Bulk changed #{result.updated_users.size} existing member(s) to #{result.role}: " \
+                   "#{result.updated_users.join(', ')}",
+        )
+      end
+
       Audit::Logger.log(:moderator, current_user, {
                           "action" => params[:action],
                           "controller" => params[:controller],
                           "target_organization_id" => org.id,
                           "role" => result.role,
                           "added_users" => result.added_users,
+                          "updated_users" => result.updated_users,
                           "already_members" => result.already_members,
                           "not_found" => result.not_found,
                           "failed_users" => result.failed_users
@@ -278,7 +290,7 @@ module Admin
       end
 
       messages = bulk_add_result_messages(result)
-      if result.added_users.any?
+      if result.added_users.any? || result.updated_users.any?
         flash[:notice] = messages.join(" ")
       else
         flash[:error] = messages.join(" ")
@@ -290,6 +302,12 @@ module Admin
       if result.added_users.any?
         messages << I18n.t("admin.organizations_controller.bulk_add_users.added",
                            count: result.added_users.size, usernames: result.added_users.join(", "))
+      end
+      if result.updated_users.any?
+        role_label = I18n.t("views.admin.organizations.bulk_add_users.roles.#{result.role}", default: result.role)
+        messages << I18n.t("admin.organizations_controller.bulk_add_users.updated",
+                           count: result.updated_users.size, role: role_label,
+                           usernames: result.updated_users.join(", "))
       end
       if result.already_members.any?
         messages << I18n.t("admin.organizations_controller.bulk_add_users.already_members",

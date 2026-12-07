@@ -165,6 +165,7 @@ en:
       org_feature_invalid: "Invalid org feature specified."
       bulk_add_users:
         added: "Successfully added %{count} user(s) (%{usernames}) to the organization."
+        updated: "%{count} existing member(s) (%{usernames}) changed to %{role}."
         already_members: "Already member(s): %{usernames}."
         not_found: "User(s) not found: %{usernames}."
         failed: "Failed to add %{count} user(s): %{errors}."
