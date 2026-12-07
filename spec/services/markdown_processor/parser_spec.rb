@@ -208,6 +208,57 @@ RSpec.describe MarkdownProcessor::Parser, type: :service do
     expect(html).to match(%r{<code>b<br>\nc</code>})
   end
 
+  it "does not let a stray backtick swallow a fenced code block immediately after it without a blank line" do
+    markdown = <<~MARKDOWN
+      Here is a stray ` backtick before a heading
+      ## Decode
+      ```go
+      func main() {
+        fmt.Println("{{ hello }}")
+      }
+      ```
+    MARKDOWN
+
+    html = generate_and_parse_markdown(markdown)
+
+    expect(html).to include("Decode")
+    expect(html.scan("<pre").size).to eq(1)
+    expect(html).to include("fmt")
+    expect(html).to include("{{ hello }}")
+    expect(html).not_to include("```")
+  end
+
+  it "does not let a stray backtick in a blockquote cross a blockquote blank line or swallow a quoted fence" do
+    markdown = <<~MARKDOWN
+      > - `v` is `"ZZZ". It is **bold**.
+      >
+      > ```go
+      > func main() { fmt.Println("{{ hello }}") }
+      > ```
+    MARKDOWN
+
+    html = generate_and_parse_markdown(markdown)
+
+    expect(html).to include("<code>v</code>")
+    expect(html).to include("<strong>bold</strong>")
+    expect(html.scan("<pre").size).to eq(1)
+    expect(html).to include("{{ hello }}")
+    expect(html).not_to include("```")
+
+    multiline_blockquote = "> a `b\n> c` d\n"
+    expect(generate_and_parse_markdown(multiline_blockquote)).to match(%r{<code>b<br>\nc</code>})
+  end
+
+  it "does not let a stray backtick cross CR-only blank lines into a fenced code block" do
+    markdown = "a ` b\r\r```go\rfunc main() {}\r```\r"
+
+    html = generate_and_parse_markdown(markdown)
+
+    expect(html.scan("<pre").size).to eq(1)
+    expect(html).to include("main")
+    expect(html).not_to include("```")
+  end
+
   it "wraps figcaptions with figures" do
     code_span = "<p>Statement</p>\n<figcaption>A fig</figcaption>"
     test = generate_and_parse_markdown("<p>case: </p>#{code_span}")
