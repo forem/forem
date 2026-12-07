@@ -126,6 +126,28 @@ RSpec.describe Organizations::BulkAddUsers do
 
         expect(result.updated_users).to eq([user1.username])
       end
+
+      it "does not downgrade a membership promoted concurrently before update", :aggregate_failures do
+        membership = create(:organization_membership, organization: organization, user: user1, type_of_user: "guest")
+        promoted = false
+
+        callback = lambda do |*, payload|
+          next if promoted || payload[:name] == "SCHEMA"
+          next unless payload[:sql].include?('FROM "organization_memberships"') && payload[:sql].exclude?("FOR UPDATE")
+
+          promoted = true
+          OrganizationMembership.where(id: membership.id).update_all(type_of_user: "admin")
+        end
+
+        result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          described_class.call(organization: organization, usernames: user1.username, role: "member")
+        end
+
+        expect(promoted).to be(true)
+        expect(result.updated_users).to be_empty
+        expect(result.already_members).to eq([user1.username])
+        expect(membership.reload.type_of_user).to eq("admin")
+      end
     end
 
     context "when handling mixed valid, existing, and non-existent usernames" do

@@ -59,48 +59,33 @@ module Organizations
         .where(user_id: users_by_username.values.map(&:id))
         .index_by(&:user_id)
 
-      added_users = []
-      updated_users = []
-      already_members = []
-      not_found = []
-      failed_users = []
+      buckets = {
+        added: [],
+        updated: [],
+        already_members: [],
+        not_found: [],
+        failed: []
+      }
 
       parsed_usernames.each do |username|
         user = users_by_username[username]
 
         if user.nil?
-          not_found << username
+          buckets[:not_found] << username
         elsif (membership = existing_memberships[user.id])
-          if ROLE_RANKS.fetch(role) > ROLE_RANKS.fetch(membership.type_of_user, 0)
-            if membership.update(type_of_user: role)
-              updated_users << user.username
-            else
-              failed_users << "#{user.username} (#{membership.errors_as_sentence})"
-            end
-          else
-            already_members << user.username
-          end
+          upgrade_membership(membership, user, buckets)
         else
-          membership = organization.organization_memberships.build(user: user, type_of_user: role)
-          begin
-            if membership.save
-              added_users << user.username
-            else
-              failed_users << "#{user.username} (#{membership.errors_as_sentence})"
-            end
-          rescue ActiveRecord::RecordNotUnique
-            already_members << user.username
-          end
+          create_membership(user, buckets)
         end
       end
 
       Result.new(
         role: role,
-        added_users: added_users,
-        updated_users: updated_users,
-        already_members: already_members,
-        not_found: not_found,
-        failed_users: failed_users,
+        added_users: buckets[:added],
+        updated_users: buckets[:updated],
+        already_members: buckets[:already_members],
+        not_found: buckets[:not_found],
+        failed_users: buckets[:failed],
         empty_input: false,
       )
     end
@@ -108,5 +93,41 @@ module Organizations
     private
 
     attr_reader :organization, :raw_usernames, :role
+
+    def upgradable?(membership)
+      ROLE_RANKS.fetch(role) > ROLE_RANKS.fetch(membership.type_of_user, Float::INFINITY)
+    end
+
+    def upgrade_membership(membership, user, buckets)
+      unless upgradable?(membership)
+        buckets[:already_members] << user.username
+        return
+      end
+
+      membership.with_lock do
+        if upgradable?(membership)
+          if membership.update(type_of_user: role)
+            buckets[:updated] << user.username
+          else
+            buckets[:failed] << "#{user.username} (#{membership.errors_as_sentence})"
+          end
+        else
+          buckets[:already_members] << user.username
+        end
+      end
+    rescue ActiveRecord::RecordNotFound
+      create_membership(user, buckets)
+    end
+
+    def create_membership(user, buckets)
+      membership = organization.organization_memberships.build(user: user, type_of_user: role)
+      if membership.save
+        buckets[:added] << user.username
+      else
+        buckets[:failed] << "#{user.username} (#{membership.errors_as_sentence})"
+      end
+    rescue ActiveRecord::RecordNotUnique
+      buckets[:already_members] << user.username
+    end
   end
 end

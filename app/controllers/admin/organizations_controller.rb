@@ -304,8 +304,9 @@ module Admin
                            count: result.added_users.size, usernames: result.added_users.join(", "))
       end
       if result.updated_users.any?
+        role_label = I18n.t("views.admin.organizations.bulk_add_users.roles.#{result.role}", default: result.role)
         messages << I18n.t("admin.organizations_controller.bulk_add_users.updated",
-                           count: result.updated_users.size, role: result.role,
+                           count: result.updated_users.size, role: role_label,
                            usernames: result.updated_users.join(", "))
       end
       if result.already_members.any?
