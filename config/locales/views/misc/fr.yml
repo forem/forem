@@ -115,6 +115,13 @@ fr:
       gem: Pépite
       top_contributors:
         heading: Meilleurs participants
+      status:
+        unpublished: Dépublié
+      unpublished_description: "Cet article est actuellement dépublié. Affichage de l'activité historique lorsqu'il était en ligne."
+      never_published:
+        draft_heading: "Cet article n'a jamais été publié"
+        scheduled_heading: "Cet article n'a pas encore été publié"
+        description: "Les statistiques apparaîtront ici une fois cet article mis en ligne."
     sticky:
       joined: Rejoint
       default_cta: Learn more

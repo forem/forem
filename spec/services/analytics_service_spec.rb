@@ -171,7 +171,7 @@ RSpec.describe AnalyticsService, type: :service do
       it "returns zeroed stats when there are no public category reactions", :aggregate_failures do
         expect(described_class.new(user).totals[:reactions]).to eq(
           total: 0, like: 0, readinglist: 0, unicorn: 0,
-          exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 0
+          exploding_head: 0, raised_hands: 0, fire: 0, gem: 0, unique_reactors: 0
         )
         reaction = create(:reaction, reactable: article, user: user)
         reaction.update_columns(category: "thumbsdown")
@@ -182,7 +182,7 @@ RSpec.describe AnalyticsService, type: :service do
         create(:reaction, reactable: article, category: :like, user: user)
         expect(described_class.new(user).totals[:reactions]).to eq(
           total: 1, like: 1, readinglist: 0, unicorn: 0,
-          exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 1
+          exploding_head: 0, raised_hands: 0, fire: 0, gem: 0, unique_reactors: 1
         )
 
         Reaction.where(reactable: article).delete_all
@@ -194,7 +194,22 @@ RSpec.describe AnalyticsService, type: :service do
         end
         expect(analytics_service.totals[:reactions]).to eq(
           total: 5, like: 0, readinglist: 1, unicorn: 1,
-          exploding_head: 1, raised_hands: 1, fire: 1, unique_reactors: 1
+          exploding_head: 1, raised_hands: 1, fire: 1, gem: 0, unique_reactors: 1
+        )
+      end
+
+      it "includes gems in total and deduplicates gem givers in unique_reactors", :aggregate_failures do
+        curator = create(:user, :without_profile, profile_image: nil)
+        article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.current)
+        create(:reaction, reactable: article, category: :like, user: curator)
+
+        expect(described_class.new(user).totals[:reactions]).to include(
+          total: 2, like: 1, gem: 1, unique_reactors: 1,
+        )
+
+        ArticleActivity.find_or_create_by!(article_id: article.id).recompute_all!
+        expect(described_class.new(user).totals[:reactions]).to include(
+          total: 2, like: 1, gem: 1, unique_reactors: 1,
         )
       end
 
@@ -311,7 +326,9 @@ RSpec.describe AnalyticsService, type: :service do
 
       it "returns zeroed stats when there are no public category reactions", :aggregate_failures do
         stats = described_class.new(user, start_date: "2019-04-01").grouped_by_day["2019-04-01"][:reactions]
-        expect(stats.keys).to eq(%i[total like readinglist unicorn exploding_head raised_hands fire unique_reactors])
+        expect(stats.keys).to eq(
+          %i[total like readinglist unicorn exploding_head raised_hands fire gem unique_reactors],
+        )
         reaction = create(:reaction, reactable: article, user: user)
         reaction.update_columns(category: "thumbsdown")
         date = format_date(reaction.created_at)
@@ -346,6 +363,60 @@ RSpec.describe AnalyticsService, type: :service do
         date = format_date(reaction.created_at)
         analytics_service = described_class.new(user, start_date: date)
         expect(analytics_service.grouped_by_day[date][:reactions][:unique_reactors]).to eq(2)
+      end
+
+      it "ignores anonymous NULL user_id reactions and skips ARRAY_AGG when no Gems exist", :aggregate_failures do
+        reactor = create(:user, :without_profile, profile_image: nil)
+        curator = create(:user, :without_profile, profile_image: nil)
+        anon_reaction = create(:reaction, reactable: article, category: :like, user: user)
+        anon_reaction.update_columns(user_id: nil)
+        logged_in_reaction = create(:reaction, reactable: article, category: :like, user: reactor)
+        date = format_date(logged_in_reaction.created_at)
+
+        queries = []
+        callback = lambda do |*, payload|
+          next if %w[SCHEMA TRANSACTION].include?(payload[:name])
+
+          queries << payload[:sql] if payload[:sql].include?('"reactions"')
+        end
+
+        Rails.cache.clear
+        stats_without_gem = nil
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          stats_without_gem = described_class.new(user, start_date: date).grouped_by_day[date][:reactions]
+        end
+
+        expect(queries.join(" ")).not_to include("ARRAY_AGG")
+        expect(stats_without_gem).to include(total: 2, like: 2, gem: 0, unique_reactors: 1)
+
+        article.update_columns(favorited_by_user_id: reactor.id, favorited_at: logged_in_reaction.created_at)
+        Rails.cache.clear
+        overlapping = described_class.new(user, start_date: date).grouped_by_day[date][:reactions]
+        expect(overlapping).to include(total: 3, like: 2, gem: 1, unique_reactors: 1)
+
+        article.update_columns(favorited_by_user_id: curator.id, favorited_at: logged_in_reaction.created_at)
+        Rails.cache.clear
+        distinct_gem = described_class.new(user, start_date: date).grouped_by_day[date][:reactions]
+        expect(distinct_gem).to include(total: 3, like: 2, gem: 1, unique_reactors: 2)
+      end
+
+      it "places reactions and Gems on the weekly-bucketing cutoff day into the same daily bucket",
+         :aggregate_failures do
+        curator = create(:user, :without_profile, profile_image: nil)
+        cutoff_time = Time.zone.parse("2019-04-04T12:00:00Z")
+        cutoff_reaction = create(:reaction, reactable: article, category: :like, user: curator)
+        cutoff_reaction.update_columns(created_at: cutoff_time)
+        article.update_columns(favorited_by_user_id: curator.id, favorited_at: cutoff_time)
+
+        Rails.cache.clear
+        raw_grouped = described_class.new(user, start_date: "2019-04-01", end_date: "2019-10-01").grouped_by_day
+        expect(raw_grouped["2019-04-04"][:reactions]).to include(total: 2, like: 1, gem: 1, unique_reactors: 1)
+        expect(raw_grouped["2019-04-01"][:reactions]).to include(total: 0, like: 0, gem: 0, unique_reactors: 0)
+
+        ArticleActivity.bulk_backfill!([article.id])
+        fast_grouped = described_class.new(user, start_date: "2019-04-01", end_date: "2019-10-01").grouped_by_day
+        expect(fast_grouped["2019-04-04"][:reactions]).to eq(raw_grouped["2019-04-04"][:reactions])
+        expect(fast_grouped["2019-04-01"][:reactions]).to eq(raw_grouped["2019-04-01"][:reactions])
       end
     end
 
@@ -516,13 +587,22 @@ RSpec.describe AnalyticsService, type: :service do
       expect(comment_only.first).to include(reactions_count: 0, comments_count: 1, score: 6)
     end
 
-    it "orders by score descending and respects the limit parameter", :aggregate_failures do
+    it "orders by score descending with gems at 8x, comments at 6x, and reactions at 1x", :aggregate_failures do
       user_b = create(:user)
-      create(:reaction, reactable: article, category: :like, user: contributor)
+      user_c = create(:user)
+      gem_article = create(:article, user: user, published: true)
+      gem_article.update_columns(favorited_by_user_id: user_c.id, favorited_at: Time.current)
+
+      create(:reaction, reactable: article, category: :like, user: contributor) # score 1
       create(:comment, commentable: article, user: user_b, score: 1) # score 6
+
       result = analytics_service.top_contributors
-      expect(result.pluck(:username)).to eq([user_b.username, contributor.username])
-      expect(analytics_service.top_contributors(limit: 1).pluck(:username)).to eq([user_b.username])
+      expect(result.pluck(:username)).to eq([user_c.username, user_b.username, contributor.username])
+      expect(result.first).to include(gems_count: 1, comments_count: 0, reactions_count: 0, score: 8)
+      expect(analytics_service.top_contributors(limit: 1).pluck(:username)).to eq([user_c.username])
+
+      create(:comment, commentable: article, user: user_b, score: 1) # 2 comments = 12 > 1 gem = 8
+      expect(analytics_service.top_contributors.first[:username]).to eq(user_b.username)
     end
 
     it "works with organization owner" do
@@ -591,6 +671,10 @@ RSpec.describe AnalyticsService, type: :service do
 
       create_list(:follow, 2, followable: user, blocked: false)
       expect(analytics_service.follower_engagement).to eq(total_followers: 3, engaged_followers: 1, ratio: 33.3)
+
+      gem_follower = Follow.where(followable: user).where.not(follower_id: follower.id).first.follower
+      article.update_columns(favorited_by_user_id: gem_follower.id, favorited_at: Time.current)
+      expect(analytics_service.follower_engagement).to eq(total_followers: 3, engaged_followers: 2, ratio: 66.7)
     end
 
     it "works with organization owner" do
@@ -636,6 +720,9 @@ RSpec.describe AnalyticsService, type: :service do
         },
       )
 
+      curator = create(:user)
+      article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.zone.parse("2019-04-01T15:00:00Z"))
+
       service = described_class.new(user, start_date: "2019-04-01", end_date: "2019-04-02")
       expected_grouped = service.grouped_by_day
       native_grouped_json = service.grouped_by_day_json
@@ -665,6 +752,113 @@ RSpec.describe AnalyticsService, type: :service do
       expect(fallback_service.totals(ignore_date_range: true)).to eq(expected_dashboard[:totals])
       expect(fallback_service.referrers).to eq(expected_dashboard[:referrers])
       expect(fallback_service.dashboard_json).to eq(native_dashboard_json)
+    end
+  end
+
+  describe "unpublished and draft articles" do
+    let(:org) { create(:organization) }
+
+    it "retains historical activity for previously published unpublished articles across user and org scopes",
+       :aggregate_failures do
+      unpublished_post = create(:article, :past, user: user, organization: org, past_published_at: 3.days.ago,
+                                                 with_tags: false, with_main_image: false)
+      create(:page_view, article: unpublished_post, counts_for_number_of_views: 12)
+      create(:reaction, reactable: unpublished_post, category: :like)
+      create(:comment, commentable: unpublished_post, score: 2)
+      unpublished_post.update_columns(published: false, page_views_count: 12)
+
+      never_published_draft = create(:unpublished_article, user: user, organization: org)
+      create(:page_view, article: never_published_draft, counts_for_number_of_views: 99)
+      never_published_draft.update_columns(page_views_count: 99)
+
+      scheduled_post = create(:article, user: user, organization: org, published: true,
+                                        published_at: 2.days.from_now, with_tags: false, with_main_image: false)
+      create(:page_view, article: scheduled_post, counts_for_number_of_views: 99)
+      scheduled_post.update_columns(page_views_count: 99)
+
+      user_totals = described_class.new(user).totals
+      expect(user_totals.dig(:page_views, :total)).to eq(12)
+      expect(user_totals.dig(:reactions, :total)).to eq(1)
+      expect(user_totals.dig(:comments, :total)).to eq(1)
+
+      org_totals = described_class.new(org).totals
+      expect(org_totals.dig(:page_views, :total)).to eq(12)
+
+      article_service = described_class.new(user, article_id: unpublished_post.id, default_start_to_floor: true)
+      expect(article_service.totals.dig(:page_views, :total)).to eq(12)
+      expect(article_service.start_date_floor).to eq(unpublished_post.published_at.to_date)
+
+      org_article_service = described_class.new(org, article_id: unpublished_post.id, default_start_to_floor: true)
+      expect(org_article_service.totals.dig(:page_views, :total)).to eq(12)
+    end
+
+    it "uses created_at as start_date_floor for never-published drafts and scheduled articles", :aggregate_failures do
+      draft = create(:unpublished_article, user: user)
+      draft.update_columns(created_at: 2.days.ago)
+
+      scheduled = create(:article, user: user, published: true, published_at: 3.days.from_now,
+                                   with_tags: false, with_main_image: false)
+      scheduled.update_columns(created_at: 1.day.ago)
+
+      draft_service = described_class.new(user, article_id: draft.id, default_start_to_floor: true)
+      expect(draft_service.start_date_floor).to eq(draft.created_at.to_date)
+      expect(draft_service.totals.dig(:page_views, :total)).to eq(0)
+
+      scheduled_service = described_class.new(user, article_id: scheduled.id, default_start_to_floor: true)
+      expect(scheduled_service.start_date_floor).to eq(scheduled.created_at.to_date)
+
+      other_user = create(:user, :without_profile, profile_image: nil)
+      expect { described_class.new(other_user, article_id: draft.id) }.to raise_error(
+        ArgumentError, I18n.t("services.analytics_service.no_stats")
+      )
+    end
+
+    it "treats a canceled scheduled post as never published even after its scheduled date passes",
+       :aggregate_failures do
+      scheduled = create(:article, user: user, organization: org, published: true,
+                                   published_at: 1.day.from_now, with_tags: false, with_main_image: false)
+      scheduled.update_columns(created_at: 3.days.ago)
+      Articles::Unpublish.call(user, scheduled)
+
+      Timecop.travel(2.days.from_now) do
+        expect(scheduled.reload.published_at).to be <= Time.current
+        expect(scheduled.ever_published?).to be(false)
+        expect(Article.ever_published.where(id: scheduled.id)).to be_empty
+        expect(described_class.new(user).totals.dig(:page_views, :total)).to eq(0)
+        expect(described_class.new(org).totals.dig(:page_views, :total)).to eq(0)
+
+        article_service = described_class.new(user, article_id: scheduled.id, default_start_to_floor: true)
+        expect(article_service.start_date_floor).to eq(scheduled.created_at.to_date)
+      end
+    end
+
+    it "clears nth_published_by_author when canceling a scheduled post with a current or cleared published_at",
+       :aggregate_failures do
+      scheduled_to_now = create(:published_article, user: user, published_at: 2.days.from_now, tag_list: "")
+      expect(scheduled_to_now.nth_published_by_author).to be_positive
+
+      result = Articles::Updater.call(user, scheduled_to_now, { published: false, published_at: Time.current })
+      expect(result.success).to be(true)
+      expect(scheduled_to_now.reload.nth_published_by_author).to eq(0)
+      expect(scheduled_to_now.ever_published?).to be(false)
+      expect(Article.ever_published.where(id: scheduled_to_now.id)).to be_empty
+
+      scheduled_to_nil = create(:published_article, user: user, published_at: 2.days.from_now, tag_list: "")
+      result = Articles::Updater.call(user, scheduled_to_nil, { published: false, published_at: nil })
+      expect(result.success).to be(true)
+      expect(scheduled_to_nil.reload.nth_published_by_author).to eq(0)
+      expect(scheduled_to_nil.ever_published?).to be(false)
+      expect(Article.ever_published.where(id: scheduled_to_nil.id)).to be_empty
+
+      live_post = create(:article, :past, user: user, past_published_at: 1.day.ago,
+                                          with_tags: false, with_main_image: false)
+      original_nth = live_post.nth_published_by_author
+      expect(original_nth).to be_positive
+
+      Articles::Unpublish.call(user, live_post)
+      expect(live_post.reload.nth_published_by_author).to eq(original_nth)
+      expect(live_post.ever_published?).to be(true)
+      expect(Article.ever_published.where(id: live_post.id)).to exist
     end
   end
 end

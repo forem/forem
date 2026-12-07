@@ -435,4 +435,73 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
     expect(document.getElementById('reactions-card').innerHTML).toContain('0');
     expect(document.getElementById('comments-card').innerHTML).toContain('0');
   });
+
+  test('renders Gems series in reactions chart and gem count badge in top contributors', async () => {
+    const dayKey = Object.keys(mockHistoricalData)[0];
+    const historicalWithGem = {
+      [dayKey]: {
+        comments: { total: 1 },
+        reactions: {
+          total: 7, like: 3, readinglist: 1, unicorn: 1,
+          exploding_head: 0, raised_hands: 0, fire: 0, gem: 2,
+        },
+        page_views: { total: 40, average_read_time_in_seconds: 25 },
+        follows: { total: 0 },
+      },
+    };
+    const contributorsWithGem = [
+      {
+        user_id: 9,
+        username: 'curator',
+        name: 'Curator',
+        profile_image: '/img/curator.png',
+        gems_count: 2,
+        reactions_count: 1,
+        comments_count: 0,
+        score: 17,
+      },
+    ];
+
+    callDashboardAPI.mockResolvedValue(bundle({
+      historical: historicalWithGem,
+      top_contributors: contributorsWithGem,
+    }));
+
+    initCharts({});
+    await flushPromises();
+
+    // Total reactions card includes gems (total 7 - readinglist 1 = 6)
+    expect(document.getElementById('reactions-card').innerHTML).toContain('>6<');
+
+    const reactionsChartCall = MockApexCharts.mock.calls.find(
+      ([el]) => el && el.id === 'reactions-chart',
+    );
+    expect(reactionsChartCall).toBeDefined();
+    const seriesNames = reactionsChartCall[1].series.map((s) => s.name);
+    expect(seriesNames).toEqual([
+      'Total', 'Likes', 'Unicorns', 'Exploding Heads', 'Raised Hands', 'Fire', 'Gems', 'Bookmarks',
+    ]);
+    const gemsSeries = reactionsChartCall[1].series.find((s) => s.name === 'Gems');
+    expect(gemsSeries.data).toEqual([2]);
+
+    const topContribContainer = document.getElementById('top-contributors-container');
+    expect(topContribContainer.textContent).toContain('2 top_contributors_gems');
+  });
+
+  test('destroys leftover charts and returns cleanly when stats controls are absent', async () => {
+    callDashboardAPI.mockResolvedValue(bundle());
+    initCharts({ articleId: '10' });
+    await flushPromises();
+    expect(callDashboardAPI).toHaveBeenCalledTimes(1);
+
+    mockDestroy.mockClear();
+    callDashboardAPI.mockClear();
+
+    // Simulate navigating to a never-published draft/scheduled stats page without chart controls
+    document.body.innerHTML = '<a id="article" data-article-id="11">Draft Title</a>';
+
+    expect(() => initCharts({ articleId: '11' })).not.toThrow();
+    expect(mockDestroy).toHaveBeenCalled();
+    expect(callDashboardAPI).not.toHaveBeenCalled();
+  });
 });

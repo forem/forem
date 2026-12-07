@@ -129,6 +129,69 @@ RSpec.describe "Api::V1::Analytics" do
         expect(response.parsed_body["start_date_floor"]).to eq(article.published_at.to_date.iso8601)
       end
 
+      it "allows super_admins to fetch per-article analytics for another user's or organization's post",
+         :aggregate_failures do
+        other_author = create(:user, :without_profile, profile_image: nil)
+        other_article = create(
+          :article,
+          user: other_author,
+          published: true,
+          with_tags: false,
+          with_main_image: false,
+        )
+        other_article.update_columns(page_views_count: 42)
+
+        org = create(:organization)
+        org_article = create(
+          :article,
+          user: other_author,
+          organization: org,
+          published: true,
+          with_tags: false,
+          with_main_image: false,
+        )
+        org_article.update_columns(page_views_count: 19)
+
+        # Non-super-admin cannot fetch another user's article analytics
+        get "/api/analytics/dashboard?article_id=#{other_article.id}", headers: v1_headers
+        expect(response).to have_http_status(:unprocessable_entity)
+
+        user.add_role(:super_admin)
+
+        get "/api/analytics/dashboard?article_id=#{other_article.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(42)
+
+        get "/api/analytics/dashboard?article_id=#{org_article.id}&organization_id=#{org.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(19)
+      end
+
+      it "loads dashboard analytics for previously published unpublished articles and drafts", :aggregate_failures do
+        unpublished = create(
+          :article,
+          :past,
+          user: user,
+          published: true,
+          with_tags: false,
+          with_main_image: false,
+          past_published_at: 5.days.ago,
+        )
+        create(:page_view, article: unpublished, counts_for_number_of_views: 25)
+        unpublished.update_columns(published: false, page_views_count: 25)
+
+        get "/api/analytics/dashboard?article_id=#{unpublished.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(25)
+        expect(response.parsed_body["start_date_floor"]).to eq(unpublished.published_at.to_date.iso8601)
+
+        draft = create(:unpublished_article, user: user)
+        get "/api/analytics/dashboard?article_id=#{draft.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(0)
+        expect(response.parsed_body["start_date_floor"]).to eq(draft.created_at.to_date.iso8601)
+      end
+
       it "loads ArticleActivity rows only once per dashboard request and returns all-time totals" do
         article = create(
           :article,

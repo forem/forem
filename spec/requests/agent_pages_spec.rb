@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe "Agent Pages end-to-end delivery" do
   let(:user) { create(:user) }
   let(:tag) { create(:tag, name: "javascript", short_summary: "JS community tag") }
-  let!(:article) do
+  let(:article) do
     create(
       :article,
       user: user,
@@ -31,6 +31,18 @@ RSpec.describe "Agent Pages end-to-end delivery" do
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
   end
 
+  def create(name, *traits, **options)
+    return super(:user, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+    elsif name == :billboard
+      options[:organization] = nil unless options.key?(:organization) || options.key?(:organization_id)
+    end
+    super
+  end
+
   before do
     Settings::General.where(var: Settings::General::GLOBAL_AGENT_PAGE_SETTINGS.keys.map(&:to_s)).delete_all
     Settings::General.clear_cache
@@ -38,7 +50,7 @@ RSpec.describe "Agent Pages end-to-end delivery" do
   end
 
   describe "zero-impact defaults when first deployed" do
-    it "serves normal HTML with no agent headers to browsers and AI agents alike" do
+    it "serves normal HTML with no agent headers to browsers and AI agents alike", :aggregate_failures do
       get article.path, headers: { "User-Agent" => browser_ua }
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("text/html")
@@ -52,14 +64,15 @@ RSpec.describe "Agent Pages end-to-end delivery" do
   end
 
   describe "preview parameter (?agent_view=) before live rollout" do
-    it "serves Markdown preview with noindex, no-store, and zero impressions" do
+    it "serves Markdown, browser-inline text/plain, and script-free Slim HTML previews with zero impressions",
+       :aggregate_failures do
       billboard = create(
         :billboard,
         placement_area: "agent_post",
         type_of: "external",
         approved: true,
         published: true,
-        tag_list: "javascript",
+        tag_list: tag.name,
         body_markdown: "Sponsored: Preview Sponsor. [Learn more](https://sponsor.example.com)",
       )
 
@@ -77,22 +90,16 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(response.headers["Cache-Control"]).to include("no-store")
       expect(response.body).to include("title: Building Fast Edge Routers")
       expect(response.body).to include("https://sponsor.example.com?bb=#{billboard.id}")
-    end
 
-    it "serves browser-inline text/plain for ?agent_view=1 in Chrome and exact text/markdown for ?agent_view=md" do
       browser_headers = { "User-Agent" => browser_ua, "Accept" => "text/html,application/xhtml+xml" }
-
       get "#{article.path}?agent_view=1", headers: browser_headers
       expect(response.media_type).to eq("text/plain")
       expect(response.headers["X-Forem-Agent-Content-Type"]).to eq("text/markdown; charset=utf-8")
 
       get "#{article.path}?agent_view=md", headers: browser_headers
       expect(response.media_type).to eq("text/markdown")
-    end
 
-    it "serves script-free Slim HTML for ?agent_view=html" do
       get "#{article.path}?agent_view=html"
-
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("text/html")
       expect(response.headers["X-Forem-Agent-Format"]).to eq("html")
@@ -101,32 +108,28 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(response.body).not_to include("<script")
     end
 
-    it "previews tag pages and home feed pages" do
+    it "previews tag, home feed, user profile, custom page, and fallback HTML pages", :aggregate_failures do
+      article
+      custom_page = create(:page, slug: "agent-about", title: "About Forem", body_markdown: "Community mission.",
+                                  is_top_level_path: true)
+
       get "/t/#{tag.name}?agent_view=1"
       expect(response).to have_http_status(:ok)
       expect(response.headers["X-Forem-Agent-Page"]).to eq("1")
-      expect(response.body).to include("content_type: tag")
-      expect(response.body).to include("Building Fast Edge Routers")
+      expect(response.body).to include("content_type: tag", "Building Fast Edge Routers")
 
       get "/?agent_view=1"
       expect(response).to have_http_status(:ok)
       expect(response.headers["X-Forem-Agent-Page"]).to eq("1")
       expect(response.body).to include("content_type: feed")
-    end
-
-    it "previews user profiles, custom pages, and fallback HTML pages" do
-      custom_page = create(:page, slug: "agent-about", title: "About Forem", body_markdown: "Community mission.",
-                                  is_top_level_path: true)
 
       get "/#{user.username}?agent_view=1"
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("content_type: user_profile")
-      expect(response.body).to include(user.username)
+      expect(response.body).to include("content_type: user_profile", user.username)
 
       get "/#{custom_page.slug}?agent_view=1"
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("content_type: page")
-      expect(response.body).to include("Community mission.")
+      expect(response.body).to include("content_type: page", "Community mission.")
 
       get "/tags?agent_view=1"
       expect(response).to have_http_status(:ok)
@@ -140,13 +143,14 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       Settings::General.agent_pages_enabled_user_agents = %w[chatgpt-user google-agent]
     end
 
-    it "serves Markdown and records a billboard impression for enabled agents" do
+    it "serves Markdown and Slim HTML with billboard impressions for enabled agents, and ad-free pages to fetchers",
+       :aggregate_failures do
       billboard = create(
         :billboard,
         placement_area: "agent_post",
         approved: true,
         published: true,
-        tag_list: "javascript",
+        tag_list: tag.name,
         body_markdown: "Sponsored: Live Agent Ad. [Visit](https://ad.example.com)",
       )
 
@@ -161,17 +165,6 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(response.headers["X-Robots-Tag"]).to be_nil
       expect(response.headers["X-Forem-Agent-Billboard-Id"]).to eq(billboard.id.to_s)
       expect(response.body).to include("https://ad.example.com?bb=#{billboard.id}")
-    end
-
-    it "negotiates Slim HTML for Accept: text/html and Google AI fetchers" do
-      create(
-        :billboard,
-        placement_area: "agent_post",
-        approved: true,
-        published: true,
-        tag_list: "javascript",
-        body_markdown: "Sponsored: HTML Agent Ad.",
-      )
 
       get article.path, headers: { "User-Agent" => chatgpt_ua, "Accept" => "text/html" }
       expect(response.media_type).to eq("text/html")
@@ -182,35 +175,9 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       get article.path, headers: { "User-Agent" => "Google-Agent/1.0", "Accept" => "*/*" }
       expect(response.media_type).to eq("text/html")
       expect(response.headers["X-Forem-Agent-Format"]).to eq("html")
-    end
 
-    it "leaves non-enabled agents and normal browsers untouched" do
-      get article.path, headers: { "User-Agent" => claude_ua }
-      expect(response.media_type).to eq("text/html")
-      expect(response.headers["X-Forem-Agent-Page"]).to be_nil
-
-      get article.path, headers: { "User-Agent" => browser_ua }
-      expect(response.media_type).to eq("text/html")
-      expect(response.headers["X-Forem-Agent-Page"]).to be_nil
-    end
-
-    it "respects allowed_path_prefixes during phased rollout" do
-      Settings::General.agent_pages_allowed_path_prefixes = ["/t/"]
-
-      get "/t/#{tag.name}", headers: { "User-Agent" => chatgpt_ua }
-      expect(response.headers["X-Forem-Agent-Page"]).to eq("1")
-      expect(response.media_type).to eq("text/markdown")
-
-      get article.path, headers: { "User-Agent" => chatgpt_ua }
-      expect(response.headers["X-Forem-Agent-Page"]).to be_nil
-      expect(response.media_type).to eq("text/html")
-    end
-
-    it "serves ad-free agent pages to authorized origin fetchers without counting impressions" do
       allow(ApplicationConfig).to receive(:[]).and_call_original
       allow(ApplicationConfig).to receive(:[]).with("AGENT_PAGES_FETCHER_KEY").and_return("origin-fetcher-secret")
-      create(:billboard, placement_area: "agent_post", approved: true, published: true,
-                         body_markdown: "Sponsored: Hidden From Fetcher")
 
       expect do
         get article.path, headers: {
@@ -222,7 +189,7 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(response).to have_http_status(:ok)
       expect(response.headers["X-Forem-Agent-Mode"]).to eq("fetcher")
       expect(response.headers["X-Forem-Agent-Billboard-Id"]).to be_nil
-      expect(response.body).not_to include("Hidden From Fetcher")
+      expect(response.body).not_to include("Live Agent Ad")
 
       get article.path, headers: {
         "User-Agent" => "PartnerFetcher/1.0",
@@ -231,9 +198,28 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(response.headers["X-Forem-Agent-Page"]).to be_nil
     end
 
-    it "never exposes unpublished drafts or private Forem pages to agents" do
-      draft = create(:article, user: user, published: false, title: "Secret Draft")
+    it "leaves non-enabled agents, browsers, disallowed paths, drafts, and private Forem pages untouched",
+       :aggregate_failures do
+      get article.path, headers: { "User-Agent" => claude_ua }
+      expect(response.media_type).to eq("text/html")
+      expect(response.headers["X-Forem-Agent-Page"]).to be_nil
 
+      get article.path, headers: { "User-Agent" => browser_ua }
+      expect(response.media_type).to eq("text/html")
+      expect(response.headers["X-Forem-Agent-Page"]).to be_nil
+
+      Settings::General.agent_pages_allowed_path_prefixes = ["/t/"]
+
+      get "/t/#{tag.name}", headers: { "User-Agent" => chatgpt_ua }
+      expect(response.headers["X-Forem-Agent-Page"]).to eq("1")
+      expect(response.media_type).to eq("text/markdown")
+
+      get article.path, headers: { "User-Agent" => chatgpt_ua }
+      expect(response.headers["X-Forem-Agent-Page"]).to be_nil
+      expect(response.media_type).to eq("text/html")
+
+      Settings::General.agent_pages_allowed_path_prefixes = []
+      draft = create(:article, user: user, published: false, title: "Secret Draft")
       expect { get "#{draft.path}?agent_view=1" }.to raise_error(ActiveRecord::RecordNotFound)
 
       allow(Settings::UserExperience).to receive(:public).and_return(false)
@@ -243,26 +229,21 @@ RSpec.describe "Agent Pages end-to-end delivery" do
   end
 
   describe "Admin Config settings update and Fastly dictionary sync" do
-    let(:super_admin) { create(:user, :super_admin) }
-
     before do
-      sign_in super_admin
       allow(ApplicationConfig).to receive(:[]).and_call_original
       allow(ApplicationConfig).to receive(:[]).with("FASTLY_API_KEY").and_return("fastly-key")
       allow(ApplicationConfig).to receive(:[]).with("FASTLY_SERVICE_ID").and_return("fastly-svc")
       allow(AgentPages::SyncFastlyRoutingWorker).to receive(:perform_async)
     end
 
-    it "renders the Agent Pages & Agent Billboards section on /admin/customization/config" do
+    it "renders the Agent Pages section, updates settings, clears unchecked agents, and enqueues Fastly sync",
+       :aggregate_failures do
+      sign_in create(:user, :super_admin, :without_profile)
+
       get admin_config_path
-
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Agent Pages &amp; Agent Billboards")
-      expect(response.body).to include("chatgpt-user")
-      expect(response.body).to include("forem_agent_routing")
-    end
+      expect(response.body).to include("Agent Pages &amp; Agent Billboards", "chatgpt-user", "forem_agent_routing")
 
-    it "updates Agent Pages settings via admin config endpoint and enqueues Fastly sync" do
       post admin_settings_general_settings_path, params: {
         settings_general: {
           agent_pages_enabled: "1",
@@ -283,11 +264,6 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(AgentPages::Config.ad_mode).to eq("billboards_first")
       expect(AgentPages::Config.insert_after_paragraph).to eq(3)
       expect(AgentPages::SyncFastlyRoutingWorker).to have_received(:perform_async).once
-    end
-
-    it "clears enabled_user_agents when all checkboxes are unchecked" do
-      Settings::General.agent_pages_enabled = true
-      Settings::General.agent_pages_enabled_user_agents = %w[chatgpt-user]
 
       post admin_settings_general_settings_path, params: {
         settings_general: {
@@ -299,7 +275,7 @@ RSpec.describe "Agent Pages end-to-end delivery" do
       expect(response).to have_http_status(:ok)
       expect(AgentPages::Config.enabled?).to be(false)
       expect(AgentPages::Config.enabled_user_agents).to eq([])
-      expect(AgentPages::SyncFastlyRoutingWorker).to have_received(:perform_async).once
+      expect(AgentPages::SyncFastlyRoutingWorker).to have_received(:perform_async).twice
     end
 
     it "still enqueues Fastly sync when routing keys persisted before a sibling setting validation failed" do
@@ -321,36 +297,34 @@ RSpec.describe "Agent Pages end-to-end delivery" do
   end
 
   describe "timeframe tag pagination and template-backed pages" do
-    it "renders a signed-in user preview of the home, latest, and tag feeds without crashing" do
-      sign_in create(:user)
-      tag = create(:tag, name: "ruby", supported: true)
-      published_story = create(:article, published: true, tags: "ruby", score: 20)
+    it "preserves tag timeframe pagination links and renders signed-in previews of home, latest, and tag feeds",
+       :aggregate_failures do
+      ruby_tag = create(:tag, name: "ruby", supported: true)
+      published_story = create(:article, user: user, published: true, tags: "ruby", score: 20)
 
-      get "/?agent_view=1", headers: { "User-Agent" => browser_ua, "Accept" => "text/html" }
+      get "/t/#{ruby_tag.name}/top/week?agent_view=1", headers: { "User-Agent" => "curl/8.0" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("/t/ruby/top/week?page=2")
+
+      get "/t/#{ruby_tag.name}/latest?agent_view=1", headers: { "User-Agent" => "curl/8.0" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("/t/ruby/latest?page=2")
+
+      sign_in user
+      browser_headers = { "User-Agent" => browser_ua, "Accept" => "text/html" }
+
+      get "/?agent_view=1", headers: browser_headers
       expect(response).to have_http_status(:ok)
       expect(response.headers["X-Forem-Agent-Page"]).to eq("1")
       expect(response.body).to include(published_story.title)
 
-      get "/latest?agent_view=1", headers: { "User-Agent" => browser_ua, "Accept" => "text/html" }
+      get "/latest?agent_view=1", headers: browser_headers
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(published_story.title)
 
-      get "/t/#{tag.name}?agent_view=1", headers: { "User-Agent" => browser_ua, "Accept" => "text/html" }
+      get "/t/#{ruby_tag.name}?agent_view=1", headers: browser_headers
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(published_story.title)
-    end
-
-    it "preserves tag timeframe in agent pagination links" do
-      tag = create(:tag, name: "ruby", supported: true)
-      create(:article, published: true, tags: "ruby", score: 10)
-
-      get "/t/#{tag.name}/top/week?agent_view=1", headers: { "User-Agent" => "curl/8.0" }
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("/t/ruby/top/week?page=2")
-
-      get "/t/#{tag.name}/latest?agent_view=1", headers: { "User-Agent" => "curl/8.0" }
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("/t/ruby/latest?page=2")
     end
 
     it "prefers processed_html over retained body_markdown for template-backed pages" do

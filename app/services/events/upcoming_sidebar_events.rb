@@ -30,23 +30,34 @@ module Events
       active_events = cached_events.select { |event| event.end_time.blank? || event.end_time >= @now }
       embeddable_live_ids = collect_embeddable_live_ids(active_events)
 
-      sorted_events = active_events.sort_by do |event|
+      ranked_events = active_events.sort_by do |event|
         [
           embeddable_live_ids[event.id] ? 0 : 1,
           event.priority_elevation? ? 0 : 1,
-          event.start_time || Time.zone.at(0),
+          start_time_for(event),
           event.id,
         ]
       end
+      featured_live_stream = ranked_events.detect { |event| embeddable_live_ids[event.id] }
 
       Result.new(
-        events: sorted_events.first(LIMIT),
-        featured_live_stream: sorted_events.detect { |event| embeddable_live_ids[event.id] },
-        has_more: sorted_events.size > LIMIT,
+        events: chronological(ranked_events.first(LIMIT), featured_live_stream),
+        featured_live_stream: featured_live_stream,
+        has_more: ranked_events.size > LIMIT,
       )
     end
 
     private
+
+    def chronological(events, featured_live_stream)
+      events.sort_by do |event|
+        [event == featured_live_stream ? 0 : 1, start_time_for(event), event.id]
+      end
+    end
+
+    def start_time_for(event)
+      event.start_time || Time.zone.at(0)
+    end
 
     def fetch_cached_events
       Rails.cache.fetch(CACHE_KEY, expires_in: CACHE_TTL) do
