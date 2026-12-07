@@ -259,6 +259,24 @@ RSpec.describe "/admin/audience_segments" do
         cached = memory_cache.read("admin/#{system_segment.cache_key_with_version}/summary_counts")
         expect(cached[:email_eligible]).to eq(1)
       end
+
+      it "normalizes malformed or out-of-range page params and hides Next at MAX_PAGE" do
+        ["abc", -5, %w[2], { nested: "2" }].each do |malformed|
+          get admin_audience_segment_path(manual_segment), params: { page: malformed }
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("member1")
+        end
+
+        stub_const("Admin::AudienceSegmentsController::MEMBERS_PER_PAGE", 1)
+        stub_const("Admin::AudienceSegmentsController::MAX_PAGE", 1)
+        second_member = create(:user, username: "max_page_member")
+        manual_segment.segmented_users.create!(user: second_member)
+
+        get admin_audience_segment_path(manual_segment), params: { page: 999_999_999 }
+        doc = Nokogiri::HTML(response.body)
+        expect(response).to have_http_status(:ok)
+        expect(doc.at_css('nav.admin-pagination a[rel="next"]')).to be_nil
+      end
     end
 
     describe "PATCH /admin/audience_segments/:id" do

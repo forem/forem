@@ -155,7 +155,9 @@
                     rel: "prev",
                     class: "c-link c-link--block" %>
       <% end %>
-      <%= link_to_next_page @segmented_users, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+      <% if @segmented_users.current_page < Admin::AudienceSegmentsController::MAX_PAGE %>
+        <%= link_to_next_page @segmented_users, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+      <% end %>
     </nav>
   <% end %>
 </div>

@@ -3,6 +3,7 @@ module Admin
     layout "admin"
 
     MEMBERS_PER_PAGE = 25
+    MAX_PAGE = 1000
     MEMBER_USER_COLUMNS = %i[id username name email profile_image base_email_eligible].freeze
     SEGMENT_COUNTS_CACHE_TTL = 5.minutes
 
@@ -37,7 +38,7 @@ module Admin
         )
       end
 
-      page = [params[:page].to_i, 1].max
+      page = normalized_page
       @segmented_users = @segmented_users_scope
         .order("segmented_users.user_id DESC")
         .page(page)
@@ -199,6 +200,12 @@ module Admin
 
     def audience_segment_params
       params.require(:audience_segment).permit(:name)
+    end
+
+    def normalized_page
+      raw_page = params[:page]
+      parsed_page = raw_page.is_a?(String) || raw_page.is_a?(Integer) ? raw_page.to_i : 1
+      parsed_page.clamp(1, MAX_PAGE)
     end
 
     def active_user_queries_options
