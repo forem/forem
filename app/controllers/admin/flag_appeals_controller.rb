@@ -4,6 +4,7 @@ module Admin
     before_action :set_appeal, only: %i[show update]
 
     PER_PAGE = 25
+    MAX_PAGE = 1000
     USER_COLUMNS = %i[id name username score].freeze
     RESOLVED_BY_COLUMNS = %i[id name].freeze
     APPEALABLE_SCOPES = {
@@ -31,7 +32,7 @@ module Admin
                    FlagAppeal.pending_review
                  end
 
-      @flag_appeals = relation.recent_first.page(params[:page]).per(PER_PAGE).without_count.load
+      @flag_appeals = relation.recent_first.page(normalized_page).per(PER_PAGE).without_count.load
       preload_flag_appeal_associations(@flag_appeals)
     end
 
@@ -69,6 +70,12 @@ module Admin
 
     def set_appeal
       @appeal = FlagAppeal.find(params[:id])
+    end
+
+    def normalized_page
+      raw = params[:page]
+      page = raw.is_a?(String) || raw.is_a?(Integer) ? raw.to_i : 1
+      page.clamp(1, MAX_PAGE)
     end
 
     # Batch-preloads appealing users (+ roles), resolving admins (only when present),

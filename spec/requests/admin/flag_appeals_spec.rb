@@ -170,5 +170,22 @@ RSpec.describe "Admin::FlagAppeals" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("views.pagination.aria_previous"))
     end
+
+    it "handles non-scalar page params safely and hides the next link at MAX_PAGE" do
+      stub_const("Admin::FlagAppealsController::PER_PAGE", 1)
+      stub_const("Admin::FlagAppealsController::MAX_PAGE", 2)
+      2.times do
+        u = create(:user)
+        create(:flag_appeal, user: u, appealable: u)
+      end
+
+      get admin_flag_appeals_path(page: ["1"])
+      expect(response).to have_http_status(:ok)
+
+      get admin_flag_appeals_path(page: 99)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("views.pagination.aria_previous"))
+      expect(response.body).not_to include(I18n.t("views.pagination.aria_next"))
+    end
   end
 end
