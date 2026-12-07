@@ -1,0 +1,18 @@
+app/controllers/admin/flag_appeals_controller.rb
+  h_f968154a99632d 7,35,75-80
+app/views/admin/flag_appeals/index.html.erb
+  h_f968154a99632d 33,35-37
+spec/requests/admin/flag_appeals_spec.rb
+  h_f968154a99632d 173-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "07b8e8e2da5b46b069862c98512ced24e77ae49f",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
