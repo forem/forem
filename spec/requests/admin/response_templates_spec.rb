@@ -17,6 +17,82 @@ RSpec.describe "/admin/advanced/response_templates" do
         get admin_response_templates_path
         expect(response).to have_http_status :ok
       end
+
+      it "batch-preloads users, trims content, and avoids COUNT(*) queries", :aggregate_failures do
+        authors = create_list(:user, 3)
+        templates = authors.map.with_index do |author, idx|
+          create(
+            :response_template,
+            user: author,
+            type_of: "personal_comment",
+            content_type: "body_markdown",
+            title: "Template #{idx}",
+            content: "Body #{idx}",
+          )
+        end
+
+        queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA" || payload[:cached]
+
+          queries << payload[:sql]
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get admin_response_templates_path
+        end
+
+        expect(response).to have_http_status(:ok)
+        authors.each { |author| expect(response.body).to include("@#{author.username}") }
+        expect(response.body.index(templates.last.title)).to be < response.body.index(templates.first.title)
+
+        rt_queries = queries.select { |sql| sql.include?('"response_templates"') }
+        expect(rt_queries.size).to eq(1)
+        expect(rt_queries.first).not_to include('"content"', '"response_templates".*', "SELECT *")
+        expect(rt_queries.first).to include(
+          'SELECT "response_templates"."id", "response_templates"."title", ' \
+          '"response_templates"."type_of", "response_templates"."user_id" FROM',
+        )
+        expect(rt_queries.first).not_to include("COUNT(*)")
+
+        preload_user_queries = queries.select do |sql|
+          sql.include?('"users"."id", "users"."username"') && sql.include?('"users"."id" IN')
+        end
+        expect(preload_user_queries.size).to eq(1)
+      end
+
+      it "filters by type_of and renders countless pagination links", :aggregate_failures do
+        stub_const("Admin::ResponseTemplatesController::PER_PAGE", 1)
+        first_template = create(:response_template, user: nil, type_of: "mod_comment", title: "First Mod Template")
+        second_template = create(:response_template, user: nil, type_of: "mod_comment", title: "Second Mod Template")
+        create(:response_template, user: nil, type_of: "email_reply", content_type: "plain_text",
+                                   title: "Email Template")
+
+        get admin_response_templates_path(filter: "mod_comment")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(second_template.title)
+        expect(response.body).not_to include(first_template.title, "Email Template")
+        expect(response.body).to include("page=2")
+
+        get admin_response_templates_path(filter: "mod_comment", page: 2)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(first_template.title)
+        expect(response.body).not_to include(second_template.title)
+        expect(response.body).to include('rel="prev"')
+        expect(response.body).not_to include("page=1")
+      end
+
+      it "keeps a filtered Previous link on an empty later page but not on page 1", :aggregate_failures do
+        stub_const("Admin::ResponseTemplatesController::PER_PAGE", 1)
+        create(:response_template, user: nil, type_of: "mod_comment")
+
+        get admin_response_templates_path(filter: "mod_comment", page: 3)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("filter=mod_comment&amp;page=2", 'rel="prev"')
+
+        get admin_response_templates_path(filter: "mod_comment")
+        expect(response.body).not_to include('rel="prev"')
+      end
     end
 
     context "when a single resource admin" do
