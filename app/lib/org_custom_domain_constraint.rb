@@ -70,6 +70,34 @@ class OrgCustomDomainConstraint
     end
   end
 
+  ALLOWED_REDIRECT_QUERY_PARAMS = %w[comments_sort sort page].freeze
+
+  def self.allowed_redirect_query(query)
+    return nil if query.blank?
+
+    parsed = Rack::Utils.parse_nested_query(query)
+    filtered = parsed.slice(*ALLOWED_REDIRECT_QUERY_PARAMS).select { |_, v| v.is_a?(String) && v.present? }
+    filtered.to_query.presence
+  end
+
+  def self.main_app_path(custom_org, path:, query: nil)
+    return nil unless custom_org.present?
+
+    normalized_path = path.to_s
+    main_path = if normalized_path == "/" || normalized_path.blank?
+                  "/#{custom_org.slug}"
+                elsif normalized_path.start_with?("/p/")
+                  "/#{custom_org.slug}#{normalized_path}"
+                elsif normalized_path.start_with?("/#{custom_org.slug}/")
+                  normalized_path
+                else
+                  "/#{custom_org.slug}#{normalized_path.start_with?('/') ? normalized_path : "/#{normalized_path}"}"
+                end
+
+    query_suffix = query.present? ? "?#{query}" : ""
+    "#{main_path}#{query_suffix}"
+  end
+
   def matches?(request)
     OrgCustomDomainConstraint.custom_domain_org(request).present?
   end
