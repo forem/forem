@@ -678,7 +678,7 @@ fr:
             enabled_notice: L'API analytique des articles est activée pour cette organisation.
         bulk_add_users:
           heading: Ajouter des membres en bloc
-          description: "Ajoutez plusieurs utilisateurs à cette organisation en une seule fois. Entrez une liste de noms d'utilisateur séparés par des virgules (avec ou sans @ et espaces). Les membres existants seront ignorés."
+          description: "Ajoutez plusieurs utilisateurs à cette organisation en une seule fois. Entrez une liste de noms d'utilisateur séparés par des virgules (avec ou sans @ et espaces). Pour nommer administrateurs des membres existants, choisissez Administrateur ; les rôles existants ne sont jamais abaissés, donc choisir Membre laisse les administrateurs actuels administrateurs."
           usernames_label: Noms d'utilisateur
           usernames_placeholder: "utilisateur1, @utilisateur2, utilisateur3"
           role_label: Rôle

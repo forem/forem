@@ -2,10 +2,12 @@ module Organizations
   class BulkAddUsers
     ALLOWED_ROLES = %w[member admin].freeze
     DEFAULT_ROLE = "member".freeze
+    ROLE_RANKS = { "pending" => 0, "guest" => 0, "member" => 1, "admin" => 2 }.freeze
 
     Result = Struct.new(
       :role,
       :added_users,
+      :updated_users,
       :already_members,
       :not_found,
       :failed_users,
@@ -44,6 +46,7 @@ module Organizations
         return Result.new(
           role: role,
           added_users: [],
+          updated_users: [],
           already_members: [],
           not_found: [],
           failed_users: [],
@@ -52,12 +55,12 @@ module Organizations
       end
 
       users_by_username = User.where(username: parsed_usernames).index_by { |u| u.username.downcase }
-      existing_member_user_ids = organization.organization_memberships
+      existing_memberships = organization.organization_memberships
         .where(user_id: users_by_username.values.map(&:id))
-        .pluck(:user_id)
-        .to_set
+        .index_by(&:user_id)
 
       added_users = []
+      updated_users = []
       already_members = []
       not_found = []
       failed_users = []
@@ -67,8 +70,16 @@ module Organizations
 
         if user.nil?
           not_found << username
-        elsif existing_member_user_ids.include?(user.id)
-          already_members << user.username
+        elsif (membership = existing_memberships[user.id])
+          if ROLE_RANKS.fetch(role) > ROLE_RANKS.fetch(membership.type_of_user, 0)
+            if membership.update(type_of_user: role)
+              updated_users << user.username
+            else
+              failed_users << "#{user.username} (#{membership.errors_as_sentence})"
+            end
+          else
+            already_members << user.username
+          end
         else
           membership = organization.organization_memberships.build(user: user, type_of_user: role)
           begin
@@ -86,6 +97,7 @@ module Organizations
       Result.new(
         role: role,
         added_users: added_users,
+        updated_users: updated_users,
         already_members: already_members,
         not_found: not_found,
         failed_users: failed_users,

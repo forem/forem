@@ -43,6 +43,22 @@ RSpec.describe "Admin Bulk Add Users to Organization" do
         expect(membership.type_of_user).to eq("admin")
       end
 
+      it "upgrades an existing member to admin and records it", :aggregate_failures do
+        create(:organization_membership, organization: organization, user: user1, type_of_user: "member")
+
+        expect do
+          post bulk_add_users_admin_organization_path(organization), params: {
+            usernames: "@#{user1.username}",
+            role: "admin"
+          }
+        end.to change(Note, :count).by(1)
+
+        expect(organization.organization_memberships.find_by(user: user1).type_of_user).to eq("admin")
+        expect(flash[:notice]).to include(user1.username)
+        expect(flash[:error]).to be_nil
+        expect(Note.last.content).to include("to admin: #{user1.username}")
+      end
+
       it "handles empty input gracefully", :aggregate_failures do
         expect do
           post bulk_add_users_admin_organization_path(organization), params: { usernames: "  " }
