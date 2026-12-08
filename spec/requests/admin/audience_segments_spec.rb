@@ -185,9 +185,97 @@ RSpec.describe "/admin/audience_segments" do
         end
 
         expect(response.body).to include("Segment Newsletter")
-        expect(queries.grep(/SELECT COUNT\(\*\) FROM "segmented_users"/i).size).to be <= 1
+        expect(queries.grep(/SELECT COUNT\(\*\) FROM "segmented_users"/i)).to be_empty
         expect(queries.grep(/SELECT COUNT\(\*\) FROM "emails"/i)).to be_empty
         expect(queries.grep(/FROM "profiles"/i)).to be_empty
+        expect(queries.grep(/ORDER BY segmented_users\.user_id DESC/i).size).to eq(1)
+        expect(queries.grep(/ORDER BY segmented_users\.created_at DESC/i)).to be_empty
+        expect(queries.grep(/SELECT "users"\."id", "users"\."username", "users"\."name"/i).size).to eq(1)
+      end
+
+      it "caches summary counts across pagination and invalidates them on membership changes" do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        get admin_audience_segment_path(manual_segment)
+        expect(response).to have_http_status(:ok)
+
+        warm_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql].to_s
+          next if payload[:name] == "SCHEMA" || sql.match?(/\A(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/i)
+
+          warm_queries << sql
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get admin_audience_segment_path(manual_segment), params: { page: 2 }
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(I18n.t("views.pagination.aria_previous"))
+        expect(warm_queries.grep(/SELECT COUNT\(\*\)/i)).to be_empty
+
+        new_member = create(:user, username: "cache_bust_member")
+        post add_users_admin_audience_segment_path(manual_segment), params: { user_identifiers: new_member.username }
+        expect(memory_cache.read("admin/#{manual_segment.reload.cache_key_with_version}/summary_counts")).to be_nil
+
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (2)")
+
+        delete remove_user_admin_audience_segment_path(manual_segment), params: { user_id: new_member.id }
+        expect(memory_cache.read("admin/#{manual_segment.reload.cache_key_with_version}/summary_counts")).to be_nil
+      end
+
+      it "refreshes cached summary counts after bulk membership mutations" do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (1)")
+
+        api_member = create(:user, username: "api_cache_bust_member")
+        SegmentedUsers::BulkUpsert.call(manual_segment, user_ids: [api_member.id])
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (2)")
+
+        SegmentedUsers::BulkDelete.call(manual_segment, user_ids: [api_member.id])
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (1)")
+      end
+
+      it "still queries email_eligible_users when a system segment has a stale cached total of zero" do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        eligible_user = create(:user)
+        eligible_user.notification_setting.update!(email_newsletter: true)
+        system_segment.segmented_users.create!(user: eligible_user)
+        memory_cache.write(AudienceSegment::SYSTEM_USER_COUNTS_CACHE_KEY, { system_segment.id => 0 })
+
+        get admin_audience_segment_path(system_segment), params: { page: 2 }
+
+        expect(response).to have_http_status(:ok)
+        cached = memory_cache.read("admin/#{system_segment.cache_key_with_version}/summary_counts")
+        expect(cached[:email_eligible]).to eq(1)
+      end
+
+      it "normalizes malformed or out-of-range page params and hides Next at MAX_PAGE" do
+        ["abc", -5, %w[2], { nested: "2" }].each do |malformed|
+          get admin_audience_segment_path(manual_segment), params: { page: malformed }
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("member1")
+        end
+
+        stub_const("Admin::AudienceSegmentsController::MEMBERS_PER_PAGE", 1)
+        stub_const("Admin::AudienceSegmentsController::MAX_PAGE", 1)
+        second_member = create(:user, username: "max_page_member")
+        manual_segment.segmented_users.create!(user: second_member)
+
+        get admin_audience_segment_path(manual_segment), params: { page: 999_999_999 }
+        doc = Nokogiri::HTML(response.body)
+        expect(response).to have_http_status(:ok)
+        expect(doc.at_css('nav.admin-pagination a[rel="next"]')).to be_nil
       end
     end
 

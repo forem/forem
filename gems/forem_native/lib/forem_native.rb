@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :sanitize_comment_email
+  LATEST_NATIVE_SYMBOL = :embed_html_sanitize_and_wrap
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3095,6 +3095,38 @@ module ForemNative
       Native.agent_pages_insert_html_ad(body_html, ad_html, target_paragraph)
     end
 
+    # Tier 1: Zero-allocation leftmost-longest-first matcher for all 62 built-in AI
+    # agents in `AgentPages::AgentRegistry.match_user_agent`. Returns the canonical
+    # token String on match, `false` when definitively not a built-in agent, or `nil`
+    # on non-ASCII/non-String inputs so Ruby's Onigmo regex handles Unicode folding.
+    def agent_pages_match_user_agent(user_agent)
+      return unless Native.respond_to?(:agent_pages_match_user_agent)
+      return unless utf8_compatible_string?(user_agent)
+
+      Native.agent_pages_match_user_agent(user_agent)
+    end
+
+    # Tier 1: Single-pass HTML5 allowlist sanitizer + strict `href`/`src` URL scheme
+    # scrubber matching `AgentPages::SlimHtmlRenderer#sanitize_slim_html`. Eliminates
+    # both `Rails::HTML5::SafeListSanitizer` and `Nokogiri::HTML5.fragment` DOM parses.
+    # Returns `nil` for `<pre>` or out-of-domain HTML/URIs so Ruby falls back cleanly.
+    def agent_pages_sanitize_ad_html(html)
+      return unless Native.respond_to?(:agent_pages_sanitize_ad_html)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_sanitize_ad_html(html)
+    end
+
+    # Tier 2: Single-pass HTML5 document assembler + ad splicer backing
+    # `AgentPages::SlimHtmlRenderer#render`. Returns `nil` if ad insertion or payload
+    # types fall outside the fast-path domain so Ruby falls back cleanly.
+    def agent_pages_render_slim_html_document(payload)
+      return unless Native.respond_to?(:agent_pages_render_slim_html_document)
+      return unless payload.is_a?(Array) && payload.length == 14
+
+      Native.agent_pages_render_slim_html_document(payload)
+    end
+
     # Tier 1: Strips `.highlight__panel` elements matching `Article#plain_html` without
     # constructing a `Nokogiri::HTML.fragment` DOM tree. Returns the original String when
     # `"highlight__panel"` is absent, or `nil` for out-of-domain HTML so Ruby falls back.
@@ -3260,6 +3292,40 @@ module ForemNative
       return unless utf8_compatible_html_string?(html)
 
       Native.sanitize_comment_email(html)
+    end
+
+    # Tier 1: Strips NUL bytes and leading UTF-8 BOM from raw embed HTML, returning the
+    # original Ruby String with zero allocations when the input is already clean.
+    def embed_html_clean_raw_string(raw)
+      return unless Native.respond_to?(:embed_html_clean_raw_string)
+      return unless utf8_compatible_html_string?(raw)
+
+      Native.embed_html_clean_raw_string(raw)
+    end
+
+    # Tier 1: Single-pass HTML5 element depth and node-count validator for
+    # `Pages::EmbedHtmlWrapper.validate_complexity`. Returns `:ok`, `:too_deep`,
+    # `:too_many_nodes`, or `nil` when out-of-domain HTML requires `Nokogiri::HTML5`.
+    def embed_html_validate_complexity(raw, max_depth:, max_nodes:)
+      return unless Native.respond_to?(:embed_html_validate_complexity)
+      return unless utf8_compatible_html_string?(raw)
+      return unless valid_i64_integer?(max_depth) && valid_i64_integer?(max_nodes)
+
+      Native.embed_html_validate_complexity(raw, max_depth, max_nodes)
+    end
+
+    # Tier 2: Single-pass HTML5 complexity checker, security sanitizer, and hardened
+    # standards-mode document wrapper for `Pages::EmbedHtmlWrapper#call`.
+    # Returns wrapped HTML String, `:too_complex`, or `nil` for `Nokogiri::HTML5` fallback.
+    def embed_html_sanitize_and_wrap(raw, csp_content:, base_css:, guard_bootstrap_js:, max_depth:, max_nodes:)
+      return unless Native.respond_to?(:embed_html_sanitize_and_wrap)
+      return unless utf8_compatible_html_string?(raw) &&
+        utf8_compatible_string?(csp_content) &&
+        utf8_compatible_string?(base_css) &&
+        utf8_compatible_string?(guard_bootstrap_js)
+      return unless valid_i64_integer?(max_depth) && valid_i64_integer?(max_nodes)
+
+      Native.embed_html_sanitize_and_wrap(raw, csp_content, base_css, guard_bootstrap_js, max_depth, max_nodes)
     end
 
     private

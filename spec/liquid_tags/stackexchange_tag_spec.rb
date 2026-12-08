@@ -42,6 +42,12 @@ RSpec.describe StackexchangeTag, type: :liquid_tag, vcr: true do
       end
     end
 
+    it "rejects a blank stackoverflow tag with the invalid input message" do
+      expect do
+        generate_new_liquid("")
+      end.to raise_error(StandardError, /Invalid Stack Exchange ID/)
+    end
+
     it "rejects invalid id" do
       expect do
         liquid = generate_exchange_liquid(invalid_id)

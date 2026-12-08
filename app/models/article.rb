@@ -541,6 +541,13 @@ class Article < ApplicationRecord
     where(published: true)
       .where("published_at <= ?", Time.current)
   }
+  scope :ever_published, lambda {
+    where("published_at <= ?", Time.current)
+      .where(
+        "published = true OR nth_published_by_author > 0 OR " \
+        "page_views_count > 0 OR reactions_count > 0 OR comments_count > 0",
+      )
+  }
   scope :unpublished, -> { where(published: false) }
 
   scope :full_posts, -> { where(type_of: :full_post) }
@@ -791,6 +798,13 @@ class Article < ApplicationRecord
 
   def scheduled?
     published_at? && published_at.future?
+  end
+
+  def ever_published?
+    return false unless published_at? && !scheduled?
+
+    published? || nth_published_by_author.to_i.positive? ||
+      page_views_count.to_i.positive? || reactions_count.to_i.positive? || comments_count.to_i.positive?
   end
 
   def search_id
@@ -2152,7 +2166,11 @@ class Article < ApplicationRecord
   end
 
   def set_nth_published_at
-    return unless nth_published_by_author.zero? && published
+    if !published && (scheduled? || published_at_was&.future?)
+      self.nth_published_by_author = 0
+      return
+    end
+    return unless nth_published_by_author.to_i.zero? && published
 
     published_article_ids = user.articles.published.from_subforem.order(published_at: :asc).ids
     index = published_article_ids.index(id)

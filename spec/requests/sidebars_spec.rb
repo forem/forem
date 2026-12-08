@@ -1,6 +1,18 @@
 require "rails_helper"
 
 RSpec.describe "Sidebars" do
+  def create(name, *traits, **options)
+    if name == :user
+      return super(:user, :without_profile, *traits, profile_image: nil, **options)
+    elsif name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+      options[:user] ||= user if defined?(user) && !options.key?(:user) && !options.key?(:user_id)
+    end
+
+    super
+  end
+
   describe "GET /sidebars/home" do
     it "includes relevant parts" do
       create(:tag, name: "rubymagoo")
@@ -23,35 +35,27 @@ RSpec.describe "Sidebars" do
 
       before { allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true) }
 
-      it "shows onboarding progress card for new signed-in user" do
+      it "renders onboarding progress only for recent signed-in users with incomplete items when enabled",
+         :aggregate_failures do
+        get "/sidebars/home"
+        expect(response.body).not_to include("onboarding-progress-card")
+
         sign_in user
         get "/sidebars/home"
         expect(response.body).to include("onboarding-progress-card")
-      end
 
-      it "does not show onboarding progress card for signed-out user" do
+        allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(false)
         get "/sidebars/home"
         expect(response.body).not_to include("onboarding-progress-card")
-      end
 
-      it "does not show onboarding progress card when all items are completed" do
+        allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true)
+        user.update_column(:registered_at, 29.days.ago)
+        get "/sidebars/home"
+        expect(response.body).not_to include("onboarding-progress-card")
+
+        user.update_column(:registered_at, Time.current)
         checklist = user.onboarding_checklist
         OnboardingChecklist::ITEM_KEYS.each { |key| checklist.complete_item!(key) }
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).not_to include("onboarding-progress-card")
-      end
-
-      it "does not show onboarding progress card for users registered more than 28 days ago" do
-        user.update_column(:registered_at, 29.days.ago)
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).not_to include("onboarding-progress-card")
-      end
-
-      it "does not show onboarding progress card when setting is disabled" do
-        allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(false)
-        sign_in user
         get "/sidebars/home"
         expect(response.body).not_to include("onboarding-progress-card")
       end
@@ -70,132 +74,97 @@ RSpec.describe "Sidebars" do
         user.follow(tag)
       end
 
-      it "does not include active article if not signed in" do
+      it "hides discussions when signed out and queries active discussions efficiently when signed in",
+         :aggregate_failures do
         get "/sidebars/home"
         expect(response.body).not_to include("active-discussions")
-      end
 
-      it "does show active discussions if signed in and user follows tag" do
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).to include(CGI.escapeHTML(article.title))
-      end
-
-      it "includes an article without the proper tags if featured" do
-        second_article = create(:article, featured: true)
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).to include(CGI.escapeHTML(second_article.title))
-      end
-
-      it "includes article without the proper tags if recently viewed and has over 1 comment" do
-        second_article = create(:article, comments_count: 2)
-        sidekiq_perform_enqueued_jobs(only: Users::UpdateUserActivitiesWorker) do
-          create(:page_view, user_id: user.id, article_id: second_article.id)
-        end
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).to include(CGI.escapeHTML(second_article.title))
-      end
-
-      it "does not include recently-viewed page if only one comment" do
-        second_article = create(:article, comments_count: 1)
-        sidekiq_perform_enqueued_jobs(only: Users::UpdateUserActivitiesWorker) do
-          create(:page_view, user_id: user.id, article_id: second_article.id)
-        end
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).not_to include(CGI.escapeHTML(second_article.title))
-      end
-
-      it "only considers the most recently viewed articles from the user activity store" do
-        recent_article = create(:article, comments_count: 2)
-        older_article = create(:article, comments_count: 2)
-        recently_viewed = Array.new(SidebarsController::RECENTLY_VIEWED_ARTICLE_LIMIT) do |i|
-          [recent_article.id, i.minutes.ago, 60]
-        end
-        UserActivity.find_or_create_by(user_id: user.id)
-          .update!(recently_viewed_articles: recently_viewed + [[older_article.id, 1.day.ago, 60]])
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).to include(CGI.escapeHTML(recent_article.title))
-        expect(response.body).not_to include(CGI.escapeHTML(older_article.title))
-      end
-
-      it "does not query the page_views table" do
         UserActivity.find_or_create_by(user_id: user.id)
           .update!(recently_viewed_articles: [[article.id, 1.hour.ago, 60]])
         sign_in user
+
         page_view_queries = 0
-        counter = lambda do |_name, _started, _finished, _unique_id, payload|
-          page_view_queries += 1 if payload[:sql].include?("\"page_views\"")
-        end
-
-        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
-          get "/sidebars/home"
-        end
-
-        expect(page_view_queries).to eq(0)
-      end
-
-      it "does not include a 2 comment article if not recently viewed" do
-        second_article = create(:article, comments_count: 2)
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).not_to include(CGI.escapeHTML(second_article.title))
-      end
-
-      it "does not include non-featured non-tagg-followed article" do
-        second_article = create(:article, language: "en")
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).not_to include(CGI.escapeHTML(second_article.title))
-      end
-
-      it "includes article with >= 15 comments and >= 25 comment score regardless of other factors" do
-        second_article = create(:article, language: "en", comments_count: 15, comment_score: 25)
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).to include(CGI.escapeHTML(second_article.title))
-      end
-
-      it "does not include article with < 15 comments even if comment score >= 25" do
-        second_article = create(:article, language: "en", comments_count: 14, comment_score: 25)
-        sign_in user
-        get "/sidebars/home"
-        expect(response.body).not_to include(CGI.escapeHTML(second_article.title))
-      end
-
-      it "factors shared published_at window out of the OR disjunction in the active discussions query" do
-        sign_in user
-        queries = []
+        discussion_queries = []
         callback = lambda do |_name, _started, _finished, _unique_id, payload|
           sql = payload[:sql].to_s
-          queries << sql if sql.include?("FROM \"articles\"") && sql.include?("last_comment_at")
+          page_view_queries += 1 if sql.include?('"page_views"')
+          discussion_queries << sql if sql.include?('FROM "articles"') && sql.include?("last_comment_at")
         end
 
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
           get "/sidebars/home"
         end
 
-        expect(queries.size).to eq(1)
-        expect(queries.first.scan("published_at >").size).to eq(1)
-        expect(queries.first.scan("published_at <=").size).to eq(1)
+        expect(response.body).to include(CGI.escapeHTML(article.title))
+        expect(page_view_queries).to eq(0)
+        expect(discussion_queries.size).to eq(1)
+        expect(discussion_queries.first.scan("published_at >").size).to eq(1)
+        expect(discussion_queries.first.scan("published_at <=").size).to eq(1)
       end
 
-      it "omits the empty tag overlap predicate when the user follows no tags" do
-        allow(ENV).to receive(:[]).and_call_original
-        allow(ENV).to receive(:[]).with("OPTIMIZED_TAGGABLE_QUERY").and_return("true")
+      it "filters discussions by featured status, comment thresholds, and tag membership", :aggregate_failures do
+        featured_article = create(:article, featured: true)
+        high_activity_article = create(:article, language: "en", comments_count: 15, comment_score: 25)
+        below_threshold_article = create(:article, language: "en", comments_count: 14, comment_score: 25)
+        unviewed_article = create(:article, comments_count: 2)
+        plain_article = create(:article, language: "en")
+        sign_in user
+
+        get "/sidebars/home"
+
+        expect(response.body).to include(
+          CGI.escapeHTML(article.title),
+          CGI.escapeHTML(featured_article.title),
+          CGI.escapeHTML(high_activity_article.title),
+        )
+        expect(response.body).not_to include(CGI.escapeHTML(below_threshold_article.title))
+        expect(response.body).not_to include(CGI.escapeHTML(unviewed_article.title))
+        expect(response.body).not_to include(CGI.escapeHTML(plain_article.title))
+      end
+
+      it "includes recently viewed articles only when they have over 1 comment and fall within the activity limit",
+         :aggregate_failures do
+        multi_comment_article = create(:article, comments_count: 2)
+        single_comment_article = create(:article, comments_count: 1)
+        sidekiq_perform_enqueued_jobs(only: Users::UpdateUserActivitiesWorker) do
+          create(:page_view, user_id: user.id, article_id: multi_comment_article.id)
+          create(:page_view, user_id: user.id, article_id: single_comment_article.id)
+        end
+        sign_in user
+
+        get "/sidebars/home"
+        expect(response.body).to include(CGI.escapeHTML(multi_comment_article.title))
+        expect(response.body).not_to include(CGI.escapeHTML(single_comment_article.title))
+
+        older_article = create(:article, comments_count: 2)
+        recently_viewed = Array.new(SidebarsController::RECENTLY_VIEWED_ARTICLE_LIMIT) do |i|
+          [multi_comment_article.id, i.minutes.ago, 60]
+        end
+        UserActivity.find_or_create_by(user_id: user.id)
+          .update!(recently_viewed_articles: recently_viewed + [[older_article.id, 1.day.ago, 60]])
+
+        get "/sidebars/home"
+        expect(response.body).to include(CGI.escapeHTML(multi_comment_article.title))
+        expect(response.body).not_to include(CGI.escapeHTML(older_article.title))
+      end
+
+      it "handles no-tag users with and without OPTIMIZED_TAGGABLE_QUERY", :aggregate_failures do
         user_without_tags = create(:user)
         featured_article = create(:article, featured: true)
         unviewed_article = create(:article, comments_count: 2, score: 10)
         unviewed_article.update_columns(language: "en")
         sign_in user_without_tags
 
+        get "/sidebars/home"
+        expect(response.body).to include(CGI.escapeHTML(article.title))
+
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("OPTIMIZED_TAGGABLE_QUERY").and_return("true")
+
         queries = []
         callback = lambda do |_name, _started, _finished, _unique_id, payload|
           sql = payload[:sql].to_s
-          queries << sql if sql.include?("FROM \"articles\"") && sql.include?("last_comment_at")
+          queries << sql if sql.include?('FROM "articles"') && sql.include?("last_comment_at")
         end
 
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
@@ -206,15 +175,6 @@ RSpec.describe "Sidebars" do
         expect(response.body).not_to include(CGI.escapeHTML(unviewed_article.title))
         expect(queries.size).to eq(1)
         expect(queries.first).not_to include("tags_array &&")
-      end
-
-      it "includes language-filtered active discussions for no-tag users when OPTIMIZED_TAGGABLE_QUERY is unset" do
-        user_without_tags = create(:user)
-        sign_in user_without_tags
-
-        get "/sidebars/home"
-
-        expect(response.body).to include(CGI.escapeHTML(article.title))
       end
     end
 
@@ -326,6 +286,15 @@ RSpec.describe "Sidebars" do
       end
 
       before do
+        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      after do
+        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
+      end
+
+      it "includes only elevated upcoming published events and renders contextual livestream details",
+         :aggregate_failures do
         create(
           :event,
           title: "Non-Elevated Upcoming Event",
@@ -350,38 +319,16 @@ RSpec.describe "Sidebars" do
           start_time: 1.hour.from_now,
           end_time: 2.hours.from_now,
         )
-        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
-      end
 
-      after do
-        FeatureFlag.remove(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG)
-      end
-
-      it "includes elevated upcoming event" do
         get "/sidebars/home"
-        expect(response.body).to include("Elevated Upcoming Event")
-      end
 
-      it "does not include non-elevated upcoming event" do
-        get "/sidebars/home"
-        expect(response.body).not_to include("Non-Elevated Upcoming Event")
-      end
-
-      it "does not include elevated past event" do
-        get "/sidebars/home"
-        expect(response.body).not_to include("Elevated Past Event")
-      end
-
-      it "does not include unpublished elevated event" do
-        get "/sidebars/home"
-        expect(response.body).not_to include("Unpublished Elevated Event")
-      end
-
-      it "renders the event type badge and contextual headline for upcoming livestream" do
-        get "/sidebars/home"
-        expect(response.body).to include("Upcoming Livestreams")
-        expect(response.body).to include("Live Stream")
-        expect(response.body).not_to include("sidebar-event-item__cover")
+        expect(response.body).to include("Elevated Upcoming Event", "Upcoming Livestreams", "Live Stream")
+        expect(response.body).not_to include(
+          "Non-Elevated Upcoming Event",
+          "Elevated Past Event",
+          "Unpublished Elevated Event",
+          "sidebar-event-item__cover",
+        )
       end
 
       it "renders the cover image when attached to an elevated event" do
@@ -552,7 +499,7 @@ RSpec.describe "Sidebars" do
         expect(more_link.text).to include(I18n.t("views.main.side.events.view_all"))
       end
 
-      it "orders priority_elevation events first chronologically above regular elevated events",
+      it "lists selected events chronologically, soonest first, regardless of priority_elevation",
          :aggregate_failures do
         create(
           :event,
@@ -588,10 +535,10 @@ RSpec.describe "Sidebars" do
         titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
         expect(titles).to eq(
           [
-            "Earlier Priority Event",
-            "Later Priority Event",
             "Elevated Upcoming Event",
             "Second Regular Event",
+            "Earlier Priority Event",
+            "Later Priority Event",
           ],
         )
       end
@@ -622,7 +569,7 @@ RSpec.describe "Sidebars" do
         doc = Nokogiri::HTML.fragment(response.body)
         titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
         expect(titles.size).to eq(5)
-        expect(titles.first).to eq("Far Future Priority Event")
+        expect(titles.last).to eq("Far Future Priority Event")
         expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_present
       end
 
@@ -662,7 +609,7 @@ RSpec.describe "Sidebars" do
         expect(iframes.first["src"]).to include("priorityliv")
       end
 
-      it "keeps a priority_elevation upcoming event above a regular live stream while still embedding the stream",
+      it "prioritizes a currently streaming elevated live stream above priority_elevation events",
          :aggregate_failures do
         create(
           :event,
@@ -670,7 +617,7 @@ RSpec.describe "Sidebars" do
           type_of: "challenge",
           priority_elevation: true,
           published: true,
-          start_time: 3.days.from_now,
+          start_time: 1.day.ago,
           end_time: 10.days.from_now,
         )
         create(
@@ -689,11 +636,72 @@ RSpec.describe "Sidebars" do
 
         doc = Nokogiri::HTML.fragment(response.body)
         titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
-        expect(titles.first(2)).to eq(["Priority Flagship Event", "Regular Live Stream"])
+        expect(titles.first(2)).to eq(["Regular Live Stream", "Priority Flagship Event"])
 
         iframes = doc.css("#upcoming-events iframe.sidebar-event-item__iframe")
         expect(iframes.size).to eq(1)
         expect(iframes.first["src"]).to include("regularlive")
+      end
+
+      it "places a currently streaming elevated live stream first even when 5 priority_elevation events exist",
+         :aggregate_failures do
+        5.times do |i|
+          create(
+            :event,
+            title: "Priority Event #{i + 1}",
+            type_of: "challenge",
+            priority_elevation: true,
+            published: true,
+            start_time: (i + 1).days.from_now,
+            end_time: (i + 2).days.from_now,
+          )
+        end
+        create(
+          :event,
+          title: "Currently Streaming Elevated Event",
+          type_of: "live_stream",
+          elevated: true,
+          priority_elevation: false,
+          published: true,
+          primary_stream_url: "https://www.youtube.com/watch?v=streamingnw",
+          start_time: 5.minutes.ago,
+          end_time: 55.minutes.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles).to eq(
+          [
+            "Currently Streaming Elevated Event",
+            "Priority Event 1",
+            "Priority Event 2",
+            "Priority Event 3",
+            "Priority Event 4",
+          ],
+        )
+        expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_present
+      end
+
+      it "lists a sooner regular elevated live stream that is not yet streaming above later priority_elevation events",
+         :aggregate_failures do
+        create(
+          :event,
+          title: "Priority Flagship Event",
+          type_of: "challenge",
+          priority_elevation: true,
+          published: true,
+          start_time: 5.days.from_now,
+          end_time: 10.days.from_now,
+        )
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        titles = doc.css("#upcoming-events .sidebar-event-item__title").map { |node| node.text.strip }
+        expect(titles).to eq(["Elevated Upcoming Event", "Priority Flagship Event"])
+        expect(doc.css("#upcoming-events iframe")).to be_empty
       end
 
       it "renders contextual headline 'Live and Upcoming Challenges' when both live and upcoming challenges exist" do
@@ -785,6 +793,44 @@ RSpec.describe "Sidebars" do
         expect(Event).not_to have_received(:published)
         expect(response.body).to include("Cached Elevated Event")
       end
+    end
+  end
+
+  describe "gems to give" do
+    let(:heading) { I18n.t("views.sidebars.gems_to_give.count", count: 3) }
+
+    before do
+      FeatureFlag.add(:community_favorites)
+      FeatureFlag.enable(:community_favorites)
+    end
+
+    after { FeatureFlag.remove(:community_favorites) }
+
+    it "reminds a member who earned gems that they have some to give", :aggregate_failures do
+      sign_in create(:user, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(heading)
+      expect(response.body).to include("/dashboard/gems")
+    end
+
+    it "does not show the card to a member with no gems to give" do
+      sign_in create(:user)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
+    end
+
+    it "shows a community leader what's left of their daily allowance", :aggregate_failures do
+      allow(Settings::UserExperience).to receive(:community_leader_l1_favorite_allowance).and_return(4)
+      sign_in create(:user, :community_leader_level_1, earned_favorites_count: 3)
+      get "/sidebars/home"
+      expect(response.body).to include(I18n.t("views.sidebars.gems_to_give.curator.count", count: 4))
+      expect(response.body).to include("/curation")
+    end
+
+    it "does not show the card to an unmetered curator" do
+      sign_in create(:user, :admin, :community_leader_level_1)
+      get "/sidebars/home"
+      expect(response.body).not_to include("sidebar-gems-to-give")
     end
   end
 end

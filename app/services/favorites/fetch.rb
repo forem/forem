@@ -1,7 +1,7 @@
 module Favorites
   # Returns a page of interleaved favorited articles and comments ordered by
-  # favorited_at. An optional user may be passed to limit results to that user's
-  # favorites.
+  # favorited_at. An optional user limits results to the gems that user gave,
+  # and an optional author limits them to the gems that author received.
   class Fetch
     DEFAULT_PER_PAGE = 20
 
@@ -9,8 +9,9 @@ module Favorites
       new(...).call
     end
 
-    def initialize(user: nil, since: nil, page: 1, per_page: DEFAULT_PER_PAGE)
+    def initialize(user: nil, author: nil, since: nil, page: 1, per_page: DEFAULT_PER_PAGE)
       @user = user
+      @author = author
       @since = since
       @page = page
       @per_page = per_page
@@ -29,7 +30,7 @@ module Favorites
 
     private
 
-    attr_reader :user, :since, :page, :per_page
+    attr_reader :user, :author, :since, :page, :per_page
 
     def favorited_refs
       favorited(Article).union_all(favorited(Comment))
@@ -44,6 +45,7 @@ module Favorites
               else
                 model.where.not(favorited_by_user_id: nil)
               end
+      scope = scope.where(user_id: author.id) if author
       scope = scope.where("favorited_at >= ?", since) if since.present?
 
       scope.select(

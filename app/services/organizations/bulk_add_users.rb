@@ -2,10 +2,12 @@ module Organizations
   class BulkAddUsers
     ALLOWED_ROLES = %w[member admin].freeze
     DEFAULT_ROLE = "member".freeze
+    ROLE_RANKS = { "pending" => 0, "guest" => 0, "member" => 1, "admin" => 2 }.freeze
 
     Result = Struct.new(
       :role,
       :added_users,
+      :updated_users,
       :already_members,
       :not_found,
       :failed_users,
@@ -44,6 +46,7 @@ module Organizations
         return Result.new(
           role: role,
           added_users: [],
+          updated_users: [],
           already_members: [],
           not_found: [],
           failed_users: [],
@@ -52,43 +55,37 @@ module Organizations
       end
 
       users_by_username = User.where(username: parsed_usernames).index_by { |u| u.username.downcase }
-      existing_member_user_ids = organization.organization_memberships
+      existing_memberships = organization.organization_memberships
         .where(user_id: users_by_username.values.map(&:id))
-        .pluck(:user_id)
-        .to_set
+        .index_by(&:user_id)
 
-      added_users = []
-      already_members = []
-      not_found = []
-      failed_users = []
+      buckets = {
+        added: [],
+        updated: [],
+        already_members: [],
+        not_found: [],
+        failed: []
+      }
 
       parsed_usernames.each do |username|
         user = users_by_username[username]
 
         if user.nil?
-          not_found << username
-        elsif existing_member_user_ids.include?(user.id)
-          already_members << user.username
+          buckets[:not_found] << username
+        elsif (membership = existing_memberships[user.id])
+          upgrade_membership(membership, user, buckets)
         else
-          membership = organization.organization_memberships.build(user: user, type_of_user: role)
-          begin
-            if membership.save
-              added_users << user.username
-            else
-              failed_users << "#{user.username} (#{membership.errors_as_sentence})"
-            end
-          rescue ActiveRecord::RecordNotUnique
-            already_members << user.username
-          end
+          create_membership(user, buckets)
         end
       end
 
       Result.new(
         role: role,
-        added_users: added_users,
-        already_members: already_members,
-        not_found: not_found,
-        failed_users: failed_users,
+        added_users: buckets[:added],
+        updated_users: buckets[:updated],
+        already_members: buckets[:already_members],
+        not_found: buckets[:not_found],
+        failed_users: buckets[:failed],
         empty_input: false,
       )
     end
@@ -96,5 +93,41 @@ module Organizations
     private
 
     attr_reader :organization, :raw_usernames, :role
+
+    def upgradable?(membership)
+      ROLE_RANKS.fetch(role) > ROLE_RANKS.fetch(membership.type_of_user, Float::INFINITY)
+    end
+
+    def upgrade_membership(membership, user, buckets)
+      unless upgradable?(membership)
+        buckets[:already_members] << user.username
+        return
+      end
+
+      membership.with_lock do
+        if upgradable?(membership)
+          if membership.update(type_of_user: role)
+            buckets[:updated] << user.username
+          else
+            buckets[:failed] << "#{user.username} (#{membership.errors_as_sentence})"
+          end
+        else
+          buckets[:already_members] << user.username
+        end
+      end
+    rescue ActiveRecord::RecordNotFound
+      create_membership(user, buckets)
+    end
+
+    def create_membership(user, buckets)
+      membership = organization.organization_memberships.build(user: user, type_of_user: role)
+      if membership.save
+        buckets[:added] << user.username
+      else
+        buckets[:failed] << "#{user.username} (#{membership.errors_as_sentence})"
+      end
+    rescue ActiveRecord::RecordNotUnique
+      buckets[:already_members] << user.username
+    end
   end
 end

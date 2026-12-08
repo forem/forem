@@ -15,6 +15,7 @@ const user = {
   id: CURRENT_USER_ID,
   favorite_allowance: 5,
 };
+const leader = { ...user, community_leader: true };
 
 const defaultProps = {
   currentUser: user,
@@ -109,7 +110,9 @@ describe('<FavoriteControl />', () => {
         ok: true,
         json: async () => ({ success: true, remaining_allowance: 4 }),
       });
-      const { getByLabelText, findByLabelText, findByText, getByText, queryByText } = renderControl();
+      const { getByLabelText, findByLabelText, findByText, getByText, queryByText } = renderControl({
+        currentUser: leader,
+      });
 
       clickGem();
       confirmGem();
@@ -135,7 +138,7 @@ describe('<FavoriteControl />', () => {
         ok: true,
         json: async () => ({ success: true, remaining_allowance: 1 }),
       });
-      const { getByLabelText, findByText } = renderControl();
+      const { getByLabelText, findByText } = renderControl({ currentUser: leader });
 
       clickGem();
       confirmGem();
@@ -148,12 +151,43 @@ describe('<FavoriteControl />', () => {
         ok: true,
         json: async () => ({ success: true, remaining_allowance: 0 }),
       });
-      const { getByLabelText, findByText } = renderControl();
+      const { getByLabelText, findByText } = renderControl({ currentUser: leader });
 
       clickGem();
       confirmGem();
 
       expect(await findByText('You have no more gems left to give out today.')).toBeInTheDocument();
+    });
+
+    it('tells a member spending earned gems how many are left, without a daily refresh', async () => {
+      makeFavorite.mockResolvedValue({
+        ok: true,
+        json: async () => ({ success: true, remaining_allowance: 2 }),
+      });
+      const { findByText } = renderControl();
+
+      clickGem();
+      confirmGem();
+
+      expect(await findByText('You have 2 more gems to give.')).toBeInTheDocument();
+    });
+
+    it('tells a member who has run out of earned gems how to earn more', async () => {
+      makeFavorite.mockResolvedValue({
+        ok: false,
+        json: async () => ({ error: 'You have no more gems.', code: 'no_allowance' }),
+      });
+      const { findByText } = renderControl();
+
+      clickGem();
+      confirmGem();
+
+      expect(await findByText('Out of Gems')).toBeInTheDocument();
+      expect(
+        await findByText(
+          'You have no gems left to give. Each time one of your posts or comments is picked as a gem, you get another one to pass on.',
+        ),
+      ).toBeInTheDocument();
     });
 
     it('shows an unlimited allowance when the API reports a null remaining allowance', async () => {
@@ -456,7 +490,7 @@ describe('<FavoriteControl />', () => {
         expect(await screen.findByText('Gem Picked!')).toBeInTheDocument();
         expect(screen.queryByRole('dialog', { name: title })).toBeNull();
         expect(
-          screen.getByText('You have 4 more gems left to give out today.'),
+          screen.getByText('You have 4 more gems to give.'),
         ).toBeInTheDocument();
       });
     });

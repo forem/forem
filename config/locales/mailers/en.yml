@@ -39,14 +39,14 @@ en:
         comment_heading: Your comment is a gem!
         untitled: a post
         greeting: "Hi %{name},"
-        article_intro: Community curators picked your post, "%{title}", as a gem.
-        comment_intro: Community curators picked your comment on "%{title}" as a gem.
-        why: Gems are rare. Curators only have a few to give, and they save them for the posts and comments that teach something new, start a great discussion, or make someone's day a little better. Yours stood out, and a gem helps more people on %{community} find it. That's a big deal, so thank you!
+        article_intro: "Someone in the community picked your post, \"%{title}\", as a gem."
+        comment_intro: "Someone in the community picked your comment on \"%{title}\" as a gem."
+        why: "Gems are rare. Each person only has a few to give, and they save them for the posts and comments that teach something new, start a great discussion, or make someone's day a little better. Yours stood out, and a gem helps more people on %{community} find it. That's a big deal, so thank you!"
         view_article: View your post
         view_comment: View your comment
-        pay_forward_heading: You have a gem to give
-        pay_forward: Every gem you receive gives you a gem of your own to pass on. When you find a post or comment on %{community} that deserves more love, select the gem icon to pick it. Share the love!
-        pay_forward_cta: Find something to gem
+        pay_forward_heading: "You also got a gem to give"
+        pay_forward: "Because your work was picked as a gem, you've earned a gem of your own to pass on. When you find a post or comment on %{community} that taught you something or made your day, select the gem icon to pick it. Your dashboard shows how many gems you have to give and every gem you've received."
+        pay_forward_cta: "See your gems"
         sign_off: Thanks for making %{community} better,
         team: The %{community} Team
     verification_mailer:

@@ -2314,4 +2314,13 @@ RSpec.describe User do
       expect(user.member_of_minimum_indexed_organization?).to be(false)
     end
   end
+
+  describe "database indexes" do
+    it "has a partial index on unconfirmed_email for confirmation lookups" do
+      index = described_class.connection.indexes(:users)
+        .detect { |idx| idx.name == "index_users_on_unconfirmed_email" }
+
+      expect(index).to have_attributes(columns: %w[unconfirmed_email], where: "(unconfirmed_email IS NOT NULL)")
+    end
+  end
 end
