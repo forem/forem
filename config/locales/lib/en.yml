@@ -345,13 +345,24 @@ en:
         summary: Sub-permissions
         updated: Updated %{resource} sub-permissions for %{username}
       baseline_hints:
+        organization_directory: Select the directory fields this user can edit for any organization.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
       clause_descriptions:
+        organization_directory:
+          update_categories: Choose up to three directory categories.
+          update_priority: Set the sort priority in the directory.
+          update_intro: Edit the directory introduction (up to 160 characters).
+          update_featured: Feature an organization or remove its featured status.
         billboard:
           approve: Mark billboards as approved for display.
           modify_approved: Edit attributes of or delete billboards that are already approved.
           publish: Set billboards live so they appear to members.
       clauses:
+        organization_directory:
+          update_categories: Update categories
+          update_priority: Update priority
+          update_intro: Edit introduction
+          update_featured: Change featured status
         billboard:
           approve: approve billboards
           modify_approved: change or delete approved billboards and Event billboards

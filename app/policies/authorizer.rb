@@ -68,9 +68,7 @@ module Authorizer
       end
       return true if any_admin?
 
-      SubPermissions.grants_for(user: user, resource: resource).any? do |unrestricted, sub_permissions|
-        unrestricted || SubPermissions::Config.new(sub_permissions, resource_type: resource_type).allows?(clause)
-      end
+      SubPermissions.grants_allow?(user: user, resource: resource, clauses: [clause])
     end
 
     def auditable?

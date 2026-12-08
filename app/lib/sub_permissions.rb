@@ -12,7 +12,15 @@ module SubPermissions
   VERSION = 1
   ROLE_NAME = "single_resource_admin".freeze
 
+  DIRECTORY_FIELDS = {
+    "directory_categories" => "update_categories",
+    "directory_priority" => "update_priority",
+    "directory_intro" => "update_intro",
+    "directory_featured" => "update_featured"
+  }.freeze
+
   CLAUSES = {
+    "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
     "Billboard" => %w[approve publish modify_approved].freeze
   }.freeze
 
@@ -65,6 +73,14 @@ module SubPermissions
 
     UserRole.where(user_id: user.id, role_id: roles.select(:id))
       .pluck(Arel.sql("users_roles.sub_permissions IS NULL"), :sub_permissions)
+  end
+
+  def self.grants_allow?(user:, resource:, clauses:)
+    grants = grants_for(user: user, resource: resource)
+    return true if grants.any?(&:first)
+
+    configs = grants.map { |_unrestricted, raw| Config.new(raw, resource_type: resource_type_for(resource)) }
+    clauses.all? { |clause| configs.any? { |config| config.allows?(clause) } }
   end
 
   def self.update_grant(user:, resource_type:, sub_permissions:)

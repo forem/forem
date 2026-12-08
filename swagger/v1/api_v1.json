@@ -4684,6 +4684,154 @@
         }
       }
     },
+    "/api/organizations/{id}/directory": {
+      "patch": {
+        "summary": "Update organization directory fields",
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "updateOrganizationDirectory",
+        "description": "Requires a super admin or an OrganizationDirectory grant covering every submitted field.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated directory fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "slug",
+                    "directory_categories",
+                    "directory_priority",
+                    "directory_intro",
+                    "directory_featured"
+                  ],
+                  "properties": {
+                    "directory_categories": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "ai_agents",
+                          "cloud_infrastructure",
+                          "data_databases",
+                          "web_frontend",
+                          "devops_platform",
+                          "backend_languages",
+                          "apis_integration",
+                          "security",
+                          "testing_quality",
+                          "mobile",
+                          "open_source",
+                          "education_community",
+                          "developer_tools",
+                          "publication"
+                        ]
+                      }
+                    },
+                    "directory_priority": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "directory_intro": {
+                      "type": "string",
+                      "maxLength": 160,
+                      "nullable": true
+                    },
+                    "directory_featured": {
+                      "type": "boolean",
+                      "nullable": true,
+                      "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Field or role denied"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid directory metadata"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "directory_categories": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ai_agents",
+                        "cloud_infrastructure",
+                        "data_databases",
+                        "web_frontend",
+                        "devops_platform",
+                        "backend_languages",
+                        "apis_integration",
+                        "security",
+                        "testing_quality",
+                        "mobile",
+                        "open_source",
+                        "education_community",
+                        "developer_tools",
+                        "publication"
+                      ]
+                    }
+                  },
+                  "directory_priority": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "directory_intro": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "nullable": true
+                  },
+                  "directory_featured": {
+                    "type": "boolean",
+                    "nullable": true,
+                    "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/organizations/{username}": {
       "get": {
         "summary": "An organization (by username)",
