@@ -26,6 +26,21 @@ RSpec.describe OrganizationArticleNotice do
     expect(article.reload.visible_notices).to eq([site_notice, new_notice])
   end
 
+  it "rejects a link without a host" do
+    notice = described_class.new(**attributes, article: article, organization: organization, link_url: "https://")
+    expect(notice).not_to be_valid
+    expect(notice.errors[:link_url]).to be_present
+  end
+
+  it "removes notices left by any earlier organization on transfer" do
+    stale_organization = create(:organization)
+    stale_notice = described_class.new(**attributes, article: article, organization: stale_organization)
+    stale_notice.save!(validate: false)
+    article.update!(organization: create(:organization))
+
+    expect(described_class.where(article_id: article.id)).to be_empty
+  end
+
   it "does not show a previous organization's notice if a transfer bypasses callbacks" do
     article.create_organization_notice!(**attributes, organization: organization)
     article.update_column(:organization_id, create(:organization).id)
