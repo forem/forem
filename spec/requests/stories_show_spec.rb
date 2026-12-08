@@ -249,7 +249,7 @@ RSpec.describe "StoriesShow" do
     it "handles invalid slug characters" do
       path = article.path
       relation = instance_double(ActiveRecord::Relation)
-      allow(Article).to receive(:includes).with(:organization, user: %i[profile setting roles]).and_return(relation)
+      allow(Article).to receive(:includes).with(:organization, user: %i[profile setting]).and_return(relation)
       excluded_columns = %w[body_markdown semantic_embedding reading_list_document]
       selected_columns = Article.column_names - excluded_columns
       allow(relation).to receive(:select).with(*selected_columns, *StoriesController::ARTICLE_SHOW_PROJECTIONS)
@@ -575,6 +575,43 @@ RSpec.describe "StoriesShow" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('property="og:image" content="https://example.com/org-social-card.png"')
       expect(response.body).to include('name="twitter:image:src" content="https://example.com/org-social-card.png"')
+    end
+
+    it "uses cached author role names without separate users_roles queries while enforcing authoritative spam checks",
+       :aggregate_failures do
+      memory_cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_cache)
+      memory_cache.write("user-#{user.id}/role_names", [])
+
+      role_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        role_queries << payload[:sql] if payload[:sql].include?('FROM "users_roles"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(role_queries).to be_empty
+      expect(response.body).not_to include("c-indicator--danger")
+
+      # Stale positive "spam" cache does not falsely block or badge a non-spam author
+      memory_cache.write("user-#{user.id}/role_names", ["spam"])
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("c-indicator--danger")
+
+      # Actual spam author is still hidden from public visitors even if role_names has a stale negative
+      user.add_role(:spam)
+      memory_cache.write("user-#{user.id}/role_names", [])
+      expect { get article.path }.to raise_error(ActiveRecord::RecordNotFound)
+
+      admin = create(:user, :super_admin)
+      sign_in admin
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("c-indicator--danger")
     end
   end
 

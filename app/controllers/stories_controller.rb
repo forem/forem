@@ -44,10 +44,19 @@ class StoriesController < ApplicationController
     "EXISTS (SELECT 1 FROM context_notes WHERE context_notes.article_id = articles.id)",
     retryable: true,
   ).as("has_context_notes")
+  # Project the authoritative spam-role check onto the article lookup so public access
+  # control never depends on cached_role_names while still avoiding eager-loading roles.
+  AUTHOR_IS_SPAM_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
+    "WHERE users_roles.user_id = articles.user_id AND roles.name = 'spam' " \
+    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+    retryable: true,
+  ).as("author_is_spam")
   ARTICLE_SHOW_PROJECTIONS = [
     LONG_MARKDOWN_PROJECTION,
     HAS_DISCUSSION_LOCK_PROJECTION,
     HAS_CONTEXT_NOTES_PROJECTION,
+    AUTHOR_IS_SPAM_PROJECTION,
   ].freeze
   UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
@@ -79,7 +88,7 @@ class StoriesController < ApplicationController
     not_found unless @organization
     not_found if params[:org_slug].present? && params[:org_slug] != @organization.slug
 
-    @article = Article.includes(user: %i[profile setting roles])
+    @article = Article.includes(user: %i[profile setting])
       .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
       .find_by(slug: params[:slug], organization_id: @organization.id)&.decorate
     if @article
@@ -108,7 +117,7 @@ class StoriesController < ApplicationController
     path = "/#{params[:username].downcase}/#{params[:slug]}"
     # Story cards still need the serialized author/organization snapshots.
     # The page never reads the embedding or search document, so skip those payloads.
-    if (@article = Article.includes(:organization, user: %i[profile setting roles])
+    if (@article = Article.includes(:organization, user: %i[profile setting])
         .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
         .find_by(path: path)&.decorate)
       handle_article_show
@@ -608,7 +617,8 @@ class StoriesController < ApplicationController
 
     not_found unless @article.user
 
-    check_admin_access if @article.user.spam?
+    @user_is_spam = resolve_author_is_spam(@article)
+    check_admin_access if @user_is_spam
 
     @pinned_article_id = PinnedArticle.id
 
@@ -1142,5 +1152,12 @@ class StoriesController < ApplicationController
     end
 
     article.context_notes.first
+  end
+
+  def resolve_author_is_spam(article)
+    record = article.object
+    return ActiveModel::Type::Boolean.new.cast(record[:author_is_spam]) if record.has_attribute?(:author_is_spam)
+
+    article.user.spam?
   end
 end
