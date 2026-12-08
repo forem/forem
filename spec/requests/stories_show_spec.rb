@@ -106,6 +106,31 @@ RSpec.describe "StoriesShow" do
       end
     end
 
+    it "skips discussion_locks and context_notes queries when absent and loads them when present",
+       :aggregate_failures do
+      queries = []
+      callback = ->(_name, _start, _finish, _id, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(queries.none? { |sql| sql.include?('FROM "discussion_locks"') }).to be(true)
+      expect(queries.none? { |sql| sql.include?('FROM "context_notes"') }).to be(true)
+      loaded_article = controller.instance_variable_get(:@article).object
+      expect(loaded_article.association(:discussion_lock)).to be_loaded
+      expect(loaded_article.association(:context_notes)).to be_loaded
+
+      discussion_lock = create(:discussion_lock, article: article, locking_user: user, reason: "Locked for testing")
+      context_note = create(:context_note, article: article, content: "<p>Helpful context note</p>")
+
+      get article.path
+
+      expect(response).to have_http_status(:ok)
+      expect(controller.instance_variable_get(:@discussion_lock)).to eq(discussion_lock)
+      expect(controller.instance_variable_get(:@context_note)).to eq(context_note)
+      expect(response.body).to include("Locked for testing", "Helpful context note")
+    end
+
     it "preserves the article JSON response with the narrower show projection" do
       article.update_column(:body_html, "<p>Legacy article HTML</p>")
 
@@ -227,7 +252,7 @@ RSpec.describe "StoriesShow" do
       allow(Article).to receive(:includes).with(:organization, user: %i[profile setting roles]).and_return(relation)
       excluded_columns = %w[body_markdown semantic_embedding reading_list_document]
       selected_columns = Article.column_names - excluded_columns
-      allow(relation).to receive(:select).with(*selected_columns, StoriesController::LONG_MARKDOWN_PROJECTION)
+      allow(relation).to receive(:select).with(*selected_columns, *StoriesController::ARTICLE_SHOW_PROJECTIONS)
         .and_return(relation)
       allow(relation).to receive(:find_by).with(path: path).and_raise(ArgumentError)
       get path
