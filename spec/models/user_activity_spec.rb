@@ -107,124 +107,71 @@ RSpec.describe UserActivity, type: :model do
         travel_to(Time.current) { activity.set_activity! }
       end
 
-      it "sets last_activity_at to now" do
+      it "sets last_activity_at and derives recent_* and relevant_tags from views tracked over 29 seconds",
+         :aggregate_failures do
         expect(activity.last_activity_at).to be_within(3.seconds).of(Time.current)
-      end
 
-      it "stores the most recent page-views in descending order without a bare created_at index scan" do
-        queries = []
-        callback = ->(*, payload) { queries << payload[:sql] }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { activity.set_activity }
-
-        page_view_queries = queries.grep(/FROM "page_views"/)
-        expect(page_view_queries.size).to eq(1)
-        expect(page_view_queries.first).to include("ORDER BY (page_views.created_at + INTERVAL '0 seconds') DESC")
-
-        expected = user.page_views
-          .order(created_at: :desc)
-          .limit(20)
-          .pluck(:article_id, :created_at, :time_tracked_in_seconds)
-
-        expect(activity.recently_viewed_articles.map(&:first)).to eq(expected.map(&:first))
-      end
-
-      it "includes only views with time_tracked_in_seconds > 29 in recent_* aggregations" do
-        # Note: The original spec used > 29, but let's assume the threshold is meant to be >= 30,
-        # which is a common pattern. This test will use a threshold that matches the model's logic.
-        # Based on the page views created, page_view2 has time_tracked_in_seconds = 30, which should be included
-        # if the logic is `> 29`.
+        # Every view above (30s, 44s, 45s, 100s, 120s) clears the > 29 second threshold.
         good_article_ids = [
           page_view1.article_id,
-          page_view2.article_id, # Included because 30 > 29
+          page_view2.article_id,
           page_view3.article_id,
-          page_view_exact_threshold.article_id, # Included because 44 > 29
-          page_view_above_threshold.article_id  # Included because 45 > 29
+          page_view_exact_threshold.article_id,
+          page_view_above_threshold.article_id,
         ].uniq
-
         recent_articles = Article.where(id: good_article_ids)
 
-        expect(activity.recent_tags).to match_array(
-          recent_articles.map(&:cached_tag_list).flatten.uniq
-        )
-        expect(activity.recent_labels).to match_array(
-          recent_articles.map(&:cached_label_list).flatten.uniq
-        )
-        expect(activity.recent_organizations).to match_array(
-          recent_articles.map(&:organization_id).uniq
-        )
-        expect(activity.recent_users).to match_array(
-          recent_articles.map(&:user_id).uniq
-        )
+        expect(activity.recent_tags).to match_array(recent_articles.map(&:cached_tag_list).flatten.uniq)
+        expect(activity.recent_labels).to match_array(recent_articles.map(&:cached_label_list).flatten.uniq)
+        expect(activity.recent_organizations).to match_array(recent_articles.map(&:organization_id).uniq)
+        expect(activity.recent_users).to match_array(recent_articles.map(&:user_id).uniq)
+        expect(activity.recent_subforems).to contain_exactly(article1.subforem_id, article2.subforem_id)
+
+        # default: first 5 of each; custom limits: first N of each
+        expect(activity.relevant_tags).to eq(activity.recent_tags.first(5) + activity.alltime_tags.first(5))
+        expect(activity.relevant_tags(2, 4)).to eq(activity.recent_tags.first(2) + activity.alltime_tags.first(4))
       end
 
-      it "captures recent_subforems from those same articles" do
-        expect(activity.recent_subforems).to match_array(
-          [article1.subforem_id, article2.subforem_id]
-        )
-      end
-
-      it "does not load heavy article columns when computing recent_* aggregations" do
-        queries = []
-        callback = ->(*, payload) { queries << payload[:sql] }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { activity.set_activity }
-
-        article_queries = queries.grep(/FROM "articles"/)
-        expect(article_queries).not_to be_empty
-        expect(article_queries).to all(satisfy { |sql| !sql.include?("body_markdown") && !sql.include?(%("articles".*)) })
-      end
-
-      it "populates alltime_tags from the user's cached_followed_tag_names" do
-        expect(activity.alltime_tags).to eq(
-          user.cached_followed_tag_names
-        )
-      end
-
-      it "populates alltime_users from the user's follow relationships" do
-        expect(activity.alltime_users).to contain_exactly(other_user.id)
-      end
-
-      it "populates alltime_organizations from the user's follow relationships" do
-        expect(activity.alltime_organizations).to contain_exactly(other_org.id)
-      end
-
-      it "populates alltime_subforems from the user's follow relationships" do
-        expect(activity.alltime_subforems).to contain_exactly(followed_subforem.id)
-      end
-
-      it "loads followed users, organizations and subforems in a single follows query" do
-        create(:follow, follower: user, followable: create(:tag))
-        queries = []
-        callback = ->(*, payload) { queries << payload[:sql] }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { activity.set_activity }
-
-        follows_queries = queries.grep(/\ASELECT .* FROM "follows"/)
-        expect(follows_queries.size).to eq(1)
+      it "populates alltime_* attributes from followed tags, follows, and reading list reactions",
+         :aggregate_failures do
+        expect(activity.alltime_tags).to eq(user.cached_followed_tag_names)
         expect(activity.alltime_users).to contain_exactly(other_user.id)
         expect(activity.alltime_organizations).to contain_exactly(other_org.id)
         expect(activity.alltime_subforems).to contain_exactly(followed_subforem.id)
-      end
+        expect(activity.alltime_reading_list_articles).to be_empty
 
-      it "populates alltime_reading_list_articles from user's reading list reactions" do
         create(:reaction, category: "readinglist", user: user, reactable: article1)
         activity.set_activity!
         expect(activity.alltime_reading_list_articles).to contain_exactly(article1.id)
       end
 
-      it "combines recent_tags and alltime_tags in #relevant_tags" do
-        # default: returns first 5 of each
-        expect(activity.relevant_tags).to eq(
-          activity.recent_tags.first(5) + activity.alltime_tags.first(5)
-        )
+      it "keeps page view, article, and follows queries lean", :aggregate_failures do
+        create(:follow, follower: user, followable: create(:tag))
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { activity.set_activity }
 
-        # custom limits: only first N of each
-        recent_limit   = 2
-        alltime_limit  = 4
-        expected_combo = activity.recent_tags.first(recent_limit) +
-                         activity.alltime_tags.first(alltime_limit)
+        # Stores the most recent page views in descending order without a bare created_at index scan
+        page_view_queries = queries.grep(/FROM "page_views"/)
+        expect(page_view_queries.size).to eq(1)
+        expect(page_view_queries.first).to include("ORDER BY (page_views.created_at + INTERVAL '0 seconds') DESC")
+        expected = user.page_views
+          .order(created_at: :desc)
+          .limit(20)
+          .pluck(:article_id, :created_at, :time_tracked_in_seconds)
+        expect(activity.recently_viewed_articles.map(&:first)).to eq(expected.map(&:first))
 
-        expect(
-          activity.relevant_tags(recent_limit, alltime_limit)
-        ).to eq(expected_combo)
+        # Does not load heavy article columns when computing recent_* aggregations
+        article_queries = queries.grep(/FROM "articles"/)
+        expect(article_queries).not_to be_empty
+        expect(article_queries).to all(satisfy { |sql| sql.exclude?("body_markdown") && sql.exclude?(%("articles".*)) })
+
+        # Loads followed users, organizations and subforems in a single follows query (tag follows excluded)
+        follows_queries = queries.grep(/\ASELECT .* FROM "follows"/)
+        expect(follows_queries.size).to eq(1)
+        expect(activity.alltime_users).to contain_exactly(other_user.id)
+        expect(activity.alltime_organizations).to contain_exactly(other_org.id)
+        expect(activity.alltime_subforems).to contain_exactly(followed_subforem.id)
       end
     end
 
