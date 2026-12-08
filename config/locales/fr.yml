@@ -291,6 +291,7 @@ fr:
       email_taken: "Adresse e-mail déjà utilisée"
       email_invalid: "Adresse e-mail invalide"
       validation_failed: "La validation a échoué"
+      invalid_user_ids: "user_ids doit être un tableau de 1 à %{limit} identifiants d'utilisateur entiers positifs"
   errors:
     messages:
       accepted: doit être accepté

@@ -6,6 +6,188 @@
     "description": "Access Forem articles, users and other resources via API.\n        For a real-world example of Forem in action, check out [DEV](https://www.dev.to).\n        All endpoints can be accessed with the 'api-key' header and a accept header, but\n        some of them are accessible publicly without authentication. Instances that\n        enable delegated access additionally accept an `Authorization: Bearer` token\n        issued by their configured delegation service on every endpoint that accepts\n        an api-key.\n\n        Dates and date times, unless otherwise specified, must be in\n        the [RFC 3339](https://tools.ietf.org/html/rfc3339) format."
   },
   "paths": {
+    "/api/admin/notifications": {
+      "post": {
+        "summary": "Create notifications (Admin)",
+        "tags": [
+          "notifications",
+          "admin"
+        ],
+        "description": "Create an external notification and send it to each listed user, returning its id and each user's notification id. Requires Super Admin credentials.\n\n        - The notification appears on each recipient's notifications page with the title and the markdown rendered as HTML.\n        - Users that don't exist are reported as not_found and skipped.\n        - Every request creates a new external notification, so repeating a request sends it again.",
+        "operationId": "createAdminNotifications",
+        "parameters": [
+
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "results"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "description": "The external notification id, for DELETE."
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "user_id",
+                          "id",
+                          "status"
+                        ],
+                        "properties": {
+                          "user_id": {
+                            "type": "integer"
+                          },
+                          "id": {
+                            "type": "integer",
+                            "nullable": true,
+                            "description": "The notification id; null when not_found."
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "created",
+                              "not_found"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_code": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "errors": {
+                      "type": "object",
+                      "description": "Field errors, on validation_failed."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "user_ids",
+                  "title",
+                  "body_markdown"
+                ],
+                "properties": {
+                  "user_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "description": "User ids, 1 to 1,000. Duplicates are ignored."
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 250,
+                    "description": "Plain text."
+                  },
+                  "body_markdown": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Markdown body."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/notifications/{id}": {
+      "delete": {
+        "summary": "Delete notifications (Admin)",
+        "tags": [
+          "notifications",
+          "admin"
+        ],
+        "description": "Delete an external notification and every notification sent from it. Requires Super Admin credentials.",
+        "operationId": "deleteAdminNotifications",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The external notification id returned on create."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_code": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "errors": {
+                      "type": "object",
+                      "description": "Field errors, on validation_failed."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      }
+    },
     "/api/agent_sessions": {
       "get": {
         "summary": "list the authenticated user's agent sessions",

@@ -179,6 +179,7 @@ Rails.application.routes.draw do
             resources :identities, only: %i[index create destroy], controller: "user_identities"
           end
 
+          resources :notifications, only: %i[create destroy]
           resources :request_redirects, only: %i[index show create update destroy]
           resources :concepts, only: %i[index show create update destroy] do
             post :trigger_lookback, on: :member
