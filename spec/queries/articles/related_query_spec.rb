@@ -1,6 +1,19 @@
 require "rails_helper"
 
 RSpec.describe Articles::RelatedQuery, type: :query do
+  let(:default_author) { create(:user) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:user] ||= default_author unless options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super
+  end
+
   it "keeps the public score threshold and current subforem boundary" do
     visible = create(:article, title: "TimescaleDB public")
     hidden = create(:article, title: "TimescaleDB hidden")
@@ -45,10 +58,15 @@ RSpec.describe Articles::RelatedQuery, type: :query do
     expect(ids).not_to include(apart.id)
   end
 
-  it "matches a phrase that contains a short connecting word" do
-    article = create(:article, title: "Notes on state of the art retrieval")
+  it "matches phrases with connecting words, caps long phrases, and keeps single-word prefix matching",
+     :aggregate_failures do
+    connecting = create(:article, title: "Notes on state of the art retrieval")
+    capped = create(:article, title: "One two three four five six seven eight X-Ray guide")
+    prefixed = create(:article, title: "TimescaleDB internals explained")
 
-    expect(described_class.call({ q: "state of the art" }).ids).to eq([article.id])
+    expect(described_class.call({ q: "state of the art" }).ids).to eq([connecting.id])
+    expect(described_class.call({ q: "one two three four five six seven eight X-Ray extra" }).ids).to eq([capped.id])
+    expect(described_class.call({ q: "Timescale" }).ids).to eq([prefixed.id])
   end
 
   it "matches a multi-word phrase containing a hyphenated compound word", :aggregate_failures do
@@ -62,34 +80,13 @@ RSpec.describe Articles::RelatedQuery, type: :query do
     expect(ids).not_to include(separated.id, unhyphenated_parts.id)
   end
 
-  it "caps multi-word phrases at MAX_SEARCH_TSQUERY_TERMS tokens while preserving punctuation" do
-    article = create(:article, title: "One two three four five six seven eight X-Ray guide")
-
-    ids = described_class.call({ q: "one two three four five six seven eight X-Ray extra" }).ids
-
-    expect(ids).to eq([article.id])
-  end
-
-  it "keeps prefix matching for single-word terms" do
-    article = create(:article, title: "TimescaleDB internals explained")
-
-    expect(described_class.call({ q: "Timescale" }).ids).to eq([article.id])
-  end
-
   it "still rejects a term with no searchable characters" do
     expect { described_class.call({ q: "!!!" }) }
       .to raise_error(described_class::InvalidRequest)
   end
 
-  it "defaults to newest first" do
-    older = create(:article, title: "TimescaleDB TimescaleDB TimescaleDB deep dive")
-    newer = create(:article, title: "A passing TimescaleDB mention")
-    older.update_columns(published_at: 3.days.ago)
-
-    expect(described_class.call({ q: "TimescaleDB" }).ids).to eq([newer.id, older.id])
-  end
-
-  it "puts the stronger match first when sorting by relevance" do
+  it "defaults to newest first, ranks strongest match first by relevance, and exposes a relevance score",
+     :aggregate_failures do
     passing = create(:article, title: "A passing TimescaleDB mention")
     strong = create(:article, title: "TimescaleDB internals")
     # update_columns skips the title-from-front-matter callback; the tsvector trigger
@@ -99,17 +96,11 @@ RSpec.describe Articles::RelatedQuery, type: :query do
     strong.update_columns(published_at: 3.days.ago,
                           body_markdown: "TimescaleDB, TimescaleDB and more TimescaleDB.")
 
-    ids = described_class.call({ q: "TimescaleDB", sort: "relevance" }).ids
+    expect(described_class.call({ q: "TimescaleDB" }).ids).to eq([passing.id, strong.id])
 
-    expect(ids.first).to eq(strong.id)
-  end
-
-  it "exposes a relevance score on each row" do
-    create(:article, title: "TimescaleDB internals")
-
-    row = described_class.call({ q: "TimescaleDB", sort: "relevance" }).first
-
-    expect(row.discovery_rank.to_f).to be > 0
+    ranked = described_class.call({ q: "TimescaleDB", sort: "relevance" })
+    expect(ranked.ids).to eq([strong.id, passing.id])
+    expect(ranked.first.discovery_rank.to_f).to be > 0
   end
 
   it "rejects an unknown sort" do
