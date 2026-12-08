@@ -273,6 +273,22 @@ RSpec.describe "/admin/permissions" do
     context "when signed in as an admin" do
       before { sign_in create(:user, :admin) }
 
+      it "hides the directory editor and rejects updates to its grant", :aggregate_failures do
+        role = target_user.add_role(:single_resource_admin, OrganizationDirectory)
+
+        get admin_permissions_path, params: { search: target_user.username }
+        expect(response.body).to include('data-testid="sub-permissions-Billboard"')
+        expect(response.body).not_to include('data-testid="sub-permissions-OrganizationDirectory"')
+
+        patch sub_permissions_admin_permissions_path,
+              params: { user_id: target_user.id, role_name: "single_resource_admin|OrganizationDirectory",
+                        restricted: "1", allow: %w[update_intro] }
+
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(flash[:error]).to include("Only super admins")
+        expect(UserRole.find_by!(user_id: target_user.id, role_id: role.id).sub_permissions).to be_nil
+      end
+
       it "restricts to checked clauses with an audit log, restricts to empty, and restores full access",
          :aggregate_failures do
         allow(Audit::Logger).to receive(:log)

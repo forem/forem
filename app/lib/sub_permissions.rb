@@ -7,7 +7,7 @@
 # read (an unknown version, unknown keys, the wrong shape) allows nothing.
 #
 # Grants add up: a user is allowed a clause when any grant covering the resource allows it, and
-# admins and super admins are allowed every clause.
+# global admin overrides depend on the resource type.
 module SubPermissions
   VERSION = 1
   ROLE_NAME = "single_resource_admin".freeze
@@ -76,7 +76,10 @@ module SubPermissions
   end
 
   def self.grants_allow?(user:, resource:, clauses:)
+    return false if clauses.empty?
+
     grants = grants_for(user: user, resource: resource)
+    return false if grants.empty?
     return true if grants.any?(&:first)
 
     configs = grants.map { |_unrestricted, raw| Config.new(raw, resource_type: resource_type_for(resource)) }

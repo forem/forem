@@ -51,7 +51,25 @@ RSpec.describe Admin::PermissionsHelper do
     end
   end
 
+  describe "#user_global_override_label" do
+    it "only labels super admins as having a directory override", :aggregate_failures do
+      expect(helper.user_global_override_label([{ tier: :admin }], "OrganizationDirectory")).to be_nil
+      expect(helper.user_global_override_label([{ tier: :super_admin }], "OrganizationDirectory")).to eq("Super Admin")
+      expect(helper.user_global_override_label([{ tier: :admin }], "Billboard")).to eq("Admin")
+    end
+  end
+
   describe "#user_admin_roles" do
+    it "only lets super admins configure directory grants", :aggregate_failures do
+      user = create(:user)
+      user.add_role(:single_resource_admin, OrganizationDirectory)
+
+      [false, true].each do |is_super_admin|
+        roles = helper.user_admin_roles(user, {}, is_super_admin: is_super_admin)
+        expect(roles).to include(hash_including(resource_type: "OrganizationDirectory", configurable: is_super_admin))
+      end
+    end
+
     it "lists held admin roles in privilege order and locks elevated roles for non-super-admins",
        :aggregate_failures do
       user = create(:user, :super_admin)
