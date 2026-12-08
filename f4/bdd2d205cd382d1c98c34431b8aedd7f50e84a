@@ -1,0 +1,16 @@
+Gemfile
+  h_f968154a99632d 41-44
+Gemfile.lock
+  h_f968154a99632d 346,348-350,352-353,355-356,358,1192-1195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4bdd2d205cd382d1c98c34431b8aedd7f50e84a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

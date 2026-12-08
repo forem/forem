@@ -1,0 +1,18 @@
+app/controllers/admin/audience_segments_controller.rb
+  h_f968154a99632d 6,41,205-210
+app/views/admin/audience_segments/show.html.erb
+  h_f968154a99632d 158-160
+spec/requests/admin/audience_segments_spec.rb
+  h_f968154a99632d 262-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f9477e7a9a9037e153bea68af0c6494ec6898ea9",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

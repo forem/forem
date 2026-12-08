@@ -1,0 +1,16 @@
+app/models/gdpr_delete_request.rb
+  h_f968154a99632d 21
+spec/requests/admin/gdpr_delete_requests_spec.rb
+  h_f968154a99632d 132-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dd829692c84cff22be1dea5df355f549fe8735f5",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
