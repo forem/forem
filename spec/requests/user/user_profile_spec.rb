@@ -5,6 +5,16 @@ RSpec.describe "UserProfiles" do
   let(:organization) { create(:organization) }
   let(:current_user) { create(:user, :without_profile, profile_image: nil) }
 
+  def create(name, *traits, **options)
+    if name == :user
+      options[:profile_image] = nil unless options.key?(:profile_image)
+    elsif name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super
+  end
+
   describe "GET /:username" do
     it "renders the user profile page without noindex or feed link when there are no stories", :aggregate_failures do
       get "/#{user.username}"
@@ -81,9 +91,12 @@ RSpec.describe "UserProfiles" do
       expect(badge_queries).to be_empty
     end
 
-    it "queries badge_achievements on fragment cache miss and skips on cache hit", :aggregate_failures do
+    it "loads minimal badge_achievements columns on fragment cache miss and skips on cache hit",
+       :aggregate_failures do
       badge = create(:badge)
-      create(:badge_achievement, user: user, badge: badge)
+      repeat_badge = create(:badge, allow_multiple_awards: true)
+      create(:badge_achievement, user: user, badge: badge, rewarding_context_message_markdown: "Great work")
+      create_list(:badge_achievement, 2, user: user, badge: repeat_badge)
       user.reload
 
       original_cache_store = ActionController::Base.cache_store
@@ -92,13 +105,16 @@ RSpec.describe "UserProfiles" do
       ActionController::Base.perform_caching = true
 
       miss_queries = []
-      miss_cb = ->(*, payload) { miss_queries << payload[:sql] if payload[:sql].include?('"badge_achievements"') }
+      miss_cb = ->(*, payload) { miss_queries << payload[:sql] if payload[:sql].include?('FROM "badge_achievements"') }
       ActiveSupport::Notifications.subscribed(miss_cb, "sql.active_record") do
         get "/#{user.username}"
       end
 
-      expect(response.body).to include(CGI.escapeHTML(badge.title))
+      expect(response.body).to include(CGI.escapeHTML(badge.title), CGI.escapeHTML(repeat_badge.title))
+      expect(response.body).to include('<div class="badge-indicator"')
       expect(miss_queries.size).to eq(1)
+      expect(miss_queries.first).to include('SELECT "badge_achievements"."id", "badge_achievements"."badge_id"')
+      expect(miss_queries.first).not_to include("rewarding_context_message")
 
       hit_queries = []
       hit_cb = ->(*, payload) { hit_queries << payload[:sql] if payload[:sql].include?('"badge_achievements"') }
@@ -106,33 +122,11 @@ RSpec.describe "UserProfiles" do
         get "/#{user.username}"
       end
 
-      expect(response.body).to include(CGI.escapeHTML(badge.title))
+      expect(response.body).to include(CGI.escapeHTML(badge.title), CGI.escapeHTML(repeat_badge.title))
       expect(hit_queries).to be_empty
     ensure
       ActionController::Base.perform_caching = original_perform_caching
       ActionController::Base.cache_store = original_cache_store
-    end
-
-    it "loads only the badge_achievements columns the badges area reads", :aggregate_failures do
-      badge = create(:badge)
-      repeat_badge = create(:badge, allow_multiple_awards: true)
-      create(:badge_achievement, user: user, badge: badge, rewarding_context_message_markdown: "Great work")
-      create_list(:badge_achievement, 2, user: user, badge: repeat_badge)
-      user.reload
-
-      badge_queries = []
-      callback = lambda do |*, payload|
-        badge_queries << payload[:sql] if payload[:sql].include?('FROM "badge_achievements"')
-      end
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get "/#{user.username}"
-      end
-
-      expect(response.body).to include(CGI.escapeHTML(badge.title), CGI.escapeHTML(repeat_badge.title))
-      expect(response.body).to include('<div class="badge-indicator"')
-      expect(badge_queries.size).to eq(1)
-      expect(badge_queries.first).to include('SELECT "badge_achievements"."id", "badge_achievements"."badge_id"')
-      expect(badge_queries.first).not_to include("rewarding_context_message")
     end
 
     it "does not render pins if they don't exist" do
@@ -217,25 +211,20 @@ RSpec.describe "UserProfiles" do
     end
 
     context "when has comments" do
-      before do
-        article = create(:article, user: user, with_tags: false)
+      it "hides comments when signed out and displays only good standing comments when signed in",
+         :aggregate_failures do
+        article = create(:article, user: user)
         create(:comment, user: user, commentable: article, body_markdown: "nice_comment")
         create(:comment, user: user, commentable: article, score: -100, body_markdown: "low_comment")
         create(:comment, user: user, commentable: article, score: -401, body_markdown: "bad_comment")
-      end
 
-      it "displays good standing comments", :aggregate_failures do
+        get user.path
+        expect(response.body).not_to include("nice_comment", "bad_comment")
+
         sign_in current_user
         get user.path
         expect(response.body).to include("nice_comment")
-        expect(response.body).not_to include("low_comment")
-        expect(response.body).not_to include("bad_comment")
-      end
-
-      it "doesn't display any comments for not signed in user", :aggregate_failures do
-        get user.path
-        expect(response.body).not_to include("nice_comment")
-        expect(response.body).not_to include("bad_comment")
+        expect(response.body).not_to include("low_comment", "bad_comment")
       end
     end
 
@@ -261,9 +250,13 @@ RSpec.describe "UserProfiles" do
       end
 
       it "renders organization users on sidebar" do
-        create(:organization_membership, user_id: user.id, organization_id: organization.id)
+        user_with_image = create(
+          :user,
+          profile_image: CarrierWave::SanitizedFile.new(Rails.root.join("spec/support/fixtures/images/image1.jpeg")),
+        )
+        create(:organization_membership, user_id: user_with_image.id, organization_id: organization.id)
         get organization.path
-        expect(response.body).to include user.profile_image_url
+        expect(response.body).to include user_with_image.profile_image_url
       end
 
       it "renders organization name, email, summary, and location properly encoded", :aggregate_failures do
@@ -280,124 +273,64 @@ RSpec.describe "UserProfiles" do
         expect(response.body).to include(ActionController::Base.helpers.sanitize(organization.location))
       end
 
-      it "renders rss feed link if any stories" do
-        create(:article, user: user, organization_id: organization.id, with_tags: false)
+      it "renders rss feed link without noindex or 404 when org has positive-score stories", :aggregate_failures do
+        user.update_column(:score, -1)
+        create(:article, user: user, organization_id: organization.id, score: 4)
+        create(:organization_membership, user_id: user.id, organization_id: organization.id)
         get organization.path
+        expect(response).to be_successful
         expect(response.body).to include("/feed/#{organization.slug}")
+        expect(response.body).not_to include('<meta name="robots" content="noindex">')
       end
 
-      it "shows noindex when org has articles with negative total score" do
-        create(:article, user: user, organization_id: organization.id, score: 2, with_tags: false)
-        create(:article, user: user, organization_id: organization.id, score: -4, with_tags: false)
-        get organization.path
-        expect(response.body).to include("<meta name=\"robots\" content=\"noindex\">")
-      end
-
-      it "shows noindex when org has only articles with no score" do
-        create(:article, user: user, organization_id: organization.id, score: 0, with_tags: false)
-        get organization.path
-        expect(response.body).to include("<meta name=\"robots\" content=\"noindex\">")
-      end
-
-      it "does not show noindex when org has articles with positive score" do
-        create(:article, user: user, organization_id: organization.id, score: 4, with_tags: false)
-        get organization.path
-        expect(response.body).not_to include("<meta name=\"robots\" content=\"noindex\">")
-      end
-
-      it "raises not found if articles have 0 total score and org users have negative total score" do
-        user.update_column(:score, -1)
-        create(:article, user: user, organization_id: organization.id, score: 0, with_tags: false)
+      it "applies noindex and signed-out not_found rules for zero or negative total story scores",
+         :aggregate_failures do
+        article = create(:article, user: user, organization_id: organization.id, score: 0)
         create(:organization_membership, user_id: user.id, organization_id: organization.id)
+
+        get organization.path
+        expect(response.body).to include('<meta name="robots" content="noindex">')
+
+        article.update_column(:score, -2)
+        get organization.path
+        expect(response.body).to include('<meta name="robots" content="noindex">')
+
+        article.update_column(:score, 0)
+        user.update_column(:score, -1)
         expect { get organization.path }.to raise_error(ActiveRecord::RecordNotFound)
-      end
 
-      it "does not raise not found if articles have positive total score even if users have negative total score" do
-        user.update_column(:score, -1)
-        create(:article, user: user, organization_id: organization.id, score: 1, with_tags: false)
-        create(:organization_membership, user_id: user.id, organization_id: organization.id)
-        get organization.path
-        expect(response).to be_successful
-      end
-
-      it "does not raise not found if user signed in" do
         sign_in current_user
-        user.update_column(:score, -1)
-        create(:article, user: user, organization_id: organization.id, score: 0, with_tags: false)
-        create(:organization_membership, user_id: user.id, organization_id: organization.id)
         get organization.path
         expect(response).to be_successful
       end
 
-      # rubocop:disable RSpec/NestedGroups
-      context "when redirecting inactive organization in subforem" do
-        let!(:default_subforem) { create(:subforem, domain: "www.example.com") }
-        let!(:other_subforem)   { create(:subforem, domain: "other.com") }
+      it "redirects inactive organizations in non-default subforems until they have a local story",
+         :aggregate_failures do
+        default_subforem = create(:subforem, domain: "www.example.com")
+        other_subforem = create(:subforem, domain: "other.com")
+        organization.articles.delete_all
 
-        context "when the organization is 'inactive' in the current subforem" do
-          before do
-            organization.articles.delete_all
-          end
+        get organization.path, headers: { "Host" => other_subforem.domain }
+        expect(response).to have_http_status(:moved_permanently)
+        expect(response).to redirect_to(URL.url(organization.slug, default_subforem))
 
-          after do
-            RequestStore.store[:default_subforem_id] = nil
-            RequestStore.store[:subforem_id] = nil
-          end
+        create(:article, organization: organization, subforem: default_subforem)
+        RequestStore.store[:default_subforem_id] = default_subforem.id
+        RequestStore.store[:subforem_id] = other_subforem.id
+        get organization.path, headers: { "Host" => other_subforem.domain }
+        expect(response).to have_http_status(:moved_permanently)
+        expect(response).to redirect_to(URL.url(organization.slug, default_subforem))
 
-          it "redirects to the organization's path in the default subforem" do
-            get organization.path, headers: { "Host" => other_subforem.domain }
-            expect(response).to have_http_status(:moved_permanently)
-            expect(response).to redirect_to(
-              URL.url(organization.slug, default_subforem),
-            )
-          end
-        end
-
-        context "when the organization has stories in the current subforem" do
-          before do
-            # Give the organization a story so it is 'active' in other_subforem
-            create(:article, organization: organization, subforem: other_subforem)
-
-            RequestStore.store[:default_subforem_id] = default_subforem.id
-            RequestStore.store[:subforem_id] = other_subforem.id
-          end
-
-          after do
-            RequestStore.store[:default_subforem_id] = nil
-            RequestStore.store[:subforem_id] = nil
-          end
-
-          it "does not redirect away from the current subforem" do
-            get organization.path, headers: { "Host" => other_subforem.domain }
-            expect(response).to have_http_status(:ok)
-            expect(response).not_to be_redirect
-          end
-        end
-
-        context "when the organization only has stories in the default subforem" do
-          before do
-            # Org is empty in 'other_subforem', but has a story in default_subforem
-            create(:article, organization: organization, subforem: default_subforem)
-
-            RequestStore.store[:default_subforem_id] = default_subforem.id
-            RequestStore.store[:subforem_id] = other_subforem.id
-          end
-
-          after do
-            RequestStore.store[:default_subforem_id] = nil
-            RequestStore.store[:subforem_id] = nil
-          end
-
-          it "redirects to the default subforem since it's 'inactive' in current subforem" do
-            get organization.path, headers: { "Host" => other_subforem.domain }
-            expect(response).to have_http_status(:moved_permanently)
-            expect(response).to redirect_to(
-              URL.url(organization.slug, default_subforem),
-            )
-          end
-        end
+        create(:article, organization: organization, subforem: other_subforem)
+        RequestStore.store[:default_subforem_id] = default_subforem.id
+        RequestStore.store[:subforem_id] = other_subforem.id
+        get organization.path, headers: { "Host" => other_subforem.domain }
+        expect(response).to have_http_status(:ok)
+        expect(response).not_to be_redirect
+      ensure
+        RequestStore.store[:default_subforem_id] = nil
+        RequestStore.store[:subforem_id] = nil
       end
-      # rubocop:enable RSpec/NestedGroups
     end
 
     context "when displaying a GitHub repository on the profile" do
@@ -417,15 +350,22 @@ RSpec.describe "UserProfiles" do
         omniauth_mock_github_payload
       end
 
-      it "renders emoji in description of featured repository" do
-        GithubRepo.upsert(github_user, **params)
-
+      it "omits empty or non-featured repos and loads minimal columns with emoji for featured repos",
+         :aggregate_failures do
         get "/#{github_user.username}"
-        expect(response.body).to include("A book bot 🤖")
-      end
+        expect(response.body).not_to include("github-repos-container")
 
-      it "loads only the github_repos columns the repositories area reads", :aggregate_failures do
         GithubRepo.upsert(github_user, **params, language: "Ruby", fork: true, info_hash: { "size" => 1 })
+        GithubRepo.upsert(
+          github_user,
+          **params.merge(
+            description: "Hidden repo :ghost:",
+            featured: false,
+            github_id_code: generate(:github_id_code),
+            name: "Hidden Repo",
+            url: "#{params[:url]}-hidden",
+          ),
+        )
 
         repo_queries = []
         callback = lambda do |*, payload|
@@ -436,21 +376,10 @@ RSpec.describe "UserProfiles" do
         end
 
         expect(response.body).to include("A book bot 🤖", params[:url], CGI.escapeHTML(params[:name]), "Ruby")
+        expect(response.body).not_to include("Hidden repo 👻")
         expect(repo_queries.size).to eq(1)
         expect(repo_queries.first).to include('"github_repos"."stargazers_count"')
         expect(repo_queries.first).not_to include("info_hash")
-      end
-
-      it "does not show a non featured repository" do
-        GithubRepo.upsert(github_user, **params.merge(featured: false))
-
-        get "/#{github_user.username}"
-        expect(response.body).not_to include("A book bot 🤖")
-      end
-
-      it "does not render anything if the user has not authenticated through GitHub" do
-        get "/#{github_user.username}"
-        expect(response.body).not_to include("github-repos-container")
       end
     end
 

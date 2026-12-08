@@ -11,30 +11,38 @@ RSpec.describe "CommentsCreate" do
     sign_in user
   end
 
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
+
   def comment_params(**kwargs)
-    {
-      comment: {
-        body_markdown: new_body.call,
-        commentable_id: article.id,
-        commentable_type: "Article"
-      }.merge(kwargs)
-    }
+    comment_attrs = {
+      body_markdown: new_body.call,
+      commentable_type: "Article"
+    }.merge(kwargs)
+    comment_attrs[:commentable_id] = article.id unless comment_attrs.key?(:commentable_id)
+    { comment: comment_attrs }
   end
 
-  it "creates a comment with proper params" do
+  it "creates a comment with proper params, ai_disclosure_level, and a NotificationSubscription",
+     :aggregate_failures do
     expect do
-      post comments_path, params: comment_params
+      post comments_path, params: comment_params(ai_disclosure_level: "some_ai")
     end.to change(user.comments, :count).by(1)
+
+    comment = Comment.last
+    expect(comment.ai_disclosure_level).to eq("some_ai")
+    expect(NotificationSubscription.last.notifiable).to eq(comment)
   end
 
-  it "creates a comment with ai_disclosure_level" do
-    post comments_path, params: comment_params(ai_disclosure_level: "some_ai")
-    expect(Comment.last.ai_disclosure_level).to eq("some_ai")
-  end
-
-  it "rejects a reply to a deleted comment" do
-    parent_comment = create(:comment, commentable: article)
-    parent_comment.update!(deleted: true)
+  it "rejects a reply to a deleted comment", :aggregate_failures do
+    parent_comment = create(:comment, commentable: article, user: user, deleted: true)
 
     expect do
       post comments_path, params: comment_params(parent_id: parent_comment.id)
@@ -44,53 +52,33 @@ RSpec.describe "CommentsCreate" do
     expect(response.parsed_body["error"]).to include(I18n.t("models.comment.parent_deleted"))
   end
 
-  it "creates NotificationSubscription for comment" do
-    post comments_path, params: comment_params
-
-    expect(NotificationSubscription.last.notifiable).to eq(Comment.last)
-  end
-
   context "when users hit their rate limits" do
     before do
       allow(RateLimitChecker).to receive(:new).and_return(rate_limit_checker)
     end
 
-    it "returns 429 Too Many Requests when a user reaches their rate limit" do
+    it "returns 429 Too Many Requests for new and existing users reaching their rate limits", :aggregate_failures do
+      allow(rate_limit_checker).to receive(:limit_by_action)
+        .with(:comment_antispam_creation)
+        .and_return(true)
+
+      post comments_path, params: comment_params(commentable_id: 0)
+      expect(response).to have_http_status(:too_many_requests)
+
       # avoid hitting new user rate limit check
       allow(user).to receive(:created_at).and_return(1.week.ago)
       allow(rate_limit_checker).to receive(:limit_by_action)
         .with(:comment_creation)
         .and_return(true)
 
-      post comments_path, params: comment_params
-
+      post comments_path, params: comment_params(commentable_id: 0)
       expect(response).to have_http_status(:too_many_requests)
-    end
-
-    it "returns 429 Too Many Requests when a new user reaches their rate limit" do
-      allow(rate_limit_checker).to receive(:limit_by_action)
-        .with(:comment_antispam_creation)
-        .and_return(true)
-
-      post comments_path, params: comment_params
-
-      expect(response).to have_http_status(:too_many_requests)
+      expect(rate_limit_checker).to have_received(:limit_by_action).with(:comment_creation)
     end
   end
 
-  context "when user is posting on an author that blocks user" do
-    it "returns unauthorized" do
-      create(:user_block, blocker: blocker, blocked: user, config: "default")
-      user.update(blocked_by_count: 1)
-      blocker_article = create(:article, user: blocker)
-
-      post comments_path, params: comment_params(commentable_id: blocker_article.id)
-      expect(response).to have_http_status(:unprocessable_entity)
-    end
-  end
-
-  context "when user is posting on an author that does not block user, but the user has been blocked elsewhere" do
-    it "creates the new comment" do
+  context "when user has been blocked" do
+    it "allows commenting on an unblocked author but rejects commenting on a blocking author", :aggregate_failures do
       user.update(blocked_by_count: 1)
       blocker_article = create(:article, user: blocker)
 
@@ -102,42 +90,46 @@ RSpec.describe "CommentsCreate" do
       new_comment = Comment.last
       expect(new_comment.body_markdown).to eq("something allowed")
       expect(new_comment.id).not_to be_nil
+
+      create(:user_block, blocker: blocker, blocked: user, config: "default")
+
+      post comments_path, params: comment_params(commentable_id: blocker_article.id)
+      expect(response).to have_http_status(:unprocessable_entity)
     end
   end
 
   context "when user is commenting on a comment by an author who has blocked the user" do
+    let(:third_party_user) { create(:user) }
+    let(:third_party_article) { create(:article, user_id: third_party_user.id) }
+
     before do
       create(:user_block, blocker: blocker, blocked: user, config: "default")
       # Manually manage the blocked_by_count attribute that counter_culture manages in prod
       user.update_column(:blocked_by_count, 1)
     end
 
-    let!(:third_party_article) { create(:article, user_id: create(:user).id) }
-
-    it "raises a ModerationUnauthorizedError to prevent the comment from saving" do
-      blocker_comment = create(:comment, user_id: blocker.id, commentable: third_party_article)
+    it "raises a ModerationUnauthorizedError for direct and downthread replies to the blocker", :aggregate_failures do
+      blocker_comment = create(:comment, user: blocker, body_markdown: "I just block and then keep it moving",
+                                         commentable: third_party_article)
       expect do
         post comments_path, params: comment_params(body_markdown: "trolling attempted!",
+                                                   commentable_id: third_party_article.id,
                                                    parent_id: blocker_comment.id)
       end.not_to change(Comment, :count)
 
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body["error"]).to eq("Not allowed due to moderation action")
-    end
 
-    it "raises the error when the commenter is downthread of the blocker" do
       # Simulate a conversation between the blocking user and two other users who aren't blocking anyone
-      replier_one = create(:user)
       replier_two = create(:user)
-      blocker_comment = create(:comment, user: blocker, body_markdown: "I just block and then keep it moving",
-                                         commentable: third_party_article)
-      first_reply = create(:comment, user: replier_one, commentable: third_party_article, body_markdown: "+1!",
+      first_reply = create(:comment, user: third_party_user, commentable: third_party_article, body_markdown: "+1!",
                                      parent_id: blocker_comment.id)
       downthread_reply = create(:comment, user: replier_two, commentable: third_party_article, body_markdown: "<3",
                                           parent_id: first_reply.id)
       expect do
-        post comments_path,
-             params: comment_params(body_markdown: "I'd love to derail this convo!", parent_id: downthread_reply.id)
+        post comments_path, params: comment_params(body_markdown: "I'd love to derail this convo!",
+                                                   commentable_id: third_party_article.id,
+                                                   parent_id: downthread_reply.id)
       end.not_to change(Comment, :count)
 
       expect(response).to have_http_status(:unprocessable_entity)
@@ -152,7 +144,7 @@ RSpec.describe "CommentsCreate" do
     end
 
     it "returns an unprocessable_entity response code" do
-      post comments_path, params: comment_params
+      post comments_path, params: comment_params(commentable_id: 0)
 
       expect(response).to have_http_status(:unprocessable_entity)
     end
@@ -168,10 +160,6 @@ RSpec.describe "CommentsCreate" do
   end
 
   context "when there's already a notification for comment" do
-    around do |example|
-      Sidekiq::Testing.inline!(&example)
-    end
-
     let(:comment_author) { create(:user) }
     let(:user_replier) { create(:user) }
     let(:moderator_replier) { create(:user, :admin) }
@@ -183,21 +171,24 @@ RSpec.describe "CommentsCreate" do
       "Hello, @#{comment_author.username}"
     end
 
-    it "doesn't create mention notification, when replying as regular user" do
+    it "doesn't create mention notifications when replying as a regular user or moderator", :aggregate_failures do
       comment = comment_on_article
+
       reply_and_mention_comment_author(comment)
+      perform_mention_jobs
+      expect_no_duplicate_notifications_for_comment_author(expected_count: 1)
 
-      expect_no_duplicate_notifications_for_comment_author
-    end
-
-    it "doesn't create mention notification, when replying as moderator" do
-      comment = comment_on_article
       reply_and_mention_comment_author_as_moderator(comment)
-
-      expect_no_duplicate_notifications_for_comment_author
+      perform_mention_jobs
+      expect_no_duplicate_notifications_for_comment_author(expected_count: 2)
     end
 
     private
+
+    def perform_mention_jobs
+      sidekiq_perform_enqueued_jobs(only: Mentions::CreateAllWorker)
+      sidekiq_perform_enqueued_jobs(only: Notifications::MentionWorker)
+    end
 
     def comment_on_article
       sign_in comment_author
@@ -227,9 +218,9 @@ RSpec.describe "CommentsCreate" do
       expect(response).to be_successful
     end
 
-    def expect_no_duplicate_notifications_for_comment_author
+    def expect_no_duplicate_notifications_for_comment_author(expected_count:)
       expect(Mention.count).to eq 0
-      expect(Notification.where(user: comment_author).count).to eq 1
+      expect(Notification.where(user: comment_author).count).to eq expected_count
     end
 
     def expect_request_to_be_successful

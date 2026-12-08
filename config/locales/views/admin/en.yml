@@ -687,7 +687,7 @@ en:
             enabled_notice: The article analytics API is enabled for this organization.
         bulk_add_users:
           heading: Bulk Add Members
-          description: "Add multiple users to this organization at once. Enter a comma-separated list of usernames (with or without @ and spaces). Existing members will be skipped."
+          description: "Add multiple users to this organization at once. Enter a comma-separated list of usernames (with or without @ and spaces). To make existing members admins, choose Admin; existing roles are never lowered, so choosing Member leaves current admins as admins."
           usernames_label: Usernames
           usernames_placeholder: "username1, @username2, username3"
           role_label: Role
@@ -818,7 +818,7 @@ en:
           allow_articles: "Allow Articles"
           allow_articles_description: "Allow articles to be tagged directly to this event and displayed on the event page once the event starts."
           priority_elevation: "Priority Elevation"
-          priority_elevation_description: "Shows this event first (chronologically) in the elevated homepage sidebar above regular elevated events. Automatically enables Elevated."
+          priority_elevation_description: "Gives this event preference for the five spots in the elevated homepage sidebar. A live stream that is currently playing is shown first; the other events are listed by start time, soonest first. Automatically enables Elevated."
           time_zone: "Display Time Zone"
           time_zone_description: "Optional IANA zone (e.g. 'America/New_York', 'UTC')."
           registration_url: "External Registration URL"

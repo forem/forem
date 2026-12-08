@@ -2,8 +2,20 @@ module Admin
   class GDPRDeleteRequestsController < Admin::ApplicationController
     layout "admin"
 
+    INDEX_COLUMNS = %i[id name username email created_at].freeze
+    PER_PAGE = 50
+
     def index
-      @gdpr_delete_requests = Admin::GDPRDeleteRequestsQuery.call(search: params[:search]).page(params[:page]).per(50)
+      @gdpr_delete_requests = Admin::GDPRDeleteRequestsQuery
+        .call(search: params[:search])
+        .select(*INDEX_COLUMNS)
+        .page(params[:page])
+        .per(PER_PAGE)
+        .load
+
+      return if params[:search].present?
+
+      @gdpr_delete_requests.instance_variable_set(:@total_count, ::GDPRDeleteRequest.cached_count)
     end
 
     def destroy

@@ -34,6 +34,21 @@ class StoriesController < ApplicationController
     "ELSE articles.body_markdown ~ #{LONG_MARKDOWN_NON_BLANK} END",
     retryable: true,
   ).as("long_markdown")
+  # Over 99.9% of articles have neither a discussion lock nor a context note; project
+  # index-only EXISTS checks onto the article lookup to skip two DB round-trips per page view.
+  HAS_DISCUSSION_LOCK_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM discussion_locks WHERE discussion_locks.article_id = articles.id)",
+    retryable: true,
+  ).as("has_discussion_lock")
+  HAS_CONTEXT_NOTES_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM context_notes WHERE context_notes.article_id = articles.id)",
+    retryable: true,
+  ).as("has_context_notes")
+  ARTICLE_SHOW_PROJECTIONS = [
+    LONG_MARKDOWN_PROJECTION,
+    HAS_DISCUSSION_LOCK_PROJECTION,
+    HAS_CONTEXT_NOTES_PROJECTION,
+  ].freeze
   UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
   before_action :authenticate_user!, except: %i[index show custom_domain_index custom_domain_show]
@@ -65,7 +80,7 @@ class StoriesController < ApplicationController
     not_found if params[:org_slug].present? && params[:org_slug] != @organization.slug
 
     @article = Article.includes(user: %i[profile setting roles])
-      .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
+      .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
       .find_by(slug: params[:slug], organization_id: @organization.id)&.decorate
     if @article
       previous_subforem_id = RequestStore.store[:subforem_id]
@@ -94,7 +109,7 @@ class StoriesController < ApplicationController
     # Story cards still need the serialized author/organization snapshots.
     # The page never reads the embedding or search document, so skip those payloads.
     if (@article = Article.includes(:organization, user: %i[profile setting roles])
-        .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
+        .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
         .find_by(path: path)&.decorate)
       handle_article_show
     # The slug fallback only redirects or 404s, so skip hydrating the heavy body/embedding columns.
@@ -126,6 +141,17 @@ class StoriesController < ApplicationController
 
   def assign_hero_banner
     @hero_billboard = Billboard.for_display(area: "home_hero", user_signed_in: user_signed_in?)
+  end
+
+  def assign_upcoming_events
+    return unless Events::UpcomingSidebarEvents.enabled_for?(user: nil)
+
+    result = Events::UpcomingSidebarEvents.call(
+      stream_embed_checker: ->(event) { helpers.sidebar_event_stream_embed_url(event).present? },
+    )
+    @upcoming_events = result.events
+    @featured_live_stream = result.featured_live_stream
+    @has_more_upcoming_events = result.has_more
   end
 
   def assign_hero_html
@@ -243,7 +269,10 @@ class StoriesController < ApplicationController
       )
     end
 
-    assign_feed_stories unless user_signed_in? # Feed fetched async for signed-in users
+    unless user_signed_in?
+      assign_feed_stories # Feed fetched async for signed-in users
+      assign_upcoming_events
+    end
     assign_hero_banner
     assign_hero_html
     assign_podcasts
@@ -585,7 +614,7 @@ class StoriesController < ApplicationController
 
     @article_show = true
 
-    @discussion_lock = @article.discussion_lock
+    @discussion_lock = resolve_article_discussion_lock(@article)
     @user = @article.user
     @organization = @article.organization
     @comments_order = fetch_sort_order
@@ -610,7 +639,7 @@ class StoriesController < ApplicationController
     @comments_to_show_count = 10 unless user_signed_in?
     set_article_json_ld unless internal_navigation? || user_signed_in?
     @comment = Comment.new(body_markdown: @article&.comment_template)
-    @context_note = @article.context_notes.first
+    @context_note = resolve_article_context_note(@article)
   end
 
   def redirect_to_preview
@@ -1091,5 +1120,27 @@ class StoriesController < ApplicationController
     redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{query_string}",
                 allow_other_host: true,
                 status: :found
+  end
+
+  def resolve_article_discussion_lock(article)
+    record = article.object
+    if record.has_attribute?(:has_discussion_lock) &&
+        !ActiveModel::Type::Boolean.new.cast(record[:has_discussion_lock])
+      record.association(:discussion_lock).target = nil
+      return
+    end
+
+    article.discussion_lock
+  end
+
+  def resolve_article_context_note(article)
+    record = article.object
+    if record.has_attribute?(:has_context_notes) &&
+        !ActiveModel::Type::Boolean.new.cast(record[:has_context_notes])
+      record.association(:context_notes).target = []
+      return
+    end
+
+    article.context_notes.first
   end
 end

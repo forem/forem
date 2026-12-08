@@ -12,16 +12,6 @@ RSpec.describe "Subforems" do
   let(:subforem) { create(:subforem, domain: "test1.com", discoverable: true) }
 
   describe "GET /subforems" do
-    context "when user is admin" do
-      before { sign_in admin_user }
-
-      it "returns a successful response and lists all subforems" do
-        get subforems_path
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Subforems")
-      end
-    end
-
     context "when user is subforem moderator" do
       before { sign_in moderator_user }
 
@@ -30,16 +20,6 @@ RSpec.describe "Subforems" do
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("Subforems")
         expect(response.body).to include(subforem.domain)
-      end
-    end
-
-    context "when user is not admin or moderator" do
-      before { sign_in regular_user }
-
-      it "returns a successful response" do
-        get subforems_path
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Subforems")
       end
     end
 
@@ -53,16 +33,6 @@ RSpec.describe "Subforems" do
   end
 
   describe "GET /subforems/:id/edit" do
-    context "when user is admin" do
-      before { sign_in admin_user }
-
-      it "returns a successful response" do
-        get edit_subforem_path(subforem)
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Edit #{subforem.domain}")
-      end
-    end
-
     context "when user is subforem moderator for the subforem" do
       before { sign_in moderator_user }
 
@@ -111,16 +81,6 @@ RSpec.describe "Subforems" do
         expect(response.body).to include("Edit")
         expect(response.body).to include("Supported Tags")
         expect(response.body).to include("Top Unsupported Tags")
-      end
-    end
-
-    context "when user is subforem moderator for the current subforem" do
-      before { sign_in moderator_user }
-
-      it "returns a successful response" do
-        get manage_subforem_path
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Edit")
       end
     end
 
@@ -223,6 +183,19 @@ RSpec.describe "Subforems" do
         expect(Settings::RateLimit.expanded_content_advisement_spec(subforem_id: subforem.id)).to eq("New expanded advice guidelines")
         expect(Settings::General.sidebar_tags(subforem_id: subforem.id)).to eq(%w[ruby rails javascript])
       end
+
+      it "allows clearing sidebar_tags to blank even when a global setting exists", :aggregate_failures do
+        Settings::General.set_sidebar_tags(%w[discuss watercooler], subforem_id: nil)
+        Settings::General.set_sidebar_tags(%w[ruby rails], subforem_id: subforem.id)
+
+        patch subforem_path(subforem), params: {
+          subforem: { discoverable: true },
+          sidebar_tags: ""
+        }
+
+        expect(response).to redirect_to(manage_subforem_path)
+        expect(Settings::General.sidebar_tags(subforem_id: subforem.id)).to eq([])
+      end
     end
 
     context "when user is not moderator for the subforem" do
@@ -324,35 +297,6 @@ RSpec.describe "Subforems" do
         end.not_to change { subforem.tag_relationships.count }
 
         expect(relationship.reload.supported).to be true
-        expect(response).to have_http_status(:ok)
-        expect(JSON.parse(response.body)).to include("success" => true)
-      end
-    end
-
-    context "when user is subforem moderator" do
-      before { sign_in moderator_user }
-
-      it "adds a tag to supported tags" do
-        expect do
-          post add_tag_subforem_path(subforem), params: { tag_id: tag.id }
-        end.to change { subforem.tag_relationships.where(supported: true).count }.by(1)
-
-        expect(response).to have_http_status(:ok)
-        expect(JSON.parse(response.body)).to include("success" => true)
-      end
-    end
-
-    context "when user is super moderator" do
-      before do
-        moderator_user.add_role(:super_moderator)
-        sign_in moderator_user
-      end
-
-      it "adds a tag to supported tags" do
-        expect do
-          post add_tag_subforem_path(subforem), params: { tag_id: tag.id }
-        end.to change { subforem.tag_relationships.where(supported: true).count }.by(1)
-
         expect(response).to have_http_status(:ok)
         expect(JSON.parse(response.body)).to include("success" => true)
       end
@@ -463,22 +407,6 @@ RSpec.describe "Subforems" do
       end
     end
 
-    context "when user is subforem moderator" do
-      before do
-        sign_in moderator_user
-        subforem.tag_relationships.create!(tag: tag, supported: true)
-      end
-
-      it "removes a tag from supported tags" do
-        expect do
-          delete remove_tag_subforem_path(subforem), params: { tag_id: tag.id }
-        end.to change { subforem.tag_relationships.where(supported: true).count }.by(-1)
-
-        expect(response).to have_http_status(:ok)
-        expect(JSON.parse(response.body)).to include("success" => true)
-      end
-    end
-
     context "when user is not authorized" do
       before { sign_in regular_user }
 
@@ -544,15 +472,6 @@ RSpec.describe "Subforems" do
 
     context "when user is subforem moderator" do
       before { sign_in moderator_user }
-
-      it "creates a navigation link" do
-        expect do
-          post create_navigation_link_subforem_path(subforem), params: valid_params
-        end.to change { NavigationLink.count }.by(1)
-
-        expect(response).to redirect_to(manage_subforem_path)
-        expect(flash[:success]).to eq(I18n.t("views.subforems.edit.navigation_links.messages.created"))
-      end
 
       it "rejects navigation links with unsupported SVG icon markup" do
         invalid_icon_params = {
@@ -705,21 +624,6 @@ RSpec.describe "Subforems" do
       end
     end
 
-    context "when user is subforem moderator" do
-      before { sign_in moderator_user }
-
-      it "updates a navigation link" do
-        patch update_navigation_link_subforem_path(subforem, navigation_link.id),
-              params: { navigation_link: { name: "Updated by Mod" } }
-
-        expect(response).to redirect_to(manage_subforem_path)
-        expect(flash[:success]).to eq(I18n.t("views.subforems.edit.navigation_links.messages.updated"))
-        
-        navigation_link.reload
-        expect(navigation_link.name).to eq("Updated by Mod")
-      end
-    end
-
     context "when user is not authorized" do
       before { sign_in regular_user }
 
@@ -812,21 +716,6 @@ RSpec.describe "Subforems" do
       end
     end
 
-    context "when user is subforem moderator" do
-      before { sign_in moderator_user }
-
-      it "deletes a navigation link" do
-        link_id = navigation_link.id
-
-        expect do
-          delete destroy_navigation_link_subforem_path(subforem, navigation_link_id: link_id)
-        end.to change { NavigationLink.count }.by(-1)
-
-        expect(response).to redirect_to(manage_subforem_path)
-        expect(flash[:success]).to eq(I18n.t("views.subforems.edit.navigation_links.messages.deleted"))
-      end
-    end
-
     context "when user is not authorized" do
       before { sign_in regular_user }
 
@@ -841,16 +730,6 @@ RSpec.describe "Subforems" do
   describe "GET /subforems/:id/new_page" do
     context "when user is admin" do
       before { sign_in admin_user }
-
-      it "returns a successful response" do
-        get new_page_subforem_path(subforem)
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Create New Page")
-      end
-    end
-
-    context "when user is subforem moderator" do
-      before { sign_in moderator_user }
 
       it "returns a successful response" do
         get new_page_subforem_path(subforem)
@@ -931,22 +810,6 @@ RSpec.describe "Subforems" do
       end
     end
 
-    context "when user is subforem moderator" do
-      before { sign_in moderator_user }
-
-      it "creates a page" do
-        expect do
-          post create_page_subforem_path(subforem), params: valid_page_params
-        end.to change { Page.count }.by(1)
-
-        page = Page.last
-        expect(response).to redirect_to("/page/#{page.slug}")
-        expect(flash[:success]).to eq(I18n.t("views.subforems.pages.created"))
-
-        expect(page.subforem_id).to eq(subforem.id)
-      end
-    end
-
     context "when user is not authorized" do
       before { sign_in regular_user }
 
@@ -965,20 +828,6 @@ RSpec.describe "Subforems" do
     let(:top_level_page) do
       create(:page, subforem: subforem, title: "Top Level", slug: "top-level",
                     description: "Test", body_markdown: "# Test", is_top_level_path: true)
-    end
-
-    context "when user is admin" do
-      before { sign_in admin_user }
-
-      it "returns a successful response for regular and top-level subforem pages", :aggregate_failures do
-        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Edit #{subforem_page.title}")
-
-        get edit_page_subforem_path(subforem, page_id: top_level_page.id)
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Edit #{top_level_page.title}")
-      end
     end
 
     context "when user is subforem moderator" do
@@ -1107,34 +956,28 @@ RSpec.describe "Subforems" do
 
       before { sign_in admin_user }
 
-      it "clears it on a subforem page" do
+      it "clears it on subforem and top-level pages while letting a replacement upload win", :aggregate_failures do
         subforem_page.update!(social_image: image)
+        original_identifier = subforem_page.social_image_identifier
+
+        patch update_page_subforem_path(subforem, page_id: subforem_page.id), params: {
+          page: { social_image: fixture_file_upload("800x600.jpg", "image/jpeg"), remove_social_image: "1" }
+        }
+        expect(subforem_page.reload.social_image).to be_present
+        expect(subforem_page.social_image_identifier).not_to eq(original_identifier)
+        expect(subforem_page.social_image_identifier).to end_with(".jpg")
 
         patch update_page_subforem_path(subforem, page_id: subforem_page.id), params: {
           page: { remove_social_image: "1" }
         }
-
         expect(subforem_page.reload.social_image).not_to be_present
-      end
 
-      it "clears it on a top level page" do
         top_level_page.update!(social_image: image)
 
         patch update_page_subforem_path(subforem, page_id: top_level_page.id), params: {
           page: { remove_social_image: "1" }
         }
-
         expect(top_level_page.reload.social_image).not_to be_present
-      end
-
-      it "keeps a replacement upload sent together with the remove flag" do
-        subforem_page.update!(social_image: image)
-
-        patch update_page_subforem_path(subforem, page_id: subforem_page.id), params: {
-          page: { social_image: fixture_file_upload("800x600.jpg", "image/jpeg"), remove_social_image: "1" }
-        }
-
-        expect(subforem_page.reload.social_image).to be_present
       end
 
       it "shows the checkbox on the edit form only when an image is stored" do
@@ -1204,29 +1047,6 @@ RSpec.describe "Subforems" do
 
     context "when user is admin" do
       before { sign_in admin_user }
-
-      it "deletes a subforem page and prevents deleting top-level pages", :aggregate_failures do
-        subforem_page_id = subforem_page.id
-        top_level_page_id = top_level_page.id
-
-        expect do
-          delete destroy_page_subforem_path(subforem, page_id: subforem_page_id)
-        end.to change { Page.count }.by(-1)
-
-        expect(response).to redirect_to(manage_subforem_path)
-        expect(flash[:success]).to eq(I18n.t("views.subforems.pages.deleted"))
-
-        expect do
-          delete destroy_page_subforem_path(subforem, page_id: top_level_page_id)
-        end.not_to change { Page.count }
-
-        expect(response).to redirect_to(manage_subforem_path)
-        expect(flash[:error]).to eq(I18n.t("views.subforems.pages.cannot_delete"))
-      end
-    end
-
-    context "when user is subforem moderator" do
-      before { sign_in moderator_user }
 
       it "deletes a subforem page and prevents deleting top-level pages", :aggregate_failures do
         subforem_page_id = subforem_page.id

@@ -26,6 +26,8 @@ RSpec.describe "Article notices" do
     expect(banner["aria-labelledby"]).to eq(banner.at_css("h2")["id"])
     expect(banner.at_css("h2").text).to eq("Notice from #{community_name}")
     expect(banner.at_css("time")["datetime"]).to eq(notice.created_at.utc.iso8601)
+    expect(banner.at_css("time")["class"]).to be_nil
+    expect(banner.at_css("time")["data-localized"]).to eq("true")
     expect(banner.text).to include(notice.message)
     expect(banner.at_css("em")).to be_nil
     expect(banner.at_css("a")["href"]).to eq(notice.link_url)

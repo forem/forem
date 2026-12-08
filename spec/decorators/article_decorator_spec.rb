@@ -214,6 +214,18 @@ RSpec.describe ArticleDecorator, type: :decorator do
     end
   end
 
+  describe "#title_with_query_preamble" do
+    it "prepends the preamble only when present and the viewer is signed out", :aggregate_failures do
+      decorated = Article.new(title: "Plain Title", search_optimized_title_preamble: nil).decorate
+      expect(decorated.title_with_query_preamble(false)).to eq("Plain Title")
+      expect(decorated.title_with_query_preamble(true)).to eq("Plain Title")
+
+      decorated.object.search_optimized_title_preamble = "Guide"
+      expect(decorated.title_with_query_preamble(false)).to eq("Guide: Plain Title")
+      expect(decorated.title_with_query_preamble(true)).to eq("Plain Title")
+    end
+  end
+
   describe "#long_markdown?" do
     it "returns false if body_markdown is nil" do
       article.body_markdown = nil
@@ -229,6 +241,24 @@ RSpec.describe ArticleDecorator, type: :decorator do
       additional_characters_length = (ArticleDecorator::LONG_MARKDOWN_THRESHOLD + 1) - article.body_markdown.length
       article.body_markdown << Faker::Hipster.paragraph_by_chars(characters: additional_characters_length)
       expect(article.decorate.long_markdown?).to be true
+    end
+
+    it "matches StoriesController::LONG_MARKDOWN_PROJECTION across length and Unicode whitespace edge cases",
+       :aggregate_failures do
+      record = create(:article, published: true, with_tags: false, with_main_image: false)
+      markdown_cases = [
+        nil, "", "a" * 900, "a" * 901, "word " * 200, " " * 950, "\u00A0" * 950, "#{' ' * 901}x"
+      ]
+
+      markdown_cases.each do |markdown|
+        record.update_column(:body_markdown, markdown)
+        projected = Article.select(:id, StoriesController::LONG_MARKDOWN_PROJECTION).find(record.id)
+        expected = markdown.present? && markdown.size > ArticleDecorator::LONG_MARKDOWN_THRESHOLD
+
+        expect(projected.has_attribute?(:body_markdown)).to be(false)
+        expect(projected[:long_markdown]).to eq(expected)
+        expect(projected.decorate.long_markdown?).to eq(expected)
+      end
     end
   end
 

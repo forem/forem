@@ -595,7 +595,7 @@ pt:
             enabled_notice: A API de análise de artigos está habilitada para esta organização.
         bulk_add_users:
           heading: Adicionar Membros em Massa
-          description: "Adicione múltiplos usuários a esta organização de uma só vez. Digite uma lista de nomes de usuário separados por vírgula (com ou sem @ e espaços). Membros existentes serão ignorados."
+          description: "Adicione múltiplos usuários a esta organização de uma só vez. Digite uma lista de nomes de usuário separados por vírgula (com ou sem @ e espaços). Para tornar membros existentes administradores, escolha Administrador; funções existentes nunca são rebaixadas, então escolher Membro mantém os administradores atuais como administradores."
           usernames_label: Nomes de Usuário
           usernames_placeholder: "usuario1, @usuario2, usuario3"
           role_label: Função
@@ -726,7 +726,7 @@ pt:
           allow_articles: "Permitir Artigos"
           allow_articles_description: "Permitir que artigos sejam marcados diretamente neste evento e exibidos na página do evento após o início."
           priority_elevation: "Destaque Prioritário"
-          priority_elevation_description: "Exibe este evento primeiro (em ordem cronológica) na barra lateral em destaque, acima dos demais eventos em destaque. Ativa automaticamente o destaque."
+          priority_elevation_description: "Dá preferência a este evento para os cinco lugares da barra lateral em destaque. Uma transmissão ao vivo em andamento aparece primeiro; os demais eventos são listados pela data de início, os mais próximos primeiro. Ativa automaticamente o destaque."
           time_zone: "Fuso Horário de Exibição"
           time_zone_description: "Fuso IANA opcional (ex.: 'America/New_York', 'UTC')."
           registration_url: "URL de Inscrição Externa"

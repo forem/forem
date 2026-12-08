@@ -1134,13 +1134,20 @@ class User < ApplicationRecord
   # The setting is resolved via the default subforem (like mailers do) because the
   # admin panel saves it subforem-scoped and callbacks may run without request context.
   def trackable_events_skipped?
-    # Bots (community_bot / member_bot) are not people; the Core backfill
-    # excluded them and the live sync must too.
-    return true unless member?
-    return true unless Settings::General.customerio_cdp_enabled(subforem_id: Subforem.cached_default_id)
-    return true unless FeatureFlag.enabled_for_user?(:dev_core_user_sync, self)
+    return true unless core_sync_eligible?
 
     super
+  end
+
+  # Whether this account is in the DEV -> Core sync at all. Core only links
+  # (and pushes back an mlh identity for) accounts it hears about, so mail
+  # held for an account outside the sync would wait for a link that never comes.
+  def core_sync_eligible?
+    # Bots (community_bot / member_bot) are not people; the Core backfill
+    # excluded them and the live sync must too.
+    member? &&
+      Settings::General.customerio_cdp_enabled(subforem_id: Subforem.cached_default_id) &&
+      FeatureFlag.enabled_for_user?(:dev_core_user_sync, self)
   end
 
   # User deletion / unlink is intentionally out of scope for the DEV → Core sync

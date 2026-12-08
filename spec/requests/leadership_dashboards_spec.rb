@@ -31,24 +31,18 @@ RSpec.describe "Curation dashboard" do
         expect(response.body).not_to include("Old Gem Post")
       end
 
-      it "shows 'Start the discussion' CTA when a curated post has 0 comments" do
-        gem_post = create(:article, comments_count: 0)
-        gem_post.update_columns(favorited_by_user_id: leader.id, favorited_at: 1.hour.ago)
+      it "renders picks as standard story cards without discussion prompts", :aggregate_failures do
+        [0, 2].each do |comments_count|
+          gem_post = create(:article, title: "Gem with #{comments_count} comments", comments_count: comments_count)
+          gem_post.update_columns(favorited_by_user_id: leader.id, favorited_at: 1.hour.ago)
+        end
 
         get curation_path
 
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include(I18n.t("views.leadership.cards.start_discussion"))
-      end
-
-      it "shows 'Further the discussion' CTA when a curated post has 1 or 2 comments" do
-        gem_post = create(:article, comments_count: 2)
-        gem_post.update_columns(favorited_by_user_id: leader.id, favorited_at: 1.hour.ago)
-
-        get curation_path
-
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include(I18n.t("views.leadership.cards.further_discussion"))
+        expect(response.body).to include("Gem with 0 comments", "Gem with 2 comments")
+        expect(response.body).not_to include(I18n.t("views.leadership.cards.start_discussion"))
+        expect(response.body).not_to include(I18n.t("views.leadership.cards.further_discussion"))
       end
 
       it "shows your gems in the 'yours' section" do

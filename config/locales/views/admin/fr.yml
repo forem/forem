@@ -678,7 +678,7 @@ fr:
             enabled_notice: L'API analytique des articles est activée pour cette organisation.
         bulk_add_users:
           heading: Ajouter des membres en bloc
-          description: "Ajoutez plusieurs utilisateurs à cette organisation en une seule fois. Entrez une liste de noms d'utilisateur séparés par des virgules (avec ou sans @ et espaces). Les membres existants seront ignorés."
+          description: "Ajoutez plusieurs utilisateurs à cette organisation en une seule fois. Entrez une liste de noms d'utilisateur séparés par des virgules (avec ou sans @ et espaces). Pour nommer administrateurs des membres existants, choisissez Administrateur ; les rôles existants ne sont jamais abaissés, donc choisir Membre laisse les administrateurs actuels administrateurs."
           usernames_label: Noms d'utilisateur
           usernames_placeholder: "utilisateur1, @utilisateur2, utilisateur3"
           role_label: Rôle
@@ -809,7 +809,7 @@ fr:
           allow_articles: "Autoriser les articles"
           allow_articles_description: "Permettre d'associer directement des articles à cet événement et de les afficher sur la page de l'événement une fois celui-ci commencé."
           priority_elevation: "Mise en avant prioritaire"
-          priority_elevation_description: "Affiche cet événement en premier (par ordre chronologique) dans la barre latérale mise en avant, au-dessus des autres événements mis en avant. Active automatiquement la mise en avant."
+          priority_elevation_description: "Donne la préférence à cet événement pour les cinq places de la barre latérale mise en avant. Un livestream en cours de diffusion est affiché en premier ; les autres événements sont listés par date de début, les plus proches en premier. Active automatiquement la mise en avant."
           time_zone: "Fuseau horaire d'affichage"
           time_zone_description: "Fuseau IANA optionnel (ex. 'America/New_York', 'UTC')."
           registration_url: "URL d'inscription externe"

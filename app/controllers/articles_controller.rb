@@ -263,7 +263,11 @@ class ArticlesController < ApplicationController
 
   def stats
     authorize @article
-    @organization_id = @article.organization_id
+    if @article.organization_id && current_user.org_member?(@article.organization_id)
+      @organization_id = @article.organization_id
+    end
+    return unless @article.ever_published?
+
     @reactions = @article.reactions.public_category.order(created_at: :desc).limit(500).includes(:user)
     # Gems are stored on the article itself rather than as Reactions, so they
     # are surfaced separately in the Reaction History.

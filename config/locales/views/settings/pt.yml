@@ -185,6 +185,9 @@ pt:
               aria_label: Segredo da organização (a ser rotacionado regularmente)
             text: Copiado para a área de transferência!
           secret_code: "Seu código secreto é:"
+          secret_visibility:
+            show: Mostrar código secreto da organização
+            hide: Ocultar código secreto da organização
           inst1_html: Inscreva-se em %{url}
           inst2_html: Navegue até %{url}
           inst3_html: Cole o código secreto abaixo e clique em <b>Participar da Organização</b>

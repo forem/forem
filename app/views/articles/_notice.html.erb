@@ -9,7 +9,7 @@
 <aside class="crayons-notice crayons-notice--info article-notice mb-4 border-1 border-solid border-accent-brand"
   aria-labelledby="<%= heading_id %>" lang="<%= I18n.locale %>">
   <%= content_tag(heading_level, heading, id: heading_id, class: "fs-base fw-bold") %>
-  <p class="fs-s color-base-70 mb-2"><%= local_date(notice.created_at) %></p>
+  <p class="fs-s color-base-70 mb-2"><%= tag.time(l(notice.created_at, format: :short_with_year), datetime: notice.created_at.utc.iso8601, data: { localized: true }) %></p>
   <p><%= notice.message %></p>
   <% if notice.link_url.present? %>
     <% label = if organization_notice

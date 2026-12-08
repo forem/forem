@@ -2,6 +2,21 @@
 fr:
   views:
     sidebars:
+      gems_to_give:
+        icon: "Pépite"
+        title: "Pépites à offrir"
+        count:
+          one: "1 restante"
+          other: "%{count} restantes"
+        body: "Chaque pépite que vous recevez vous en donne une à transmettre. Sélectionnez l'icône de pépite sur un article ou un commentaire qui mérite plus d'attention."
+        cta: "Voir vos pépites"
+        curator:
+          count:
+            zero: "Aucune aujourd'hui"
+            one: "1 restante aujourd'hui"
+            other: "%{count} restantes aujourd'hui"
+          body_html: "Votre quota de %{link} est renouvelé chaque jour. Gardez vos choix pour les articles et commentaires qui méritent plus d'attention."
+          link: "curateur de la communauté"
       onboarding_progress:
         heading: "Premiers pas"
         subheading: "%{completed} sur %{total} terminé(s)"
