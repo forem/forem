@@ -4015,6 +4015,40 @@
         }
       }
     },
+    "/api/notifications/count": {
+      "get": {
+        "summary": "Unread notifications count",
+        "tags": [
+          "notifications"
+        ],
+        "description": "Retrieve the authenticated user's count of unread notifications across every subforem.\n\n        - Requires the user's `api-key` or a delegated Bearer token. With a Bearer token, the user is the one its owner claim names.",
+        "operationId": "getNotificationsCount",
+        "responses": {
+          "200": {
+            "description": "The unread count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "summary": "OpenAPI description",
