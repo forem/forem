@@ -3,6 +3,7 @@
   --directory-surface: var(--card-bg);
   --directory-muted: var(--card-color-secondary);
   --directory-accent: var(--link-brand-color, var(--accent-brand));
+  min-height: calc(100vh - var(--header-height));
   max-width: 1184px;
   margin: auto;
   padding: 24px 24px 56px;
