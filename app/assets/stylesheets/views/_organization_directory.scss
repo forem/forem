@@ -7,7 +7,7 @@
   margin: auto;
   padding: 24px 24px 56px;
   color: var(--body-color);
-  :focus-visible { outline: 3px solid var(--directory-accent); outline-offset: 2px; }
+  :where(:not(.crayons-textfield)):focus-visible { outline: 3px solid var(--directory-accent); outline-offset: 2px; }
 }
 .org-dir-hero, .org-dir-tools, .org-dir-tabs, .org-dir-inputs, .org-dir-search {
   display: flex; align-items: center;
@@ -15,15 +15,13 @@
 .org-dir-hero { justify-content: space-between; gap: 16px; }
 .org-dir-hero h1 { font-size: 36px; letter-spacing: -.04em; line-height: 1.15; margin: 0; }
 .org-dir-search {
-  height: 40px;
-  padding-inline-start: 12px;
-  border: 1px solid var(--directory-line); background: var(--directory-surface); border-radius: 6px;
-  input { width: 230px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
-  button { display: grid; place-items: center; align-self: stretch; width: 40px; padding: 0; color: var(--directory-muted); background: transparent; border: 0; cursor: pointer; }
-  button:hover { color: var(--directory-accent); }
-  svg { width: 18px; }
-  &:focus-within { outline: 2px solid var(--directory-accent); }
-  input:focus-visible { outline: none; }
+  width: 280px;
+  input { padding-left: 40px; }
+}
+[data-directory-results] {
+  display: flow-root;
+  transition: opacity 120ms ease;
+  &[data-loading] { opacity: .8; }
 }
 .org-dir-tools { justify-content: space-between; margin-top: 12px; border-bottom: 1px solid var(--directory-line); }
 .org-dir-tabs {
