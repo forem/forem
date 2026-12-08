@@ -227,7 +227,7 @@ RSpec.describe "StoriesShow" do
       allow(Article).to receive(:includes).with(:organization, user: %i[profile setting roles]).and_return(relation)
       excluded_columns = %w[body_markdown semantic_embedding reading_list_document]
       selected_columns = Article.column_names - excluded_columns
-      allow(relation).to receive(:select).with(*selected_columns, StoriesController::LONG_MARKDOWN_PROJECTION)
+      allow(relation).to receive(:select).with(*selected_columns, *StoriesController::ARTICLE_SHOW_PROJECTIONS)
         .and_return(relation)
       allow(relation).to receive(:find_by).with(path: path).and_raise(ArgumentError)
       get path
@@ -574,6 +574,41 @@ RSpec.describe "StoriesShow" do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('property="og:image" content="https://example.com/default-main-social.png"')
+    end
+  end
+
+  describe "GET /:username/:slug (discussion lock and context note lookups)" do
+    def related_lookup_queries(&block)
+      queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        sql = payload[:sql]
+        queries << sql if sql.start_with?('SELECT "discussion_locks"', 'SELECT "context_notes"')
+      end
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
+      queries
+    end
+
+    it "skips both lookups when the article has neither", :aggregate_failures do
+      queries = related_lookup_queries { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(queries).to be_empty
+      expect(response.body).not_to include('id="discussion-lock"')
+      expect(response.body).not_to include("crayons-article__context-note")
+    end
+
+    it "still loads and renders an existing discussion lock and context note", :aggregate_failures do
+      create(:discussion_lock, article: article, locking_user: user, reason: "Locked for the example")
+      create(:context_note, article: article, content: "Example context note")
+
+      queries = related_lookup_queries { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(queries.size).to eq(2)
+      expect(response.body).to include('id="discussion-lock"', "Locked for the example")
+      expect(response.body).to include("crayons-article__context-note", "Example context note")
     end
   end
 end

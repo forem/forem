@@ -34,6 +34,19 @@ class StoriesController < ApplicationController
     "ELSE articles.body_markdown ~ #{LONG_MARKDOWN_NON_BLANK} END",
     retryable: true,
   ).as("long_markdown")
+  # Nearly every article has no discussion lock and no context note, so answer both in the article
+  # lookup itself (index-only probes) and skip the two follow-up queries when they would be empty.
+  HAS_DISCUSSION_LOCK_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM discussion_locks WHERE discussion_locks.article_id = articles.id)",
+    retryable: true,
+  ).as("has_discussion_lock")
+  HAS_CONTEXT_NOTES_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM context_notes WHERE context_notes.article_id = articles.id)",
+    retryable: true,
+  ).as("has_context_notes")
+  ARTICLE_SHOW_PROJECTIONS = [
+    LONG_MARKDOWN_PROJECTION, HAS_DISCUSSION_LOCK_PROJECTION, HAS_CONTEXT_NOTES_PROJECTION
+  ].freeze
   UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
   before_action :authenticate_user!, except: %i[index show custom_domain_index custom_domain_show]
@@ -65,7 +78,7 @@ class StoriesController < ApplicationController
     not_found if params[:org_slug].present? && params[:org_slug] != @organization.slug
 
     @article = Article.includes(user: %i[profile setting roles])
-      .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
+      .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
       .find_by(slug: params[:slug], organization_id: @organization.id)&.decorate
     if @article
       previous_subforem_id = RequestStore.store[:subforem_id]
@@ -94,7 +107,7 @@ class StoriesController < ApplicationController
     # Story cards still need the serialized author/organization snapshots.
     # The page never reads the embedding or search document, so skip those payloads.
     if (@article = Article.includes(:organization, user: %i[profile setting roles])
-        .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
+        .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
         .find_by(path: path)&.decorate)
       handle_article_show
     # The slug fallback only redirects or 404s, so skip hydrating the heavy body/embedding columns.
@@ -599,7 +612,6 @@ class StoriesController < ApplicationController
 
     @article_show = true
 
-    @discussion_lock = @article.discussion_lock
     @user = @article.user
     @organization = @article.organization
     @comments_order = fetch_sort_order
@@ -624,7 +636,19 @@ class StoriesController < ApplicationController
     @comments_to_show_count = 10 unless user_signed_in?
     set_article_json_ld unless internal_navigation? || user_signed_in?
     @comment = Comment.new(body_markdown: @article&.comment_template)
-    @context_note = @article.context_notes.first
+    assign_discussion_lock_and_context_note
+  end
+
+  def assign_discussion_lock_and_context_note
+    @discussion_lock = (@article.discussion_lock if may_have_related?(:has_discussion_lock))
+    @context_note = (@article.context_notes.first if may_have_related?(:has_context_notes))
+  end
+
+  # Article show lookups select ARTICLE_SHOW_PROJECTIONS, which already say whether the article has
+  # a discussion lock or context notes. Articles loaded without them still query as before.
+  def may_have_related?(flag)
+    article = @article.object
+    !article.has_attribute?(flag) || ActiveModel::Type::Boolean.new.cast(article[flag]) == true
   end
 
   def redirect_to_preview
