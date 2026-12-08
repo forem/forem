@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_08_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1354,6 +1354,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
     t.text "cta_processed_html"
     t.boolean "currently_paused_promotional_billboards", default: false, null: false
     t.string "custom_domain"
+    t.string "directory_categories", default: [], null: false, array: true
+    t.boolean "directory_featured"
+    t.string "directory_intro", limit: 160
+    t.integer "directory_priority", default: 0, null: false
     t.string "email"
     t.boolean "fully_trusted", default: false, null: false
     t.string "github_username"
@@ -1390,8 +1394,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
     t.string "verification_url"
     t.boolean "verified", default: false, null: false
     t.datetime "verified_at"
+    t.index "directory_priority DESC, lower((name)::text), id", name: "index_organizations_on_directory_order"
     t.index ["currently_paused_promotional_billboards"], name: "idx_orgs_on_currently_paused_promo_billboards"
     t.index ["custom_domain"], name: "index_organizations_on_custom_domain", unique: true, where: "((custom_domain IS NOT NULL) AND ((custom_domain)::text <> ''::text))"
+    t.index ["directory_categories"], name: "index_organizations_on_directory_categories", using: :gin
     t.index ["ideal_daily_promoted_billboard_impressions"], name: "idx_orgs_on_ideal_daily_promoted_bb_impressions"
     t.index ["old_old_slug"], name: "index_organizations_on_old_old_slug"
     t.index ["old_slug"], name: "index_organizations_on_old_slug"
