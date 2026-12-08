@@ -191,6 +191,7 @@ RSpec.describe "Organization directory" do
 
     get next_url
     html = Nokogiri::HTML(response.body)
+    expect(html.at_css("#directory-remaining + span").text).to eq(matching.size.to_s)
     expect(html.css("main [data-directory-card] a").pluck("href")).to eq(matching[2, 2].map(&:path))
 
     get html.at_css("org-directory-more a")["href"]

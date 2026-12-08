@@ -48,7 +48,7 @@
     <section class="org-dir-section" aria-labelledby="directory-remaining">
       <header class="org-dir-section__heading">
         <h2 id="directory-remaining"><%= t(@featured.any? ? "directory.more" : "directory.results_heading") %></h2>
-        <span><%= number_with_delimiter(@counts.fetch(@status.to_sym) - @featured.size) %></span>
+        <span><%= number_with_delimiter(@ordinary_count) %></span>
       </header>
       <ul class="org-dir-cards org-dir-cards--compact">
         <%= render "more_cards" %>

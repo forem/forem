@@ -41,6 +41,7 @@ class OrganizationDirectoryController < ApplicationController
 
     ordinary = scope.where.not(id: elevated.select(:id))
                     .order({ directory_priority: :desc }, Arel.sql("LOWER(name)"), :id)
+    @ordinary_count = ordinary.count unless cards_only
     if cursor
       ordinary = ordinary.where(
         "directory_priority < :priority OR (directory_priority = :priority AND (LOWER(name), id) > (LOWER(:name), :id))",

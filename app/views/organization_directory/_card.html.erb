@@ -5,7 +5,7 @@
     <div class="org-dir-card__identity">
       <% if (logo = org.profile_image_url.presence) %>
         <div class="org-dir-card__art">
-          <%= image_tag logo, alt: "", loading: "lazy" %>
+          <%= image_tag Images::Optimizer.call(logo, width: 90), alt: "", loading: "lazy" %>
         </div>
       <% end %>
       <h3><%= org.name %></h3>

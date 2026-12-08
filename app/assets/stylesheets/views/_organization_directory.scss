@@ -95,6 +95,7 @@ $directory-category-colors: (
   border: 1px solid var(--card-border); background: var(--card-bg); color: var(--card-color-secondary);
   input { margin: 0; accent-color: var(--category-tone); cursor: pointer; }
   &:hover { border-color: var(--category-tone); color: var(--body-color); }
+  &:has(input:focus-visible) { outline: 3px solid var(--accent-brand); outline-offset: 2px; }
   &:has(input:checked) {
     background-color: color-mix(in srgb, var(--category-tone) 18%, var(--card-bg));
     border-color: var(--category-tone);
