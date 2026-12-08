@@ -1,7 +1,7 @@
 <aside class="crayons-notice crayons-notice--info article-site-notice mb-4 border-1 border-solid border-accent-brand"
   aria-labelledby="article-site-notice-heading" lang="<%= I18n.locale %>">
   <%= content_tag(heading_level, t("views.article_notices.heading", community_name: community_name), id: "article-site-notice-heading", class: "fs-base fw-bold") %>
-  <p class="fs-s color-base-70 mb-2"><%= local_date(notice.created_at) %></p>
+  <p class="fs-s color-base-70 mb-2"><%= tag.time(l(notice.created_at, format: :short_with_year), datetime: notice.created_at.utc.iso8601, data: { localized: true }) %></p>
   <p><%= notice.message %></p>
   <% if notice.link_url.present? %>
     <p class="mt-2"><%= link_to t("views.article_notices.link"), notice.link_url, class: "c-link text-underline" %></p>
