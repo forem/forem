@@ -148,7 +148,8 @@ RSpec.describe "NotificationsIndex" do
         users
       end
 
-      it "renders 1, 2, and 3+ followers for matching :org filter and groups across days", :aggregate_failures do
+      it "renders 1, 2, and 3+ followers for matching :org filter, groups across days, " \
+         "and renders other orgs' notifications only when admin", :aggregate_failures do
         users = mock_follow_notifications(1, organization)
 
         get notifications_path(filter: :org, org_id: organization.id)
@@ -169,17 +170,15 @@ RSpec.describe "NotificationsIndex" do
         mock_follow_notifications(1, organization)
         get notifications_path(filter: :org, org_id: organization.id)
         expect(response.body).to include("others followed you!")
-      end
 
-      it "renders notifications belonging to other orgs only when admin", :aggregate_failures do
-        users = mock_follow_notifications(1, other_org)
+        other_org_users = mock_follow_notifications(1, other_org)
 
         get notifications_path(filter: :org, org_id: other_org.id)
-        expect(response.body).not_to include(CGI.escapeHTML(users.last.name))
+        expect(response.body).not_to include(CGI.escapeHTML(other_org_users.last.name))
 
         user.add_role(:super_admin)
         get notifications_path(filter: :org, org_id: other_org.id)
-        expect(response.body).to include(CGI.escapeHTML(users.last.name))
+        expect(response.body).to include(CGI.escapeHTML(other_org_users.last.name))
       end
     end
 
@@ -256,7 +255,8 @@ RSpec.describe "NotificationsIndex" do
         users
       end
 
-      it "renders 1, 2, and 3+ reactions for matching :org filter and groups by reactable", :aggregate_failures do
+      it "renders 1, 2, and 3+ reactions for matching :org filter, groups by reactable, " \
+         "and renders other orgs' notifications only when admin", :aggregate_failures do
         users = mock_heart_reaction_notifications(1, %w[like unicorn], special_characters_article)
 
         get notifications_path(filter: :org, org_id: organization.id)
@@ -283,17 +283,15 @@ RSpec.describe "NotificationsIndex" do
         mock_heart_reaction_notifications(1, %w[unicorn like], second_article)
         get notifications_path(filter: :org, org_id: organization.id)
         expect(controller.instance_variable_get(:@notifications).count).to eq(2)
-      end
 
-      it "renders notifications belonging to other orgs only when admin", :aggregate_failures do
-        users = mock_heart_reaction_notifications(1, %w[like unicorn], other_org_article)
+        other_org_users = mock_heart_reaction_notifications(1, %w[like unicorn], other_org_article)
 
         get notifications_path(filter: :org, org_id: organization.id)
-        expect(response.body).not_to include(CGI.escapeHTML(users.last.name))
+        expect(response.body).not_to include(CGI.escapeHTML(other_org_users.last.name))
 
         user.add_role(:super_admin)
         get notifications_path(filter: :org, org_id: other_org_article.organization_id)
-        expect(response.body).to include(CGI.escapeHTML(users.last.name))
+        expect(response.body).to include(CGI.escapeHTML(other_org_users.last.name))
       end
     end
 
@@ -348,8 +346,8 @@ RSpec.describe "NotificationsIndex" do
         sign_in user
       end
 
-      it "renders the correct message data across filters and the reaction once it was reacted on",
-         :aggregate_failures do
+      it "renders the correct message data across filters, the reaction once it was reacted on, " \
+         "and other orgs' notifications only when admin", :aggregate_failures do
         Notification.send_new_comment_notifications_without_delay(comment)
 
         get notifications_path(filter: :org, org_id: organization.id)
@@ -370,9 +368,7 @@ RSpec.describe "NotificationsIndex" do
         Reaction.create(user: user, reactable: comment, category: "like")
         get notifications_path(filter: :org, org_id: organization.id)
         expect(response.body).to include("reaction-button reacted")
-      end
 
-      it "renders notifications belonging to other orgs only when admin", :aggregate_failures do
         Notification.send_new_comment_notifications_without_delay(other_org_comment)
 
         get notifications_path(filter: :org, org_id: other_org.id)
@@ -501,14 +497,13 @@ RSpec.describe "NotificationsIndex" do
       let(:reaction) { create(:thumbsdown_reaction, user: user) }
       let(:like_reaction) { create(:reaction, user: user) }
 
-      it "allow sees thumbsdown category" do
+      it "renders for the trusted user receiving a thumbsdown but hides thumbsdown from other users",
+         :aggregate_failures do
         sign_in user
         Notification.send_reaction_notification_without_delay(reaction, user)
         get "/notifications"
         expect(response.body).to include("Notifications")
-      end
 
-      it "does not show notification" do
         other_user = create(:user)
         sign_in other_user
         Notification.send_reaction_notification_without_delay(reaction, other_user)
@@ -540,97 +535,64 @@ RSpec.describe "NotificationsIndex" do
       end
     end
 
-    context "when a user has a new badge notification w/o credits" do
-      before do
-        sign_in user
-        badge = create(:badge, credits_awarded: 0)
+    context "when a user has new badge notifications" do
+      before { sign_in user }
+
+      def award_badge(credits_awarded)
+        badge = create(:badge, credits_awarded: credits_awarded)
         badge_achievement = create(:badge_achievement, user: user, badge: badge)
         sidekiq_perform_enqueued_jobs(only: Notifications::NewBadgeAchievementWorker) do
           Notification.send_new_badge_achievement_notification(badge_achievement)
         end
+        badge_achievement
+      end
+
+      it "renders the badge's notification without credits, then information about credits", :aggregate_failures do
+        badge_achievement = award_badge(0)
         get "/notifications"
-      end
 
-      it "renders the correct badge's notification without credits", :aggregate_failures do
-        renders_title
-        renders_correct_message(user)
-        renders_correct_description
-        renders_visit_profile_button
-        expect(response.body).not_to include "new credits"
-      end
-
-      def renders_title
-        expect(response.body).to include Badge.first.title
-      end
-
-      def renders_correct_message(user)
-        expect(response.body).to include user.badge_achievements.first.rewarding_context_message
-      end
-
-      def renders_correct_description
-        expect(response.body).to include CGI.escapeHTML(Badge.first.description)
-      end
-
-      def renders_visit_profile_button
+        expect(response.body).to include badge_achievement.badge.title
+        expect(response.body).to include badge_achievement.rewarding_context_message
+        expect(response.body).to include CGI.escapeHTML(badge_achievement.badge.description)
         expect(response.body).to include "Visit your profile"
-      end
-    end
+        expect(response.body).not_to include "new credits"
 
-    context "when a user has a new badge notification with credits" do
-      before do
-        sign_in user
-        badge = create(:badge, credits_awarded: 11)
-        badge_achievement = create(:badge_achievement, user: user, badge: badge)
-        sidekiq_perform_enqueued_jobs(only: Notifications::NewBadgeAchievementWorker) do
-          Notification.send_new_badge_achievement_notification(badge_achievement)
-        end
+        award_badge(11)
         get "/notifications"
-      end
 
-      it "renders information about credits" do
         expect(response.body).to include "11 new credits"
       end
     end
 
-    context "when a user has a new comment mention notification" do
-      let(:user2)    { create(:user) }
-      let(:article)  { create(:article, user_id: user.id) }
+    context "when a user has new comment and article mention notifications" do
+      let(:user2) { create(:user) }
+      let(:own_article) { create(:article, user_id: user.id) }
       let(:comment) do
         create(
           :comment,
           user_id: user2.id,
-          commentable_id: article.id,
+          commentable_id: own_article.id,
           commentable_type: "Article",
           body_markdown: "@#{user.username}",
         )
       end
-      let(:mention) { create(:mention, mentionable: comment, user: user) }
-
-      before do
-        Notification.send_mention_notification_without_delay(mention)
-        sign_in user
-        get "/notifications"
-      end
-
-      it "renders the proper message" do
-        expect(response.body).to include "mentioned you in a comment"
-        renders_comments_html(comment)
-      end
-    end
-
-    context "when a user has a new article mention notification" do
-      let(:user2)    { create(:user) }
-      let(:article)  { create(:article, user_id: user2.id) }
-      let(:mention)  { create(:mention, mentionable: article, user: user) }
+      let(:comment_mention) { create(:mention, mentionable: comment, user: user) }
+      # A distinct author keeps the post mention's author-name assertion independent of the comment mention.
+      let(:article) { create(:article, user: create(:user)) }
+      let(:article_mention) { create(:mention, mentionable: article, user: user) }
 
       before do
         article.update!(body_markdown: "Hello, @#{user.username}!")
-        Notification.send_mention_notification_without_delay(mention)
+        Notification.send_mention_notification_without_delay(comment_mention)
+        Notification.send_mention_notification_without_delay(article_mention)
         sign_in user
         get "/notifications"
       end
 
-      it "renders the proper message" do
+      it "renders the proper message for each mention", :aggregate_failures do
+        expect(response.body).to include "mentioned you in a comment"
+        renders_comments_html(comment)
+
         expect(response.body).to include "mentioned you in a post"
         renders_article_path(article)
         renders_authors_name(article)
