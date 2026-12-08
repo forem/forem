@@ -2,6 +2,15 @@ module Admin
   class EventsController < Admin::ApplicationController
     layout "admin"
 
+    SHOW_PAGE_COLUMNS = %i[id title slug show_in_navigation template position created_at event_id].freeze
+    SHOW_BILLBOARD_COLUMNS = %i[
+      id name placement_area approved published render_mode isolate_content template processed_html
+    ].freeze
+    SHOW_RELATED_EVENT_COLUMNS = %i[
+      id title type_of published start_time end_time bg_color_hex event_name_slug event_variation_slug
+    ].freeze
+    SHOW_SIGNUP_USER_COLUMNS = %i[id name username profile_image].freeze
+
     before_action :set_event, only: %i[show edit update destroy]
 
     def index
@@ -23,9 +32,12 @@ module Admin
     end
 
     def show
-      @event_signups = @event.event_signups.includes(:user).order(created_at: :desc).page(params[:page]).per(50)
-      @child_memberships = @event.child_event_memberships.ordered.includes(:child_event).to_a
-      @parent_memberships = @event.parent_event_memberships.ordered.includes(:parent_event).to_a
+      load_show_event_signups
+      load_show_memberships
+      load_show_pages
+      load_show_organization
+      @event_billboards = @event.billboards.select(*SHOW_BILLBOARD_COLUMNS).to_a
+      @tagged_articles_count = @event.articles.count
       @available_sub_events = available_sub_event_candidates(@event)
     end
 
@@ -152,6 +164,50 @@ module Admin
         .where.not(id: excluded_ids)
         .order(start_time: :desc, title: :asc)
         .to_a
+    end
+
+    def load_show_event_signups
+      @event_signups = @event.event_signups.order(created_at: :desc).page(params[:page]).per(50).load
+      return if @event_signups.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: @event_signups,
+        associations: :user,
+        scope: User.select(*SHOW_SIGNUP_USER_COLUMNS),
+      ).call
+    end
+
+    def load_show_memberships
+      @child_memberships = @event.child_event_memberships.ordered.to_a
+      @parent_memberships = @event.parent_event_memberships.ordered.to_a
+      event_scope = Event.select(*SHOW_RELATED_EVENT_COLUMNS)
+
+      if @child_memberships.any?
+        ActiveRecord::Associations::Preloader.new(
+          records: @child_memberships, associations: :child_event, scope: event_scope,
+        ).call
+      end
+      return if @parent_memberships.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: @parent_memberships, associations: :parent_event, scope: event_scope,
+      ).call
+    end
+
+    def load_show_pages
+      pages = @event.pages.select(*SHOW_PAGE_COLUMNS).order(:position, :created_at, :id).to_a
+      embed_pages, @event_markdown_pages = pages.partition(&:embed_html?)
+      @event_embed_pages = embed_pages.sort_by { |page| [page.created_at, page.id] }
+    end
+
+    def load_show_organization
+      return if @event.organization_id.blank?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: [@event],
+        associations: :organization,
+        scope: Organization.select(:id, :name, :slug),
+      ).call
     end
 
     def extract_parent_event_ids
