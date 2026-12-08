@@ -52,11 +52,20 @@ class StoriesController < ApplicationController
     "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
     retryable: true,
   ).as("author_is_spam")
+  # Project the author's brand_color1 onto the article lookup so _sticky_nav can compute
+  # sidebar colors without eager-loading the full users_settings row on every article show.
+  AUTHOR_BRAND_COLOR_PROJECTION = Arel.sql(
+    "(SELECT users_settings.brand_color1 FROM users_settings " \
+    "WHERE users_settings.user_id = articles.user_id LIMIT 1)",
+    retryable: true,
+  ).as("author_brand_color1")
   ARTICLE_SHOW_PROJECTIONS = [
     LONG_MARKDOWN_PROJECTION,
     HAS_DISCUSSION_LOCK_PROJECTION,
     HAS_CONTEXT_NOTES_PROJECTION,
     AUTHOR_IS_SPAM_PROJECTION,
+    AUTHOR_BRAND_COLOR_PROJECTION,
+    BillboardsController::ADJACENT_SPONSORS_PERMITTED,
   ].freeze
   UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
@@ -88,7 +97,7 @@ class StoriesController < ApplicationController
     not_found unless @organization
     not_found if params[:org_slug].present? && params[:org_slug] != @organization.slug
 
-    @article = Article.includes(user: %i[profile setting])
+    @article = Article.includes(user: :profile)
       .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
       .find_by(slug: params[:slug], organization_id: @organization.id)&.decorate
     if @article
@@ -117,7 +126,7 @@ class StoriesController < ApplicationController
     path = "/#{params[:username].downcase}/#{params[:slug]}"
     # Story cards still need the serialized author/organization snapshots.
     # The page never reads the embedding or search document, so skip those payloads.
-    if (@article = Article.includes(:organization, user: %i[profile setting])
+    if (@article = Article.includes(:organization, user: :profile)
         .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
         .find_by(path: path)&.decorate)
       handle_article_show
@@ -627,6 +636,7 @@ class StoriesController < ApplicationController
     @discussion_lock = resolve_article_discussion_lock(@article)
     @user = @article.user
     @organization = @article.organization
+    @actor_colors = resolve_article_actor_colors(@article)
     @comments_order = fetch_sort_order
 
     @comments_count = Comments::Count.call(@article)
@@ -1159,5 +1169,20 @@ class StoriesController < ApplicationController
     return ActiveModel::Type::Boolean.new.cast(record[:author_is_spam]) if record.has_attribute?(:author_is_spam)
 
     article.user.spam?
+  end
+
+  def resolve_article_actor_colors(article)
+    return article.organization.decorate.enriched_colors if article.organization
+
+    record = article.object
+    return article.user.decorate.enriched_colors unless record.has_attribute?(:author_brand_color1)
+
+    brand_color1 = record[:author_brand_color1]
+    if brand_color1.blank?
+      assigned = article.user.decorate.assigned_color
+      { bg: assigned[:bg], text: assigned[:text] }
+    else
+      { bg: brand_color1, text: "#ffffff" }
+    end
   end
 end

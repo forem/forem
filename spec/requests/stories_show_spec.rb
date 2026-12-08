@@ -249,7 +249,7 @@ RSpec.describe "StoriesShow" do
     it "handles invalid slug characters" do
       path = article.path
       relation = instance_double(ActiveRecord::Relation)
-      allow(Article).to receive(:includes).with(:organization, user: %i[profile setting]).and_return(relation)
+      allow(Article).to receive(:includes).with(:organization, user: :profile).and_return(relation)
       excluded_columns = %w[body_markdown semantic_embedding reading_list_document]
       selected_columns = Article.column_names - excluded_columns
       allow(relation).to receive(:select).with(*selected_columns, *StoriesController::ARTICLE_SHOW_PROJECTIONS)
@@ -612,6 +612,53 @@ RSpec.describe "StoriesShow" do
       get article.path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("c-indicator--danger")
+    end
+
+    it "projects author brand_color1 and adjacent_sponsors_permitted without a separate users_settings query",
+       :aggregate_failures do
+      BillboardPlacementAreaConfig.create!(placement_area: "post_comments", fully_cached: true)
+      user.setting.update_column(:brand_color1, "#123456")
+
+      setting_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        setting_queries << payload[:sql] if payload[:sql].include?('FROM "users_settings"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      expected_custom = Color::CompareHex.new(["#123456", "#ffffff"]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_custom};")
+      expect(response.body).to include("\"#{billboard_path(placement_area: :post_comments)}\"")
+
+      user.setting.update_columns(brand_color1: "", permit_adjacent_sponsors: false)
+      setting_queries.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      assigned = user.decorate.assigned_color
+      expected_fallback = Color::CompareHex.new([assigned[:bg], assigned[:text]]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_fallback};")
+      opted_out_url = article_billboard_path(
+        username: article.username,
+        slug: article.slug,
+        placement_area: :post_comments,
+      )
+      expect(response.body).to include("\"#{opted_out_url}\"")
+
+      org_article = create(:article, user: user, organization: org)
+      setting_queries.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get org_article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      org_colors = org.decorate.enriched_colors
+      expected_org = Color::CompareHex.new([org_colors[:bg], org_colors[:text]]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_org};")
     end
   end
 
