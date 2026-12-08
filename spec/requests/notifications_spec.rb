@@ -796,5 +796,60 @@ RSpec.describe "NotificationsIndex" do
         expect(notifications.map(&:id)).to eq([older.id])
       end
     end
+
+    context "with fragment caching enabled" do
+      let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+
+      around do |example|
+        original_caching = ActionController::Base.perform_caching
+        original_store = ActionController::Base.cache_store
+        ActionController::Base.perform_caching = true
+        ActionController::Base.cache_store = memory_store
+        example.run
+      ensure
+        ActionController::Base.perform_caching = original_caching
+        ActionController::Base.cache_store = original_store
+      end
+
+      it "scopes article preview and comment box fragment caches per viewer", :aggregate_failures do
+        author = create(:user)
+        super_admin = create(:user, :super_admin, :trusted)
+        regular_viewer = create(:user)
+
+        published_article = create(:article, user: author)
+        commenter = create(:user)
+        comment = create(:comment, user: commenter, commentable: published_article)
+
+        create(:notification, user: regular_viewer, notifiable: published_article, action: "Published",
+                              json_data: {
+                                "user" => Notifications.user_data(author),
+                                "article" => Notifications.article_data(published_article)
+                              })
+        create(:notification, user: regular_viewer, notifiable: comment, action: nil,
+                              json_data: {
+                                "user" => Notifications.user_data(commenter),
+                                "comment" => Notifications.comment_data(comment)
+                              })
+
+        # super_admin has reacted to the article and replied to the comment, whereas regular_viewer has not.
+        # Viewing /notifications?username=regular_viewer sets @user = regular_viewer so @last_user_reaction
+        # and @last_user_comment are identical across both requests; only current_user differs.
+        create(:reaction, user: super_admin, reactable: published_article, category: "like")
+        admin_reply = create(:comment, user: super_admin, commentable: published_article, parent: comment)
+
+        sign_in super_admin
+        get "/notifications", params: { username: regular_viewer.username }
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("reaction-button reacted")
+        expect(response.body).to include(admin_reply.path)
+        sign_out super_admin
+
+        sign_in regular_viewer
+        get "/notifications"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("reaction-button reacted")
+        expect(response.body).not_to include(admin_reply.path)
+      end
+    end
   end
 end

@@ -1,4 +1,4 @@
-<% cache "comment-box-#{@last_user_reaction}-#{@last_user_comment}-#{subscription_status_indicator}-#{notification.comment_updated_at}-#{notification.comment_id}" do %>
+<% cache "comment-box-#{current_user.id}-#{context}-#{current_user.has_trusted_role?}-#{@last_user_reaction}-#{@last_user_comment}-#{subscription_status_indicator}-#{notification.comment_updated_at}-#{notification.comment_id}" do %>
   <% if notification.commentable %>
     <% if notification.comment_depth > 0 %>
       <h3>
@@ -49,7 +49,7 @@
             </span>
           </button>
 
-          <% cache "comment-box-comment-reply-#{@last_user_comment}-#{notification.comment_updated_at}-#{notification.comment_id}" do %>
+          <% cache "comment-box-comment-reply-#{current_user.id}-#{@last_user_comment}-#{notification.comment_updated_at}-#{notification.comment_id}" do %>
             <% reply = notification.comment_reply_for(current_user) %>
             <% if reply %>
               <a class="crayons-btn crayons-btn--ghost crayons-btn--s crayons-btn--icon-left mr-1 inline-flex reaction-comment reacted" href="<%= reply.path %>" aria-label="<%= t("views.comments.footer.reply.done") %>">

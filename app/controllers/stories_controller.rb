@@ -232,11 +232,7 @@ class StoriesController < ApplicationController
     elsif (@organization = Organization.find_by(slug: params[:username]))
       handle_organization_index
     elsif (@page = Page.non_embed_html.find_by(slug: params[:username], is_top_level_path: true))
-      if FeatureFlag.accessible?(@page.feature_flag_name, current_user)
-        handle_page_display
-      else
-        not_found
-      end
+      handle_page_display
     elsif (@podcast = Podcast.available.find_by(slug: params[:username]))
       handle_podcast_index
     else
@@ -246,6 +242,11 @@ class StoriesController < ApplicationController
 
   def handle_page_display
     not_found if @page.embed_html?
+    if FeatureFlag.exist?(@page.feature_flag_name)
+      unset_cache_control_headers
+      response.headers["Cache-Control"] = "private, no-store"
+      return render_private_not_found unless FeatureFlag.accessible?(@page.feature_flag_name, current_user)
+    end
     set_surrogate_key_header "show-page-#{@page.slug}", @page.organization&.record_key
 
     redirect_page_if_different_subforem
@@ -591,6 +592,10 @@ class StoriesController < ApplicationController
     elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
       base_relation = Articles::Feeds::Latest.call(minimum_score: Settings::UserExperience.home_feed_minimum_score, page: @page)
       score_minimum = Settings::UserExperience.index_minimum_score
+      if signed_in_feed
+        unset_cache_control_headers
+        response.headers["Cache-Control"] = "private, no-store"
+      end
       author_id = (signed_in_feed ? current_user&.id : nil) || -1
       @stories = base_relation.where("articles.score >= ? OR articles.user_id = ?", score_minimum, author_id)
     else
