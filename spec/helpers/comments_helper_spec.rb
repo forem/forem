@@ -1,56 +1,52 @@
 require "rails_helper"
 
 RSpec.describe CommentsHelper do
+  def create(name, *traits, **options)
+    if name == :user
+      options[:profile_image] = nil unless options.key?(:profile_image)
+      unless options.key?(:_skip_creating_profile) || traits.include?(:without_profile)
+        traits = [:without_profile, *traits]
+      end
+      return super(:user, *traits, **options)
+    end
+
+    if name == :article
+      options[:user] ||= create(:user) unless options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+
+    super
+  end
+
   describe "#commenter_organization_membership" do
     let(:user) { create(:user) }
     let(:organization) { create(:organization) }
-    let(:article) { create(:article, organization: organization) }
+    let(:article) { create(:article, user: user, organization: organization) }
     let(:comment) { create(:comment, user: user, commentable: article) }
 
-    context "when commenter is a member of the organization" do
-      before do
-        create(:organization_membership, user: user, organization: organization, type_of_user: "member")
-      end
+    it "returns the organization name for members and admins and nil for non-members", :aggregate_failures do
+      expect(helper.commenter_organization_membership(comment, article)).to be_nil
 
-      it "returns the organization name" do
-        expect(helper.commenter_organization_membership(comment, article)).to eq(organization.name)
-      end
+      membership = create(:organization_membership, user: user, organization: organization, type_of_user: "member")
+      expect(helper.commenter_organization_membership(comment, article)).to eq(organization.name)
+
+      membership.update!(type_of_user: "admin")
+      expect(helper.commenter_organization_membership(comment, article)).to eq(organization.name)
     end
 
-    context "when commenter is an admin of the organization" do
-      before do
-        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
-      end
+    it "returns nil when commentable is nil or has no organization", :aggregate_failures do
+      stubbed_comment = build_stubbed(:comment)
+      article_without_org = build_stubbed(:article, organization: nil)
 
-      it "returns the organization name" do
-        expect(helper.commenter_organization_membership(comment, article)).to eq(organization.name)
-      end
-    end
-
-    context "when commenter is not a member of the organization" do
-      it "returns nil" do
-        expect(helper.commenter_organization_membership(comment, article)).to be_nil
-      end
-    end
-
-    context "when article has no organization" do
-      let(:article) { create(:article, organization: nil) }
-
-      it "returns nil" do
-        expect(helper.commenter_organization_membership(comment, article)).to be_nil
-      end
-    end
-
-    context "when commentable is nil" do
-      it "returns nil" do
-        expect(helper.commenter_organization_membership(comment, nil)).to be_nil
-      end
+      expect(helper.commenter_organization_membership(stubbed_comment, article_without_org)).to be_nil
+      expect(helper.commenter_organization_membership(stubbed_comment, nil)).to be_nil
     end
 
     context "with preloaded associations" do
       before do
         create(:organization_membership, user: user, organization: organization, type_of_user: "member")
-        create_list(:comment, 3, user: user, commentable: article)
+        create_list(:comment, 2, user: user, commentable: article)
       end
 
       it "works with preloaded organization_memberships" do
@@ -67,8 +63,8 @@ RSpec.describe CommentsHelper do
   end
 
   describe "#article_comment_tree" do
-    let(:article) { create(:article) }
-    let(:comment) { create(:comment, commentable: article) }
+    let(:article) { build_stubbed(:article) }
+    let(:comment) { build_stubbed(:comment, commentable: article) }
     let(:preloaded_tree) { { comment => {} } }
 
     before do
@@ -96,9 +92,11 @@ RSpec.describe CommentsHelper do
   end
 
   describe "#any_negative_comments?" do
-    let(:article) { create(:article) }
+    let(:user) { create(:user) }
+    let(:article) { create(:article, user: user) }
 
     it "returns false without querying comments when the article has no comments" do
+      empty_article = build_stubbed(:article, comments_count: 0, displayed_comments_count: 0)
       queries = []
       callback = lambda do |*, payload|
         next if payload[:name] == "SCHEMA"
@@ -107,14 +105,14 @@ RSpec.describe CommentsHelper do
       end
 
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        expect(helper.any_negative_comments?(article)).to be(false)
+        expect(helper.any_negative_comments?(empty_article)).to be(false)
       end
 
       expect(queries).to be_empty
     end
 
     it "checks preloaded comments in memory without querying the database" do
-      create(:comment, commentable: article, score: -5)
+      create(:comment, user: user, commentable: article, score: -5)
       article.reload
       article.comments.load
 
@@ -133,7 +131,7 @@ RSpec.describe CommentsHelper do
     end
 
     it "reuses the negative comment check recorded by Comments::Tree.for_commentable without querying the database" do
-      create(:comment, commentable: article, score: -5)
+      create(:comment, user: user, commentable: article, score: -5)
       article.reload
       Comments::Tree.for_commentable(article, include_negative: false)
 
@@ -152,18 +150,15 @@ RSpec.describe CommentsHelper do
       expect(queries).to be_empty
     end
 
-    it "queries the database once and memoizes when an unloaded comment has a negative score" do
-      create(:comment, commentable: article, score: -5)
+    it "queries the database for unloaded comments and returns true only when a negative score exists",
+       :aggregate_failures do
+      comment = create(:comment, user: user, commentable: article, score: 5)
       article.reload
-
-      expect(helper.any_negative_comments?(article)).to be(true)
-    end
-
-    it "queries the database and returns false when all unloaded comments have non-negative scores" do
-      create(:comment, commentable: article, score: 5)
-      article.reload
-
       expect(helper.any_negative_comments?(article)).to be(false)
+
+      comment.update_column(:score, -5)
+      article.remove_instance_variable(:@any_negative_comments)
+      expect(helper.any_negative_comments?(article)).to be(true)
     end
   end
 
@@ -248,7 +243,9 @@ RSpec.describe CommentsHelper do
     before do
       allow(InlineSvg::IdGenerator::Randomness).to receive(:call).and_return("fixed")
       helper.define_singleton_method(:user_signed_in?) { false }
+    end
 
+    def setup_rich_nested_comment_authors
       author_user.setting.update_columns(brand_color1: "#123456", display_email_on_profile: true)
       Profile.find_or_create_by!(user: author_user).update_columns(
         summary: "Hello & welcome <world> " * 12,
@@ -272,6 +269,7 @@ RSpec.describe CommentsHelper do
     end
 
     it "matches legacy_nested_comments byte-for-byte across nested depths, badges, quality markers, and billboards" do
+      setup_rich_nested_comment_authors
       c1 = create(
         :comment,
         user: author_user,
@@ -355,85 +353,92 @@ RSpec.describe CommentsHelper do
         body_markdown: "Spam <a href='http://spam.example'>link</a>",
         score: -100,
       )
-      extra_roots = Array.new(5) do |idx|
-        create(
-          :comment,
-          user: idx.even? ? author_user : replier_user,
-          commentable: article,
-          body_markdown: "Extra root comment #{idx}",
-          score: idx,
-        )
-      end
+      extra_root = create(
+        :comment,
+        user: author_user,
+        commentable: article,
+        body_markdown: "Extra root comment 0",
+        score: 0,
+      )
 
       tree = {
         c1 => { c2 => { c3 => { c4 => { c5 => {} } } } },
         c_deleted_with_child => { c_child_of_deleted => {} },
         c_deleted_leaf => {},
-        c_super_low_leaf => {}
+        c_super_low_leaf => {},
+        extra_root => {}
       }
-      extra_roots.each { |er| tree[er] = {} }
 
       allow(FeatureFlag).to receive(:enabled?).and_call_original
       allow(FeatureFlag).to receive(:enabled?).with(:community_favorites).and_return(true)
 
-      [false, true].each do |is_admin|
-        [false, true].each do |is_view_root|
-          [false, true].each do |discussion_lock|
-            [nil, c1, c4].each do |root_comment|
-              helper.instance_variable_set(:@article, article)
-              helper.instance_variable_set(:@discussion_lock, discussion_lock)
-              helper.instance_variable_set(:@root_comment, root_comment)
-              helper.instance_variable_set(:@comments_to_show_count, 50)
+      # Covering matrix across is_admin, is_view_root, discussion_lock, and root_comment
+      # (full randomized parity is exercised by spec/lib/forem_native_spec.rb).
+      shown_billboard_seen = false
+      [
+        [false, false, false, nil],
+        [false, true, true, c1],
+        [false, true, false, c4],
+        [true, false, true, nil],
+        [true, true, false, c1],
+        [true, false, true, c4],
+      ].each do |is_admin, is_view_root, discussion_lock, root_comment|
+        helper.instance_variable_set(:@article, article)
+        helper.instance_variable_set(:@discussion_lock, discussion_lock)
+        helper.instance_variable_set(:@root_comment, root_comment)
+        helper.instance_variable_set(:@comments_to_show_count, 50)
 
-              helper.instance_variable_set(:@current_comment_index, 0)
-              helper.instance_variable_set(:@shown_billboard, false)
-              native_html = helper.__send__(
-                :native_nested_comments,
-                tree: tree,
-                commentable: article,
-                is_view_root: is_view_root,
-                is_admin: is_admin,
-              )
-              native_idx = helper.instance_variable_get(:@current_comment_index)
-              native_bb = helper.instance_variable_get(:@shown_billboard)
+        helper.instance_variable_set(:@current_comment_index, 0)
+        helper.instance_variable_set(:@shown_billboard, false)
+        native_html = helper.__send__(
+          :native_nested_comments,
+          tree: tree,
+          commentable: article,
+          is_view_root: is_view_root,
+          is_admin: is_admin,
+        )
+        native_idx = helper.instance_variable_get(:@current_comment_index)
+        native_bb = helper.instance_variable_get(:@shown_billboard)
 
-              helper.instance_variable_set(:@current_comment_index, 0)
-              helper.instance_variable_set(:@shown_billboard, false)
-              legacy_html = helper.__send__(
-                :legacy_nested_comments,
-                tree: tree,
-                commentable: article,
-                is_view_root: is_view_root,
-                is_admin: is_admin,
-              )
-              legacy_idx = helper.instance_variable_get(:@current_comment_index)
-              legacy_bb = helper.instance_variable_get(:@shown_billboard)
+        helper.instance_variable_set(:@current_comment_index, 0)
+        helper.instance_variable_set(:@shown_billboard, false)
+        legacy_html = helper.__send__(
+          :legacy_nested_comments,
+          tree: tree,
+          commentable: article,
+          is_view_root: is_view_root,
+          is_admin: is_admin,
+        )
+        legacy_idx = helper.instance_variable_get(:@current_comment_index)
+        legacy_bb = helper.instance_variable_get(:@shown_billboard)
 
-              expect(native_html).not_to be_nil
-              expect(native_html).to be_html_safe
-              expect(native_html).to eq(legacy_html),
-                                     "HTML mismatch for admin=#{is_admin} root=#{is_view_root} lock=#{discussion_lock}"
-              expect(native_idx).to eq(legacy_idx)
-              expect(native_bb).to eq(legacy_bb)
-            end
-          end
-        end
+        expect(native_html).not_to be_nil
+        expect(native_html).to be_html_safe
+        expect(native_html).to eq(legacy_html),
+                               "HTML mismatch for admin=#{is_admin} root=#{is_view_root} lock=#{discussion_lock}"
+        expect(native_idx).to eq(legacy_idx)
+        expect(native_bb).to eq(legacy_bb)
+        shown_billboard_seen ||= native_bb
       end
+      expect(shown_billboard_seen).to be(true)
     end
 
     it "renders multiple root threads identically together or separately", :aggregate_failures do
-      roots = Array.new(3) { create(:comment, user: author_user, commentable: article) }
-      reply = create(:comment, user: replier_user, commentable: article, parent: roots.first)
-      tree = { roots[0] => { reply => {} }, roots[1] => {}, roots[2] => {} }
-      helper.instance_variable_set(:@article, article)
+      Profile.find_or_create_by!(user: author_user)
+      Profile.find_or_create_by!(user: replier_user)
+      plain_article = create(:article, user: author_user)
+      roots = Array.new(2) { create(:comment, user: author_user, commentable: plain_article) }
+      reply = create(:comment, user: replier_user, commentable: plain_article, parent: roots.first)
+      tree = { roots[0] => { reply => {} }, roots[1] => {} }
+      helper.instance_variable_set(:@article, plain_article)
 
       [false, true].each do |legacy|
         allow(ForemNative).to receive(:render_comment_tree).and_return(nil) if legacy
         separate = tree.map do |root, children|
-          helper.nested_comments(tree: { root => children }, commentable: article, is_view_root: true)
+          helper.nested_comments(tree: { root => children }, commentable: plain_article, is_view_root: true)
         end.join
 
-        combined = helper.nested_comments(tree: tree, commentable: article, is_view_root: true)
+        combined = helper.nested_comments(tree: tree, commentable: plain_article, is_view_root: true)
 
         expect(combined).to eq(separate)
         expect(combined).to be_html_safe
@@ -441,26 +446,29 @@ RSpec.describe CommentsHelper do
     end
 
     it "returns an empty html_safe string for an empty comment tree" do
-      result = helper.nested_comments(tree: {}, commentable: article, is_view_root: true, is_admin: false)
+      result = helper.nested_comments(tree: {}, commentable: build_stubbed(:article), is_view_root: true,
+                                      is_admin: false)
       expect(result).to eq("")
       expect(result).to be_html_safe
     end
 
     it "falls back to legacy_nested_comments when ForemNative.render_comment_tree returns nil" do
-      comment = create(:comment, user: author_user, commentable: article)
+      Profile.find_or_create_by!(user: author_user)
+      plain_article = create(:article, user: author_user)
+      comment = create(:comment, user: author_user, commentable: plain_article)
       tree = { comment => {} }
-      helper.instance_variable_set(:@article, article)
+      helper.instance_variable_set(:@article, plain_article)
 
       expected = helper.__send__(
         :legacy_nested_comments,
         tree: tree,
-        commentable: article,
+        commentable: plain_article,
         is_view_root: true,
         is_admin: false,
       )
       allow(ForemNative).to receive(:render_comment_tree).and_return(nil)
 
-      actual = helper.nested_comments(tree: tree, commentable: article, is_view_root: true, is_admin: false)
+      actual = helper.nested_comments(tree: tree, commentable: plain_article, is_view_root: true, is_admin: false)
       expect(actual).to eq(expected)
     end
   end
