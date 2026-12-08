@@ -46,6 +46,7 @@ namespace :followers do
   get :organizations
 end
 resources :readinglist, only: [:index]
+get "/notifications/count", to: "notifications#count"
 
 get "/analytics/totals", to: "analytics#totals"
 get "/analytics/historical", to: "analytics#historical"
