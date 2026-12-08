@@ -5,31 +5,51 @@ RSpec.describe Ai::Embedding do
     let(:api_key) { "fake_key" }
     let(:text) { "hello world" }
     let(:service) { described_class.new(api_key: api_key) }
+    let(:endpoint) { "https://openrouter.ai/api/v1/embeddings" }
 
-    it "calls the Gemini embedContent API and returns embedding values" do
-      stub_request(:post, "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent?key=fake_key")
+    it "calls the OpenRouter embeddings API and returns embedding values" do
+      stub_request(:post, endpoint)
         .with(
+          headers: { "Authorization" => "Bearer fake_key" },
           body: hash_including(
-            model: "models/gemini-embedding-2",
-            content: { parts: [{ text: text }] },
-            outputDimensionality: 768,
-            taskType: "RETRIEVAL_DOCUMENT"
-          )
+            model: "google/gemini-embedding-2",
+            input: text,
+            dimensions: 768,
+            input_type: "search_document",
+          ),
         )
         .to_return(
           status: 200,
-          body: { embedding: { values: [0.1, 0.2, 0.3] } }.to_json,
-          headers: { 'Content-Type' => 'application/json' }
+          body: { data: [{ embedding: [0.1, 0.2, 0.3] }], usage: { prompt_tokens: 2, total_tokens: 2 } }.to_json,
+          headers: { "Content-Type" => "application/json" },
         )
 
       expect(service.call(text)).to eq([0.1, 0.2, 0.3])
+      expect(AiAudit.last.prompt_token_count).to eq(2)
+    end
+
+    it "sends query embeddings with the search_query input type" do
+      stub_request(:post, endpoint)
+        .with(body: hash_including(input_type: "search_query"))
+        .to_return(status: 200, body: { data: [{ embedding: [0.4] }] }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      expect(service.call(text, task_type: "RETRIEVAL_QUERY")).to eq([0.4])
     end
 
     it "raises an error on failure" do
-      stub_request(:post, "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent?key=fake_key")
-        .to_return(status: 400, body: { error: { message: "Bad Request" } }.to_json, headers: { 'Content-Type' => 'application/json' })
+      stub_request(:post, endpoint)
+        .to_return(status: 400, body: { error: { message: "Bad Request" } }.to_json,
+                   headers: { "Content-Type" => "application/json" })
 
       expect { service.call(text) }.to raise_error(/API Error: 400 - Bad Request/)
+    end
+
+    it "raises when the response has no embedding" do
+      stub_request(:post, endpoint)
+        .to_return(status: 200, body: { data: [] }.to_json, headers: { "Content-Type" => "application/json" })
+
+      expect { service.call(text) }.to raise_error(/"embedding" key not found/)
     end
 
     it "forwards an explicit timeout option to HTTParty options" do

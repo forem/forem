@@ -1,15 +1,17 @@
 module Ai
-  # A base class for interacting with the Google Gemini API using HTTParty.
+  # A base class for calling Google's Gemini models through OpenRouter's Chat Completions API
+  # (https://openrouter.ai/docs/api_reference/overview) using HTTParty.
   class Base
     include HTTParty
-    base_uri "https://generativelanguage.googleapis.com/v1beta"
-    DEFAULT_MODEL = ENV.fetch("GEMINI_API_MODEL", "gemini-2.5-pro").freeze
-    DEFAULT_LITE_MODEL = ENV.fetch("GEMINI_API_LITE_MODEL", "gemini-3.1-flash-lite-preview").freeze
-    DEFAULT_KEY = ENV["GEMINI_API_KEY"].freeze
+    base_uri "https://openrouter.ai/api/v1"
+    # OpenRouter serves no endpoint for gemini-2.5-pro, the previous default.
+    DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "google/gemini-3.1-pro-preview").freeze
+    DEFAULT_LITE_MODEL = ENV.fetch("OPENROUTER_LITE_MODEL", "google/gemini-3.1-flash-lite-preview").freeze
+    DEFAULT_KEY = ENV["OPENROUTER_API_KEY"].freeze
     attr_reader :model, :last_response
 
-    # Gemini refused the prompt because its content is prohibited (promptFeedback.blockReason
-    # PROHIBITED_CONTENT). Spam checks treat this as a clear violation.
+    # Gemini refused the prompt because its content is prohibited (Google's PROHIBITED_CONTENT
+    # block reason). Spam checks treat this as a clear violation.
     class ProhibitedContentError < StandardError; end
 
     def initialize(api_key: DEFAULT_KEY, model: DEFAULT_MODEL, wrapper: nil, affected_user: nil, affected_content: nil,
@@ -23,23 +25,19 @@ module Ai
       @affected_content = affected_content
       @options = {
         headers: {
-          "Content-Type" => "application/json"
+          "Authorization" => "Bearer #{api_key}",
+          "Content-Type" => "application/json",
+          "X-Title" => "Forem"
         }
       }
       @options[:timeout] = timeout if timeout
     end
 
     def call(prompt, retry_count: 0, response_mime_type: nil)
-      api_url = "/models/#{@model}:generateContent?key=#{@api_key}"
-      body = {
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }]
-      }
+      api_url = "/chat/completions"
+      body = { model: @model, messages: [{ role: "user", content: prompt }] }
 
-      body[:generationConfig] = { responseMimeType: response_mime_type } if response_mime_type
+      body[:response_format] = { type: "json_object" } if response_mime_type == "application/json"
 
       @options[:body] = body.to_json
 
@@ -67,9 +65,11 @@ module Ai
     private
 
     def log_audit(retry_count: 0, latency_ms: nil, status_code: nil, error_message: nil)
-      prompt_tokens = @last_response&.parsed_response&.dig("usageMetadata", "promptTokenCount")
-      candidates_tokens = @last_response&.parsed_response&.dig("usageMetadata", "candidatesTokenCount")
-      total_tokens = @last_response&.parsed_response&.dig("usageMetadata", "totalTokenCount")
+      usage = @last_response&.parsed_response
+      usage = usage.is_a?(Hash) ? usage["usage"] : nil
+      prompt_tokens = usage&.dig("prompt_tokens")
+      candidates_tokens = usage&.dig("completion_tokens")
+      total_tokens = usage&.dig("total_tokens")
 
       AiAudit.create!(
         ai_model: @model,
@@ -97,22 +97,35 @@ module Ai
     end
 
     def handle_response(response)
-      unless response.success?
-        error_info = response.parsed_response["error"] || { "message" => "Unknown API Error" }
-        raise "API Error: #{response.code} - #{error_info['message']}"
-      end
+      raise_api_error(response) unless response.success?
 
       parsed_response = response.parsed_response
-      # Only the prompt-level block says the input itself was prohibited.
-      if parsed_response.dig("promptFeedback", "blockReason") == "PROHIBITED_CONTENT"
-        raise ProhibitedContentError, "Gemini blocked the prompt as PROHIBITED_CONTENT"
+      unless parsed_response.is_a?(Hash) && parsed_response.key?("choices")
+        raise 'Malformed response: "choices" key not found.'
       end
-      raise 'Malformed response: "candidates" key not found.' unless parsed_response.key?("candidates")
 
-      candidate = parsed_response["candidates"].first
-      raise "No candidates received from the API." unless candidate
+      choice = parsed_response["choices"].first
+      raise "No choices received from the API." unless choice
 
-      candidate.dig("content", "parts", 0, "text")
+      choice.dig("message", "content")
+    end
+
+    def raise_api_error(response)
+      parsed = response.parsed_response
+      error_info = (parsed.is_a?(Hash) && parsed["error"]) || { "message" => "Unknown API Error" }
+      raise ProhibitedContentError, "Gemini blocked the prompt as PROHIBITED_CONTENT" if prohibited_content?(error_info)
+
+      raise "API Error: #{response.code} - #{error_info['message']}"
+    end
+
+    # OpenRouter reports every policy block as a 403 content_policy_violation and keeps Google's
+    # own reason in metadata.provider_code and metadata.raw. Only a PROHIBITED_CONTENT block means
+    # the input itself was prohibited; SAFETY and other blocks stay ordinary errors, as before.
+    def prohibited_content?(error_info)
+      metadata = error_info["metadata"]
+      return false unless metadata.is_a?(Hash) && metadata["error_type"] == "content_policy_violation"
+
+      [metadata["provider_code"], metadata["raw"]].to_s.include?("PROHIBITED_CONTENT")
     end
   end
 end

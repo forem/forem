@@ -2,31 +2,47 @@ require "rails_helper"
 
 RSpec.describe Ai::Base do
   describe "default models" do
-    it "exposes the lite Gemini model default" do
-      expect(described_class::DEFAULT_LITE_MODEL).to eq(ENV.fetch("GEMINI_API_LITE_MODEL",
-                                                                  "gemini-3.1-flash-lite-preview"))
+    it "exposes OpenRouter's Gemini model defaults" do
+      expect(described_class::DEFAULT_MODEL).to eq(ENV.fetch("OPENROUTER_MODEL", "google/gemini-3.1-pro-preview"))
+      expect(described_class::DEFAULT_LITE_MODEL).to eq(ENV.fetch("OPENROUTER_LITE_MODEL",
+                                                                  "google/gemini-3.1-flash-lite-preview"))
     end
   end
 
   describe "#call" do
     let(:api_key) { "test_api_key" }
-    let(:model) { "gemini-1.5-pro" }
+    let(:model) { "google/gemini-3.1-pro-preview" }
     let(:client) { described_class.new(api_key: api_key, model: model) }
     let(:prompt) { "Hello world" }
     let(:mock_response) do
-      instance_double(HTTParty::Response, success?: true,
-                                          parsed_response: { "candidates" => [{ "content" => { "parts" => [{ "text" => "Hello there" }] } }], "usageMetadata" => { "promptTokenCount" => 3, "candidatesTokenCount" => 2, "totalTokenCount" => 5 } }, code: 200, body: '{"candidates":[{"content":{"parts":[{"text":"Hello there"}]}}]}')
+      instance_double(HTTParty::Response,
+                      success?: true, code: 200,
+                      parsed_response: {
+                        "choices" => [{ "message" => { "role" => "assistant", "content" => "Hello there" } }],
+                        "usage" => { "prompt_tokens" => 3, "completion_tokens" => 2, "total_tokens" => 5 }
+                      })
     end
 
     before do
       allow(described_class).to receive(:post).and_return(mock_response)
     end
 
-    it "makes a POST request to the Gemini API" do
-      client.call(prompt)
+    it "posts the prompt to OpenRouter's chat completions API and returns the reply" do
+      expect(client.call(prompt)).to eq("Hello there")
       expect(described_class).to have_received(:post).with(
-        "/models/#{model}:generateContent?key=#{api_key}",
-        hash_including(body: { contents: [{ parts: [{ text: prompt }] }] }.to_json),
+        "/chat/completions",
+        hash_including(
+          body: { model: model, messages: [{ role: "user", content: prompt }] }.to_json,
+          headers: hash_including("Authorization" => "Bearer #{api_key}"),
+        ),
+      )
+    end
+
+    it "asks for a JSON object reply when given the JSON mime type" do
+      client.call(prompt, response_mime_type: "application/json")
+      expect(described_class).to have_received(:post).with(
+        "/chat/completions",
+        hash_including(body: a_string_including('"response_format":{"type":"json_object"}')),
       )
     end
 
@@ -45,23 +61,39 @@ RSpec.describe Ai::Base do
       expect(audit.error_message).to be_nil
     end
 
+    def policy_block(provider_code)
+      instance_double(HTTParty::Response,
+                      success?: false, code: 403,
+                      parsed_response: { "error" => {
+                        "code" => 403, "message" => "Request blocked by content policy",
+                        "metadata" => { "error_type" => "content_policy_violation", "provider_code" => provider_code }
+                      } })
+    end
+
     context "when Gemini blocks the prompt as PROHIBITED_CONTENT" do
-      let(:mock_response) do
-        instance_double(HTTParty::Response,
-                        success?: true, code: 200,
-                        parsed_response: { "promptFeedback" => { "blockReason" => "PROHIBITED_CONTENT" } })
-      end
+      let(:mock_response) { policy_block("PROHIBITED_CONTENT") }
 
       it "raises ProhibitedContentError" do
         expect { client.call(prompt) }.to raise_error(described_class::ProhibitedContentError)
       end
     end
 
-    context "when only the generated candidate finished with PROHIBITED_CONTENT" do
+    context "when Gemini blocks the prompt for another policy reason" do
+      let(:mock_response) { policy_block("SAFETY") }
+
+      it "raises an ordinary API error, not ProhibitedContentError" do
+        expect { client.call(prompt) }
+          .to raise_error(RuntimeError, "API Error: 403 - Request blocked by content policy")
+      end
+    end
+
+    context "when only the generated reply was filtered" do
       let(:mock_response) do
         instance_double(HTTParty::Response,
                         success?: true, code: 200,
-                        parsed_response: { "candidates" => [{ "finishReason" => "PROHIBITED_CONTENT" }] })
+                        parsed_response: { "choices" => [{ "finish_reason" => "content_filter",
+                                                           "native_finish_reason" => "PROHIBITED_CONTENT",
+                                                           "message" => { "content" => nil } }] })
       end
 
       it "does not treat the input as prohibited" do

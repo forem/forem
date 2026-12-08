@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Ai::GeminiDecision::Client do
-  let(:client) { described_class.new(api_key: "gemini-key", model: "gemini-decision-1") }
-  let(:endpoint) { "https://generativelanguage.googleapis.com/v1beta/decisions" }
+  let(:client) { described_class.new(api_key: "openrouter-key", model: "google/gemini-decision-1") }
+  let(:endpoint) { "https://openrouter.ai/api/alpha/decisions" }
   let(:questions) do
     {
       is_urgent: Ai::TypeSafe::Questions.noul(
@@ -39,12 +39,7 @@ RSpec.describe Ai::GeminiDecision::Client do
           confidence: 0.88
         }
       },
-      usage: {
-        total_input_tokens: 300,
-        input_tokens_by_modality: [{ modality: "text", tokens: 300 }],
-        total_output_tokens: 0,
-        total_tokens: 300
-      }
+      usage: { input_tokens: 300, output_tokens: 0, cost: 0.0000384 }
     }.to_json
   end
 
@@ -53,7 +48,7 @@ RSpec.describe Ai::GeminiDecision::Client do
                                             headers: { "Content-Type" => "application/json" })
   end
 
-  it "posts serialized structured input and Gemini Decisions-formatted questions with x-goog-api-key",
+  it "posts serialized structured state and Decisions-formatted questions with a bearer key",
      :aggregate_failures do
     stub_success
 
@@ -62,9 +57,9 @@ RSpec.describe Ai::GeminiDecision::Client do
     expect(
       a_request(:post, endpoint).with do |request|
         body = JSON.parse(request.body)
-        request.headers["X-Goog-Api-Key"] == "gemini-key" &&
-          body["model"] == "gemini-decision-1" &&
-          body["input"] == state.to_json &&
+        request.headers["Authorization"] == "Bearer openrouter-key" &&
+          body["model"] == "google/gemini-decision-1" &&
+          body["state"] == state.to_json &&
           body["questions"]["is_urgent"] == {
             "type" => "noul",
             "instructions" => {
@@ -72,8 +67,8 @@ RSpec.describe Ai::GeminiDecision::Client do
               focus: "Look for financial impact."
             }.to_json,
             "criteria" => {
-              "true_description" => "Time-sensitive issue",
-              "false_description" => { includes: "Routine product inquiry" }.to_json
+              "true" => "Time-sensitive issue",
+              "false" => { includes: "Routine product inquiry" }.to_json
             }
           } &&
           body["questions"]["team"]["criteria"] == {
@@ -89,28 +84,30 @@ RSpec.describe Ai::GeminiDecision::Client do
     ).to have_been_made.once
   end
 
-  it "passes multimodal content block arrays directly without double-serializing" do
-    multimodal_input = [
-      { type: "text", text: "Customer return photo." },
-      { type: "image", data: "base64bytes", mime_type: "image/jpeg", resolution: "low" },
-    ]
+  it "reads a partially refused response, reporting the refused question as unanswered" do
     stub_request(:post, endpoint).to_return(
       status: 200,
-      body: { answers: { damaged: { type: "noul", noul: 0.91, confidence: 0.91 } }, usage: {} }.to_json,
+      body: { answers: { is_urgent: { type: "noul", noul: 0.9 }, severity: { type: "refusal" } }, usage: {} }.to_json,
       headers: { "Content-Type" => "application/json" },
     )
 
-    result = client.evaluate(
-      state: multimodal_input,
-      questions: { damaged: Ai::TypeSafe::Questions.noul("Is the item damaged?") },
-    )
+    result = client.evaluate(state: state, questions: questions)
 
-    expect(result.noul(:damaged)).to eq(0.91)
-    expect(
-      a_request(:post, endpoint).with do |request|
-        JSON.parse(request.body)["input"] == multimodal_input.map(&:stringify_keys)
-      end,
-    ).to have_been_made.once
+    expect(result.noul(:is_urgent)).to eq(0.9)
+    expect { result.score(:severity) }.to raise_error(Ai::TypeSafe::Result::MissingAnswerError)
+  end
+
+  it "raises Error without retrying or tripping the circuit breaker when every question is refused" do
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    answers = questions.keys.index_with { { type: "refusal" } }
+    stub_request(:post, endpoint).to_return(status: 200, body: { answers: answers, usage: {} }.to_json,
+                                            headers: { "Content-Type" => "application/json" })
+
+    expect { client.evaluate(state: state, questions: questions) }
+      .to raise_error(described_class::Error, /refused every question/)
+    expect(a_request(:post, endpoint)).to have_been_made.once
+    expect(described_class).not_to be_circuit_open
+    expect(AiAudit.last.error_message).to include("refused every question")
   end
 
   it "normalizes question keys outside [A-Za-z0-9_-]{1,64} on the wire and restores original keys on Result",
@@ -134,7 +131,7 @@ RSpec.describe Ai::GeminiDecision::Client do
       end
       {
         status: 200,
-        body: { answers: answers, usage: { total_input_tokens: 50, total_output_tokens: 0, total_tokens: 50 } }.to_json,
+        body: { answers: answers, usage: { input_tokens: 50, output_tokens: 0 } }.to_json,
         headers: { "Content-Type" => "application/json" }
       }
     end
@@ -151,7 +148,7 @@ RSpec.describe Ai::GeminiDecision::Client do
 
     result = client.evaluate(state: state, questions: questions)
 
-    expect(result.model).to eq("gemini-decision-1")
+    expect(result.model).to eq("google/gemini-decision-1")
     expect(result.noul(:is_urgent)).to eq(0.95)
     expect(result.choice(:team)).to have_attributes(choice: "billing", confidence: 0.88)
     expect(result.score(:severity)).to have_attributes(score: 1.5, levels: 3, normalized: 0.75)
@@ -162,12 +159,12 @@ RSpec.describe Ai::GeminiDecision::Client do
     wrapper = Ai::ArticleCheck.allocate
 
     expect do
-      described_class.new(api_key: "gemini-key", wrapper: wrapper).evaluate(state: state, questions: questions)
+      described_class.new(api_key: "openrouter-key", wrapper: wrapper).evaluate(state: state, questions: questions)
     end.to change(AiAudit, :count).by(1)
 
     audit = AiAudit.last
     expect(audit).to have_attributes(
-      ai_model: "gemini-decision-1",
+      ai_model: "google/gemini-decision-1",
       wrapper_object_class: "Ai::ArticleCheck",
       wrapper_object_version: Ai::ArticleCheck::VERSION,
       prompt_token_count: 300,
@@ -178,32 +175,16 @@ RSpec.describe Ai::GeminiDecision::Client do
     )
   end
 
-  it "raises Ai::Base::ProhibitedContentError without retrying or tripping the circuit breaker on prohibited_content" do
-    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+  it "raises Error without retrying on content policy or validation errors" do
     stub_request(:post, endpoint).to_return(
-      status: 400,
-      body: { error: { code: "prohibited_content", message: "Blocked for prohibited content." } }.to_json,
-      headers: { "Content-Type" => "application/json" },
-    )
-
-    expect do
-      client.evaluate(state: state, questions: questions)
-    end.to raise_error(Ai::Base::ProhibitedContentError, /prohibited_content/)
-
-    expect(a_request(:post, endpoint)).to have_been_made.once
-    expect(described_class).not_to be_circuit_open
-    expect(AiAudit.last.error_message).to include("prohibited_content")
-  end
-
-  it "raises Error without retrying on safety or validation 400 responses" do
-    stub_request(:post, endpoint).to_return(
-      status: 400,
-      body: { error: { code: "safety", message: "Request blocked due to safety violations." } }.to_json,
+      status: 403,
+      body: { error: { code: 403, message: "Request blocked by content policy",
+                       metadata: { error_type: "content_policy_violation" } } }.to_json,
       headers: { "Content-Type" => "application/json" },
     )
 
     expect { client.evaluate(state: state, questions: questions) }
-      .to raise_error(described_class::Error, /400 - Request blocked due to safety violations/)
+      .to raise_error(described_class::Error, /403 - Request blocked by content policy/)
     expect(a_request(:post, endpoint)).to have_been_made.once
   end
 
@@ -223,14 +204,14 @@ RSpec.describe Ai::GeminiDecision::Client do
 
   it "does not retry when asked to fail fast" do
     stub_request(:post, endpoint).to_return(status: 503, body: "{}", headers: { "Content-Type" => "application/json" })
-    fast_client = described_class.new(api_key: "gemini-key", **described_class::FAIL_FAST)
+    fast_client = described_class.new(api_key: "openrouter-key", **described_class::FAIL_FAST)
 
     expect { fast_client.evaluate(state: state, questions: questions) }.to raise_error(described_class::Error, /503/)
     expect(a_request(:post, endpoint)).to have_been_made.once
   end
 
   context "with the circuit breaker" do
-    let(:fast_client) { described_class.new(api_key: "gemini-key", **described_class::FAIL_FAST) }
+    let(:fast_client) { described_class.new(api_key: "openrouter-key", **described_class::FAIL_FAST) }
 
     before { allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) }
 

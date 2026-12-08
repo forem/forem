@@ -122,7 +122,7 @@ RSpec.describe Ai::SpamEscalationCheck do
     end
   end
 
-  it "escalates via Gemini Decision using GEMINI_API_KEY without needing a TypeSafe key" do
+  it "escalates via Gemini Decision using OPENROUTER_API_KEY without needing a TypeSafe key" do
     stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
     enable_gemini_decision_for(:spam_escalation)
     stub_gemini_decision(offplatform_contact: 0.5)

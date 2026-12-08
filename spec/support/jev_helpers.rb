@@ -7,9 +7,9 @@ module JevHelpers
     Settings::AiFunctions.set_global_function_models(function_keys.to_h { |key| [key.to_s, "jev"] })
   end
 
-  # Selects Gemini Decision 1 for the given AI functions and provides a fake Gemini key.
+  # Selects Gemini Decision 1 for the given AI functions and provides a fake OpenRouter key.
   def enable_gemini_decision_for(*function_keys)
-    stub_const("Ai::Base::DEFAULT_KEY", "test-gemini-key")
+    stub_const("Ai::Base::DEFAULT_KEY", "test-openrouter-key")
     Settings::AiFunctions.set_global_function_models(function_keys.to_h { |key| [key.to_s, "gemini_decision"] })
   end
 
@@ -28,7 +28,8 @@ module JevHelpers
 
   # Replaces Ai::GeminiDecision::Client with a fake that answers every question actually sent.
   def stub_gemini_decision(answers = {}, **keyword_answers, &per_request)
-    stub_decision_client(Ai::GeminiDecision::Client, "gemini-decision-1", answers, **keyword_answers, &per_request)
+    stub_decision_client(Ai::GeminiDecision::Client, "google/gemini-decision-1", answers, **keyword_answers,
+                         &per_request)
   end
 
   private

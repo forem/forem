@@ -129,7 +129,7 @@ module Ai
 
       def missing_key_for(option_key)
         case OPTIONS[option_key.to_s]&.provider
-        when :gemini, :gemini_decision then "GEMINI_API_KEY"
+        when :gemini, :gemini_decision then "OPENROUTER_API_KEY"
         when :typesafe then "TYPESAFE_API_KEY"
         end
       end

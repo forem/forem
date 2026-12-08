@@ -34,7 +34,7 @@ RSpec.describe Ai::FunctionConfig do
       expect(selection).to be_gemini_decision
       expect(selection).to be_decision
       expect(selection).not_to be_jev
-      expect(selection.model).to eq("gemini-decision-1")
+      expect(selection.model).to eq("google/gemini-decision-1")
       expect(selection.gemini_model("builtin-model")).to eq("builtin-model")
       expect(selection.decision_client).to be_a(Ai::GeminiDecision::Client)
     end
@@ -117,12 +117,12 @@ RSpec.describe Ai::FunctionConfig do
   end
 
   describe ".option_available?" do
-    it "needs no key to turn a decision-only function off and uses GEMINI_API_KEY for Gemini Decision" do
+    it "needs no key to turn a decision-only function off and uses OPENROUTER_API_KEY for Gemini Decision" do
       stub_const("Ai::Base::DEFAULT_KEY", nil)
 
       expect(described_class.option_available?("default")).to be(false)
       expect(described_class.option_available?("gemini_decision")).to be(false)
-      expect(described_class.missing_key_for("gemini_decision")).to eq("GEMINI_API_KEY")
+      expect(described_class.missing_key_for("gemini_decision")).to eq("OPENROUTER_API_KEY")
       expect(described_class.option_available?("default", Ai::FunctionRegistry.fetch(:spam_escalation))).to be(true)
     end
   end

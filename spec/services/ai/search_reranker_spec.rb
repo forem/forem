@@ -114,7 +114,7 @@ RSpec.describe Ai::SearchReranker do
     end
   end
 
-  it "re-ranks shortlist candidates via Gemini Decision using GEMINI_API_KEY without needing a TypeSafe key" do
+  it "re-ranks shortlist candidates via Gemini Decision using OPENROUTER_API_KEY without needing a TypeSafe key" do
     stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
     enable_gemini_decision_for(:semantic_search_reranking)
     stub_gemini_decision("candidate::#{article_two.id}" => 0.95)
