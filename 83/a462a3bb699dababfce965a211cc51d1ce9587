@@ -1,0 +1,74 @@
+app/services/articles/updater.rb
+  357c93bc3b224232 25,54-57
+app/controllers/sidebars_controller.rb
+  357c93bc3b224232 7-8,10,48,50,52-53
+  357c93bc3b224232 9
+  357c93bc3b224232 47
+  357c93bc3b224232 49
+  357c93bc3b224232 51
+app/services/articles/creator.rb
+  357c93bc3b224232 32,63-66
+app/views/sidebars/_homepage_content.html.erb
+  357c93bc3b224232 4-5
+  357c93bc3b224232 3
+  357c93bc3b224232 6
+app/assets/stylesheets/onboarding_progress.scss
+  357c93bc3b224232 1-6,8-83
+  357c93bc3b224232 7
+  357c93bc3b224232 84
+app/views/sidebars/_onboarding_progress.html.erb
+  357c93bc3b224232 1-23
+  357c93bc3b224232 24-26
+spec/models/onboarding_checklist_spec.rb
+  357c93bc3b224232 1-25,27-130
+  357c93bc3b224232 26
+db/migrate/20260330153051_create_onboarding_checklists.rb
+  357c93bc3b224232 1-10
+config/locales/views/sidebars/pt.yml
+  357c93bc3b224232 1-11
+app/models/profile.rb
+  357c93bc3b224232 10,93-96
+app/models/onboarding_checklist.rb
+  357c93bc3b224232 1-16,20-24,26-27,29,31-46,49,51-57
+  357c93bc3b224232 17-19
+  357c93bc3b224232 25
+  357c93bc3b224232 28
+  357c93bc3b224232 30
+  357c93bc3b224232 47-48
+  357c93bc3b224232 50
+app/models/user.rb
+  357c93bc3b224232 50,834-836
+  357c93bc3b224232 833
+app/assets/stylesheets/minimal.scss
+  357c93bc3b224232 19
+app/models/comment.rb
+  357c93bc3b224232 74,408-416
+config/locales/views/sidebars/en.yml
+  357c93bc3b224232 1-9,11
+  357c93bc3b224232 10
+spec/factories/onboarding_checklists.rb
+  357c93bc3b224232 1-5
+spec/requests/sidebars_spec.rb
+  357c93bc3b224232 12-34
+config/locales/views/sidebars/fr.yml
+  357c93bc3b224232 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "83a462a3bb699dababfce965a211cc51d1ce9587",
+  "prompts": {
+    "357c93bc3b224232": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ebd1f671-a45d-42b6-b326-39f62db572ad",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Paolo Veñegas <pvenegas@gmail.com>",
+      "total_additions": 646,
+      "total_deletions": 192,
+      "accepted_lines": 474,
+      "overriden_lines": 17
+    }
+  }
+}

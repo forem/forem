@@ -1,0 +1,44 @@
+app/controllers/api/v1/surveys_controller.rb
+  cb5c5a2e0def28da 1-7
+  cb5c5a2e0def28da 8-10
+spec/requests/api/v1/surveys_spec.rb
+  cb5c5a2e0def28da 1-63,65-161,163-282,284-285
+  cb5c5a2e0def28da 64
+  cb5c5a2e0def28da 162
+  cb5c5a2e0def28da 283
+  cb5c5a2e0def28da 286-288
+config/routes/api.rb
+  cb5c5a2e0def28da 64-69
+app/views/api/v1/surveys/index.json.jbuilder
+  cb5c5a2e0def28da 1-3
+app/views/api/v1/surveys/responses.json.jbuilder
+  cb5c5a2e0def28da 1-27
+spec/requests/api/v1/docs/surveys_spec.rb
+  cb5c5a2e0def28da 1-156
+app/views/api/v1/surveys/show.json.jbuilder
+  cb5c5a2e0def28da 1-33
+app/views/api/v1/surveys/_survey.json.jbuilder
+  cb5c5a2e0def28da 3-16
+  cb5c5a2e0def28da 1-2
+spec/swagger_helper.rb
+  cb5c5a2e0def28da 538-611
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6150ee1ba51df838d715f38cd5d937ee5a6092c5",
+  "prompts": {
+    "cb5c5a2e0def28da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12e11552-53c2-4be9-bfbe-605c7786982b",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Paolo Veñegas <pvenegas@gmail.com>",
+      "total_additions": 1581,
+      "total_deletions": 238,
+      "accepted_lines": 1299,
+      "overriden_lines": 12
+    }
+  }
+}
