@@ -106,6 +106,31 @@ RSpec.describe "StoriesShow" do
       end
     end
 
+    it "skips discussion_locks and context_notes queries when absent and loads them when present",
+       :aggregate_failures do
+      queries = []
+      callback = ->(_name, _start, _finish, _id, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(queries.none? { |sql| sql.include?('FROM "discussion_locks"') }).to be(true)
+      expect(queries.none? { |sql| sql.include?('FROM "context_notes"') }).to be(true)
+      loaded_article = controller.instance_variable_get(:@article).object
+      expect(loaded_article.association(:discussion_lock)).to be_loaded
+      expect(loaded_article.association(:context_notes)).to be_loaded
+
+      discussion_lock = create(:discussion_lock, article: article, locking_user: user, reason: "Locked for testing")
+      context_note = create(:context_note, article: article, content: "<p>Helpful context note</p>")
+
+      get article.path
+
+      expect(response).to have_http_status(:ok)
+      expect(controller.instance_variable_get(:@discussion_lock)).to eq(discussion_lock)
+      expect(controller.instance_variable_get(:@context_note)).to eq(context_note)
+      expect(response.body).to include("Locked for testing", "Helpful context note")
+    end
+
     it "preserves the article JSON response with the narrower show projection" do
       article.update_column(:body_html, "<p>Legacy article HTML</p>")
 
@@ -224,10 +249,10 @@ RSpec.describe "StoriesShow" do
     it "handles invalid slug characters" do
       path = article.path
       relation = instance_double(ActiveRecord::Relation)
-      allow(Article).to receive(:includes).with(:organization, user: %i[profile setting roles]).and_return(relation)
+      allow(Article).to receive(:includes).with(:organization, user: :profile).and_return(relation)
       excluded_columns = %w[body_markdown semantic_embedding reading_list_document]
       selected_columns = Article.column_names - excluded_columns
-      allow(relation).to receive(:select).with(*selected_columns, StoriesController::LONG_MARKDOWN_PROJECTION)
+      allow(relation).to receive(:select).with(*selected_columns, *StoriesController::ARTICLE_SHOW_PROJECTIONS)
         .and_return(relation)
       allow(relation).to receive(:find_by).with(path: path).and_raise(ArgumentError)
       get path
@@ -550,6 +575,90 @@ RSpec.describe "StoriesShow" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('property="og:image" content="https://example.com/org-social-card.png"')
       expect(response.body).to include('name="twitter:image:src" content="https://example.com/org-social-card.png"')
+    end
+
+    it "uses cached author role names without separate users_roles queries while enforcing authoritative spam checks",
+       :aggregate_failures do
+      memory_cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_cache)
+      memory_cache.write("user-#{user.id}/role_names", [])
+
+      role_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        role_queries << payload[:sql] if payload[:sql].include?('FROM "users_roles"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(role_queries).to be_empty
+      expect(response.body).not_to include("c-indicator--danger")
+
+      # Stale positive "spam" cache does not falsely block or badge a non-spam author
+      memory_cache.write("user-#{user.id}/role_names", ["spam"])
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("c-indicator--danger")
+
+      # Actual spam author is still hidden from public visitors even if role_names has a stale negative
+      user.add_role(:spam)
+      memory_cache.write("user-#{user.id}/role_names", [])
+      expect { get article.path }.to raise_error(ActiveRecord::RecordNotFound)
+
+      admin = create(:user, :super_admin)
+      sign_in admin
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("c-indicator--danger")
+    end
+
+    it "projects author brand_color1 and adjacent_sponsors_permitted without a separate users_settings query",
+       :aggregate_failures do
+      BillboardPlacementAreaConfig.create!(placement_area: "post_comments", fully_cached: true)
+      user.setting.update_column(:brand_color1, "#123456")
+
+      setting_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        setting_queries << payload[:sql] if payload[:sql].include?('FROM "users_settings"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      expected_custom = Color::CompareHex.new(["#123456", "#ffffff"]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_custom};")
+      expect(response.body).to include("\"#{billboard_path(placement_area: :post_comments)}\"")
+
+      user.setting.update_columns(brand_color1: "", permit_adjacent_sponsors: false)
+      setting_queries.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      assigned = user.decorate.assigned_color
+      expected_fallback = Color::CompareHex.new([assigned[:bg], assigned[:text]]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_fallback};")
+      opted_out_url = article_billboard_path(
+        username: article.username,
+        slug: article.slug,
+        placement_area: :post_comments,
+      )
+      expect(response.body).to include("\"#{opted_out_url}\"")
+
+      org_article = create(:article, user: user, organization: org)
+      setting_queries.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get org_article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      org_colors = org.decorate.enriched_colors
+      expected_org = Color::CompareHex.new([org_colors[:bg], org_colors[:text]]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_org};")
     end
   end
 

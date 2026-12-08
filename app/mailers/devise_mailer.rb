@@ -59,6 +59,8 @@ class DeviseMailer < Devise::Mailer
 
     customerio_delivery_options(
       transactional_message_id: "dev_confirmation_instructions",
+      # The body carries a live confirmation link, so keep it out of delivery history.
+      disable_message_retention: true,
       message_data: {
         "confirmation_url" => user_confirmation_url(confirmation_token: token, host: @subforem_domain),
         "name" => @name,
@@ -83,6 +85,8 @@ class DeviseMailer < Devise::Mailer
 
     customerio_delivery_options(
       transactional_message_id: "dev_reset_password_instructions",
+      # The body carries a live reset link, so keep it out of delivery history.
+      disable_message_retention: true,
       message_data: {
         "reset_url" => edit_user_password_url(reset_password_token: token),
         "name" => record.name,
@@ -102,6 +106,8 @@ class DeviseMailer < Devise::Mailer
 
     customerio_delivery_options(
       transactional_message_id: "dev_unlock_instructions",
+      # The body carries a live unlock link, so keep it out of delivery history.
+      disable_message_retention: true,
       message_data: {
         "unlock_url" => user_unlock_url(unlock_token: token),
         "name" => record.name,

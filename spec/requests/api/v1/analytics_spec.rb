@@ -4,18 +4,62 @@ RSpec.describe "Api::V1::Analytics" do
   let(:api_secret) { create(:api_secret, user: create(:user, :without_profile, profile_image: nil)) }
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => api_secret.secret } }
 
-  describe "GET /api/analytics/totals" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "totals"
+  # The shared "authorization examples" omit the v1 Accept header, so they route to
+  # Api::V0::AnalyticsController and already run per endpoint in spec/requests/api/v0/analytics_spec.rb.
+  # Here the v1 routes are exercised directly, with one set of fixtures.
+  describe "authorization across GET /api/analytics/:endpoint" do
+    let(:v1_accept) { { "Accept" => "application/vnd.forem.api-v1+json" } }
+    let(:endpoints) do
+      {
+        "totals" => "", "historical" => "&start=2019-03-29", "past_day" => "", "referrers" => "",
+        "top_contributors" => "", "follower_engagement" => "", "dashboard" => "&start=2019-03-29"
+      }
+    end
+
+    def expect_v1_status(endpoint, query, status, api_key: nil)
+      request_headers = api_key ? v1_accept.merge("api-key" => api_key) : v1_accept
+      get "/api/analytics/#{endpoint}?#{query}", headers: request_headers
+      expect(response).to have_http_status(status), "#{endpoint}?#{query} returned #{response.status}"
+      expect(response.media_type).to eq("application/json"), "#{endpoint}?#{query} was not JSON"
+      expect(response.parsed_body).to include("error" => "unauthorized") if status == :unauthorized && api_key
+    end
+
+    it "authorizes users, organization members, and article owners on every v1 endpoint", :aggregate_failures do
+      user = create(:user, :without_profile, profile_image: nil)
+      org = create(:organization)
+      org_member = create(:user, :without_profile, profile_image: nil)
+      create(:organization_membership, user: org_member, organization: org, type_of_user: "member")
+      other_org = create(:organization)
+      article = create(:article, user: user, organization: org, with_tags: false, with_main_image: false)
+      user_key = create(:api_secret, user: user).secret
+      member_key = create(:api_secret, user: org_member).secret
+
+      # The authentication and organization filters are controller-wide before_actions.
+      params = endpoints["historical"]
+      expect_v1_status("historical", "article_id=#{article.id}#{params}", :unauthorized)
+      expect_v1_status("historical", params, :unauthorized, api_key: "abadskajdlsak")
+      expect_v1_status("historical", "organization_id=#{org.id}#{params}", :unauthorized, api_key: user_key)
+      expect_v1_status("historical", "organization_id=#{other_org.id}#{params}", :unauthorized, api_key: member_key)
+
+      endpoints.each do |endpoint, endpoint_params|
+        expect_v1_status(endpoint, endpoint_params.delete_prefix("&"), :unauthorized)
+        expect_v1_status(endpoint, endpoint_params, :ok, api_key: user_key)
+        expect_v1_status(endpoint, "organization_id=#{org.id}#{endpoint_params}", :ok, api_key: member_key)
+      end
+
+      sign_in user
+      endpoints.each do |endpoint, endpoint_params|
+        expect_v1_status(endpoint, "article_id=#{article.id}#{endpoint_params}", :ok)
+      end
+
+      sign_in org_member
+      endpoints.each do |endpoint, endpoint_params|
+        expect_v1_status(endpoint, "article_id=#{article.id}#{endpoint_params}&organization_id=#{org.id}", :ok)
+      end
+    end
   end
 
   describe "GET /api/analytics/historical" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "historical", "&start=2019-03-29"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/historical", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-
     it "fails with 422 when start is missing or has an incorrect format", :aggregate_failures do
       get "/api/analytics/historical", headers: headers
       expect(response).to have_http_status(:unprocessable_entity)
@@ -29,50 +73,7 @@ RSpec.describe "Api::V1::Analytics" do
     end
   end
 
-  describe "GET /api/analytics/past_day" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "past_day"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/past_day", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-  end
-
-  describe "GET /api/analytics/referrers" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "referrers"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/referrers", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-  end
-
-  describe "GET /api/analytics/top_contributors" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "top_contributors"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/top_contributors", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-  end
-
-  describe "GET /api/analytics/follower_engagement" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "follower_engagement"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/follower_engagement", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-  end
-
   describe "GET /api/analytics/dashboard" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "dashboard", "&start=2019-03-29"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/dashboard", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-
     context "when authenticated" do
       let(:user) { create(:user, :without_profile, profile_image: nil) }
       let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }

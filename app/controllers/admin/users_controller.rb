@@ -439,13 +439,16 @@ new_email = user_params[:email].to_s.strip.presence
     end
 
     def remove_identity
-      identity = Identity.find(user_params[:identity_id])
-      @user = identity.user
+      @user = User.find(params[:id])
+      identity = @user.identities.find(user_params[:identity_id])
 
       begin
-        identity.destroy
+        identity.destroy!
 
-        @user.update("#{identity.provider}_username" => nil)
+        username_field = "#{identity.provider}_username"
+        if @user.respond_to?(:"#{username_field}=") && @user.public_send(username_field).present?
+          @user.update(username_field => nil)
+        end
 
         # GitHub repositories are tied with the existence of the GitHub identity
         # as we use the user's GitHub token to fetch them from the API.
@@ -460,7 +463,7 @@ new_email = user_params[:email].to_s.strip.presence
                           })
         flash[:success] =
           I18n.t("admin.users_controller.identity_removed",
-                 provider: identity.provider.capitalize)
+                 provider: Authentication::Providers.official_name(identity.provider))
       rescue StandardError => e
         flash[:danger] = e.message
       end

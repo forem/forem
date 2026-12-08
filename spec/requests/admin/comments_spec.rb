@@ -3,7 +3,18 @@ require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "/admin/content_manager/comments" do
   let(:super_admin) { create(:user, :super_admin) }
-  let(:article) { create(:article, user: super_admin, with_tags: false, with_main_image: false) }
+  let(:article) { create(:article, user: super_admin) }
+
+  def create(name, *traits, **options)
+    if name == :user
+      return super(:user, :without_profile, *traits, profile_image: nil, **options)
+    elsif name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+
+    super
+  end
 
   it_behaves_like "an InternalPolicy dependant request", Comment do
     let(:request) { get admin_comments_path }
@@ -12,16 +23,18 @@ RSpec.describe "/admin/content_manager/comments" do
   describe "GET /admin/content_manager/comments" do
     before { sign_in super_admin }
 
-    [nil, "toplast-30"].each do |state|
-      it "browses #{state || 'default'} pages without counting comments", :aggregate_failures do
-        page_size = 50
-        create_list(:comment, page_size + 1, commentable: article, user: super_admin)
-        count_queries = []
-        subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
-          count_queries << payload[:sql] if payload[:sql].match?(/SELECT COUNT\(.*FROM "comments"/i)
-        end
+    it "browses default and toplast-30 pages without counting comments", :aggregate_failures do
+      expect(Admin::CommentsController::COMMENTS_PER_PAGE).to eq(50)
+      page_size = 2
+      stub_const("Admin::CommentsController::COMMENTS_PER_PAGE", page_size)
+      create_list(:comment, page_size + 1, commentable: article, user: super_admin)
+      count_queries = []
+      subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
+        count_queries << payload[:sql] if payload[:sql].match?(/SELECT COUNT\(.*FROM "comments"/i)
+      end
 
-        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        [nil, "toplast-30"].each do |state|
           get admin_comments_path, params: { state: state }
           first_page = Nokogiri::HTML(response.body)
           expect(response).to have_http_status(:ok)
@@ -45,9 +58,9 @@ RSpec.describe "/admin/content_manager/comments" do
           expect(empty_page.at_css('a[rel="prev"]')&.[]("href")).to eq(admin_comments_path(state: state, page: 2))
           expect(empty_page.css('a[rel="next"]')).to be_empty
         end
-
-        expect(count_queries).to be_empty
       end
+
+      expect(count_queries).to be_empty
     end
 
     it "batches privileged reaction counts and preloads favorited_by_user without N+1 queries", :aggregate_failures do
@@ -128,22 +141,18 @@ RSpec.describe "/admin/content_manager/comments" do
   end
 
   describe "support admin access" do
-    let(:comment) { create(:comment, commentable: create(:article)) }
+    let(:comment) { create(:comment, commentable: article, user: super_admin) }
 
     context "when the user is a support admin" do
       before { sign_in create(:user, :support_admin) }
 
-      it "allows access to the comments index" do
+      it "allows access to index and show but forbids unfavoriting a comment", :aggregate_failures do
         get admin_comments_path
         expect(response).to have_http_status(:success)
-      end
 
-      it "allows access to an individual comment" do
         get admin_comment_path(comment.id)
         expect(response).to have_http_status(:success)
-      end
 
-      it "does not allow unfavoriting a comment" do
         expect do
           delete unfavorite_admin_comment_path(comment.id)
         end.to raise_error(Pundit::NotAuthorizedError)

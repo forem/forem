@@ -116,11 +116,13 @@ RSpec.describe "Admin::Users" do
       expect { User.find(user2.id) }.to raise_exception(ActiveRecord::RecordNotFound)
     end
 
-    it "succeeds after removing a duplicate OAuth identity when both accounts share reactions and follows",
+    it "succeeds after removing a duplicate OAuth identity when both accounts share reactions, follows, and MLH links",
        :aggregate_failures do
-      omniauth_mock_github_payload
-      create(:identity, user: user, provider: "github", uid: "keep-uid")
-      duplicate_identity = create(:identity, user: user2, provider: "github", uid: "dup-uid")
+      omniauth_mock_providers_payload
+      keep_mlh = create(:identity, user: user, provider: "mlh", uid: "keep-mlh-uid")
+      delete_mlh = create(:identity, user: user2, provider: "mlh", uid: "dup-mlh-uid")
+      create(:identity, user: user, provider: "google_oauth2", uid: "keep-google-uid")
+      duplicate_identity = create(:identity, user: user2, provider: "google_oauth2", uid: "dup-google-uid")
 
       comment = create(:comment, commentable: article, user: user3)
       create(:reaction, user: user, reactable: comment, category: "like")
@@ -128,13 +130,23 @@ RSpec.describe "Admin::Users" do
       user.follow(user3)
       user2.follow(user3)
 
+      # First attempt reports duplicate Google auth rather than the >=2 auth methods console error
+      post merge_admin_user_path(user.id), params: { user: { merge_user_id: user2.id } }
+      expect(flash[:danger]).to include("duplicate authentication methods")
+      expect(flash[:danger]).to include("(Google)")
+      expect(flash[:danger]).not_to include("MLH")
+
+      # Admin removes only the duplicate Google identity (leaving MLH untouched on user2)
       delete remove_identity_admin_user_path(user2.id), params: { user: { identity_id: duplicate_identity.id } }
+      expect(flash[:success]).to include("Google")
 
       sidekiq_assert_enqueued_with(job: Users::DeleteWorker, args: [user2.id, true, "merge"]) do
         post merge_admin_user_path(user.id), params: { user: { merge_user_id: user2.id } }
       end
 
       expect(flash[:danger]).to be_nil
+      expect(keep_mlh.reload.user_id).to eq(user.id)
+      expect(Identity.exists?(delete_mlh.id)).to be(false)
       expect(user.reactions.where(reactable: comment, category: "like").count).to eq(1)
       expect(user.follows.where(followable: user3).count).to eq(1)
     end

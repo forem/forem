@@ -34,6 +34,39 @@ class StoriesController < ApplicationController
     "ELSE articles.body_markdown ~ #{LONG_MARKDOWN_NON_BLANK} END",
     retryable: true,
   ).as("long_markdown")
+  # Over 99.9% of articles have neither a discussion lock nor a context note; project
+  # index-only EXISTS checks onto the article lookup to skip two DB round-trips per page view.
+  HAS_DISCUSSION_LOCK_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM discussion_locks WHERE discussion_locks.article_id = articles.id)",
+    retryable: true,
+  ).as("has_discussion_lock")
+  HAS_CONTEXT_NOTES_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM context_notes WHERE context_notes.article_id = articles.id)",
+    retryable: true,
+  ).as("has_context_notes")
+  # Project the authoritative spam-role check onto the article lookup so public access
+  # control never depends on cached_role_names while still avoiding eager-loading roles.
+  AUTHOR_IS_SPAM_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
+    "WHERE users_roles.user_id = articles.user_id AND roles.name = 'spam' " \
+    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+    retryable: true,
+  ).as("author_is_spam")
+  # Project the author's brand_color1 onto the article lookup so _sticky_nav can compute
+  # sidebar colors without eager-loading the full users_settings row on every article show.
+  AUTHOR_BRAND_COLOR_PROJECTION = Arel.sql(
+    "(SELECT users_settings.brand_color1 FROM users_settings " \
+    "WHERE users_settings.user_id = articles.user_id LIMIT 1)",
+    retryable: true,
+  ).as("author_brand_color1")
+  ARTICLE_SHOW_PROJECTIONS = [
+    LONG_MARKDOWN_PROJECTION,
+    HAS_DISCUSSION_LOCK_PROJECTION,
+    HAS_CONTEXT_NOTES_PROJECTION,
+    AUTHOR_IS_SPAM_PROJECTION,
+    AUTHOR_BRAND_COLOR_PROJECTION,
+    BillboardsController::ADJACENT_SPONSORS_PERMITTED,
+  ].freeze
   UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
   before_action :authenticate_user!, except: %i[index show custom_domain_index custom_domain_show]
@@ -64,8 +97,8 @@ class StoriesController < ApplicationController
     not_found unless @organization
     not_found if params[:org_slug].present? && params[:org_slug] != @organization.slug
 
-    @article = Article.includes(user: %i[profile setting roles])
-      .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
+    @article = Article.includes(user: :profile)
+      .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
       .find_by(slug: params[:slug], organization_id: @organization.id)&.decorate
     if @article
       previous_subforem_id = RequestStore.store[:subforem_id]
@@ -93,8 +126,8 @@ class StoriesController < ApplicationController
     path = "/#{params[:username].downcase}/#{params[:slug]}"
     # Story cards still need the serialized author/organization snapshots.
     # The page never reads the embedding or search document, so skip those payloads.
-    if (@article = Article.includes(:organization, user: %i[profile setting roles])
-        .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), LONG_MARKDOWN_PROJECTION)
+    if (@article = Article.includes(:organization, user: :profile)
+        .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
         .find_by(path: path)&.decorate)
       handle_article_show
     # The slug fallback only redirects or 404s, so skip hydrating the heavy body/embedding columns.
@@ -593,15 +626,17 @@ class StoriesController < ApplicationController
 
     not_found unless @article.user
 
-    check_admin_access if @article.user.spam?
+    @user_is_spam = resolve_author_is_spam(@article)
+    check_admin_access if @user_is_spam
 
     @pinned_article_id = PinnedArticle.id
 
     @article_show = true
 
-    @discussion_lock = @article.discussion_lock
+    @discussion_lock = resolve_article_discussion_lock(@article)
     @user = @article.user
     @organization = @article.organization
+    @actor_colors = resolve_article_actor_colors(@article)
     @comments_order = fetch_sort_order
 
     @comments_count = Comments::Count.call(@article)
@@ -624,7 +659,7 @@ class StoriesController < ApplicationController
     @comments_to_show_count = 10 unless user_signed_in?
     set_article_json_ld unless internal_navigation? || user_signed_in?
     @comment = Comment.new(body_markdown: @article&.comment_template)
-    @context_note = @article.context_notes.first
+    @context_note = resolve_article_context_note(@article)
   end
 
   def redirect_to_preview
@@ -1105,5 +1140,49 @@ class StoriesController < ApplicationController
     redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{query_string}",
                 allow_other_host: true,
                 status: :found
+  end
+
+  def resolve_article_discussion_lock(article)
+    record = article.object
+    if record.has_attribute?(:has_discussion_lock) &&
+        !ActiveModel::Type::Boolean.new.cast(record[:has_discussion_lock])
+      record.association(:discussion_lock).target = nil
+      return
+    end
+
+    article.discussion_lock
+  end
+
+  def resolve_article_context_note(article)
+    record = article.object
+    if record.has_attribute?(:has_context_notes) &&
+        !ActiveModel::Type::Boolean.new.cast(record[:has_context_notes])
+      record.association(:context_notes).target = []
+      return
+    end
+
+    article.context_notes.first
+  end
+
+  def resolve_author_is_spam(article)
+    record = article.object
+    return ActiveModel::Type::Boolean.new.cast(record[:author_is_spam]) if record.has_attribute?(:author_is_spam)
+
+    article.user.spam?
+  end
+
+  def resolve_article_actor_colors(article)
+    return article.organization.decorate.enriched_colors if article.organization
+
+    record = article.object
+    return article.user.decorate.enriched_colors unless record.has_attribute?(:author_brand_color1)
+
+    brand_color1 = record[:author_brand_color1]
+    if brand_color1.blank?
+      assigned = article.user.decorate.assigned_color
+      { bg: assigned[:bg], text: assigned[:text] }
+    else
+      { bg: brand_color1, text: "#ffffff" }
+    end
   end
 end

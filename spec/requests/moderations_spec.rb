@@ -43,14 +43,18 @@ RSpec.describe "Moderations" do
       allow(User).to receive(:staff_account).and_return(staff_account)
     end
 
-    it "grants access to comment moderation" do
+    it "grants access to comment and article moderation and shows experience level without tag/spam options",
+       :aggregate_failures do
       get "#{comment.path}/mod"
       expect(response).to have_http_status(:ok)
-    end
 
-    it "grant access to article moderation" do
       get "#{article.path}/mod"
       expect(response).to have_http_status(:ok)
+
+      get "#{article.path}/actions_panel"
+      expect(response.body).not_to include "other-things-btn adjust-tags"
+      expect(response.body).to include "other-things-btn set-experience"
+      expect(response.body).not_to include 'id="mark-article-spam-btn"'
     end
 
     it "grants access to /mod index and excludes [Boost] articles", :aggregate_failures do
@@ -100,24 +104,18 @@ RSpec.describe "Moderations" do
       expect { get "#{deleted_comment.path}/mod" }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
-    it "forbids suspended trusted users from moderating comments or viewing /mod", :aggregate_failures do
-      trusted_user.add_role(:suspended)
+    it "forbids suspended or spam trusted users from moderating comments or viewing /mod", :aggregate_failures do
+      spam_user = create(:user, :trusted, :without_profile, profile_image: nil)
+      { suspended: trusted_user, spam: spam_user }.each do |role, restricted_user|
+        restricted_user.add_role(role)
+        sign_in restricted_user
 
-      expect { get "#{comment.path}/mod" }.to raise_error(Pundit::NotAuthorizedError)
+        expect { get "#{comment.path}/mod" }.to raise_error(Pundit::NotAuthorizedError)
 
-      get "/mod"
-      expect(response).to have_http_status(:forbidden)
-      expect(response.body).not_to include("mod-center")
-    end
-
-    it "forbids spam trusted users from moderating comments or viewing /mod", :aggregate_failures do
-      trusted_user.add_role(:spam)
-
-      expect { get "#{comment.path}/mod" }.to raise_error(Pundit::NotAuthorizedError)
-
-      get "/mod"
-      expect(response).to have_http_status(:forbidden)
-      expect(response.body).not_to include("mod-center")
+        get "/mod"
+        expect(response).to have_http_status(:forbidden)
+        expect(response.body).not_to include("mod-center")
+      end
     end
   end
 
@@ -162,40 +160,21 @@ RSpec.describe "Moderations" do
     end
   end
 
-  context "when the user is trusted" do
-    it "shows the experience level option without adjust tags options", :aggregate_failures do
-      sign_in trusted_user
-      get "#{article.path}/actions_panel"
-
-      expect(response.body).not_to include "other-things-btn adjust-tags"
-      expect(response.body).to include "other-things-btn set-experience"
-      expect(response.body).not_to include 'id="mark-article-spam-btn"'
-    end
-  end
-
   context "when the user is an admin" do
     let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
     let(:article) { create(:article, user: author, tags: "javascript, cool, beans") }
 
-    before do
-      sign_in admin
-      get "#{article.path}/actions_panel"
-    end
+    before { sign_in admin }
 
-    it "shows the admin tag options", :aggregate_failures do
+    it "shows the admin tag options and offers to mark, then unmark, the article as spam", :aggregate_failures do
+      get "#{article.path}/actions_panel"
       expect(response.body).to include "admin-add-tag"
       expect(response.body).to include "circle centered-icon remove-icon"
-    end
-
-    it "offers to mark the article as spam" do
       expect(response.body).to include 'id="mark-article-spam-btn"'
-    end
+      expect(response.body).not_to include 'id="unmark-article-spam-btn"'
 
-    it "offers to remove the spam mark from a spam-marked article", :aggregate_failures do
       article.update_columns(published: false, marked_as_spam_at: Time.current)
-
       get "#{article.path}/actions_panel"
-
       expect(response.body).to include 'id="unmark-article-spam-btn"'
       expect(response.body).not_to include 'id="mark-article-spam-btn"'
     end
@@ -345,43 +324,26 @@ RSpec.describe "Moderations" do
       end
     end
 
-    context "when suspend user" do
-      it "creates a note on a user when note content is provided and logs an AuditLog", :aggregate_failures do
-        note_content = "Unpublish due to Spam"
-        expect do
-          patch "/admin/member_manager/users/#{target_user.id}/user_status",
-                params: { user: { user_status: "Suspend", note_for_current_role: note_content } }
-        end.to change(Note, :count).by(1).and change(AuditLog, :count).by(1)
-        expect(Note.last.content).to eq(note_content)
-      end
+    { "Suspend" => "suspend user", "Spam" => "adding the spam role to the user" }.each do |user_status, description|
+      context "when #{description}" do
+        let(:default_note_target) { create(:user, profile_image: nil) }
 
-      it "creates a default note on a user when note content isn't provided" do
-        expected_note = "#{super_mod.username} updated #{target_user.username}"
-        expect do
-          patch "/admin/member_manager/users/#{target_user.id}/user_status",
-                params: { user: { user_status: "Suspend" } }
-        end.to change(Note, :count).by(1)
-        expect(Note.last.content).to eq(expected_note)
-      end
-    end
+        it "creates a provided note with an AuditLog, or a default note when content isn't provided",
+           :aggregate_failures do
+          note_content = "#{user_status} due to policy violation"
+          expect do
+            patch "/admin/member_manager/users/#{target_user.id}/user_status",
+                  params: { user: { user_status: user_status, note_for_current_role: note_content } }
+          end.to change(Note, :count).by(1).and change(AuditLog, :count).by(1)
+          expect(Note.last.content).to eq(note_content)
 
-    context "when adding the spam role to the user" do
-      it "creates a note on a user when note content is provided and logs an AuditLog", :aggregate_failures do
-        note_content = "Spam acount"
-        expect do
-          patch "/admin/member_manager/users/#{target_user.id}/user_status",
-                params: { user: { user_status: "Spam", note_for_current_role: note_content } }
-        end.to change(Note, :count).by(1).and change(AuditLog, :count).by(1)
-        expect(Note.last.content).to eq(note_content)
-      end
-
-      it "creates a default note on a user when note content isn't provided" do
-        expected_note = "#{super_mod.username} updated #{target_user.username}"
-        expect do
-          patch "/admin/member_manager/users/#{target_user.id}/user_status",
-                params: { user: { user_status: "Spam" } }
-        end.to change(Note, :count).by(1)
-        expect(Note.last.content).to eq(expected_note)
+          expected_note = "#{super_mod.username} updated #{default_note_target.username}"
+          expect do
+            patch "/admin/member_manager/users/#{default_note_target.id}/user_status",
+                  params: { user: { user_status: user_status } }
+          end.to change(Note, :count).by(1)
+          expect(Note.last.content).to eq(expected_note)
+        end
       end
     end
   end

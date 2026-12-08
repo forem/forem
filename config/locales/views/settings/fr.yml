@@ -271,6 +271,9 @@ fr:
             title: Revoke admin status
             text: Revoke admin status
           secret_code: 'Your secret code is:'
+          secret_visibility:
+            show: Afficher le code secret de l'organisation
+            hide: Masquer le code secret de l'organisation
           you: You
         list:
           heading: Vos organisations

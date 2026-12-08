@@ -7819,7 +7819,7 @@
           "users",
           "admin"
         ],
-        "description": "Bulk link OAuth identities across multiple users. Requires Super Admin credentials.",
+        "description": "Bulk link OAuth identities across multiple users (up to 1,000 entries per request). Entries with a blank, NUL-containing, or > 2,000-byte uid are reported per-entry with status \"invalid\" without aborting the rest of the batch. Requires Super Admin credentials.",
         "parameters": [
 
         ],
@@ -7846,7 +7846,8 @@
                           "type": "integer"
                         },
                         "uid": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Provider UID (non-blank UTF-8 without NUL bytes, at most 2,000 bytes)."
                         }
                       },
                       "required": [

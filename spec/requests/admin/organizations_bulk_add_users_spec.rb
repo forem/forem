@@ -43,6 +43,45 @@ RSpec.describe "Admin Bulk Add Users to Organization" do
         expect(membership.type_of_user).to eq("admin")
       end
 
+      it "upgrades an existing member to admin and records it", :aggregate_failures do
+        create(:organization_membership, organization: organization, user: user1, type_of_user: "member")
+        Audit::Subscribe.listen :moderator
+
+        expect do
+          post bulk_add_users_admin_organization_path(organization), params: {
+            usernames: "@#{user1.username}",
+            role: "admin"
+          }
+        end.to change(Note, :count).by(1).and change(AuditLog, :count).by(1)
+
+        expect(organization.organization_memberships.find_by(user: user1).type_of_user).to eq("admin")
+        expect(flash[:notice]).to include(
+          user1.username,
+          I18n.t("views.admin.organizations.bulk_add_users.roles.admin"),
+        )
+        expect(flash[:error]).to be_nil
+        expect(Note.last.content).to include("to admin: #{user1.username}")
+        expect(AuditLog.last.data).to include(
+          "target_organization_id" => organization.id,
+          "role" => "admin",
+          "updated_users" => [user1.username],
+        )
+      ensure
+        Audit::Subscribe.forget :moderator
+      end
+
+      it "localizes the role label in the upgrade flash message" do
+        create(:organization_membership, organization: organization, user: user1, type_of_user: "member")
+        allow(Settings::UserExperience).to receive(:default_locale).and_return("fr")
+
+        post bulk_add_users_admin_organization_path(organization), params: {
+          usernames: "@#{user1.username}",
+          role: "admin"
+        }
+
+        expect(flash[:notice]).to include("Administrateur")
+      end
+
       it "handles empty input gracefully", :aggregate_failures do
         expect do
           post bulk_add_users_admin_organization_path(organization), params: { usernames: "  " }
