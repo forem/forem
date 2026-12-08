@@ -698,6 +698,19 @@ RSpec.describe "/admin/member_manager/users" do
       expect { github_identity.reload }.to raise_error(ActiveRecord::RecordNotFound)
       expect(user.reload.github_username).to be_nil
       expect(GithubRepo.exists?(id: repo.id)).to be(false)
+      expect(flash[:success]).to include("GitHub")
+
+      mlh_identity = user.identities.mlh.first || create(:identity, user: user, provider: "mlh", uid: "mlh-remove-uid")
+      delete remove_identity_admin_user_path(user.id), params: { user: { identity_id: mlh_identity.id } }
+      expect(Identity.exists?(mlh_identity.id)).to be(false)
+      expect(flash[:success]).to include("MLH")
+
+      other_user = create(:user)
+      other_identity = create(:identity, user: other_user, provider: "google_oauth2", uid: "other-google-uid")
+      expect do
+        delete remove_identity_admin_user_path(user.id), params: { user: { identity_id: other_identity.id } }
+      end.to raise_error(ActiveRecord::RecordNotFound)
+      expect(Identity.exists?(other_identity.id)).to be(true)
     end
   end
 
