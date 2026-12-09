@@ -1,0 +1,37 @@
+double check this for me @jonmarkgo i’m getting caught up on GDPR deletion requests and I just want to confirm that folks are permanently removed from customerio once I delete them on DEV? And if so, how long is the wait time? I don’t want a situation where I confirm they’ve been deleted and then they receive a marketing email from us because there’s a lag. (edited)
+
+look at ../mlh-core too
+
+---
+
+do we need to be using the customerio suppression api to propeerly mark these people as gdpr removals?
+
+---
+
+yes, but only for DEV gdpr deletions
+
+---
+
+<task-notification>
+<task-id>bb382a96w</task-id>
+<tool-use-id>toolu_01Sz2zXojBNNAypfBJDu874P</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/1e29d63a-c420-4f6f-aea2-724af76cac74/tasks/bb382a96w.output</output-file>
+<status>completed</status>
+<summary>Background command "Install forem gems for Ruby 3.3.14 from vendor cache" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+open a pr
+
+---
+
+address the reviewer comments
+
+---
+
+address pr comments
+
+---
+
+address pr comments and rebase on main
