@@ -183,7 +183,12 @@ module Middlewares
       throttle_minutes = (
         ApplicationConfig["BILLBOARD_EVENT_THROTTLE_TIME"] || BillboardEventsController::THROTTLE_TIME
       ).to_i
-      ThrottledCall.perform("billboards_data_update-#{raw_billboard_id}", throttle_for: throttle_minutes.minutes) do
+      throttle_for = throttle_minutes.minutes
+      ThrottledCall.perform(
+        "billboards_data_update-#{raw_billboard_id}",
+        throttle_for: throttle_for,
+        memory_expires_in: [throttle_for, 1.minute].min,
+      ) do
         Billboards::DataUpdateWorker.perform_async(raw_billboard_id)
       end
     end

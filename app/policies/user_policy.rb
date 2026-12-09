@@ -82,6 +82,10 @@ class UserPolicy < ApplicationPolicy
     user_super_admin?
   end
 
+  def admin_remove_profile_image?
+    user_any_admin?
+  end
+
   def admin_delete?
     return false unless user_any_admin? && not_self?
     return true if user_super_admin?

@@ -24,10 +24,10 @@ module Ai
       written_data = @user.articles.published.order(created_at: :desc).limit(10).pluck(:title, :description, :path)
 
       viewed_ids = @user.page_views.order(created_at: :desc).limit(20).pluck(:article_id)
-      viewed_data = Article.where(id: viewed_ids).pluck(:title, :description, :path)
+      viewed_data = Article.published.where(id: viewed_ids).pluck(:title, :description, :path)
 
       reading_list_ids = Reaction.readinglist_for_user(@user).order(created_at: :desc).limit(10).pluck(:reactable_id)
-      reading_list_data = Article.where(id: reading_list_ids).pluck(:title, :description, :path)
+      reading_list_data = Article.published.where(id: reading_list_ids).pluck(:title, :description, :path)
 
       written_context = format_context(written_data)
       viewed_context = format_context(viewed_data)

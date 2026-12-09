@@ -11,6 +11,7 @@ class PagesController < ApplicationController
     return if performed?
 
     not_found_conditions
+    return if performed?
 
     if @page.redirect_to_url.present?
       redirect_options = { status: :moved_permanently }
@@ -187,7 +188,11 @@ class PagesController < ApplicationController
   def not_found_conditions
     not_found if @page.embed_html?
     not_found if @page.event_id.present?
-    not_found unless FeatureFlag.accessible?(@page.feature_flag_name, current_user)
+    if FeatureFlag.exist?(@page.feature_flag_name)
+      unset_cache_control_headers
+      response.headers["Cache-Control"] = "private, no-store"
+      return render_private_not_found unless FeatureFlag.accessible?(@page.feature_flag_name, current_user)
+    end
     not_found if params[:format] == "txt" && @page.template != "txt"
   end
 

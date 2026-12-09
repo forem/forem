@@ -147,18 +147,15 @@ RSpec.describe "Stories::Feeds" do
         FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(custom_org))
       end
 
-      it "returns the custom domain url for anonymous users" do
+      it "returns the custom domain url for anonymous users and the platform url for signed-in users",
+         :aggregate_failures do
         get stories_feed_path
-
-        found = response_json.find { |a| a["id"] == custom_org_article.id }
+        found = response.parsed_body.detect { |a| a["id"] == custom_org_article.id }
         expect(found["url"]).to eq(URL.url("/mlh-post", "blog.mlh.com"))
-      end
 
-      it "returns the platform dev.to url for signed-in users" do
         sign_in user
         get stories_feed_path
-
-        found = response_json.find { |a| a["id"] == custom_org_article.id }
+        found = response.parsed_body.detect { |a| a["id"] == custom_org_article.id }
         expect(found["url"]).to eq("http://forem.test/mlh/mlh-post")
       end
     end
@@ -191,8 +188,18 @@ RSpec.describe "Stories::Feeds" do
       end
     end
 
-    context "when rendering an article that is pinned" do
-      it "returns pinned set to true in the response" do
+    context "when the article has no organization or tags and is then pinned" do
+      let(:organization) { nil }
+      let(:tags) { nil }
+
+      it "omits organization keys, renders an empty tag list, and returns pinned set to true once pinned",
+         :aggregate_failures do
+        get stories_feed_path
+
+        expect(response_article["organization_id"]).to be_nil
+        expect(response_article["organization"]).to be_nil
+        expect(response_article["tag_list"]).to be_empty
+
         PinnedArticle.set(article)
 
         get stories_feed_path
@@ -225,27 +232,6 @@ RSpec.describe "Stories::Feeds" do
         # We'll call use the 'latest' param to get around this
         get timeframe_stories_feed_path(:latest)
         expect(response_article["main_image"]).to be_nil
-      end
-    end
-
-    context "when there isn't an organization attached to the article" do
-      let(:organization) { nil }
-
-      it "omits organization keys from json" do
-        get stories_feed_path
-
-        expect(response_article["organization_id"]).to be_nil
-        expect(response_article["organization"]).to be_nil
-      end
-    end
-
-    context "when there aren't any tags on the article" do
-      let(:tags) { nil }
-
-      it "renders an empty tag list" do
-        get stories_feed_path
-
-        expect(response_article["tag_list"]).to be_empty
       end
     end
 
@@ -569,23 +555,31 @@ RSpec.describe "Stories::Feeds" do
       Rails.cache.clear
     end
 
-    it "caches articles on page 1" do
-      # First request - should cache
-      expect(Rails.cache).to receive(:fetch).at_least(:once).and_call_original
-      
-      get stories_feed_path(page: 1)
-      
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.first["id"]).to eq(article.id)
-    end
+    it "caches articles on pages 1 and 2 and keeps current_user_signed_in outside of the cache",
+       :aggregate_failures do
+      fetch_calls = 0
+      allow(Rails.cache).to receive(:fetch).and_wrap_original do |original, *args, **kwargs, &block|
+        fetch_calls += 1
+        original.call(*args, **kwargs, &block)
+      end
 
-    it "caches articles on page 2" do
-      # First request - should cache
-      expect(Rails.cache).to receive(:fetch).at_least(:once).and_call_original
-      
-      get stories_feed_path(page: 2)
-      
+      get stories_feed_path(page: 1)
       expect(response).to have_http_status(:ok)
+      expect(fetch_calls).to be_positive
+      expect(response.parsed_body.first["id"]).to eq(article.id)
+      response_article = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(response_article["current_user_signed_in"]).to be(false)
+
+      fetch_calls = 0
+      get stories_feed_path(page: 2)
+      expect(response).to have_http_status(:ok)
+      expect(fetch_calls).to be_positive
+
+      # Signed in - should use same cached article but different current_user_signed_in value
+      sign_in user
+      get stories_feed_path(page: 1)
+      response_article = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(response_article["current_user_signed_in"]).to be(true)
     end
 
     it "does not cache articles on page 3" do
@@ -641,19 +635,6 @@ RSpec.describe "Stories::Feeds" do
           expect(response).to have_http_status(:ok)
         end
       end
-    end
-
-    it "includes current_user_signed_in outside of cache" do
-      # Not signed in
-      get stories_feed_path(page: 1)
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(response_article["current_user_signed_in"]).to eq(false)
-      
-      # Signed in - should use same cached article but different current_user_signed_in value
-      sign_in user
-      get stories_feed_path(page: 1)
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(response_article["current_user_signed_in"]).to eq(true)
     end
 
     it "includes feed_config outside of cache" do

@@ -464,8 +464,12 @@ RSpec.describe "/api/admin/users" do
     let(:loser)  { create(:user, with_profile: true) }
     let(:headers) { admin_api_headers }
 
-    it "merges loser into keeper, audits the merge, and deletes the merged-away user in the background",
+    it "merges loser into keeper, handles backfilled MLH identities, audits the merge, and deletes loser in background",
        :aggregate_failures do
+      omniauth_mock_providers_payload
+      keep_mlh = create(:identity, user: keeper, provider: "mlh", uid: "api-keep-mlh")
+      lose_mlh = create(:identity, user: loser, provider: "mlh", uid: "api-lose-mlh")
+      lose_github = create(:identity, user: loser, provider: "github", uid: "api-lose-gh")
       article = create(:article, user: loser)
       comment = create(:comment, user: loser, commentable: article)
 
@@ -478,6 +482,9 @@ RSpec.describe "/api/admin/users" do
       end.to change(AuditLog, :count).by(1)
 
       expect(response).to have_http_status(:ok)
+      expect(keep_mlh.reload.user_id).to eq(keeper.id)
+      expect(Identity.exists?(lose_mlh.id)).to be(false)
+      expect(lose_github.reload.user_id).to eq(keeper.id)
       expect(article.reload.user_id).to eq(keeper.id)
       expect(comment.reload.user_id).to eq(keeper.id)
       audit = AuditLog.last

@@ -1220,6 +1220,43 @@ RSpec.describe User do
     it "returns empty array if no tags moderated" do
       expect(user.moderator_for_tags).to be_empty
     end
+
+    it "skips the cache when loaded roles hold no Tag-scoped tag_moderator role" do
+      user.add_role(:trusted)
+      user.add_role(:tag_moderator) # global, not Tag-scoped: not counted by the uncached query
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_tags).to eq([]).and eq(loaded.moderator_for_tags_not_cached)
+      expect(Rails.cache).not_to have_received(:fetch).with("user-#{user.id}/moderator_for_tags", anything)
+    end
+
+    it "still lists moderated tags when roles are loaded" do
+      user.add_role(:tag_moderator, tags.first)
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_tags).to eq([tags.first.name])
+    end
+  end
+
+  describe "#moderator_for_subforems" do
+    it "skips the cache when loaded roles hold no Subforem-scoped subforem_moderator role" do
+      user.add_role(:trusted)
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_subforems).to eq([]).and eq(loaded.moderator_for_subforems_not_cached)
+      expect(Rails.cache).not_to have_received(:fetch).with("user-#{user.id}/moderator_for_subforems", anything)
+    end
+
+    it "still lists moderated subforems when roles are loaded" do
+      subforem = create(:subforem, domain: "mods.example.com")
+      user.add_role(:subforem_moderator, subforem)
+      allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_subforems).to eq(["mods.example.com"])
+    end
   end
 
   describe "#moderator_for_tags_not_cached" do
