@@ -16,7 +16,7 @@ pt:
     all: "Todas"
     showcase: "Vitrine"
     verified: "Verificadas"
-    search: "Buscar organizações"
+    search: "Buscar organizações..."
     empty: "Nenhuma organização encontrada"
     reset: "Limpar filtros"
     status: "Status"

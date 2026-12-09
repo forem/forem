@@ -99,3 +99,54 @@ if ('IntersectionObserver' in window && !customElements.get('org-directory-more'
     }
   });
 }
+
+if (!customElements.get('org-directory-search')) {
+  customElements.define('org-directory-search', class extends HTMLElement {
+    connectedCallback() {
+      this.oninput = () => {
+        this.cancelSearch();
+        this.timer = setTimeout(() => this.search(), 280);
+      };
+    }
+
+    disconnectedCallback() {
+      this.cancelSearch();
+    }
+
+    cancelSearch() {
+      clearTimeout(this.timer);
+      this.request?.abort();
+    }
+
+    async search() {
+      const form = this.closest('form');
+      const results = form.closest('main').querySelector('[data-directory-results]');
+      const url = new URL(form.action);
+      const params = new URLSearchParams(new FormData(form));
+      if (!params.get('q')?.trim()) params.delete('q');
+      url.search = params.toString();
+
+      const request = new AbortController();
+      this.request = request;
+      results.style.minHeight = `${results.getBoundingClientRect().height}px`;
+      results.dataset.loading = '';
+      try {
+        const response = await fetch(url, { signal: request.signal });
+        if (!response.ok || response.redirected) return;
+        const html = await response.text();
+        if (request.signal.aborted) return;
+        const next = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-directory-results]');
+        if (!next) return;
+        results.replaceChildren(...next.childNodes);
+        history.replaceState(null, '', url);
+      } catch {
+        // Keep the previous results and the native GET form on network failure.
+      } finally {
+        if (this.request === request) {
+          results.style.minHeight = '';
+          delete results.dataset.loading;
+        }
+      }
+    }
+  });
+}
