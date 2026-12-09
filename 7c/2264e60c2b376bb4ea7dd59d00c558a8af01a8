@@ -1,0 +1,24 @@
+app/controllers/concerns/api/comments_controller.rb
+  h_f968154a99632d 59,70-73,75,79,85,105,107-123,125-133,346,349,359
+app/controllers/concerns/api/podcast_episodes_controller.rb
+  h_f968154a99632d 19,29,34-39,50,85-88
+spec/requests/api/v0/comments_spec.rb
+  h_f968154a99632d 50-67,153-173,185-233,250,256-268
+spec/requests/api/v0/podcasts_episodes_spec.rb
+  h_f968154a99632d 26,90,95,101-103,140,147
+spec/requests/api/v1/comments_spec.rb
+  h_f968154a99632d 51-68,142-162,273-321,338,350-362
+spec/requests/api/v1/podcasts_episodes_spec.rb
+  h_f968154a99632d 27,91,96,102-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7c2264e60c2b376bb4ea7dd59d00c558a8af01a8",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
