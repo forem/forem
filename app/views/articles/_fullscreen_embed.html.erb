@@ -250,10 +250,12 @@
     <%= render "articles/actions" %>
   </aside>
   
-  <% body_notice = site_notice&.placement == "body" %>
-  <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if body_notice %>">
-    <% if body_notice %>
-      <%= render "articles/site_notice", notice: site_notice, heading_level: :h2 %>
+  <% has_body_notices = notices.present? %>
+  <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if has_body_notices %>">
+    <% if has_body_notices %>
+      <% notices.each do |notice| %>
+        <%= render "articles/article_notice", notice: notice, heading_level: :h2 %>
+      <% end %>
       <div class="fullscreen-embed-content">
         <%= @article.processed_html_final.html_safe %>
       </div>

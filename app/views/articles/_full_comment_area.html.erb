@@ -50,8 +50,8 @@
       data-commentable-type="Article"
       data-has-recent-comment-activity="<%= @article.has_recent_comment_activity? %>">
 
-      <% if site_notice&.placement == "discussion" %>
-        <%= render "articles/site_notice", notice: site_notice, heading_level: :h3 %>
+      <% notices.each do |notice| %>
+        <%= render "articles/article_notice", notice: notice, heading_level: :h3 %>
       <% end %>
 
       <% if @discussion_lock %>

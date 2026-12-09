@@ -1,0 +1,61 @@
+require "rails_helper"
+
+RSpec.describe ArticleNoticePolicy do
+  let(:author) { create(:user, :without_profile, profile_image: nil) }
+  let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let(:site_notice) { article.article_notices.build(body_markdown: "Site guidance.", placement: "body") }
+
+  it "permits admins and super admins to manage site notices on published articles", :aggregate_failures do
+    [admin, super_admin].each do |actor|
+      policy = described_class.new(actor, site_notice)
+      expect(policy.create?).to be(true)
+      expect(policy.update?).to be(true)
+      expect(policy.destroy?).to be(true)
+    end
+  end
+
+  it "blocks single_resource_admin, authors, suspended admins, and anonymous users", :aggregate_failures do
+    single_resource = create(:user, :without_profile, profile_image: nil)
+    single_resource.add_role(:single_resource_admin, Article)
+    suspended_admin = create(:user, :admin, :without_profile, profile_image: nil)
+    suspended_admin.add_role(:suspended)
+
+    [single_resource, author, suspended_admin, nil].each do |actor|
+      policy = described_class.new(actor, site_notice)
+      expect(policy.create?).to be(false)
+      expect(policy.update?).to be(false)
+      expect(policy.destroy?).to be(false)
+    end
+  end
+
+  it "blocks creating or updating on drafts while allowing admins to destroy stale site notices",
+     :aggregate_failures do
+    draft = create(:unpublished_article, user: author)
+    draft_notice = draft.article_notices.build(body_markdown: "Old notice.", placement: "body")
+    policy = described_class.new(admin, draft_notice)
+
+    expect(policy.index?).to be(false)
+    expect(policy.show?).to be(false)
+    expect(policy.create?).to be(false)
+    expect(policy.update?).to be(false)
+    expect(policy.destroy?).to be(true)
+  end
+
+  it "blocks managing organization-owned or user-owned notices through site-notice policy rules", :aggregate_failures do
+    org_notice = article.article_notices.build(
+      owner: create(:organization), body_markdown: "Org notice.", placement: "body",
+    )
+    user_notice = article.article_notices.build(
+      owner: author, body_markdown: "User notice.", placement: "body",
+    )
+
+    [org_notice, user_notice].each do |non_site_notice|
+      policy = described_class.new(admin, non_site_notice)
+      expect(policy.create?).to be(false)
+      expect(policy.update?).to be(false)
+      expect(policy.destroy?).to be(false)
+    end
+  end
+end

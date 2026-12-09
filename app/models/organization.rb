@@ -52,6 +52,7 @@ class Organization < ApplicationRecord
   pg_search_scope :search_organizations, against: :name
 
   has_many :articles, dependent: :nullify
+  has_many :article_notices, as: :owner, dependent: :destroy
   has_many :collections, dependent: :nullify
   has_many :credits, dependent: :restrict_with_error
   has_many :billboards, class_name: "Billboard", dependent: :destroy

@@ -2,5 +2,4 @@
 pt:
   views:
     article_notices:
-      heading: "Aviso de %{community_name}"
-      link: Saiba mais sobre este aviso
+      heading: "Aviso de %{owner_name}"

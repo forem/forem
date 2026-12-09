@@ -12,4 +12,10 @@
   <%= render partial: "pinned_article_modal" %>
 </div>
 
-<%= render "site_notice_form", notice: @site_notice, article: @article if @site_notice %>
+<% if @can_manage_site_notices || @site_notices.present? %>
+  <%= render "site_notice_form",
+             article: @article,
+             notices: @site_notices || [],
+             new_notice: @new_site_notice,
+             can_manage: @can_manage_site_notices %>
+<% end %>

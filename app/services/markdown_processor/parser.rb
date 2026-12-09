@@ -133,6 +133,14 @@ module MarkdownProcessor
       MarkdownProcessor::ReadingTime.calculate(@content)
     end
 
+    def render_plain_markdown
+      return "" if @content.blank?
+
+      renderer = Redcarpet::Render::HTML.new(hard_wrap: true, filter_html: false)
+      markdown = Redcarpet::Markdown.new(renderer, Constants::Redcarpet::CONFIG)
+      markdown.render(@content)
+    end
+
     def evaluate_markdown(allowed_tags: MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT,
                           allowed_attributes: MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR)
       return if @content.blank?
@@ -146,6 +154,17 @@ module MarkdownProcessor
       ActionController::Base.helpers.sanitize(rendered,
                                               tags: allowed_tags,
                                               attributes: allowed_attributes)
+    end
+
+    def evaluate_article_notice_markdown(rendered: nil)
+      return "" if @content.blank?
+
+      html = rendered || render_plain_markdown
+      allowed_tags = MarkdownProcessor::AllowedTags::ARTICLE_NOTICE
+      allowed_attributes = MarkdownProcessor::AllowedAttributes::ARTICLE_NOTICE
+      sanitized = ForemNative.sanitize_html_allowlist(html, allowed_tags, allowed_attributes) ||
+        ActionController::Base.helpers.sanitize(html, tags: allowed_tags, attributes: allowed_attributes).to_str
+      add_target_blank_to_outbound_links(sanitized)
     end
 
     def evaluate_limited_markdown(allowed_tags: MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_LIMITED)
