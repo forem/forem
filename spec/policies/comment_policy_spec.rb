@@ -49,7 +49,15 @@ RSpec.describe CommentPolicy, type: :policy do
       before { user.add_role(:suspended) }
 
       it { is_expected.to forbid_actions(%i[create edit update destroy delete_confirm hide unhide admin_delete]) }
-      it { is_expected.to forbid_actions(%i[moderate]) }
+      it { is_expected.to forbid_actions(%i[moderate subscribe]) }
+      it { is_expected.to permit_actions(%i[unsubscribe]) }
+    end
+
+    context "with spam role" do
+      before { user.add_role(:spam) }
+
+      it { is_expected.to forbid_actions(%i[moderate subscribe]) }
+      it { is_expected.to permit_actions(%i[unsubscribe]) }
     end
 
     context "with comment_suspended role" do

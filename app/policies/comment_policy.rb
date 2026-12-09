@@ -43,7 +43,7 @@ class CommentPolicy < ApplicationPolicy
   end
 
   def subscribe?
-    true
+    !user.spam_or_suspended?
   end
 
   def unsubscribe?
