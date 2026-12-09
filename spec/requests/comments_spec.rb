@@ -782,4 +782,29 @@ RSpec.describe "Comments" do
       expect(flash[:notice]).to eq("Comment was successfully deleted.")
     end
   end
+
+  describe "comment creation UI visibility when limit_comment_creation_to_admins is enabled" do
+    let!(:article) { create(:article, user: user, show_comments: true, with_tags: false, with_main_image: false) }
+    let!(:existing_comment) { create(:comment, commentable: article, user: user) }
+
+    before do
+      allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
+    end
+
+    it "renders new comment forms and reply buttons with js-policy-comment-create hidden, while leaving edit visible",
+       :aggregate_failures do
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("js-policy-comment-create hidden")
+
+      get "#{article.path}/comments"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("js-policy-comment-create hidden")
+
+      sign_in user
+      get "#{existing_comment.path}/edit"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("js-policy-comment-create")
+    end
+  end
 end

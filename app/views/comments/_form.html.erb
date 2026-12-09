@@ -14,6 +14,7 @@
   </div>
 <% end %>
 
+<% comment_form = capture do %>
 <%= form_for(@comment, authenticity_token: false, html: { class: "comment-form print-hidden" }) do |f| %>
   <% if @article&.comment_template.present? && @comment.new_record? %>
     <div class="article-comment-form-preamble">
@@ -79,6 +80,13 @@
   </div>
 
   <div class="code-of-conduct" id="toggle-code-of-conduct-checkbox"></div>
+<% end %>
+<% end %>
+
+<% if @comment.new_record? %>
+  <%= application_policy_content_tag("div", record: Comment, query: :create?) { comment_form } %>
+<% else %>
+  <%= comment_form %>
 <% end %>
 
 <% if @comment.persisted? %>

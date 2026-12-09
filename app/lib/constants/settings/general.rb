@@ -162,6 +162,9 @@ module Constants
           limit_post_creation_to_admins: {
             description: I18n.t("lib.constants.settings.general.limit_post_creation_to_admins.description")
           },
+          limit_comment_creation_to_admins: {
+            description: I18n.t("lib.constants.settings.general.limit_comment_creation_to_admins.description")
+          },
           appeal_auto_unflag_threshold: {
             description: I18n.t("lib.constants.settings.general.appeal_auto_unflag_threshold.description"),
             placeholder: 1.01

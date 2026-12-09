@@ -104,7 +104,7 @@
                    commentable_type: "PodcastEpisode" %>
         <div class="comment-trees" id="comment-trees-container">
           <% podcast_comment_tree(@episode).each do |comment, sub_comments| %>
-            <% cache ["comment_root_#{user_signed_in?}", comment] do %>
+            <% cache ["comment_root_#{user_signed_in?}-#{CommentPolicy.limit_comment_creation_to_admins?}", comment] do %>
               <%= nested_comments(tree: { comment => sub_comments }, commentable: @episode, is_view_root: true) %>
             <% end %>
           <% end %>

@@ -10,17 +10,26 @@ import { getUserDataAndCsrfTokenSafely } from '@utilities/getUserDataAndCsrfToke
  * obscurity".  That is to say, if we accidentally show the link, the server
  * will enforce the correct policy.
  */
-getUserDataAndCsrfTokenSafely().then(({ currentUser }) => {
-  if (currentUser && currentUser.policies) {
-    currentUser.policies.forEach((policy) => {
-      const elements = document.getElementsByClassName(policy.dom_class);
-      for (const element of elements) {
-        if (policy.visible) {
-          element.classList.remove('hidden');
-        } else {
-          element.classList.add('hidden');
+export function applyPolicyToggles() {
+  return getUserDataAndCsrfTokenSafely().then(({ currentUser }) => {
+    if (currentUser && currentUser.policies) {
+      currentUser.policies.forEach((policy) => {
+        const elements = document.getElementsByClassName(policy.dom_class);
+        for (const element of elements) {
+          if (policy.visible) {
+            element.classList.remove('hidden');
+          } else {
+            element.classList.add('hidden');
+          }
         }
-      }
-    });
-  }
-});
+      });
+    }
+  });
+}
+
+applyPolicyToggles();
+
+if (window.InstantClick && !window.__foremPolicyTogglesListenerAttached) {
+  window.__foremPolicyTogglesListenerAttached = true;
+  window.InstantClick.on('change', applyPolicyToggles);
+}

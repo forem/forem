@@ -19,16 +19,18 @@
 
   <% unless @discussion_lock %>
     <% if (comment.depth < 2 || is_childless) %>
-      <button
-        class="actions crayons-btn crayons-btn--ghost crayons-btn--s crayons-btn--icon-left toggle-reply-form mr-1 inline-flex"
-        data-comment-id="<%= comment.id %>"
-        data-path="<%= commentable.path %>/comments/<%= comment.id_code_generated %>"
-        data-tracking-name="comment_reply_button"
-        data-testid="reply-button-<%= comment.id %>"
-        rel="nofollow">
-        <%= crayons_icon_tag("small-comment", class: "reaction-icon not-reacted", title: t("views.comments.footer.reply.icon")) %>
-        <span class="hidden m:inline-block"><%= t("views.comments.footer.reply.text") %></span>
-      </button>
+      <%= application_policy_content_tag("span", record: Comment, query: :create?) do %>
+        <button
+          class="actions crayons-btn crayons-btn--ghost crayons-btn--s crayons-btn--icon-left toggle-reply-form mr-1 inline-flex"
+          data-comment-id="<%= comment.id %>"
+          data-path="<%= commentable.path %>/comments/<%= comment.id_code_generated %>"
+          data-tracking-name="comment_reply_button"
+          data-testid="reply-button-<%= comment.id %>"
+          rel="nofollow">
+          <%= crayons_icon_tag("small-comment", class: "reaction-icon not-reacted", title: t("views.comments.footer.reply.icon")) %>
+          <span class="hidden m:inline-block"><%= t("views.comments.footer.reply.text") %></span>
+        </button>
+      <% end %>
     <% else %>
       <span class="fs-s inline-flex items-center fs-italic color-base-50 pl-1">
         <%= crayons_icon_tag("small-thread", title: t("views.comments.footer.thread.icon")) %>

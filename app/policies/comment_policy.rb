@@ -1,4 +1,18 @@
 class CommentPolicy < ApplicationPolicy
+  def self.limit_comment_creation_to_admins?
+    Settings::General.limit_comment_creation_to_admins
+  end
+
+  # @param query [Symbol]
+  def self.include_hidden_dom_class_for?(query:)
+    case query.to_sym
+    when :create?, :new?, :create, :new
+      limit_comment_creation_to_admins?
+    else
+      false
+    end
+  end
+
   def edit?
     return false if user.spam_or_suspended?
 
@@ -10,7 +24,10 @@ class CommentPolicy < ApplicationPolicy
   end
 
   def create?
-    !user.spam_or_suspended? && !user.comment_suspended?
+    return false if user.spam_or_suspended? || user.comment_suspended?
+    return true unless self.class.limit_comment_creation_to_admins?
+
+    user_any_admin?
   end
 
   alias new? create?
@@ -37,10 +54,13 @@ class CommentPolicy < ApplicationPolicy
     return false if user.spam_or_suspended?
     return true if user.trusted?
 
-    moderator_create?
+    Authorizer.for(user: user).accesses_mod_response_templates?
   end
 
   def moderator_create?
+    return false if user.spam_or_suspended? || user.comment_suspended?
+    return user_any_admin? if self.class.limit_comment_creation_to_admins?
+
     Authorizer.for(user: user).accesses_mod_response_templates?
   end
 

@@ -20,7 +20,7 @@ RSpec.describe AsyncInfo do
       expect(policies.map(&:keys).uniq).to eq([%i[dom_class visible]])
 
       expect(policies.map { |p| p.fetch(:dom_class) }.sort)
-        .to eq(%w[js-policy-article-create js-policy-article-moderate])
+        .to eq(%w[js-policy-article-create js-policy-article-moderate js-policy-comment-create])
     end
 
     it "toggles js-policy-article-create visibility based on limit_post_creation_to_admins and admin role",
@@ -33,6 +33,18 @@ RSpec.describe AsyncInfo do
       user.add_role(:admin)
       admin_policies = described_class.to_hash(user: user, context: context).fetch(:policies)
       expect(admin_policies).to include(dom_class: "js-policy-article-create", visible: true)
+    end
+
+    it "toggles js-policy-comment-create visibility based on limit_comment_creation_to_admins and admin role",
+       :aggregate_failures do
+      allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
+
+      non_admin_policies = described_class.to_hash(user: user, context: context).fetch(:policies)
+      expect(non_admin_policies).to include(dom_class: "js-policy-comment-create", visible: false)
+
+      user.add_role(:admin)
+      admin_policies = described_class.to_hash(user: user, context: context).fetch(:policies)
+      expect(admin_policies).to include(dom_class: "js-policy-comment-create", visible: true)
     end
 
     it "reflects the user's community leader status" do
