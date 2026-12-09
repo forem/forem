@@ -156,16 +156,26 @@ if (!customElements.get('org-directory-search')) {
   if (!directory || directory.dataset.telemetryReady) return;
   directory.dataset.telemetryReady = 'true';
 
-  const params = () => new URLSearchParams(window.location.search);
-  const context = (search) => ({
-    category: search.get('category') || null,
-    has_query: Boolean(search.get('q')?.trim()),
+  const form = directory.querySelector('form.org-dir-inputs');
+  const inputValue = (name) => form?.querySelector(`input[name="${name}"]`)?.value;
+  const context = () => ({
+    category: inputValue('category') || null,
+    has_query: Boolean(inputValue('q')?.trim()),
   });
-  const search = params();
+
+  function referrerHost() {
+    if (!document.referrer) return null;
+    try {
+      return new URL(document.referrer).hostname || null;
+    } catch {
+      return null;
+    }
+  }
+
   window.ahoy?.track?.('Org directory view', {
-    referrer_host: document.referrer ? new URL(document.referrer).hostname || null : null,
-    status: search.get('status') || 'all',
-    ...context(search),
+    referrer_host: referrerHost(),
+    status: inputValue('status') || 'all',
+    ...context(),
   });
 
   directory.addEventListener('click', (event) => {
@@ -178,7 +188,7 @@ if (!customElements.get('org-directory-search')) {
         section: card.closest('.org-dir-section--featured') ? 'featured' : 'more',
         showcase: card.dataset.showcase === 'true',
         verified: card.dataset.verified === 'true',
-        ...context(params()),
+        ...context(),
       });
     } else if (link.closest('.org-dir-tabs, .org-dir-pills')) {
       const kind = link.closest('.org-dir-tabs') ? 'status' : 'category';

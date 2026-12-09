@@ -1,6 +1,9 @@
 describe('organization directory telemetry', () => {
   function visit() {
     document.body.innerHTML = `<main id="org-directory">
+      <form class="org-dir-inputs">
+        <input name="status" value="all"><input name="category" value=""><input name="q" value="private">
+      </form>
       <section class="org-dir-section--featured">
         <div data-directory-card data-showcase="true" data-verified="false"><a href="/acme"><span>Acme</span></a></div>
       </section>
@@ -38,16 +41,37 @@ describe('organization directory telemetry', () => {
     expect(window.ahoy.track).toHaveBeenCalledTimes(2);
   });
 
-  it('records a nested card click once with the current search context', () => {
+  it('records the rendered search context after InstantClick changes the URL', () => {
+    document.querySelector('[name=category]').value = 'devops';
     initialize();
     initialize();
-    history.replaceState(null, '', '/orgs?category=devops&q=%20');
+    history.pushState(null, '', '/acme');
     document.querySelector('a span').click();
     expect(window.ahoy.track).toHaveBeenCalledTimes(2);
     expect(window.ahoy.track).toHaveBeenLastCalledWith('Org directory card click', {
       slug: 'acme', section: 'featured', showcase: true, verified: false,
-      category: 'devops', has_query: false,
+      category: 'devops', has_query: true,
     });
+  });
+
+  it('uses normalized form inputs when the URL contains arbitrary values', () => {
+    history.replaceState(null, '', '/orgs?status=unknown&category=arbitrary&q=ignored');
+    document.querySelector('[name=status]').value = 'verified';
+    document.querySelector('[name=q]').value = '  ';
+    initialize();
+    expect(window.ahoy.track).toHaveBeenCalledWith('Org directory view', {
+      referrer_host: null, status: 'verified', category: null, has_query: false,
+    });
+  });
+
+  it('attaches click listeners when the referrer is malformed', () => {
+    jest.spyOn(document, 'referrer', 'get').mockReturnValue('invalid url');
+    initialize();
+    expect(window.ahoy.track).toHaveBeenCalledWith('Org directory view', expect.objectContaining({
+      referrer_host: null,
+    }));
+    document.querySelector('a span').click();
+    expect(window.ahoy.track).toHaveBeenLastCalledWith('Org directory card click', expect.any(Object));
   });
 
   it('records the selected value for each filter', () => {
