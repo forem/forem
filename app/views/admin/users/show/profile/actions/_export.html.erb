@@ -6,9 +6,20 @@
     <p>
       <%= t("views.admin.users.export.desc2") %>
     </p>
-    <div class="flex gap-2">
-      <%= button_to t("views.admin.users.export.to_admin"), export_data_admin_user_path(@user.id), data: { confirm: t("views.admin.users.export.confirm", email: ForemInstance.email) }, class: "c-btn c-btn--secondary", params: { send_to_admin: true } %>
-      <%= button_to t("views.admin.users.export.to_user"), export_data_admin_user_path(@user.id), data: { confirm: t("views.admin.users.export.confirm", email: @user.email) }, class: "c-btn c-btn--secondary", params: { send_to_admin: false } %>
-    </div>
+    <%= form_with(url: export_data_admin_user_path(@user.id), method: :post, local: true, class: "flex flex-col gap-4") do %>
+      <div class="crayons-field crayons-field--checkbox">
+        <%= check_box_tag :include_images, "1", false, id: "admin_export_include_images", class: "crayons-checkbox" %>
+        <div class="mt-0">
+          <%= label_tag "admin_export_include_images", t("views.admin.users.export.include_images_label"), class: "crayons-field__label" %>
+          <p class="crayons-field__description">
+            <%= t("views.admin.users.export.include_images_desc", limit_mb: Settings::General.export_images_max_size_mb) %>
+          </p>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <%= button_tag t("views.admin.users.export.to_admin"), type: :submit, name: :send_to_admin, value: "true", data: { confirm: t("views.admin.users.export.confirm", email: ForemInstance.email) }, class: "c-btn c-btn--secondary" %>
+        <%= button_tag t("views.admin.users.export.to_user"), type: :submit, name: :send_to_admin, value: "false", data: { confirm: t("views.admin.users.export.confirm", email: @user.email) }, class: "c-btn c-btn--secondary" %>
+      </div>
+    <% end %>
   </div>
 </div>

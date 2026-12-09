@@ -847,10 +847,35 @@ RSpec.describe "/admin/member_manager/users" do
   end
 
   describe "POST /admin/member_manager/users/:id/export_data" do
-    it "redirects properly to the user edit page" do
+    before do
       sign_in admin
+    end
+
+    it "renders an unchecked optional checkbox to include post images in the admin export modal",
+       :aggregate_failures do
+      get admin_user_path(user)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('id="admin_export_include_images"')
+      expect(response.body).not_to include('id="admin_export_include_images" value="1" checked')
+    end
+
+    it "redirects properly and defaults to excluding post images", :aggregate_failures do
+      allow(ExportContentWorker).to receive(:perform_async)
+
       post export_data_admin_user_path(user), params: { send_to_admin: "true" }
+
       expect(response).to redirect_to admin_user_path(user)
+      expect(ExportContentWorker).to have_received(:perform_async).with(user.id, ForemInstance.contact_email)
+    end
+
+    it "enqueues ExportContentWorker with include_images when opted in", :aggregate_failures do
+      allow(ExportContentWorker).to receive(:perform_async)
+
+      post export_data_admin_user_path(user), params: { send_to_admin: "false", include_images: "1" }
+
+      expect(response).to redirect_to admin_user_path(user)
+      expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email, true)
     end
   end
 

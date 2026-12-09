@@ -177,6 +177,8 @@ en:
           heading: Export %{user}'s data
           desc1_html: Choose between sending the exported data to either your Admin contact email, %{contact}, or to %{user}'s %{user_email} directly.
           desc2: Exported data includes a user's posts and comments.
+          include_images_label: Include images from posts
+          include_images_desc: Also download and bundle images embedded in the user's posts and cover images (up to %{limit_mb} MB). Larger bundles are sent as a temporary download link.
           user_email: user email
           to_admin: Export to Admin
           to_user: Export to User
@@ -959,3 +961,7 @@ en:
           hidden_by_default_desc_html: Billboards are still delivered to this placement area but render hidden, and record no impressions, until frontend logic reveals them with %{reveal_call}. Rendered billboards carry %{placement_attribute}.
           fully_cached: Fully cached
           fully_cached_desc: Serve one cached response per visitor location for this placement area, shared by every article and page and by signed-in visitors too, using the cache expiry above. Only billboards that don't target tags, articles, pages, audience segments, roles, survey completions or browser types are shown here. Articles whose authors opt out of nearby sponsors keep the standard behavior. Only affects billboards loaded separately from the page, not ones rendered into it (such as the home page sidebar).
+      settings:
+        data_exports:
+          heading: Data Exports
+          export_images_max_size_mb_label: Maximum bundled post images size (MB)

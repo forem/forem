@@ -125,6 +125,14 @@ pt:
           delete_description: Excluir permanentemente sua conta e todos os dados
           confirm_delete: Confirmar exclusão
           delete_warning: Esta ação não pode ser desfeita
+        export:
+          heading: Exportar conteúdo
+          desc: Você pode solicitar uma exportação de todo o seu conteúdo. Atualmente, oferecemos suporte apenas à exportação de suas publicações e comentários, se houver. Eles serão enviados para o seu e-mail.
+          label: Solicitar uma exportação do seu conteúdo
+          include_images_label: Incluir imagens das suas publicações
+          include_images_desc: Também baixar e agrupar imagens incorporadas em suas publicações e imagens de capa (até %{limit_mb} MB). Pacotes maiores são enviados como um link temporário de download.
+          requested: Você solicitou recentemente uma exportação do seu conteúdo. Por favor, verifique seu e-mail.
+          submit: Enviar Solicitação de Dados
         save_changes: Salvar alterações
         cancel: Cancelar
         update: Atualizar

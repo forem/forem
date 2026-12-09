@@ -27,6 +27,24 @@ fr:
       new_reply: "%{name} a répondu à votre %{type}"
       feedback: Merci pour votre rapport sur %{community}
       export: L'exportation de votre contenu est prête
+      export_email:
+        heading: Votre contenu a été exporté.
+        attached_intro: Veuillez consulter le fichier joint.
+        download_intro: Votre archive d'exportation est prête à être téléchargée via le lien ci-dessous.
+        download_cta: Télécharger votre exportation
+        download_expires:
+          one: Ce lien de téléchargement expirera dans %{count} jour.
+          other: Ce lien de téléchargement expirera dans %{count} jours.
+        images_included:
+          zero: Aucune image téléchargeable n'a été trouvée pour vos articles (consultez images/manifest.json dans l'archive pour plus de détails).
+          one: "%{count} image d'article a été incluse dans votre exportation dans le dossier images/ (consultez images/manifest.json pour la correspondance URL-fichier)."
+          other: "%{count} images d'articles ont été incluses dans votre exportation dans le dossier images/ (consultez images/manifest.json pour la correspondance URL-fichier)."
+        images_limit_reached:
+          one: "Votre exportation a atteint la limite configurée de %{limit_mb} Mo pour les images, donc %{count} image supplémentaire a été ignorée. Consultez images/manifest.json dans l'archive pour plus de détails."
+          other: "Votre exportation a atteint la limite configurée de %{limit_mb} Mo pour les images, donc %{count} images supplémentaires ont été ignorées. Consultez images/manifest.json dans l'archive pour plus de détails."
+        images_failed:
+          one: "%{count} image n'a pas pu être téléchargée. Consultez images/manifest.json dans l'archive pour plus de détails."
+          other: "%{count} images n'ont pas pu être téléchargées. Consultez images/manifest.json dans l'archive pour plus de détails."
       unread_notifications:
         one: "🔥 Vous avez %{count} notification non lue sur %{community}"
         other: "🔥 Vous avez %{count} notifications non lues sur  %{community}"

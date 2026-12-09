@@ -715,6 +715,67 @@ RSpec.describe NotifyMailer do
         expect(email.attachments[0].filename).to eq(expected_filename)
       end
     end
+
+    context "when delivering an S3 download link with image export summary" do
+      let(:summary) do
+        {
+          downloaded_count: 3,
+          skipped_size_limit_count: 2,
+          failed_count: 1,
+          limit_mb: 500,
+          limit_reached: true
+        }
+      end
+      let(:email) do
+        described_class.with(
+          email: user.email,
+          download_url: "https://s3.example.com/signed-export.zip",
+          download_expires_in_days: 7,
+          image_export_summary: summary,
+        ).export_email
+      end
+
+      it "renders the download link, expiration, and image export notes without a zip attachment",
+         :aggregate_failures do
+        expect(email.attachments).to be_empty
+        expect(email.html_part.body.to_s).to include("https://s3.example.com/signed-export.zip")
+        expect(email.html_part.body.to_s).to include("expire in 7 days")
+        expect(email.html_part.body.to_s).to include("3 post images were included")
+        expect(email.html_part.body.to_s).to include("500 MB image limit")
+        expect(email.html_part.body.to_s).to include("2 additional images were skipped")
+        expect(email.html_part.body.to_s).to include("1 image could not be downloaded")
+        expect(email.text_part.body.to_s).to include("https://s3.example.com/signed-export.zip")
+      end
+    end
+
+    context "when delivering an S3 download link via Customer.io" do
+      let(:email) do
+        described_class.with(
+          email: user.email,
+          download_url: "https://s3.example.com/signed-export.zip",
+          download_expires_in_days: 7,
+          image_export_summary: { downloaded_count: 1, skipped_size_limit_count: 0, failed_count: 0, limit_mb: 500,
+                                  limit_reached: false },
+        ).export_email
+      end
+
+      before do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
+        FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
+        link_mlh_identity(user)
+      end
+
+      after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
+
+      it "uses body passthrough and disables click tracking for presigned URLs", :aggregate_failures do
+        settings = email.message.delivery_method.settings
+
+        expect(settings[:transactional_message_id]).to be_nil
+        expect(settings[:tracked]).to be(false)
+        expect(email.attachments).to be_empty
+      end
+    end
   end
 
   describe "#tag_moderator_confirmation_email" do

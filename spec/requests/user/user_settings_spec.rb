@@ -319,8 +319,19 @@ RSpec.describe "UserSettings" do
     end
 
     context "when requesting an export of the articles" do
-      def send_request(export_requested: true)
-        put user_path(user.id), params: { user: { tab: :account, export_requested: export_requested } }
+      def send_request(export_requested: true, export_include_images: nil)
+        user_params = { tab: :account, export_requested: export_requested }
+        user_params[:export_include_images] = export_include_images unless export_include_images.nil?
+        put user_path(user.id), params: { user: user_params }
+      end
+
+      it "renders an unchecked optional checkbox to include post images on the account settings page",
+         :aggregate_failures do
+        get user_settings_path(:account)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('name="user[export_include_images]"')
+        expect(response.body).not_to include('id="user_export_include_images" value="1" checked')
       end
 
       it "updates export_requested, sets flash, updates the account page, and sends an email", :aggregate_failures do
@@ -339,9 +350,22 @@ RSpec.describe "UserSettings" do
         end.to change { ActionMailer::Base.deliveries.count }.by(1)
       end
 
+      it "enqueues ExportContentWorker without images by default and with images when opted in",
+         :aggregate_failures do
+        allow(ExportContentWorker).to receive(:perform_async)
+
+        send_request(export_requested: true)
+        expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email).once
+
+        user.update!(export_requested: false)
+        send_request(export_requested: true, export_include_images: "1")
+        expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email, true).once
+      end
+
       it "does not send an email if there was no request" do
         sidekiq_perform_enqueued_jobs(only: ExportContentWorker) do
-          expect { send_request(export_requested: false) }.not_to(change { ActionMailer::Base.deliveries.count })
+          expect { send_request(export_requested: false, export_include_images: "1") }
+            .not_to(change { ActionMailer::Base.deliveries.count })
         end
       end
     end

@@ -265,5 +265,35 @@ RSpec.describe Settings::General do
         end
       end
     end
+
+    describe ".export_images_max_size_mb" do
+      it "defaults to 500 MB and exposes the byte limit", :aggregate_failures do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("EXPORT_IMAGES_MAX_SIZE_MB").and_return(nil)
+
+        expect(described_class.export_images_max_size_mb).to eq(500)
+        expect(described_class.export_images_max_size_bytes).to eq(500.megabytes)
+      end
+
+      it "uses EXPORT_IMAGES_MAX_SIZE_MB when configured as a positive integer" do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("EXPORT_IMAGES_MAX_SIZE_MB").and_return("250")
+
+        expect(described_class.export_images_max_size_mb).to eq(250)
+      end
+
+      it "persists globally across subforem contexts", :aggregate_failures do
+        described_class.set_export_images_max_size_mb(750, subforem_id: 99)
+
+        expect(described_class.export_images_max_size_mb(subforem_id: nil)).to eq(750)
+        expect(described_class.export_images_max_size_mb(subforem_id: 99)).to eq(750)
+      end
+
+      it "rejects non-positive and non-integer values", :aggregate_failures do
+        [0, -10, "abc", "1.5", ""].each do |invalid|
+          expect { described_class.export_images_max_size_mb = invalid }.to raise_error(ActiveRecord::RecordInvalid)
+        end
+      end
+    end
   end
 end

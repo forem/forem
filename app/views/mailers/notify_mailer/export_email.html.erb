@@ -1,4 +1,41 @@
-<h3 style="font-weight:300">Your content has been exported.</h3>
-<p>
-  Please check the attached file.
-</p>
+<h3 style="font-weight:300"><%= t("mailers.notify_mailer.export_email.heading") %></h3>
+
+<% if @download_url.present? %>
+  <p>
+    <%= t("mailers.notify_mailer.export_email.download_intro") %>
+  </p>
+  <p style="margin: 20px 0;">
+    <a href="<%= @download_url %>" data-skip-click="true" style="display: inline-block; padding: 10px 18px; background-color: #3b49df; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600;">
+      <%= t("mailers.notify_mailer.export_email.download_cta") %>
+    </a>
+  </p>
+  <% if @download_expires_in_days.present? %>
+    <p>
+      <%= t("mailers.notify_mailer.export_email.download_expires", count: @download_expires_in_days) %>
+    </p>
+  <% end %>
+<% else %>
+  <p>
+    <%= t("mailers.notify_mailer.export_email.attached_intro") %>
+  </p>
+<% end %>
+
+<% if @image_export_summary.present? %>
+  <p>
+    <%= t("mailers.notify_mailer.export_email.images_included", count: @image_export_summary[:downloaded_count].to_i) %>
+  </p>
+  <% if @image_export_summary[:limit_reached] && @image_export_summary[:skipped_size_limit_count].to_i.positive? %>
+    <p>
+      <%= t(
+            "mailers.notify_mailer.export_email.images_limit_reached",
+            limit_mb: @image_export_summary[:limit_mb],
+            count: @image_export_summary[:skipped_size_limit_count].to_i,
+          ) %>
+    </p>
+  <% end %>
+  <% if @image_export_summary[:failed_count].to_i.positive? %>
+    <p>
+      <%= t("mailers.notify_mailer.export_email.images_failed", count: @image_export_summary[:failed_count].to_i) %>
+    </p>
+  <% end %>
+<% end %>

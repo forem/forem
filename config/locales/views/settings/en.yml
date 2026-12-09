@@ -29,6 +29,8 @@ en:
           heading: Export content
           desc: You can request an export of all your content. Currently we only support the export of your posts and comments, if you have any. They will be emailed to your inbox.
           label: Request an export of your content
+          include_images_label: Include images from your posts
+          include_images_desc: Also download and bundle images embedded in your posts and cover images (up to %{limit_mb} MB). Larger bundles are sent as a temporary download link.
           requested: You have recently requested an export of your content. Please check your email.
           submit: Submit Data Request
         remove:

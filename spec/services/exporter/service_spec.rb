@@ -119,5 +119,122 @@ RSpec.describe Exporter::Service, type: :service do
         expect(user.exported_at).to eq(Time.current)
       end
     end
+
+    context "when include_images is true" do
+      let(:png_bytes) { "\x89PNG\r\n\x1a\nPNGDATA".b }
+      let(:image_url) { "https://img.example/post-pic.png" }
+      let!(:article_with_image) do
+        art = create(:article, user: user, main_image: nil)
+        art.update_column(:processed_html, "<p><img src='#{image_url}'></p>")
+        art
+      end
+
+      before do
+        allow(Addrinfo).to receive(:getaddrinfo).and_call_original
+        allow(Addrinfo).to receive(:getaddrinfo)
+          .with("img.example", nil, nil, :STREAM)
+          .and_return([instance_double(Addrinfo, ip_address: "203.0.113.10")])
+        stub_request(:get, image_url)
+          .to_return(status: 200, body: png_bytes, headers: { "Content-Type" => "image/png" })
+      end
+
+      it "bundles downloaded images and manifest without mutating articles.json when S3 is disabled",
+         :aggregate_failures do
+        allow(Exporter::S3Storage).to receive(:enabled?).and_return(false)
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true)
+        exports = extract_zipped_exports(zipped_exports)
+
+        expect(exports.keys).to contain_exactly(
+          "articles.json",
+          "comments.json",
+          "images/0001-post-pic.png",
+          "images/manifest.json",
+        )
+        expect(exports["images/0001-post-pic.png"]).to eq(png_bytes)
+
+        exported_article = JSON.parse(exports["articles.json"]).detect { |a| a["slug"] == article_with_image.slug }
+        expect(exported_article["processed_html"]).to include(image_url)
+
+        mail = ActionMailer::Base.deliveries.last
+        expect(mail.attachments.size).to eq(1)
+        expect(mail.text_part.body.to_s).to include("1 post image was included")
+      ensure
+        zipped_exports&.close!
+      end
+
+      it "uploads to S3, emails an expiring download link, and schedules cleanup when S3 is enabled",
+         :aggregate_failures do
+        s3_key = Exporter::S3Storage.generate_key(user.id, "devto-export-#{Date.current.iso8601}.zip")
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: true,
+          generate_key: s3_key,
+          upload: s3_key,
+          presigned_get_url: "https://s3.example.com/presigned-export",
+          default_ttl: 7.days.to_i,
+        )
+        allow(Exporter::DeleteExportFileWorker).to receive(:perform_in)
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true)
+
+        expect(Exporter::S3Storage).to have_received(:upload).with(
+          zipped_exports,
+          s3_key: s3_key,
+          filename: "devto-export-#{Date.current.iso8601}.zip",
+        )
+        expect(Exporter::DeleteExportFileWorker).to have_received(:perform_in).with(7.days.to_i + 1.hour, s3_key)
+
+        mail = ActionMailer::Base.deliveries.last
+        expect(mail.attachments).to be_empty
+        expect(mail.html_part.body.to_s).to include("https://s3.example.com/presigned-export")
+        expect(mail.html_part.body.to_s).to include("expire in 7 days")
+        expect(mail.html_part.body.to_s).to include("1 post image was included")
+      ensure
+        zipped_exports&.close!
+      end
+
+      it "reports limit-reached details in the email when images exceed the configured cap", :aggregate_failures do
+        allow(Exporter::S3Storage).to receive(:enabled?).and_return(false)
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true, config: { images: { max_bytes: 4 } })
+        exports = extract_zipped_exports(zipped_exports)
+
+        manifest = JSON.parse(exports["images/manifest.json"])
+        expect(manifest["limit_reached"]).to be(true)
+        expect(manifest["skipped_size_limit_count"]).to eq(1)
+
+        mail = ActionMailer::Base.deliveries.last
+        expect(mail.text_part.body.to_s).to include("1 additional image was skipped")
+      ensure
+        zipped_exports&.close!
+      end
+    end
+
+    context "when include_images is false and the archive exceeds the email attachment threshold" do
+      it "uploads to S3 and emails a presigned download link when S3 is enabled", :aggregate_failures do
+        s3_key = Exporter::S3Storage.generate_key(article.user.id, "devto-export-#{Date.current.iso8601}.zip")
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: true,
+          email_attachment_max_bytes: 1,
+          generate_key: s3_key,
+          upload: s3_key,
+          presigned_get_url: "https://s3.example.com/large-json-export",
+          default_ttl: 7.days.to_i,
+        )
+        allow(Exporter::DeleteExportFileWorker).to receive(:perform_in)
+
+        service = valid_instance(article.user)
+        zipped_exports = service.export(article.user.email)
+
+        mail = ActionMailer::Base.deliveries.last
+        expect(mail.attachments).to be_empty
+        expect(mail.html_part.body.to_s).to include("https://s3.example.com/large-json-export")
+      ensure
+        zipped_exports&.close!
+      end
+    end
   end
 end

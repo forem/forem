@@ -297,17 +297,30 @@ class NotifyMailer < ApplicationMailer
 
   def export_email
     attachment = params[:attachment]
+    @download_url = params[:download_url]
+    @download_expires_in_days = params[:download_expires_in_days]
+    @image_export_summary = params[:image_export_summary]&.symbolize_keys
     community_name = Settings::Community.community_name(subforem_id: @subforem_id)
 
-    export_filename = "devto-export-#{Date.current.iso8601}.zip"
-    attachments[export_filename] = attachment
+    if @download_url.blank? && attachment.present?
+      export_filename = "devto-export-#{Date.current.iso8601}.zip"
+      attachments[export_filename] = attachment
+    end
 
-    customerio_delivery_options(
-      transactional_message_id: "dev_export_email",
-      message_data: {
-        "community_name" => community_name
-      },
-    )
+    if @download_url.present? || @image_export_summary.present?
+      # Deliver via body passthrough when sending a presigned download link or
+      # image export summary so Customer.io renders this body instead of the
+      # attachment-only dev_export_email template. Disable click tracking when a
+      # presigned download URL is present so signed S3 query strings are never rewritten.
+      customerio_delivery_options(tracked: @download_url.blank?)
+    else
+      customerio_delivery_options(
+        transactional_message_id: "dev_export_email",
+        message_data: {
+          "community_name" => community_name
+        },
+      )
+    end
 
     mail(to: params[:email], subject: I18n.t("mailers.notify_mailer.export"))
   end
