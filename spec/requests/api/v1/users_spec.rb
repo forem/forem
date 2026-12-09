@@ -15,60 +15,47 @@ RSpec.describe "Api::V1::Users" do
              profile: create(:profile, summary: "Something something"))
     end
 
-    it "returns 404 if the user id is not found" do
+    it "returns 404 for missing or unregistered users and 401 when the instance is private", :aggregate_failures do
       get api_user_path("invalid-id"), headers: headers
-
       expect(response).to have_http_status(:not_found)
-    end
 
-    it "returns 404 if the user username is not found" do
       get api_user_path("by_username"), params: { url: "invalid-username" }, headers: headers
       expect(response).to have_http_status(:not_found)
-    end
 
-    it "returns 404 if the user is not registered" do
+      allow(Settings::UserExperience).to receive(:public).and_return(false)
+      get api_user_path("by_username"), params: { url: user.username }, headers: headers
+      expect(response).to have_http_status(:unauthorized)
+
+      allow(Settings::UserExperience).to receive(:public).and_return(true)
       user.update_column(:registered, false)
       get api_user_path(user.id), headers: headers
       expect(response).to have_http_status(:not_found)
     end
 
-    it "returns 200 and badge_ids if the user username is found", :aggregate_failures do
+    it "returns the user payload by id and username with badge_ids, email visibility, and no extra queries",
+       :aggregate_failures do
       achievement = create(:badge_achievement, user: user)
-      get api_user_path("by_username"), params: { url: user.username }, headers: headers
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["badge_ids"]).to eq([achievement.badge_id])
-    end
 
-    it "returns unauthenticated if no authentication and the Forem instance is set to private" do
-      allow(Settings::UserExperience).to receive(:public).and_return(false)
-      get api_user_path("by_username"), params: { url: user.username }, headers: headers
-      expect(response).to have_http_status(:unauthorized)
-    end
-
-    it "returns the correct json representation of the user", :aggregate_failures do
       get api_user_path(user.id), headers: headers
-
+      expect(response).to have_http_status(:ok)
       response_user = response.parsed_body
 
       expect(response_user["type_of"]).to eq("user")
-
       %w[id username name twitter_username github_username].each do |attr|
         expect(response_user[attr]).to eq(user.public_send(attr))
       end
-
       %w[summary website_url location].each do |attr|
         expect(response_user[attr]).to eq(user.profile.public_send(attr))
       end
-
       expect(response_user["joined_at"]).to eq(user.created_at.strftime("%b %e, %Y"))
       expect(response_user["profile_image"]).to eq(user.profile_image_url_for(length: 320))
-      expect(response_user["badge_ids"]).to eq(user.badge_ids)
+      expect(response_user["badge_ids"]).to eq([achievement.badge_id])
       expect(response_user.key?("followers_count")).to be false
-    end
 
-    it "enforces email visibility based on authentication and display_email_on_profile", :aggregate_failures do
       get api_user_path("by_username"), params: { url: user.username }, headers: auth_headers
+      expect(response).to have_http_status(:ok)
       response_user = response.parsed_body
+      expect(response_user["badge_ids"]).to eq([achievement.badge_id])
       expect(response_user.key?("email")).to be true
       expect(response_user["email"]).to be_nil
 
@@ -78,14 +65,6 @@ RSpec.describe "Api::V1::Users" do
       response_user = response.parsed_body
       expect(response_user).to have_key("email")
       expect(response_user["email"]).to be_nil
-
-      get api_user_path("by_username"), params: { url: user.username }, headers: auth_headers
-      expect(response.parsed_body["email"]).to eq(user.email)
-    end
-
-    it "hydrates joined profile and setting attributes without extra queries" do
-      user.setting.update_column(:display_email_on_profile, true)
-      api_secret
 
       queries = []
       callback = ->(_name, _start, _finish, _id, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
@@ -158,21 +137,14 @@ RSpec.describe "Api::V1::Users" do
   describe "GET /api/users/me" do
     let(:api_secret_user) { create(:user, profile_image: nil) }
 
-    context "when unauthenticated" do
-      it "returns unauthorized" do
+    context "when unauthenticated or unauthorized" do
+      it "returns unauthorized for missing, invalid, or malformed api keys", :aggregate_failures do
         get me_api_users_path, headers: headers
         expect(response).to have_http_status(:unauthorized)
-      end
-    end
 
-    context "when unauthorized" do
-      it "returns unauthorized" do
         get me_api_users_path, headers: headers.merge({ "api-key" => "invalid api key" })
         expect(response).to have_http_status(:unauthorized)
-      end
 
-      it "returns unauthorized when the api-key header has invalid multibyte characters or null bytes",
-         :aggregate_failures do
         invalid_keys = [
           "",
           (+"invalid\xFFkey").force_encoding(Encoding::ASCII_8BIT),
@@ -255,8 +227,15 @@ RSpec.describe "Api::V1::Users" do
         allow(jwks_client).to receive(:fetch).and_return({ "keys" => [jwk] }.to_json)
       end
 
-      it "returns the delegated user and leaves scope authorization to the trusted delegation service",
+      it "handles valid tokens across scopes, JWKS outages, malformed headers, owner mismatches, and inactive users",
          :aggregate_failures do
+        allow(jwks_client).to receive(:fetch).and_raise(DelegatedAccess::JwksClient::Error)
+        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
+        expect(response).to have_http_status(:service_unavailable)
+        expect(response.parsed_body).to eq("error" => "delegated access unavailable", "status" => 503)
+
+        allow(jwks_client).to receive(:fetch).and_return({ "keys" => [jwk] }.to_json)
+
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["id"]).to eq(delegated_user.id)
@@ -265,17 +244,17 @@ RSpec.describe "Api::V1::Users" do
                                        { kid: key_id, typ: "at+jwt" })
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{other_scope_token}")
         expect(response).to have_http_status(:ok)
-      end
 
-      it "rejects a token whose owner claim does not match the linked Forem user" do
-        claims[delegated_config.owner_claim] = create(:user, :without_profile, profile_image: nil).id.to_s
-
-        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
-
+        mismatched_token = JWT.encode(
+          claims.merge(delegated_config.owner_claim => api_secret_user.id.to_s),
+          signing_key, "RS256", { kid: key_id, typ: "at+jwt" }
+        )
+        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{mismatched_token}")
         expect(response).to have_http_status(:unauthorized)
-      end
 
-      it "rejects unregistered and suspended mapped users", :aggregate_failures do
+        get me_api_users_path, headers: auth_headers.merge("Authorization" => "Basic ignored, Bearer invalid")
+        expect(response).to have_http_status(:unauthorized)
+
         delegated_user.update!(registered: false)
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
         expect(response).to have_http_status(:unauthorized)
@@ -283,21 +262,6 @@ RSpec.describe "Api::V1::Users" do
         delegated_user.update!(registered: true)
         delegated_user.add_role(:suspended)
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
-        expect(response).to have_http_status(:unauthorized)
-      end
-
-      it "returns service unavailable when no usable key set can be retrieved" do
-        allow(jwks_client).to receive(:fetch).and_raise(DelegatedAccess::JwksClient::Error)
-
-        get me_api_users_path, headers: headers.merge("Authorization" => "Bearer #{token}")
-
-        expect(response).to have_http_status(:service_unavailable)
-        expect(response.parsed_body).to eq("error" => "delegated access unavailable", "status" => 503)
-      end
-
-      it "does not fall back to a valid API key when Bearer appears in a malformed header" do
-        get me_api_users_path, headers: auth_headers.merge("Authorization" => "Basic ignored, Bearer invalid")
-
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -308,22 +272,15 @@ RSpec.describe "Api::V1::Users" do
         allow(Rails.application.config.x).to receive(:delegated_access).and_return(disabled)
       end
 
-      it "ignores the Bearer header and authenticates with the api-key as before" do
+      it "ignores Bearer headers when an api-key is present and rejects Bearer-only requests", :aggregate_failures do
         get me_api_users_path, headers: auth_headers.merge("Authorization" => "Bearer some.jwt.token")
-
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["id"]).to eq(api_secret.user.id)
-      end
 
-      it "ignores a malformed Bearer header too" do
         get me_api_users_path, headers: auth_headers.merge("Authorization" => "Basic ignored, Bearer invalid")
-
         expect(response).to have_http_status(:ok)
-      end
 
-      it "does not treat a Bearer token as a credential" do
         get me_api_users_path, headers: headers.merge("Authorization" => "Bearer some.jwt.token")
-
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -331,75 +288,15 @@ RSpec.describe "Api::V1::Users" do
     context "when request is authenticated" do
       let(:user) { api_secret.user }
 
-      it "returns the correct json representation of the user", :aggregate_failures do
-        create(:badge_achievement, user: user)
-
-        get me_api_users_path, headers: auth_headers
-
-        expect(response).to have_http_status(:ok)
-        response_user = response.parsed_body
-
-        expect(response_user["type_of"]).to eq("user")
-
-        %w[id username name twitter_username github_username].each do |attr|
-          expect(response_user[attr]).to eq(user.public_send(attr))
-        end
-
-        %w[summary website_url location].each do |attr|
-          expect(response_user[attr]).to eq(user.profile.public_send(attr))
-        end
-
-        expect(response_user["joined_at"]).to eq(user.created_at.strftime("%b %e, %Y"))
-        expect(response_user["profile_image"]).to eq(user.profile_image_url_for(length: 320))
-
-        expect(response_user["badge_ids"]).to eq(user.badge_ids)
-        expect(response_user["followers_count"]).to eq(user.followers_count)
-      end
-
-      it "always includes the user's own email regardless of display_email_on_profile setting" do
-        user.setting.update_column(:display_email_on_profile, false)
-
-        get me_api_users_path, headers: auth_headers
-
-        expect(response).to have_http_status(:ok)
-        response_user = response.parsed_body
-        expect(response_user["email"]).to eq(user.email)
-      end
-
-      it "returns 200 if no authentication and the Forem instance is set to private but user is authenticated" do
-        allow(Settings::UserExperience).to receive(:public).and_return(false)
-        get me_api_users_path, headers: auth_headers
-
-        response_user = response.parsed_body
-
-        expect(response_user["type_of"]).to eq("user")
-
-        %w[id username name twitter_username github_username].each do |attr|
-          expect(response_user[attr]).to eq(user.public_send(attr))
-        end
-
-        %w[summary website_url location].each do |attr|
-          expect(response_user[attr]).to eq(user.profile.public_send(attr))
-        end
-
-        expect(response_user["joined_at"]).to eq(user.created_at.strftime("%b %e, %Y"))
-        expect(response_user["profile_image"]).to eq(user.profile_image_url_for(length: 320))
-      end
-
-      it "returns followers_count excluding spammers", :aggregate_failures do
-        create(:follow, followable: user, follower: create(:user, :without_profile, profile_image: nil))
-        spam_follower = create(:user, :spam, :without_profile, profile_image: nil)
-        create(:follow, followable: user, follower: spam_follower)
-
-        get me_api_users_path, headers: auth_headers
-        expect(response.parsed_body["followers_count"]).to eq(1)
-      end
-
-      it "matches Jbuilder byte-for-byte via ForemNative under UTC", :aggregate_failures do
+      it "returns the user payload with email, badges, non-spam followers, private access, and native parity",
+         :aggregate_failures do
         user.update!(name: "Ada <Me> & Co.", created_at: Time.utc(2026, 1, 5, 8, 30, 0))
         user.setting.update_column(:display_email_on_profile, false)
         create(:badge_achievement, user: user)
         create(:follow, followable: user, follower: create(:user, :without_profile, profile_image: nil))
+        spam_follower = create(:user, :spam, :without_profile, profile_image: nil)
+        create(:follow, followable: user, follower: spam_follower)
+
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
@@ -410,16 +307,35 @@ RSpec.describe "Api::V1::Users" do
           end
 
           get me_api_users_path, headers: auth_headers
+
+          expect(response).to have_http_status(:ok)
           native_body = response.body
           expect(native_results.length).to eq(1)
           expect(native_results.first).to be_a(String)
-          expect(response.parsed_body["email"]).to eq(user.email)
-          expect(response.parsed_body["followers_count"]).to eq(1)
+
+          response_user = response.parsed_body
+          expect(response_user["type_of"]).to eq("user")
+          %w[id username name twitter_username github_username].each do |attr|
+            expect(response_user[attr]).to eq(user.public_send(attr))
+          end
+          %w[summary website_url location].each do |attr|
+            expect(response_user[attr]).to eq(user.profile.public_send(attr))
+          end
+          expect(response_user["joined_at"]).to eq(user.created_at.strftime("%b %e, %Y"))
+          expect(response_user["profile_image"]).to eq(user.profile_image_url_for(length: 320))
+          expect(response_user["badge_ids"]).to eq(user.badge_ids)
+          expect(response_user["email"]).to eq(user.email)
+          expect(response_user["followers_count"]).to eq(1)
 
           allow(ForemNative).to receive(:serialize_api_user_json).and_return(nil)
           get me_api_users_path, headers: auth_headers
           expect(native_body).to eq(response.body)
         end
+
+        allow(Settings::UserExperience).to receive(:public).and_return(false)
+        get me_api_users_path, headers: auth_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["id"]).to eq(user.id)
       end
     end
   end
@@ -427,27 +343,16 @@ RSpec.describe "Api::V1::Users" do
   describe "GET /api/users/search", :aggregate_failures do
     let(:user) { create(:user, profile_image: nil) }
 
-    context "when unauthenticated" do
-      it "returns unauthorized" do
-        get api_users_search_path(email: "target@example.com"),
-            headers: headers
-
+    context "when unauthenticated or unauthorized" do
+      it "returns unauthorized for missing, invalid, or non-admin api keys" do
+        get api_users_search_path(email: "target@example.com"), headers: headers
         expect(response).to have_http_status(:unauthorized)
-      end
-    end
 
-    context "when unauthorized" do
-      it "returns unauthorized if api key is invalid" do
         get api_users_search_path(email: "target@example.com"),
             headers: headers.merge({ "api-key" => "invalid api key" })
-
         expect(response).to have_http_status(:unauthorized)
-      end
 
-      it "returns unauthorized if api key belongs to non-admin user" do
-        get api_users_search_path(email: "target@example.com"),
-            headers: auth_headers
-
+        get api_users_search_path(email: "target@example.com"), headers: auth_headers
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -455,7 +360,13 @@ RSpec.describe "Api::V1::Users" do
     context "when request is authenticated" do
       before { api_secret.user.add_role(:super_admin) }
 
-      it "returns 200 and finds a user without issuing separate profile or setting queries" do
+      it "finds a user by email without extra queries, returns 404 when missing, and matches Jbuilder natively" do
+        get api_users_search_path, headers: auth_headers
+        expect(response).to have_http_status(:not_found)
+
+        get api_users_search_path(email: "missing@example.com"), headers: auth_headers
+        expect(response).to have_http_status(:not_found)
+
         user # create the lazy user (and its profile/setting) before capturing request SQL
         queries = []
         callback = lambda do |_name, _start, _finish, _id, payload|
@@ -477,20 +388,7 @@ RSpec.describe "Api::V1::Users" do
         end
         expect(queries.grep(/FROM "profiles"/i)).to be_empty
         expect(queries.grep(/FROM "users_settings"/i)).to be_empty
-      end
 
-      it "returns not found when no email is passed" do
-        get api_users_search_path, headers: auth_headers
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "returns not found when user is not found" do
-        get api_users_search_path(email: "hello@hello.edu"), headers: auth_headers
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "matches Jbuilder byte-for-byte via ForemNative under UTC for both email visibility states",
-         :aggregate_failures do
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 

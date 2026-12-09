@@ -208,9 +208,7 @@ class Article < ApplicationRecord
   }
 
   has_one :discussion_lock, dependent: :delete
-  has_one :site_notice, class_name: "ArticleNotice", inverse_of: :article, dependent: :delete
-  has_one :organization_notice, ->(article) { where(organization_id: article.organization_id) },
-          class_name: "OrganizationArticleNotice", inverse_of: :article, dependent: :delete
+  has_many :article_notices, inverse_of: :article, dependent: :delete_all
 
   has_many :mentions, as: :mentionable, inverse_of: :mentionable, dependent: :delete_all
   has_many :co_author_invitations, dependent: :destroy
@@ -367,6 +365,9 @@ class Article < ApplicationRecord
   after_update :withdraw_pending_co_author_invitations, if: lambda {
     saved_change_to_organization_id? && organization_id.present?
   }
+  after_update :remove_stale_organization_notices, if: lambda {
+    saved_change_to_organization_id? && organization_id_before_last_save.present? && article_notices_count.positive?
+  }
   after_update :refresh_co_author_invitation_notifications, if: lambda {
     saved_change_to_title? || saved_change_to_path? || saved_change_to_published?
   }
@@ -376,7 +377,6 @@ class Article < ApplicationRecord
   after_save :create_conditional_autovomits
   after_save :bust_cache
   after_save :collection_cleanup
-  after_update :remove_previous_organization_notice, if: :saved_change_to_organization_id?
   after_save :generate_social_image
   after_save :generate_context_notes
   after_rollback :release_hourly_mention_reservation
@@ -801,10 +801,6 @@ class Article < ApplicationRecord
 
   def scheduled?
     published_at? && published_at.future?
-  end
-
-  def visible_notices
-    [site_notice, (organization_notice if organization_id?)].compact
   end
 
   def ever_published?
@@ -1631,6 +1627,27 @@ class Article < ApplicationRecord
     self.path = calculated_path.downcase
   end
 
+  # Refreshes organization-derived metadata and caches without running editorial validations or
+  # unrelated save callbacks (such as outbound video duration fetches on legacy records).
+  def refresh_organization_cache!
+    previous_path = path
+    attrs = {
+      cached_organization: organization ? Articles::CachedEntity.from_object(organization) : nil,
+      updated_at: Time.current
+    }
+    attrs[:path] = calculated_path.downcase if organization || user
+
+    update_columns(attrs)
+
+    if previous_path != path
+      refresh_co_author_invitation_notifications
+      update_notifications if notifications.any?
+    end
+
+    bust_cache
+    collection&.touch
+  end
+
   def normalize_title
     return unless title
 
@@ -2197,11 +2214,6 @@ class Article < ApplicationRecord
     organization&.touch(:latest_article_updated_at)
   end
 
-  def remove_previous_organization_notice
-    OrganizationArticleNotice.where(article_id: id).where.not(organization_id: organization_id).destroy_all
-    association(:organization_notice).reset
-  end
-
   def bust_cache(destroying: false)
     if !destroying && saved_change_to_hidden_billboard_locations?
       ActiveRecord.after_all_transactions_commit do
@@ -2325,6 +2337,13 @@ class Article < ApplicationRecord
 
     ProfilePin.where(profile_type: "Organization", profile_id: old_organization_id,
                       pinnable_type: "Article", pinnable_id: id).delete_all
+  end
+
+  def remove_stale_organization_notices
+    old_organization_id = organization_id_before_last_save
+    return if old_organization_id.blank?
+
+    article_notices.where(owner_type: "Organization", owner_id: old_organization_id).find_each(&:destroy!)
   end
 
   def recompile_organization_pages

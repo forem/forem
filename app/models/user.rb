@@ -174,6 +174,7 @@ class User < ApplicationRecord
                                 inverse_of: :favorited_by_user, dependent: :nullify
   has_many :favorited_comments, class_name: "Comment", foreign_key: :favorited_by_user_id,
                                 inverse_of: :favorited_by_user, dependent: :nullify
+  has_many :article_notices, as: :owner, dependent: :destroy
 
   def cached_recent_user_ids
     Rails.cache.fetch("user-#{id}/recent_users", expires_in: 5.minutes) do
@@ -555,8 +556,35 @@ class User < ApplicationRecord
     end
   end
 
+  def self.preload_cached_role_names(users)
+    candidates = users.compact.reject { |u| u.id.nil? || u.association(:roles).loaded? }
+    return if candidates.empty?
+
+    users_by_key = candidates.group_by { |u| "user-#{u.id}/role_names" }
+    names_by_key = Rails.cache.read_multi(*users_by_key.keys)
+    missing_keys = users_by_key.keys - names_by_key.keys
+    if missing_keys.any?
+      missing_ids = missing_keys.map { |key| users_by_key[key].first.id }
+      by_user_id = Hash.new { |hash, user_id| hash[user_id] = [] }
+      Role.joins("INNER JOIN users_roles ON users_roles.role_id = roles.id")
+        .where(users_roles: { user_id: missing_ids })
+        .pluck(Arel.sql("users_roles.user_id"), :name)
+        .each { |user_id, role_name| by_user_id[user_id] << role_name }
+
+      computed = missing_keys.index_with { |key| by_user_id[users_by_key[key].first.id] }
+      Rails.cache.write_multi(computed, expires_in: 200.hours)
+      names_by_key.merge!(computed)
+    end
+
+    users_by_key.each do |key, group|
+      role_names = names_by_key[key] || []
+      group.each { |user| user.instance_variable_set(:@preloaded_cached_role_names, role_names) }
+    end
+  end
+
   def cached_role_names
     return roles.map(&:name) if association(:roles).loaded?
+    return @preloaded_cached_role_names if defined?(@preloaded_cached_role_names) && !@preloaded_cached_role_names.nil?
     if defined?(@cached_role_names) && @cached_role_names && Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
       return @cached_role_names
     end
@@ -571,6 +599,7 @@ class User < ApplicationRecord
 
   def reload(*args)
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     super
   end
 
@@ -591,6 +620,7 @@ class User < ApplicationRecord
     return true if suspended?
 
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     Rails.cache.delete("user-#{id}/role_names")
     false
   end
@@ -600,6 +630,7 @@ class User < ApplicationRecord
     return true if spam_or_suspended?
 
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     Rails.cache.delete("user-#{id}/role_names")
     false
   end
@@ -775,6 +806,10 @@ class User < ApplicationRecord
   #
   # @see #moderator_for_tags_not_cached
   def moderator_for_tags
+    # With roles already loaded (e.g. AsyncInfo), a user holding no Tag-scoped tag_moderator
+    # role moderates nothing, so skip the Redis round-trip (#moderator_for_tags_not_cached is [] too).
+    return [] if roles_loaded_without?("tag_moderator", "Tag")
+
     Rails.cache.fetch("user-#{id}/moderator_for_tags", expires_in: 200.hours) do
       moderator_for_tags_not_cached
     end
@@ -788,6 +823,8 @@ class User < ApplicationRecord
   #
   # @see #moderator_for_subforems_not_cached
   def moderator_for_subforems
+    return [] if roles_loaded_without?("subforem_moderator", "Subforem")
+
     Rails.cache.fetch("user-#{id}/moderator_for_subforems", expires_in: 200.hours) do
       moderator_for_subforems_not_cached
     end
@@ -1249,6 +1286,11 @@ class User < ApplicationRecord
 
   private
 
+  def roles_loaded_without?(role_name, resource_type)
+    association(:roles).loaded? &&
+      roles.none? { |role| role.name == role_name && role.resource_type == resource_type }
+  end
+
   def generate_social_images
     return if previously_new_record?
 
@@ -1418,6 +1460,7 @@ class User < ApplicationRecord
 
   def update_user_roles_cache(role)
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     authorizer.clear_cache
     Rails.cache.delete("user-#{id}/has_trusted_role")
     Rails.cache.delete("user-#{id}/role_names")

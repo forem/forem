@@ -41,6 +41,40 @@ RSpec.describe "/admin/member_manager/gdpr_delete_requests" do
         delete admin_gdpr_delete_request_path(gdr.id)
       end.to change(AuditLog, :count).by(1)
     end
+
+    it "keeps the request open when the audit log is invalid after the request is destroyed" do
+      allow(AuditLog).to receive(:new).and_wrap_original do |original, *args|
+        original.call(*args).tap do |audit_log|
+          if audit_log.slug == "gdpr_delete_confirm"
+            expect(GDPRDeleteRequest.exists?(gdr.id)).to be(false)
+            audit_log.data = nil
+          end
+        end
+      end
+
+      expect do
+        delete admin_gdpr_delete_request_path(gdr.id)
+      end.not_to change(AuditLog, :count)
+
+      expect(GDPRDeleteRequest.exists?(gdr.id)).to be(true)
+      expect(response).to redirect_to(admin_gdpr_delete_requests_path)
+      expect(flash[:danger]).to be_present
+      expect(flash[:success]).to be_nil
+    end
+
+    it "does not log confirmation when the request cannot be destroyed" do
+      allow(GDPRDeleteRequest).to receive(:find).with(gdr.id.to_s).and_return(gdr)
+      allow(gdr).to receive(:destroy).and_return(false)
+
+      expect do
+        delete admin_gdpr_delete_request_path(gdr.id)
+      end.not_to change(AuditLog, :count)
+
+      expect(GDPRDeleteRequest.exists?(gdr.id)).to be(true)
+      expect(response).to redirect_to(admin_gdpr_delete_requests_path)
+      expect(flash[:danger]).to be_present
+      expect(flash[:success]).to be_nil
+    end
   end
 
   context "with gdpr request missing name (legacy)" do

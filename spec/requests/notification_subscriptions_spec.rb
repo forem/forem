@@ -57,6 +57,12 @@ RSpec.describe "NotificationSubscriptions" do
             headers: headers
         expect(response.parsed_body["config"]).to eq "not_subscribed"
       end
+
+      it "returns not found for unsupported notifiable types" do
+        expect do
+          get "/notification_subscriptions/User/#{other_user.id}", headers: headers
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
     end
 
     it "returns a JSON response 'null' if there is no logged in user" do
@@ -143,6 +149,141 @@ RSpec.describe "NotificationSubscriptions" do
         expect(response.parsed_body).to be true
         expect(existing.reload.config).to eq "all_comments"
         expect(NotificationSubscription.where(user: user, notifiable: other_article).count).to eq 1
+      end
+
+      it "returns not found when subscribing to another user's unpublished article" do
+        draft = create(:article, user: other_user, published: false)
+
+        expect do
+          post "/notification_subscriptions/Article/#{draft.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+
+        expect(NotificationSubscription.where(user: user, notifiable: draft)).to be_empty
+      end
+
+      it "allows the author to subscribe to their own unpublished article" do
+        draft = create(:article, user: user, published: false)
+
+        expect do
+          post "/notification_subscriptions/Article/#{draft.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to change(NotificationSubscription, :count).by(1)
+      end
+
+      it "allows a co-author to subscribe to an unpublished article" do
+        draft = create(:article, user: other_user, published: false, co_author_ids: [user.id])
+
+        expect do
+          post "/notification_subscriptions/Article/#{draft.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to change(NotificationSubscription, :count).by(1)
+      end
+
+      it "allows an organization admin to subscribe to an unpublished organization article" do
+        organization = create(:organization)
+        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
+        draft = create(:article, user: other_user, organization: organization, published: false)
+
+        expect do
+          post "/notification_subscriptions/Article/#{draft.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to change(NotificationSubscription, :count).by(1)
+      end
+
+      it "returns not found when subscribing to a deleted comment from another user" do
+        deleted_comment = create(:comment, commentable: other_article, user: other_user, deleted: true)
+
+        expect do
+          post "/notification_subscriptions/Comment/#{deleted_comment.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+
+        expect(NotificationSubscription.where(user: user, notifiable: deleted_comment)).to be_empty
+      end
+
+      it "returns not found when subscribing to a hidden comment from another user" do
+        hidden_comment = create(:comment, commentable: other_article, user: other_user,
+                                          hidden_by_commentable_user: true)
+
+        expect do
+          post "/notification_subscriptions/Comment/#{hidden_comment.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+
+        expect(NotificationSubscription.where(user: user, notifiable: hidden_comment)).to be_empty
+      end
+
+      it "returns not found when subscribing to another user's scheduled article" do
+        scheduled = create(:article, user: other_user, published: true, published_at: 1.hour.from_now)
+
+        expect do
+          post "/notification_subscriptions/Article/#{scheduled.id}",
+               headers: headers, params: { config: "all_comments" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      it "returns not found when subscribing to an article by a spam author" do
+        other_user.add_role(:spam)
+
+        expect do
+          post "/notification_subscriptions/Article/#{other_article.id}",
+               headers: headers, params: { config: "all_comments" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      it "returns not found when subscribing to a low-score leaf comment from another user" do
+        low_score = create(:comment, commentable: other_article, user: other_user, score: Comment::HIDE_THRESHOLD - 1)
+
+        expect do
+          post "/notification_subscriptions/Comment/#{low_score.id}",
+               headers: headers, params: { config: "all_comments" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      it "returns not found for unsupported notifiable types" do
+        expect do
+          post "/notification_subscriptions/User/#{other_user.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      it "forbids suspended users from creating a subscription" do
+        user.add_role(:suspended)
+
+        expect do
+          post "/notification_subscriptions/Article/#{other_article.id}",
+               headers: headers,
+               params: { config: "all_comments" }
+        end.to raise_error(Pundit::NotAuthorizedError)
+
+        expect(NotificationSubscription.where(user: user, notifiable: other_article)).to be_empty
+      end
+
+      it "allows suspended users to unsubscribe from an existing subscription" do
+        subscription = article.notification_subscriptions.first
+        user.add_role(:suspended)
+
+        post "/notification_subscriptions/Article/#{article.id}",
+             headers: headers,
+             params: { config: "not_subscribed" }
+
+        expect { subscription.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      it "does not error when unsubscribing from a missing notifiable" do
+        post "/notification_subscriptions/Article/999999999",
+             headers: headers,
+             params: { config: "not_subscribed" }
+
+        expect(response.parsed_body).to be false
       end
     end
 

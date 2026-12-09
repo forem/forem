@@ -12,8 +12,10 @@
   <%= render partial: "pinned_article_modal" %>
 </div>
 
-<% if @site_notice %>
-  <%= render "shared/article_notice_form", notice: @site_notice, notice_path: site_notice_admin_article_path(@article.id),
-                                           section_id: "site-notice-admin", field_prefix: "site-notice", copy: "views.admin.site_notice_admin",
-                                           remove_confirm: t("views.admin.site_notice_admin.remove_confirm") %>
+<% if @can_manage_site_notices || @site_notices.present? %>
+  <%= render "site_notice_form",
+             article: @article,
+             notices: @site_notices || [],
+             new_notice: @new_site_notice,
+             can_manage: @can_manage_site_notices %>
 <% end %>

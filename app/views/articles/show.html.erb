@@ -1,6 +1,13 @@
 <% title @article.title_with_query_preamble(user_signed_in?) %>
-<% notices = @article.published? && !@article.scheduled? ? @article.visible_notices : [] %>
-<% body_notices = notices.select { |notice| notice.placement == "body" } %>
+<% article_notices = if defined?(@article_notices) && !@article_notices.nil?
+                       @article_notices
+                     elsif @article.published? && !@article.scheduled? && @article.article_notices_count.positive?
+                       @article.article_notices.display_order.includes(:owner).to_a
+                     else
+                       []
+                     end
+   body_notices = article_notices.select { |notice| notice.placement == "body" }
+   discussion_notices = article_notices.select { |notice| notice.placement == "discussion" } %>
 
 <style>
   .html-variant-wrapper { display: none}
@@ -21,7 +28,7 @@
   <%= javascript_include_tag "webShare", "articlePage", "commentDropdowns", defer: true %>
 <% end %>
 
-<% if @article.type_of != "fullscreen_embed" && FeatureFlag.enabled?(:comment_cue_popup) %>
+<% if @article.type_of != "fullscreen_embed" && FeatureFlag.enabled?(:comment_cue_popup) && !CommentPolicy.limit_comment_creation_to_admins? %>
   <%= javascript_include_tag "commentCuePopup", defer: true %>
 <% end %>
 
@@ -72,7 +79,7 @@
 <% end %>
 
     <% if @article.type_of == "fullscreen_embed" %>
-      <%= render "articles/fullscreen_embed", body_notices: body_notices %>
+      <%= render "articles/fullscreen_embed", notices: body_notices %>
       <%= render "moderations/modals/mark_spam_post_modal" if user_signed_in? %>
 <% else %>
   <div class="crayons-layout crayons-layout--3-cols crayons-layout--article">
@@ -168,7 +175,7 @@
                     <a href="/<%= @user.username %>" class="crayons-link fw-bold"><%= @user.name %></a>
                     <%= subscription_icon(@user) %>
                     <%= community_leader_icon(@user) %>
-                    <% if @user.spam? %>
+                    <% if defined?(@user_is_spam) ? @user_is_spam : @user.spam? %>
                       <span class="c-indicator c-indicator--danger">Spam</span>
                     <% end %>
                     <% if @organization %>
@@ -248,9 +255,11 @@
                 <%= @context_note.processed_html.html_safe %>
               </div>
             <% end %>
-            <%= render partial: "articles/notice", collection: body_notices, locals: { article: @article, heading_level: :h2 } if body_notices.any? %>
+            <% body_notices.each do |notice| %>
+              <%= render "articles/article_notice", notice: notice, heading_level: :h2 %>
+            <% end %>
             <div class="crayons-article__body text-styles spec__body" data-article-id="<%= @article.id %>"
-              <% if FeatureFlag.enabled?(:comment_cue_popup) %>
+              <% if FeatureFlag.enabled?(:comment_cue_popup) && !CommentPolicy.limit_comment_creation_to_admins? %>
                 data-cue-message="<%= comment_cue_message(@comments_count) %>"
                 data-cue-close-label="<%= t("views.articles.comment_cue.close") %>"
               <% end %>
@@ -289,7 +298,7 @@
               <% end %>
             <% end %>
           </div>
-          <%= render "articles/full_comment_area", notices: notices %>
+          <%= render "articles/full_comment_area", notices: discussion_notices %>
 
         </article>
 

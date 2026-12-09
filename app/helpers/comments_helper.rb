@@ -194,6 +194,7 @@ module CommentsHelper
   # rubocop:disable Metrics/BlockLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Rails/HelperInstanceVariable, Rails/OutputSafety
   def native_nested_comments(tree:, commentable:, is_view_root: false, is_admin: false)
     return unless defined?(ForemNative) && ForemNative.respond_to?(:render_comment_tree)
+    return if CommentPolicy.limit_comment_creation_to_admins?
 
     authors_buf = (@_comment_tree_authors_buf ||= [])
     nodes_buf = (@_comment_tree_nodes_buf ||= [])

@@ -44,11 +44,44 @@ class StoriesController < ApplicationController
     "EXISTS (SELECT 1 FROM context_notes WHERE context_notes.article_id = articles.id)",
     retryable: true,
   ).as("has_context_notes")
+  # Project the authoritative spam-role check onto the article lookup so public access
+  # control never depends on cached_role_names while still avoiding eager-loading roles.
+  AUTHOR_IS_SPAM_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
+    "WHERE users_roles.user_id = articles.user_id AND roles.name = 'spam' " \
+    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+    retryable: true,
+  ).as("author_is_spam")
+  # Project the author's brand_color1 onto the article lookup so _sticky_nav can compute
+  # sidebar colors without eager-loading the full users_settings row on every article show.
+  AUTHOR_BRAND_COLOR_PROJECTION = Arel.sql(
+    "(SELECT users_settings.brand_color1 FROM users_settings " \
+    "WHERE users_settings.user_id = articles.user_id LIMIT 1)",
+    retryable: true,
+  ).as("author_brand_color1")
   ARTICLE_SHOW_PROJECTIONS = [
     LONG_MARKDOWN_PROJECTION,
     HAS_DISCUSSION_LOCK_PROJECTION,
     HAS_CONTEXT_NOTES_PROJECTION,
+    AUTHOR_IS_SPAM_PROJECTION,
+    AUTHOR_BRAND_COLOR_PROJECTION,
+    BillboardsController::ADJACENT_SPONSORS_PERMITTED,
   ].freeze
+  # Project the authoritative spam/suspended role checks onto the user profile lookup so
+  # access control and robots meta tags avoid eager-loading users_roles/roles on every view,
+  # while users_settings loads lazily only on the ~4% header fragment cache miss.
+  USER_PROFILE_IS_SPAM_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
+    "WHERE users_roles.user_id = users.id AND roles.name = 'spam' " \
+    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+    retryable: true,
+  ).as("user_is_spam")
+  USER_PROFILE_IS_SUSPENDED_PROJECTION = Arel.sql(
+    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
+    "WHERE users_roles.user_id = users.id AND roles.name = 'suspended' " \
+    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+    retryable: true,
+  ).as("user_is_suspended")
   UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
   before_action :authenticate_user!, except: %i[index show custom_domain_index custom_domain_show]
@@ -79,7 +112,7 @@ class StoriesController < ApplicationController
     not_found unless @organization
     not_found if params[:org_slug].present? && params[:org_slug] != @organization.slug
 
-    @article = Article.includes(user: %i[profile setting roles])
+    @article = Article.includes(user: :profile)
       .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
       .find_by(slug: params[:slug], organization_id: @organization.id)&.decorate
     if @article
@@ -108,7 +141,7 @@ class StoriesController < ApplicationController
     path = "/#{params[:username].downcase}/#{params[:slug]}"
     # Story cards still need the serialized author/organization snapshots.
     # The page never reads the embedding or search document, so skip those payloads.
-    if (@article = Article.includes(:organization, user: %i[profile setting roles])
+    if (@article = Article.includes(:organization, user: :profile)
         .select(*(Article.column_names - UNRENDERED_ARTICLE_COLUMNS), *ARTICLE_SHOW_PROJECTIONS)
         .find_by(path: path)&.decorate)
       handle_article_show
@@ -209,16 +242,12 @@ class StoriesController < ApplicationController
   end
 
   def handle_user_or_organization_or_podcast_or_page_index
-    if (@user = User.includes(:profile, :setting, :roles).find_by(username: params[:username].tr("@", "")))
+    if (@user = find_profile_user(params[:username]))
       handle_user_index
     elsif (@organization = Organization.find_by(slug: params[:username]))
       handle_organization_index
     elsif (@page = Page.non_embed_html.find_by(slug: params[:username], is_top_level_path: true))
-      if FeatureFlag.accessible?(@page.feature_flag_name, current_user)
-        handle_page_display
-      else
-        not_found
-      end
+      handle_page_display
     elsif (@podcast = Podcast.available.find_by(slug: params[:username]))
       handle_podcast_index
     else
@@ -228,6 +257,11 @@ class StoriesController < ApplicationController
 
   def handle_page_display
     not_found if @page.embed_html?
+    if FeatureFlag.exist?(@page.feature_flag_name)
+      unset_cache_control_headers
+      response.headers["Cache-Control"] = "private, no-store"
+      return render_private_not_found unless FeatureFlag.accessible?(@page.feature_flag_name, current_user)
+    end
     set_surrogate_key_header "show-page-#{@page.slug}", @page.organization&.record_key
 
     redirect_page_if_different_subforem
@@ -425,7 +459,7 @@ class StoriesController < ApplicationController
   end
 
   def handle_user_index
-    @user ||= User.includes(:profile, :setting, :roles).find_by(username: params[:username].tr("@", ""))
+    @user ||= find_profile_user(params[:username])
     unless @user
       redirect_to_changed_username_profile
       return
@@ -433,9 +467,12 @@ class StoriesController < ApplicationController
     not_found if @user.username.include?("spam_") && @user.decorate.fully_banished?
     not_found unless @user.registered
 
-    check_admin_access if @user.spam?
+    @user_is_spam = resolve_user_profile_role(@user, :user_is_spam, :spam?)
+    @user_is_suspended = resolve_user_profile_role(@user, :user_is_suspended, :suspended?)
+    @user_is_spam_or_suspended = @user_is_spam || @user_is_suspended
+    check_admin_access if @user_is_spam
 
-    if !user_signed_in? && (@user.suspended? && @user.has_no_published_content?)
+    if !user_signed_in? && (@user_is_suspended && @user.has_no_published_content?)
       not_found
     end
     set_surrogate_key_header(*@user.profile_cache_keys)
@@ -573,6 +610,10 @@ class StoriesController < ApplicationController
     elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
       base_relation = Articles::Feeds::Latest.call(minimum_score: Settings::UserExperience.home_feed_minimum_score, page: @page)
       score_minimum = Settings::UserExperience.index_minimum_score
+      if signed_in_feed
+        unset_cache_control_headers
+        response.headers["Cache-Control"] = "private, no-store"
+      end
       author_id = (signed_in_feed ? current_user&.id : nil) || -1
       @stories = base_relation.where("articles.score >= ? OR articles.user_id = ?", score_minimum, author_id)
     else
@@ -608,7 +649,8 @@ class StoriesController < ApplicationController
 
     not_found unless @article.user
 
-    check_admin_access if @article.user.spam?
+    @user_is_spam = resolve_author_is_spam(@article)
+    check_admin_access if @user_is_spam
 
     @pinned_article_id = PinnedArticle.id
 
@@ -617,6 +659,7 @@ class StoriesController < ApplicationController
     @discussion_lock = resolve_article_discussion_lock(@article)
     @user = @article.user
     @organization = @article.organization
+    @actor_colors = resolve_article_actor_colors(@article)
     @comments_order = fetch_sort_order
 
     @comments_count = Comments::Count.call(@article)
@@ -640,6 +683,7 @@ class StoriesController < ApplicationController
     set_article_json_ld unless internal_navigation? || user_signed_in?
     @comment = Comment.new(body_markdown: @article&.comment_template)
     @context_note = resolve_article_context_note(@article)
+    @article_notices = resolve_article_notices(@article)
   end
 
   def redirect_to_preview
@@ -1142,5 +1186,45 @@ class StoriesController < ApplicationController
     end
 
     article.context_notes.first
+  end
+
+  def resolve_article_notices(article)
+    return [] unless article.published? && !article.scheduled? && article.article_notices_count.positive?
+
+    article.article_notices.display_order.includes(:owner).to_a
+  end
+
+  def resolve_author_is_spam(article)
+    record = article.object
+    return ActiveModel::Type::Boolean.new.cast(record[:author_is_spam]) if record.has_attribute?(:author_is_spam)
+
+    article.user.spam?
+  end
+
+  def find_profile_user(username)
+    User.includes(:profile)
+      .select(User.arel_table[Arel.star], USER_PROFILE_IS_SPAM_PROJECTION, USER_PROFILE_IS_SUSPENDED_PROJECTION)
+      .find_by(username: username.tr("@", ""))
+  end
+
+  def resolve_user_profile_role(user, attribute, fallback_predicate)
+    return ActiveModel::Type::Boolean.new.cast(user[attribute]) if user.has_attribute?(attribute)
+
+    user.public_send(fallback_predicate)
+  end
+
+  def resolve_article_actor_colors(article)
+    return article.organization.decorate.enriched_colors if article.organization
+
+    record = article.object
+    return article.user.decorate.enriched_colors unless record.has_attribute?(:author_brand_color1)
+
+    brand_color1 = record[:author_brand_color1]
+    if brand_color1.blank?
+      assigned = article.user.decorate.assigned_color
+      { bg: assigned[:bg], text: assigned[:text] }
+    else
+      { bg: brand_color1, text: "#ffffff" }
+    end
   end
 end

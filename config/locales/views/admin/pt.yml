@@ -31,6 +31,16 @@ pt:
           super_admin_notice: Somente Super Admins podem excluir contas de administrador.
           self_delete_notice: Você não pode excluir sua própria conta pelo painel de administração.
           submit: Excluir agora
+        export:
+          heading: Exportar dados de %{user}
+          desc1_html: Escolha entre enviar os dados exportados para o e-mail de contato do Administrador, %{contact}, ou diretamente para o %{user_email} de %{user}.
+          desc2: Os dados exportados incluem as publicações e comentários do usuário.
+          include_images_label: Incluir imagens das publicações
+          include_images_desc: Também baixar e agrupar imagens incorporadas nas publicações do usuário e imagens de capa (até %{limit_mb} MB). Dependendo da configuração de armazenamento, a exportação será enviada como anexo de e-mail ou por meio de um link temporário de download.
+          user_email: e-mail do usuário
+          to_admin: Exportar para o Admin
+          to_user: Exportar para o Usuário
+          confirm: Tem certeza de que deseja exportar o conteúdo deste usuário para %{email}?
         content_flags:
           description: Sinalizações feitas nas publicações e comentários deste membro, incluindo as geradas automaticamente pela moderação. Marcar uma como inválida restaura a pontuação do conteúdo.
           no_flags: Nenhuma sinalização recebida nas publicações ou comentários deste usuário até o momento.
@@ -277,7 +287,6 @@ pt:
         reload: Recarregar
         download: Baixar
         upload: Fazer upload
-        export: Exportar
         import: Importar
         print: Imprimir
         share: Compartilhar
@@ -867,3 +876,7 @@ pt:
           hidden_by_default_desc_html: Os painéis publicitários continuam sendo entregues a esta área de posicionamento, mas são exibidos ocultos e não registram impressões até que a lógica do frontend os revele com %{reveal_call}. Os painéis renderizados incluem %{placement_attribute}.
           fully_cached: Totalmente em cache
           fully_cached_desc: Serve uma única resposta em cache por localização do visitante para esta área de posicionamento, compartilhada por todos os artigos e páginas e também por visitantes conectados, usando a expiração de cache acima. Apenas painéis que não segmentam tags, artigos, páginas, segmentos de público, funções, respostas a pesquisas ou tipos de navegador são exibidos aqui. Artigos cujos autores recusam patrocinadores próximos mantêm o comportamento padrão. Só se aplica a painéis carregados separadamente da página, não aos renderizados nela (como a barra lateral da página inicial).
+      settings:
+        data_exports:
+          heading: Exportações de Dados
+          export_images_max_size_mb_label: Tamanho máximo de imagens de publicações agrupadas (MB)

@@ -82,12 +82,12 @@
       top: 0;
       height: calc(100vh - 80px); /* Leave room for bottom actions bar */
     }
-
+    
     #article-body #fullscreen-body.fullscreen-body--with-notice {
       top: var(--header-height);
       height: calc(100vh - var(--header-height) - 80px);
     }
-    
+
     /* When main_side_bar is visible on mobile */
     body[data-side-nav-visible='true'] #article-body .crayons-layout__sidebar-left {
       border-right: 0;
@@ -250,9 +250,12 @@
     <%= render "articles/actions" %>
   </aside>
   
-  <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if body_notices.any? %>">
-    <% if body_notices.any? %>
-      <%= render partial: "articles/notice", collection: body_notices, locals: { article: @article, heading_level: :h2 } %>
+  <% has_body_notices = notices.present? %>
+  <div id="fullscreen-body" class="<%= "fullscreen-body--with-notice" if has_body_notices %>">
+    <% if has_body_notices %>
+      <% notices.each do |notice| %>
+        <%= render "articles/article_notice", notice: notice, heading_level: :h2 %>
+      <% end %>
       <div class="fullscreen-embed-content">
         <%= @article.processed_html_final.html_safe %>
       </div>

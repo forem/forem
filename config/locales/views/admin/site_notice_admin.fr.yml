@@ -2,8 +2,18 @@ fr:
   views:
     admin:
       site_notice_admin:
-        title: Note de l’équipe du site
-        description: Ajoutez une note de l’équipe du site sans modifier la publication ni fermer sa discussion.
+        title: Notes de l’équipe du site
+        description: Ajoutez des notes de l’équipe du site sans modifier la publication ni fermer sa discussion.
+        add_heading: Ajouter une note du site
+        edit_heading: Modifier la note du site
+        created_at: "Ajoutée le %{date}"
+        message: Note (Markdown, obligatoire)
+        message_help: Prend en charge Markdown (liens, mise en forme, code en ligne, listes), jusqu’à 300 caractères. Les images et intégrations ne sont pas autorisées.
+        placement: Emplacement (obligatoire)
+        placements:
+          body: Avant le corps de la publication
+          discussion: Au-dessus du champ de commentaire
+        add: Ajouter la note
         save: Enregistrer la note
         save_error: Corrigez les erreurs ci-dessous pour enregistrer la note.
         saved: La note a été enregistrée.

@@ -76,14 +76,8 @@ class ArticlePolicy < ApplicationPolicy
   end
 
   def manage_site_notice?
-    user&.any_admin? && record.published? && record.published_at? && !record.scheduled?
-  end
-
-  def manage_organization_notice?
-    return false unless record.organization_id? && record.published? && record.published_at? && !record.scheduled?
-
-    require_user_in_good_standing!
-    user_org_admin?
+    user.present? && user.any_admin? && !user.spam_or_suspended? &&
+      record.published? && record.published_at? && !record.scheduled?
   end
 
   def stats?

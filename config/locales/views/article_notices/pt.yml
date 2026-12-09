@@ -2,7 +2,4 @@
 pt:
   views:
     article_notices:
-      heading: "Aviso de %{community_name}"
-      organization_heading: "Aviso da organização %{organization_name}"
-      link: "Saiba mais sobre o aviso de %{source_name}"
-      organization_link: "Saiba mais sobre o aviso de %{source_name} (%{host})"
+      heading: "Aviso de %{owner_name}"

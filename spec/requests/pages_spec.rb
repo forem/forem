@@ -576,4 +576,71 @@ RSpec.describe "Pages" do
       expect(response.headers["Location"]).to end_with("/page/#{page.slug}?mode=embed")
     end
   end
+
+  describe "feature-flagged page cache headers" do
+    let(:allowed_user) { create(:user) }
+    let(:denied_user) { create(:user) }
+
+    it "keeps edge caching for unflagged pages across nested and top-level routes", :aggregate_failures do
+      nested_page = create(:page, slug: "public-nested", is_top_level_path: false, body_markdown: "Public nested")
+      top_page = create(:page, slug: "public-top", is_top_level_path: true, body_markdown: "Public top")
+      two_segment_page = create(:page, slug: "public-dir/leaf", is_top_level_path: true, body_markdown: "Public leaf")
+
+      ["/page/#{nested_page.slug}", "/#{top_page.slug}", "/#{two_segment_page.slug}"].each do |path|
+        get path
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+        expect(response.headers["Surrogate-Control"]).to be_present
+        expect(response.headers["X-Accel-Expires"]).to be_present
+      end
+    end
+
+    it "prevents edge caching on both allowed and denied responses for feature-flagged pages", :aggregate_failures do
+      nested_page = create(:page, slug: "gated-nested", is_top_level_path: false, body_markdown: "Secret nested")
+      top_page = create(:page, slug: "gated-top", is_top_level_path: true, body_markdown: "Secret top")
+      two_segment_page = create(:page, slug: "gated-dir/leaf", is_top_level_path: true, body_markdown: "Secret leaf")
+      pages = [
+        [nested_page, "/page/#{nested_page.slug}", "Secret nested"],
+        [top_page, "/#{top_page.slug}", "Secret top"],
+        [two_segment_page, "/#{two_segment_page.slug}", "Secret leaf"],
+      ]
+
+      # Anonymous viewer is denied with private, no-store (never cached by Fastly)
+      pages.each do |page, path, secret_text|
+        FeatureFlag.enable(page.feature_flag_name, allowed_user)
+
+        get path
+        expect(response).to have_http_status(:not_found)
+        expect(response.body).not_to include(secret_text)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["X-Accel-Expires"]).to be_nil
+      end
+
+      # Signed-in user without access is denied with private, no-store
+      sign_in denied_user
+      pages.each do |_, path, secret_text|
+        get path
+        expect(response).to have_http_status(:not_found)
+        expect(response.body).not_to include(secret_text)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["X-Accel-Expires"]).to be_nil
+      end
+
+      # Signed-in user with access gets the page with private, no-store
+      sign_out denied_user
+      sign_in allowed_user
+      pages.each do |_, path, secret_text|
+        get path
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(secret_text)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["X-Accel-Expires"]).to be_nil
+      end
+    ensure
+      pages&.each { |page, _, _| FeatureFlag.remove(page.feature_flag_name) }
+    end
+  end
 end

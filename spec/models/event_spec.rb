@@ -617,4 +617,46 @@ RSpec.describe Event do
       expect(article.reload.event_id).to be_nil
     end
   end
+
+  describe ".active_broadcast_events" do
+    let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    after do
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    it "caches empty and populated results in RequestStore and MemoryFirstCache and busts on commit" do
+      allow(memory_store).to receive(:read).and_call_original
+
+      expect(described_class.active_broadcast_events).to eq([])
+      expect(described_class.active_broadcast_events).to eq([])
+      RequestStore.clear!
+      expect(described_class.active_broadcast_events).to eq([])
+      expect(memory_store).to have_received(:read).with(described_class::ACTIVE_BROADCAST_EVENTS_CACHE_KEY).once
+
+      active_event = create(:event, published: true, broadcast_config: :global_broadcast,
+                                    start_time: 5.minutes.ago, end_time: 30.minutes.from_now)
+      create(:event, published: true, broadcast_config: :no_broadcast,
+                     start_time: 5.minutes.ago, end_time: 30.minutes.from_now)
+
+      expect(described_class.active_broadcast_events.map(&:id)).to eq([active_event.id])
+
+      active_event.update!(published: false)
+      expect(described_class.active_broadcast_events).to eq([])
+    end
+
+    it "ignores request-local values under NullStore" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::NullStore.new)
+      RequestStore.store[:active_broadcast_events] = [build(:event)]
+
+      expect(described_class.active_broadcast_events).to eq([])
+    end
+  end
 end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_09_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -142,12 +142,16 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
 
   create_table "article_notices", force: :cascade do |t|
     t.bigint "article_id", null: false
+    t.text "body_markdown", null: false
     t.datetime "created_at", null: false
-    t.text "link_url"
-    t.string "message", limit: 300, null: false
+    t.bigint "owner_id"
+    t.string "owner_type"
     t.string "placement", null: false
+    t.text "processed_html", null: false
     t.datetime "updated_at", null: false
-    t.index ["article_id"], name: "index_article_notices_on_article_id", unique: true
+    t.index ["article_id", "placement"], name: "index_article_notices_on_article_id_and_placement"
+    t.index ["owner_type", "owner_id"], name: "index_article_notices_on_owner"
+    t.check_constraint "owner_type IS NULL AND owner_id IS NULL OR (owner_type::text = ANY (ARRAY['Organization'::character varying, 'User'::character varying]::text[])) AND owner_id IS NOT NULL", name: "check_article_notices_owner_consistency"
   end
 
   create_table "articles", force: :cascade do |t|
@@ -158,6 +162,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
     t.boolean "any_comments_hidden", default: false
     t.boolean "approved", default: false
     t.boolean "archived", default: false
+    t.integer "article_notices_count", default: 0, null: false
     t.integer "automod_label", default: 0, null: false
     t.integer "baseline_score", default: 0, null: false
     t.text "body_html"
@@ -1327,18 +1332,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
     t.index ["user_id"], name: "index_onboarding_checklists_on_user_id", unique: true
   end
 
-  create_table "organization_article_notices", force: :cascade do |t|
-    t.bigint "article_id", null: false
-    t.datetime "created_at", null: false
-    t.text "link_url"
-    t.string "message", limit: 300, null: false
-    t.bigint "organization_id", null: false
-    t.string "placement", null: false
-    t.datetime "updated_at", null: false
-    t.index ["article_id", "organization_id"], name: "idx_on_article_id_organization_id_54f41bb4e9", unique: true
-    t.index ["organization_id"], name: "index_organization_article_notices_on_organization_id"
-  end
-
   create_table "organization_lead_forms", force: :cascade do |t|
     t.boolean "active", default: true, null: false
     t.string "button_text", default: "Sign Up", null: false
@@ -2460,8 +2453,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_190000) do
   add_foreign_key "notifications", "organizations", on_delete: :cascade
   add_foreign_key "notifications", "users", on_delete: :cascade
   add_foreign_key "onboarding_checklists", "users", on_delete: :cascade
-  add_foreign_key "organization_article_notices", "articles", on_delete: :cascade
-  add_foreign_key "organization_article_notices", "organizations", on_delete: :cascade
   add_foreign_key "organization_lead_forms", "organizations", on_delete: :cascade
   add_foreign_key "organization_memberships", "organizations", on_delete: :cascade
   add_foreign_key "organization_memberships", "users", on_delete: :cascade

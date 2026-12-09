@@ -38,6 +38,13 @@ pt:
         no_ai: Sem IA
         some_ai: Assistido por IA
         fully_autonomous: Totalmente Autônomo
+    article_notice:
+      invalid_owner: deve incluir o tipo e o ID do proprietário
+      unsupported_owner_type: deve ser Organization ou User
+      owner_not_found: deve referenciar um registro existente
+      invalid_markdown: contém Markdown inválido ou HTML inseguro
+      no_images_or_embeds: não pode incluir imagens ou incorporações
+      invalid_link_url: contém uma URL de link inválida ou insegura
     audience_segment:
       type_ofs:
         manual: Gerenciado em outro lugar

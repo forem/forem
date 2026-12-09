@@ -123,6 +123,7 @@ module StoryCardHelper
   # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Rails/HelperInstanceVariable, Rails/OutputSafety
   def native_render_story_cards(stories, **options)
     return unless defined?(ForemNative) && ForemNative.respond_to?(:render_story_cards)
+    return if truthy_bool(options[:show_favorite_picker])
     return if (respond_to?(:request) && request&.script_name.present?) ||
       (respond_to?(:url_options) && url_options[:script_name].present?)
 
