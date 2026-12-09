@@ -144,6 +144,26 @@ RSpec.describe Settings::General do
       end
     end
 
+    describe ".limit_comment_creation_to_admins" do
+      it "defaults to false and toggles cleanly", :aggregate_failures do
+        expect(described_class.limit_comment_creation_to_admins).to be(false)
+
+        described_class.limit_comment_creation_to_admins = true
+        expect(described_class.limit_comment_creation_to_admins).to be(true)
+        expect(described_class.limit_comment_creation_to_admins?).to be(true)
+
+        described_class.limit_comment_creation_to_admins = false
+        expect(described_class.limit_comment_creation_to_admins).to be(false)
+      end
+
+      it "keeps subforem settings independent", :aggregate_failures do
+        described_class.set_limit_comment_creation_to_admins(true, subforem_id: 101)
+
+        expect(described_class.limit_comment_creation_to_admins(subforem_id: 101)).to be(true)
+        expect(described_class.limit_comment_creation_to_admins(subforem_id: 202)).to be(false)
+      end
+    end
+
     describe "validating :appeal_auto_unflag_threshold" do
       it "defaults to 1.01" do
         expect(described_class.appeal_auto_unflag_threshold).to eq(1.01)

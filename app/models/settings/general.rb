@@ -96,6 +96,7 @@ module Settings
     setting :limit_post_creation_to_admins,
             type: :boolean,
             default: proc { FeatureFlag.enabled?(:limit_post_creation_to_admins) }
+    setting :limit_comment_creation_to_admins, type: :boolean, default: false
 
     # Mascot
     setting :mascot_user_id, type: :integer, default: nil

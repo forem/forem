@@ -19,7 +19,7 @@
   <%= javascript_include_tag "webShare", "articlePage", "commentDropdowns", defer: true %>
 <% end %>
 
-<% if @article.type_of != "fullscreen_embed" && FeatureFlag.enabled?(:comment_cue_popup) %>
+<% if @article.type_of != "fullscreen_embed" && FeatureFlag.enabled?(:comment_cue_popup) && !CommentPolicy.limit_comment_creation_to_admins? %>
   <%= javascript_include_tag "commentCuePopup", defer: true %>
 <% end %>
 
@@ -247,7 +247,7 @@
               </div>
             <% end %>
             <div class="crayons-article__body text-styles spec__body" data-article-id="<%= @article.id %>"
-              <% if FeatureFlag.enabled?(:comment_cue_popup) %>
+              <% if FeatureFlag.enabled?(:comment_cue_popup) && !CommentPolicy.limit_comment_creation_to_admins? %>
                 data-cue-message="<%= comment_cue_message(@comments_count) %>"
                 data-cue-close-label="<%= t("views.articles.comment_cue.close") %>"
               <% end %>

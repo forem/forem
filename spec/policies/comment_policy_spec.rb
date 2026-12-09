@@ -185,4 +185,87 @@ RSpec.describe CommentPolicy, type: :policy do
       it { is_expected.to forbid_actions(%i[moderate moderator_create admin_delete]) }
     end
   end
+
+  describe ".include_hidden_dom_class_for?" do
+    it "hides create and new queries only when limit_comment_creation_to_admins? is true", :aggregate_failures do
+      allow(described_class).to receive(:limit_comment_creation_to_admins?).and_return(false)
+      %i[create create? new new? edit edit? update].each do |query|
+        expect(described_class.include_hidden_dom_class_for?(query: query)).to be(false)
+      end
+
+      allow(described_class).to receive(:limit_comment_creation_to_admins?).and_return(true)
+      %i[create create? new new?].each do |query|
+        expect(described_class.include_hidden_dom_class_for?(query: query)).to be(true)
+      end
+      %i[edit edit? update destroy moderate?].each do |query|
+        expect(described_class.include_hidden_dom_class_for?(query: query)).to be(false)
+      end
+    end
+  end
+
+  context "when limit_comment_creation_to_admins is enabled" do
+    before do
+      allow(described_class).to receive(:limit_comment_creation_to_admins?).and_return(true)
+    end
+
+    it "forbids creating comments for regular, trusted, and tag moderator users while keeping edit/destroy/moderate",
+       :aggregate_failures do
+      author_policy = described_class.new(comment.user, comment)
+      expect(author_policy).to forbid_actions(%i[create new moderator_create])
+      expect(author_policy).to permit_actions(%i[edit update destroy delete_confirm])
+
+      trusted_user = create(:user, :trusted)
+      trusted_policy = described_class.new(trusted_user, comment)
+      expect(trusted_policy).to forbid_actions(%i[create new moderator_create])
+      expect(trusted_policy).to permit_actions(%i[moderate])
+
+      tag_mod = create(:user)
+      tag_mod.add_role(:tag_moderator, create(:tag))
+      tag_mod_policy = described_class.new(tag_mod, comment)
+      expect(tag_mod_policy).to forbid_actions(%i[create new moderator_create])
+      expect(tag_mod_policy).to permit_actions(%i[moderate])
+    end
+
+    it "permits creating comments and moderator comments for admin and super_admin unless suspended",
+       :aggregate_failures do
+      admin = create(:user, :admin)
+      expect(described_class.new(admin, comment)).to permit_actions(%i[create new moderator_create])
+
+      super_admin = create(:user, :super_admin)
+      expect(described_class.new(super_admin, comment)).to permit_actions(%i[create new moderator_create])
+
+      admin.add_role(:comment_suspended)
+      expect(described_class.new(admin, comment)).to forbid_actions(%i[create new moderator_create])
+    end
+  end
+
+  context "when target commentable belongs to a subforem with limit_comment_creation_to_admins enabled" do
+    let(:restricted_subforem) { create(:subforem, domain: "restricted-comments.example.com") }
+    let(:open_subforem) { create(:subforem, domain: "open-comments.example.com") }
+    let(:restricted_article) do
+      create(:article, subforem_id: restricted_subforem.id, with_tags: false, with_main_image: false)
+    end
+    let(:target_comment) { build_stubbed(:comment, commentable: restricted_article) }
+
+    around do |example|
+      original_subforem_id = RequestStore.store[:subforem_id]
+      Settings::General.set_limit_comment_creation_to_admins(true, subforem_id: restricted_subforem.id)
+      Settings::General.set_limit_comment_creation_to_admins(false, subforem_id: open_subforem.id)
+      RequestStore.store[:subforem_id] = open_subforem.id
+      example.run
+    ensure
+      RequestStore.store[:subforem_id] = original_subforem_id
+    end
+
+    it "forbids non-admins and permits admins even when posting via an unrestricted subforem", :aggregate_failures do
+      regular_user = create(:user)
+      expect(described_class.new(regular_user, target_comment)).to forbid_actions(%i[create new moderator_create])
+
+      trusted_user = create(:user, :trusted)
+      expect(described_class.new(trusted_user, target_comment)).to forbid_actions(%i[create new moderator_create])
+
+      admin = create(:user, :admin)
+      expect(described_class.new(admin, target_comment)).to permit_actions(%i[create new moderator_create])
+    end
+  end
 end

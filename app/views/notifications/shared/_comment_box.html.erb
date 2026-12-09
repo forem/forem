@@ -1,4 +1,5 @@
-<% cache "comment-box-#{current_user.id}-#{context}-#{current_user.has_trusted_role?}-#{@last_user_reaction}-#{@last_user_comment}-#{subscription_status_indicator}-#{notification.comment_updated_at}-#{notification.comment_id}" do %>
+<% hide_reply_for_admin_only = CommentPolicy.limit_comment_creation_to_admins? && !current_user.any_admin? %>
+<% cache "comment-box-#{current_user.id}-#{context}-#{current_user.has_trusted_role?}-#{@last_user_reaction}-#{@last_user_comment}-#{subscription_status_indicator}-#{notification.comment_updated_at}-#{notification.comment_id}#{'-no-reply' if hide_reply_for_admin_only}" do %>
   <% if notification.commentable %>
     <% if notification.comment_depth > 0 %>
       <h3>
@@ -49,14 +50,14 @@
             </span>
           </button>
 
-          <% cache "comment-box-comment-reply-#{current_user.id}-#{@last_user_comment}-#{notification.comment_updated_at}-#{notification.comment_id}" do %>
+          <% cache "comment-box-comment-reply-#{current_user.id}-#{@last_user_comment}-#{notification.comment_updated_at}-#{notification.comment_id}#{'-no-reply' if hide_reply_for_admin_only}" do %>
             <% reply = notification.comment_reply_for(current_user) %>
             <% if reply %>
               <a class="crayons-btn crayons-btn--ghost crayons-btn--s crayons-btn--icon-left mr-1 inline-flex reaction-comment reacted" href="<%= reply.path %>" aria-label="<%= t("views.comments.footer.reply.done") %>">
                 <%= crayons_icon_tag("small-comment-filled", class: "reaction-icon--comment reaction-icon reacted", aria_hidden: true, title: t("views.comments.footer.reply.icon")) %>
                 <span class="hidden m:inline-block"><%= t("views.comments.footer.reply.done") %></span>
               </a>
-            <% else %>
+            <% elsif !hide_reply_for_admin_only %>
               <button class="crayons-btn crayons-btn--ghost crayons-btn--s crayons-btn--icon-left toggle-reply-form mr-1 inline-flex"
                  data-reactable-id="<%= notification.comment_id %>"
                  aria-label="<%= t("views.comments.footer.reply.text") %>">
@@ -86,6 +87,7 @@
           </button>
         </div>
 
+        <% unless hide_reply_for_admin_only %>
         <% @comment = Comment.new %>
         <%= form_for(@comment,
                      authenticity_token: false,
@@ -132,6 +134,7 @@
               <button type="button" class="crayons-btn crayons-btn--ghost ml-auto js-notification-reply-dismiss" data-tracking-name="comment_reply_dismiss_button" data-reactable-id="<%= notification.comment_id %>"><%= t("views.comments.write.cancel") %></button>
             </div>
           </div>
+        <% end %>
         <% end %>
       </footer>
     </div>
