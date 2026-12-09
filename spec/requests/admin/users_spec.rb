@@ -886,14 +886,14 @@ RSpec.describe "/admin/member_manager/users" do
 
     before { user.update!(profile_image: upload) }
 
-    it "hides image controls, preserves images on text-only edits, and forbids image changes for an admin",
+    it "hides the upload control, preserves images on text-only edits, and forbids uploads for an admin",
        :aggregate_failures do
       sign_in create(:user, :admin)
       previous_image = user[:profile_image]
 
       get admin_user_path(user)
       expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include('name="user[profile_image]"', 'name="user[remove_profile_image]"')
+      expect(response.body).not_to include('name="user[profile_image]"')
 
       patch update_profile_admin_user_path(user), params: { user: { name: "Updated Name" } }
       expect(user.reload.name).to eq("Updated Name")
@@ -901,13 +901,21 @@ RSpec.describe "/admin/member_manager/users" do
 
       replacement = fixture_file_upload("podcast.png", "image/png")
 
-      [{ profile_image: replacement }, { remove_profile_image: "1" }].each do |attributes|
-        expect do
-          patch update_profile_admin_user_path(user), params: { user: attributes }
-        end.to raise_error(Pundit::NotAuthorizedError)
-      end
+      expect do
+        patch update_profile_admin_user_path(user), params: { user: { profile_image: replacement } }
+      end.to raise_error(Pundit::NotAuthorizedError)
 
       expect(user.reload[:profile_image]).to eq(previous_image)
+    end
+
+    it "lets an admin remove a profile image", :aggregate_failures do
+      sign_in create(:user, :admin)
+
+      get admin_user_path(user)
+      expect(response.body).to include('name="user[remove_profile_image]"')
+
+      patch update_profile_admin_user_path(user), params: { user: { remove_profile_image: "1" } }
+      expect(user.reload[:profile_image]).to be_blank
     end
 
     it "leaves the image unchanged if no image action is selected" do

@@ -939,9 +939,8 @@ new_email = user_params[:email].to_s.strip.presence
       else
         attributes.delete(:remove_profile_image)
       end
-      if attributes.key?(:profile_image) || attributes.key?(:remove_profile_image)
-        authorize @user, :admin_update_profile_image?
-      end
+      authorize @user, :admin_update_profile_image? if attributes.key?(:profile_image)
+      authorize @user, :admin_remove_profile_image? if attributes.key?(:remove_profile_image)
       attributes
     end
 
