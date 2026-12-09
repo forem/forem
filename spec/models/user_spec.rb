@@ -355,6 +355,41 @@ RSpec.describe User do
       end
     end
 
+    describe "#request_customerio_profile" do
+      # The throttle needs a real cache; the suite default is :null_store.
+      before do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      end
+
+      it "asks Core once per interval" do
+        user = create(:user)
+        enable_sync(actor: user)
+        2.times { user.request_customerio_profile }
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "asks again once the interval has passed" do
+        user = create(:user)
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        Timecop.travel(described_class::CUSTOMERIO_PROFILE_REQUEST_INTERVAL.from_now + 1.minute) do
+          user.request_customerio_profile
+        end
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything).twice
+      end
+
+      it "does not ask for spam or suspended users" do
+        user = create(:user)
+        enable_sync(actor: user)
+        described_class.skip_trackable_events { user.add_role(:spam) }
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything)
+      end
+    end
+
     it "does not emit any sync events for bot accounts" do
       enable_sync
       create(:user, type_of: :community_bot)
