@@ -84,7 +84,7 @@ module Concepts
       ConceptDailyMetric.upsert_all(
         rows,
         unique_by: %i[concept_id date],
-        update_only: %i[articles_count page_views reactions_count comments_count popularity_score updated_at],
+        update_only: %i[articles_count page_views reactions_count comments_count popularity_score],
       )
     end
   end
