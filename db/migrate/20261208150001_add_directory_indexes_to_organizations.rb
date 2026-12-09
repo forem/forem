@@ -58,6 +58,8 @@ class AddDirectoryIndexesToOrganizations < ActiveRecord::Migration[8.0]
 
   def with_zero_timeout_connection
     conn = open_zero_timeout_connection
+    search_path = connection.schema_search_path
+    conn.exec("SET search_path TO #{search_path}") if search_path.present?
     yield conn
   ensure
     conn&.close
