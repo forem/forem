@@ -1,134 +1,76 @@
 require "rails_helper"
 
 RSpec.describe "Articles" do
-  let(:user) { create(:user, :without_profile) }
+  let(:user) { create(:user) }
   let(:tag)  { build_stubbed(:tag) }
 
+  def create(name, *traits, **options)
+    if name == :user
+      traits = [:without_profile, *traits] unless traits.include?(:without_profile)
+      options = { profile_image: nil }.merge(options)
+    elsif %i[article unpublished_article].include?(name)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super(name, *traits, **options)
+  end
+
   def create_test_article(**attrs)
-    defaults = {
-      user: user,
-      with_main_image: false,
-      with_tags: attrs.key?(:tags)
-    }
-    create(:article, **defaults, **attrs)
+    create(:article, user: user, **attrs)
   end
 
   describe "GET /feed(/:username|/:tag_name)" do
-    it "returns rss+xml content with the full app URL, tag categories, and no image tag", :aggregate_failures do
-      article = create_test_article(featured: true, with_tags: true)
+    it "returns rss+xml with featured articles, tags, caching headers, and no image tag", :aggregate_failures do
+      featured_article = create_test_article(featured: true, with_tags: true)
+      not_featured_article = create_test_article(featured: false,
+                                                 score: Settings::UserExperience.home_feed_minimum_score - 1)
 
       get feed_path
 
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("application/xml")
-      expect(response.body).to include("<link>#{URL.url}</link>")
-      expect(response.body).not_to include("<image>")
-
-      rss_feed = Feedjira.parse(response.body)
-      expect(rss_feed.entries.first.categories).to match_array(article.tag_list)
+      expect(response.body).to include("<link>#{URL.url}</link>", featured_article.title)
+      expect(response.body).not_to include("<image>", not_featured_article.title)
+      expect(Feedjira.parse(response.body).entries.first.categories).to match_array(featured_article.tag_list)
+      expect(response.headers["Cache-Control"].split(", ")).to match_array(%w[public no-cache])
+      expect(response.headers["Surrogate-Control"].split(", "))
+        .to match_array(%w[max-age=600 stale-while-revalidate=30 stale-if-error=86400])
+      expect(response.headers["Surrogate-Key"].split)
+        .to contain_exactly("articles-feed", "articles/#{featured_article.id}")
+      expect(response.headers["X-Accel-Expires"]).to eq("600")
     end
 
-    it "returns not found if no articles", :aggregate_failures do
+    it "returns not found when no articles match or the feed target/format is invalid", :aggregate_failures do
       expect { get feed_path }.to raise_error(ActiveRecord::RecordNotFound)
       expect { get user_feed_path(user.username) }.to raise_error(ActiveRecord::RecordNotFound)
       expect { get tag_feed_path(tag.name) }.to raise_error(ActiveRecord::RecordNotFound)
+      expect { get user_feed_path("unknown") }.to raise_error(ActiveRecord::RecordNotFound)
+      expect { get "/feed.zip" }.to raise_error(ActiveRecord::RecordNotFound)
+      expect { get "/feed/tag/unknown" }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
-    context "with caching headers" do
-      let!(:article) { create_test_article(featured: true) }
+    it "filters user and organization feeds with their respective URLs and composite profile image tags",
+       :aggregate_failures do
+      other_user = create(:user)
+      organization = create(:organization)
+      user_article = create_test_article(user: user)
+      organization_article = create_test_article(user: other_user, organization: organization)
 
-      before do
-        get feed_path
-      end
+      get user_feed_path(user.username)
+      expect(response.body).to include(
+        user_article.title, "<image>", "<url>#{app_url(user.profile_image_90)}</url>",
+        "<title>#{community_name}: #{user.name}</title>", "<link>#{URL.user(user)}</link>",
+        "</image>", "<dc:creator>#{user.name}</dc:creator>"
+      )
+      expect(response.body).not_to include(organization_article.title)
 
-      it "sets Fastly and Nginx caching headers", :aggregate_failures do
-        expected_cache_control_headers = %w[public no-cache]
-        expect(response.headers["Cache-Control"].split(", ")).to match_array(expected_cache_control_headers)
-
-        expected_surrogate_control_headers = %w[max-age=600 stale-while-revalidate=30 stale-if-error=86400]
-        expect(response.headers["Surrogate-Control"].split(", ")).to match_array(expected_surrogate_control_headers)
-
-        expected_surrogate_key_headers = ["articles-feed", "articles/#{article.id}"]
-        expect(response.headers["Surrogate-Key"].split).to match_array(expected_surrogate_key_headers)
-
-        expect(response.headers["X-Accel-Expires"]).to eq("600")
-      end
-    end
-
-    context "when :username param is not given" do
-      let!(:featured_article) { create_test_article(featured: true) }
-      let!(:not_featured_article) do
-        create_test_article(featured: false, score: Settings::UserExperience.home_feed_minimum_score - 1)
-      end
-
-      before { get feed_path }
-
-      it "returns only featured articles", :aggregate_failures do
-        expect(response.body).to include(featured_article.title)
-        expect(response.body).not_to include(not_featured_article.title)
-      end
-    end
-
-    shared_context "when user/organization articles exist" do
-      let(:user) { create(:user, :without_profile) }
-      let(:organization) { create(:organization) }
-    end
-
-    context "when :username param is given and belongs to a user" do
-      include_context "when user/organization articles exist"
-
-      let(:other_user) { create(:user, :without_profile) }
-      let!(:user_article) { create_test_article(user: user) }
-      let!(:organization_article) { create_test_article(user: other_user, organization: organization) }
-
-      before { get user_feed_path(user.username) }
-
-      it "returns only articles for that user with name, link, and composite profile image tag", :aggregate_failures do
-        expect(response.body).to include(user_article.title)
-        expect(response.body).not_to include(organization_article.title)
-        expect(response.body).to include(
-          "<image>",
-          "<url>#{app_url(user.profile_image_90)}</url>",
-          "<title>#{community_name}: #{user.name}</title>",
-          "<link>#{URL.user(user)}</link>",
-          "</image>",
-          "<dc:creator>#{user.name}</dc:creator>",
-        )
-      end
-    end
-
-    context "when :username param is given and belongs to an organization" do
-      include_context "when user/organization articles exist"
-
-      let!(:user_article) { create_test_article(user: user) }
-      let!(:organization_article) { create_test_article(user: user, organization: organization) }
-
-      before { get user_feed_path(organization.slug) }
-
-      it "returns only articles for that organization with URL and composite profile image tag", :aggregate_failures do
-        expect(response.body).not_to include(user_article.title)
-        expect(response.body).to include(organization_article.title)
-        expect(response.body).to include("<link>#{URL.organization(organization)}</link>")
-        expect(response.body).to include("<image>")
-        expect(response.body).to include("<url>#{app_url(organization.profile_image_90)}</url>")
-        expect(response.body).to include("<title>#{community_name}: #{organization.name}</title>")
-        expect(response.body).to include("<link>#{URL.user(organization)}</link>")
-        expect(response.body).to include("</image>")
-      end
-    end
-
-    context "when :username param is given but it belongs to neither user nor organization" do
-      it "renders empty body" do
-        expect do
-          get user_feed_path("unknown")
-        end.to raise_error(ActiveRecord::RecordNotFound)
-      end
-    end
-
-    context "when format is invalid" do
-      it "returns a 404 response" do
-        expect { get "/feed.zip" }.to raise_error(ActiveRecord::RecordNotFound)
-      end
+      get user_feed_path(organization.slug)
+      expect(response.body).not_to include(user_article.title)
+      expect(response.body).to include(
+        organization_article.title, "<link>#{URL.organization(organization)}</link>",
+        "<image>", "<url>#{app_url(organization.profile_image_90)}</url>",
+        "<title>#{community_name}: #{organization.name}</title>", "<link>#{URL.user(organization)}</link>", "</image>"
+      )
     end
 
     context "with scored articles" do
@@ -218,12 +160,6 @@ RSpec.describe "Articles" do
         tag_article = Article.cached_tagged_with(tag.name).take
 
         expect(response.body).to include(tag_article.title)
-      end
-    end
-
-    context "when :tag param is given and tag does not exist" do
-      it "renders empty body" do
-        expect { get "/feed/tag/unknown" }.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
   end
@@ -338,80 +274,48 @@ RSpec.describe "Articles" do
   describe "GET /:path/stats" do
     before { sign_in user }
 
-    it "returns unauthorized if the user is not the author" do
-      second_user = create(:user, :without_profile)
-      article = create_test_article(user: second_user)
+    it "renders stats and ordered reaction/gem history for the author and rejects non-authors", :aggregate_failures do
+      article = create_test_article
+      gem_giver = create(:user, name: "Gem Giver")
+      article.update_columns(favorited_by_user_id: gem_giver.id, favorited_at: 2.days.ago)
+
+      get "#{article.path}/stats"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Stats for Your Article", "gem-history-entry", "Gem Giver")
+
+      reactor = create(:user, name: "Newer Reactor")
+      create(:reaction, reactable: article, user: reactor, category: "like", created_at: 1.day.ago)
+      get "#{article.path}/stats"
+      expect(response.body).to include("gem-history-entry", "Gem Giver")
+      expect(response.body.index("Newer Reactor")).to be < response.body.index("gem-history-entry")
+
+      article.update_columns(favorited_by_user_id: nil, favorited_at: nil)
+      get "#{article.path}/stats"
+      expect(response.body).not_to include("gem-history-entry")
+
+      sign_in reactor
       expect { get "#{article.path}/stats" }.to raise_error(Pundit::NotAuthorizedError)
     end
 
-    it "works successfully" do
-      article = create_test_article
-      get "#{article.path}/stats"
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Stats for Your Article")
-    end
-
-    context "when the article has been gemmed" do
-      let(:gem_giver) { create(:user, name: "Gem Giver") }
-      let(:article) { create(:article, user: user) }
-
-      it "lists who gave the gem in the reaction history" do
-        article.update_columns(favorited_by_user_id: gem_giver.id, favorited_at: Time.current)
-        get "#{article.path}/stats"
-
-        expect(response.body).to include("gem-history-entry")
-        expect(response.body).to include("Gem Giver")
-      end
-
-      it "orders the gem entry newest-first alongside reactions" do
-        reactor = create(:user, name: "Newer Reactor")
-        article.update_columns(favorited_by_user_id: gem_giver.id, favorited_at: 2.days.ago)
-        create(:reaction, reactable: article, user: reactor, category: "like", created_at: 1.day.ago)
-        get "#{article.path}/stats"
-
-        expect(response.body.index("Newer Reactor")).to be < response.body.index("gem-history-entry")
-      end
-
-      it "does not show a gem entry when the article has not been gemmed" do
-        create(:reaction, reactable: article, category: "like")
-        get "#{article.path}/stats"
-
-        expect(response.body).not_to include("gem-history-entry")
-      end
-    end
-
     context "when the article is unpublished or scheduled" do
-      it "renders historical stats and an Unpublished badge for a previously published post", :aggregate_failures do
+      it "renders appropriate badges and empty states for unpublished, draft, and scheduled posts",
+         :aggregate_failures do
         article = create_test_article
         article.update_columns(published: false, published_at: 2.days.ago)
-
         get "#{article.path}/stats"
-
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Unpublished")
-        expect(response.body).to include(I18n.t("views.stats.unpublished_description"))
-        expect(response.body).to include("summary-stats")
-      end
+        expect(response.body).to include("Unpublished", I18n.t("views.stats.unpublished_description"), "summary-stats")
 
-      it "renders a Draft badge and hides blank charts for a post that has never been published", :aggregate_failures do
-        draft = create(:unpublished_article, user: user)
-
-        get "#{draft.path}/stats"
-
+        article.update_columns(published: false, published_at: nil)
+        get "#{article.path}/stats"
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Draft")
-        expect(response.body).to include('data-testid="never-published-stats-notice"')
+        expect(response.body).to include("Draft", 'data-testid="never-published-stats-notice"')
         expect(response.body).not_to include("summary-stats")
-      end
 
-      it "renders a Scheduled badge and hides blank charts for a future scheduled post", :aggregate_failures do
-        scheduled = create(:article, user: user, published: true, published_at: 2.days.from_now, with_tags: false)
-
-        get "#{scheduled.path}/stats"
-
+        article.update_columns(published: true, published_at: 2.days.from_now)
+        get "#{article.path}/stats"
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Scheduled")
-        expect(response.body).to include('data-testid="never-published-stats-notice"')
+        expect(response.body).to include("Scheduled", 'data-testid="never-published-stats-notice"')
         expect(response.body).not_to include("summary-stats")
       end
 
