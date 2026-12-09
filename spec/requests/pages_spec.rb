@@ -271,11 +271,13 @@ RSpec.describe "Pages" do
   end
 
   describe "GET /robots.txt" do
-    it "has proper text" do
+    it "has proper text", :aggregate_failures do
       get "/robots.txt"
 
       text = "Sitemap: #{URL.url('sitemap-index.xml')}"
       expect(response.body).to include(text)
+      expect(response.body).to include("Disallow: /orgs?*q=*")
+      expect(response.body).to include("Disallow: /orgs?*continuation=*")
     end
 
     context "when requested on a custom domain organization" do
