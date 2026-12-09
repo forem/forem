@@ -1,4 +1,13 @@
 <% title @article.title_with_query_preamble(user_signed_in?) %>
+<% article_notices = if defined?(@article_notices) && !@article_notices.nil?
+                       @article_notices
+                     elsif @article.published? && !@article.scheduled? && @article.article_notices_count.positive?
+                       @article.article_notices.display_order.includes(:owner).to_a
+                     else
+                       []
+                     end
+   body_notices = article_notices.select { |notice| notice.placement == "body" }
+   discussion_notices = article_notices.select { |notice| notice.placement == "discussion" } %>
 
 <style>
   .html-variant-wrapper { display: none}
@@ -70,7 +79,7 @@
 <% end %>
 
     <% if @article.type_of == "fullscreen_embed" %>
-      <%= render "articles/fullscreen_embed" %>
+      <%= render "articles/fullscreen_embed", notices: body_notices %>
       <%= render "moderations/modals/mark_spam_post_modal" if user_signed_in? %>
 <% else %>
   <div class="crayons-layout crayons-layout--3-cols crayons-layout--article">
@@ -246,6 +255,9 @@
                 <%= @context_note.processed_html.html_safe %>
               </div>
             <% end %>
+            <% body_notices.each do |notice| %>
+              <%= render "articles/article_notice", notice: notice, heading_level: :h2 %>
+            <% end %>
             <div class="crayons-article__body text-styles spec__body" data-article-id="<%= @article.id %>"
               <% if FeatureFlag.enabled?(:comment_cue_popup) && !CommentPolicy.limit_comment_creation_to_admins? %>
                 data-cue-message="<%= comment_cue_message(@comments_count) %>"
@@ -286,7 +298,7 @@
               <% end %>
             <% end %>
           </div>
-          <%= render "articles/full_comment_area" %>
+          <%= render "articles/full_comment_area", notices: discussion_notices %>
 
         </article>
 

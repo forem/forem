@@ -1,0 +1,22 @@
+en:
+  views:
+    admin:
+      site_notice_admin:
+        title: Site notices
+        description: Add notices from the site without changing the post or closing its discussion.
+        add_heading: Add a site notice
+        edit_heading: Edit site notice
+        created_at: "Added %{date}"
+        message: Notice (Markdown, required)
+        message_help: Supports Markdown (links, emphasis, inline code, lists), up to 300 characters. Images and embeds are not allowed.
+        placement: Placement (required)
+        placements:
+          body: Before the post body
+          discussion: Above the comment box
+        add: Add site notice
+        save: Save site notice
+        save_error: Fix the errors below to save the site notice.
+        saved: Site notice saved.
+        remove: Remove site notice
+        remove_confirm: Remove this site notice from the post?
+        removed: Site notice removed.

@@ -160,6 +160,10 @@ Rails.application.routes.draw do
 
         resources :articles, only: [] do
           get :semantic_search, on: :collection
+          resources :notices,
+                    only: %i[index show create update destroy],
+                    controller: "article_notices",
+                    constraints: { article_id: /\d+/, id: /\d+/ }
         end
 
         namespace :admin do

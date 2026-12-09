@@ -11,3 +11,11 @@
   <%= render partial: "article_item", locals: { article: @article, show_on_individual_article_only: true } %>
   <%= render partial: "pinned_article_modal" %>
 </div>
+
+<% if @can_manage_site_notices || @site_notices.present? %>
+  <%= render "site_notice_form",
+             article: @article,
+             notices: @site_notices || [],
+             new_notice: @new_site_notice,
+             can_manage: @can_manage_site_notices %>
+<% end %>

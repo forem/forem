@@ -1,0 +1,5 @@
+---
+en:
+  views:
+    article_notices:
+      heading: "Notice from %{owner_name}"

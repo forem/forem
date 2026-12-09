@@ -174,6 +174,7 @@ class User < ApplicationRecord
                                 inverse_of: :favorited_by_user, dependent: :nullify
   has_many :favorited_comments, class_name: "Comment", foreign_key: :favorited_by_user_id,
                                 inverse_of: :favorited_by_user, dependent: :nullify
+  has_many :article_notices, as: :owner, dependent: :destroy
 
   def cached_recent_user_ids
     Rails.cache.fetch("user-#{id}/recent_users", expires_in: 5.minutes) do

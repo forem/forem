@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_08_150001) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -140,6 +140,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_08_150001) do
     t.index ["article_id"], name: "index_article_activities_on_article_id", unique: true
   end
 
+  create_table "article_notices", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.text "body_markdown", null: false
+    t.datetime "created_at", null: false
+    t.bigint "owner_id"
+    t.string "owner_type"
+    t.string "placement", null: false
+    t.text "processed_html", null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "placement"], name: "index_article_notices_on_article_id_and_placement"
+    t.index ["owner_type", "owner_id"], name: "index_article_notices_on_owner"
+    t.check_constraint "owner_type IS NULL AND owner_id IS NULL OR (owner_type::text = ANY (ARRAY['Organization'::character varying, 'User'::character varying]::text[])) AND owner_id IS NOT NULL", name: "check_article_notices_owner_consistency"
+  end
+
   create_table "articles", force: :cascade do |t|
     t.integer "ai_disclosure_level", default: 0, null: false
     t.text "ai_summary"
@@ -148,6 +162,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_08_150001) do
     t.boolean "any_comments_hidden", default: false
     t.boolean "approved", default: false
     t.boolean "archived", default: false
+    t.integer "article_notices_count", default: 0, null: false
     t.integer "automod_label", default: 0, null: false
     t.integer "baseline_score", default: 0, null: false
     t.text "body_html"
@@ -2368,6 +2383,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_08_150001) do
   add_foreign_key "ai_audits", "users", column: "affected_user_id"
   add_foreign_key "api_secrets", "users", on_delete: :cascade
   add_foreign_key "article_activities", "articles"
+  add_foreign_key "article_notices", "articles", on_delete: :cascade
   add_foreign_key "articles", "collections", on_delete: :nullify
   add_foreign_key "articles", "events", on_delete: :nullify
   add_foreign_key "articles", "organizations", on_delete: :nullify

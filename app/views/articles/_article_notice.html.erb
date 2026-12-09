@@ -1,0 +1,10 @@
+<% heading_id = "article-notice-heading-#{notice.id}" %>
+<aside class="crayons-notice crayons-notice--info article-site-notice article-notice article-notice--<%= notice.owner_kind %> mb-4 border-1 border-solid border-accent-brand"
+  aria-labelledby="<%= heading_id %>" lang="<%= I18n.locale %>"
+  data-notice-id="<%= notice.id %>" data-owner-type="<%= notice.owner_kind %>">
+  <%= content_tag(heading_level, t("views.article_notices.heading", owner_name: notice.attribution_name(default_site_name: community_name)), id: heading_id, class: "fs-base fw-bold") %>
+  <p class="fs-s color-base-70 mb-2"><%= tag.time(l(notice.created_at, format: :short_with_year), datetime: notice.created_at.utc.iso8601, data: { localized: true }) %></p>
+  <div class="article-notice__body text-styles fs-base">
+    <%= notice.processed_html.html_safe %>
+  </div>
+</aside>

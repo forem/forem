@@ -50,6 +50,7 @@ class CommentsController < ApplicationController
 
     @commentable_type = @commentable.class.name if @commentable
     @root_parent_comment = load_root_parent_comment if @root_comment
+    @discussion_notices = resolve_discussion_notices
 
     set_surrogate_key_header @commentable.record_key if @commentable
   end
@@ -369,6 +370,15 @@ class CommentsController < ApplicationController
     return unless @user.is_a?(Organization) && @article.organization_id == @user.id
 
     @article.association(:organization).target = @user
+  end
+
+  def resolve_discussion_notices
+    return [] unless @root_comment.nil? &&
+      @article&.published? &&
+      !@article.scheduled? &&
+      @article.article_notices_count.positive?
+
+    @article.article_notices.for_placement("discussion").display_order.includes(:owner).to_a
   end
 
   # Use callbacks to share common setup or constraints between actions.
