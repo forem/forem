@@ -12,6 +12,9 @@ class OrganizationDirectoryController < ApplicationController
 
     cards_only = cursor && params[:mode] == "cards"
     @showcases = showcase_ids
+    @rich_previews = Page.where(organization_id: @showcases.to_a, template: "embed_html")
+      .where("slug LIKE '%/embed/preview'")
+      .distinct.pluck(:organization_id).to_set
     verified = Organization.where(verified: true)
     auto_elevated = verified.or(Organization.where(id: @showcases.to_a))
     elevated = Organization.where(directory_featured: true).or(auto_elevated.where(directory_featured: nil))
@@ -55,6 +58,21 @@ class OrganizationDirectoryController < ApplicationController
     end
     load_cards(ordinary)
     render partial: "more_cards" if cards_only
+  end
+
+  def preview
+    org = Organization.find_by(slug: params[:slug])
+    return head :not_found unless org
+    return head :no_content unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[org])
+
+    pages = org.pages.non_embed_html.order(:position, :created_at, :id)
+    main_page = pages.first
+    return head :no_content unless main_page
+
+    @tabs = pages.where(show_in_navigation: true).limit(5).pluck(:title)
+    custom_preview = org.pages.find_by(slug: "#{org.slug}/embed/preview", template: "embed_html")
+    render partial: "organization_directory/preview", layout: false,
+           locals: { org: org, main_page: main_page, tabs: @tabs, custom_preview: custom_preview }
   end
 
   private

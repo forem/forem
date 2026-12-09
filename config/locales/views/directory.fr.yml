@@ -1,5 +1,7 @@
 fr:
   directory:
+    all_posts: Tous les articles
+    open_showcase: Ouvrir la vitrine
     title: "Explorer les organisations"
     results_heading: "Organisations"
     elevated: "À la une"

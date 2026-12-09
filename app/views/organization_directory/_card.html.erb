@@ -1,6 +1,7 @@
 <% showcase = @showcases.include?(org.id) %>
+<% rich = showcase && @rich_previews&.include?(org.id) %>
 <% description = org.directory_intro.presence || org.summary.presence || org.tag_line.presence %>
-<li id="<%= dom_id(org) %>" data-directory-card data-category="<%= org.directory_categories.join(" ") %>" data-verified="<%= org.verified? %>" data-showcase="<%= showcase %>">
+<li id="<%= dom_id(org) %>" data-directory-card <% if showcase %>data-preview-url="<%= organization_directory_preview_path(org.slug) %>"<% end %><% if rich %> data-preview-tier="rich"<% end %> data-category="<%= org.directory_categories.join(" ") %>" data-verified="<%= org.verified? %>" data-showcase="<%= showcase %>">
   <%= link_to org.path, class: "org-dir-card" do %>
     <div class="org-dir-card__identity">
       <% if (logo = org.profile_image_url.presence) %>

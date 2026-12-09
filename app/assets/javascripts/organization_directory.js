@@ -150,3 +150,167 @@ if (!customElements.get('org-directory-search')) {
     }
   });
 }
+
+if (!customElements.get('org-directory-previews')) {
+  customElements.define('org-directory-previews', class extends HTMLElement {
+    connectedCallback() {
+      if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+
+      const directory = this.closest('#org-directory');
+      const cache = new Map();
+      const portal = document.createElement('div');
+      portal.className = 'org-dir-preview';
+      portal.setAttribute('aria-hidden', 'true');
+      portal.hidden = true;
+      document.body.append(portal);
+
+      let active;
+      let timer;
+      let closeTimer;
+      let exitPoint;
+      let request;
+      const inTriangle = (p, a, b, c) => {
+        const s = (u, v, w) => (u.x - w.x) * (v.y - w.y) - (v.x - w.x) * (u.y - w.y);
+        const d1 = s(p, a, b), d2 = s(p, b, c), d3 = s(p, c, a);
+        return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+      };
+      const inSafeCone = (x, y) => {
+        if (!exitPoint || portal.hidden) return false;
+        const r = portal.getBoundingClientRect();
+        const pad = 16;
+        const p = { x, y };
+        const leftSide = exitPoint.x <= r.left;
+        const rightSide = exitPoint.x >= r.right;
+        const a = exitPoint;
+        const b = leftSide ? { x: r.left, y: r.top - pad }
+          : rightSide ? { x: r.right, y: r.top - pad } : { x: r.left - pad, y: r.top };
+        const c = leftSide ? { x: r.left, y: r.bottom + pad }
+          : rightSide ? { x: r.right, y: r.bottom + pad } : { x: r.right + pad, y: r.top };
+        return inTriangle(p, a, b, c);
+      };
+      const cancelClose = () => {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+        exitPoint = null;
+      };
+      const hide = () => {
+        cancelClose();
+        if (active) delete active.dataset.previewState;
+        active = null;
+        clearTimeout(timer);
+        request?.abort();
+        portal.hidden = true;
+        portal.classList.remove('is-visible');
+      };
+      const scheduleHide = (event) => {
+        cancelClose();
+        if (portal.hidden) { hide(); return; }
+        exitPoint = event ? { x: event.clientX, y: event.clientY } : null;
+        closeTimer = setTimeout(hide, 160);
+      };
+
+      const show = (card, html) => {
+        if (!card.isConnected || !card.matches(':hover') || !html) return;
+        card.dataset.previewState = 'open';
+        portal.innerHTML = html;
+        portal.style.visibility = 'hidden';
+        portal.hidden = false;
+        const rect = card.getBoundingClientRect();
+        const width = portal.offsetWidth;
+        const height = portal.offsetHeight;
+        const right = document.documentElement.clientWidth - width - 12;
+        const bottom = document.documentElement.clientHeight - height - 12;
+        let x = rect.right + 12;
+        let y = rect.top;
+        if (x > right) {
+          x = rect.left - width - 12;
+          if (x < 12) {
+            x = rect.left;
+            y = rect.bottom + 12 <= bottom || rect.top < height + 24
+              ? rect.bottom + 12 : rect.top - height - 12;
+          }
+        }
+        portal.style.left = Math.max(12, Math.min(x, right)) + 'px';
+        portal.style.top = Math.max(12, Math.min(y, bottom)) + 'px';
+        const reveal = () => {
+          if (active !== card || portal.hidden) return;
+          portal.style.visibility = '';
+          portal.classList.add('is-visible');
+        };
+        const frame = portal.querySelector('iframe');
+        if (frame) {
+          frame.addEventListener('load', reveal, { once: true });
+        } else {
+          reveal();
+        }
+      };
+
+      const events = new AbortController();
+      const options = { signal: events.signal };
+      directory.addEventListener('pointerover', (event) => {
+        const card = event.target.closest("[data-directory-card][data-showcase='true']");
+        if (!card || active === card || event.pointerType === 'touch') return;
+        hide();
+        active = card;
+        const url = card.dataset.previewUrl;
+        if (cache.has(url)) {
+          show(card, cache.get(url));
+          return;
+        }
+        card.dataset.previewState = 'loading';
+        const controller = new AbortController();
+        request = controller;
+        const ready = new Promise((resolve) => { timer = setTimeout(resolve, 320); });
+        (async () => {
+          try {
+            const response = await fetch(url, { signal: controller.signal });
+            if (!response.ok || response.redirected) return;
+            const html = await response.text();
+            if (controller.signal.aborted || active !== card) return;
+            cache.set(url, html);
+            await ready;
+            if (controller.signal.aborted || active !== card) return;
+            show(card, html);
+          } catch {
+            // Keep the profile link usable and retry on the next hover.
+          }
+        })();
+      }, options);
+      directory.addEventListener('pointerout', (event) => {
+        if (!active || active.contains(event.relatedTarget)) return;
+        if (portal.contains(event.relatedTarget)) { cancelClose(); return; }
+        scheduleHide(event);
+      }, options);
+      portal.addEventListener('pointerenter', cancelClose, options);
+      portal.addEventListener('pointerleave', (event) => {
+        if (active && active.contains(event.relatedTarget)) { cancelClose(); return; }
+        hide();
+      }, options);
+      window.addEventListener('pointermove', (event) => {
+        if (!exitPoint) return;
+        if (portal.contains(event.target) || (active && active.contains(event.target))) { cancelClose(); return; }
+        if (inSafeCone(event.clientX, event.clientY)) {
+          clearTimeout(closeTimer);
+          closeTimer = setTimeout(hide, 160);
+        }
+      }, { ...options, passive: true });
+      window.addEventListener('scroll', hide, { ...options, capture: true, passive: true });
+      window.addEventListener('resize', hide, options);
+      window.addEventListener('click', (event) => {
+        if (!portal.contains(event.target)) hide();
+      }, { ...options, capture: true });
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') hide();
+      }, options);
+      this.cleanup = () => {
+        events.abort();
+        hide();
+        portal.remove();
+      };
+    }
+
+    disconnectedCallback() {
+      this.cleanup?.();
+    }
+  });
+}

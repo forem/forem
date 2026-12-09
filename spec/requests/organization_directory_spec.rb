@@ -1,6 +1,51 @@
 require "rails_helper"
 
 RSpec.describe "Organization directory" do
+  describe "GET /orgs/:slug/preview" do
+    let(:org) { create(:organization) }
+
+    it "renders the main Showcase page and visible tab" do
+      create(:page, organization: org, slug: "#{org.slug}/intro", title: "Overview",
+                    show_in_navigation: true, body_markdown: "A **featured project**")
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
+
+      get organization_directory_preview_path(org.slug)
+      expect(response).to have_http_status(:ok)
+      html = Nokogiri::HTML.fragment(response.body)
+      expect(html.at_css(".org-dir-preview__body strong").text).to eq("featured project")
+      expect(html.css(".org-dir-preview__tabs span").map(&:text)).to eq(["Overview", "All Posts"])
+    end
+
+    it "renders the custom preview in a sandboxed iframe" do
+      create(:page, organization: org, slug: "#{org.slug}/intro")
+      create(:page, organization: org, slug: "#{org.slug}/embed/preview",
+                    template: "embed_html", body_html: "<p>Showcase demo</p>")
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
+
+      get organization_directory_preview_path(org.slug)
+      frame = Nokogiri::HTML.fragment(response.body).at_css("iframe")
+      expect(%w[width height sandbox srcdoc].map { |attribute| frame[attribute] })
+        .to eq(["640", "420", "allow-scripts", "<p>Showcase demo</p>"])
+    end
+
+    it "returns no content for an organization with a page and no Showcase flag" do
+      create(:page, organization: org, slug: "#{org.slug}/intro")
+      get organization_directory_preview_path(org.slug)
+      expect(response).to have_http_status(:no_content)
+    end
+
+    it "returns no content for an enabled organization without pages" do
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
+      get organization_directory_preview_path(org.slug)
+      expect(response).to have_http_status(:no_content)
+    end
+
+    it "returns not found for an unknown slug" do
+      get organization_directory_preview_path("missing-org")
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
   it "discovers existing verified profiles and public showcases without requiring directory fields" do
     verified = create(:organization, verified: true)
     showcase = create(:organization)

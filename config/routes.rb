@@ -273,6 +273,7 @@ Rails.application.routes.draw do
     get "/appeal", to: "flag_appeals#new", as: :appeal
     post "/appeal", to: "flag_appeals#create"
     get "/appeal/success", to: "flag_appeals#show", as: :appeal_success
+    get "/orgs/:slug/preview", to: "organization_directory#preview", as: :organization_directory_preview
     get "/orgs", to: "organization_directory#index", as: :organization_directory
     resources :organizations, only: %i[update create destroy]
     resources :follows, only: %i[show create] do
