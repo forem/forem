@@ -77,8 +77,9 @@ module Admin
       roles
     end
 
-    def user_global_override_label(admin_roles)
+    def user_global_override_label(admin_roles, resource_type)
       return "Super Admin" if admin_roles.any? { |r| r[:tier] == :super_admin }
+      return if Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
       return "Admin" if admin_roles.any? { |r| r[:tier] == :admin }
 
       nil
@@ -150,7 +151,7 @@ module Admin
         value: "#{SubPermissions::ROLE_NAME}|#{resource_type}",
         tier: :resource,
         resource_type: resource_type,
-        configurable: class_wide && SubPermissions.configurable?(resource_type),
+        configurable: (is_super_admin || !super_admin_only) && class_wide && SubPermissions.configurable?(resource_type),
         stored_config: stored_config,
         restricted: restricted,
         can_revoke: is_super_admin || !super_admin_only

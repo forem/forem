@@ -39,6 +39,12 @@ RSpec.describe SubPermissions do
     end
   end
 
+  describe ".grants_allow?" do
+    it "denies an empty clause list for a user without grants" do
+      expect(described_class.grants_allow?(user: user, resource: OrganizationDirectory, clauses: [])).to be(false)
+    end
+  end
+
   describe ".build" do
     it "normalizes the allow list" do
       expect(described_class.build(allow: [:publish, "approve", "publish"]))

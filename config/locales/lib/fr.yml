@@ -345,13 +345,24 @@ fr:
         summary: Sous-permissions
         updated: Sous-permissions %{resource} mises à jour pour %{username}
       baseline_hints:
+        organization_directory: Sélectionnez les champs que cet utilisateur peut modifier pour toute organisation.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
       clause_descriptions:
+        organization_directory:
+          update_categories: Choisir jusqu’à trois catégories dans l’annuaire.
+          update_priority: Définir la priorité de tri dans l’annuaire.
+          update_intro: Modifier la présentation dans l’annuaire (160 caractères maximum).
+          update_featured: Mettre une organisation en avant ou retirer sa mise en avant.
         billboard:
           approve: Marquer les billboards comme approuvés pour l'affichage.
           modify_approved: Modifier les attributs ou supprimer des billboards déjà approuvés.
           publish: Mettre en ligne les billboards afin qu'ils apparaissent aux membres.
       clauses:
+        organization_directory:
+          update_categories: Modifier les catégories
+          update_priority: Modifier la priorité
+          update_intro: Modifier la présentation
+          update_featured: Modifier la mise en avant
         billboard:
           approve: approuver les billboards
           modify_approved: "modifier ou supprimer les billboards approuvés et les billboards d'événements"
