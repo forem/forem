@@ -34,11 +34,11 @@ RSpec.describe "Identifier normalization property invariants" do # rubocop:disab
 
       300.times do |i|
         title = Array.new(rng.rand(1..2)) { fragments.sample(random: rng) }.join(" ")
-        article = build(:article, user: author, title: title, slug: nil)
+        article = build(:published_article, user: author, title: title, slug: nil)
         article.valid?
 
         expect(article.slug).to be_present, "Blank slug at #{i} for title #{title.inspect}"
-        expect(article.slug).not_to match(/\s/), "Whitespace in slug at #{i}: #{article.slug.inspect}"
+        expect(article.slug).to match(/\A[0-9a-z\-_]+\z/), "Unsafe slug at #{i}: #{article.slug.inspect}"
         expect(article.slug.bytesize).to be <= 255, "Oversized slug at #{i}: #{article.slug.bytesize} bytes"
       end
     end
