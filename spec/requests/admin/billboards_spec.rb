@@ -21,6 +21,10 @@ RSpec.describe "/admin/customization/billboards" do
 
     before { sign_in user }
 
+    it "blocks billboard previews" do
+      expect { post preview_admin_billboards_path }.to raise_error(Pundit::NotAuthorizedError)
+    end
+
     describe "GET /admin/customization/billboards" do
       it "blocks the request" do
         expect { get_resource }.to raise_error(Pundit::NotAuthorizedError)
@@ -276,6 +280,41 @@ RSpec.describe "/admin/customization/billboards" do
       SubPermissions.update_grant(user: restricted_admin, resource_type: "Billboard",
                                   sub_permissions: SubPermissions.build(allow: []))
       sign_in restricted_admin
+    end
+
+    it "renders the stored survey and its script on a draft member preview", :aggregate_failures do
+      survey = create(:survey)
+      create(:poll, survey: survey)
+      draft = create(:billboard, approved: false, published: false, creator: restricted_admin,
+                                 placement_area: "post_body_bottom", body_markdown: "{% survey #{survey.id} %}")
+
+      expect { get preview_admin_billboard_path(draft) }.not_to change(BillboardEvent, :count)
+
+      expect(response).to have_http_status(:ok)
+      html = Nokogiri::HTML.fragment(response.body)
+      expect(html.at_css(".body-billboard #survey_#{survey.id}")).to be_present
+      expect(html.css("script").map(&:text)).to include(SurveyTag.script)
+      expect(response.headers["Content-Security-Policy"]).to include("sandbox allow-scripts")
+      expect(html.at_css(".long-bb-body")).to be_nil
+      expect(response.headers["Cache-Control"]).to include("private", "no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+    end
+
+    it "renders an unsaved draft with a missing organization and placement", :aggregate_failures do
+      expect do
+        post preview_admin_billboards_path, params: { billboard: { organization_id: -1, type_of: "community",
+                                                                   color: "#abcdef", body_markdown: "**Draft**" } }
+      end.to not_change(Billboard, :count).and not_change(BillboardEvent, :count)
+
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML.fragment(response.body).at_css(".bb-placement strong").text).to eq("Draft")
+    end
+
+    it "rejects invalid Liquid and unknown render modes", :aggregate_failures do
+      post preview_admin_billboards_path, params: { body_markdown: "{% link invalid_link_that_does_not_exist %}" }
+      expect(response).to have_http_status(:unprocessable_entity)
+      post preview_admin_billboards_path, params: { render_mode: "unknown" }
+      expect(response).to have_http_status(:unprocessable_entity)
     end
 
     it "manages unapproved billboards while refusing live creation, approval, and joining a live campaign",

@@ -200,7 +200,10 @@ namespace :admin do
         patch :update_cta
       end
     end
-    resources :billboards
+    resources :billboards do
+      post :preview, on: :collection
+      get :preview, on: :member
+    end
     resources :billboard_campaigns, only: %i[index show new create edit update]
     resources :billboard_placement_area_configs, only: %i[index edit update]
     resources :html_variants, only: %i[index edit update new create show destroy]

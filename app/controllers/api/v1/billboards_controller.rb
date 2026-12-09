@@ -1,6 +1,8 @@
 module Api
   module V1
     class BillboardsController < ApiController
+      include BillboardPreview
+
       before_action :authenticate_with_api_key!
       before_action :require_admin
 
@@ -58,27 +60,17 @@ module Api
       end
 
       def preview
-        @billboard = Billboard.new(preview_params)
-        @billboard.creator ||= @user
-
+        billboard = build_billboard_preview(@user)
         render json: {
-          processed_html: @billboard.render_preview_html(@billboard.body_markdown),
-          minimized_processed_html: @billboard.render_preview_html(@billboard.minimized_body_markdown)
-        }, status: :ok
+          processed_html: billboard.processed_html,
+          minimized_processed_html: billboard.minimized_processed_html,
+          rendered_html: render_to_string(**billboard_preview_partial(billboard))
+        }
       rescue ContentRenderer::ContentParsingError => e
         error_unprocessable_entity(ErrorMessages::Clean.call(e.message))
       end
 
       private
-
-      def preview_params
-        source_params = if params[:billboard].is_a?(ActionController::Parameters)
-                          params[:billboard]
-                        else
-                          params
-                        end
-        source_params.permit(:body_markdown, :minimized_body_markdown, :placement_area, :render_mode)
-      end
 
       def require_admin
         authorize Billboard, :access?, policy_class: InternalPolicy

@@ -238,7 +238,7 @@ RSpec.describe "Api::V1::Billboards" do
                  placement_area: "post_sidebar"
                }.to_json,
                headers: auth_header
-        end.not_to change(Billboard, :count)
+        end.to not_change(Billboard, :count).and not_change(BillboardEvent, :count)
 
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["processed_html"]).to include("Billboard Headline")
@@ -265,6 +265,37 @@ RSpec.describe "Api::V1::Billboards" do
       user.add_role(:single_resource_admin, Billboard)
       SubPermissions.update_grant(user: user, resource_type: "Billboard",
                                   sub_permissions: SubPermissions.build(allow: allowed))
+    end
+
+    it "keeps the stored body when only minimized copy changes", :aggregate_failures do
+      draft = create(:billboard, approved: false, published: false)
+      payload = { billboard: { id: draft.id, minimized_body_markdown: "**New**" } }
+      post preview_api_billboards_path, params: payload.to_json, headers: auth_header
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("processed_html")).to eq(draft.processed_html)
+      expect(response.parsed_body.fetch("minimized_processed_html")).to include("<strong>New</strong>")
+      expect(draft.reload.minimized_body_markdown).to be_blank
+    end
+
+    it "renders draft overrides on the legacy route without changing the stored billboard", :aggregate_failures do
+      draft = create(:billboard, approved: false, published: false)
+      original = draft.reload.attributes
+      overrides = { id: draft.id, placement_area: "post_body_bottom", render_mode: "raw", isolate_content: true,
+                    body_markdown: "<p>#{'Review copy ' * 85}</p>", custom_display_label: "Review label" }
+
+      expect do
+        post preview_api_display_ads_path, params: overrides.to_json, headers: auth_header
+      end.not_to change(BillboardEvent, :count)
+
+      expect(response).to have_http_status(:ok)
+      html = Nokogiri::HTML.fragment(response.parsed_body.fetch("rendered_html"))
+      wrapper = html.at_css(".body-billboard[data-id='#{draft.id}']")
+      expect(wrapper.at_css(".crayons-bb__title").text).to eq("Review label")
+      expect(wrapper.at_css(".long-bb-body template[shadowrootmode='open'] p").text).to include("Review copy")
+      expect(response.headers["Cache-Control"]).to include("private", "no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+      expect(draft.reload.attributes).to eq(original)
     end
 
     it "lists, reads, previews, and creates unapproved unpublished billboards", :aggregate_failures do
@@ -475,6 +506,11 @@ RSpec.describe "Api::V1::Billboards" do
   end
 
   context "when unauthenticated or unauthorized" do
+    it "rejects preview requests with a regular user's API key" do
+      post preview_api_billboards_path, headers: v1_headers.merge("api-key" => create(:api_secret).secret)
+      expect(response).to have_http_status(:unauthorized)
+    end
+
     it "returns unauthorized without an API key or with an invalid API key", :aggregate_failures do
       get api_billboards_path, headers: v1_headers
       expect(response).to have_http_status(:unauthorized)

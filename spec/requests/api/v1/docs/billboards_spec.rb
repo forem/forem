@@ -311,7 +311,7 @@ RSpec.describe "api/v1/billboards" do
       post "Preview a billboard" do
         tags "billboards"
         description(<<-DESCRIBE.strip)
-        Render a billboard's Markdown/HTML copy into `processed_html` and `minimized_processed_html` without saving it.
+        Preview a draft or supply its id to override a stored billboard in memory. Returns the full billboard HTML.
         DESCRIBE
         operationId "previewBillboard"
         produces "application/json"
@@ -322,6 +322,17 @@ RSpec.describe "api/v1/billboards" do
                   schema: {
                     type: :object,
                     properties: {
+                      id: { type: :integer },
+                      organization_id: { type: :integer },
+                      page_id: { type: :integer },
+                      template: { type: :string },
+                      type_of: { type: :string },
+                      custom_display_label: { type: :string },
+                      color: { type: :string },
+                      isolate_content: { type: :boolean },
+                      special_behavior: { type: :string },
+                      dismissal_sku: { type: :string },
+                      browser_context: { type: :string },
                       body_markdown: { type: :string, description: "The text (in markdown or raw HTML) of the ad" },
                       minimized_body_markdown: {
                         type: :string, nullable: true, description: "Optional minimized markdown copy"
@@ -341,8 +352,10 @@ RSpec.describe "api/v1/billboards" do
         response(200, "successful") do
           let(:"api-key") { api_secret.secret }
           schema type: :object,
+                 required: %w[processed_html minimized_processed_html rendered_html],
                  properties: {
-                   processed_html: { type: :string, nullable: true },
+                   rendered_html: { type: :string },
+                   processed_html: { type: :string },
                    minimized_processed_html: { type: :string, nullable: true }
                  }
           add_examples
@@ -353,6 +366,13 @@ RSpec.describe "api/v1/billboards" do
         response "401", "unauthorized" do
           let(:"api-key") { "invalid" }
           add_examples
+
+          run_test!
+        end
+
+        response "404", "billboard not found" do
+          let(:"api-key") { api_secret.secret }
+          let(:billboard) { { id: -1 } }
 
           run_test!
         end

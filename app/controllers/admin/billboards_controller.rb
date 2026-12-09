@@ -1,6 +1,9 @@
 module Admin
   class BillboardsController < Admin::ApplicationController
+    include BillboardPreview
+
     layout "admin"
+    content_security_policy(only: :preview) { |policy| policy.sandbox "allow-scripts" }
 
     INDEX_COLUMNS = %i[
       id name placement_area display_to type_of published approved priority weight
@@ -55,6 +58,12 @@ module Admin
       ActiveRecord::Associations::Preloader.new(
         records: @events, associations: :user, scope: User.select(:id, :username),
       ).call
+    end
+
+    def preview
+      render(**billboard_preview_partial(build_billboard_preview(current_user)))
+    rescue ContentRenderer::ContentParsingError, ArgumentError => e
+      render plain: ErrorMessages::Clean.call(e.message), status: :unprocessable_entity
     end
 
     def new
