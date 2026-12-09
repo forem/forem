@@ -166,7 +166,9 @@ RSpec.describe Exporter::Service, type: :service do
 
       it "uploads to S3, schedules cleanup, and enqueues DeliverExportEmailWorker when S3 is enabled",
          :aggregate_failures do
-        s3_key = Exporter::S3Storage.generate_key(user.id, "devto-export-#{Date.current.iso8601}.zip")
+        allow(Settings::General).to receive(:app_domain).and_return("community.example.org")
+        expected_filename = "communityexampleorg-export-#{Date.current.iso8601}.zip"
+        s3_key = Exporter::S3Storage.generate_key(user.id, expected_filename)
         allow(Exporter::S3Storage).to receive_messages(
           enabled?: true,
           generate_key: s3_key,
@@ -179,10 +181,11 @@ RSpec.describe Exporter::Service, type: :service do
         service = valid_instance(user)
         zipped_exports = service.export(user.email, include_images: true)
 
+        expect(Exporter::S3Storage).to have_received(:generate_key).with(user.id, expected_filename)
         expect(Exporter::S3Storage).to have_received(:upload).with(
           zipped_exports,
           s3_key: s3_key,
-          filename: "devto-export-#{Date.current.iso8601}.zip",
+          filename: expected_filename,
         )
         expect(Exporter::DeleteExportFileWorker).to have_received(:perform_in)
           .with(7.days.to_i + Exporter::S3Storage::CLEANUP_GRACE_PERIOD, s3_key)
@@ -198,7 +201,7 @@ RSpec.describe Exporter::Service, type: :service do
       end
 
       it "deletes the uploaded S3 object if scheduling cleanup or delivery fails", :aggregate_failures do
-        s3_key = Exporter::S3Storage.generate_key(user.id, "devto-export-#{Date.current.iso8601}.zip")
+        s3_key = Exporter::S3Storage.generate_key(user.id, described_class.export_filename)
         allow(Exporter::S3Storage).to receive_messages(
           enabled?: true,
           generate_key: s3_key,
@@ -256,7 +259,7 @@ RSpec.describe Exporter::Service, type: :service do
 
     context "when include_images is false and the archive exceeds the email attachment threshold" do
       it "uploads to S3 and enqueues DeliverExportEmailWorker when S3 is enabled", :aggregate_failures do
-        s3_key = Exporter::S3Storage.generate_key(article.user.id, "devto-export-#{Date.current.iso8601}.zip")
+        s3_key = Exporter::S3Storage.generate_key(article.user.id, described_class.export_filename)
         allow(Exporter::S3Storage).to receive_messages(
           enabled?: true,
           email_attachment_max_bytes: 1,
@@ -283,6 +286,49 @@ RSpec.describe Exporter::Service, type: :service do
         expect { service.export(article.user.email) }.to raise_error(described_class::ArchiveTooLargeError)
         expect(ActionMailer::Base.deliveries).to be_empty
       end
+    end
+  end
+
+  describe ".export_filename" do
+    let(:export_date) { Date.new(2026, 12, 9) }
+
+    it "keeps dev.to condensed as devto and condenses other Forem domains consistently", :aggregate_failures do
+      {
+        "dev.to" => "devto-export-2026-12-09.zip",
+        "DEV.TO" => "devto-export-2026-12-09.zip",
+        "forem.dev" => "foremdev-export-2026-12-09.zip",
+        "community.codenewbie.org" => "communitycodenewbieorg-export-2026-12-09.zip",
+        "my-forem.co.uk" => "myforemcouk-export-2026-12-09.zip",
+        "www.example.com" => "examplecom-export-2026-12-09.zip",
+        "www.to" => "wwwto-export-2026-12-09.zip",
+        "localhost:3000" => "localhost-export-2026-12-09.zip",
+        "https://community.example.com:8443/feed" => "communityexamplecom-export-2026-12-09.zip",
+        "http://dev.to:invalid" => "devto-export-2026-12-09.zip"
+      }.each do |domain, expected|
+        allow(Settings::General).to receive(:app_domain).and_return(domain)
+        expect(described_class.export_filename(export_date)).to eq(expected)
+      end
+    end
+
+    it "uses the default test APP_DOMAIN when app_domain is not overridden" do
+      expect(described_class.export_filename(export_date)).to eq("foremtest-export-2026-12-09.zip")
+    end
+
+    it "falls back to ApplicationConfig APP_DOMAIN when Settings::General.app_domain is blank" do
+      allow(Settings::General).to receive(:app_domain).and_return("")
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("APP_DOMAIN").and_return("code.example.org")
+
+      expect(described_class.export_filename(export_date)).to eq("codeexampleorg-export-2026-12-09.zip")
+    end
+
+    it "falls back to forem when no usable domain is present", :aggregate_failures do
+      allow(Settings::General).to receive(:app_domain).and_return(nil)
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("APP_DOMAIN").and_return(nil)
+
+      expect(described_class.export_filename(export_date)).to eq("forem-export-2026-12-09.zip")
+      expect(described_class.export_filename(export_date, domain: "...")).to eq("forem-export-2026-12-09.zip")
     end
   end
 
