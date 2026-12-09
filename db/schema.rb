@@ -1356,7 +1356,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_08_150001) do
     t.string "custom_domain"
     t.string "directory_categories", default: [], null: false, array: true
     t.boolean "directory_featured"
-    t.string "directory_intro", limit: 160
+    t.string "directory_intro"
     t.integer "directory_priority", default: 0, null: false
     t.string "email"
     t.boolean "fully_trusted", default: false, null: false

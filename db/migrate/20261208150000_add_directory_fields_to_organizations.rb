@@ -1,6 +1,6 @@
 class AddDirectoryFieldsToOrganizations < ActiveRecord::Migration[8.0]
   def change
-    add_column :organizations, :directory_intro, :string, limit: 160
+    add_column :organizations, :directory_intro, :string
     add_column :organizations, :directory_categories, :string, array: true, default: [], null: false
     add_column :organizations, :directory_featured, :boolean, default: nil, null: true
     add_column :organizations, :directory_priority, :integer, default: 0, null: false
