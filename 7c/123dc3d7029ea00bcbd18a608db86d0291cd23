@@ -1,0 +1,32 @@
+app/controllers/notification_subscriptions_controller.rb
+  h_f968154a99632d 4-6,8,40-41,44-45,47-53,64-85,110,112
+app/models/notification_subscription.rb
+  h_f968154a99632d 9-10,15,28-78,88-149
+app/policies/comment_policy.rb
+  h_f968154a99632d 46
+app/services/notification_subscriptions/subscribe.rb
+  h_f968154a99632d 39-45,49-55
+app/services/notifications/new_comment/send.rb
+  h_f968154a99632d 24,28,42,142-165
+spec/models/notification_subscription_spec.rb
+  h_f968154a99632d 91-121
+spec/policies/comment_policy_spec.rb
+  h_f968154a99632d 52-60
+spec/requests/notification_subscriptions_spec.rb
+  h_f968154a99632d 60-65,153-287
+spec/services/notification_subscriptions/subscribe_spec.rb
+  h_f968154a99632d 93-160
+spec/services/notifications/new_comment/send_spec.rb
+  h_f968154a99632d 148-197,227-240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7c123dc3d7029ea00bcbd18a608db86d0291cd23",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
