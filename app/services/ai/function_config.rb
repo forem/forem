@@ -111,8 +111,7 @@ module Ai
         return true if option_key.to_s == "default" && function&.jev_only?
 
         case OPTIONS[option_key.to_s]&.provider
-        when :gemini, :gemini_decision then Ai::Base::DEFAULT_KEY.present?
-        when :typesafe then Ai::TypeSafe::Client::DEFAULT_KEY.present?
+        when :gemini, :gemini_decision, :typesafe then Ai::Base::DEFAULT_KEY.present?
         else false
         end
       end
@@ -129,8 +128,7 @@ module Ai
 
       def missing_key_for(option_key)
         case OPTIONS[option_key.to_s]&.provider
-        when :gemini, :gemini_decision then "OPENROUTER_API_KEY"
-        when :typesafe then "TYPESAFE_API_KEY"
+        when :gemini, :gemini_decision, :typesafe then "OPENROUTER_API_KEY"
         end
       end
 

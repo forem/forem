@@ -264,8 +264,8 @@ RSpec.describe Spam::Handler, type: :service do
         expect(Ai::ArticleCheck).not_to have_received(:new)
       end
 
-      it "skips the spam check while :spam_escalation is off, even with a TypeSafe key" do
-        stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", "test-typesafe-key")
+      it "skips the spam check while :spam_escalation is off, even with an OpenRouter key" do
+        stub_const("Ai::Base::DEFAULT_KEY", "test-openrouter-key")
         allow(Ai::TypeSafe::Client).to receive(:new)
 
         expect(handler).to eq(:not_spam)

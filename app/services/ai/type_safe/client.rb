@@ -1,7 +1,8 @@
 module Ai
   module TypeSafe
     ##
-    # Client for TypeSafe's System One evaluation endpoint (https://docs.typesafe.ai/api).
+    # Client for TypeSafe's Jev through OpenRouter's Decisions API
+    # (https://openrouter.ai/docs/guides/features/decisions), which is in alpha.
     #
     # System One models such as Jev do not generate text. A request evaluates one `state`
     # against a map of typed questions (Noul, Choice, Score) and returns one typed answer
@@ -12,19 +13,17 @@ module Ai
     #
     # Outages: callers on latency-sensitive queues (the high-priority spam and moderation jobs)
     # pass FAIL_FAST so one call can hold a worker for at most one short attempt. A circuit
-    # breaker shared across processes (via Rails.cache) also stops calling TypeSafe for
+    # breaker shared across processes (via Rails.cache) also stops calling Jev for
     # CIRCUIT_COOLDOWN after CIRCUIT_FAILURE_THRESHOLD outage failures within CIRCUIT_WINDOW,
     # raising CircuitOpenError immediately instead. Every caller fails open on errors.
     class Client
       include HTTParty
-      base_uri "https://api.typesafe.ai/v1"
+      base_uri "https://openrouter.ai/api/alpha"
 
-      DEFAULT_KEY = ENV["TYPESAFE_API_KEY"].presence.freeze
-      # "jev-latest" moves when TypeSafe ships a new release. Pin a versioned ID
-      # (e.g. "jev-1.13.0") via TYPESAFE_API_MODEL once thresholds are tuned against it.
+      # "~typesafe/jev-latest" moves when TypeSafe ships a new release. Pin a versioned ID
+      # (e.g. "typesafe/jev-1.14") via OPENROUTER_JEV_MODEL once thresholds are tuned against it.
       # `presence` so a blank value from a copied .env file does not become the model name.
-      DEFAULT_MODEL = (ENV["TYPESAFE_API_MODEL"].presence || "jev-latest").freeze
-      # Matches the TypeSafe SDKs' default per-request timeout.
+      DEFAULT_MODEL = (ENV["OPENROUTER_JEV_MODEL"].presence || "~typesafe/jev-latest").freeze
       TIMEOUT_SECONDS = 10
       MAX_RETRIES = 3
       # For calls inside high-priority jobs: one short attempt and no retries, the same as the
@@ -50,7 +49,7 @@ module Ai
         end
       end
 
-      # Raised without calling TypeSafe while the circuit breaker is open.
+      # Raised without calling the API while the circuit breaker is open.
       class CircuitOpenError < Error; end
 
       class << self
@@ -75,9 +74,9 @@ module Ai
 
       attr_reader :model, :last_response
 
-      def initialize(api_key: DEFAULT_KEY, model: DEFAULT_MODEL, wrapper: nil, affected_user: nil,
+      def initialize(api_key: Ai::Base::DEFAULT_KEY, model: DEFAULT_MODEL, wrapper: nil, affected_user: nil,
                      affected_content: nil, timeout: TIMEOUT_SECONDS, max_retries: MAX_RETRIES)
-        raise ArgumentError, "TypeSafe API key cannot be nil" if api_key.blank? && !Rails.env.test?
+        raise ArgumentError, "OpenRouter API key cannot be nil" if api_key.blank? && !Rails.env.test?
 
         @api_key = api_key
         @model = model
@@ -106,7 +105,7 @@ module Ai
         begin
           start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           @last_response = nil
-          @last_response = self.class.post("/systemone", body: body, headers: headers, timeout: @timeout)
+          @last_response = self.class.post("/decisions", body: body, headers: headers, timeout: @timeout)
           result = handle_response(@last_response)
           log_audit(body, retry_count: attempt, latency_ms: elapsed_ms(start_time))
           result
@@ -129,14 +128,16 @@ module Ai
       def headers
         {
           "Authorization" => "Bearer #{@api_key}",
-          "Content-Type" => "application/json"
+          "Content-Type" => "application/json",
+          "X-Title" => "Forem"
         }
       end
 
       def handle_response(response)
         unless response.success?
           body = response.parsed_response
-          message = body.is_a?(Hash) ? body["detail"] || body["error"] : nil
+          error = body.is_a?(Hash) ? body["error"] : nil
+          message = error.is_a?(Hash) ? error["message"] : error
           raise Error.new("TypeSafe API Error: #{response.code} - #{message || 'Unknown API Error'}",
                           status_code: response.code)
         end
@@ -144,6 +145,11 @@ module Ai
         parsed = response.parsed_response
         unless parsed.is_a?(Hash) && parsed["answers"].is_a?(Hash)
           raise Error, 'Malformed TypeSafe response: "answers" key not found.'
+        end
+        # A refused question reads as a missing answer; when all are refused, fail open like an error.
+        answers = parsed["answers"].values
+        if answers.any? && answers.all? { |answer| answer.try(:[], "type") == "refusal" }
+          raise Error, "Jev refused every question"
         end
 
         Result.new(parsed)
@@ -174,7 +180,7 @@ module Ai
         output_tokens = parsed&.dig("usage", "output_tokens")
 
         AiAudit.create!(
-          # The response reports the versioned model that answered (e.g. jev-1.13.0), which is
+          # The response reports the versioned model that answered (e.g. typesafe/jev-1.14-20261014), which is
           # what matters when comparing results across alias moves.
           ai_model: parsed&.dig("model") || @model,
           wrapper_object_class: @wrapper&.class&.name,

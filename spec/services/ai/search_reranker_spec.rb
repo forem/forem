@@ -114,25 +114,24 @@ RSpec.describe Ai::SearchReranker do
     end
   end
 
-  it "re-ranks shortlist candidates via Gemini Decision using OPENROUTER_API_KEY without needing a TypeSafe key" do
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
+  it "re-ranks shortlist candidates via Gemini Decision" do
     enable_gemini_decision_for(:semantic_search_reranking)
     stub_gemini_decision("candidate::#{article_two.id}" => 0.95)
 
     expect(reranker.rerank).to eq([article_two, article_one, article_three])
   end
 
-  it "does not call Jev when :semantic_search_reranking is off, even with a TypeSafe key" do
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", "test-typesafe-key")
+  it "does not call Jev when :semantic_search_reranking is off, even with an OpenRouter key" do
+    stub_const("Ai::Base::DEFAULT_KEY", "test-openrouter-key")
     allow(Ai::TypeSafe::Client).to receive(:new)
 
     expect(reranker.rerank).to eq([article_one, article_two, article_three])
     expect(Ai::TypeSafe::Client).not_to have_received(:new)
   end
 
-  it "does not call Jev when Jev is selected but the TypeSafe key is missing" do
+  it "does not call Jev when Jev is selected but the OpenRouter key is missing" do
     enable_jev_for(:semantic_search_reranking)
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
+    stub_const("Ai::Base::DEFAULT_KEY", nil)
     allow(Ai::TypeSafe::Client).to receive(:new)
 
     expect(reranker.rerank).to eq([article_one, article_two, article_three])
