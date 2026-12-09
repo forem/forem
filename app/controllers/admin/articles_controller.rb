@@ -10,7 +10,7 @@ module Admin
       id user_id favorited_by_user_id title path published published_from_feed
       published_at created_at updated_at crossposted_at featured approved
       email_digest_eligible video main_image main_image_background_hex_color
-      score max_score baseline_score public_reactions_count comments_count
+      score max_score baseline_score public_reactions_count comments_count page_views_count
       cached_tag_list co_author_ids hidden_billboard_locations marked_as_spam_at
     ].freeze
     USER_NOTES_CACHE_EXPIRY = 4.hours

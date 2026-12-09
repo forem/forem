@@ -170,6 +170,7 @@ pt:
         favorited_by: Escolhido como joia por
         unfavorite: Remover joia
         likes: likes
+        views: visualizações
         notes:
           user_notes: user notes
           view_all: View all

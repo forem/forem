@@ -90,6 +90,7 @@
 
         <span>❤️&nbsp;<%= article.public_reactions_count %> <%= t("views.moderations.article.likes") %></span>
         <span>💬&nbsp;<%= article.comments_count %> <%= t("views.moderations.article.comments") %></span>
+        <span>👀&nbsp;<%= number_with_delimiter(article.page_views_count) %> <%= t("views.moderations.article.views") %></span>
       </div>
 
       <div class="flex justify-between gap-4 items-center">
