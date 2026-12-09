@@ -39,15 +39,10 @@ RSpec.describe "NotificationSubscriptions" do
     context "when signed in" do
       before { sign_in user }
 
-      it "returns a JSON response" do
+      it "returns the subscription config as JSON", :aggregate_failures do
         get "/notification_subscriptions/Article/#{article.id}",
             headers: headers
         expect(response.media_type).to eq "application/json"
-      end
-
-      it "returns the correct subscription boolean as JSON" do
-        get "/notification_subscriptions/Article/#{article.id}",
-            headers: headers
         expect(response.parsed_body["config"]).to eq "all_comments"
       end
 
@@ -94,19 +89,13 @@ RSpec.describe "NotificationSubscriptions" do
         expect(subscription.notifiable_type).to eq "Article"
       end
 
-      it "removes a previous subscription" do
+      it "removes a previous subscription and turns off receive_notifications for the author", :aggregate_failures do
         subscription = article.notification_subscriptions.first
         post "/notification_subscriptions/Article/#{article.id}",
              headers: headers,
              params: { config: "not_subscribed" }
 
         expect { subscription.reload }.to raise_error ActiveRecord::RecordNotFound
-      end
-
-      it "updates the article.receive_notifications column correctly if the current_user is the author" do
-        post "/notification_subscriptions/Article/#{article.id}",
-             headers: headers,
-             params: { config: "not_subscribed" }
         expect(article.reload.receive_notifications).to be false
       end
 
@@ -294,27 +283,16 @@ RSpec.describe "NotificationSubscriptions" do
         parent_comment_by_other
       end
 
-      it "mutes the parent comment" do
-        params = { config: "not_subscribed" }
-        post "/notification_subscriptions/Comment/#{parent_comment_by_og.id}", headers: headers, params: params
+      it "mutes and unmutes only the current user's parent comment", :aggregate_failures do
+        path = "/notification_subscriptions/Comment/#{parent_comment_by_og.id}"
 
+        post path, headers: headers, params: { config: "not_subscribed" }
         expect(parent_comment_by_og.reload.receive_notifications).to be(false)
-      end
-
-      it "does not mute the someone else's parent comment" do
-        params = { config: "all_comments" }
-        post "/notification_subscriptions/Comment/#{parent_comment_by_og.id}", headers: headers, params: params
-
         expect(parent_comment_by_other.reload.receive_notifications).to be(true)
-      end
 
-      it "unmutes the parent comment if already muted" do
-        parent_comment_by_og.update(receive_notifications: false)
-
-        params = { config: "all_comments" }
-        post "/notification_subscriptions/Comment/#{parent_comment_by_og.id}", headers: headers, params: params
-
+        post path, headers: headers, params: { config: "all_comments" }
         expect(parent_comment_by_og.reload.receive_notifications).to be(true)
+        expect(parent_comment_by_other.reload.receive_notifications).to be(true)
       end
     end
 
@@ -330,16 +308,12 @@ RSpec.describe "NotificationSubscriptions" do
         post "/notification_subscriptions/Comment/#{parent_comment_by_og.id}", headers: headers, params: params
       end
 
-      it "mutes all of the original commenter's comments in a single thread" do
+      it "mutes only the original commenter's comments in the thread", :aggregate_failures do
         user_ids_of_muted_comments = Comment.where(receive_notifications: false).pluck(:user_id)
         expect(user_ids_of_muted_comments.uniq).to eq [user.id]
-      end
 
-      it "does not mute someone else's comment of a different thread" do
-        expect(parent_comment_by_other.receive_notifications).to be true
-      end
+        expect(parent_comment_by_other.reload.receive_notifications).to be true
 
-      it "does not mute the other commenter's comments in the same thread" do
         results = parent_comment_by_og.subtree.where(user: other_user).pluck(:receive_notifications)
         expect(results.uniq).to eq [true]
       end
