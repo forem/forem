@@ -109,27 +109,19 @@ RSpec.describe "Pages" do
     end
 
     context "when json template" do
-      let(:json_text) { "{\"foo\": \"bar\"}" }
-      let(:page) do
-        create(:page, title: "sample_data", template: "json", body_json: json_text, body_html: nil, body_markdown: nil)
-      end
-
-      before do
+      it "returns json data for nested and top level templates", :aggregate_failures do
+        json_text = "{\"foo\": \"bar\"}"
+        page = create(:page, title: "sample_data", template: "json", body_json: json_text, body_html: nil,
+                             body_markdown: nil)
         page.save! # Trigger processing of page.body_html
-      end
 
-      it "returns json data" do
         get "/page/#{page.slug}"
-
         expect(response.media_type).to eq("application/json")
         expect(response.body).to include(json_text)
-      end
 
-      it "returns json data for top level template" do
         page.is_top_level_path = true
         page.save!
         get "/#{page.slug}"
-
         expect(response.media_type).to eq("application/json")
         expect(response.body).to include(json_text)
       end
@@ -209,31 +201,23 @@ RSpec.describe "Pages" do
     end
   end
 
-  describe "GET /about" do
-    it "has proper headline" do
-      get "/about"
-      expect(response.body).to include("About")
-    end
-  end
-
-  describe "GET /community-moderation" do
-    it "has proper headline" do
-      get "/community-moderation"
-      expect(response.body).to include("Community Moderation Guide")
-    end
-  end
-
-  describe "GET /tag-moderation" do
-    it "has proper headline" do
-      get "/tag-moderation"
-      expect(response.body).to include("Tag Moderation Guide")
-    end
-  end
-
-  describe "GET /page/post-a-job" do
-    it "has proper headline" do
-      get "/page/post-a-job"
-      expect(response.body).to include("Posting a Job on #{Settings::Community.community_name} Listings")
+  describe "static pages (/about, /community-moderation, /tag-moderation, /page/post-a-job, /privacy, " \
+           "/terms, /security, /code-of-conduct, /contact)" do
+    it "renders each page with its proper headline", :aggregate_failures do
+      {
+        "/about" => ["About"],
+        "/community-moderation" => ["Community Moderation Guide"],
+        "/tag-moderation" => ["Tag Moderation Guide"],
+        "/page/post-a-job" => ["Posting a Job on #{Settings::Community.community_name} Listings"],
+        "/privacy" => ["Privacy Policy"],
+        "/terms" => ["Web Site Terms and Conditions of Use"],
+        "/security" => ["Reporting Vulnerabilities"],
+        "/code-of-conduct" => ["Code of Conduct"],
+        "/contact" => ["Contact", "@#{Settings::General.social_media_handles['twitter']}"]
+      }.each do |path, headlines|
+        get path
+        expect(response.body).to include(*headlines), "expected #{path} to include #{headlines.inspect}"
+      end
     end
   end
 
@@ -241,42 +225,6 @@ RSpec.describe "Pages" do
     it "redirects to the API docs" do
       get "/api"
       expect(response.body).to redirect_to("https://developers.forem.com/api")
-    end
-  end
-
-  describe "GET /privacy" do
-    it "has proper headline" do
-      get "/privacy"
-      expect(response.body).to include("Privacy Policy")
-    end
-  end
-
-  describe "GET /terms" do
-    it "has proper headline" do
-      get "/terms"
-      expect(response.body).to include("Web Site Terms and Conditions of Use")
-    end
-  end
-
-  describe "GET /security" do
-    it "has proper headline" do
-      get "/security"
-      expect(response.body).to include("Reporting Vulnerabilities")
-    end
-  end
-
-  describe "GET /code-of-conduct" do
-    it "has proper headline" do
-      get "/code-of-conduct"
-      expect(response.body).to include("Code of Conduct")
-    end
-  end
-
-  describe "GET /contact" do
-    it "has proper headline" do
-      get "/contact"
-      expect(response.body).to include("Contact")
-      expect(response.body).to include("@#{Settings::General.social_media_handles['twitter']}")
     end
   end
 
@@ -323,11 +271,13 @@ RSpec.describe "Pages" do
   end
 
   describe "GET /robots.txt" do
-    it "has proper text" do
+    it "has proper text", :aggregate_failures do
       get "/robots.txt"
 
       text = "Sitemap: #{URL.url('sitemap-index.xml')}"
       expect(response.body).to include(text)
+      expect(response.body).to include("Disallow: /orgs?*q=*")
+      expect(response.body).to include("Disallow: /orgs?*continuation=*")
     end
 
     context "when requested on a custom domain organization" do
@@ -421,27 +371,23 @@ RSpec.describe "Pages" do
 
   describe "GET /report-abuse" do
     context "when provided the referer" do
-      it "prefills with the provided url" do
+      it "prefills plain and multibyte referers, strips ?i=i, and ignores invalid UTF-8 bytes", :aggregate_failures do
         url = Faker::Internet.url
         get "/report-abuse", headers: { referer: url }
         expect(response.body).to include(url)
-      end
 
-      it "prefills a valid multibyte UTF-8 referer sent as ASCII-8BIT and strips ?i=i" do
+        # Valid multibyte UTF-8 referer sent as ASCII-8BIT
         referer = "https://dev.to/user/caf\xC3\xA9?i=i".b
         get "/report-abuse", headers: { "HTTP_REFERER" => referer }
-
         expect(response).to have_http_status(:ok)
         expect(response.body.encoding).to eq(Encoding::UTF_8)
         expect(response.body).to be_valid_encoding
         expect(response.body).to include("https://dev.to/user/café")
         expect(response.body).not_to include("?i=i")
-      end
 
-      it "ignores an ASCII-8BIT referer containing invalid UTF-8 bytes without raising Encoding::CompatibilityError" do
+        # ASCII-8BIT referer with invalid UTF-8 bytes must not raise Encoding::CompatibilityError
         malformed_referer = "1 \xC0\xA7\xC0\xA2%2527%2522".b
         get "/report-abuse", headers: { "HTTP_REFERER" => malformed_referer }
-
         expect(response).to have_http_status(:ok)
         expect(response.body.encoding).to eq(Encoding::UTF_8)
         expect(response.body).to be_valid_encoding
@@ -450,39 +396,28 @@ RSpec.describe "Pages" do
     end
 
     context "when provided query parameters" do
-      it "falls back from blank reported_url to url param" do
-        url = "https://dev.to/some-post?i=i"
-        get "/report-abuse", params: { reported_url: "", url: url }
-
+      it "falls back from blank reported_url to url param, then to referer", :aggregate_failures do
+        get "/report-abuse", params: { reported_url: "", url: "https://dev.to/some-post?i=i" }
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("https://dev.to/some-post")
         expect(response.body).not_to include("?i=i")
-      end
 
-      it "falls back from whitespace-only reported_url and url params to referer" do
         valid_referer = "https://dev.to/fallback-post?i=i"
         get "/report-abuse", params: { reported_url: "   ", url: "" }, headers: { "HTTP_REFERER" => valid_referer.b }
-
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("https://dev.to/fallback-post")
         expect(response.body).not_to include("?i=i")
       end
 
-      it "ignores non-string url or billboard params without raising an error" do
+      it "ignores non-string or malformed params and prefills a valid billboard admin path", :aggregate_failures do
         get "/report-abuse", params: { reported_url: ["invalid"], url: { nested: "value" }, billboard: ["123"] }
-
         expect(response).to have_http_status(:ok)
-      end
 
-      it "ignores a malformed billboard param that cannot generate an admin billboard path" do
+        # A malformed billboard param cannot generate an admin billboard path
         get "/report-abuse", params: { billboard: "." }
-
         expect(response).to have_http_status(:ok)
-      end
 
-      it "prefills the admin billboard path when a valid billboard id is provided" do
         get "/report-abuse", params: { billboard: "42" }
-
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(admin_billboard_path("42"))
       end

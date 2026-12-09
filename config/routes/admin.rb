@@ -99,6 +99,9 @@ namespace :admin do
         delete :unpin
         post :pin
         delete :unfavorite
+        post :site_notices, action: :create_site_notice
+        patch "site_notices/:notice_id", action: :update_site_notice, as: :site_notice
+        delete "site_notices/:notice_id", action: :remove_site_notice
       end
     end
 

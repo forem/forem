@@ -4,7 +4,8 @@ RSpec.describe CommentPolicy, type: :policy do
   subject(:comment_policy) { described_class.new(user, comment) }
 
   let(:article) { build_stubbed(:article) }
-  let!(:comment) { create(:comment, commentable: create(:podcast_episode)) }
+  let(:podcast_episode) { build_stubbed(:podcast_episode) }
+  let(:comment) { build_stubbed(:comment, commentable: podcast_episode) }
 
   let(:valid_attributes_for_create) do
     %i[body_markdown commentable_id commentable_type parent_id]
@@ -22,6 +23,10 @@ RSpec.describe CommentPolicy, type: :policy do
     %i[commentable_id commentable_type parent_id]
   end
 
+  def create_role_user(*traits)
+    create(:user, :without_profile, *traits, profile_image: nil)
+  end
+
   context "when user is not signed-in" do
     let(:user) { nil }
 
@@ -29,80 +34,82 @@ RSpec.describe CommentPolicy, type: :policy do
   end
 
   context "when user wants to subscribe to a comment" do
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
 
-    it { is_expected.to permit_actions(%i[subscribe]) }
-
-    it { is_expected.to permit_mass_assignment_of(valid_attributes_for_subscribe).for_action(:subscribe) }
+    it "permits subscribing and its mass-assigned attributes", :aggregate_failures do
+      expect(comment_policy).to permit_actions(%i[subscribe])
+      expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_subscribe).for_action(:subscribe)
+    end
   end
 
   context "when user is not the author" do
-    let!(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
 
-    it { is_expected.to permit_actions(%i[create]) }
-    it { is_expected.to forbid_actions(%i[edit update destroy delete_confirm hide unhide moderator_create moderate]) }
-    it { is_expected.to forbid_actions(%i[admin_delete]) }
-
-    it { is_expected.to permit_mass_assignment_of(valid_attributes_for_create).for_action(:create) }
-
-    context "with suspended status" do
-      before { user.add_role(:suspended) }
-
-      it { is_expected.to forbid_actions(%i[create edit update destroy delete_confirm hide unhide admin_delete]) }
-      it { is_expected.to forbid_actions(%i[moderate subscribe]) }
-      it { is_expected.to permit_actions(%i[unsubscribe]) }
+    it "permits create and forbids authoring or moderation actions", :aggregate_failures do
+      expect(comment_policy).to permit_actions(%i[create])
+      expect(comment_policy).to forbid_actions(
+        %i[edit update destroy delete_confirm hide unhide moderator_create moderate admin_delete],
+      )
+      expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_create).for_action(:create)
     end
 
-    context "with spam role" do
-      before { user.add_role(:spam) }
+    context "with restricted roles" do
+      let(:user) { create_role_user }
 
-      it { is_expected.to forbid_actions(%i[moderate subscribe]) }
-      it { is_expected.to permit_actions(%i[unsubscribe]) }
-    end
+      it "enforces suspended, spam, and comment_suspended restrictions", :aggregate_failures do
+        user.add_role(:suspended)
+        expect(comment_policy).to forbid_actions(
+          %i[create edit update destroy delete_confirm hide unhide admin_delete moderate subscribe],
+        )
+        expect(comment_policy).to permit_actions(%i[unsubscribe])
 
-    context "with comment_suspended role" do
-      before { user.add_role(:comment_suspended) }
+        user.remove_role(:suspended)
+        user.add_role(:spam)
+        expect(comment_policy).to forbid_actions(%i[moderate subscribe])
+        expect(comment_policy).to permit_actions(%i[unsubscribe])
 
-      it { is_expected.to forbid_actions(%i[create edit update destroy delete_confirm hide unhide admin_delete]) }
-      it { is_expected.to forbid_actions(%i[moderate]) }
+        user.remove_role(:spam)
+        user.add_role(:comment_suspended)
+        expect(comment_policy).to forbid_actions(
+          %i[create edit update destroy delete_confirm hide unhide admin_delete moderate],
+        )
+      end
     end
 
     context "when user is a tag moderator" do
+      let(:user) { create_role_user }
+
       before do
-        tag = create(:tag)
-        user.add_role(:tag_moderator, tag)
+        user.add_role(:tag_moderator, build_stubbed(:tag))
       end
 
-      it { is_expected.to permit_actions(%i[create moderator_create moderate]) }
-
-      it do
+      it "permits moderation and moderator_create attributes", :aggregate_failures do
+        expect(comment_policy).to permit_actions(%i[create moderator_create moderate])
         expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_moderator_create)
           .for_action(:moderator_create)
       end
     end
 
     context "when user is an admin or super_admin" do
-      before { user.add_role(:admin) }
+      let(:user) { create_role_user(:admin) }
 
-      it { is_expected.to permit_actions(%i[create moderator_create admin_delete moderate]) }
-
-      it do
+      it "permits moderation, admin_delete, and moderator_create attributes", :aggregate_failures do
+        expect(comment_policy).to permit_actions(%i[create moderator_create admin_delete moderate])
         expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_moderator_create)
           .for_action(:moderator_create)
       end
     end
 
     context "when user is trusted" do
-      before { user.add_role(:trusted) }
+      let(:user) { create_role_user(:trusted) }
 
-      it { is_expected.to permit_actions(%i[moderator_create moderate]) }
+      it "permits moderation unless also suspended or marked as spam", :aggregate_failures do
+        expect(comment_policy).to permit_actions(%i[moderator_create moderate])
 
-      it "forbids moderating when user is also suspended" do
         user.add_role(:suspended)
         expect(comment_policy).to forbid_actions(%i[moderate])
-      end
 
-      it "forbids moderating when user is also marked as spam" do
+        user.remove_role(:suspended)
         user.add_role(:spam)
         expect(comment_policy).to forbid_actions(%i[moderate])
       end
@@ -112,44 +119,38 @@ RSpec.describe CommentPolicy, type: :policy do
   context "when user is the author" do
     let(:user) { comment.user }
 
-    it { is_expected.to permit_actions(%i[edit update new create delete_confirm destroy]) }
-    it { is_expected.to forbid_actions(%i[moderator_create admin_delete moderate]) }
-
-    it { is_expected.to permit_mass_assignment_of(valid_attributes_for_create).for_action(:create) }
-    it { is_expected.to permit_mass_assignment_of(valid_attributes_for_update).for_action(:update) }
-
-    context "with suspended status" do
-      before { user.add_role(:suspended) }
-
-      it { is_expected.to permit_actions(%i[preview destroy delete_confirm]) }
-      it { is_expected.to forbid_actions(%i[edit update create hide unhide moderator_create admin_delete moderate]) }
-
-      it do
-        expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_update).for_action(:update)
-      end
+    it "permits authoring actions and mass assignment while forbidding moderation", :aggregate_failures do
+      expect(comment_policy).to permit_actions(%i[edit update new create delete_confirm destroy])
+      expect(comment_policy).to forbid_actions(%i[moderator_create admin_delete moderate])
+      expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_create).for_action(:create)
+      expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_update).for_action(:update)
     end
 
-    context "with comment_suspended role" do
-      before { user.add_role(:comment_suspended) }
+    context "with restricted or moderator roles" do
+      let(:user) { create_role_user }
+      let(:comment) { build_stubbed(:comment, commentable: podcast_episode, user: user) }
 
-      it { is_expected.to permit_actions(%i[edit update destroy delete_confirm]) }
-      it { is_expected.to forbid_actions(%i[create hide unhide moderator_create admin_delete moderate]) }
+      it "enforces suspended and comment_suspended restrictions for authors", :aggregate_failures do
+        user.add_role(:suspended)
+        expect(comment_policy).to permit_actions(%i[preview destroy delete_confirm])
+        expect(comment_policy).to forbid_actions(
+          %i[edit update create hide unhide moderator_create admin_delete moderate],
+        )
+        expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_update).for_action(:update)
 
-      it do
+        user.remove_role(:suspended)
+        user.add_role(:comment_suspended)
+        expect(comment_policy).to permit_actions(%i[edit update destroy delete_confirm])
+        expect(comment_policy).to forbid_actions(%i[create hide unhide moderator_create admin_delete moderate])
         expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_update).for_action(:update)
       end
-    end
 
-    context "when user is a tag moderator" do
-      before do
-        tag = create(:tag)
-        user.add_role(:tag_moderator, tag)
-      end
-
-      it { is_expected.to permit_actions(%i[edit update destroy delete_confirm moderator_create create moderate]) }
-      it { is_expected.to forbid_actions(%i[admin_delete]) }
-
-      it do
+      it "permits authoring and moderation actions for tag moderators", :aggregate_failures do
+        user.add_role(:tag_moderator, build_stubbed(:tag))
+        expect(comment_policy).to permit_actions(
+          %i[edit update destroy delete_confirm moderator_create create moderate],
+        )
+        expect(comment_policy).to forbid_actions(%i[admin_delete])
         expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_update).for_action(:update)
         expect(comment_policy).to permit_mass_assignment_of(valid_attributes_for_moderator_create)
           .for_action(:moderator_create)
@@ -158,14 +159,16 @@ RSpec.describe CommentPolicy, type: :policy do
   end
 
   context "when user is a support admin" do
-    let(:user) { create(:user, :support_admin) }
+    let(:user) { create_role_user(:support_admin) }
 
-    it { is_expected.to permit_actions(%i[admin_access]) }
-    it { is_expected.to forbid_actions(%i[admin_delete]) }
+    it "permits admin_access and forbids admin_delete", :aggregate_failures do
+      expect(comment_policy).to permit_actions(%i[admin_access])
+      expect(comment_policy).to forbid_actions(%i[admin_delete])
+    end
   end
 
   context "when user is an admin" do
-    let(:user) { create(:user, :admin) }
+    let(:user) { create_role_user(:admin) }
 
     it { is_expected.to permit_actions(%i[admin_access admin_delete]) }
   end
@@ -176,21 +179,27 @@ RSpec.describe CommentPolicy, type: :policy do
     let(:commentable_author) { comment.commentable.user }
     let(:comment) { build_stubbed(:comment, commentable: article) }
 
-    it { is_expected.to permit_actions(%i[hide unhide create]) }
-    it { is_expected.to forbid_actions(%i[edit update destroy delete_confirm moderate]) }
-    it { is_expected.to forbid_actions(%i[moderator_create admin_delete]) }
+    it "permits hide, unhide, and create while forbidding editing and moderation", :aggregate_failures do
+      expect(comment_policy).to permit_actions(%i[hide unhide create])
+      expect(comment_policy).to forbid_actions(
+        %i[edit update destroy delete_confirm moderate moderator_create admin_delete],
+      )
+    end
 
     context "when comment author is the staff account" do
-      let(:staff_account) { create(:user) }
+      let(:staff_account) { build_stubbed(:user) }
       let(:comment) { build_stubbed(:comment, commentable: article, user: staff_account) }
 
       before do
         allow(User).to receive(:staff_account).and_return(staff_account)
       end
 
-      it { is_expected.to permit_actions([:create]) }
-      it { is_expected.to forbid_actions(%i[hide unhide edit update destroy delete_confirm]) }
-      it { is_expected.to forbid_actions(%i[moderate moderator_create admin_delete]) }
+      it "forbids hiding or moderating staff comments", :aggregate_failures do
+        expect(comment_policy).to permit_actions([:create])
+        expect(comment_policy).to forbid_actions(
+          %i[hide unhide edit update destroy delete_confirm moderate moderator_create admin_delete],
+        )
+      end
     end
   end
 
@@ -222,37 +231,37 @@ RSpec.describe CommentPolicy, type: :policy do
       expect(author_policy).to forbid_actions(%i[create new moderator_create])
       expect(author_policy).to permit_actions(%i[edit update destroy delete_confirm])
 
-      trusted_user = create(:user, :trusted)
-      trusted_policy = described_class.new(trusted_user, comment)
-      expect(trusted_policy).to forbid_actions(%i[create new moderator_create])
-      expect(trusted_policy).to permit_actions(%i[moderate])
+      role_user = create_role_user(:trusted)
+      role_policy = described_class.new(role_user, comment)
+      expect(role_policy).to forbid_actions(%i[create new moderator_create])
+      expect(role_policy).to permit_actions(%i[moderate])
 
-      tag_mod = create(:user)
-      tag_mod.add_role(:tag_moderator, create(:tag))
-      tag_mod_policy = described_class.new(tag_mod, comment)
-      expect(tag_mod_policy).to forbid_actions(%i[create new moderator_create])
-      expect(tag_mod_policy).to permit_actions(%i[moderate])
+      role_user.remove_role(:trusted)
+      role_user.add_role(:tag_moderator, build_stubbed(:tag))
+      expect(role_policy).to forbid_actions(%i[create new moderator_create])
+      expect(role_policy).to permit_actions(%i[moderate])
     end
 
     it "permits creating comments and moderator comments for admin and super_admin unless suspended",
        :aggregate_failures do
-      admin = create(:user, :admin)
-      expect(described_class.new(admin, comment)).to permit_actions(%i[create new moderator_create])
+      role_user = create_role_user(:admin)
+      role_policy = described_class.new(role_user, comment)
+      expect(role_policy).to permit_actions(%i[create new moderator_create])
 
-      super_admin = create(:user, :super_admin)
-      expect(described_class.new(super_admin, comment)).to permit_actions(%i[create new moderator_create])
+      role_user.add_role(:comment_suspended)
+      expect(role_policy).to forbid_actions(%i[create new moderator_create])
 
-      admin.add_role(:comment_suspended)
-      expect(described_class.new(admin, comment)).to forbid_actions(%i[create new moderator_create])
+      role_user.remove_role(:comment_suspended)
+      role_user.remove_role(:admin)
+      role_user.add_role(:super_admin)
+      expect(role_policy).to permit_actions(%i[create new moderator_create])
     end
   end
 
   context "when target commentable belongs to a subforem with limit_comment_creation_to_admins enabled" do
     let(:restricted_subforem) { create(:subforem, domain: "restricted-comments.example.com") }
     let(:open_subforem) { create(:subforem, domain: "open-comments.example.com") }
-    let(:restricted_article) do
-      create(:article, subforem_id: restricted_subforem.id, with_tags: false, with_main_image: false)
-    end
+    let(:restricted_article) { build_stubbed(:article, subforem_id: restricted_subforem.id) }
     let(:target_comment) { build_stubbed(:comment, commentable: restricted_article) }
 
     around do |example|
@@ -266,14 +275,16 @@ RSpec.describe CommentPolicy, type: :policy do
     end
 
     it "forbids non-admins and permits admins even when posting via an unrestricted subforem", :aggregate_failures do
-      regular_user = create(:user)
+      regular_user = build_stubbed(:user)
       expect(described_class.new(regular_user, target_comment)).to forbid_actions(%i[create new moderator_create])
 
-      trusted_user = create(:user, :trusted)
-      expect(described_class.new(trusted_user, target_comment)).to forbid_actions(%i[create new moderator_create])
+      role_user = create_role_user(:trusted)
+      role_policy = described_class.new(role_user, target_comment)
+      expect(role_policy).to forbid_actions(%i[create new moderator_create])
 
-      admin = create(:user, :admin)
-      expect(described_class.new(admin, target_comment)).to permit_actions(%i[create new moderator_create])
+      role_user.remove_role(:trusted)
+      role_user.add_role(:admin)
+      expect(role_policy).to permit_actions(%i[create new moderator_create])
     end
   end
 end

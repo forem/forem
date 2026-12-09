@@ -160,6 +160,10 @@ Rails.application.routes.draw do
 
         resources :articles, only: [] do
           get :semantic_search, on: :collection
+          resources :notices,
+                    only: %i[index show create update destroy],
+                    controller: "article_notices",
+                    constraints: { article_id: /\d+/, id: /\d+/ }
         end
 
         namespace :admin do
@@ -268,6 +272,7 @@ Rails.application.routes.draw do
     get "/appeal", to: "flag_appeals#new", as: :appeal
     post "/appeal", to: "flag_appeals#create"
     get "/appeal/success", to: "flag_appeals#show", as: :appeal_success
+    get "/orgs", to: "organization_directory#index", as: :organization_directory
     resources :organizations, only: %i[update create destroy]
     resources :follows, only: %i[show create] do
       collection do

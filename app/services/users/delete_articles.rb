@@ -42,6 +42,7 @@ module Users
       article.reactions.delete_all
       commenter_ids = delete_comments(article)
       article.discussion_lock&.delete
+      article.article_notices.delete_all
       article.context_notes.delete_all
       article.article_activity&.delete
       article.trend_memberships.delete_all
