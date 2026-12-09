@@ -5,9 +5,22 @@ module Exporter
   class ArticleImages
     OPEN_TIMEOUT = 5
     READ_TIMEOUT = 15
+    MAX_IMAGE_DOWNLOAD_SECONDS = 60
+    MAX_REDIRECT_BODY_BYTES = 64.kilobytes
     COPY_CHUNK_SIZE = 65_536
     MAX_STEM_LENGTH = 60
     MANIFEST_PATH = "images/manifest.json".freeze
+    DOWNLOAD_ERRORS = [
+      HTTParty::Error,
+      Net::HTTPBadResponse,
+      Net::HTTPHeaderSyntaxError,
+      Net::ProtocolError,
+      SocketError,
+      SystemCallError,
+      OpenSSL::SSL::SSLError,
+      IOError,
+      Zlib::Error,
+    ].freeze
 
     CONTENT_TYPE_TO_EXT = {
       "image/avif" => ".avif",
@@ -240,14 +253,21 @@ module Exporter
     rescue Timeout::Error
       tempfile&.close!
       [:error, "timeout"]
-    rescue HTTParty::Error, SocketError, SystemCallError, OpenSSL::SSL::SSLError, IOError => e
+    rescue *DOWNLOAD_ERRORS => e
       tempfile&.close!
       Rails.logger.warn("[Exporter::ArticleImages] Failed downloading #{fetch_url}: #{e.class}: #{e.message}")
       [:error, "download_failed"]
     end
 
     def stream_remote_image(fetch_url, budget_bytes, tempfile)
-      stream_state = { bytes_written: 0, content_type: nil, checked_headers: false }
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + MAX_IMAGE_DOWNLOAD_SECONDS
+      stream_state = {
+        bytes_written: 0,
+        redirect_bytes: 0,
+        content_type: nil,
+        checked_headers: false,
+        deadline: deadline
+      }
 
       catch(:abort_download) do
         response = SafeHttp.get(
@@ -265,8 +285,12 @@ module Exporter
     end
 
     def handle_stream_fragment(fragment, fetch_url, budget_bytes, tempfile, stream_state)
+      if Process.clock_gettime(Process::CLOCK_MONOTONIC) > stream_state[:deadline]
+        throw(:abort_download, [:error, "timeout"])
+      end
+
       code = fragment.code.to_i
-      return if (300..399).cover?(code)
+      return handle_redirect_fragment(fragment, stream_state) if (300..399).cover?(code)
 
       throw(:abort_download, [:error, "http_#{code}"]) unless (200..299).cover?(code)
 
@@ -281,6 +305,13 @@ module Exporter
 
       tempfile.write(chunk)
       stream_state[:bytes_written] += chunk.bytesize
+    end
+
+    def handle_redirect_fragment(fragment, stream_state)
+      stream_state[:redirect_bytes] += fragment.to_s.bytesize
+      return unless stream_state[:redirect_bytes] > MAX_REDIRECT_BODY_BYTES
+
+      throw(:abort_download, [:error, "redirect_body_too_large"])
     end
 
     def validate_stream_headers!(fragment, fetch_url, budget_bytes, stream_state)

@@ -856,8 +856,10 @@ RSpec.describe "/admin/member_manager/users" do
       get admin_user_path(user)
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include('id="admin_export_include_images"')
-      expect(response.body).not_to include('id="admin_export_include_images" value="1" checked')
+      checkbox = Nokogiri::HTML(response.body).at_css('input#admin_export_include_images[type="checkbox"]')
+      expect(checkbox).to be_present
+      expect(checkbox["name"]).to eq("include_images")
+      expect(checkbox["checked"]).to be_nil
     end
 
     it "redirects properly and defaults to excluding post images", :aggregate_failures do

@@ -35,8 +35,17 @@ fr:
         download_expires:
           one: Ce lien de téléchargement expirera dans %{count} jour.
           other: Ce lien de téléchargement expirera dans %{count} jours.
+        download_expires_hours:
+          one: Ce lien de téléchargement expirera dans %{count} heure.
+          other: Ce lien de téléchargement expirera dans %{count} heures.
+        download_expires_minutes:
+          one: Ce lien de téléchargement expirera dans %{count} minute.
+          other: Ce lien de téléchargement expirera dans %{count} minutes.
+        download_expires_seconds:
+          one: Ce lien de téléchargement expirera dans %{count} seconde.
+          other: Ce lien de téléchargement expirera dans %{count} secondes.
         images_included:
-          zero: Aucune image téléchargeable n'a été trouvée pour vos articles (consultez images/manifest.json dans l'archive pour plus de détails).
+          zero: Aucune image d'article n'a été incluse dans votre exportation (consultez images/manifest.json dans l'archive pour plus de détails).
           one: "%{count} image d'article a été incluse dans votre exportation dans le dossier images/ (consultez images/manifest.json pour la correspondance URL-fichier)."
           other: "%{count} images d'articles ont été incluses dans votre exportation dans le dossier images/ (consultez images/manifest.json pour la correspondance URL-fichier)."
         images_limit_reached:

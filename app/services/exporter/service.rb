@@ -3,12 +3,34 @@ require "zip"
 
 module Exporter
   class Service
+    ArchiveTooLargeError = Class.new(StandardError)
+
+    # Headroom reserved for ZIP framing and images/manifest.json when S3 is not
+    # configured so image-inclusive email attachments stay under the attachment cap.
+    EMAIL_ATTACHMENT_OVERHEAD_BYTES = 128.kilobytes
+
     attr_reader :user
 
     EXPORTERS = [
       Exporter::Articles,
       Exporter::Comments,
     ].freeze
+
+    def self.export_filename(date = Date.current)
+      "devto-export-#{date.iso8601}.zip"
+    end
+
+    def self.effective_image_limit_mb
+      configured_mb = Settings::General.export_images_max_size_mb
+      return configured_mb if Exporter::S3Storage.enabled?
+
+      attachment_limit_bytes = Exporter::S3Storage.email_attachment_max_bytes
+      if attachment_limit_bytes >= 1.megabyte
+        [configured_mb, attachment_limit_bytes / 1.megabyte].min
+      else
+        (attachment_limit_bytes.to_f / 1.megabyte).round(2)
+      end
+    end
 
     def initialize(user)
       @user = user
@@ -33,7 +55,8 @@ module Exporter
       zipped_exports = build_zip_archive(exports) do |stream|
         if include_images
           image_options = config.fetch(:images, {})
-          max_bytes = image_options[:max_bytes] || Settings::General.export_images_max_size_bytes
+          requested_max_bytes = image_options[:max_bytes] || Settings::General.export_images_max_size_bytes
+          max_bytes = resolve_image_budget_bytes(requested_max_bytes, exports)
           image_export_summary = Exporter::ArticleImages.new(user, max_bytes: max_bytes)
             .write_to_zip(stream, slug: articles_slug)
         end
@@ -56,6 +79,17 @@ module Exporter
     end
 
     private
+
+    def resolve_image_budget_bytes(requested_max_bytes, exports)
+      return requested_max_bytes if Exporter::S3Storage.enabled?
+
+      json_compressed_bytes = exports.values.sum do |content|
+        Zlib::Deflate.deflate(content.to_s, Zlib::BEST_COMPRESSION).bytesize
+      end
+      available_for_images = Exporter::S3Storage.email_attachment_max_bytes -
+        json_compressed_bytes - EMAIL_ATTACHMENT_OVERHEAD_BYTES
+      available_for_images.clamp(0, requested_max_bytes)
+    end
 
     def build_zip_archive(exports)
       tempfile = Tempfile.new(["forem-export", ".zip"], binmode: true)
@@ -87,12 +121,13 @@ module Exporter
       if deliver_via_s3?(zip_size: zip_size, include_images: include_images)
         deliver_s3_download_email(zipped_exports, email, image_export_summary: image_export_summary)
       else
-        if zip_size > Exporter::S3Storage.email_attachment_max_bytes
-          Rails.logger.warn(
-            "[Exporter::Service] Export archive (#{zip_size} bytes) exceeds recommended email attachment limit " \
-            "and S3 storage is not configured; falling back to email attachment.",
-          )
+        max_attachment_bytes = Exporter::S3Storage.email_attachment_max_bytes
+        if zip_size > max_attachment_bytes
+          raise ArchiveTooLargeError,
+                "Export archive (#{zip_size} bytes) exceeds email attachment limit " \
+                "(#{max_attachment_bytes} bytes) and AWS_EXPORTS_BUCKET_NAME is not configured"
         end
+
         mailer_params = { email: email, attachment: zipped_exports.read }
         mailer_params[:image_export_summary] = image_export_summary if image_export_summary.present?
         NotifyMailer.with(mailer_params).export_email.deliver_now
@@ -106,21 +141,29 @@ module Exporter
     end
 
     def deliver_s3_download_email(zipped_exports, email, image_export_summary:)
-      filename = "devto-export-#{Date.current.iso8601}.zip"
+      filename = self.class.export_filename
       s3_key = Exporter::S3Storage.generate_key(user.id, filename)
       ttl = Exporter::S3Storage.default_ttl
 
       Exporter::S3Storage.upload(zipped_exports, s3_key: s3_key, filename: filename)
-      download_url = Exporter::S3Storage.presigned_get_url(s3_key, expires_in: ttl)
-      Exporter::DeleteExportFileWorker.perform_in(ttl + 1.hour, s3_key)
+      begin
+        Exporter::DeleteExportFileWorker.perform_in(ttl + Exporter::S3Storage::CLEANUP_GRACE_PERIOD, s3_key)
+        Exporter::DeliverExportEmailWorker.perform_async(
+          email,
+          s3_key,
+          ttl,
+          image_export_summary&.stringify_keys,
+        )
+      rescue StandardError
+        cleanup_uploaded_export(s3_key)
+        raise
+      end
+    end
 
-      mailer_params = {
-        email: email,
-        download_url: download_url,
-        download_expires_in_days: [(ttl / 1.day.to_f).ceil, 1].max
-      }
-      mailer_params[:image_export_summary] = image_export_summary if image_export_summary.present?
-      NotifyMailer.with(mailer_params).export_email.deliver_now
+    def cleanup_uploaded_export(s3_key)
+      Exporter::S3Storage.delete(s3_key)
+    rescue StandardError => e
+      Rails.logger.error("[Exporter::Service] Failed to roll back uploaded export #{s3_key}: #{e.message}")
     end
 
     def update_user_export_fields

@@ -248,7 +248,7 @@ fr:
           agent_pages_external_provider_name:
             description: "Identifiant optionnel envoyé dans l'en-tête X-Forem-Agent-Ad-Source lorsqu'un fournisseur externe sert une annonce."
           export_images_max_size_mb:
-            description: "Taille totale maximale (en Mo) des images d'articles téléchargées et incluses lorsqu'un utilisateur ou un administrateur choisit d'inclure les images dans une exportation de données. 500 Mo par défaut."
+            description: "Taille totale maximale (en Mo, 1 à 2048) des images d'articles téléchargées et incluses lorsqu'un utilisateur ou un administrateur choisit d'inclure les images dans une exportation de données. 500 Mo par défaut (nécessite un bucket privé AWS_EXPORTS_BUCKET_NAME pour les archives dépassant la limite des pièces jointes)."
           video:
             description: Secret key used to allow AWS video encoding through the VideoStatesController
         rate_limit:

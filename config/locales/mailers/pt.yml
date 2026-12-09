@@ -35,8 +35,17 @@ pt:
         download_expires:
           one: Este link de download expirará em %{count} dia.
           other: Este link de download expirará em %{count} dias.
+        download_expires_hours:
+          one: Este link de download expirará em %{count} hora.
+          other: Este link de download expirará em %{count} horas.
+        download_expires_minutes:
+          one: Este link de download expirará em %{count} minuto.
+          other: Este link de download expirará em %{count} minutos.
+        download_expires_seconds:
+          one: Este link de download expirará em %{count} segundo.
+          other: Este link de download expirará em %{count} segundos.
         images_included:
-          zero: Nenhuma imagem baixável foi encontrada para suas publicações (veja images/manifest.json no arquivo para detalhes).
+          zero: Nenhuma imagem de publicação foi incluída na sua exportação (veja images/manifest.json no arquivo para detalhes).
           one: "%{count} imagem de publicação foi incluída na sua exportação na pasta images/ (veja images/manifest.json para o mapeamento de URL para arquivo)."
           other: "%{count} imagens de publicações foram incluídas na sua exportação na pasta images/ (veja images/manifest.json para o mapeamento de URL para arquivo)."
         images_limit_reached:

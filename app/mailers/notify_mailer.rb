@@ -297,14 +297,18 @@ class NotifyMailer < ApplicationMailer
 
   def export_email
     attachment = params[:attachment]
-    @download_url = params[:download_url]
-    @download_expires_in_days = params[:download_expires_in_days]
+    s3_key = params[:s3_key]
+    ttl_seconds = params[:download_ttl_seconds]&.to_i
+    @download_url = resolve_export_download_url(s3_key: s3_key, ttl_seconds: ttl_seconds)
+    @download_expiry_text = format_export_download_expiry(
+      ttl_seconds: ttl_seconds,
+      expires_in_days: params[:download_expires_in_days],
+    )
     @image_export_summary = params[:image_export_summary]&.symbolize_keys
     community_name = Settings::Community.community_name(subforem_id: @subforem_id)
 
     if @download_url.blank? && attachment.present?
-      export_filename = "devto-export-#{Date.current.iso8601}.zip"
-      attachments[export_filename] = attachment
+      attachments[Exporter::Service.export_filename] = attachment
     end
 
     if @download_url.present? || @image_export_summary.present?
@@ -423,5 +427,36 @@ class NotifyMailer < ApplicationMailer
     return unless Page.find_by(slug: "trusted-member")
 
     ApplicationController.helpers.app_url("trusted-member")
+  end
+
+  def resolve_export_download_url(s3_key:, ttl_seconds:)
+    if s3_key.present? && Exporter::S3Storage.valid_key?(s3_key)
+      ttl = ttl_seconds&.positive? ? ttl_seconds : Exporter::S3Storage.default_ttl
+      Exporter::S3Storage.presigned_get_url(s3_key, expires_in: ttl)
+    else
+      params[:download_url]
+    end
+  end
+
+  def format_export_download_expiry(ttl_seconds:, expires_in_days:)
+    if ttl_seconds&.positive?
+      return format_ttl_seconds(ttl_seconds)
+    end
+
+    return if expires_in_days.blank?
+
+    I18n.t("mailers.notify_mailer.export_email.download_expires", count: expires_in_days)
+  end
+
+  def format_ttl_seconds(ttl)
+    if ttl >= 1.day && (ttl % 1.day).zero?
+      I18n.t("mailers.notify_mailer.export_email.download_expires", count: ttl / 1.day)
+    elsif ttl >= 1.hour && (ttl % 1.hour).zero?
+      I18n.t("mailers.notify_mailer.export_email.download_expires_hours", count: ttl / 1.hour)
+    elsif ttl >= 1.minute && (ttl % 1.minute).zero?
+      I18n.t("mailers.notify_mailer.export_email.download_expires_minutes", count: ttl / 1.minute)
+    else
+      I18n.t("mailers.notify_mailer.export_email.download_expires_seconds", count: ttl)
+    end
   end
 end

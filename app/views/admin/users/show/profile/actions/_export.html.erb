@@ -12,7 +12,7 @@
         <div class="mt-0">
           <%= label_tag "admin_export_include_images", t("views.admin.users.export.include_images_label"), class: "crayons-field__label" %>
           <p class="crayons-field__description">
-            <%= t("views.admin.users.export.include_images_desc", limit_mb: Settings::General.export_images_max_size_mb) %>
+            <%= t("views.admin.users.export.include_images_desc", limit_mb: Exporter::Service.effective_image_limit_mb) %>
           </p>
         </div>
       </div>

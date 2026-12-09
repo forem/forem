@@ -30,7 +30,7 @@ fr:
           desc: You can request an export of all your content. Currently we only support the export of your posts and comments, if you have any. They will be emailed to your inbox.
           label: Request an export of your content
           include_images_label: Inclure les images de vos articles
-          include_images_desc: Télécharger et inclure également les images intégrées dans vos articles et les images de couverture (jusqu'à %{limit_mb} Mo). Les archives volumineuses sont envoyées via un lien de téléchargement temporaire.
+          include_images_desc: Télécharger et inclure également les images intégrées dans vos articles et les images de couverture (jusqu'à %{limit_mb} Mo). Selon la configuration du stockage, votre exportation sera envoyée en pièce jointe ou via un lien de téléchargement temporaire.
           requested: You have recently requested an export of your content. Please check your email.
           submit: Submit Data Request
         remove:

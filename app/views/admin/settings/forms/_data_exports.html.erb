@@ -15,6 +15,7 @@
           <%= f.number_field :export_images_max_size_mb,
                              class: "crayons-textfield",
                              min: 1,
+                             max: Settings::General::MAX_EXPORT_IMAGES_MAX_SIZE_MB,
                              step: 1,
                              value: Settings::General.export_images_max_size_mb,
                              placeholder: Constants::Settings::General.details[:export_images_max_size_mb][:placeholder] %>

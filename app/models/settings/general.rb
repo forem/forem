@@ -3,6 +3,7 @@ module Settings
     BANNER_USER_CONFIGS = %w[off logged_out_only all].freeze
     BANNER_PLATFORM_CONFIGS = %w[off all all_web desktop_web mobile_web mobile_app].freeze
     DEFAULT_EXPORT_IMAGES_MAX_SIZE_MB = 500
+    MAX_EXPORT_IMAGES_MAX_SIZE_MB = 2_048
 
     self.table_name = "site_configs"
     SOCIAL_MEDIA_SERVICES = %w[
@@ -40,9 +41,19 @@ module Settings
             type: :integer,
             default: proc {
               configured = Integer(ApplicationConfig["EXPORT_IMAGES_MAX_SIZE_MB"].to_s, 10, exception: false)
-              configured&.positive? ? configured : DEFAULT_EXPORT_IMAGES_MAX_SIZE_MB
+              if configured&.positive?
+                configured.clamp(1, MAX_EXPORT_IMAGES_MAX_SIZE_MB)
+              else
+                DEFAULT_EXPORT_IMAGES_MAX_SIZE_MB
+              end
             },
-            validates: { numericality: { only_integer: true, greater_than: 0 } }
+            validates: {
+              numericality: {
+                only_integer: true,
+                greater_than: 0,
+                less_than_or_equal_to: MAX_EXPORT_IMAGES_MAX_SIZE_MB
+              }
+            }
 
     # Analytics and tracking
     setting :ga_tracking_id, type: :string, default: ApplicationConfig["GA_TRACKING_ID"]

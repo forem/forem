@@ -246,7 +246,7 @@ pt:
           agent_pages_external_provider_name:
             description: "Identificador opcional enviado no cabeçalho X-Forem-Agent-Ad-Source quando um provedor externo fornece um anúncio."
           export_images_max_size_mb:
-            description: "Tamanho total máximo (em MB) das imagens de publicações baixadas e agrupadas quando um usuário ou administrador escolhe incluir imagens na exportação de dados. O padrão é 500 MB."
+            description: "Tamanho total máximo (em MB, 1 a 2048) das imagens de publicações baixadas e agrupadas quando um usuário ou administrador escolhe incluir imagens na exportação de dados. O padrão é 500 MB (requer um bucket privado AWS_EXPORTS_BUCKET_NAME para pacotes acima do limite de anexos de e-mail)."
           video:
             description: Video settings
           payment:

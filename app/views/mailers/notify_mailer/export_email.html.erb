@@ -9,9 +9,9 @@
       <%= t("mailers.notify_mailer.export_email.download_cta") %>
     </a>
   </p>
-  <% if @download_expires_in_days.present? %>
+  <% if @download_expiry_text.present? %>
     <p>
-      <%= t("mailers.notify_mailer.export_email.download_expires", count: @download_expires_in_days) %>
+      <%= @download_expiry_text %>
     </p>
   <% end %>
 <% else %>

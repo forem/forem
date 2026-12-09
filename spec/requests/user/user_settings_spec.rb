@@ -330,8 +330,10 @@ RSpec.describe "UserSettings" do
         get user_settings_path(:account)
 
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include('name="user[export_include_images]"')
-        expect(response.body).not_to include('id="user_export_include_images" value="1" checked')
+        checkbox = Nokogiri::HTML(response.body).at_css('input#user_export_include_images[type="checkbox"]')
+        expect(checkbox).to be_present
+        expect(checkbox["name"]).to eq("user[export_include_images]")
+        expect(checkbox["checked"]).to be_nil
       end
 
       it "updates export_requested, sets flash, updates the account page, and sends an email", :aggregate_failures do

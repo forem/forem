@@ -776,6 +776,41 @@ RSpec.describe NotifyMailer do
         expect(email.attachments).to be_empty
       end
     end
+
+    context "when signing an s3_key with sub-day TTL at delivery time" do
+      let(:s3_key) { Exporter::S3Storage.generate_key(user.id, "devto-export-2026-12-08.zip") }
+
+      before do
+        allow(Exporter::S3Storage).to receive(:presigned_get_url)
+          .and_return("https://s3.example.com/fresh-link")
+      end
+
+      it "signs the URL on render and reports accurate hour, minute, and second expiries", :aggregate_failures do
+        hour_mail = described_class.with(
+          email: user.email,
+          s3_key: s3_key,
+          download_ttl_seconds: 3600,
+          image_export_summary: { downloaded_count: 0, skipped_size_limit_count: 1, failed_count: 0, limit_mb: 5,
+                                  limit_reached: true },
+        ).export_email
+
+        expect(hour_mail.html_part.body.to_s).to include("https://s3.example.com/fresh-link")
+        expect(Exporter::S3Storage).to have_received(:presigned_get_url).with(s3_key, expires_in: 3600)
+        expect(hour_mail.html_part.body.to_s).to include("expire in 1 hour.")
+        expect(hour_mail.text_part.body.to_s).to include("expire in 1 hour.")
+        expect(hour_mail.text_part.body.to_s).to include("No post images were included in your export")
+
+        minute_mail = described_class.with(
+          email: user.email, s3_key: s3_key, download_ttl_seconds: 900,
+        ).export_email
+        expect(minute_mail.text_part.body.to_s).to include("expire in 15 minutes.")
+
+        second_mail = described_class.with(
+          email: user.email, s3_key: s3_key, download_ttl_seconds: 45,
+        ).export_email
+        expect(second_mail.text_part.body.to_s).to include("expire in 45 seconds.")
+      end
+    end
   end
 
   describe "#tag_moderator_confirmation_email" do

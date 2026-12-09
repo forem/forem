@@ -3,6 +3,9 @@ module Exporter
     BUCKET_PREFIX = "data_exports".freeze
     MAX_TTL = 7.days.to_i
     DEFAULT_TTL = 7.days.to_i
+    # Covers Deliverable#hold_until_linked's ~68-minute max replay window plus buffer
+    # so a held export email signed at replay time stays valid for its full TTL.
+    CLEANUP_GRACE_PERIOD = 2.hours.to_i
     DEFAULT_EMAIL_ATTACHMENT_MAX_BYTES = 5.megabytes
     MULTIPART_CHUNK_SIZE = 10.megabytes
     CONTENT_TYPE = "application/zip".freeze
@@ -71,8 +74,11 @@ module Exporter
         return unless valid_key?(s3_key)
 
         storage.delete_object(bucket, s3_key)
+      rescue Excon::Error::NotFound
+        Rails.logger.info("Exporter::S3Storage.delete skipped missing object #{s3_key}")
       rescue Excon::Error => e
         Rails.logger.warn("Exporter::S3Storage.delete failed for #{s3_key}: #{e.message}")
+        raise
       end
 
       def reset_storage!
@@ -124,8 +130,10 @@ module Exporter
         creds
       end
 
+      # Private exports require a dedicated private bucket and must never fall back
+      # to the public CarrierWave media bucket (AWS_BUCKET_NAME).
       def bucket
-        ApplicationConfig["AWS_EXPORTS_BUCKET_NAME"].presence || ApplicationConfig["AWS_BUCKET_NAME"]
+        ApplicationConfig["AWS_EXPORTS_BUCKET_NAME"].presence
       end
     end
   end

@@ -171,7 +171,7 @@ fr:
           desc1_html: Choose between sending the exported data to either your Admin contact email, %{contact}, or to %{user}'s %{user_email} directly.
           desc2: Exported data includes a user's posts and comments.
           include_images_label: Inclure les images des articles
-          include_images_desc: Télécharger et inclure également les images intégrées dans les articles de l'utilisateur et les images de couverture (jusqu'à %{limit_mb} Mo). Les archives volumineuses sont envoyées via un lien de téléchargement temporaire.
+          include_images_desc: Télécharger et inclure également les images intégrées dans les articles de l'utilisateur et les images de couverture (jusqu'à %{limit_mb} Mo). Selon la configuration du stockage, l'exportation sera envoyée en pièce jointe ou via un lien de téléchargement temporaire.
           user_email: user email
           to_admin: Export to Admin
           to_user: Export to User

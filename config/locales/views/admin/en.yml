@@ -178,7 +178,7 @@ en:
           desc1_html: Choose between sending the exported data to either your Admin contact email, %{contact}, or to %{user}'s %{user_email} directly.
           desc2: Exported data includes a user's posts and comments.
           include_images_label: Include images from posts
-          include_images_desc: Also download and bundle images embedded in the user's posts and cover images (up to %{limit_mb} MB). Larger bundles are sent as a temporary download link.
+          include_images_desc: Also download and bundle images embedded in the user's posts and cover images (up to %{limit_mb} MB). Depending on storage configuration, the export will be delivered as an email attachment or via a temporary download link.
           user_email: user email
           to_admin: Export to Admin
           to_user: Export to User

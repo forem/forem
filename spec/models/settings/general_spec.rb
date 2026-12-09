@@ -275,11 +275,14 @@ RSpec.describe Settings::General do
         expect(described_class.export_images_max_size_bytes).to eq(500.megabytes)
       end
 
-      it "uses EXPORT_IMAGES_MAX_SIZE_MB when configured as a positive integer" do
+      it "uses EXPORT_IMAGES_MAX_SIZE_MB when configured as a positive integer and clamps to max",
+         :aggregate_failures do
         allow(ApplicationConfig).to receive(:[]).and_call_original
         allow(ApplicationConfig).to receive(:[]).with("EXPORT_IMAGES_MAX_SIZE_MB").and_return("250")
-
         expect(described_class.export_images_max_size_mb).to eq(250)
+
+        allow(ApplicationConfig).to receive(:[]).with("EXPORT_IMAGES_MAX_SIZE_MB").and_return("999999")
+        expect(described_class.export_images_max_size_mb).to eq(described_class::MAX_EXPORT_IMAGES_MAX_SIZE_MB)
       end
 
       it "persists globally across subforem contexts", :aggregate_failures do
@@ -289,8 +292,8 @@ RSpec.describe Settings::General do
         expect(described_class.export_images_max_size_mb(subforem_id: 99)).to eq(750)
       end
 
-      it "rejects non-positive and non-integer values", :aggregate_failures do
-        [0, -10, "abc", "1.5", ""].each do |invalid|
+      it "rejects non-positive, oversized, and non-integer values", :aggregate_failures do
+        [0, -10, described_class::MAX_EXPORT_IMAGES_MAX_SIZE_MB + 1, "abc", "1.5", ""].each do |invalid|
           expect { described_class.export_images_max_size_mb = invalid }.to raise_error(ActiveRecord::RecordInvalid)
         end
       end

@@ -164,17 +164,17 @@ RSpec.describe Exporter::Service, type: :service do
         zipped_exports&.close!
       end
 
-      it "uploads to S3, emails an expiring download link, and schedules cleanup when S3 is enabled",
+      it "uploads to S3, schedules cleanup, and enqueues DeliverExportEmailWorker when S3 is enabled",
          :aggregate_failures do
         s3_key = Exporter::S3Storage.generate_key(user.id, "devto-export-#{Date.current.iso8601}.zip")
         allow(Exporter::S3Storage).to receive_messages(
           enabled?: true,
           generate_key: s3_key,
           upload: s3_key,
-          presigned_get_url: "https://s3.example.com/presigned-export",
           default_ttl: 7.days.to_i,
         )
         allow(Exporter::DeleteExportFileWorker).to receive(:perform_in)
+        allow(Exporter::DeliverExportEmailWorker).to receive(:perform_async)
 
         service = valid_instance(user)
         zipped_exports = service.export(user.email, include_images: true)
@@ -184,13 +184,53 @@ RSpec.describe Exporter::Service, type: :service do
           s3_key: s3_key,
           filename: "devto-export-#{Date.current.iso8601}.zip",
         )
-        expect(Exporter::DeleteExportFileWorker).to have_received(:perform_in).with(7.days.to_i + 1.hour, s3_key)
+        expect(Exporter::DeleteExportFileWorker).to have_received(:perform_in)
+          .with(7.days.to_i + Exporter::S3Storage::CLEANUP_GRACE_PERIOD, s3_key)
+        expect(Exporter::DeliverExportEmailWorker).to have_received(:perform_async).with(
+          user.email,
+          s3_key,
+          7.days.to_i,
+          a_hash_including("downloaded_count" => 1, "limit_reached" => false),
+        )
+        expect(ActionMailer::Base.deliveries).to be_empty
+      ensure
+        zipped_exports&.close!
+      end
 
-        mail = ActionMailer::Base.deliveries.last
-        expect(mail.attachments).to be_empty
-        expect(mail.html_part.body.to_s).to include("https://s3.example.com/presigned-export")
-        expect(mail.html_part.body.to_s).to include("expire in 7 days")
-        expect(mail.html_part.body.to_s).to include("1 post image was included")
+      it "deletes the uploaded S3 object if scheduling cleanup or delivery fails", :aggregate_failures do
+        s3_key = Exporter::S3Storage.generate_key(user.id, "devto-export-#{Date.current.iso8601}.zip")
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: true,
+          generate_key: s3_key,
+          upload: s3_key,
+          default_ttl: 7.days.to_i,
+        )
+        allow(Exporter::S3Storage).to receive(:delete)
+        allow(Exporter::DeleteExportFileWorker).to receive(:perform_in).and_raise(Redis::CannotConnectError)
+
+        service = valid_instance(user)
+        expect { service.export(user.email, include_images: true) }.to raise_error(Redis::CannotConnectError)
+        expect(Exporter::S3Storage).to have_received(:delete).with(s3_key)
+      end
+
+      it "caps image downloads to email_attachment_max_bytes when S3 is disabled", :aggregate_failures do
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: false,
+          email_attachment_max_bytes: described_class::EMAIL_ATTACHMENT_OVERHEAD_BYTES + 10.kilobytes,
+        )
+        large_image_bytes = "X" * 20.kilobytes
+        stub_request(:get, image_url)
+          .to_return(status: 200, body: large_image_bytes, headers: { "Content-Type" => "image/png" })
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true)
+        exports = extract_zipped_exports(zipped_exports)
+
+        manifest = JSON.parse(exports["images/manifest.json"])
+        expect(manifest["limit_reached"]).to be(true)
+        expect(manifest["downloaded_count"]).to eq(0)
+        expect(manifest["skipped_size_limit_count"]).to eq(1)
+        expect(zipped_exports.size).to be <= Exporter::S3Storage.email_attachment_max_bytes
       ensure
         zipped_exports&.close!
       end
@@ -207,6 +247,7 @@ RSpec.describe Exporter::Service, type: :service do
         expect(manifest["skipped_size_limit_count"]).to eq(1)
 
         mail = ActionMailer::Base.deliveries.last
+        expect(mail.text_part.body.to_s).to include("No post images were included in your export")
         expect(mail.text_part.body.to_s).to include("1 additional image was skipped")
       ensure
         zipped_exports&.close!
@@ -214,27 +255,45 @@ RSpec.describe Exporter::Service, type: :service do
     end
 
     context "when include_images is false and the archive exceeds the email attachment threshold" do
-      it "uploads to S3 and emails a presigned download link when S3 is enabled", :aggregate_failures do
+      it "uploads to S3 and enqueues DeliverExportEmailWorker when S3 is enabled", :aggregate_failures do
         s3_key = Exporter::S3Storage.generate_key(article.user.id, "devto-export-#{Date.current.iso8601}.zip")
         allow(Exporter::S3Storage).to receive_messages(
           enabled?: true,
           email_attachment_max_bytes: 1,
           generate_key: s3_key,
           upload: s3_key,
-          presigned_get_url: "https://s3.example.com/large-json-export",
           default_ttl: 7.days.to_i,
         )
         allow(Exporter::DeleteExportFileWorker).to receive(:perform_in)
+        allow(Exporter::DeliverExportEmailWorker).to receive(:perform_async)
 
         service = valid_instance(article.user)
         zipped_exports = service.export(article.user.email)
 
-        mail = ActionMailer::Base.deliveries.last
-        expect(mail.attachments).to be_empty
-        expect(mail.html_part.body.to_s).to include("https://s3.example.com/large-json-export")
+        expect(Exporter::DeliverExportEmailWorker).to have_received(:perform_async)
+          .with(article.user.email, s3_key, 7.days.to_i, nil)
       ensure
         zipped_exports&.close!
       end
+
+      it "raises ArchiveTooLargeError instead of attaching when S3 is disabled" do
+        allow(Exporter::S3Storage).to receive_messages(enabled?: false, email_attachment_max_bytes: 1)
+
+        service = valid_instance(article.user)
+        expect { service.export(article.user.email) }.to raise_error(described_class::ArchiveTooLargeError)
+        expect(ActionMailer::Base.deliveries).to be_empty
+      end
+    end
+  end
+
+  describe ".effective_image_limit_mb" do
+    it "returns Settings::General.export_images_max_size_mb when S3 is enabled and attachment cap otherwise",
+       :aggregate_failures do
+      allow(Exporter::S3Storage).to receive(:enabled?).and_return(true)
+      expect(described_class.effective_image_limit_mb).to eq(500)
+
+      allow(Exporter::S3Storage).to receive_messages(enabled?: false, email_attachment_max_bytes: 5.megabytes)
+      expect(described_class.effective_image_limit_mb).to eq(5)
     end
   end
 end

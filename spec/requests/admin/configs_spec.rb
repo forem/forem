@@ -234,6 +234,12 @@ RSpec.describe "/admin/customization/config" do
           }
           expect(response).to have_http_status(:unprocessable_entity)
           expect(Settings::General.export_images_max_size_mb).to eq(250)
+
+          post admin_settings_general_settings_path, params: {
+            settings_general: { export_images_max_size_mb: (Settings::General::MAX_EXPORT_IMAGES_MAX_SIZE_MB + 1).to_s }
+          }
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(Settings::General.export_images_max_size_mb).to eq(250)
         end
       end
 

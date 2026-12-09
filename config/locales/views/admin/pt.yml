@@ -36,7 +36,7 @@ pt:
           desc1_html: Escolha entre enviar os dados exportados para o e-mail de contato do Administrador, %{contact}, ou diretamente para o %{user_email} de %{user}.
           desc2: Os dados exportados incluem as publicações e comentários do usuário.
           include_images_label: Incluir imagens das publicações
-          include_images_desc: Também baixar e agrupar imagens incorporadas nas publicações do usuário e imagens de capa (até %{limit_mb} MB). Pacotes maiores são enviados como um link temporário de download.
+          include_images_desc: Também baixar e agrupar imagens incorporadas nas publicações do usuário e imagens de capa (até %{limit_mb} MB). Dependendo da configuração de armazenamento, a exportação será enviada como anexo de e-mail ou por meio de um link temporário de download.
           user_email: e-mail do usuário
           to_admin: Exportar para o Admin
           to_user: Exportar para o Usuário

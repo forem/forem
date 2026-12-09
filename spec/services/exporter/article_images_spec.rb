@@ -277,4 +277,51 @@ RSpec.describe Exporter::ArticleImages, type: :service do
     expect(summary).to include(downloaded_count: 0, skipped_size_limit_count: 0, failed_count: 0, limit_reached: false)
     expect(entries.keys).to eq(["images/manifest.json"])
   end
+
+  it "handles Net::HTTPBadResponse as a per-image failure without aborting remaining images", :aggregate_failures do
+    create_article_with_html(
+      html: '<img src="https://img.example/malformed.png"><img src="https://img.example/good.png">',
+    )
+
+    stub_request(:get, "https://img.example/malformed.png").to_raise(Net::HTTPBadResponse.new("wrong status line"))
+    stub_request(:get, "https://img.example/good.png")
+      .to_return(status: 200, body: png_bytes, headers: { "Content-Type" => "image/png" })
+
+    summary, entries = run_exporter
+
+    expect(summary).to include(downloaded_count: 1, failed_count: 1)
+    expect(entries["images/0001-good.png"]).to eq(png_bytes)
+    manifest = JSON.parse(entries["images/manifest.json"])
+    failed_entry = manifest["images"].detect { |img| img["url"] == "https://img.example/malformed.png" }
+    expect(failed_entry).to include("status" => "failed", "reason" => "download_failed")
+  end
+
+  it "follows ordinary redirects but aborts oversized redirect bodies", :aggregate_failures do
+    create_article_with_html(
+      html: '<img src="https://img.example/normal-redirect.png"><img src="https://img.example/giant-redirect.png">',
+    )
+
+    stub_request(:get, "https://img.example/normal-redirect.png")
+      .to_return(status: 302, body: "Moved", headers: { "Location" => "https://cdn.example/final.png" })
+    stub_request(:get, "https://cdn.example/final.png")
+      .to_return(status: 200, body: png_bytes, headers: { "Content-Type" => "image/png" })
+
+    stub_request(:get, "https://img.example/giant-redirect.png")
+      .to_return(
+        status: 302,
+        body: "X" * (described_class::MAX_REDIRECT_BODY_BYTES + 1),
+        headers: { "Location" => "https://cdn.example/never-reached.png" },
+      )
+    stub_request(:get, "https://cdn.example/never-reached.png")
+
+    summary, entries = run_exporter
+
+    expect(summary).to include(downloaded_count: 1, failed_count: 1)
+    expect(entries["images/0001-normal-redirect.png"]).to eq(png_bytes)
+    expect(a_request(:get, "https://cdn.example/never-reached.png")).not_to have_been_made
+
+    manifest = JSON.parse(entries["images/manifest.json"])
+    failed_entry = manifest["images"].detect { |img| img["url"] == "https://img.example/giant-redirect.png" }
+    expect(failed_entry).to include("status" => "failed", "reason" => "redirect_body_too_large")
+  end
 end

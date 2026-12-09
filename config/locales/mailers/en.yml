@@ -35,8 +35,17 @@ en:
         download_expires:
           one: This download link will expire in %{count} day.
           other: This download link will expire in %{count} days.
+        download_expires_hours:
+          one: This download link will expire in %{count} hour.
+          other: This download link will expire in %{count} hours.
+        download_expires_minutes:
+          one: This download link will expire in %{count} minute.
+          other: This download link will expire in %{count} minutes.
+        download_expires_seconds:
+          one: This download link will expire in %{count} second.
+          other: This download link will expire in %{count} seconds.
         images_included:
-          zero: No downloadable post images were found for your articles (see images/manifest.json in the archive for details).
+          zero: No post images were included in your export (see images/manifest.json in the archive for details).
           one: "%{count} post image was included in your export under the images/ folder (see images/manifest.json for the URL-to-file mapping)."
           other: "%{count} post images were included in your export under the images/ folder (see images/manifest.json for the URL-to-file mapping)."
         images_limit_reached:
