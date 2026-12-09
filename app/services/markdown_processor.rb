@@ -64,6 +64,8 @@ module MarkdownProcessor
     EMAIL_COMMENT = %w[strong em a p span].freeze
 
     EMAIL_SURVEY = %w[a b blockquote br code del em i li ol p span strike strong u ul].freeze
+
+    ARTICLE_NOTICE = %w[a b br code del em i li ol p strong u ul].freeze
   end
 
   # A container module for the allowed attributes in various rendering
@@ -93,5 +95,7 @@ module MarkdownProcessor
     EMAIL_COMMENT = %w[href].freeze
 
     EMAIL_SURVEY = %w[href rel target].freeze
+
+    ARTICLE_NOTICE = %w[href].freeze
   end
 end
