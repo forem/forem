@@ -1,0 +1,48 @@
+app/assets/javascripts/initializers/initializeBodyData.js
+  h_f968154a99632d 69
+app/controllers/async_info_controller.rb
+  h_f968154a99632d 48
+app/helpers/comments_helper.rb
+  h_f968154a99632d 197
+app/javascript/packs/__tests__/applyApplicationPolicyToggles.test.js
+  h_f968154a99632d 36-37,40,49,57-74,78-82
+app/javascript/packs/applyApplicationPolicyToggles.js
+  h_f968154a99632d 32,34-37
+app/javascript/responseTemplates/responseTemplates.js
+  h_f968154a99632d 136-137
+app/javascript/utilities/__tests__/initializeBodyData.test.js
+  h_f968154a99632d 56-57,89-94,113-142
+app/policies/comment_policy.rb
+  h_f968154a99632d 2-3,28,62,123-138
+app/views/articles/_full_comment_area.html.erb
+  h_f968154a99632d 65-69
+app/views/comments/_comment_footer.html.erb
+  h_f968154a99632d 22,35-46
+app/views/comments/_form.html.erb
+  h_f968154a99632d 86
+app/views/comments/index.html.erb
+  h_f968154a99632d 149-151
+app/views/notifications/shared/_comment_box.html.erb
+  h_f968154a99632d 1-2,53,60-67,90,138
+app/views/podcast_episodes/show.html.erb
+  h_f968154a99632d 107-109
+spec/policies/comment_policy_spec.rb
+  h_f968154a99632d 241-270
+spec/requests/async_info_spec.rb
+  h_f968154a99632d 73-94
+spec/requests/comments_spec.rb
+  h_f968154a99632d 786,790-798,801-803,806-808,812-814
+spec/requests/notifications_spec.rb
+  h_f968154a99632d 853-886
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d884730e5e88c850edfad98b668d99a28058b8a3",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
