@@ -1019,4 +1019,36 @@ RSpec.describe "Billboards" do
       expect(fragment_reads.size).to eq(1)
     end
   end
+
+  describe "MemoryFirstCache article targeting lookup" do
+    it "reuses cached targeting from L1/L2, rechecks opt-outs, and invalidates every key on destroy",
+       :aggregate_failures do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      article = create(:article, user: user, tags: "ruby")
+      create_billboard(placement_area: "post_sidebar", tag_list: "ruby", body_markdown: "Ruby sidebar billboard",
+                       type_of: :external)
+      path = article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_sidebar")
+      get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_comments")
+
+      article_queries = []
+      callback = ->(*, payload) { article_queries << payload[:sql] if payload[:sql].to_s.include?('FROM "articles"') }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get path }
+      expect(article_queries).to be_empty
+      expect(response.body).to include("Ruby sidebar billboard")
+      MemoryFirstCache.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get path }
+      expect(article_queries).to be_empty
+      expect(response.body).to include("Ruby sidebar billboard")
+      user.setting.update_column(:permit_adjacent_sponsors, false)
+      get path
+      expect(response.body).not_to include("Ruby sidebar billboard")
+      user.setting.update_column(:permit_adjacent_sponsors, true)
+      upcased_path = path.sub(article.slug, article.slug.upcase)
+      get upcased_path
+      expect(response.body).to include("Ruby sidebar billboard")
+      article.destroy!
+      get upcased_path
+      expect(response.body).not_to include("Ruby sidebar billboard")
+    end
+  end
 end

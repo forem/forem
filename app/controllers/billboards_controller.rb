@@ -15,6 +15,9 @@ class BillboardsController < ApplicationController
   # The only article attributes Billboard.for_display reads. Loading just these skips the
   # article's large columns (processed_html, body_markdown, embeddings) on every request.
   ARTICLE_TARGETING_COLUMNS = %i[id user_id co_author_ids organization_id cached_tag_list].freeze
+  ArticleTargeting = Data.define(:id, :cached_tag_list_array, :organization_id, :permit_adjacent_sponsors) do
+    alias_method :permit_adjacent_sponsors?, :permit_adjacent_sponsors
+  end
   # Answers ArticleDecorator#permit_adjacent_sponsors? in the article lookup itself, saving a
   # separate users_settings query per request. permit_adjacent_sponsors is nullable; nil opts out.
   # Wrap in `.as(...)` (an Arel::Nodes::As node) with `retryable: true` so Relation#arel_column
@@ -114,18 +117,12 @@ class BillboardsController < ApplicationController
       return
     end
 
-    if params[:username].present? && params[:slug].present?
-      path = "/#{params[:username].downcase}/#{params[:slug].downcase}"
-      articles = Article.select(*ARTICLE_TARGETING_COLUMNS, ADJACENT_SPONSORS_PERMITTED)
-      @article = articles.find_by(path: path) || articles.find_by(slug: params[:slug])
-    end
-
     viewer = viewer_user
     renderable_billboards.for_display(
       area: placement_area,
       user_signed_in: viewer_signed_in?,
       user_id: viewer&.id,
-      article: @article ? ArticleDecorator.new(@article) : nil,
+      article: resolve_article_targeting,
       page_id: params[:page_id],
       user_tags: user_tags,
       cookies_allowed: cookies_allowed?,
@@ -133,6 +130,42 @@ class BillboardsController < ApplicationController
       user_agent: request.user_agent,
       role_names: viewer&.cached_role_names,
     )
+  end
+
+  # L1/L2-cached article targeting; opt-outs recheck live, invalidation in Article#bust_billboard_targeting_cache.
+  def resolve_article_targeting
+    return unless params[:username].present? && params[:slug].present?
+
+    payload = article_targeting_payload("/#{params[:username].downcase}/#{params[:slug].downcase}", params[:slug])
+    payload && ArticleTargeting.new(
+      id: payload["id"], cached_tag_list_array: payload["tags"], organization_id: payload["organization_id"],
+      permit_adjacent_sponsors: payload["permit_adjacent_sponsors"]
+    )
+  end
+
+  def article_targeting_payload(path, slug)
+    return fetch_article_targeting_payload(path, slug) if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    key = Article.billboard_targeting_cache_key(path, slug)
+    ttls = { memory_expires_in: 2.minutes, redis_expires_in: 5.minutes }
+    payload = MemoryFirstCache.fetch(key, **ttls) { fetch_article_targeting_payload(path, slug) }
+    invalidated_at = payload && Rails.cache.read(Article.billboard_targeting_invalidated_key(payload["id"]))
+    if invalidated_at && payload["fetched_at"].to_f <= invalidated_at.to_f
+      payload = fetch_article_targeting_payload(path, slug)
+      payload ? MemoryFirstCache.write(key, payload, **ttls) : MemoryFirstCache.delete(key)
+    end
+    payload&.merge("permit_adjacent_sponsors" => payload["author_ids"].blank? ||
+      !Users::Setting.exists?(user_id: payload["author_ids"], permit_adjacent_sponsors: [false, nil]))
+  end
+
+  def fetch_article_targeting_payload(path, slug)
+    fetched_at = Time.current.to_f # Taken before the query, so a fill that raced an update is rejected.
+    articles = Article.select(*ARTICLE_TARGETING_COLUMNS, ADJACENT_SPONSORS_PERMITTED)
+    article = articles.find_by(path: path) || articles.find_by(slug: slug)
+    article && { "id" => article.id, "fetched_at" => fetched_at, "organization_id" => article.organization_id,
+                 "tags" => (article.cached_tag_list || "").split(", "),
+                 "author_ids" => article.user_id ? [article.user_id, *article.co_author_ids] : [],
+                 "permit_adjacent_sponsors" => article.user_id ? article[:adjacent_sponsors_permitted] : true }
   end
 
   # Nothing about the individual visitor is used here, not even current_user (which is off
