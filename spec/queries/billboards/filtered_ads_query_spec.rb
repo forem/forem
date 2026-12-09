@@ -249,32 +249,13 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
     let!(:targets_quebec_and_newfoundland) { create_billboard(target_geolocations: "CA-QC, CA-NL") }
     let!(:targets_maine_alberta_and_ontario) { create_billboard(target_geolocations: "US-ME, CA-AB, CA-ON") }
 
-    context "when location targeting feature is not enabled" do
-      before do
-        allow(FeatureFlag).to receive(:enabled?).with(:billboard_location_targeting).and_return(false)
-      end
-
-      it "ignores the target geolocations" do
-        filtered = filter_billboards(location: "CA-NL") # User is in Newfoundland, Canada
-
-        expect(filtered).to include(
-          no_targets,
-          targets_canada,
-          targets_new_york_and_canada,
-          targets_california_and_texas,
-          targets_quebec_and_newfoundland,
-          targets_maine_alberta_and_ontario,
-        )
-      end
-    end
-
     context "when location targeting feature is enabled" do
       before do
         allow(FeatureFlag).to receive(:enabled?).with(:billboard_location_targeting).and_return(true)
       end
 
-      it "filters billboards by no location, region match, country match, and unsupported country",
-         :aggregate_failures do
+      it "filters billboards by no location, region match, country match, and unsupported country, " \
+         "and ignores targeting once the feature is disabled", :aggregate_failures do
         expect(filter_billboards).to include(no_targets).and exclude(
           targets_canada, targets_new_york_and_canada, targets_california_and_texas,
           targets_quebec_and_newfoundland, targets_maine_alberta_and_ontario
@@ -303,6 +284,13 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
         # User is in an unsupported country
         expect(filter_billboards(location: "FR-BRE")).to include(no_targets).and exclude(
           targets_canada, targets_new_york_and_canada, targets_california_and_texas,
+          targets_quebec_and_newfoundland, targets_maine_alberta_and_ontario
+        )
+
+        # FeatureFlag.enabled? is read per call, so disabling it switches targeting off
+        allow(FeatureFlag).to receive(:enabled?).with(:billboard_location_targeting).and_return(false)
+        expect(filter_billboards(location: "CA-NL")).to include(
+          no_targets, targets_canada, targets_new_york_and_canada, targets_california_and_texas,
           targets_quebec_and_newfoundland, targets_maine_alberta_and_ontario
         )
       end
@@ -526,7 +514,8 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       MemoryFirstCache.clear
     end
 
-    it "excludes billboards belonging to excluded campaigns on both native and legacy paths", :aggregate_failures do
+    it "excludes excluded campaigns on native and legacy paths and includes all when none are excluded",
+       :aggregate_failures do
       allow(Billboards::CampaignPacing).to receive(:excluded_campaign_ids).and_return([throttled_campaign.id])
 
       native_results = filter_billboards.to_a
@@ -536,13 +525,9 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       legacy_results = described_class.new(area: "post_sidebar", user_signed_in: false).__send__(:legacy_call).to_a
       expect(legacy_results).not_to include(throttled_bb)
       expect(legacy_results).to include(active_bb, uncampaigned_bb)
-    end
 
-    it "includes all campaign billboards when no campaigns are excluded" do
       allow(Billboards::CampaignPacing).to receive(:excluded_campaign_ids).and_return([])
-
-      results = filter_billboards.to_a
-      expect(results).to include(throttled_bb, active_bb, uncampaigned_bb)
+      expect(filter_billboards.to_a).to include(throttled_bb, active_bb, uncampaigned_bb)
     end
   end
 
