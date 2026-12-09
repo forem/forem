@@ -119,4 +119,33 @@ RSpec.describe "Organization index" do
       end
     end
   end
+
+  context "when the organization has a header CTA dropdown" do
+    let(:cta_organization) do
+      create(
+        :organization,
+        header_cta: {
+          "text" => "Join Community",
+          "links" => [
+            { "text" => "Community Forum", "url" => "https://example.com/forum" },
+            { "text" => "Documentation", "url" => "https://example.com/docs" },
+          ]
+        },
+      )
+    end
+
+    before do
+      visit "/#{cta_organization.slug}"
+    end
+
+    it "left-aligns the CTA dropdown menu on mobile and right-aligns it at medium breakpoints", :aggregate_failures do
+      expect(page).to have_button("Join Community")
+
+      menu = page.find_by_id("header-cta-menu", visible: :all)
+      classes = menu[:class].split
+      expect(classes).to include("crayons-dropdown", "left-0", "m:left-auto", "m:right-0")
+      expect(classes).not_to include("right-0")
+      expect(page).to have_link("Community Forum", href: "https://example.com/forum", visible: :all)
+    end
+  end
 end
