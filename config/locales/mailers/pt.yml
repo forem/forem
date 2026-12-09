@@ -27,6 +27,33 @@ pt:
       new_reply: "%{name} respondeu ao seu %{type}"
       feedback: Obrigado pelo seu relatório no %{community}
       export: A exportação do seu conteúdo está pronta
+      export_email:
+        heading: Seu conteúdo foi exportado.
+        attached_intro: Por favor, verifique o arquivo em anexo.
+        download_intro: Seu pacote de exportação está pronto para download no link abaixo.
+        download_cta: Baixar sua exportação
+        download_expires:
+          one: Este link de download expirará em %{count} dia.
+          other: Este link de download expirará em %{count} dias.
+        download_expires_hours:
+          one: Este link de download expirará em %{count} hora.
+          other: Este link de download expirará em %{count} horas.
+        download_expires_minutes:
+          one: Este link de download expirará em %{count} minuto.
+          other: Este link de download expirará em %{count} minutos.
+        download_expires_seconds:
+          one: Este link de download expirará em %{count} segundo.
+          other: Este link de download expirará em %{count} segundos.
+        images_included:
+          zero: Nenhuma imagem de publicação foi incluída na sua exportação (veja images/manifest.json no arquivo para detalhes).
+          one: "%{count} imagem de publicação foi incluída na sua exportação na pasta images/ (veja images/manifest.json para o mapeamento de URL para arquivo)."
+          other: "%{count} imagens de publicações foram incluídas na sua exportação na pasta images/ (veja images/manifest.json para o mapeamento de URL para arquivo)."
+        images_limit_reached:
+          one: "Sua exportação atingiu o limite configurado de %{limit_mb} MB para imagens, portanto %{count} imagem adicional foi ignorada. Veja images/manifest.json no arquivo para detalhes."
+          other: "Sua exportação atingiu o limite configurado de %{limit_mb} MB para imagens, portanto %{count} imagens adicionais foram ignoradas. Veja images/manifest.json no arquivo para detalhes."
+        images_failed:
+          one: "%{count} imagem não pôde ser baixada. Veja images/manifest.json no arquivo para detalhes."
+          other: "%{count} imagens não puderam ser baixadas. Veja images/manifest.json no arquivo para detalhes."
       unread_notifications:
         one: "🔥 Você tem %{count} notificação não lida no %{community}"
         other: "🔥 Você tem %{count} notificações não lidas no %{community}"

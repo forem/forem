@@ -918,4 +918,66 @@ RSpec.describe ApplicationHelper do
       expect(result.to_str).not_to include("javascript:")
     end
   end
+
+  describe "#memory_first_fragment_cache" do
+    let(:l2_cache) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(l2_cache)
+      helper.instance_variable_set(:@virtual_path, "layouts/application")
+    end
+
+    it "renders directly without caching when perform_caching is false" do
+      allow(controller).to receive(:perform_caching).and_return(false)
+      allow(MemoryFirstCache).to receive(:fetch)
+      helper.output_buffer = ActionView::OutputBuffer.new
+
+      helper.memory_first_fragment_cache("footer-test") { helper.safe_concat("<footer>uncached</footer>") }
+
+      expect(helper.output_buffer.to_s).to eq("<footer>uncached</footer>")
+      expect(MemoryFirstCache).not_to have_received(:fetch)
+    end
+
+    it "serves repeat renders from L1 memory without hitting L2 Rails.cache" do
+      allow(controller).to receive(:perform_caching).and_return(true)
+      key = ActiveSupport::Cache.expand_cache_key(
+        controller.combined_fragment_cache_key(helper.cache_fragment_name("footer-test")),
+      )
+      renders = 0
+
+      2.times do
+        helper.output_buffer = ActionView::OutputBuffer.new
+        helper.memory_first_fragment_cache("footer-test", redis_expires_in: 24.hours) do
+          helper.tag.footer("cached-#{renders += 1}")
+        end
+      end
+
+      expect(renders).to eq(1)
+      expect(helper.output_buffer.to_s).to eq("<footer>cached-1</footer>")
+      expect(l2_cache.read(key)).to eq("<footer>cached-1</footer>")
+
+      allow(l2_cache).to receive(:read).and_call_original
+      helper.output_buffer = ActionView::OutputBuffer.new
+      helper.memory_first_fragment_cache("footer-test", redis_expires_in: 24.hours) { helper.tag.footer("miss") }
+      expect(helper.output_buffer.to_s).to eq("<footer>cached-1</footer>")
+      expect(l2_cache).not_to have_received(:read)
+    end
+
+    it "promotes a warm L2 fragment into L1 memory without re-rendering the block" do
+      allow(controller).to receive(:perform_caching).and_return(true)
+      key = ActiveSupport::Cache.expand_cache_key(
+        controller.combined_fragment_cache_key(helper.cache_fragment_name("footer-warm")),
+      )
+      l2_cache.write(key, "<footer>from-l2</footer>")
+      renders = 0
+      helper.output_buffer = ActionView::OutputBuffer.new
+
+      helper.memory_first_fragment_cache("footer-warm", redis_expires_in: 24.hours) do
+        helper.tag.footer("rebuilt-#{renders += 1}")
+      end
+
+      expect(renders).to eq(0)
+      expect(helper.output_buffer.to_s).to eq("<footer>from-l2</footer>")
+    end
+  end
 end

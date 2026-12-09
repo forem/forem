@@ -698,6 +698,19 @@ RSpec.describe "/admin/member_manager/users" do
       expect { github_identity.reload }.to raise_error(ActiveRecord::RecordNotFound)
       expect(user.reload.github_username).to be_nil
       expect(GithubRepo.exists?(id: repo.id)).to be(false)
+      expect(flash[:success]).to include("GitHub")
+
+      mlh_identity = user.identities.mlh.first || create(:identity, user: user, provider: "mlh", uid: "mlh-remove-uid")
+      delete remove_identity_admin_user_path(user.id), params: { user: { identity_id: mlh_identity.id } }
+      expect(Identity.exists?(mlh_identity.id)).to be(false)
+      expect(flash[:success]).to include("MLH")
+
+      other_user = create(:user)
+      other_identity = create(:identity, user: other_user, provider: "google_oauth2", uid: "other-google-uid")
+      expect do
+        delete remove_identity_admin_user_path(user.id), params: { user: { identity_id: other_identity.id } }
+      end.to raise_error(ActiveRecord::RecordNotFound)
+      expect(Identity.exists?(other_identity.id)).to be(true)
     end
   end
 
@@ -834,10 +847,37 @@ RSpec.describe "/admin/member_manager/users" do
   end
 
   describe "POST /admin/member_manager/users/:id/export_data" do
-    it "redirects properly to the user edit page" do
+    before do
       sign_in admin
+    end
+
+    it "renders an unchecked optional checkbox to include post images in the admin export modal",
+       :aggregate_failures do
+      get admin_user_path(user)
+
+      expect(response).to have_http_status(:ok)
+      checkbox = Nokogiri::HTML(response.body).at_css('input#admin_export_include_images[type="checkbox"]')
+      expect(checkbox).to be_present
+      expect(checkbox["name"]).to eq("include_images")
+      expect(checkbox["checked"]).to be_nil
+    end
+
+    it "redirects properly and defaults to excluding post images", :aggregate_failures do
+      allow(ExportContentWorker).to receive(:perform_async)
+
       post export_data_admin_user_path(user), params: { send_to_admin: "true" }
+
       expect(response).to redirect_to admin_user_path(user)
+      expect(ExportContentWorker).to have_received(:perform_async).with(user.id, ForemInstance.contact_email)
+    end
+
+    it "enqueues ExportContentWorker with include_images when opted in", :aggregate_failures do
+      allow(ExportContentWorker).to receive(:perform_async)
+
+      post export_data_admin_user_path(user), params: { send_to_admin: "false", include_images: "1" }
+
+      expect(response).to redirect_to admin_user_path(user)
+      expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email, true)
     end
   end
 

@@ -1,63 +1,104 @@
 require "rails_helper"
 
 RSpec.describe Homepage::ArticlesQuery, type: :query do
+  let(:default_author) { insert_user }
+
+  def insert_user
+    now = Time.current
+    token = SecureRandom.hex(6)
+    id = User.insert_all!(
+      [{
+        name: "Query User #{token}",
+        username: "query_user_#{token}",
+        email: "query_user_#{token}@example.com",
+        registered: true,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.flatten.first
+    User.find(id)
+  end
+
+  def insert_articles(count, **options)
+    now = Time.current
+    user_id = options.key?(:user) ? options[:user].id : options.fetch(:user_id, default_author.id)
+    published = options.fetch(:published, true)
+    published_at = options.key?(:published_at) ? options[:published_at] : now
+    rows = Array.new(count) do
+      {
+        user_id: user_id,
+        organization_id: options[:organization]&.id || options[:organization_id],
+        published: published,
+        published_at: published_at,
+        approved: options.fetch(:approved, true),
+        hotness_score: options.fetch(:hotness_score, 0),
+        public_reactions_count: options.fetch(:public_reactions_count, 0),
+        comments_count: options.fetch(:comments_count, 0),
+        score: options.fetch(:score, 0),
+        cached_tag_list: "",
+        created_at: now,
+        updated_at: now
+      }
+    end
+    ids = Article.insert_all!(rows, returning: %i[id]).rows.flatten
+    Article.where(id: ids).order(:id).to_a
+  end
+
+  def create(name, *traits, **options)
+    return insert_user if name == :user && traits.empty? && options.empty?
+
+    if name == :article && traits.empty?
+      unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+        return insert_articles(1, **options).first
+      end
+
+      options[:user] ||= default_author unless options.key?(:user_id)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    if name == :article && traits.empty? && (%i[tag_list tags with_tags] & options.keys).empty?
+      return insert_articles(amount, **options)
+    end
+
+    super
+  end
+
   describe ".call" do
     it "returns a relation object" do
       expect(described_class.call).to be_a(ActiveRecord::Relation)
     end
 
-    it "returns only published articles" do
-      article = create(:article)
-
-      expect(described_class.call.ids).to eq([article.id])
-    end
-
-    it "does not return scheduled articles" do
+    it "returns only published articles and excludes scheduled and draft articles", :aggregate_failures do
+      published_article = create(:article)
       scheduled_article = create(:article, published_at: Date.current + 5.days)
+      draft_article = create(:article, published: false, published_at: nil)
 
-      expect(described_class.call.ids).not_to include(scheduled_article.id)
-    end
-
-    it "does not return draft articles" do
-      article = create(:article, published: false, published_at: nil)
-
-      expect(described_class.call.ids).not_to include(article.id)
+      result_ids = described_class.call.ids
+      expect(result_ids).to eq([published_article.id])
+      expect(result_ids).not_to include(scheduled_article.id, draft_article.id)
     end
 
     describe "approved" do
-      it "returns both approved and unapproved articles by default" do
-        approved_article = create(:article, approved: true)
-        unapproved_article = create(:article, approved: false)
-
-        expected_result = [approved_article.id, unapproved_article.id]
-        expect(described_class.call.ids).to match_array(expected_result)
-      end
-
-      it "returns approved articles", :aggregate_failures do
-        approved_article = create(:article, approved: true)
-        unapproved_article = create(:article, approved: false)
-
-        result = described_class.call(approved: true).ids
-        expect(result).to include(approved_article.id)
-        expect(result).not_to include(unapproved_article.id)
-      end
-
-      it "returns unapproved articles" do
-        approved_article = create(:article, approved: true)
-        unapproved_article = create(:article, approved: false)
-
-        result = described_class.call(approved: false).ids
-        expect(result).not_to include(approved_article.id)
-        expect(result).to include(unapproved_article.id)
-      end
-
-      it "orders approved articles by hotness_score" do
+      it "filters by approved status and orders approved articles by hotness_score", :aggregate_failures do
         cooler = create(:article, approved: true, hotness_score: 10)
         hotter = create(:article, approved: true, hotness_score: 20)
-        create(:article, approved: false, hotness_score: 30)
+        unapproved = create(:article, approved: false, hotness_score: 30)
 
-        result = described_class.call(approved: true, sort_by: "hotness_score").ids
-        expect(result).to eq([hotter.id, cooler.id])
+        expect(described_class.call.ids).to contain_exactly(cooler.id, hotter.id, unapproved.id)
+
+        approved_ids = described_class.call(approved: true).ids
+        expect(approved_ids).to contain_exactly(cooler.id, hotter.id)
+        expect(approved_ids).not_to include(unapproved.id)
+
+        unapproved_ids = described_class.call(approved: false).ids
+        expect(unapproved_ids).to eq([unapproved.id])
+        expect(unapproved_ids).not_to include(cooler.id, hotter.id)
+
+        expect(described_class.call(approved: true, sort_by: "hotness_score").ids).to eq([hotter.id, cooler.id])
       end
 
       it "has a partial hotness_score index backing the approved feed", :aggregate_failures do
@@ -113,47 +154,17 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
     end
 
     describe "tags" do
-      let(:article1) { create(:article, with_tags: false) }
-      let(:article2) { create(:article, with_tags: false) }
+      it "filters by exact tag matches without returning partial matches", :aggregate_failures do
+        beginners_article = create(:article, tag_list: "beginners")
+        ruby_article = create(:article, tag_list: "ruby")
+        create(:article, tag_list: "javascript")
 
-      it "returns no articles if none of the tags match" do
-        article1.tag_list.add(:beginners)
-        article1.save
-        article2.tag_list.add(:beginners)
-        article2.save
-
-        expect(described_class.call(tags: [:ruby])).to be_empty
-      end
-
-      it "filters articles matching the tag" do
-        article1.tag_list.add(:beginners)
-        article1.save
-
-        expect(described_class.call(tags: [:beginners]).ids).to eq([article1.id])
-      end
-
-      it "filters any article matching any of the tags in the params", :aggregate_failures do
-        article1.tag_list.add(:beginners)
-        article1.save
-        article2.tag_list.add(:ruby)
-        article2.save
-
-        expect(described_class.call(tags: %i[beginners python]).ids).to eq([article1.id])
-      end
-
-      it "filters all articles match any of the tags in the params" do
-        article1.tag_list.add(:beginners)
-        article1.save
-        article2.tag_list.add(:ruby)
-        article2.save
-
-        expect(described_class.call(tags: %i[beginners ruby]).ids).to contain_exactly(article1.id, article2.id)
-      end
-
-      it "does not return results for partial matches", :aggregate_failures do
-        article1.tag_list.add(:javascript)
-        article1.save
-
+        expect(described_class.call(tags: [:python])).to be_empty
+        expect(described_class.call(tags: [:beginners]).ids).to eq([beginners_article.id])
+        expect(described_class.call(tags: %i[beginners python]).ids).to eq([beginners_article.id])
+        expect(described_class.call(tags: %i[beginners ruby]).ids).to contain_exactly(
+          beginners_article.id, ruby_article.id
+        )
         expect(described_class.call(tags: %i[java]).ids).to be_empty
         expect(described_class.call(tags: %i[asc]).ids).to be_empty
         expect(described_class.call(tags: %i[script]).ids).to be_empty
@@ -161,32 +172,24 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
     end
 
     describe "hidden_tags" do
-      let!(:article1) { create(:article, tags: "twice, first") }
-      let!(:article2) { create(:article, tags: "second, twice") }
-      let!(:article3) { create(:article) }
+      it "excludes articles matching hidden_tags and ignores blank values", :aggregate_failures do
+        article1 = create(:article, tag_list: "twice, first")
+        article2 = create(:article, tag_list: "second, twice")
+        article3 = create(:article)
 
-      it "removes articles matching any hidden_tags" do
-        results = described_class.call(hidden_tags: ["twice"])
-        expect(results).to contain_exactly(article3)
+        expect(described_class.call(hidden_tags: ["twice"])).to contain_exactly(article3)
 
-        results = described_class.call(hidden_tags: ["first"])
-        expect(results).not_to include(article1)
-        expect(results).to include(article2)
+        first_hidden = described_class.call(hidden_tags: ["first"])
+        expect(first_hidden).not_to include(article1)
+        expect(first_hidden).to include(article2)
 
-        results = described_class.call(hidden_tags: ["second"])
-        expect(results).to include(article1)
-        expect(results).not_to include(article2)
-      end
+        second_hidden = described_class.call(hidden_tags: ["second"])
+        expect(second_hidden).to include(article1)
+        expect(second_hidden).not_to include(article2)
 
-      it "behaves expectedly when hidden_tags is any variety of blank" do
-        results = described_class.call(hidden_tags: [])
-        expect(results).to contain_exactly(article1, article2, article3)
-
-        results = described_class.call(hidden_tags: nil)
-        expect(results).to contain_exactly(article1, article2, article3)
-
-        results = described_class.call(hidden_tags: "")
-        expect(results).to contain_exactly(article1, article2, article3)
+        expect(described_class.call(hidden_tags: [])).to contain_exactly(article1, article2, article3)
+        expect(described_class.call(hidden_tags: nil)).to contain_exactly(article1, article2, article3)
+        expect(described_class.call(hidden_tags: "")).to contain_exactly(article1, article2, article3)
       end
     end
 

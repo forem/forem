@@ -1,3 +1,29 @@
-Your content has been exported.
+<%= t("mailers.notify_mailer.export_email.heading") %>
 
-Please check the attached file.
+<% if @download_url.present? -%>
+<%= t("mailers.notify_mailer.export_email.download_intro") %>
+
+<%= @download_url %>
+<% if @download_expiry_text.present? -%>
+
+<%= @download_expiry_text %>
+<% end -%>
+<% else -%>
+<%= t("mailers.notify_mailer.export_email.attached_intro") %>
+<% end -%>
+<% if @image_export_summary.present? -%>
+
+<%= t("mailers.notify_mailer.export_email.images_included", count: @image_export_summary[:downloaded_count].to_i) %>
+<% if @image_export_summary[:limit_reached] && @image_export_summary[:skipped_size_limit_count].to_i.positive? -%>
+
+<%= t(
+      "mailers.notify_mailer.export_email.images_limit_reached",
+      limit_mb: @image_export_summary[:limit_mb],
+      count: @image_export_summary[:skipped_size_limit_count].to_i,
+    ) %>
+<% end -%>
+<% if @image_export_summary[:failed_count].to_i.positive? -%>
+
+<%= t("mailers.notify_mailer.export_email.images_failed", count: @image_export_summary[:failed_count].to_i) %>
+<% end -%>
+<% end -%>

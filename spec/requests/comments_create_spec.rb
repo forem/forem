@@ -98,6 +98,43 @@ RSpec.describe "CommentsCreate" do
     end
   end
 
+  context "when limit_comment_creation_to_admins is enabled" do
+    before do
+      allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
+    end
+
+    it "rejects comment creation from non-admins and allows admins", :aggregate_failures do
+      expect do
+        post comments_path, params: comment_params
+      end.not_to change(Comment, :count)
+      expect(response).to have_http_status(:unauthorized)
+
+      user.add_role(:admin)
+      expect do
+        post comments_path, params: comment_params
+      end.to change(Comment, :count).by(1)
+      expect(response).to be_successful
+    end
+
+    it "rejects moderator_create from non-admin trusted users and allows admins", :aggregate_failures do
+      mascot = create(:user)
+      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+      template = create(:response_template, type_of: "mod_comment", content: "Moderator notice", user_id: nil)
+      user.add_role(:trusted)
+
+      expect do
+        post moderator_create_comments_path, params: comment_params.merge(response_template: { id: template.id })
+      end.not_to change(Comment, :count)
+      expect(response).to have_http_status(:unauthorized)
+
+      user.add_role(:admin)
+      expect do
+        post moderator_create_comments_path, params: comment_params.merge(response_template: { id: template.id })
+      end.to change(Comment, :count).by(1)
+      expect(response).to be_successful
+    end
+  end
+
   context "when user is commenting on a comment by an author who has blocked the user" do
     let(:third_party_user) { create(:user) }
     let(:third_party_article) { create(:article, user_id: third_party_user.id) }

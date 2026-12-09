@@ -383,6 +383,29 @@ RSpec.describe "Calendar" do
         expect(page_queries.first).not_to include('"pages".*')
         expect(page_queries.first).not_to include("body_markdown")
       end
+
+      it "skips the pagination COUNT(*) query when the selected range fits within the displayed grid",
+         :aggregate_failures do
+        stub_const("CalendarController::EVENTS_PER_PAGE", 2)
+        month_start = Time.zone.today.beginning_of_month
+        3.times do |i|
+          create(:event, title: "Grid Paged Event #{i}", published: true,
+                         start_time: month_start + 9.hours + i.minutes,
+                         end_time: month_start + 11.hours + i.minutes)
+        end
+
+        queries = []
+        callback = lambda { |_name, _start, _finish, _id, payload|
+          queries << payload[:sql] unless payload[:name] == "SCHEMA"
+        }
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get calendar_path
+        end
+
+        expect(response.body).to include("page=2")
+        expect(queries.grep(/SELECT COUNT\(\*\).*FROM "events"/i)).to be_empty
+      end
     end
 
     context "with out-of-range year parameters" do

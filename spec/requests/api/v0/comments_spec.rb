@@ -47,6 +47,24 @@ RSpec.describe "Api::V0::Comments" do
       expect(response).to have_http_status(:not_found)
     end
 
+    it "returns not found when the article is unpublished" do
+      root_comment
+      article.update_columns(published: false)
+
+      get api_comments_path(a_id: article.id)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns not found when the article is scheduled for the future" do
+      root_comment
+      article.update_columns(published_at: 1.day.from_now)
+
+      get api_comments_path(a_id: article.id)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "returns the nested comment tree and metadata for an article", :aggregate_failures do
       build_comment_tree
 
@@ -132,6 +150,27 @@ RSpec.describe "Api::V0::Comments" do
         get api_comments_path(p_id: podcast_episode.id)
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body.size).to eq(1)
+        expect(response.headers["surrogate-key"].split).to include(
+          podcast_episode.record_key, "podcasts/#{podcast.slug}", comment.record_key
+        )
+      end
+
+      it "returns not found when the podcast episode is unreachable" do
+        comment
+        podcast_episode.update!(reachable: false)
+
+        get api_comments_path(p_id: podcast_episode.id)
+
+        expect(response).to have_http_status(:not_found)
+      end
+
+      it "returns not found when the podcast is unpublished" do
+        comment
+        podcast.update!(published: false)
+
+        get api_comments_path(p_id: podcast_episode.id)
+
+        expect(response).to have_http_status(:not_found)
       end
     end
   end
@@ -139,6 +178,55 @@ RSpec.describe "Api::V0::Comments" do
   describe "GET /api/comments/:id" do
     it "returns not found if wrong comment id" do
       get api_comment_path("foobar")
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns not found when the comment belongs to an unpublished article" do
+      comment = root_comment
+      article.update_columns(published: false)
+
+      get api_comment_path(comment.id_code_generated)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns not found when the comment belongs to a scheduled article" do
+      comment = root_comment
+      article.update_columns(published_at: 1.day.from_now)
+
+      get api_comment_path(comment.id_code_generated)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns not found when the comment belongs to an unreachable podcast episode" do
+      podcast = create(:podcast)
+      episode = create(:podcast_episode, podcast: podcast)
+      comment = create(:comment, commentable: episode, user: user)
+      episode.update!(reachable: false)
+
+      get api_comment_path(comment.id_code_generated)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns not found when the comment belongs to an unpublished podcast" do
+      podcast = create(:podcast)
+      episode = create(:podcast_episode, podcast: podcast)
+      comment = create(:comment, commentable: episode, user: user)
+      podcast.update!(published: false)
+
+      get api_comment_path(comment.id_code_generated)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns not found when the comment has no commentable" do
+      comment = root_comment
+      comment.update_columns(commentable_id: nil, commentable_type: nil)
+
+      get api_comment_path(comment.id_code_generated)
 
       expect(response).to have_http_status(:not_found)
     end
@@ -159,10 +247,23 @@ RSpec.describe "Api::V0::Comments" do
       )
 
       expected_key = [
-        "comments", root_comment.record_key, child_comment.record_key,
+        article.record_key, "comments", root_comment.record_key, child_comment.record_key,
         grandchild_comment.record_key, great_grandchild_comment.record_key
       ].to_set
       expect(response.headers["surrogate-key"].split.to_set).to eq(expected_key)
+    end
+
+    it "includes podcast episode and podcast surrogate keys for a podcast comment", :aggregate_failures do
+      podcast = create(:podcast)
+      episode = create(:podcast_episode, podcast: podcast)
+      comment = create(:comment, commentable: episode, user: user)
+
+      get api_comment_path(comment.id_code_generated)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["surrogate-key"].split).to include(
+        episode.record_key, "podcasts/#{podcast.slug}", "comments", comment.record_key
+      )
     end
 
     context "when a comment is deleted" do

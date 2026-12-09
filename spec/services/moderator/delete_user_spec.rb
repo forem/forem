@@ -1,33 +1,28 @@
 require "rails_helper"
 
 RSpec.describe Moderator::DeleteUser, type: :service do
-  let(:user) { create(:user) }
+  let(:user) { create(:user, profile_image: nil) }
 
-  describe "delete_user" do
-    it "deletes user" do
-      sidekiq_perform_enqueued_jobs do
+  describe ".call" do
+    it "enqueues an admin-triggered Users::DeleteWorker without deleting inline", :aggregate_failures do
+      sidekiq_assert_enqueued_with(job: Users::DeleteWorker, args: [user.id, true]) do
         described_class.call(user: user)
       end
-      expect(User.find_by(id: user.id)).to be_nil
+
+      expect(User.exists?(user.id)).to be(true)
     end
 
-    it "deletes user's follows" do
-      create(:follow, follower: user)
-      create(:follow, followable: user)
+    it "deletes the user, their follows, and their articles when the enqueued job runs", :aggregate_failures do
+      follows = [create(:follow, follower: user), create(:follow, followable: user)]
+      article = create(:article, user: user, with_tags: false, with_main_image: false)
 
-      expect do
-        sidekiq_perform_enqueued_jobs do
-          described_class.call(user: user)
-        end
-      end.to change(Follow, :count).by(-2)
-    end
-
-    it "deletes user's articles" do
-      article = create(:article, user: user)
-      sidekiq_perform_enqueued_jobs do
+      sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker) do
         described_class.call(user: user)
       end
-      expect(Article.find_by(id: article.id)).to be_nil
+
+      expect(User.exists?(user.id)).to be(false)
+      expect(Follow.where(id: follows.map(&:id))).to be_empty
+      expect(Article.exists?(article.id)).to be(false)
     end
   end
 end

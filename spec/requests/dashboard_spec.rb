@@ -819,6 +819,7 @@ RSpec.describe "Dashboards" do
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(I18n.t("views.dashboard.gems.balance.earned", count: 2))
         expect(response.body).to include("My Gemmed Post")
+        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_user", username: curator.username))
       end
 
       it "lists the gems a member gave in the given section", :aggregate_failures do
@@ -830,6 +831,7 @@ RSpec.describe "Dashboards" do
         get dashboard_gems_path(section: "given")
 
         expect(response.body).to include("Post I Gemmed")
+        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_you"))
         expect(response.body).not_to include("My Gemmed Post")
       end
 

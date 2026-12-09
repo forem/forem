@@ -22,17 +22,19 @@ module Admin
       @gdpr_delete_request = ::GDPRDeleteRequest.find(params[:id])
 
       begin
-        @gdpr_delete_request.destroy
+        ::GDPRDeleteRequest.transaction(requires_new: true) do
+          @gdpr_delete_request.destroy!
 
-        AuditLog.create(
-          user: current_user,
-          category: "admin.gdpr_delete.confirm",
-          roles: current_user.roles_name,
-          slug: "gdpr_delete_confirm",
-          data: {
-            user_id: @gdpr_delete_request.user_id
-          },
-        )
+          AuditLog.create!(
+            user: current_user,
+            category: "admin.gdpr_delete.confirm",
+            roles: current_user.roles_name,
+            slug: "gdpr_delete_confirm",
+            data: {
+              user_id: @gdpr_delete_request.user_id
+            },
+          )
+        end
         flash[:success] = I18n.t("admin.gdpr_delete_requests_controller.deleted")
       rescue StandardError => e
         flash[:danger] = e.message

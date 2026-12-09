@@ -1,15 +1,29 @@
 module Moderator
   class MergeUser < ManageActivityAndRoles
-    def self.call(admin:, keep_user:, delete_user_id:)
-      new(keep_user: keep_user, admin: admin, delete_user_id: delete_user_id).merge
+    # MLH identities are platform-provisioned links to MLH Core rather than
+    # user-chosen social logins. Exclude them from the multi-identity safety
+    # guard and duplicate-provider conflict check: when both accounts carry a
+    # platform-managed identity, keep @keep_user's canonical link (and let the
+    # `user_merged` event reconcile the accounts in Core); when only
+    # @delete_user carries one, transfer it to @keep_user.
+    PLATFORM_MANAGED_IDENTITY_PROVIDERS = %w[mlh].freeze
+
+    def self.call(admin:, keep_user:, delete_user_id:, allow_multiple_identities: false)
+      new(
+        keep_user: keep_user,
+        admin: admin,
+        delete_user_id: delete_user_id,
+        allow_multiple_identities: allow_multiple_identities,
+      ).merge
     end
 
     attr_reader :keep_user, :admin, :delete_user_id
 
-    def initialize(admin:, keep_user:, delete_user_id:)
+    def initialize(admin:, keep_user:, delete_user_id:, allow_multiple_identities: false) # rubocop:disable Lint/MissingSuper
       @keep_user = keep_user
       @admin = admin
       @delete_user = User.find(delete_user_id.to_i)
+      @allow_multiple_identities = allow_multiple_identities
     end
 
     def merge
@@ -61,21 +75,57 @@ module Moderator
     end
 
     def handle_identities
-      raise StandardError, I18n.t("services.moderator.merge_user.multiple") if @delete_user.identities.count >= 2
-      raise StandardError, I18n.t("services.moderator.merge_user.duplicate") if
-        (@delete_user.identities.pluck(:provider) & @keep_user.identities.pluck(:provider)).any?
+      delete_providers = @delete_user.identities.pluck(:provider)
+      return true if delete_providers.empty?
 
-      return true if @delete_user.identities.none?
+      keep_providers = @keep_user.identities.pluck(:provider)
+      validate_user_identities!(delete_providers, keep_providers)
 
-      @delete_user.identities.update_all(user_id: @keep_user.id)
+      duplicate_platform_providers =
+        (delete_providers & keep_providers) & PLATFORM_MANAGED_IDENTITY_PROVIDERS
+      if duplicate_platform_providers.any?
+        @delete_user.identities.where(provider: duplicate_platform_providers).delete_all
+      end
+
+      if (delete_providers - duplicate_platform_providers).any?
+        @delete_user.identities.update_all(user_id: @keep_user.id)
+      end
+
+      @keep_user.association(:identities).reset
+      @delete_user.association(:identities).reset
+      true
+    end
+
+    def validate_user_identities!(delete_providers, keep_providers)
+      user_delete_providers = delete_providers - PLATFORM_MANAGED_IDENTITY_PROVIDERS
+      user_keep_providers = keep_providers - PLATFORM_MANAGED_IDENTITY_PROVIDERS
+
+      if !@allow_multiple_identities && user_delete_providers.size >= 2
+        raise StandardError, I18n.t(
+          "services.moderator.merge_user.multiple",
+          providers: format_provider_names(user_delete_providers),
+        )
+      end
+
+      duplicate_providers = user_delete_providers & user_keep_providers
+      return if duplicate_providers.empty?
+
+      raise StandardError, I18n.t(
+        "services.moderator.merge_user.duplicate",
+        providers: format_provider_names(duplicate_providers),
+      )
+    end
+
+    def format_provider_names(providers)
+      providers.uniq.sort.map { |provider| Authentication::Providers.official_name(provider) }.join(", ")
     end
 
     def update_social
       old_tu = @delete_user.twitter_username
       old_gu = @delete_user.github_username
       @delete_user.update_columns(twitter_username: nil, github_username: nil)
-      @keep_user.update_columns(twitter_username: old_tu) if @keep_user.twitter_username.nil? && old_tu.present?
-      @keep_user.update_columns(github_username: old_gu) if @keep_user.github_username.nil? && old_gu.present?
+      @keep_user.update_columns(twitter_username: old_tu) if @keep_user.twitter_username.blank? && old_tu.present?
+      @keep_user.update_columns(github_username: old_gu) if @keep_user.github_username.blank? && old_gu.present?
       @keep_user.touch(:profile_updated_at, :last_followed_at) # clears cache on sidebar
     end
 

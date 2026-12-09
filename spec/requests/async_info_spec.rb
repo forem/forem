@@ -70,6 +70,28 @@ RSpec.describe "AsyncInfo" do
         get "/async_info/base_data"
         expect(response.parsed_body["creator"]).to be(false)
       end
+
+      it "reflects limit_comment_creation_to_admins transitions immediately without stale user-info cache",
+         :aggregate_failures do
+        memory_store = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_store)
+
+        sign_in create(:user)
+
+        get "/async_info/base_data"
+        initial_policies = JSON.parse(response.parsed_body["user"])["policies"]
+        expect(initial_policies).to include("dom_class" => "js-policy-comment-create", "visible" => true)
+
+        Settings::General.limit_comment_creation_to_admins = true
+        get "/async_info/base_data"
+        restricted_policies = JSON.parse(response.parsed_body["user"])["policies"]
+        expect(restricted_policies).to include("dom_class" => "js-policy-comment-create", "visible" => false)
+
+        Settings::General.limit_comment_creation_to_admins = false
+        get "/async_info/base_data"
+        restored_policies = JSON.parse(response.parsed_body["user"])["policies"]
+        expect(restored_policies).to include("dom_class" => "js-policy-comment-create", "visible" => true)
+      end
     end
   end
 

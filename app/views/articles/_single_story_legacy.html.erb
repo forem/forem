@@ -97,7 +97,7 @@
             <% end %>
           </div>
           <a href="<%= URL.article(story) %>" class="crayons-story__tertiary fs-xs"><time datetime="<%= story.published_timestamp %>"><%= story.readable_publish_date %></time><span class="time-ago-indicator-initial-placeholder" data-seconds="<%= story.published_at_int %>"></span></a>
-          <% if local_assigns[:curation_view] && story.favorited_by_user_id.present? %>
+          <% if (local_assigns[:curation_view] || local_assigns[:show_favorite_picker]) && story.favorited_by_user_id.present? %>
             <span class="inline-flex items-center fs-xs fw-medium ml-2" style="color: var(--reaction-favorite-color);">
               <%= crayons_icon_tag("favorite-checked", native: true, width: 14, height: 14, class: "mr-1") %>
               <% if user_signed_in? && story.favorited_by_user_id == current_user.id %>
@@ -166,7 +166,7 @@
             </div>
           </a>
           <% end %>
-          <% if should_render_favorited_marker?(story) && !local_assigns[:curation_view] %>
+          <% if should_render_favorited_marker?(story) && !local_assigns[:curation_view] && !local_assigns[:show_favorite_picker] %>
             <span
               class="crayons-story__favorited"
               data-favorited-marker

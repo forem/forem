@@ -1624,6 +1624,27 @@ class Article < ApplicationRecord
     self.path = calculated_path.downcase
   end
 
+  # Refreshes organization-derived metadata and caches without running editorial validations or
+  # unrelated save callbacks (such as outbound video duration fetches on legacy records).
+  def refresh_organization_cache!
+    previous_path = path
+    attrs = {
+      cached_organization: organization ? Articles::CachedEntity.from_object(organization) : nil,
+      updated_at: Time.current
+    }
+    attrs[:path] = calculated_path.downcase if organization || user
+
+    update_columns(attrs)
+
+    if previous_path != path
+      refresh_co_author_invitation_notifications
+      update_notifications if notifications.any?
+    end
+
+    bust_cache
+    collection&.touch
+  end
+
   def normalize_title
     return unless title
 
