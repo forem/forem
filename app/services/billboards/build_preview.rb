@@ -7,11 +7,12 @@ module Billboards
       billboard.creator ||= user
       billboard.organization_id = nil if billboard.organization_id? && !billboard.organization
 
-      if billboard.new_record? || attributes.key?(:body_markdown)
+      reprocess = billboard.new_record? || billboard.render_mode_changed? || billboard.placement_area_changed?
+      if reprocess || attributes.key?(:body_markdown)
         billboard.processed_html = billboard.render_preview_html(billboard.body_markdown)
       end
       billboard.processed_html = billboard.processed_html.to_s
-      if billboard.new_record? || attributes.key?(:minimized_body_markdown)
+      if reprocess || attributes.key?(:minimized_body_markdown)
         billboard.minimized_processed_html = billboard.render_preview_html(billboard.minimized_body_markdown)
       end
       billboard
