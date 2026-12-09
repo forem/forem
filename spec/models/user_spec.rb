@@ -380,6 +380,29 @@ RSpec.describe User do
           .with(anything, "user_customerio_profile_requested", anything, anything, anything).twice
       end
 
+      it "keeps the slot free while the sync is off for the user" do
+        user = create(:user)
+        user.request_customerio_profile
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "reports a failed enqueue without raising and asks again on the next send" do
+        user = create(:user)
+        enable_sync(actor: user)
+        allow(Trackable::DispatchWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+        allow(Rails.error).to receive(:report)
+        expect { user.request_customerio_profile }.not_to raise_error
+        expect(Rails.error).to have_received(:report).with(an_instance_of(Redis::CannotConnectError))
+
+        allow(Trackable::DispatchWorker).to receive(:perform_async)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).twice
+      end
+
       it "does not ask for spam or suspended users" do
         user = create(:user)
         enable_sync(actor: user)

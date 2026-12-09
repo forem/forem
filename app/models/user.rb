@@ -1163,12 +1163,17 @@ class User < ApplicationRecord
   # Core keeps some linked people out of Customer.io (pruned, or never synced), and a send keyed by
   # their Core id would mint a bare profile. Core no-ops for anyone already there; the throttle keeps
   # the ask to one per person per interval, which also re-admits someone Core pruned meanwhile.
+  # A failure never stops the email, and releases the slot so the next send asks again.
   def request_customerio_profile
-    return unless Rails.cache.write("customerio_profile_request:#{id}", true,
-                                    expires_in: CUSTOMERIO_PROFILE_REQUEST_INTERVAL, unless_exist: true)
-    return if spam_or_suspended?
+    return if trackable_events_skipped? || spam_or_suspended?
+
+    key = "customerio_profile_request:#{id}"
+    return unless Rails.cache.write(key, true, expires_in: CUSTOMERIO_PROFILE_REQUEST_INTERVAL, unless_exist: true)
 
     track!("user_customerio_profile_requested")
+  rescue StandardError => e
+    Rails.cache.delete(key) if key
+    Rails.error.report(e)
   end
 
   # Atomically claim the per-user throttle slot; the write only succeeds when no
