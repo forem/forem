@@ -112,9 +112,9 @@ RSpec.describe PageViewRollup, type: :service do
   end
 
   it "does not enqueue UpdateArticleActivityWorker during compaction" do
+    create(:page_view, article: article1, user: nil, created_at: 2.days.ago)
+    create(:page_view, article: article1, user: nil, created_at: 2.days.ago)
     allow(Articles::UpdateArticleActivityWorker).to receive(:perform_async)
-    create(:page_view, article: article1, user: nil, created_at: 2.days.ago)
-    create(:page_view, article: article1, user: nil, created_at: 2.days.ago)
 
     described_class.rollup(2.days.ago)
 
