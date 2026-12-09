@@ -2343,7 +2343,7 @@ class Article < ApplicationRecord
     old_organization_id = organization_id_before_last_save
     return if old_organization_id.blank?
 
-    article_notices.where(owner_type: "Organization", owner_id: old_organization_id).find_each(&:destroy!)
+    article_notices.organization_owned.where.not(owner_id: organization_id).find_each(&:destroy!)
   end
 
   def recompile_organization_pages

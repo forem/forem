@@ -699,6 +699,9 @@ Rails.application.routes.draw do
     get "/:username/:slug/mod", to: "moderations#article"
     get "/:username/:slug/actions_panel", to: "moderations#actions_panel"
     get "/:username/:slug/manage", to: "articles#manage", as: :article_manage
+    patch "/:username/:slug/manage/organization_notice",
+          to: "articles#save_organization_notice", as: :article_manage_organization_notice
+    delete "/:username/:slug/manage/organization_notice", to: "articles#remove_organization_notice"
     get "/:username/:slug/edit", to: "articles#edit"
     get "/:username/:slug/delete_confirm", to: "articles#delete_confirm"
     get "/:username/:slug/discussion_lock_confirm", to: "articles#discussion_lock_confirm"

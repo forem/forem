@@ -24,6 +24,17 @@ class ArticleNoticePolicy < ApplicationPolicy
     site_admin? && record.site_owned?
   end
 
+  def manage_as_organization?
+    destroy_as_organization? && published_article?
+  end
+
+  def destroy_as_organization?
+    return false unless user.present? && !user.spam_or_suspended?
+    return false unless record.organization_owned? && record.owner_id.present?
+
+    record.owner_id == record.article&.organization_id && user.org_admin?(record.owner_id)
+  end
+
   private
 
   def site_admin?
