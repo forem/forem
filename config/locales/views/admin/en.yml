@@ -240,6 +240,8 @@ en:
             desc: "%{user} has requested to change their email to %{email}."
             confirm: Confirm new email
             confirm_dialog: "Are you sure you want to confirm this email change to %{email}?"
+            cancel: Cancel email change
+            cancel_dialog: "Cancel the pending change to %{email}? Their current email stays the same."
           not_verified:
             subtitle: Email not verified
             desc: "%{user}'s email hasn't been verified yet."

@@ -22,6 +22,10 @@ pt:
         reports: Relatórios
         settings: Configurações
       users:
+        emails:
+          pending_email:
+            cancel: Cancelar mudança de e-mail
+            cancel_dialog: "Cancelar a mudança pendente para %{email}? O e-mail atual permanece o mesmo."
         delete:
           heading: Excluir a conta de %{user}
           onsubmit: Tem certeza? Esta ação é irreversível.

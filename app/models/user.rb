@@ -1275,6 +1275,22 @@ class User < ApplicationRecord
   end
   # rubocop:enable Style/OptionHash
 
+  # Drops a pending reconfirmation without touching the current address.
+  # Returns the cancelled address, or nil when nothing was pending. Clears the
+  # confirmation token so the link already emailed cannot finish the change.
+  def cancel_pending_email_change!
+    pending = unconfirmed_email
+    return if pending.blank?
+
+    update_columns(
+      unconfirmed_email: nil,
+      confirmation_token: nil,
+      confirmation_sent_at: nil,
+      updated_at: Time.current,
+    )
+    pending
+  end
+
   protected
 
   # Send emails asynchronously

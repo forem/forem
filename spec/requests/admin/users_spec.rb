@@ -837,6 +837,71 @@ RSpec.describe "/admin/member_manager/users" do
     end
   end
 
+  describe "POST /admin/member_manager/users/:id/cancel_pending_email" do
+    before { Audit::Subscribe.listen(:moderator) }
+    after { Audit::Subscribe.forget(:moderator) }
+
+    let(:user_with_pending_email) do
+      u = create(:user, confirmed_at: Time.current)
+      u.update_columns(
+        unconfirmed_email: "newemail@example.com",
+        confirmation_token: "pending-token",
+        confirmation_sent_at: Time.current,
+      )
+      u
+    end
+
+    it "cancels the pending change, keeps the current email, and invalidates the link", :aggregate_failures do
+      original_email = user_with_pending_email.email
+
+      expect do
+        post cancel_pending_email_admin_user_path(9999)
+      end.to raise_error(ActiveRecord::RecordNotFound)
+
+      expect do
+        post cancel_pending_email_admin_user_path(user_with_pending_email)
+      end.to change(Note, :count).by(1)
+
+      user_with_pending_email.reload
+      expect(user_with_pending_email.email).to eq(original_email)
+      expect(user_with_pending_email.unconfirmed_email).to be_nil
+      expect(user_with_pending_email.confirmation_token).to be_nil
+      expect(user_with_pending_email.confirmed_at).to be_present
+      expect(response).to redirect_to(admin_user_path(user_with_pending_email))
+      expect(flash[:success]).to be_present
+
+      note = user_with_pending_email.notes.last
+      expect(note.reason).to eq("pending_email_cancelled")
+      expect(note.content).to include("newemail@example.com")
+      expect(note.content).to include(original_email)
+      expect(note.author_id).to eq(admin.id)
+
+      log = AuditLog.last
+      expect(log.user_id).to eq(admin.id)
+      expect(log.data).to include(
+        "action" => "cancel_pending_email",
+        "target_user_id" => user_with_pending_email.id,
+        "cancelled_email" => "newemail@example.com",
+      )
+
+      expect(User.confirm_by_token("pending-token").errors[:confirmation_token]).to be_present
+      expect(user_with_pending_email.reload.email).to eq(original_email)
+
+      post cancel_pending_email_admin_user_path(user_with_pending_email)
+      expect(flash[:danger]).to be_present
+    end
+
+    it "cancels via AJAX" do
+      post cancel_pending_email_admin_user_path(user_with_pending_email), xhr: true
+
+      user_with_pending_email.reload
+      expect(user_with_pending_email.email).not_to eq("newemail@example.com")
+      expect(user_with_pending_email.unconfirmed_email).to be_nil
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["result"]).to be_present
+    end
+  end
+
   describe "PATCH admin/users/:id/unlock_access" do
     it "unlocks a locked user account" do
       user.lock_access!

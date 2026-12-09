@@ -238,6 +238,8 @@ pt:
       email_confirm_fail: A confirmação do e-mail falhou.
       pending_email_confirmed: Mudança de e-mail pendente confirmada!
       pending_email_confirm_fail: Nenhuma mudança de e-mail pendente para confirmar.
+      pending_email_cancelled: Mudança de e-mail pendente cancelada.
+      pending_email_cancel_fail: Nenhuma mudança de e-mail pendente para cancelar.
     welcome_controller:
       thread_content: |
         ---

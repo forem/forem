@@ -277,6 +277,8 @@ en:
       email_confirm_fail: Email confirmation failed.
       pending_email_confirmed: Pending email change confirmed!
       pending_email_confirm_fail: No pending email change to confirm.
+      pending_email_cancelled: Pending email change cancelled.
+      pending_email_cancel_fail: No pending email change to cancel.
     welcome_controller:
       thread_content: |
         ---
