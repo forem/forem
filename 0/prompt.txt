@@ -1,0 +1,88 @@
+how can i disable this person's api keys on dev? dev48vb@gmail.com
+
+---
+
+<pasted_content id="539c">
+
+Your DEV.to Reader demo (nextjs-from-zero) - requested fix
+Hi Devanshu,
+
+I'm Jon, and I work on MLH + DEV. Nice work on the TechFromZero series!
+
+We're getting a few complaints from DEV authors about it. The /articles/[id] pages show each post in full, and there's no canonical tag pointing back to the original. Some authors think Google is treating your copies as the originals.
+
+Your robots.txt already disallows /articles/, so the actual SEO harm is probably small. But robots.txt only stops crawling. Google can still list a blocked URL if other sites link to it, and it can't see any tags on a page it isn't allowed to crawl.
+
+We'd like to request that you implement the following fix:
+1. Add an optional canonical prop to components/Layout.tsx and render it in <Head>:
+{canonical && <link rel="canonical" href={canonical} />}
+{canonical && <meta name="robots" content="noindex" />}
+2. Pass the original dev.to URL from pages/articles/[id].tsx:
+<Layout title={article.title} canonical={article.url}>
+3. Remove Disallow: /articles/ from public/robots.txt so Google can actually read the noindex and drop those URLs. Keep the /tag/ and /author/ rules if crawl cost is the concern.
+
+If you'd rather keep crawlers off /articles/ entirely, another option is to show only description plus a "Read on DEV" link instead of the full body_html. That also makes the copies a non-issue.
+
+Thanks, and happy to answer questions!
+
+Jon
+</pasted_content id="539c">
+
+---
+
+<pasted_content id="539c">
+
+tutorial app copying DEV articles – still no canonical or noindex
+Subject: Follow-up: tutorial app copying DEV articles – still no canonical or noindex
+
+Hi DEV team,
+
+I'm following up on my earlier report about the tutorial app that republishes DEV articles via the public API:
+
+https://nextjs-from-zero.vercel.app/
+
+You replied that you had asked its creator to add canonical URLs. Unfortunately, nothing has changed so far. The site has not been redeployed since my first report (the build ID is still the same), and the article pages still have neither a canonical tag nor a noindex tag.
+
+What this caused for me:
+The copy of my article "F# vs C# — Token Efficiency" (https://nextjs-from-zero.vercel.app/articles/3811653) was indexed by Google. Because the copy has no canonical tag, Google treated it as a separate original, and both my Medium original and my DEV cross-post disappeared from Google results for the article title.
+
+To fix this, I had to unpublish the article on DEV so the copy would return a 404, and then use Google's Refresh Outdated Content tool to get the copy (and the app's /tag/fsharp page) removed from Google's index. My DEV article is still unpublished, because republishing it would bring the copy back.
+
+Other authors are affected in the same way. For example, the copy of Ken W Alger's "Views Measure Views" (https://nextjs-from-zero.vercel.app/articles/4783476) also ignores the canonical URL his DEV post sets to his own blog.
+
+Could you please follow up with the app's creator? Either of these would solve the problem for every author:
+- add <meta name="robots" content="noindex"> to the article and tag pages (a tutorial app doesn't need to be indexed), or
+- add a canonical tag using the canonical_url field the DEV API already returns for each article.
+
+If the creator doesn't respond, I'd appreciate knowing whether DEV can take any other steps, for example under the API's terms of use.
+
+Thank you,
+S. Fachmann
+dev.to/it-fach-bereich
+</pasted_content id="539c">
+
+---
+
+and are there any other remediations i can do?
+
+---
+
+yes
+
+---
+
+that email i already sent to the creator 2 months ago and never heard back - fachmann is following up after that because it's still an issue
+
+---
+
+ok open the pr for me on their repo - and help me draft emails to both of them
+
+---
+
+<task-notification>
+<task-id>b5r3tslvq</task-id>
+<tool-use-id>toolu_01QArMHm5SaHU7BDhzQE1h2g</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/171db849-0924-49e6-af7a-2e980301bc1e/tasks/b5r3tslvq.output</output-file>
+<status>failed</status>
+<summary>Background command "Start the app's dev server locally" failed with exit code 144</summary>
+</task-notification>
