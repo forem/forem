@@ -33,11 +33,11 @@ describe('applyApplicationPolicyToggles pack', () => {
     delete window.__foremPolicyTogglesListenerAttached;
   });
 
-  it('toggles visibility on load and re-applies toggles on InstantClick change', async () => {
-    mockGetUserDataAndCsrfTokenSafely.mockResolvedValue({
+  it('toggles visibility on load, InstantClick change, and fresh user data arrival', async () => {
+    mockGetUserDataAndCsrfTokenSafely.mockResolvedValueOnce({
       currentUser: {
         policies: [
-          { dom_class: 'js-policy-comment-create', visible: true },
+          { dom_class: 'js-policy-comment-create', visible: false },
           { dom_class: 'js-policy-article-create', visible: false },
         ],
       },
@@ -46,7 +46,7 @@ describe('applyApplicationPolicyToggles pack', () => {
     await import('../applyApplicationPolicyToggles');
     await Promise.resolve();
 
-    expect(document.getElementById('comment-form-wrapper')).not.toHaveClass(
+    expect(document.getElementById('comment-form-wrapper')).toHaveClass(
       'hidden',
     );
     expect(document.getElementById('create-post-wrapper')).toHaveClass(
@@ -54,9 +54,32 @@ describe('applyApplicationPolicyToggles pack', () => {
     );
     expect(window.InstantClick.on).toHaveBeenCalledTimes(1);
 
+    mockGetUserDataAndCsrfTokenSafely.mockResolvedValueOnce({
+      currentUser: {
+        policies: [
+          { dom_class: 'js-policy-comment-create', visible: true },
+          { dom_class: 'js-policy-article-create', visible: true },
+        ],
+      },
+    });
+    document.dispatchEvent(new CustomEvent('forem:userDataLoaded'));
+    await Promise.resolve();
+
+    expect(document.getElementById('comment-form-wrapper')).not.toHaveClass(
+      'hidden',
+    );
+    expect(document.getElementById('create-post-wrapper')).not.toHaveClass(
+      'hidden',
+    );
+
     document.body.innerHTML = `
       <div class="js-policy-comment-create hidden" id="next-page-comment-form"></div>
     `;
+    mockGetUserDataAndCsrfTokenSafely.mockResolvedValueOnce({
+      currentUser: {
+        policies: [{ dom_class: 'js-policy-comment-create', visible: true }],
+      },
+    });
     await changeListeners[0]();
 
     expect(document.getElementById('next-page-comment-form')).not.toHaveClass(

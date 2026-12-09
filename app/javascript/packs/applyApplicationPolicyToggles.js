@@ -29,7 +29,10 @@ export function applyPolicyToggles() {
 
 applyPolicyToggles();
 
-if (window.InstantClick && !window.__foremPolicyTogglesListenerAttached) {
+if (!window.__foremPolicyTogglesListenerAttached) {
   window.__foremPolicyTogglesListenerAttached = true;
-  window.InstantClick.on('change', applyPolicyToggles);
+  document.addEventListener('forem:userDataLoaded', applyPolicyToggles);
+  if (window.InstantClick) {
+    window.InstantClick.on('change', applyPolicyToggles);
+  }
 }

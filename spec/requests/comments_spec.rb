@@ -783,23 +783,35 @@ RSpec.describe "Comments" do
     end
   end
 
-  describe "comment creation UI visibility when limit_comment_creation_to_admins is enabled" do
+  describe "comment creation UI visibility when limit_comment_creation_to_admins is toggled" do
     let!(:article) { create(:article, user: user, show_comments: true, with_tags: false, with_main_image: false) }
     let!(:existing_comment) { create(:comment, commentable: article, user: user) }
 
-    before do
-      allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
-    end
-
-    it "renders new comment forms and reply buttons with js-policy-comment-create hidden, while leaving edit visible",
+    it "leaves article and comments pages unchanged when limit_comment_creation_to_admins is disabled",
        :aggregate_failures do
       get article.path
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("js-policy-comment-create hidden")
+      expect(response.body).not_to include("js-policy-comment-create")
 
       get "#{article.path}/comments"
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("js-policy-comment-create hidden")
+      expect(response.body).not_to include("js-policy-comment-create")
+    end
+
+    it "hides new comment forms and reply buttons when enabled, while leaving edit visible", :aggregate_failures do
+      allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
+
+      get article.path
+      expect(response).to have_http_status(:ok)
+      article_doc = Nokogiri::HTML(response.body)
+      expect(article_doc.css("div.js-policy-comment-create.hidden form.comment-form")).to be_present
+      expect(article_doc.css("span.js-policy-comment-create.hidden button.toggle-reply-form")).to be_present
+
+      get "#{article.path}/comments"
+      expect(response).to have_http_status(:ok)
+      comments_doc = Nokogiri::HTML(response.body)
+      expect(comments_doc.css("div.js-policy-comment-create.hidden form.comment-form")).to be_present
+      expect(comments_doc.css("span.js-policy-comment-create.hidden button.toggle-reply-form")).to be_present
 
       sign_in user
       get "#{existing_comment.path}/edit"

@@ -1,6 +1,6 @@
 class CommentPolicy < ApplicationPolicy
-  def self.limit_comment_creation_to_admins?
-    Settings::General.limit_comment_creation_to_admins
+  def self.limit_comment_creation_to_admins?(subforem_id: nil)
+    Settings::General.limit_comment_creation_to_admins(subforem_id: subforem_id)
   end
 
   # @param query [Symbol]
@@ -25,7 +25,7 @@ class CommentPolicy < ApplicationPolicy
 
   def create?
     return false if user.spam_or_suspended? || user.comment_suspended?
-    return true unless self.class.limit_comment_creation_to_admins?
+    return true unless comment_creation_limited_to_admins?
 
     user_any_admin?
   end
@@ -59,7 +59,7 @@ class CommentPolicy < ApplicationPolicy
 
   def moderator_create?
     return false if user.spam_or_suspended? || user.comment_suspended?
-    return user_any_admin? if self.class.limit_comment_creation_to_admins?
+    return user_any_admin? if comment_creation_limited_to_admins?
 
     Authorizer.for(user: user).accesses_mod_response_templates?
   end
@@ -119,5 +119,21 @@ class CommentPolicy < ApplicationPolicy
 
   def user_commentable_author?
     record.commentable.present? && record.commentable.user_id == user.id
+  end
+
+  def comment_creation_limited_to_admins?
+    return true if self.class.limit_comment_creation_to_admins?
+
+    target_subforem_id = target_commentable_subforem_id
+    return false unless target_subforem_id && target_subforem_id != RequestStore.store[:subforem_id]
+
+    self.class.limit_comment_creation_to_admins?(subforem_id: target_subforem_id)
+  end
+
+  def target_commentable_subforem_id
+    return unless record.is_a?(Comment)
+
+    commentable = record.commentable
+    commentable.subforem_id if commentable.respond_to?(:subforem_id)
   end
 end

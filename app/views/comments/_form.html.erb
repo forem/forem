@@ -83,7 +83,7 @@
 <% end %>
 <% end %>
 
-<% if @comment.new_record? %>
+<% if @comment.new_record? && CommentPolicy.limit_comment_creation_to_admins? %>
   <%= application_policy_content_tag("div", record: Comment, query: :create?) { comment_form } %>
 <% else %>
   <%= comment_form %>

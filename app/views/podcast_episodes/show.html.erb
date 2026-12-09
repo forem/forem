@@ -104,7 +104,9 @@
                    commentable_type: "PodcastEpisode" %>
         <div class="comment-trees" id="comment-trees-container">
           <% podcast_comment_tree(@episode).each do |comment, sub_comments| %>
-            <% cache ["comment_root_#{user_signed_in?}-#{CommentPolicy.limit_comment_creation_to_admins?}", comment] do %>
+            <% podcast_comment_cache_key = "comment_root_#{user_signed_in?}" %>
+            <% podcast_comment_cache_key = "#{podcast_comment_cache_key}-comments_admin_only" if CommentPolicy.limit_comment_creation_to_admins? %>
+            <% cache [podcast_comment_cache_key, comment] do %>
               <%= nested_comments(tree: { comment => sub_comments }, commentable: @episode, is_view_root: true) %>
             <% end %>
           <% end %>

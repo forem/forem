@@ -238,4 +238,34 @@ RSpec.describe CommentPolicy, type: :policy do
       expect(described_class.new(admin, comment)).to forbid_actions(%i[create new moderator_create])
     end
   end
+
+  context "when target commentable belongs to a subforem with limit_comment_creation_to_admins enabled" do
+    let(:restricted_subforem) { create(:subforem, domain: "restricted-comments.example.com") }
+    let(:open_subforem) { create(:subforem, domain: "open-comments.example.com") }
+    let(:restricted_article) do
+      create(:article, subforem_id: restricted_subforem.id, with_tags: false, with_main_image: false)
+    end
+    let(:target_comment) { build_stubbed(:comment, commentable: restricted_article) }
+
+    around do |example|
+      original_subforem_id = RequestStore.store[:subforem_id]
+      Settings::General.set_limit_comment_creation_to_admins(true, subforem_id: restricted_subforem.id)
+      Settings::General.set_limit_comment_creation_to_admins(false, subforem_id: open_subforem.id)
+      RequestStore.store[:subforem_id] = open_subforem.id
+      example.run
+    ensure
+      RequestStore.store[:subforem_id] = original_subforem_id
+    end
+
+    it "forbids non-admins and permits admins even when posting via an unrestricted subforem", :aggregate_failures do
+      regular_user = create(:user)
+      expect(described_class.new(regular_user, target_comment)).to forbid_actions(%i[create new moderator_create])
+
+      trusted_user = create(:user, :trusted)
+      expect(described_class.new(trusted_user, target_comment)).to forbid_actions(%i[create new moderator_create])
+
+      admin = create(:user, :admin)
+      expect(described_class.new(admin, target_comment)).to permit_actions(%i[create new moderator_create])
+    end
+  end
 end

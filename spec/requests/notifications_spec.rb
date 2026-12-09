@@ -850,6 +850,40 @@ RSpec.describe "NotificationsIndex" do
         expect(response.body).not_to include("reaction-button reacted")
         expect(response.body).not_to include(admin_reply.path)
       end
+
+      it "omits inline reply controls for non-admins and renders them directly for admins when comments are restricted",
+         :aggregate_failures do
+        allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
+
+        author = create(:user)
+        admin_viewer = create(:user, :admin)
+        regular_viewer = create(:user)
+        published_article = create(:article, user: author)
+        commenter = create(:user)
+        comment = create(:comment, user: commenter, commentable: published_article)
+
+        [regular_viewer, admin_viewer].each do |recipient|
+          create(:notification, user: recipient, notifiable: comment, action: nil,
+                                json_data: {
+                                  "user" => Notifications.user_data(commenter),
+                                  "comment" => Notifications.comment_data(comment)
+                                })
+        end
+
+        sign_in regular_viewer
+        get "/notifications"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("toggle-reply-form")
+        expect(response.body).not_to include("comment-form-for-#{comment.id}")
+        sign_out regular_viewer
+
+        sign_in admin_viewer
+        get "/notifications"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("toggle-reply-form")
+        expect(response.body).to include("comment-form-for-#{comment.id}")
+        expect(response.body).not_to include("js-policy-comment-create")
+      end
     end
   end
 end
