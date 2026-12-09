@@ -1,0 +1,18 @@
+app/services/exporter/service.rb
+  h_f968154a99632d 11,20-26,29-49
+spec/mailers/notify_mailer_spec.rb
+  h_f968154a99632d 694,698-707,724
+spec/services/exporter/service_spec.rb
+  h_f968154a99632d 169-171,184,188,204,262,292-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8663a94a816afbbd425d867415b0aef60fbf872e",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
