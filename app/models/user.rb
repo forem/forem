@@ -805,6 +805,10 @@ class User < ApplicationRecord
   #
   # @see #moderator_for_tags_not_cached
   def moderator_for_tags
+    # With roles already loaded (e.g. AsyncInfo), a user holding no Tag-scoped tag_moderator
+    # role moderates nothing, so skip the Redis round-trip (#moderator_for_tags_not_cached is [] too).
+    return [] if roles_loaded_without?("tag_moderator", "Tag")
+
     Rails.cache.fetch("user-#{id}/moderator_for_tags", expires_in: 200.hours) do
       moderator_for_tags_not_cached
     end
@@ -818,6 +822,8 @@ class User < ApplicationRecord
   #
   # @see #moderator_for_subforems_not_cached
   def moderator_for_subforems
+    return [] if roles_loaded_without?("subforem_moderator", "Subforem")
+
     Rails.cache.fetch("user-#{id}/moderator_for_subforems", expires_in: 200.hours) do
       moderator_for_subforems_not_cached
     end
@@ -1278,6 +1284,11 @@ class User < ApplicationRecord
   end
 
   private
+
+  def roles_loaded_without?(role_name, resource_type)
+    association(:roles).loaded? &&
+      roles.none? { |role| role.name == role_name && role.resource_type == resource_type }
+  end
 
   def generate_social_images
     return if previously_new_record?
