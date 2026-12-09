@@ -1,0 +1,88 @@
+app/mailers/notify_mailer.rb
+  h_f968154a99632d 300-306,311,431-461
+app/models/settings/general.rb
+  h_f968154a99632d 6,44-48,50-56
+app/services/exporter/article_images.rb
+  h_f968154a99632d 8-9,13-23,256,263-270,288-291,293,310-316
+app/services/exporter/s3_storage.rb
+  h_f968154a99632d 6-8,77-78,81,133-134,136
+app/services/exporter/service.rb
+  h_f968154a99632d 6-11,19-34,58-59,83-93,124-128,130,144,149-166
+app/services/images/optimizer.rb
+  h_f968154a99632d 5
+app/views/admin/settings/forms/_data_exports.html.erb
+  h_f968154a99632d 18
+app/views/admin/users/show/profile/actions/_export.html.erb
+  h_f968154a99632d 15
+app/views/mailers/notify_mailer/export_email.html.erb
+  h_f968154a99632d 12,14
+app/views/mailers/notify_mailer/export_email.text.erb
+  h_f968154a99632d 7,9
+app/views/users/_account.html.erb
+  h_f968154a99632d 29
+app/workers/export_content_worker.rb
+  h_f968154a99632d 4,14-16
+app/workers/exporter/deliver_export_email_worker.rb
+  h_f968154a99632d 1-20
+config/deploy.yml
+  h_f968154a99632d 37
+config/locales/lib/en.yml
+  h_f968154a99632d 251
+config/locales/lib/fr.yml
+  h_f968154a99632d 251
+config/locales/lib/pt.yml
+  h_f968154a99632d 249
+config/locales/mailers/en.yml
+  h_f968154a99632d 38-46,48
+config/locales/mailers/fr.yml
+  h_f968154a99632d 38-46,48
+config/locales/mailers/pt.yml
+  h_f968154a99632d 38-46,48
+config/locales/views/admin/en.yml
+  h_f968154a99632d 181
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 174
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 39
+config/locales/views/settings/en.yml
+  h_f968154a99632d 33
+config/locales/views/settings/fr.yml
+  h_f968154a99632d 33
+config/locales/views/settings/pt.yml
+  h_f968154a99632d 133
+docs/data_exports.md
+  h_f968154a99632d 1-39
+spec/mailers/notify_mailer_spec.rb
+  h_f968154a99632d 779-813
+spec/models/settings/general_spec.rb
+  h_f968154a99632d 278-279,283-285,295-296
+spec/requests/admin/configs_spec.rb
+  h_f968154a99632d 237-242
+spec/requests/admin/users_spec.rb
+  h_f968154a99632d 859-862
+spec/requests/user/user_settings_spec.rb
+  h_f968154a99632d 333-336
+spec/services/exporter/article_images_spec.rb
+  h_f968154a99632d 280-326
+spec/services/exporter/s3_storage_spec.rb
+  h_f968154a99632d 14-15,21,26,28,30,88,119,153,160,173-182,187,191
+spec/services/exporter/service_spec.rb
+  h_f968154a99632d 167,177,187-198,200-233,250,258,268,273-274,278-296
+spec/services/images/optimizer_spec.rb
+  h_f968154a99632d 28-35
+spec/workers/export_content_worker_spec.rb
+  h_f968154a99632d 40-47
+spec/workers/exporter/deliver_export_email_worker_spec.rb
+  h_f968154a99632d 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b0756df31104b245ffdcecbad543e2ea958ae7ce",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
