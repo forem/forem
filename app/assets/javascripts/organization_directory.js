@@ -150,3 +150,41 @@ if (!customElements.get('org-directory-search')) {
     }
   });
 }
+
+(() => {
+  const directory = document.getElementById('org-directory');
+  if (!directory || directory.dataset.telemetryReady) return;
+  directory.dataset.telemetryReady = 'true';
+
+  const params = () => new URLSearchParams(window.location.search);
+  const context = (search) => ({
+    category: search.get('category') || null,
+    has_query: Boolean(search.get('q')?.trim()),
+  });
+  const search = params();
+  window.ahoy?.track?.('Org directory view', {
+    referrer_host: document.referrer ? new URL(document.referrer).hostname || null : null,
+    status: search.get('status') || 'all',
+    ...context(search),
+  });
+
+  directory.addEventListener('click', (event) => {
+    const link = event.target.closest('a');
+    if (!link) return;
+    const card = link.closest('[data-directory-card]');
+    if (card) {
+      window.ahoy?.track?.('Org directory card click', {
+        slug: link.pathname.slice(1),
+        section: card.closest('.org-dir-section--featured') ? 'featured' : 'more',
+        showcase: card.dataset.showcase === 'true',
+        verified: card.dataset.verified === 'true',
+        ...context(params()),
+      });
+    } else if (link.closest('.org-dir-tabs, .org-dir-pills')) {
+      const kind = link.closest('.org-dir-tabs') ? 'status' : 'category';
+      window.ahoy?.track?.('Org directory filter click', {
+        kind, value: new URL(link.href).searchParams.get(kind) || 'all',
+      });
+    }
+  });
+})();
