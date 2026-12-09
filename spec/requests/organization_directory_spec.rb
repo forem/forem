@@ -24,8 +24,11 @@ RSpec.describe "Organization directory" do
 
       get organization_directory_preview_path(org.slug)
       frame = Nokogiri::HTML.fragment(response.body).at_css("iframe")
-      expect(%w[width height sandbox srcdoc].map { |attribute| frame[attribute] })
-        .to eq(["640", "420", "allow-scripts", "<p>Showcase demo</p>"])
+      expect(%w[width height sandbox].map { |attribute| frame[attribute] })
+        .to eq(%w[640 420 allow-scripts])
+      document = Nokogiri::HTML(frame["srcdoc"])
+      expect(document.at_css("meta[http-equiv='Content-Security-Policy']")["content"]).to include("default-src 'none'")
+      expect(document.at_css("body p").text).to eq("Showcase demo")
     end
 
     it "returns no content for an organization with a page and no Showcase flag" do

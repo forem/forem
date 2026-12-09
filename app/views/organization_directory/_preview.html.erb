@@ -1,5 +1,5 @@
 <% if custom_preview %>
-  <iframe class="org-dir-preview__embed" width="640" height="420" sandbox="allow-scripts" srcdoc="<%= custom_preview.body_html %>" title="<%= org.name %> preview"></iframe>
+  <iframe class="org-dir-preview__embed" width="640" height="420" sandbox="allow-scripts" srcdoc="<%= Pages::EmbedHtmlWrapper.call(custom_preview.body_html.to_s) %>" title="<%= org.name %> preview"></iframe>
 <% else %>
   <% if org.cover_image_url.present? %>
     <%= image_tag org.cover_image_url, alt: "", class: "org-dir-preview__cover" %>

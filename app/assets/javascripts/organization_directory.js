@@ -201,6 +201,7 @@ if (!customElements.get('org-directory-previews')) {
         request?.abort();
         portal.hidden = true;
         portal.classList.remove('is-visible');
+        portal.replaceChildren();
       };
       const scheduleHide = (event) => {
         cancelClose();
@@ -267,12 +268,17 @@ if (!customElements.get('org-directory-previews')) {
             if (!response.ok || response.redirected) return;
             const html = await response.text();
             if (controller.signal.aborted || active !== card) return;
+            if (!html.trim()) return;
             cache.set(url, html);
             await ready;
             if (controller.signal.aborted || active !== card) return;
             show(card, html);
           } catch {
             // Keep the profile link usable and retry on the next hover.
+          } finally {
+            if (request === controller && active === card && card.dataset.previewState === 'loading') {
+              delete card.dataset.previewState;
+            }
           }
         })();
       }, options);
