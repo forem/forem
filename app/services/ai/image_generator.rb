@@ -258,7 +258,7 @@ module Ai
     # @param model [String] The model to call
     # @param retry_count [Integer] Which attempt this is, for the audit log
     # @return [Hash] Parsed API response
-    # @raise [ApiError] for a non-success response
+    # @raise [ApiError] for a non-success response or an error body
     def call_images_api(request_body, model:, retry_count:)
       options[:body] = request_body.to_json
 
@@ -268,17 +268,20 @@ module Ai
         latency_ms = ((Time.now.to_f - start_time) * 1000).to_i
         status_code = response.code
 
-        unless response.success?
-          error_info = response.parsed_response.is_a?(Hash) ? response.parsed_response["error"] : nil
-          error_info = {} unless error_info.is_a?(Hash)
-          error_message = "API Error: #{status_code} - #{error_info['message'] || 'Unknown API Error'}"
+        body_error = response.parsed_response.is_a?(Hash) ? response.parsed_response["error"] : nil
+        # Errors after OpenRouter accepts the request arrive as a 200 whose body holds "error",
+        # with the real status in error.code.
+        if !response.success? || body_error
+          error_info = body_error.is_a?(Hash) ? body_error : {}
+          error_status = error_info["code"].is_a?(Integer) ? error_info["code"] : status_code
+          error_message = "API Error: #{error_status} - #{error_info['message'] || 'Unknown API Error'}"
           error_type = error_info.dig("metadata", "error_type")
         end
 
         log_audit(response, model: model, retry_count: retry_count, latency_ms: latency_ms,
                             status_code: status_code, error_message: error_message)
 
-        raise ApiError.new(error_message, status_code: status_code, error_type: error_type) if error_message
+        raise ApiError.new(error_message, status_code: error_status, error_type: error_type) if error_message
 
         response.parsed_response
       rescue ApiError

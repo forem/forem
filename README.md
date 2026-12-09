@@ -74,7 +74,7 @@ We run on a [Rails](https://rubyonrails.org/) backend, and we are currently tran
 > - **macOS (Homebrew):** `brew install pgvector`
 > - **Linux (Debian/Ubuntu):** `sudo apt install postgresql-15-pgvector` (adjust `15` to match your installed PostgreSQL version), or compile from source following the [pgvector installation guide](https://github.com/pgvector/pgvector#installation).
 >
-> Providing an OpenRouter API key (`OPENROUTER_API_KEY`) to actually generate the embeddings is completely optional; if omitted, the app will continue to function normally without semantic recommendations.
+> Providing an OpenRouter API key (`OPENROUTER_API_KEY`) is optional. If omitted, the app will continue to function normally, but every AI feature is off: semantic recommendations (embeddings), AI spam and moderation checks, summaries and other generated text, decision-model judgments, and image generation.
 
 A more complete overview of our stack is available in [our docs](https://developers.forem.com/technical-overview/stack).
 

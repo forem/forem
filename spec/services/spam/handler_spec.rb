@@ -216,7 +216,8 @@ RSpec.describe Spam::Handler, type: :service do
                         parsed_response: { "error" => {
                           "code" => 403, "message" => "Request blocked by content policy",
                           "metadata" => { "error_type" => "content_policy_violation",
-                                          "provider_code" => "PROHIBITED_CONTENT" }
+                                          "provider_code" => "PROHIBITED_CONTENT",
+                                          "raw" => { promptFeedback: { blockReason: "PROHIBITED_CONTENT" } }.to_json }
                         } })
       end
 
@@ -1119,7 +1120,8 @@ RSpec.describe Spam::Handler, type: :service do
                         parsed_response: { "error" => {
                           "code" => 403, "message" => "Request blocked by content policy",
                           "metadata" => { "error_type" => "content_policy_violation",
-                                          "provider_code" => "PROHIBITED_CONTENT" }
+                                          "provider_code" => "PROHIBITED_CONTENT",
+                                          "raw" => { promptFeedback: { blockReason: "PROHIBITED_CONTENT" } }.to_json }
                         } })
       end
 

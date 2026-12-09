@@ -14,6 +14,7 @@ RSpec.describe Ai::Base do
     let(:model) { "google/gemini-3.1-pro-preview" }
     let(:client) { described_class.new(api_key: api_key, model: model) }
     let(:prompt) { "Hello world" }
+    let(:prompt_block_raw) { { "promptFeedback" => { "blockReason" => "PROHIBITED_CONTENT" } }.to_json }
     let(:mock_response) do
       instance_double(HTTParty::Response,
                       success?: true, code: 200,
@@ -61,20 +62,40 @@ RSpec.describe Ai::Base do
       expect(audit.error_message).to be_nil
     end
 
-    def policy_block(provider_code)
+    def policy_block(provider_code, raw: nil, http_status: 403)
+      metadata = { "error_type" => "content_policy_violation", "provider_code" => provider_code, "raw" => raw }
       instance_double(HTTParty::Response,
-                      success?: false, code: 403,
+                      success?: http_status < 300, code: http_status,
                       parsed_response: { "error" => {
-                        "code" => 403, "message" => "Request blocked by content policy",
-                        "metadata" => { "error_type" => "content_policy_violation", "provider_code" => provider_code }
+                        "code" => 403, "message" => "Request blocked by content policy", "metadata" => metadata.compact
                       } })
     end
 
     context "when Gemini blocks the prompt as PROHIBITED_CONTENT" do
-      let(:mock_response) { policy_block("PROHIBITED_CONTENT") }
+      let(:mock_response) { policy_block("PROHIBITED_CONTENT", raw: prompt_block_raw) }
 
       it "raises ProhibitedContentError" do
         expect { client.call(prompt) }.to raise_error(described_class::ProhibitedContentError)
+      end
+    end
+
+    context "when the prompt block arrives in a 200 error body" do
+      let(:mock_response) { policy_block("PROHIBITED_CONTENT", raw: prompt_block_raw, http_status: 200) }
+
+      it "raises ProhibitedContentError" do
+        expect { client.call(prompt) }.to raise_error(described_class::ProhibitedContentError)
+      end
+    end
+
+    context "when only Gemini's output was blocked as PROHIBITED_CONTENT" do
+      let(:mock_response) do
+        output_block_raw = { "candidates" => [{ "finishReason" => "PROHIBITED_CONTENT" }] }.to_json
+        policy_block("PROHIBITED_CONTENT", raw: output_block_raw)
+      end
+
+      it "raises an ordinary API error, not ProhibitedContentError" do
+        expect { client.call(prompt) }
+          .to raise_error(RuntimeError, "API Error: 403 - Request blocked by content policy")
       end
     end
 
@@ -84,6 +105,33 @@ RSpec.describe Ai::Base do
       it "raises an ordinary API error, not ProhibitedContentError" do
         expect { client.call(prompt) }
           .to raise_error(RuntimeError, "API Error: 403 - Request blocked by content policy")
+      end
+    end
+
+    context "when a 200 body holds only an error" do
+      let(:mock_response) do
+        instance_double(HTTParty::Response,
+                        success?: true, code: 200,
+                        parsed_response: { "error" => { "code" => 502, "message" => "Upstream died" } })
+      end
+
+      it "raises the embedded error with its status" do
+        expect { client.call(prompt) }.to raise_error(RuntimeError, "API Error: 502 - Upstream died")
+      end
+    end
+
+    context "when the generation failed partway" do
+      let(:mock_response) do
+        instance_double(HTTParty::Response,
+                        success?: true, code: 200,
+                        parsed_response: { "choices" => [{ "finish_reason" => "error",
+                                                           "error" => { "message" => "Provider disconnected" },
+                                                           "message" => { "content" => "A partial sum" } }] })
+      end
+
+      it "raises instead of returning the partial content" do
+        expect { client.call(prompt) }
+          .to raise_error(RuntimeError, "API Error: generation failed - Provider disconnected")
       end
     end
 

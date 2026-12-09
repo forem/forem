@@ -12,8 +12,8 @@
       <p class="crayons-field__description mb-4">
         Choose the model that powers each AI function. "Default" keeps the function's built-in Gemini behavior.
         Gemini Decision and TypeSafe Jev are offered only for judgment functions (yes/no decisions, picking from a known
-        set, or scoring on a scale), where they return calibrated probabilities instead of generated text. Every model
-        is called through OpenRouter; if its API key is missing, the function falls back to its default.
+        set, or scoring on a scale), where they return calibrated probabilities instead of generated text. Every model,
+        defaults included, is called through OpenRouter, so no AI function runs without <code>OPENROUTER_API_KEY</code>.
       </p>
 
       <ul class="mb-4">

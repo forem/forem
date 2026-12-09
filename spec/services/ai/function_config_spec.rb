@@ -21,7 +21,7 @@ RSpec.describe Ai::FunctionConfig do
       expect(selection).to be_jev
       expect(selection).to be_decision
       expect(selection).not_to be_gemini_decision
-      expect(selection.model).to eq("~typesafe/jev-latest")
+      expect(selection.model).to eq(Ai::TypeSafe::Client::DEFAULT_MODEL)
       expect(selection.decision_client).to be_a(Ai::TypeSafe::Client)
     end
 

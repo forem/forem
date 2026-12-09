@@ -97,9 +97,11 @@ module Ai
     end
 
     def handle_response(response)
-      raise_api_error(response) unless response.success?
-
       parsed_response = response.parsed_response
+      # Errors after OpenRouter accepts the request arrive as a 200 whose body holds only "error".
+      body_error = parsed_response.is_a?(Hash) && parsed_response["error"]
+      raise_api_error(response) if !response.success? || body_error
+
       unless parsed_response.is_a?(Hash) && parsed_response.key?("choices")
         raise 'Malformed response: "choices" key not found.'
       end
@@ -107,25 +109,44 @@ module Ai
       choice = parsed_response["choices"].first
       raise "No choices received from the API." unless choice
 
+      # A generation that failed partway can still carry partial content; never return it as a reply.
+      if choice["error"] || choice["finish_reason"] == "error"
+        message = choice["error"].is_a?(Hash) ? choice["error"]["message"] : choice["error"]
+        raise "API Error: generation failed - #{message || 'Unknown API Error'}"
+      end
+
       choice.dig("message", "content")
     end
 
     def raise_api_error(response)
       parsed = response.parsed_response
-      error_info = (parsed.is_a?(Hash) && parsed["error"]) || { "message" => "Unknown API Error" }
+      error_info = parsed.is_a?(Hash) ? parsed["error"] : nil
+      unless error_info.is_a?(Hash)
+        error_info = { "message" => error_info.is_a?(String) ? error_info : "Unknown API Error" }
+      end
       raise ProhibitedContentError, "Gemini blocked the prompt as PROHIBITED_CONTENT" if prohibited_content?(error_info)
 
-      raise "API Error: #{response.code} - #{error_info['message']}"
+      # On a 200 error body, error.code carries the real status.
+      code = error_info["code"].is_a?(Integer) ? error_info["code"] : response.code
+      raise "API Error: #{code} - #{error_info['message']}"
     end
 
     # OpenRouter reports every policy block as a 403 content_policy_violation and keeps Google's
-    # own reason in metadata.provider_code and metadata.raw. Only a PROHIBITED_CONTENT block means
-    # the input itself was prohibited; SAFETY and other blocks stay ordinary errors, as before.
+    # verbatim response in metadata.raw. Only a prompt-level block (promptFeedback.blockReason) says
+    # the input itself was prohibited. PROHIBITED_CONTENT is also a candidate finishReason, which is
+    # about Gemini's own output, so provider_code alone is not enough. SAFETY and other blocks stay
+    # ordinary errors.
     def prohibited_content?(error_info)
       metadata = error_info["metadata"]
       return false unless metadata.is_a?(Hash) && metadata["error_type"] == "content_policy_violation"
 
-      [metadata["provider_code"], metadata["raw"]].to_s.include?("PROHIBITED_CONTENT")
+      raw = metadata["raw"]
+      raw = JSON.parse(raw) if raw.is_a?(String)
+      Array.wrap(raw).any? do |body|
+        body.is_a?(Hash) && body.dig("promptFeedback", "blockReason") == "PROHIBITED_CONTENT"
+      end
+    rescue JSON::ParserError
+      false
     end
   end
 end

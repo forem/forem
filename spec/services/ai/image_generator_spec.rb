@@ -15,6 +15,12 @@ RSpec.describe Ai::ImageGenerator do
   end
   let(:uploaded_url) { "https://example.com/uploads/generated_image.png" }
 
+  # Keep expectations independent of OPENROUTER_IMAGE_MODEL / OPENROUTER_IMAGE_FALLBACK_MODEL overrides.
+  before do
+    stub_const("#{described_class}::IMAGE_MODEL", "google/gemini-nano-banana-2.1")
+    stub_const("#{described_class}::IMAGE_FALLBACK_MODEL", "google/gemini-3.1-flash-lite-image")
+  end
+
   def stub_uploader
     uploader = instance_double(ArticleImageUploader, url: uploaded_url)
     allow(ArticleImageUploader).to receive(:new).and_return(uploader)
@@ -234,6 +240,26 @@ RSpec.describe Ai::ImageGenerator do
         expect(generator.failure_reason).to eq(:refused)
         expect(WebMock).not_to have_requested(:post, endpoint).with(fallback)
       end
+    end
+
+    it "treats a refusal in a 200 error body as refused, without retrying" do
+      stub_request(:post, endpoint).with(primary)
+        .to_return(status: 200, body: policy_error("content_policy_violation"), headers: json_headers)
+      stub_request(:post, endpoint).with(fallback)
+
+      expect(generator.generate).to be_nil
+      expect(generator.failure_reason).to eq(:refused)
+      expect(WebMock).not_to have_requested(:post, endpoint).with(fallback)
+      expect(AiAudit.last.error_message).to eq("API Error: 403 - Request blocked")
+    end
+
+    it "retries on the fallback model after a retryable error in a 200 body" do
+      stub_request(:post, endpoint).with(primary)
+        .to_return(status: 200, body: { error: { code: 503, message: "Overloaded" } }.to_json, headers: json_headers)
+      stub_request(:post, endpoint).with(fallback)
+        .to_return(status: 200, body: mock_api_response.to_json, headers: json_headers)
+
+      expect(generator.generate.url).to eq(uploaded_url)
     end
 
     it "does not retry a non-retryable API error" do
