@@ -835,6 +835,28 @@ RSpec.describe "/admin/member_manager/users" do
         expect(response.parsed_body["result"]).to be_present
       end
     end
+
+    it "does not apply an address cleared after the row was loaded", :aggregate_failures do
+      original_email = user_with_pending_email.email
+
+      allow(User).to receive(:find).and_wrap_original do |method, *args|
+        record = method.call(*args)
+        next record unless record.id == user_with_pending_email.id
+
+        allow(record).to receive(:lock!).and_wrap_original do |lock, *lock_args|
+          lock.call(*lock_args)
+          record.update_columns(unconfirmed_email: nil, confirmation_token: nil)
+          record.reload
+        end
+        record
+      end
+
+      post confirm_pending_email_admin_user_path(user_with_pending_email)
+
+      expect(user_with_pending_email.reload.email).to eq(original_email)
+      expect(user_with_pending_email.unconfirmed_email).to be_nil
+      expect(flash[:danger]).to be_present
+    end
   end
 
   describe "POST /admin/member_manager/users/:id/cancel_pending_email" do
