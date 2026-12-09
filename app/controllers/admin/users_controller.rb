@@ -663,10 +663,19 @@ new_email = user_params[:email].to_s.strip.presence
 
     def confirm_pending_email
       @user = User.find(params[:id])
-      old_email = @user.email
-      new_email = @user.unconfirmed_email
+      old_email = nil
+      new_email = nil
+      # Same row lock as cancel, re-read inside it, so a cancel that won the
+      # race cannot have its address applied afterwards.
+      confirmed = @user.with_lock do
+        old_email = @user.email
+        new_email = @user.unconfirmed_email
+        next false if new_email.blank?
 
-      if new_email.present? && @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+        @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+      end
+
+      if confirmed
         # update_columns bypasses the Trackable after_commit, so tell the
         # DEV -> Core sync about the swapped address explicitly.
         @user.track!("user_updated")

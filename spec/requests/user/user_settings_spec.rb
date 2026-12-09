@@ -507,6 +507,7 @@ RSpec.describe "UserSettings" do
 
         expect(response.body).to include(I18n.t("views.settings.cancel_email_change"))
         expect(response.body).to include(pending_email)
+        expect(response.body).to include("return confirm(")
       end
 
       it "clears the pending address and invalidates the emailed link without changing the current email",

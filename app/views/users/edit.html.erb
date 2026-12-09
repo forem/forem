@@ -74,7 +74,7 @@
                         cancel_email_change_path,
                         method: :delete,
                         class: "c-btn c-btn--secondary mt-3",
-                        form: { data: { confirm: t("views.settings.cancel_email_change_confirm", email: @user.unconfirmed_email) } } %>
+                        form: { onsubmit: "return confirm('#{j t('views.settings.cancel_email_change_confirm', email: @user.unconfirmed_email)}');" } %>
         </div>
       <% end %>
 
