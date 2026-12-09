@@ -68,6 +68,7 @@ class PageViewRollup
 
   def rollup_hour(start_hour, end_hour)
     inserted_ids = nil
+    affected_article_ids = []
 
     relation.transaction do
       # Serialize concurrent rollups for the same hour so two runs cannot
@@ -106,9 +107,9 @@ class PageViewRollup
 
       inserted_ids = relation.insert_all!(rows, returning: :id).rows.flatten
       relation.where(id: ids_to_delete).delete_all
+      affected_article_ids = groups.map(&:first).compact.uniq
     end
 
-    affected_article_ids = groups.map(&:first).compact.uniq
     affected_article_ids.each { |article_id| Articles::UpdateArticleActivityWorker.perform_async(article_id) }
 
     relation.where(id: inserted_ids).to_a
