@@ -16,7 +16,7 @@ fr:
     all: "Toutes"
     showcase: "Vitrine"
     verified: "Vérifiées"
-    search: "Rechercher une organisation"
+    search: "Rechercher une organisation..."
     empty: "Aucune organisation correspondante"
     reset: "Effacer les filtres"
     status: "Statut"

@@ -16,7 +16,7 @@ en:
     all: "All"
     showcase: "Showcase"
     verified: "Verified"
-    search: "Search organizations"
+    search: "Search organizations..."
     empty: "No organizations match"
     reset: "Clear filters"
     status: "Organization status"
