@@ -119,5 +119,181 @@ RSpec.describe Exporter::Service, type: :service do
         expect(user.exported_at).to eq(Time.current)
       end
     end
+
+    context "when include_images is true" do
+      let(:png_bytes) { "\x89PNG\r\n\x1a\nPNGDATA".b }
+      let(:image_url) { "https://img.example/post-pic.png" }
+      let!(:article_with_image) do
+        art = create(:article, user: user, main_image: nil)
+        art.update_column(:processed_html, "<p><img src='#{image_url}'></p>")
+        art
+      end
+
+      before do
+        allow(Addrinfo).to receive(:getaddrinfo).and_call_original
+        allow(Addrinfo).to receive(:getaddrinfo)
+          .with("img.example", nil, nil, :STREAM)
+          .and_return([instance_double(Addrinfo, ip_address: "203.0.113.10")])
+        stub_request(:get, image_url)
+          .to_return(status: 200, body: png_bytes, headers: { "Content-Type" => "image/png" })
+      end
+
+      it "bundles downloaded images and manifest without mutating articles.json when S3 is disabled",
+         :aggregate_failures do
+        allow(Exporter::S3Storage).to receive(:enabled?).and_return(false)
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true)
+        exports = extract_zipped_exports(zipped_exports)
+
+        expect(exports.keys).to contain_exactly(
+          "articles.json",
+          "comments.json",
+          "images/0001-post-pic.png",
+          "images/manifest.json",
+        )
+        expect(exports["images/0001-post-pic.png"]).to eq(png_bytes)
+
+        exported_article = JSON.parse(exports["articles.json"]).detect { |a| a["slug"] == article_with_image.slug }
+        expect(exported_article["processed_html"]).to include(image_url)
+
+        mail = ActionMailer::Base.deliveries.last
+        expect(mail.attachments.size).to eq(1)
+        expect(mail.text_part.body.to_s).to include("1 post image was included")
+      ensure
+        zipped_exports&.close!
+      end
+
+      it "uploads to S3, schedules cleanup, and enqueues DeliverExportEmailWorker when S3 is enabled",
+         :aggregate_failures do
+        s3_key = Exporter::S3Storage.generate_key(user.id, "devto-export-#{Date.current.iso8601}.zip")
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: true,
+          generate_key: s3_key,
+          upload: s3_key,
+          default_ttl: 7.days.to_i,
+        )
+        allow(Exporter::DeleteExportFileWorker).to receive(:perform_in)
+        allow(Exporter::DeliverExportEmailWorker).to receive(:perform_async)
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true)
+
+        expect(Exporter::S3Storage).to have_received(:upload).with(
+          zipped_exports,
+          s3_key: s3_key,
+          filename: "devto-export-#{Date.current.iso8601}.zip",
+        )
+        expect(Exporter::DeleteExportFileWorker).to have_received(:perform_in)
+          .with(7.days.to_i + Exporter::S3Storage::CLEANUP_GRACE_PERIOD, s3_key)
+        expect(Exporter::DeliverExportEmailWorker).to have_received(:perform_async).with(
+          user.email,
+          s3_key,
+          7.days.to_i,
+          a_hash_including("downloaded_count" => 1, "limit_reached" => false),
+        )
+        expect(ActionMailer::Base.deliveries).to be_empty
+      ensure
+        zipped_exports&.close!
+      end
+
+      it "deletes the uploaded S3 object if scheduling cleanup or delivery fails", :aggregate_failures do
+        s3_key = Exporter::S3Storage.generate_key(user.id, "devto-export-#{Date.current.iso8601}.zip")
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: true,
+          generate_key: s3_key,
+          upload: s3_key,
+          default_ttl: 7.days.to_i,
+        )
+        allow(Exporter::S3Storage).to receive(:delete)
+        allow(Exporter::DeleteExportFileWorker).to receive(:perform_in).and_raise(Redis::CannotConnectError)
+
+        service = valid_instance(user)
+        expect { service.export(user.email, include_images: true) }.to raise_error(Redis::CannotConnectError)
+        expect(Exporter::S3Storage).to have_received(:delete).with(s3_key)
+      end
+
+      it "caps image downloads to email_attachment_max_bytes when S3 is disabled", :aggregate_failures do
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: false,
+          email_attachment_max_bytes: described_class::EMAIL_ATTACHMENT_OVERHEAD_BYTES + 10.kilobytes,
+        )
+        large_image_bytes = "X" * 20.kilobytes
+        stub_request(:get, image_url)
+          .to_return(status: 200, body: large_image_bytes, headers: { "Content-Type" => "image/png" })
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true)
+        exports = extract_zipped_exports(zipped_exports)
+
+        manifest = JSON.parse(exports["images/manifest.json"])
+        expect(manifest["limit_reached"]).to be(true)
+        expect(manifest["downloaded_count"]).to eq(0)
+        expect(manifest["skipped_size_limit_count"]).to eq(1)
+        expect(zipped_exports.size).to be <= Exporter::S3Storage.email_attachment_max_bytes
+      ensure
+        zipped_exports&.close!
+      end
+
+      it "reports limit-reached details in the email when images exceed the configured cap", :aggregate_failures do
+        allow(Exporter::S3Storage).to receive(:enabled?).and_return(false)
+
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email, include_images: true, config: { images: { max_bytes: 4 } })
+        exports = extract_zipped_exports(zipped_exports)
+
+        manifest = JSON.parse(exports["images/manifest.json"])
+        expect(manifest["limit_reached"]).to be(true)
+        expect(manifest["skipped_size_limit_count"]).to eq(1)
+
+        mail = ActionMailer::Base.deliveries.last
+        expect(mail.text_part.body.to_s).to include("No post images were included in your export")
+        expect(mail.text_part.body.to_s).to include("1 additional image was skipped")
+      ensure
+        zipped_exports&.close!
+      end
+    end
+
+    context "when include_images is false and the archive exceeds the email attachment threshold" do
+      it "uploads to S3 and enqueues DeliverExportEmailWorker when S3 is enabled", :aggregate_failures do
+        s3_key = Exporter::S3Storage.generate_key(article.user.id, "devto-export-#{Date.current.iso8601}.zip")
+        allow(Exporter::S3Storage).to receive_messages(
+          enabled?: true,
+          email_attachment_max_bytes: 1,
+          generate_key: s3_key,
+          upload: s3_key,
+          default_ttl: 7.days.to_i,
+        )
+        allow(Exporter::DeleteExportFileWorker).to receive(:perform_in)
+        allow(Exporter::DeliverExportEmailWorker).to receive(:perform_async)
+
+        service = valid_instance(article.user)
+        zipped_exports = service.export(article.user.email)
+
+        expect(Exporter::DeliverExportEmailWorker).to have_received(:perform_async)
+          .with(article.user.email, s3_key, 7.days.to_i, nil)
+      ensure
+        zipped_exports&.close!
+      end
+
+      it "raises ArchiveTooLargeError instead of attaching when S3 is disabled" do
+        allow(Exporter::S3Storage).to receive_messages(enabled?: false, email_attachment_max_bytes: 1)
+
+        service = valid_instance(article.user)
+        expect { service.export(article.user.email) }.to raise_error(described_class::ArchiveTooLargeError)
+        expect(ActionMailer::Base.deliveries).to be_empty
+      end
+    end
+  end
+
+  describe ".effective_image_limit_mb" do
+    it "returns Settings::General.export_images_max_size_mb when S3 is enabled and attachment cap otherwise",
+       :aggregate_failures do
+      allow(Exporter::S3Storage).to receive(:enabled?).and_return(true)
+      expect(described_class.effective_image_limit_mb).to eq(500)
+
+      allow(Exporter::S3Storage).to receive_messages(enabled?: false, email_attachment_max_bytes: 5.megabytes)
+      expect(described_class.effective_image_limit_mb).to eq(5)
+    end
   end
 end

@@ -51,7 +51,12 @@ class UsersController < ApplicationController
       notice = I18n.t("users_controller.updated_profile")
       if @user.export_requested?
         notice += I18n.t("users_controller.send_export")
-        ExportContentWorker.perform_async(@user.id, @user.email)
+        include_images = ActiveModel::Type::Boolean.new.cast(params.dig(:user, :export_include_images)) || false
+        if include_images
+          ExportContentWorker.perform_async(@user.id, @user.email, true)
+        else
+          ExportContentWorker.perform_async(@user.id, @user.email)
+        end
       end
       if @user.setting.experience_level.present?
         cookies.permanent[:user_experience_level] = @user.setting.experience_level.to_s

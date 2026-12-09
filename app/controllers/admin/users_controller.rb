@@ -367,7 +367,8 @@ new_email = user_params[:email].to_s.strip.presence
 
     def export_data
       user = User.find(params[:id])
-      send_to_admin = params[:send_to_admin].to_boolean
+      send_to_admin = params[:send_to_admin].to_s.to_boolean
+      include_images = ActiveModel::Type::Boolean.new.cast(params[:include_images]) || false
       if send_to_admin
         email = ::ForemInstance.contact_email
         receiver = "admin"
@@ -375,7 +376,11 @@ new_email = user_params[:email].to_s.strip.presence
         email = user.email
         receiver = "user"
       end
-      ExportContentWorker.perform_async(user.id, email)
+      if include_images
+        ExportContentWorker.perform_async(user.id, email, true)
+      else
+        ExportContentWorker.perform_async(user.id, email)
+      end
       flash[:success] = I18n.t("admin.users_controller.exported", receiver: receiver)
       redirect_to admin_user_path(params[:id])
     end

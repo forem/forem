@@ -247,6 +247,8 @@ en:
             description: Maximum time in milliseconds to wait for an external decision API response before failing open (25-2000ms; 150ms recommended).
           agent_pages_external_provider_name:
             description: Optional identifier emitted in X-Forem-Agent-Ad-Source response headers when an external decision provider serves an ad.
+          export_images_max_size_mb:
+            description: Maximum total size (in MB, 1–2048) of post images downloaded and bundled when a user or admin opts to include post images in a data export. Defaults to 500 MB (requires a private AWS_EXPORTS_BUCKET_NAME for bundles larger than email attachment limits).
           video:
             description: Secret key used to allow AWS video encoding through the VideoStatesController
         rate_limit:

@@ -211,6 +211,10 @@ module Constants
           agent_pages_external_provider_name: {
             description: I18n.t("lib.constants.settings.general.agent_pages_external_provider_name.description"),
             placeholder: "partner"
+          },
+          export_images_max_size_mb: {
+            description: I18n.t("lib.constants.settings.general.export_images_max_size_mb.description"),
+            placeholder: ::Settings::General::DEFAULT_EXPORT_IMAGES_MAX_SIZE_MB.to_s
           }
         }
       end

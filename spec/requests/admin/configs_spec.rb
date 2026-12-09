@@ -218,6 +218,31 @@ RSpec.describe "/admin/customization/config" do
         end
       end
 
+      describe "Data Exports" do
+        it "updates export_images_max_size_mb and rejects invalid values", :aggregate_failures do
+          get admin_config_path
+          expect(response.body).to include("settings_general[export_images_max_size_mb]")
+
+          post admin_settings_general_settings_path, params: {
+            settings_general: { export_images_max_size_mb: "250" }
+          }
+          expect(response).to have_http_status(:ok)
+          expect(Settings::General.export_images_max_size_mb).to eq(250)
+
+          post admin_settings_general_settings_path, params: {
+            settings_general: { export_images_max_size_mb: "0" }
+          }
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(Settings::General.export_images_max_size_mb).to eq(250)
+
+          post admin_settings_general_settings_path, params: {
+            settings_general: { export_images_max_size_mb: (Settings::General::MAX_EXPORT_IMAGES_MAX_SIZE_MB + 1).to_s }
+          }
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(Settings::General.export_images_max_size_mb).to eq(250)
+        end
+      end
+
       describe "Mascot" do
         it "updates mascot_user_id and mascot_image_url", :aggregate_failures do
           default_image_url = Settings::General.get_default(:mascot_image_url)
