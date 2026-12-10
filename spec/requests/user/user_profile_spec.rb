@@ -16,48 +16,30 @@ RSpec.describe "UserProfiles" do
   end
 
   describe "GET /:username" do
-    it "renders the user profile page without noindex or feed link when there are no stories", :aggregate_failures do
-      get "/#{user.username}"
-      expect(response.body).to include(CGI.escapeHTML(user.name), "More info about @#{user.username}")
-      expect(response.body).not_to include('<meta name="robots" content="noindex">', "/feed/#{user.username}")
+    it "displays full_post articles of any score and excludes status articles when signed in",
+       :aggregate_failures do
+      create(:article, user: user, title: "Super Article", published: true, type_of: "full_post")
+      create(:article, user: user, score: -500, title: "Spam Article", published: true, type_of: "full_post")
+      Article.create(
+        user: user, title: "Status Update", published: true, type_of: "status", body_markdown: "", main_image: "",
+      )
+
+      sign_in current_user
+      get user.path
+      expect(response.body).to include("Super Article", "Spam Article")
+      expect(response.body).not_to include("Status Update")
     end
 
-    it "renders pins if any" do
+    it "renders published pins, excludes unpublished pins, shows RSS feed link, and counts published articles once",
+       :aggregate_failures do
       last_article = create(:article, user_id: user.id, with_tags: false)
       create(:profile_pin, pinnable: last_article, profile: user)
-      get "/#{user.username}"
-      expect(response.body).to include "Pinned"
-    end
-
-    it "does not render unpublished pinned stories" do
       unpublished_article = create(
         :article, user: user, published: false, published_at: nil, title: "Unpublished Pinned Story", with_tags: false
       )
       create(:profile_pin, pinnable: unpublished_article, profile: user)
-
-      get "/#{user.username}"
-
-      expect(response.body).not_to include("Unpublished Pinned Story")
-    end
-
-    context "when user has full_post and status articles" do
-      before do
-        create(:article, user: user, title: "Super Article", published: true, type_of: "full_post")
-        Article.create(
-          user: user, title: "Status Update", published: true, type_of: "status", body_markdown: "", main_image: "",
-        )
-      end
-
-      it "displays only 'full_post' articles and excludes 'status' articles", :aggregate_failures do
-        sign_in current_user
-        get user.path
-        expect(response.body).to include("Super Article")
-        expect(response.body).not_to include("Status Update")
-      end
-    end
-
-    it "counts the user's published articles once for the sidebar stats", :aggregate_failures do
       create(:article, user: user)
+
       published_count_queries = []
       callback = lambda do |*, payload|
         sql = payload[:sql]
@@ -72,23 +54,9 @@ RSpec.describe "UserProfiles" do
         get "/#{user.username}"
       end
 
-      expect(response.body).to include("1 post published")
+      expect(response.body).to include("Pinned", "/feed/#{user.username}", "2 posts published")
+      expect(response.body).not_to include("Unpublished Pinned Story")
       expect(published_count_queries.size).to eq(1)
-    end
-
-    it "skips badge_achievements queries when user has no badges", :aggregate_failures do
-      badge_queries = []
-      callback = lambda do |*, payload|
-        sql = payload[:sql]
-        badge_queries << sql if sql.include?('"badge_achievements"') || sql.include?('"badges"')
-      end
-
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get "/#{user.username}"
-      end
-
-      expect(response).to have_http_status(:ok)
-      expect(badge_queries).to be_empty
     end
 
     it "loads minimal badge_achievements columns on fragment cache miss and skips on cache hit",
@@ -129,31 +97,19 @@ RSpec.describe "UserProfiles" do
       ActionController::Base.cache_store = original_cache_store
     end
 
-    it "does not render pins if they don't exist" do
-      get "/#{user.username}?i=i" # Pinned will still be present in layout file, but not the "internal" version
-      expect(response.body).not_to include "Pinned"
-    end
-
-    it "renders profile page of user after changed username and tags redirect with Surrogate-Key" do
+    it "redirects single, double, and reverted username changes with Surrogate-Key headers", :aggregate_failures do
       old_username = user.username
       user.update_columns(username: "new_username_yo_#{rand(10_000)}", old_username: old_username,
                           old_old_username: user.old_username)
       get "/#{old_username}"
       expect(response).to redirect_to("/#{user.username}")
       expect(response.headers["Surrogate-Key"]).to eq(user.profile_cache_keys.join(" "))
-    end
 
-    it "renders profile page of user after two changed usernames" do
-      old_username = user.username
-      user.update_columns(username: "new_hotness_#{rand(10_000)}", old_username: old_username,
-                          old_old_username: user.old_username)
       user.update_columns(username: "new_new_username_#{rand(10_000)}", old_username: user.username,
                           old_old_username: user.old_username)
       get "/#{old_username}"
       expect(response).to redirect_to("/#{user.username}")
-    end
 
-    it "serves the original profile URL and redirects the temporary username after reverting A -> B -> A" do
       original_username = user.username
       temp_username = "#{original_username}_dev"
       Users::Update.call(user, user: { username: temp_username })
@@ -166,44 +122,41 @@ RSpec.describe "UserProfiles" do
       expect(response).to have_http_status(:ok)
     end
 
-    it "renders rss feed link if any stories" do
-      create(:article, user_id: user.id, with_tags: false)
-
-      get "/#{user.username}"
-      expect(response.body).to include("/feed/#{user.username}")
-    end
-
-    it "renders sidebar profile field elements in sidebar" do
+    it "renders an empty profile with sidebar fields, orgs, header icons, no noindex/feed/pins, and no badge queries",
+       :aggregate_failures do
       create(:profile_field, label: "whoaaaa", display_area: "left_sidebar")
-      get "/#{user.username}"
+      accepted_organization = create(:organization, name: "Accepted Org")
+      pending_organization = create(:organization, name: "Pending Org")
+      create(:organization_membership, user: user, organization: pending_organization, type_of_user: "pending")
+      create(:organization_membership, user: user, organization: accepted_organization, type_of_user: "member")
+      user.profile.update(location: "hawaii")
+
+      badge_queries = []
+      callback = lambda do |*, payload|
+        sql = payload[:sql]
+        badge_queries << sql if sql.include?('"badge_achievements"') || sql.include?('"badges"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get "/#{user.username}"
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(CGI.escapeHTML(user.name), "More info about @#{user.username}")
+      expect(response.body).not_to include('<meta name="robots" content="noindex">', "/feed/#{user.username}")
+      expect(badge_queries).to be_empty
       # Ensure this comes after the start of the sidebar element
       expect(response.body.split("Whoaaaa").first).to include "crayons-layout__sidebar-left"
-    end
-
-    context "when user has organization memberships" do
-      it "does not list pending invitations as organizations on the profile sidebar" do
-        create(:organization_membership, user: user, organization: organization, type_of_user: "pending")
-        get "/#{user.username}"
-        expect(response.body).not_to include(CGI.escapeHTML(organization.name))
-      end
-
-      it "lists accepted organizations on the profile sidebar" do
-        create(:organization_membership, user: user, organization: organization, type_of_user: "member")
-        get "/#{user.username}"
-        expect(response.body).to include(CGI.escapeHTML(organization.name))
-      end
-    end
-
-    it "does not render special display header elements naively" do
-      user.profile.update(location: "hawaii")
-      get "/#{user.username}"
+      expect(response.body).to include(CGI.escapeHTML(accepted_organization.name))
+      expect(response.body).not_to include(CGI.escapeHTML(pending_organization.name))
       # Does not include the word, but does include the SVG
       expect(response.body).not_to include "<p>Location</p>"
       expect(response.body).to include user.profile.location
       expect(response.body).to include "M18.364 17.364L12 23.728l-6.364-6.364a9 9 0 1112.728 0zM12 13a2 2 0 100-4 2 2 0"
-    end
 
-    it "creates profile on the fly if doesn't exist" do
+      get "/#{user.username}?i=i" # Pinned will still be present in layout file, but not the "internal" version
+      expect(response.body).not_to include "Pinned"
+
       user.profile.destroy
       expect(user.reload.profile).to be_nil
       get "/#{user.username}"
@@ -228,38 +181,14 @@ RSpec.describe "UserProfiles" do
       end
     end
 
-    context "when has articles" do
-      before do
-        create(:article, user: user, title: "Super Article", published: true)
-        create(:article, user: user, score: -500, title: "Spam Article", published: true)
-      end
-
-      it "displays articles with good and bad score", :aggregate_failures do
-        sign_in current_user
-        get user.path
-        expect(response.body).to include("Super Article")
-        expect(response.body).to include("Spam Article")
-      end
-    end
-
     context "when organization" do
-      it "renders organization page with noindex and without feed link when org has no articles", :aggregate_failures do
-        get organization.path
-        expect(response.body).to include(CGI.escapeHTML(organization.name), '<meta name="robots" content="noindex">')
-        expect(response.body).not_to include("/feed/#{organization.slug}")
-      end
-
-      it "renders organization users on sidebar" do
+      it "renders a no-article organization with noindex, no feed link, sanitized fields, and sidebar users",
+         :aggregate_failures do
         user_with_image = create(
           :user,
           profile_image: CarrierWave::SanitizedFile.new(Rails.root.join("spec/support/fixtures/images/image1.jpeg")),
         )
         create(:organization_membership, user_id: user_with_image.id, organization_id: organization.id)
-        get organization.path
-        expect(response.body).to include user_with_image.profile_image_url
-      end
-
-      it "renders organization name, email, summary, and location properly encoded", :aggregate_failures do
         organization.update(
           name: "Org & < ' \" 1",
           email: "t&st&mail@example.com",
@@ -267,23 +196,15 @@ RSpec.describe "UserProfiles" do
           location: "123, ave dev & < ' \" &quot; to",
         )
         get organization.path
+        expect(response.body).to include('<meta name="robots" content="noindex">', user_with_image.profile_image_url)
+        expect(response.body).not_to include("/feed/#{organization.slug}")
         expect(response.body).to include(ActionController::Base.helpers.sanitize(organization.name))
         expect(response.body).to include(ActionController::Base.helpers.sanitize(organization.email))
         expect(response.body).to include(ActionController::Base.helpers.sanitize(organization.summary))
         expect(response.body).to include(ActionController::Base.helpers.sanitize(organization.location))
       end
 
-      it "renders rss feed link without noindex or 404 when org has positive-score stories", :aggregate_failures do
-        user.update_column(:score, -1)
-        create(:article, user: user, organization_id: organization.id, score: 4)
-        create(:organization_membership, user_id: user.id, organization_id: organization.id)
-        get organization.path
-        expect(response).to be_successful
-        expect(response.body).to include("/feed/#{organization.slug}")
-        expect(response.body).not_to include('<meta name="robots" content="noindex">')
-      end
-
-      it "applies noindex and signed-out not_found rules for zero or negative total story scores",
+      it "applies noindex, feed link, and signed-out not_found rules based on story and member scores",
          :aggregate_failures do
         article = create(:article, user: user, organization_id: organization.id, score: 0)
         create(:organization_membership, user_id: user.id, organization_id: organization.id)
@@ -299,6 +220,13 @@ RSpec.describe "UserProfiles" do
         user.update_column(:score, -1)
         expect { get organization.path }.to raise_error(ActiveRecord::RecordNotFound)
 
+        article.update_column(:score, 4)
+        get organization.path
+        expect(response).to be_successful
+        expect(response.body).to include("/feed/#{organization.slug}")
+        expect(response.body).not_to include('<meta name="robots" content="noindex">')
+
+        article.update_column(:score, 0)
         sign_in current_user
         get organization.path
         expect(response).to be_successful
@@ -383,70 +311,51 @@ RSpec.describe "UserProfiles" do
       end
     end
 
-    # rubocop:disable RSpec/NestedGroups
     describe "not found and no index behaviour" do
       let(:spam_user) { create(:user, :spam, profile_image: nil) }
       let(:admin_user) { create(:user, :admin, :without_profile, profile_image: nil) }
 
-      it "raises not found for banished users" do
+      it "raises not found for banished and unregistered users", :aggregate_failures do
+        user.update_column(:registered, false)
+        expect { get "/#{user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
+
         banishable_user = create(:user, profile_image: nil)
-        Moderator::BanishUser.call(admin: user, user: banishable_user)
+        Moderator::BanishUser.call(admin: admin_user, user: banishable_user)
         expect { get "/#{banishable_user.reload.old_username}" }.to raise_error(ActiveRecord::RecordNotFound)
         expect { get "/#{banishable_user.reload.username}" }.to raise_error(ActiveRecord::RecordNotFound)
       end
 
-      it "raises not found for spammers with articles for signed out and signed in users", :aggregate_failures do
+      it "raises not found for spammers for signed-out and signed-in viewers, but renders for admins",
+         :aggregate_failures do
         create(:article, user: spam_user, with_tags: false)
         expect { get spam_user.path }.to raise_error(ActiveRecord::RecordNotFound)
 
         sign_in current_user
         expect { get spam_user.path }.to raise_error(ActiveRecord::RecordNotFound)
-      end
 
-      it "renders spammer users for admins", :aggregate_failures do
         sign_in admin_user
         get spam_user.path
         expect(response).to be_successful
         expect(response.body).to include("Spam")
       end
 
-      context "when a user is signed in" do
-        it "does not raise not found for suspended users who have no current content" do
-          sign_in current_user
-
-          suspended_user = create(:user)
-          suspended_user.add_role(:suspended)
-          create(:article, user_id: user.id, published: false, published_at: Date.tomorrow)
-
-          get "/#{suspended_user.username}"
-          expect(response).to be_successful
-        end
-      end
-
-      context "when a user is not signed in" do
-        it "raises not found for suspended users who do not have published content" do
-          suspended_user = create(:user)
-          suspended_user.add_role(:suspended)
-          create(:article, user_id: user.id, published: false, published_at: Date.tomorrow)
-
-          expect { get "/#{suspended_user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
-        end
-      end
-
-      it "renders noindex meta if suspended (and has published content)" do
+      it "gates suspended profiles without published content when signed out and sets noindex once published",
+         :aggregate_failures do
         user.add_role(:suspended)
+        article = create(:article, user_id: user.id, published: false, published_at: Date.tomorrow)
 
-        create(:article, user_id: user.id)
+        expect { get "/#{user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
+
+        sign_in current_user
+        get "/#{user.username}"
+        expect(response).to be_successful
+
+        sign_out current_user
+        article.update_columns(published: true, published_at: 1.minute.ago)
         get "/#{user.username}"
         expect(response.body).to include("<meta name=\"robots\" content=\"noindex\">")
       end
-
-      it "raises not found if user not registered" do
-        user.update_column(:registered, false)
-        expect { get "/#{user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
-      end
     end
-    # rubocop:enable RSpec/NestedGroups
   end
 
   describe "redirect to moderation" do

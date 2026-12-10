@@ -23,13 +23,14 @@ module SegmentedUsers
     def call(user_ids)
       return unless @audience_segment.persisted?
 
-      segmented_users = @audience_segment.segmented_users.where(user_id: user_ids)
-      valid_user_ids = segmented_users.pluck(:user_id)
-      deleted_count = segmented_users.in_batches.delete_all
+      @audience_segment.with_edit_lock do
+        segmented_users = @audience_segment.segmented_users.where(user_id: user_ids)
+        valid_user_ids = segmented_users.pluck(:user_id)
+        deleted_count = segmented_users.in_batches.delete_all
+        @audience_segment.touch if deleted_count.positive?
 
-      @audience_segment.touch if deleted_count.positive?
-
-      Result.new(succeeded: valid_user_ids, failed: user_ids - valid_user_ids)
+        Result.new(succeeded: valid_user_ids, failed: user_ids - valid_user_ids)
+      end
     end
   end
 end

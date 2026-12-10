@@ -1661,7 +1661,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve a list of manually managed audience segments.\n\n### Audience Segments Overview:\n- Audience Segments are cohorts of users grouped together for targeting announcements, features, or promotional campaign banners (Billboards).\n- This endpoint lists manual cohorts created and maintained by site administrators.\n- Requires administrator privileges.\n\nThe endpoint supports pagination, and each page will contain `30` segments by default.",
+        "description": "Retrieve a list of manually managed audience segments.\n\n### Audience Segments Overview:\n- Audience Segments are cohorts of users grouped together for targeting announcements, features, or promotional campaign banners (Billboards).\n- This endpoint lists manual cohorts created and maintained by site administrators.\n- Administrators with full segment access receive all manual segments and their user counts. Helpers with manage_own_drafts receive only metadata and the stored user_count for manual drafts they created.\n\nThe endpoint supports pagination, and each page will contain `30` segments by default.",
         "operationId": "getSegments",
         "parameters": [
           {
@@ -1692,14 +1692,58 @@
         "tags": [
           "segments"
         ],
-        "description": "Create a new manually managed audience segment.\n\n### Usage Guidance:\n- Used by administrators to define a new target cohort group.\n- Users can be added or removed in bulk later via segment member endpoints.",
+        "description": "With full access, omit the body for a nameless legacy manual segment, or provide a name and review_state=draft for a draft. Helpers with manage_own_drafts can create only their own named manual drafts; review_state defaults to draft and the response includes the initial user_count. Creating drafts requires audience_segment_drafts. Helpers can prepare membership in batches of up to 10,000 but cannot inspect the roster, approve the draft, or use it for targeting.",
         "operationId": "createSegment",
+        "parameters": [
+
+        ],
         "responses": {
           "201": {
-            "description": "A manually managed audience segment"
+            "description": "A manually managed audience segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Segment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Draft creation is disabled"
+          },
+          "403": {
+            "description": "Draft creation is disabled for restricted helpers"
+          },
+          "422": {
+            "description": "Invalid name or review state"
           },
           "401": {
             "description": "Unauthorized"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "review_state": {
+                    "type": "string",
+                    "enum": [
+                      "draft"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1710,7 +1754,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve details of a single manually-managed audience segment specified by ID.\n\n### Integration Tip:\n- Includes segment type (`manual`), configuration, and metadata.\n- Automatic/system-generated segments cannot be queried or updated via this endpoint.",
+        "description": "Retrieve segment metadata, including the exact user_count. Draft and approved summaries use a stored count without scanning the roster. Helpers with manage_own_drafts can read only their own draft summaries, without a review_token. With full access, save the draft's review_token before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned.",
         "operationId": "getSegment",
         "parameters": [
           {
@@ -1731,10 +1775,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "items": {
-                    "$ref": "#/components/schemas/Segment"
-                  }
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Segment"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "review_token": {
+                          "type": "string",
+                          "description": "Opaque draft roster review token, returned only for drafts to callers with full access."
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -1752,7 +1806,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Delete an audience segment specified by ID.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.",
+        "description": "Delete an audience segment specified by ID. Requires full segment access.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.\n- Only empty drafts can be deleted. First remove members in batches of up to 10,000 via remove_users. Approved segments cannot be deleted.",
         "operationId": "deleteSegment",
         "parameters": [
           {
@@ -1778,8 +1832,78 @@
             "description": "Audience Segment Not Found"
           },
           "409": {
-            "description": "Audience segment could not be deleted"
+            "description": "Audience segment in use, or draft still has members"
+          },
+          "403": {
+            "description": "Restricted helpers cannot delete segments"
+          },
+          "422": {
+            "description": "Approved segments cannot be deleted"
           }
+        }
+      }
+    },
+    "/api/segments/{id}/approve": {
+      "put": {
+        "summary": "Approve a reviewed manual audience segment",
+        "tags": [
+          "segments"
+        ],
+        "description": "An administrator with full segment access can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited.",
+        "operationId": "approveSegment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The approved audience segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Segment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Approval is disabled or manual segment not found"
+          },
+          "403": {
+            "description": "Restricted helpers cannot approve segments"
+          },
+          "422": {
+            "description": "Not an approvable draft, or review token missing or stale"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
         }
       }
     },
@@ -1789,7 +1913,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve a paginated list of users enrolled in the specified manual audience segment.\n\n### Pagination Guidance:\n- Supports standard `page` and `per_page` controls, returning 30 users per page by default.",
+        "description": "Retrieve a paginated list of users enrolled in the specified manual audience segment. Requires full segment access, even for the draft's author.\n\n### Pagination Guidance:\n- Supports standard `page` and `per_page` controls, returning 30 users per page by default.",
         "operationId": "getUsersInSegment",
         "parameters": [
           {
@@ -1804,10 +1928,16 @@
             }
           },
           {
+            "$ref": "#/components/parameters/pageParam"
+          },
+          {
             "$ref": "#/components/parameters/perPageParam30to1000"
           }
         ],
         "responses": {
+          "403": {
+            "description": "Restricted helpers cannot read the roster"
+          },
           "200": {
             "description": "A List of users in the audience segment",
             "content": {
@@ -1836,7 +1966,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Add users in bulk to the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns a list of successes and failures. Successful additions include users already present in the segment.",
+        "description": "Add users in bulk to the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- With full access, returns lists of successful and failed IDs. Successful additions include users already present in the segment.\n- Helpers with manage_own_drafts can submit up to 10,000 integer IDs per request for their own drafts. Success returns 204 with no per-user results. Retrying already-added members does not increase the count twice. Read user_count from the draft summary to check the resulting total.\n- An approved segment rejects edits with 422 for full-access callers. Helpers receive 404 for any segment outside their own drafts, including after approval.",
         "operationId": "addUsersToSegment",
         "parameters": [
           {
@@ -1854,6 +1984,9 @@
         "responses": {
           "200": {
             "description": "Result of adding the users to the segment."
+          },
+          "204": {
+            "description": "Helper's request processed without returning member identifiers"
           },
           "401": {
             "description": "Unauthorized"
@@ -1883,7 +2016,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Remove users in bulk from the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns successes (users successfully removed) and failures (users who were not members of the segment).",
+        "description": "Remove users in bulk from the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- With full access, returns lists of successful and failed IDs (users who were not members).\n- Helpers with manage_own_drafts can submit up to 10,000 integer IDs per request for their own drafts. Success returns 204 with no per-user results. Retrying already-removed members does not decrease the count twice. Read user_count from the draft summary to check the resulting total.\n- An approved segment rejects edits with 422 for full-access callers. Helpers receive 404 for any segment outside their own drafts, including after approval.",
         "operationId": "removeUsersFromSegment",
         "parameters": [
           {
@@ -1901,6 +2034,9 @@
         "responses": {
           "200": {
             "description": "Result of removing the users to the segment."
+          },
+          "204": {
+            "description": "Helper's request processed without returning member identifiers"
           },
           "401": {
             "description": "Unauthorized"
@@ -2563,7 +2699,7 @@
         "tags": [
           "billboards"
         ],
-        "description": "Update an existing billboard's configurations.  Successful writes log `api_billboard_update` with the actor and target ids in the admin API audit log.\n\n        ### Integration Guidance:\n        - Allows changing placement area, geolocations, target segments, or text copy.\n        - Updating an active billboard takes effect instantly in the layout delivery cache.\n\n        ### Restricted Billboard admins:\n        A Billboard admin whose grant has restricted sub-permissions gets a 403 naming what is missing when the\n        update would approve or publish the billboard, or change one that is already approved, without the\n        matching sub-permission (`approve`, `publish` or `modify_approved`). Unpublishing or unapproving a\n        billboard never needs a sub-permission.",
+        "description": "Update an existing billboard's configurations.  Successful writes log `api_billboard_update` with the actor and target ids in the admin API audit log.\n\n        ### Integration Guidance:\n        - Allows changing placement area, geolocations, target segments, or text copy.\n        - A draft audience segment ID is rejected; the previous audience is preserved.\n        - Updating an active billboard takes effect instantly in the layout delivery cache.\n\n        ### Restricted Billboard admins:\n        A Billboard admin whose grant has restricted sub-permissions gets a 403 naming what is missing when the\n        update would approve or publish the billboard, or change one that is already approved, without the\n        matching sub-permission (`approve`, `publish` or `modify_approved`). Unpublishing or unapproving a\n        billboard never needs a sub-permission.",
         "parameters": [
           {
             "name": "id",
@@ -2597,6 +2733,9 @@
           },
           "404": {
             "description": "not found"
+          },
+          "422": {
+            "description": "audience segment unavailable"
           },
           "401": {
             "description": "unauthorized"
@@ -3861,6 +4000,96 @@
         }
       }
     },
+    "/api/feedback_messages": {
+      "post": {
+        "summary": "Submit a spam report",
+        "tags": [
+          "feedback_messages"
+        ],
+        "operationId": "createFeedbackMessage",
+        "description": "Submit a spam report with the SpamReport submit sub-permission (or super admin role). The reported URL must be a canonical local profile or published article URL. Repeated reports return the existing ID without consuming rate-limit quota.",
+        "parameters": [
+
+        ],
+        "responses": {
+          "201": {
+            "description": "Report created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Existing report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reported_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Canonical URL of the reported content."
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "evidence_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "nullable": true,
+                    "description": "Optional HTTPS URL containing evidence."
+                  }
+                },
+                "required": [
+                  "reported_url",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/feedback_messages/{id}": {
       "patch": {
         "summary": "Update a feedback message's status (Admin)",
@@ -3883,6 +4112,9 @@
         "responses": {
           "200": {
             "description": "successful"
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         },
         "requestBody": {
@@ -5508,6 +5740,14 @@
                   "properties": {
                     "processed_html": {
                       "type": "string"
+                    },
+                    "stylesheet_urls": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "description": "Stylesheets for rendered Markdown"
                     }
                   }
                 }
@@ -6383,7 +6623,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve a list of surveys configured on the platform.\n\n### Surveys Overview:\n- Surveys are admin-defined questionnaires consisting of multiple choice or text polls.\n- Requires Administrator authorization.\n- Supports standard pagination controls and active status filtering.",
+        "description": "Retrieve a list of surveys configured on the platform.\n\n### Surveys Overview:\n- Surveys are admin-defined questionnaires consisting of multiple choice or text polls.\n- Requires survey admin access. Restricted editors only see their own drafts.\n- Supports standard pagination controls and active status filtering.",
         "operationId": "getSurveys",
         "parameters": [
           {
@@ -6426,7 +6666,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Create a new survey with optional nested polls and poll options. Requires Administrator privileges.",
+        "description": "Create a survey with optional polls and options. Set draft to true to keep it private until launch. Restricted editors can only create drafts.",
         "parameters": [
 
         ],
@@ -6440,6 +6680,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Draft-only access cannot request a non-draft survey"
           },
           "422": {
             "description": "Unprocessable Entity"
@@ -6466,7 +6709,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve a single survey (by ID or slug) with its nested structure.\n\n### Nested Format Details:\n- Returns the target Survey object including all associated Polls, multiple choice options, and configuration states.\n- Requires Administrator authorization.",
+        "description": "Retrieve a single survey (by ID or slug) with its nested structure.\n\n### Nested Format Details:\n- Returns the target Survey object including all associated Polls, multiple choice options, and configuration states.\n- Requires survey admin access. Restricted editors can preview only their own drafts.",
         "operationId": "getSurveyByIdOrSlug",
         "parameters": [
           {
@@ -6504,7 +6747,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Update an existing survey, including its polls and options. Requires Administrator privileges.",
+        "description": "Update a survey, including its polls and options. Full survey admins can launch a draft with active set to true. Restricted editors can only edit their own drafts and cannot set distribution options.",
         "parameters": [
           {
             "name": "id_or_slug",
@@ -6526,6 +6769,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Draft-only access cannot launch or configure distribution"
           },
           "404": {
             "description": "Not Found"
@@ -6553,7 +6799,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Delete an existing survey. Requires Administrator privileges.",
+        "description": "Delete an existing survey. Requires full survey admin access.",
         "parameters": [
           {
             "name": "id_or_slug",
@@ -6568,6 +6814,9 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "403": {
+            "description": "Draft-only access cannot delete surveys"
           },
           "404": {
             "description": "Not Found"
@@ -6587,7 +6836,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve multiple-choice poll votes for a specific survey.\n\n### Cursor Pagination Tip:\n- Uses cursor-based pagination to safely stream high volumes of voting records.\n- Specify the `after` query parameter with the last retrieved record ID to get the next page.\n- Requires Administrator authorization.",
+        "description": "Retrieve multiple-choice poll votes for a specific survey.\n\n### Cursor Pagination Tip:\n- Uses cursor-based pagination to safely stream high volumes of voting records.\n- Specify the `after` query parameter with the last retrieved record ID to get the next page.\n- Requires full survey admin access. Draft-only access does not include responses.",
         "operationId": "getSurveyPollVotes",
         "parameters": [
           {
@@ -6627,6 +6876,9 @@
               }
             }
           },
+          "403": {
+            "description": "Draft-only access cannot read poll votes"
+          },
           "401": {
             "description": "Unauthorized"
           },
@@ -6642,7 +6894,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve free-text poll responses for a specific survey.\n\n### Integration & Cursor Tip:\n- Fetches written user answers for text-input questions.\n- Uses cursor-based pagination (`after` query param) to stream responses.\n- Requires Administrator authorization.",
+        "description": "Retrieve free-text poll responses for a specific survey.\n\n### Integration & Cursor Tip:\n- Fetches written user answers for text-input questions.\n- Uses cursor-based pagination (`after` query param) to stream responses.\n- Requires full survey admin access. Draft-only access does not include responses.",
         "operationId": "getSurveyPollTextResponses",
         "parameters": [
           {
@@ -6681,6 +6933,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Draft-only access cannot read text responses"
           },
           "401": {
             "description": "Unauthorized"
@@ -9378,7 +9633,7 @@
           },
           "audience_segment_id": {
             "type": "integer",
-            "description": "Specifies a specific audience segment who will see this billboard"
+            "description": "ID of an existing segment available for targeting. Draft segments are not accepted."
           },
           "audience_segment_type": {
             "type": "string",
@@ -9513,6 +9768,19 @@
             ],
             "default": "manual",
             "description": "Marks the segment as manually managed (other types are internal)"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "review_state": {
+            "type": "string",
+            "enum": [
+              "legacy",
+              "draft",
+              "approved"
+            ],
+            "description": "Drafts cannot be used for targeting. Approved segments are read-only."
           },
           "user_count": {
             "type": "integer",
@@ -9842,6 +10110,10 @@
             "nullable": true,
             "description": "Whether the survey is currently active"
           },
+          "draft": {
+            "type": "boolean",
+            "description": "Whether this is a private, never-launched draft"
+          },
           "display_title": {
             "type": "boolean",
             "description": "Whether to show the title to respondents"
@@ -9886,6 +10158,7 @@
           "title",
           "slug",
           "survey_type_of",
+          "draft",
           "display_title",
           "allow_resubmission",
           "created_at",
@@ -9948,7 +10221,11 @@
               },
               "active": {
                 "type": "boolean",
-                "description": "Whether the survey is active"
+                "description": "Whether the survey is active. Updating a draft to active launches it."
+              },
+              "draft": {
+                "type": "boolean",
+                "description": "Create only. Requires survey drafts to be enabled. Keeps the new survey private and inactive."
               },
               "display_title": {
                 "type": "boolean",

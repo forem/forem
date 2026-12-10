@@ -66,6 +66,21 @@ module RateLimitCheckerHelper
         title: I18n.t("helpers.rate_limit_checker_helper.api_upload_window.title"),
         description: I18n.t("helpers.rate_limit_checker_helper.api_upload_window.description")
       },
+      api_spam_report_creation: {
+        enabled: true,
+        min: 0,
+        placeholder: 60,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_spam_report_creation.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_spam_report_creation.description")
+      },
+      api_spam_report_creation_window_seconds: {
+        enabled: true,
+        min: 1,
+        max: Settings::RateLimit::MAX_CREATION_WINDOW_SECONDS,
+        placeholder: 3600,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_spam_report_creation_window.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_spam_report_creation_window.description")
+      },
       api_ai_image_generation: {
         enabled: true,
         min: 0,

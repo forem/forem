@@ -143,6 +143,8 @@ namespace :admin do
     end
     resources :audience_segments do
       member do
+        get :review
+        post :approve
         post :add_users
         delete :remove_user
         post :remove_users
@@ -169,7 +171,9 @@ namespace :admin do
         post :trigger_lookback
       end
     end
-    resources :surveys
+    resources :surveys do
+      get :preview, on: :member
+    end
     resources :events do
       member do
         patch :end_broadcast

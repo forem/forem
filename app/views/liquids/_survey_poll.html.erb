@@ -4,7 +4,7 @@
   data-poll-id="<%= poll.id %>" 
   data-poll-index="<%= index %>"
   data-poll-type="<%= poll.type_of %>"
-  style="display: none;"
+  <% unless local_assigns[:preview] %>style="display: none;"<% end %>
 >
   <h3><%= poll.prompt_html.html_safe %></h3>
   
