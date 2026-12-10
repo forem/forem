@@ -163,7 +163,20 @@ if (!customElements.get('org-directory-search')) {
     has_query: Boolean(inputValue('q')?.trim()),
   });
 
+  function isInstantClickNavigation() {
+    if (window.__orgDirInitialLoadTracked) return true;
+    const navEntry = window.performance?.getEntriesByType?.('navigation')?.[0];
+    if (!navEntry?.name) return false;
+    try {
+      return new URL(navEntry.name).pathname !== window.location.pathname;
+    } catch {
+      return false;
+    }
+  }
+
   function referrerHost() {
+    if (isInstantClickNavigation()) return window.location.hostname || null;
+    window.__orgDirInitialLoadTracked = true;
     if (!document.referrer) return null;
     try {
       return new URL(document.referrer).hostname || null;
