@@ -278,6 +278,7 @@ RSpec.describe "Pages" do
       expect(response.body).to include(text)
       expect(response.body).to include("Disallow: /orgs?*q=*")
       expect(response.body).to include("Disallow: /orgs?*continuation=*")
+      expect(response.body).to include("Disallow: /orgs/*/preview")
     end
 
     context "when requested on a custom domain organization" do

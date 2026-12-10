@@ -256,3 +256,112 @@ $directory-category-colors: (
 @media (max-width: 580px) {
   .org-dir-cards--compact { grid-template-columns: minmax(0, 1fr); }
 }
+
+[data-directory-card][data-showcase="true"] .org-dir-card {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--directory-accent) 24%, transparent);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: var(--directory-accent);
+    transform-origin: left;
+    transform: scaleX(0);
+    opacity: 0;
+    transition: transform 140ms ease-out, opacity 120ms ease-out;
+  }
+}
+[data-directory-card][data-showcase="true"][data-preview-state="loading"] .org-dir-card::before {
+  opacity: 1;
+  animation: org-dir-preview-progress 320ms linear forwards;
+}
+[data-directory-card][data-showcase="true"][data-preview-state="open"] .org-dir-card::before {
+  opacity: 1;
+  transform: scaleX(1);
+}
+@keyframes org-dir-preview-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+[data-directory-card][data-showcase="true"][data-preview-tier="rich"] .org-dir-card {
+  box-shadow:
+    inset 0 2px 0 color-mix(in srgb, var(--directory-accent) 55%, transparent),
+    0 2px 10px color-mix(in srgb, var(--directory-accent) 9%, transparent);
+  border-color: color-mix(in srgb, var(--directory-accent) 26%, var(--directory-line));
+  .org-dir-card__arrow::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 6px;
+    border-radius: 50%;
+    vertical-align: middle;
+    background: color-mix(in srgb, var(--directory-accent) 65%, transparent);
+  }
+  &:hover .org-dir-card__arrow::before { background: var(--directory-accent); }
+}
+
+.org-dir-preview {
+  position: fixed;
+  z-index: 400;
+  box-sizing: border-box;
+  width: 380px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--card-bg);
+  color: var(--card-color);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .08);
+
+  &[hidden] { display: none; }
+  &:has(.org-dir-preview__embed) { width: 640px; }
+  &.is-visible { animation: org-dir-preview-in 150ms ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    &.is-visible { animation: none; }
+  }
+}
+@keyframes org-dir-preview-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.org-dir-preview__embed { display: block; width: 100%; height: 420px; border: 0; background: var(--card-bg); }
+.org-dir-preview__cover { width: 100%; height: 88px; min-height: 0; object-fit: cover; }
+.org-dir-preview__header {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 12px 16px 8px;
+  strong { max-width: 76%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  img { border-radius: 6px; object-fit: cover; }
+}
+.org-dir-preview__tabs {
+  display: flex; flex-wrap: wrap; gap: 4px; width: 100%;
+  span {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 2px 7px; border-radius: 10px;
+    background: var(--body-bg); color: var(--card-color-secondary); font-size: 11px;
+  }
+}
+.org-dir-preview__body {
+  height: 190px; min-height: 0; overflow: hidden; padding: 4px 16px 0;
+  font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+  mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
+  :is(h1, h2, h3, h4, h5, h6) { font-size: 1.16em; line-height: 1.25; margin: 0 0 .4em; }
+  p, ul, ol, pre, blockquote { margin: 0 0 .6em; }
+  ul, ol { padding-inline-start: 1.3em; }
+  img { max-width: 100%; height: auto; }
+  pre, table { max-width: 100%; overflow: hidden; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+}
+.org-dir-preview__footer {
+  display: block;
+  padding: 9px 16px; border-top: 1px solid var(--card-border);
+  color: var(--link-brand-color); font-size: 12px; font-weight: 600;
+  text-decoration: none;
+  &:hover { text-decoration: underline; }
+}

@@ -10,7 +10,7 @@ json.extract!(
 )
 
 Profile.static_fields.each do |attr|
-  json.set! attr, user.profile.public_send(attr)
+  json.set! attr, user.profile&.public_send(attr)
 end
 
 json.joined_at     I18n.l(user.created_at, format: :json)

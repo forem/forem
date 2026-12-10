@@ -1,5 +1,7 @@
 pt:
   directory:
+    all_posts: Todas as publicações
+    open_showcase: Abrir vitrine
     title: "Explorar organizações"
     results_heading: "Organizações"
     elevated: "Em destaque"

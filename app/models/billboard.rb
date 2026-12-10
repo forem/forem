@@ -1,11 +1,11 @@
 class Billboard < ApplicationRecord
+  include AudienceSegmentTargeting
   include LiquidEmbeddable
   include Taggable
   include ProcessedHtmlFinalizable
   acts_as_taggable_on :tags
   resourcify
   belongs_to :creator, class_name: "User", optional: true
-  belongs_to :audience_segment, optional: true
   belongs_to :page, optional: true
   belongs_to :event, optional: true
   belongs_to :billboard_campaign, optional: true

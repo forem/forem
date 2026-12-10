@@ -22,7 +22,7 @@ class ContentRenderer
   # @param link_attributes [Hash] options passed further to RedCarpet::Render::HTMLRouge, example: { rel: "nofollow"}
   # @param prefix_images_options [Hash] options for Html::Parser#prefix_all_images
   # @return [ContentRenderer::Result]
-  def process(link_attributes: {},
+  def process(link_attributes: {}, raise_liquid_errors: false,
               prefix_images_options: { width: 800, synchronous_detail_detection: false })
     if prefix_images_options[:synchronous_detail_detection] && ApplicationConfig["AWS_BUCKET_NAME"].present? && FeatureFlag.enabled?(:store_images) # rubocop:disable Layout/LineLength
       markdown_text = input
@@ -41,7 +41,7 @@ class ContentRenderer
     fixed = fixer.call(input)
     processed = processor.new(fixed, source: source, user: user)
 
-    processed_html = processed.finalize(link_attributes: link_attributes,
+    processed_html = processed.finalize(link_attributes: link_attributes, raise_liquid_errors: raise_liquid_errors,
                                         prefix_images_options: prefix_images_options)
 
     Result.new(front_matter: nil, processed_html: processed_html, reading_time: 0)

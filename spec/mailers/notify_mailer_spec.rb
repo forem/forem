@@ -691,8 +691,18 @@ RSpec.describe NotifyMailer do
       expect(email.subject).to include("export of your content is ready")
       expect(email.to).to eq([user.email])
       expect(email.attachments[0].content_type).to include("application/zip")
-      expected_filename = "devto-export-#{Date.current.iso8601}.zip"
+      expected_filename = "foremtest-export-#{Date.current.iso8601}.zip"
       expect(email.attachments[0].filename).to eq(expected_filename)
+    end
+
+    it "names the zip attachment after the Forem domain", :aggregate_failures do
+      allow(Settings::General).to receive(:app_domain).and_return("dev.to")
+      dev_email = described_class.with(email: user.email, attachment: "attachment").export_email
+      expect(dev_email.attachments[0].filename).to eq("devto-export-#{Date.current.iso8601}.zip")
+
+      allow(Settings::General).to receive(:app_domain).and_return("community.codenewbie.org")
+      other_email = described_class.with(email: user.email, attachment: "attachment").export_email
+      expect(other_email.attachments[0].filename).to eq("communitycodenewbieorg-export-#{Date.current.iso8601}.zip")
     end
 
     context "when routed through Customer.io" do
@@ -711,7 +721,7 @@ RSpec.describe NotifyMailer do
         expect(settings[:transactional_message_id]).to eq("dev_export_email")
         expect(settings[:message_data]["community_name"]).to eq(Settings::Community.community_name)
         expect(email.attachments[0].content_type).to include("application/zip")
-        expected_filename = "devto-export-#{Date.current.iso8601}.zip"
+        expected_filename = "foremtest-export-#{Date.current.iso8601}.zip"
         expect(email.attachments[0].filename).to eq(expected_filename)
       end
     end

@@ -596,11 +596,28 @@ RSpec.describe "Api::V1::Pages" do
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["processed_html"]).to include("Custom Page Preview")
 
+      urls = response.parsed_body.fetch("stylesheet_urls")
+      expect(urls).to match(%w[minimal views crayons].map { |name| %r{\Ahttps?://[^/]+/.*/#{name}(?:-[\da-f]+)?\.css} })
+
       post preview_api_pages_path,
            params: { body_markdown: "## Custom Page Preview" }.to_json,
            headers: v1_headers
 
       expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "returns a Liquid syntax error for malformed Markdown" do
+      post preview_api_pages_path, params: { body_markdown: "{% unknown_preview_tag %}" }.to_json, headers: auth_header
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to match("error" => /Liquid syntax error/i, "status" => 422)
+    end
+
+    it "returns the Liquid error message for a disabled tag" do
+      post preview_api_pages_path, params: { body_markdown: "{% if %}" }.to_json, headers: auth_header
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to eq("error" => "Liquid#if tag is disabled", "status" => 422)
     end
   end
 end
