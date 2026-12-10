@@ -5740,6 +5740,14 @@
                   "properties": {
                     "processed_html": {
                       "type": "string"
+                    },
+                    "stylesheet_urls": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "description": "Stylesheets for rendered Markdown"
                     }
                   }
                 }
