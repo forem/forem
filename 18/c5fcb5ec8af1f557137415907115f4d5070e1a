@@ -1,0 +1,30 @@
+app/controllers/admin/billboards_controller.rb
+  h_f968154a99632d 73
+app/controllers/api/v1/billboards_controller.rb
+  h_f968154a99632d 64,68-69,71
+app/controllers/concerns/billboard_preview.rb
+  h_f968154a99632d 5,7
+app/models/billboard.rb
+  h_f968154a99632d 628-629
+app/services/billboards/build_preview.rb
+  h_f968154a99632d 3-4,8-12
+spec/requests/admin/billboards_spec.rb
+  h_f968154a99632d 468-469
+spec/requests/api/v1/billboards_spec.rb
+  h_f968154a99632d 277-280,282-288,290-292,310-312,320-327
+spec/requests/api/v1/docs/billboards_spec.rb
+  h_f968154a99632d 324,365,369-371
+swagger/v1/api_v1.json
+  h_f968154a99632d 2799,2814-2815,2827-2834
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "18c5fcb5ec8af1f557137415907115f4d5070e1a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
