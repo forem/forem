@@ -3,41 +3,55 @@ module Api
     class AudienceSegmentsController < ApiController
       DEFAULT_PER_PAGE = 30
       MAX_USER_IDS = 10_000
+      BIGINT_RANGE = (-(2**63)...(2**63))
       SEGMENT_ATTRIBUTES = %i[id name type_of review_state created_at updated_at].freeze
+      DRAFT_ATTRIBUTES = %i[id name type_of review_state created_at].freeze
       USER_ATTRIBUTES_FOR_SERIALIZATION = %i[
         id username name twitter_username github_username
         profile_image created_at
       ].freeze
 
       before_action :authenticate_with_api_key!
-      before_action :require_admin
+      before_action :require_access
+      before_action :require_full_access, except: %i[index show create add_users remove_users]
       before_action :restrict_user_ids, only: %i[add_users remove_users]
 
       def index
         page, per_page = pagination_params
-        @segments = scope.including_user_counts.order(id: :desc).page(page).per(per_page)
+        segments = scope.order(id: :desc).page(page).per(per_page)
+        return render_draft_metadata(segments) unless segment_access.full_access?
 
-        render json: @segments, only: SEGMENT_ATTRIBUTES, methods: [:user_count]
+        render json: segments.including_user_counts, only: SEGMENT_ATTRIBUTES, methods: [:user_count]
       end
 
       def show
         segment = scope.find(params[:id])
+        return render_draft_metadata(segment) unless segment_access.full_access?
+
         methods = segment.draft? ? %i[review_token user_count] : [:user_count]
         render json: segment, only: SEGMENT_ATTRIBUTES, methods: methods
       end
 
       def create
+        return render_forbidden unless segment_access.create?
+
         segment = AudienceSegment.manual.new
-        if params.key?(:review_state)
+        restricted = !segment_access.full_access?
+        if restricted || params.key?(:review_state)
           return error_not_found unless FeatureFlag.enabled?(:audience_segment_drafts)
-          unless params[:review_state] == "draft"
+          if params.key?(:review_state) && params[:review_state] != "draft"
             return error_unprocessable_entity(I18n.t("api.v1.audience_segments_controller.invalid_review_state"))
           end
 
           segment.review_state = :draft
           segment.name = params.permit(:name)[:name]
+          segment.draft_author = @user if restricted
         end
         segment.save!
+        if restricted
+          log_write(segment)
+          return render_draft_metadata(segment, status: :created)
+        end
 
         render json: segment, only: SEGMENT_ATTRIBUTES, status: :created
       end
@@ -48,8 +62,7 @@ module Api
         segment = scope.find(params[:id])
         AudienceSegment.transaction do
           segment.approve!(review_token: params.require(:review_token))
-          payload = { "action" => "api_audience_segment_approve", "audience_segment_id" => segment.id }
-          Audit::Logger.log(:admin_api, @user, payload)
+          log_write(segment)
         end
         render json: segment, only: SEGMENT_ATTRIBUTES
       end
@@ -83,24 +96,66 @@ module Api
       end
 
       def add_users
-        @segment = scope.find(params[:id])
-
-        render json: SegmentedUsers::BulkUpsert.call(@segment, user_ids: @user_ids)
+        update_membership(SegmentedUsers::BulkUpsert, registered_only: !segment_access.full_access?)
       end
 
       def remove_users
-        @segment = scope.find(params[:id])
-
-        render json: SegmentedUsers::BulkDelete.call(@segment, user_ids: @user_ids)
+        update_membership(SegmentedUsers::BulkDelete)
       end
 
       private
 
-      def require_admin
-        authorize AudienceSegment, :access?, policy_class: InternalPolicy
+      def require_access
+        authorize AudienceSegment, :access?
+      end
+
+      def segment_access
+        policy(AudienceSegment)
+      end
+
+      def require_full_access
+        render_forbidden unless segment_access.full_access?
+      end
+
+      def render_forbidden
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Surrogate-Control"] = "no-store"
+        render json: { error: "forbidden", status: 403 }, status: :forbidden
+      end
+
+      def update_membership(service, **options)
+        segment = scope.find(params[:id])
+        return render json: service.call(segment, user_ids: @user_ids, **options) if segment_access.full_access?
+
+        segment.with_lock do
+          raise ActiveRecord::RecordNotFound unless segment_access.edit_draft?(segment)
+
+          service.call(segment, user_ids: @user_ids, **options)
+          log_write(segment)
+        end
+        head :no_content
+      end
+
+      def log_write(segment)
+        payload = { "action" => "api_audience_segment_#{action_name}", "audience_segment_id" => segment.id }
+        Audit::Logger.log(:admin_api, @user, payload)
+      end
+
+      def render_draft_metadata(segments, status: :ok)
+        render json: segments, only: DRAFT_ATTRIBUTES, methods: [:user_count], status: status
       end
 
       def restrict_user_ids
+        unless segment_access.full_access?
+          @user_ids = params[:user_ids]
+          if @user_ids.is_a?(Array) && @user_ids.size.between?(1, MAX_USER_IDS) &&
+              @user_ids.all? { |id| id.is_a?(Integer) && BIGINT_RANGE.cover?(id) }
+            return
+          end
+
+          return error_unprocessable_entity(I18n.t("api.v1.audience_segments_controller.invalid_user_ids"))
+        end
+
         @user_ids = params.permit(user_ids: []).require(:user_ids)
         return unless @user_ids.size > MAX_USER_IDS
 
@@ -116,7 +171,7 @@ module Api
       end
 
       def scope
-        AudienceSegment.manual
+        segment_access.visible_segments.manual
       end
     end
   end

@@ -129,7 +129,18 @@
       <div class="crayons-field mb-4">
         <%= label_tag "settings-org-secret", t("views.settings.org.admin.secret_code"), class: "crayons-field__label" %>
         <div class="flex gap-2">
-          <input type="text" class="crayons-textfield ff-monospace ff-s fw-medium" autocomplete="off" id="settings-org-secret" value="<%= @organization.secret %>" readonly aria-label="<%= t("views.settings.org.admin.copy.input.aria_label") %>">
+          <input type="password" class="crayons-textfield ff-monospace ff-s fw-medium" autocomplete="off" id="settings-org-secret" value="<%= @organization.secret %>" readonly aria-label="<%= t("views.settings.org.admin.copy.input.aria_label") %>">
+          <button
+            id="settings-org-secret-visibility-btn"
+            type="button"
+            class="crayons-btn crayons-btn--secondary crayons-btn--icon"
+            aria-label="<%= t("views.settings.org.admin.secret_visibility.show") %>"
+            aria-pressed="false"
+            data-show-label="<%= t("views.settings.org.admin.secret_visibility.show") %>"
+            data-hide-label="<%= t("views.settings.org.admin.secret_visibility.hide") %>">
+            <%= crayons_icon_tag(:eye, class: "js-org-secret-eye", aria_hidden: true, title: t("views.settings.org.admin.secret_visibility.show")) %>
+            <%= crayons_icon_tag("eye-off", class: "hidden js-org-secret-eye-off", aria_hidden: true, title: t("views.settings.org.admin.secret_visibility.hide")) %>
+          </button>
           <button id="settings-org-secret-copy-btn" aria-label="<%= t("views.settings.org.admin.copy.button.aria_label") %>" class="crayons-btn crayons-btn--secondary" type="button">
             <%= crayons_icon_tag(:copy, title: t("views.settings.org.admin.copy.icon"), aria_hidden: true, class: "mr-1") %>
             <span class="hidden s:inline-block"><%= t("views.settings.org.admin.copy.button.text") %></span>

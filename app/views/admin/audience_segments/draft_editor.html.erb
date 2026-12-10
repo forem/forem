@@ -1,0 +1,35 @@
+<% persisted = @audience_segment.persisted? %>
+<% content_for :title, (persisted ? @audience_segment.name : t("views.admin.audience_segments.new_draft")) %>
+<div class="crayons-card p-6">
+  <%= link_to t("views.admin.audience_segments.own_drafts"), admin_audience_segments_path, class: "crayons-link" %>
+  <div class="flex flex-wrap items-center gap-2 mt-4 mb-2">
+    <h1 class="crayons-title"><%= persisted ? @audience_segment.name : t("views.admin.audience_segments.new_draft") %></h1>
+    <% if persisted %>
+      <%= render "review_state", segment: @audience_segment %>
+      <span class="color-base-70"><%= t("views.admin.audience_segments.member_count", count: @audience_segment.user_count, total: number_with_delimiter(@audience_segment.user_count)) %></span>
+    <% end %>
+  </div>
+  <p class="color-base-70 mb-4"><%= t("views.admin.audience_segments.editor_description") %></p>
+  <%= form_with model: [:admin, @audience_segment], local: true do |f| %>
+    <div class="crayons-field mb-3">
+      <%= f.label :name, t("views.admin.audience_segments.draft_name"), class: "crayons-field__label" %>
+      <%= f.text_field :name, class: "crayons-textfield", required: true, maxlength: 255 %>
+    </div>
+    <%= f.submit t(persisted ? "views.admin.audience_segments.save_name" : "views.admin.audience_segments.create_draft"), class: "crayons-btn" %>
+  <% end %>
+</div>
+<% if persisted %>
+  <section class="crayons-card p-6 mt-4">
+    <h2 id="draft-members-title" class="crayons-subtitle-1 mb-3"><%= t("views.admin.audience_segments.membership") %></h2>
+    <p id="draft-members-description" class="color-base-70 mb-4"><%= t("views.admin.audience_segments.batch_help", count: Admin::AudienceSegmentsController::DRAFT_BATCH_LIMIT) %></p>
+    <% { add_members: add_users_admin_audience_segment_path(@audience_segment), remove_members: remove_users_admin_audience_segment_path(@audience_segment) }.each do |action, path| %>
+      <%= form_with url: path, local: true, class: "mt-4" do %>
+        <div class="crayons-field mb-2">
+          <%= label_tag action, t("views.admin.audience_segments.#{action}_label"), class: "crayons-field__label" %>
+          <%= text_area_tag :user_identifiers, nil, id: action, rows: 2, maxlength: Admin::AudienceSegmentsController::DRAFT_INPUT_BYTES, class: "crayons-textfield", required: true, aria: { describedby: "draft-members-description" } %>
+        </div>
+        <%= submit_tag t("views.admin.audience_segments.#{action}"), class: "crayons-btn crayons-btn--secondary" %>
+      <% end %>
+    <% end %>
+  </section>
+<% end %>

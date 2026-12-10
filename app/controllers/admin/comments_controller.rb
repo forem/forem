@@ -2,6 +2,7 @@ module Admin
   class CommentsController < Admin::ApplicationController
     SUPPORT_ADMIN_ACTIONS = %i[index show].freeze
     COMMENT_INCLUDES = %i[user commentable favorited_by_user].freeze
+    COMMENTS_PER_PAGE = 50
 
     layout "admin"
 
@@ -11,12 +12,12 @@ module Admin
                       .includes(*COMMENT_INCLUDES)
                       .order(public_reactions_count: :desc)
                       .where("created_at > ?", params[:state].split("-").last.to_i.days.ago)
-                      .page(params[:page] || 1).per(50)
+                      .page(params[:page] || 1).per(COMMENTS_PER_PAGE)
                   else
                     Comment
                       .includes(*COMMENT_INCLUDES)
                       .order(created_at: :desc)
-                      .page(params[:page] || 1).per(50)
+                      .page(params[:page] || 1).per(COMMENTS_PER_PAGE)
                   end
       @comments = @comments.without_count
       preload_privileged_reaction_counts(@comments.map(&:id))

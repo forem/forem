@@ -2,6 +2,18 @@
 require "rails_helper"
 
 RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if name == :user
+
+    super
+  end
+
   describe "#perform" do
     let(:email) { create(:email, subject: "Subject", body: "Body", type_of: "newsletter", status: "active") }
 
@@ -12,10 +24,12 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     context "when Customer.io email cutover is active" do
       before do
         allow(ForemInstance).to receive(:customerio_email_cutover?).and_return(true)
+        allow(Email).to receive(:find_by)
       end
 
       it "does not process the email or enqueue any BatchCustomSendWorker jobs" do
-        described_class.new.perform(email.id)
+        described_class.new.perform(build_stubbed(:email).id)
+        expect(Email).not_to have_received(:find_by)
         expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async)
       end
     end
@@ -57,6 +71,7 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
         )
         expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async).with(
           [user_outside_segment.id],
+          anything,
           anything,
           anything,
           anything,
@@ -107,38 +122,49 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
           email.id,
           email.default_from_name_based_on_type,
         )
-        # user_without_notifications.id should not be in the arguments
+        expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async).with(
+          include(user_without_notifications.id),
+          anything,
+          anything,
+          anything,
+          anything,
+          anything,
+        )
       end
     end
 
     context "when email has user_query" do
-      let!(:recent_user) do
-        create(:user, :with_newsletters, email: "recent_#{SecureRandom.hex(4)}@example.com",
-                                         username: "recent_#{SecureRandom.hex(4)}", github_username: "recent_#{SecureRandom.hex(4)}", twitter_username: "recent_#{SecureRandom.hex(4)}")
+      let!(:recent_user) { create(:user, :with_newsletters) }
+      let!(:old_user) { create(:user, :with_newsletters) }
+      let!(:user_query) do
+        create(
+          :user_query,
+          name: "Test Query #{SecureRandom.hex(4)}",
+          query: "SELECT id FROM users WHERE id = #{recent_user.id}",
+          created_by: recent_user,
+        )
       end
-      let!(:old_user) do
-        create(:user, :with_newsletters, email: "old_#{SecureRandom.hex(4)}@example.com",
-                                         username: "old_#{SecureRandom.hex(4)}", github_username: "old_#{SecureRandom.hex(4)}", twitter_username: "old_#{SecureRandom.hex(4)}")
-      end
-      let!(:query_creator) do
-        create(:user, email: "creator_#{SecureRandom.hex(4)}@example.com", username: "creator_#{SecureRandom.hex(4)}",
-                      github_username: "creator_#{SecureRandom.hex(4)}", twitter_username: "creator_#{SecureRandom.hex(4)}")
-      end
-      let!(:user_query) { create(:user_query, name: "Test Query #{SecureRandom.hex(4)}", created_by: query_creator) }
       let!(:email) { create(:email, user_query: user_query) }
 
-      before do
-        # Update the query to target the specific user after it's created
-        user_query.update!(query: "SELECT id FROM users WHERE id = #{recent_user.id}")
-      end
-
       it "includes users matching the user query" do
-        # Test that the worker calls the batch worker with correct arguments
-        # Since the worker is working correctly, we'll just verify it doesn't raise an error
-        expect { described_class.new.perform(email.id) }.not_to raise_error
+        described_class.new.perform(email.id)
 
-        # The worker should have called the batch worker (we can see from the output that it does)
-        # This test verifies the worker executes successfully with user queries
+        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
+          [recent_user.id],
+          email.subject,
+          email.body,
+          email.type_of,
+          email.id,
+          email.default_from_name_based_on_type,
+        )
+        expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async).with(
+          include(old_user.id),
+          anything,
+          anything,
+          anything,
+          anything,
+          anything,
+        )
       end
     end
 
@@ -175,18 +201,14 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
 
     context "when there are more users than BATCH_SIZE" do
       before do
-        # Suppose it's non-production environment => BATCH_SIZE = 10
-        @batch_size = described_class::BATCH_SIZE
-        create_list(:user, @batch_size, :with_newsletters)
-        create_list(:user, 5, :with_newsletters)
+        stub_const("#{described_class}::BATCH_SIZE", 2)
+        create_list(:user, 3, :with_newsletters)
       end
 
       it "sends multiple batches to BatchCustomSendWorker" do
         described_class.new.perform(email.id)
-        # We expect two sets of arguments:
-        #  1) first 10 user IDs
-        #  2) next 5 user IDs
-        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).exactly(2).times
+
+        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).twice
       end
     end
 
@@ -236,66 +258,45 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
       end
     end
 
-    describe "ID range filtering" do
-      let!(:users) do
-        # Create users with specific IDs if possible, or just gather them
-        (1..5).map { create(:user, :with_newsletters) }.sort_by(&:id)
-      end
+    context "with ID range filtering" do
+      let!(:users) { create_list(:user, 3, :with_newsletters).sort_by(&:id) }
       let(:user_ids) { users.map(&:id) }
 
-      context "with standard scope" do
-        it "filters users based on min_id" do
-          described_class.new.perform(email.id, user_ids[2]) # Start from 3rd user
+      it "filters standard scope and custom query results by min_id and max_id", :aggregate_failures do
+        described_class.new.perform(email.id, user_ids[1])
+        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
+          contain_exactly(user_ids[1], user_ids[2]),
+          anything, anything, anything, anything, anything
+        )
 
-          expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
-            array_including(user_ids[2], user_ids[3], user_ids[4]),
-            anything, anything, anything, anything, anything
-          )
-          expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async).with(
-            include(user_ids[0]), anything, anything, anything, anything, anything
-          )
-        end
+        described_class.new.perform(email.id, nil, user_ids[1])
+        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
+          contain_exactly(user_ids[0], user_ids[1]),
+          anything, anything, anything, anything, anything
+        )
 
-        it "filters users based on max_id" do
-          described_class.new.perform(email.id, nil, user_ids[2]) # Up to 3rd user
+        described_class.new.perform(email.id, user_ids[1], user_ids[1])
+        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
+          [user_ids[1]],
+          anything, anything, anything, anything, anything
+        )
 
-          expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
-            array_including(user_ids[0], user_ids[1], user_ids[2]),
-            anything, anything, anything, anything, anything
-          )
-        end
+        user_query = create(:user_query, query: "SELECT id FROM users", created_by: users.first)
+        email_with_query = create(:email, user_query: user_query)
 
-        it "filters based on both min_id and max_id" do
-          described_class.new.perform(email.id, user_ids[1], user_ids[3])
+        mock_executor = instance_double(UserQueryExecutor)
+        allow(UserQueryExecutor).to receive(:new).and_return(mock_executor)
+        allow(mock_executor).to receive(:each_id_batch).and_yield(user_ids)
 
-          # Should only include middle users
-          expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
-            contain_exactly(user_ids[1], user_ids[2], user_ids[3]),
-            anything, anything, anything, anything, anything
-          )
-        end
-      end
-
-      context "with custom query" do
-        let!(:query_creator) { create(:user) }
-        let!(:user_query) { create(:user_query, query: "SELECT id FROM users", created_by: query_creator) }
-        let!(:email_with_query) { create(:email, user_query: user_query) }
-
-        before do
-          # Mock the executor to avoid actual DB issues in tests
-          mock_executor = instance_double(UserQueryExecutor)
-          allow(UserQueryExecutor).to receive(:new).and_return(mock_executor)
-          allow(mock_executor).to receive(:each_id_batch).and_yield(user_ids)
-        end
-
-        it "filters custom query results in Ruby" do
-          described_class.new.perform(email_with_query.id, user_ids[2], user_ids[3])
-
-          expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
-            [user_ids[2], user_ids[3]],
-            anything, anything, anything, anything, anything
-          )
-        end
+        described_class.new.perform(email_with_query.id, user_ids[1], user_ids[1])
+        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
+          [user_ids[1]],
+          email_with_query.subject,
+          email_with_query.body,
+          email_with_query.type_of,
+          email_with_query.id,
+          email_with_query.default_from_name_based_on_type,
+        )
       end
     end
   end

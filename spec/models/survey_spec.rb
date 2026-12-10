@@ -7,6 +7,60 @@ RSpec.describe Survey, type: :model do
   let(:poll2) { create(:poll, survey: survey, type_of: :text_input) }
   let(:option1) { create(:poll_option, poll: poll1, markdown: "Option 1") }
 
+  describe "private drafts" do
+    include ActiveSupport::Testing::TimeHelpers
+
+    before { FeatureFlag.enable(:survey_drafts) }
+
+    it "deletes draft polls instead of detaching them as standalone polls" do
+      draft = create(:survey, draft: true)
+      poll = create(:poll, survey: draft)
+
+      expect { draft.destroy! }.to change { Poll.exists?(poll.id) }.from(true).to(false)
+    end
+
+    it "keeps a draft private when its configured completion date has passed" do
+      draft = create(:survey, draft: true, target_completion_date: 1.day.from_now)
+
+      travel 2.days do
+        expect(draft.update(active: true)).to be(false)
+        expect(draft).to be_draft
+        expect(draft.reload).to have_attributes(draft: true, active: false)
+      end
+    end
+
+    it "calculates the default email rate at launch instead of draft creation" do
+      freeze_time do
+        draft = create(:survey, draft: true, target_response_count: 100, target_completion_date: 5.days.from_now)
+        expect(draft.daily_email_distributions).to eq(0)
+
+        travel 4.days
+        draft.update!(active: true)
+        expect(draft.reload.daily_email_distributions).to eq(20_000)
+      end
+    end
+
+    it "queues generation of email context after launch, not while drafting" do
+      stub_const("Ai::Base::DEFAULT_KEY", "test")
+      allow(Surveys::GenerateEmailContextWorker).to receive(:perform_async)
+      draft = create(:survey, draft: true)
+      create(:poll, survey: draft)
+      draft.update!(title: "Updated draft")
+      expect(Surveys::GenerateEmailContextWorker).not_to have_received(:perform_async)
+
+      draft.update!(active: true)
+      expect(Surveys::GenerateEmailContextWorker).to have_received(:perform_async).with(draft.id).once
+    end
+
+    it "does not allow reverting a launched survey back to draft" do
+      launched = create(:survey, draft: false, active: false)
+
+      expect(launched.update(draft: true)).to be(false)
+      expect(launched.errors[:draft]).to be_present
+      expect(launched.reload).not_to be_draft
+    end
+  end
+
   describe "#slug" do
     it "is generated from title on create" do
       survey = create(:survey, title: "My Great Survey")

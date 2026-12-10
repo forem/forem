@@ -367,7 +367,8 @@ new_email = user_params[:email].to_s.strip.presence
 
     def export_data
       user = User.find(params[:id])
-      send_to_admin = params[:send_to_admin].to_boolean
+      send_to_admin = params[:send_to_admin].to_s.to_boolean
+      include_images = ActiveModel::Type::Boolean.new.cast(params[:include_images]) || false
       if send_to_admin
         email = ::ForemInstance.contact_email
         receiver = "admin"
@@ -375,7 +376,11 @@ new_email = user_params[:email].to_s.strip.presence
         email = user.email
         receiver = "user"
       end
-      ExportContentWorker.perform_async(user.id, email)
+      if include_images
+        ExportContentWorker.perform_async(user.id, email, true)
+      else
+        ExportContentWorker.perform_async(user.id, email)
+      end
       flash[:success] = I18n.t("admin.users_controller.exported", receiver: receiver)
       redirect_to admin_user_path(params[:id])
     end
@@ -439,13 +444,16 @@ new_email = user_params[:email].to_s.strip.presence
     end
 
     def remove_identity
-      identity = Identity.find(user_params[:identity_id])
-      @user = identity.user
+      @user = User.find(params[:id])
+      identity = @user.identities.find(user_params[:identity_id])
 
       begin
-        identity.destroy
+        identity.destroy!
 
-        @user.update("#{identity.provider}_username" => nil)
+        username_field = "#{identity.provider}_username"
+        if @user.respond_to?(:"#{username_field}=") && @user.public_send(username_field).present?
+          @user.update(username_field => nil)
+        end
 
         # GitHub repositories are tied with the existence of the GitHub identity
         # as we use the user's GitHub token to fetch them from the API.
@@ -460,7 +468,7 @@ new_email = user_params[:email].to_s.strip.presence
                           })
         flash[:success] =
           I18n.t("admin.users_controller.identity_removed",
-                 provider: identity.provider.capitalize)
+                 provider: Authentication::Providers.official_name(identity.provider))
       rescue StandardError => e
         flash[:danger] = e.message
       end
@@ -931,9 +939,8 @@ new_email = user_params[:email].to_s.strip.presence
       else
         attributes.delete(:remove_profile_image)
       end
-      if attributes.key?(:profile_image) || attributes.key?(:remove_profile_image)
-        authorize @user, :admin_update_profile_image?
-      end
+      authorize @user, :admin_update_profile_image? if attributes.key?(:profile_image)
+      authorize @user, :admin_remove_profile_image? if attributes.key?(:remove_profile_image)
       attributes
     end
 

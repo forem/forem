@@ -17,6 +17,14 @@ RSpec.describe "Api::V1::Docs::AudienceSegments" do
   let(:Accept) { "application/vnd.forem.api-v1+json" }
   let(:admin_api_secret) { create(:api_secret) }
   let(:regular_api_secret) { create(:api_secret) }
+  let(:helper_api_secret) do
+    create(:api_secret).tap do |key|
+      key.user.add_role(:single_resource_admin, AudienceSegment)
+      SubPermissions.update_grant(user: key.user, resource_type: "AudienceSegment",
+                                  sub_permissions: SubPermissions.build(allow: %w[manage_own_drafts]))
+    end
+  end
+  let(:helper_draft) { create(:audience_segment, review_state: :draft, draft_author: helper_api_secret.user) }
   let(:segment) { AudienceSegment.create!(type_of: "manual") }
   let(:automatic_segment) { AudienceSegment.create!(type_of: "trusted") }
   let(:users) { create_list(:user, 3) }
@@ -36,7 +44,7 @@ RSpec.describe "Api::V1::Docs::AudienceSegments" do
 ### Audience Segments Overview:
 - Audience Segments are cohorts of users grouped together for targeting announcements, features, or promotional campaign banners (Billboards).
 - This endpoint lists manual cohorts created and maintained by site administrators.
-- Requires administrator privileges.
+- Administrators with full segment access receive all manual segments and their user counts. Helpers with manage_own_drafts receive only metadata and the stored user_count for manual drafts they created.
 
 The endpoint supports pagination, and each page will contain `30` segments by default."
         operationId "getSegments"
@@ -82,13 +90,13 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     describe "POST /segments" do
       post "Create a manually managed audience segment" do
         tags "segments"
-        description "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add members in batches of up to 10,000, review the draft summary, then explicitly approve it."
+        description "With full access, omit the body for a nameless legacy manual segment, or provide a name and review_state=draft for a draft. Helpers with manage_own_drafts can create only their own named manual drafts; review_state defaults to draft and the response includes the initial user_count. Creating drafts requires audience_segment_drafts. Helpers can prepare membership in batches of up to 10,000 but cannot inspect the roster, approve the draft, or use it for targeting."
         operationId "createSegment"
         produces "application/json"
         consumes "application/json"
 
         parameter name: :draft_attributes, in: :body, required: false,
-                  schema: { type: :object, required: %w[review_state name],
+                  schema: { type: :object, required: %w[name],
                             properties: { review_state: { type: :string, enum: ["draft"] },
                                           name: { type: :string, minLength: 1, maxLength: 255 } } }
 
@@ -105,6 +113,14 @@ The endpoint supports pagination, and each page will contain `30` segments by de
         response "404", "Draft creation is disabled" do
           let(:"api-key") { admin_api_secret.secret }
           let(:draft_attributes) { { review_state: "draft", name: "Release reviewers" } }
+          let(:drafts_enabled) { false }
+
+          run_test!
+        end
+
+        response "403", "Draft creation is disabled for restricted helpers" do
+          let(:"api-key") { helper_api_secret.secret }
+          let(:draft_attributes) { { name: "Release reviewers" } }
           let(:drafts_enabled) { false }
 
           run_test!
@@ -140,7 +156,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     describe "GET /segments/:id" do
       get "A manually managed audience segment" do
         tags "segments"
-        description "Retrieve segment metadata, including the exact member count. For drafts and approved segments, this summary does not enumerate or count roster rows. A draft also includes a review_token: save it before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned."
+        description "Retrieve segment metadata, including the exact user_count. Draft and approved summaries use a stored count without scanning the roster. Helpers with manage_own_drafts can read only their own draft summaries, without a review_token. With full access, save the draft's review_token before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned."
         operationId "getSegment"
         produces "application/json"
         consumes "application/json"
@@ -154,7 +170,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
           let(:id) { segment.id }
           schema allOf: [
             { "$ref": "#/components/schemas/Segment" },
-            { type: :object, properties: { review_token: { type: :string, description: "Opaque draft roster review token, returned only for drafts." } } },
+            { type: :object, properties: { review_token: { type: :string, description: "Opaque draft roster review token, returned only for drafts to callers with full access." } } },
           ]
 
           before do
@@ -198,7 +214,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     describe "DELETE /segments/:id" do
       delete "Delete a manually managed audience segment" do
         tags "segments"
-        description "Delete an audience segment specified by ID.
+        description "Delete an audience segment specified by ID. Requires full segment access.
 
 ### Constraints:
 - Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.
@@ -261,6 +277,13 @@ The endpoint supports pagination, and each page will contain `30` segments by de
           run_test!
         end
 
+        response "403", "Restricted helpers cannot delete segments" do
+          let(:"api-key") { helper_api_secret.secret }
+          let(:id) { helper_draft.id }
+
+          run_test!
+        end
+
         response "422", "Approved segments cannot be deleted" do
           let(:"api-key") { admin_api_secret.secret }
           let(:segment) { create(:audience_segment, review_state: :draft) }
@@ -279,7 +302,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
   path "/api/segments/{id}/approve" do
     put "Approve a reviewed manual audience segment" do
       tags "segments"
-      description "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited."
+      description "An administrator with full segment access can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited."
       operationId "approveSegment"
       produces "application/json"
       consumes "application/json"
@@ -307,6 +330,13 @@ The endpoint supports pagination, and each page will contain `30` segments by de
         run_test!
       end
 
+      response "403", "Restricted helpers cannot approve segments" do
+        let(:"api-key") { helper_api_secret.secret }
+        let(:segment) { helper_draft }
+
+        run_test!
+      end
+
       response "422", "Not an approvable draft, or review token missing or stale" do
         let(:approval) { { review_token: "stale" } }
         run_test!
@@ -318,7 +348,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
     path "/api/segments/{id}/users" do
       get "Users in a manually managed audience segment" do
         tags "segments"
-        description "Retrieve a paginated list of users enrolled in the specified manual audience segment.
+        description "Retrieve a paginated list of users enrolled in the specified manual audience segment. Requires full segment access, even for the draft's author.
 
 ### Pagination Guidance:
 - Supports standard `page` and `per_page` controls, returning 30 users per page by default."
@@ -331,6 +361,13 @@ The endpoint supports pagination, and each page will contain `30` segments by de
                   schema: id_schema
         parameter "$ref": "#/components/parameters/pageParam"
         parameter "$ref": "#/components/parameters/perPageParam30to1000"
+
+        response "403", "Restricted helpers cannot read the roster" do
+          let(:"api-key") { helper_api_secret.secret }
+          let(:id) { helper_draft.id }
+
+          run_test!
+        end
 
         response "200", "A List of users in the audience segment" do
           let(:"api-key") { admin_api_secret.secret }
@@ -385,8 +422,9 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
 ### Bulk Update Behavior:
 - Accepts a JSON array of `user_ids` in the request body.
-- Returns a list of successes and failures. Successful additions include users already present in the segment.
-- An approved segment rejects edits with status 422."
+- With full access, returns lists of successful and failed IDs. Successful additions include users already present in the segment.
+- Helpers with manage_own_drafts can submit up to 10,000 integer IDs per request for their own drafts. Success returns 204 with no per-user results. Retrying already-added members does not increase the count twice. Read user_count from the draft summary to check the resulting total.
+- An approved segment rejects edits with 422 for full-access callers. Helpers receive 404 for any segment outside their own drafts, including after approval."
         operationId "addUsersToSegment"
         produces "application/json"
         consumes "application/json"
@@ -405,6 +443,14 @@ The endpoint supports pagination, and each page will contain `30` segments by de
           let(:user_ids) { { user_ids: users.map(&:id) } }
 
           add_examples
+
+          run_test!
+        end
+
+        response "204", "Helper's request processed without returning member identifiers" do
+          let(:"api-key") { helper_api_secret.secret }
+          let(:id) { helper_draft.id }
+          let(:user_ids) { { user_ids: [helper_api_secret.user_id] } }
 
           run_test!
         end
@@ -470,8 +516,9 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
 ### Bulk Update Behavior:
 - Accepts a JSON array of `user_ids` in the request body.
-- Returns successes (users successfully removed) and failures (users who were not members of the segment).
-- An approved segment rejects edits with status 422."
+- With full access, returns lists of successful and failed IDs (users who were not members).
+- Helpers with manage_own_drafts can submit up to 10,000 integer IDs per request for their own drafts. Success returns 204 with no per-user results. Retrying already-removed members does not decrease the count twice. Read user_count from the draft summary to check the resulting total.
+- An approved segment rejects edits with 422 for full-access callers. Helpers receive 404 for any segment outside their own drafts, including after approval."
         operationId "removeUsersFromSegment"
         produces "application/json"
         consumes "application/json"
@@ -494,6 +541,15 @@ The endpoint supports pagination, and each page will contain `30` segments by de
           let(:user_ids) { { user_ids: users.map(&:id) } }
 
           add_examples
+
+          run_test!
+        end
+
+        response "204", "Helper's request processed without returning member identifiers" do
+          let(:"api-key") { helper_api_secret.secret }
+          let(:segment) { helper_draft }
+          let(:id) { segment.id }
+          let(:user_ids) { { user_ids: [users.first.id] } }
 
           run_test!
         end

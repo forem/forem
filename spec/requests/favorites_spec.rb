@@ -5,6 +5,16 @@ RSpec.describe "Favorites" do
   let(:author) { create(:user) }
   let(:article) { create(:article, user: author) }
 
+  def create(name, *traits, **options)
+    return super(:user, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
+
   describe "POST /favorites" do
     context "when signed in as a community leader" do
       before { sign_in leader }
@@ -121,39 +131,28 @@ RSpec.describe "Favorites" do
 
     # Data is user-agnostic and cache-safe. The Preact component decides
     # client-side visibility.
-    it "renders the mount node with the article's favoritable data and loads favoriteControls when signed in" do
+    it "renders mount node, runtime metadata, and script gates across auth, InstantClick, and flag states",
+       :aggregate_failures do
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("favoriteControls")
+      expect(response.body).to include('name="preact-runtime-script"')
+      expect(response.body).to include("data-preact-runtime-src=")
+
+      get "#{article.path}?i=i"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("data-preact-runtime-src=")
+
       sign_in create(:user)
       get article.path
-
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("data-favorite-control")
       expect(response.body).to include("data-favoritable-type=\"Article\"")
       expect(response.body).to include("data-favoritable-id=\"#{article.id}\"")
       expect(response.body).to include("favoriteControls")
-    end
 
-    it "omits the favoriteControls script bundle when signed out" do
-      get article.path
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("favoriteControls")
-      expect(response.body).to include('name="preact-runtime-script"')
-      expect(response.body).to include("data-preact-runtime-src=")
-    end
-
-    it "includes data-preact-runtime-src on #page-content during internal InstantClick navigation (?i=i)" do
-      get "#{article.path}?i=i"
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("data-preact-runtime-src=")
-    end
-
-    it "renders no mount node when the feature flag is disabled" do
       FeatureFlag.disable(:community_favorites)
-      sign_in create(:user)
-
       get article.path
-
       expect(response).to have_http_status(:ok)
       expect(response.body).not_to include("data-favorite-control")
     end

@@ -3,7 +3,6 @@ require "rails_helper"
 RSpec.describe Ai::FunctionConfig do
   before do
     stub_const("Ai::Base::DEFAULT_KEY", "gemini-key")
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", "typesafe-key")
   end
 
   describe ".selection_for" do
@@ -14,7 +13,7 @@ RSpec.describe Ai::FunctionConfig do
       expect(selection.gemini_model("builtin-model")).to eq("builtin-model")
     end
 
-    it "uses Jev when configured and the TypeSafe key is present" do
+    it "uses Jev when configured and the OpenRouter key is present" do
       Settings::AiFunctions.set_global_function_models("article_spam_check" => "jev")
 
       selection = described_class.selection_for(:article_spam_check)
@@ -23,10 +22,10 @@ RSpec.describe Ai::FunctionConfig do
       expect(selection).to be_decision
       expect(selection).not_to be_gemini_decision
       expect(selection.model).to eq(Ai::TypeSafe::Client::DEFAULT_MODEL)
+      expect(selection.decision_client).to be_a(Ai::TypeSafe::Client)
     end
 
     it "uses Gemini Decision 1 when configured and the Gemini key is present", :aggregate_failures do
-      stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
       Settings::AiFunctions.set_global_function_models("article_spam_check" => "gemini_decision")
 
       selection = described_class.selection_for(:article_spam_check)
@@ -34,7 +33,7 @@ RSpec.describe Ai::FunctionConfig do
       expect(selection).to be_gemini_decision
       expect(selection).to be_decision
       expect(selection).not_to be_jev
-      expect(selection.model).to eq("gemini-decision-1")
+      expect(selection.model).to eq("google/gemini-decision-1")
       expect(selection.gemini_model("builtin-model")).to eq("builtin-model")
       expect(selection.decision_client).to be_a(Ai::GeminiDecision::Client)
     end
@@ -47,8 +46,8 @@ RSpec.describe Ai::FunctionConfig do
         .to have_attributes(option: "default", provider: :gemini)
     end
 
-    it "falls back to the default when Jev is configured but the TypeSafe key is missing" do
-      stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
+    it "falls back to the default when Jev is configured but the OpenRouter key is missing" do
+      stub_const("Ai::Base::DEFAULT_KEY", nil)
       Settings::AiFunctions.set_global_function_models("article_spam_check" => "jev")
 
       expect(described_class.selection_for(:article_spam_check))
@@ -89,11 +88,11 @@ RSpec.describe Ai::FunctionConfig do
       expect(described_class.available?(:content_moderation)).to be(false)
     end
 
-    it "lets a Jev-selected function run without a Gemini key" do
+    it "requires the OpenRouter key for a Jev-selected function too" do
       stub_const("Ai::Base::DEFAULT_KEY", nil)
       Settings::AiFunctions.set_global_function_models("content_moderation" => "jev")
 
-      expect(described_class.available?(:content_moderation)).to be(true)
+      expect(described_class.available?(:content_moderation)).to be(false)
     end
   end
 
@@ -117,12 +116,12 @@ RSpec.describe Ai::FunctionConfig do
   end
 
   describe ".option_available?" do
-    it "needs no key to turn a decision-only function off and uses GEMINI_API_KEY for Gemini Decision" do
+    it "needs no key to turn a decision-only function off and uses OPENROUTER_API_KEY for Gemini Decision" do
       stub_const("Ai::Base::DEFAULT_KEY", nil)
 
       expect(described_class.option_available?("default")).to be(false)
       expect(described_class.option_available?("gemini_decision")).to be(false)
-      expect(described_class.missing_key_for("gemini_decision")).to eq("GEMINI_API_KEY")
+      expect(described_class.missing_key_for("gemini_decision")).to eq("OPENROUTER_API_KEY")
       expect(described_class.option_available?("default", Ai::FunctionRegistry.fetch(:spam_escalation))).to be(true)
     end
   end

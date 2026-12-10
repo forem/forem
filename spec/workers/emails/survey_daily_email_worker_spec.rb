@@ -16,6 +16,17 @@ RSpec.describe Emails::SurveyDailyEmailWorker, type: :worker do
     allow(worker).to receive(:hourly_send_limit, &:daily_email_distributions)
   end
 
+  it "does not distribute a draft even if an email volume or active flag is forced" do
+    FeatureFlag.enable(:survey_drafts)
+    draft = create(:survey, draft: true, daily_email_distributions: 5)
+    draft.update_column(:active, true)
+    create_eligible_user
+
+    worker.perform
+
+    expect(SurveyMailer).not_to have_received(:with)
+  end
+
   it "only processes active surveys with daily_email_distributions > 0", :aggregate_failures do
     active_survey = create(:survey, active: true, daily_email_distributions: 2)
     create(:survey, active: false, daily_email_distributions: 5)

@@ -24,6 +24,7 @@ RSpec.describe ContentRenderer do
         renderer.process(link_attributes: { rel: "nofollow" })
         finalize_attrs = {
           link_attributes: { rel: "nofollow" },
+          raise_liquid_errors: false,
           prefix_images_options: { width: 800, synchronous_detail_detection: false }
         }
         expect(parser).to have_received(:finalize).with(finalize_attrs)

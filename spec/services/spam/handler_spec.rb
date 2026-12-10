@@ -212,8 +212,13 @@ RSpec.describe Spam::Handler, type: :service do
     context "when Gemini blocks the article as PROHIBITED_CONTENT" do
       let(:blocked_response) do
         instance_double(HTTParty::Response,
-                        success?: true, code: 200,
-                        parsed_response: { "promptFeedback" => { "blockReason" => "PROHIBITED_CONTENT" } })
+                        success?: false, code: 403,
+                        parsed_response: { "error" => {
+                          "code" => 403, "message" => "Request blocked by content policy",
+                          "metadata" => { "error_type" => "content_policy_violation",
+                                          "provider_code" => "PROHIBITED_CONTENT",
+                                          "raw" => { promptFeedback: { blockReason: "PROHIBITED_CONTENT" } }.to_json }
+                        } })
       end
 
       before do
@@ -260,8 +265,8 @@ RSpec.describe Spam::Handler, type: :service do
         expect(Ai::ArticleCheck).not_to have_received(:new)
       end
 
-      it "skips the spam check while :spam_escalation is off, even with a TypeSafe key" do
-        stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", "test-typesafe-key")
+      it "skips the spam check while :spam_escalation is off, even with an OpenRouter key" do
+        stub_const("Ai::Base::DEFAULT_KEY", "test-openrouter-key")
         allow(Ai::TypeSafe::Client).to receive(:new)
 
         expect(handler).to eq(:not_spam)
@@ -1111,8 +1116,13 @@ RSpec.describe Spam::Handler, type: :service do
     context "when Gemini blocks the comment as PROHIBITED_CONTENT" do
       let(:blocked_response) do
         instance_double(HTTParty::Response,
-                        success?: true, code: 200,
-                        parsed_response: { "promptFeedback" => { "blockReason" => "PROHIBITED_CONTENT" } })
+                        success?: false, code: 403,
+                        parsed_response: { "error" => {
+                          "code" => 403, "message" => "Request blocked by content policy",
+                          "metadata" => { "error_type" => "content_policy_violation",
+                                          "provider_code" => "PROHIBITED_CONTENT",
+                                          "raw" => { promptFeedback: { blockReason: "PROHIBITED_CONTENT" } }.to_json }
+                        } })
       end
 
       before do
@@ -1128,7 +1138,7 @@ RSpec.describe Spam::Handler, type: :service do
       end
 
       it "leaves the comment alone when only the surrounding context was blocked" do
-        answer = { "candidates" => [{ "content" => { "parts" => [{ "text" => "NO" }] } }] }
+        answer = { "choices" => [{ "message" => { "content" => "NO" } }] }
         allowed_response = instance_double(HTTParty::Response, success?: true, code: 200, parsed_response: answer)
         allow(Ai::Base).to receive(:post).and_return(blocked_response, allowed_response)
         expect(handler).to eq(:not_spam)

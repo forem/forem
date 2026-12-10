@@ -66,6 +66,7 @@ function fetchBaseData() {
           default_email_optin_allowed;
         const userJson = JSON.parse(user);
         browserStoreCache('set', user);
+        document.dispatchEvent(new CustomEvent('forem:userDataLoaded'));
         document.body.className = userJson.config_body_class;
         applyColorMode(userJson.config_body_class);
         watchColorModeChanges();

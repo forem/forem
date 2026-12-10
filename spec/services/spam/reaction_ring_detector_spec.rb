@@ -5,17 +5,86 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
   let(:user) { create(:user, reputation_modifier: 1.0) }
   let(:detector) { described_class.new(user.id) }
 
+  def insert_users(count, reputation_modifier: 1.0)
+    now = Time.current
+    token = SecureRandom.hex(4)
+    rows = Array.new(count) do |i|
+      username = "ring_user_#{token}_#{i}"
+      {
+        name: "Ring User #{token} #{i}",
+        username: username,
+        email: "#{username}@example.com",
+        registered: true,
+        reputation_modifier: reputation_modifier,
+        created_at: now,
+        updated_at: now
+      }
+    end
+    ids = User.insert_all!(rows, returning: %i[id]).rows.flatten
+    User.where(id: ids).order(:id).to_a
+  end
+
+  def insert_articles(count, user:)
+    now = Time.current
+    rows = Array.new(count) do
+      { user_id: user.id, published: true, created_at: now, updated_at: now }
+    end
+    ids = Article.insert_all!(rows, returning: %i[id]).rows.flatten
+    Article.where(id: ids).order(:id).to_a
+  end
+
+  def insert_reactions(user:, reactables:, category: "like", created_at: 2.months.ago)
+    now = Time.current
+    rows = Array(reactables).map do |reactable|
+      {
+        user_id: user.id,
+        reactable_id: reactable.id,
+        reactable_type: reactable.class.name,
+        category: category,
+        status: "valid",
+        created_at: created_at,
+        updated_at: now
+      }
+    end
+    Reaction.insert_all!(rows)
+  end
+
   def create(name, *traits, **options)
+    if traits.empty?
+      case name
+      when :user
+        if (options.keys - %i[reputation_modifier]).empty?
+          return insert_users(1, reputation_modifier: options.fetch(:reputation_modifier, 1.0)).first
+        end
+      when :article
+        if options.key?(:user) && (options.keys - %i[user published]).empty?
+          return insert_articles(1, user: options[:user]).first
+        end
+      when :reaction
+        if options.key?(:user) && options.key?(:reactable)
+          return insert_reactions(
+            user: options[:user],
+            reactables: [options[:reactable]],
+            category: options.fetch(:category, "like"),
+            created_at: options.fetch(:created_at, Time.current),
+          )
+        end
+      end
+    end
+
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
 
-    if name == :article && !options.key?(:tag_list) && !options.key?(:tags) && !options.key?(:with_tags)
-      options[:with_tags] = false
-    end
     super
   end
 
   def create_list(name, amount, *traits, **options)
-    return Array.new(amount) { create(name, *traits, **options) } if %i[user article].include?(name)
+    if traits.empty?
+      if name == :user && (options.keys - %i[reputation_modifier]).empty?
+        return insert_users(amount, reputation_modifier: options.fetch(:reputation_modifier, 1.0))
+      elsif name == :article && options.key?(:user) && (options.keys - %i[user published]).empty?
+        return insert_articles(amount, user: options[:user])
+      end
+    end
 
     super
   end
@@ -33,10 +102,8 @@ RSpec.describe Spam::ReactionRingDetector, type: :service do
     let(:gate_author) { create(:user) }
 
     def create_user_article_reactions(count, created_at: 2.months.ago)
-      Array.new(count) do
-        article = create(:article, user: gate_author, published: true)
-        create(:reaction, user: user, reactable: article, category: "like", created_at: created_at)
-      end
+      articles = insert_articles(count, user: gate_author)
+      insert_reactions(user: user, reactables: articles, created_at: created_at)
     end
 
     context "when user has insufficient reactions" do

@@ -61,120 +61,79 @@ RSpec.describe BadgeAchievement do
 
   describe "Top 7 badge reputation modifier callback" do
     let(:top_seven_badge) { create(:badge, title: "Top 7") }
-    let(:other_badge) { create(:badge, title: "Other Badge") }
     let(:user) { create(:user, reputation_modifier: 1.0) }
-    let(:article) { create(:article, user: user, created_at: 3.days.ago) }
-    let(:positive_reactor1) { create(:user, reputation_modifier: 1.0) }
-    let(:positive_reactor2) { create(:user, reputation_modifier: 2.0) }
-    let(:negative_reactor) { create(:user, :trusted, reputation_modifier: 1.0) }
 
-    before do
-      # Ensure the badge is created with correct slug
-      top_seven_badge
-      other_badge
-    end
+    before { allow(Rails.logger).to receive(:info) }
 
-    context "when creating a Top 7 badge achievement" do
+    context "when the recipient has positive and negative reactions on recent and old articles" do
+      let(:article) { create(:article, user: user, created_at: 3.days.ago) }
+      let(:positive_reactor1) { create(:user, reputation_modifier: 1.0) }
+      # Starts at 3.0 so the 1.5x multiplier is capped at 4.0
+      let(:positive_reactor2) { create(:user, reputation_modifier: 3.0) }
+      let(:negative_reactor) { create(:user, :trusted, reputation_modifier: 1.0) }
+      let(:old_reactor) { create(:user, reputation_modifier: 1.0) }
+
       before do
-        # Create positive reactions
         create(:reaction, user: positive_reactor1, reactable: article, category: "like")
         create(:reaction, user: positive_reactor2, reactable: article, category: "unicorn")
         create(:reaction, user: positive_reactor1, reactable: article, category: "fire")
-        
-        # Create negative reaction (should not be affected)
         create(:vomit_reaction, user: negative_reactor, reactable: article)
+
+        old_article = create(:article, user: user, created_at: 2.weeks.ago)
+        create(:reaction, user: old_reactor, reactable: old_article, category: "like")
       end
 
-      it "doubles the badge recipient's reputation modifier" do
+      it "doubles the recipient, multiplies only recent positive reactors by 1.5 (capped at 4.0), and logs",
+         :aggregate_failures do
         expect do
           create(:badge_achievement, user: user, badge: top_seven_badge)
         end.to change { user.reload.reputation_modifier }.from(1.0).to(2.0)
+          .and change { positive_reactor1.reload.reputation_modifier }.from(1.0).to(1.5)
+          .and change { positive_reactor2.reload.reputation_modifier }.from(3.0).to(4.0)
+          .and not_change { negative_reactor.reload.reputation_modifier }
+          .and(not_change { old_reactor.reload.reputation_modifier })
+
+        expect(Rails.logger).to have_received(:info).with(
+          "Applied reputation modifier changes for Top 7 badge recipient: #{user.username}",
+        )
+        expect(Rails.logger).to have_received(:info).with(
+          "Updated 2 positive reactors' reputation modifiers",
+        )
+      end
+    end
+
+    # Also covers the "no positive reactions" case: the recipient has neither articles nor reactions.
+    context "when user has no articles or positive reactions" do
+      it "still doubles the badge recipient's reputation modifier and logs zero positive reactors",
+         :aggregate_failures do
+        expect do
+          create(:badge_achievement, user: user, badge: top_seven_badge)
+        end.to change { user.reload.reputation_modifier }.from(1.0).to(2.0)
+
+        expect(Rails.logger).to have_received(:info).with(
+          "Updated 0 positive reactors' reputation modifiers",
+        )
       end
 
       it "caps the badge recipient's reputation modifier at 4.0" do
         user.update!(reputation_modifier: 3.0)
-        
+
         expect do
           create(:badge_achievement, user: user, badge: top_seven_badge)
         end.to change { user.reload.reputation_modifier }.from(3.0).to(4.0)
       end
-
-      it "multiplies positive reactors' reputation modifiers by 1.5" do
-        expect do
-          create(:badge_achievement, user: user, badge: top_seven_badge)
-        end.to change { positive_reactor1.reload.reputation_modifier }.from(1.0).to(1.5)
-      end
-
-      it "caps positive reactors' reputation modifiers at 4.0" do
-        positive_reactor2.update!(reputation_modifier: 3.0)
-        
-        expect do
-          create(:badge_achievement, user: user, badge: top_seven_badge)
-        end.to change { positive_reactor2.reload.reputation_modifier }.from(3.0).to(4.0)
-      end
-
-      it "does not affect users who gave negative reactions" do
-        expect do
-          create(:badge_achievement, user: user, badge: top_seven_badge)
-        end.not_to change { negative_reactor.reload.reputation_modifier }
-      end
-
-      it "only considers reactions from the last week" do
-        old_article = create(:article, user: user, created_at: 2.weeks.ago)
-        old_reactor = create(:user, reputation_modifier: 1.0)
-        create(:reaction, user: old_reactor, reactable: old_article, category: "like")
-        
-        expect do
-          create(:badge_achievement, user: user, badge: top_seven_badge)
-        end.not_to change { old_reactor.reload.reputation_modifier }
-      end
-
-      it "logs the reputation modifier changes" do
-        allow(Rails.logger).to receive(:info)
-        
-        create(:badge_achievement, user: user, badge: top_seven_badge)
-        
-        expect(Rails.logger).to have_received(:info).with(
-          "Applied reputation modifier changes for Top 7 badge recipient: #{user.username}"
-        )
-        expect(Rails.logger).to have_received(:info).with(
-          "Updated 2 positive reactors' reputation modifiers"
-        )
-      end
     end
 
     context "when creating a non-Top 7 badge achievement" do
-      it "does not change reputation modifiers" do
+      it "does not change reputation modifiers or log reputation modifier changes", :aggregate_failures do
+        other_badge = create(:badge, title: "Other Badge")
+
         expect do
           create(:badge_achievement, user: user, badge: other_badge)
         end.not_to change { user.reload.reputation_modifier }
-      end
 
-      it "does not log reputation modifier changes" do
-        allow(Rails.logger).to receive(:info)
-        
-        create(:badge_achievement, user: user, badge: other_badge)
-        
         expect(Rails.logger).not_to have_received(:info).with(
-          /Applied reputation modifier changes for Top 7 badge recipient/
-        )
-      end
-    end
-
-    context "when user has no articles" do
-      it "still doubles the badge recipient's reputation modifier" do
-        expect do
-          create(:badge_achievement, user: user, badge: top_seven_badge)
-        end.to change { user.reload.reputation_modifier }.from(1.0).to(2.0)
-      end
-
-      it "logs zero positive reactors" do
-        allow(Rails.logger).to receive(:info)
-        
-        create(:badge_achievement, user: user, badge: top_seven_badge)
-        
-        expect(Rails.logger).to have_received(:info).with(
-          "Updated 0 positive reactors' reputation modifiers"
+          /Applied reputation modifier changes for Top 7 badge recipient/,
         )
       end
     end
@@ -182,40 +141,17 @@ RSpec.describe BadgeAchievement do
     context "when reputation modifier is already at maximum" do
       let(:user_at_max) { create(:user, reputation_modifier: 4.0) }
       let(:reactor_at_max) { create(:user, reputation_modifier: 4.0) }
-      let(:article_at_max) { create(:article, user: user_at_max, created_at: 3.days.ago) }
 
       before do
+        article_at_max = create(:article, user: user_at_max, created_at: 3.days.ago)
         create(:reaction, user: reactor_at_max, reactable: article_at_max, category: "like")
       end
 
-      it "does not change user reputation modifier when already at maximum" do
+      it "does not change the recipient or reactor reputation modifiers" do
         expect do
           create(:badge_achievement, user: user_at_max, badge: top_seven_badge)
-        end.not_to change { user_at_max.reload.reputation_modifier }
-      end
-
-      it "does not change reactor reputation modifier when already at maximum" do
-        expect do
-          create(:badge_achievement, user: user_at_max, badge: top_seven_badge)
-        end.not_to change { reactor_at_max.reload.reputation_modifier }
-      end
-    end
-
-    context "when no positive reactions exist" do
-      it "still doubles the badge recipient's reputation modifier" do
-        expect do
-          create(:badge_achievement, user: user, badge: top_seven_badge)
-        end.to change { user.reload.reputation_modifier }.from(1.0).to(2.0)
-      end
-
-      it "logs zero positive reactors" do
-        allow(Rails.logger).to receive(:info)
-        
-        create(:badge_achievement, user: user, badge: top_seven_badge)
-        
-        expect(Rails.logger).to have_received(:info).with(
-          "Updated 0 positive reactors' reputation modifiers"
-        )
+        end.to not_change { user_at_max.reload.reputation_modifier }
+          .and(not_change { reactor_at_max.reload.reputation_modifier })
       end
     end
   end

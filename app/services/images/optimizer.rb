@@ -2,6 +2,7 @@ module Images
   module Optimizer
     DISALLOWED_PATH_PATTERNS = [
       %r{/agent_sessions/},
+      %r{/data_exports/},
     ].freeze
 
     def self.call(img_src, **kwargs)

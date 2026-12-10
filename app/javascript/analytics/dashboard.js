@@ -283,7 +283,8 @@ function drawCharts(data, timeRangeLabel) {
   const explodingHeads = parsedData.map((date) => date.reactions.exploding_head);
   const raisedHands = parsedData.map((date) => date.reactions.raised_hands);
   const fires = parsedData.map((date) => date.reactions.fire);
-  // Total excluding bookmarks — bookmarks are shown separately
+  const gems = parsedData.map((date) => date.reactions.gem || 0);
+  // Total excluding bookmarks — bookmarks are shown separately; Gems are included in Total
   const reactionsExclBookmarks = reactions.map((val, i) => val - readingList[i]);
   const readers = parsedData.map((date) => date.page_views.total);
   const avgReadTime = parsedData.map((date) => date.page_views.average_read_time_in_seconds || 0);
@@ -304,9 +305,9 @@ function drawCharts(data, timeRangeLabel) {
     showPoints,
     labels,
     isInfinity,
-    colors: ['#4bc0c0', '#e56464', '#9d39e9', '#f59e0b', '#10b981', '#ef4444', '#0a85ff'],
-    // dashArray: 0 = solid for first 6 series, 5 = dashed for Bookmarks (last)
-    strokeDashArray: [0, 0, 0, 0, 0, 0, 5],
+    colors: ['#4bc0c0', '#e56464', '#9d39e9', '#f59e0b', '#10b981', '#ef4444', '#ec4899', '#0a85ff'],
+    // dashArray: 0 = solid for first 7 series (including Gems), 5 = dashed for Bookmarks (last)
+    strokeDashArray: [0, 0, 0, 0, 0, 0, 0, 5],
     series: [
       { name: 'Total', data: reactionsExclBookmarks },
       { name: 'Likes', data: likes },
@@ -314,6 +315,7 @@ function drawCharts(data, timeRangeLabel) {
       { name: 'Exploding Heads', data: explodingHeads },
       { name: 'Raised Hands', data: raisedHands },
       { name: 'Fire', data: fires },
+      { name: 'Gems', data: gems },
       { name: 'Bookmarks', data: readingList },
     ],
   });
@@ -555,6 +557,19 @@ function renderTopContributors(data) {
     const counts = document.createElement('div');
     counts.className = 'flex items-center gap-3 mt-1';
 
+    if (contributor.gems_count > 0) {
+      const gSpan = document.createElement('span');
+      gSpan.className = 'fs-s color-base-70';
+      const gIcon = document.createElement('span');
+      gIcon.style.color = '#ec4899';
+      gIcon.textContent = '\uD83D\uDC8E';
+      const gStrong = document.createElement('strong');
+      gStrong.textContent = contributor.gems_count;
+      gSpan.appendChild(gIcon);
+      gSpan.append(' ', gStrong, ' ', locale('core.top_contributors_gems'));
+      counts.appendChild(gSpan);
+    }
+
     if (contributor.reactions_count > 0) {
       const rSpan = document.createElement('span');
       rSpan.className = 'fs-s color-base-70';
@@ -766,6 +781,7 @@ export function initCharts({ organizationId, articleId }) {
   const weekButton = document.getElementById('week-button');
   const monthButton = document.getElementById('month-button');
   const infinityButton = document.getElementById('infinity-button');
+  if (!weekButton || !monthButton || !infinityButton) return;
 
   // Replace elements to remove all old event listeners cleanly
   const newWeek = weekButton.cloneNode(true);

@@ -1,0 +1,68 @@
+<% title t("directory.title") %>
+<main class="org-directory" id="org-directory">
+  <org-directory-previews hidden></org-directory-previews>
+  <header class="org-dir-hero">
+    <h1 class="crayons-title"><%= t("directory.title") %></h1>
+    <form class="org-dir-inputs" role="search" method="get" action="<%= organization_directory_path %>">
+      <% unless @status == "all" %><%= hidden_field_tag :status, @status %><% end %>
+      <% if @category %><%= hidden_field_tag :category, @category %><% end %>
+      <org-directory-search class="org-dir-search relative">
+        <input class="crayons-textfield" name="q" value="<%= @query %>" type="search" placeholder="<%= t("directory.search") %>" aria-label="<%= t("directory.search") %>">
+        <button class="c-btn c-btn--icon-alone absolute inset-px right-auto mt-0 py-0" type="submit" aria-label="<%= t("directory.search") %>"><%= crayons_icon_tag(:search, aria_hidden: true) %></button>
+      </org-directory-search>
+    </form>
+  </header>
+  <div data-directory-results>
+    <div class="org-dir-tools">
+      <div class="org-dir-tabs" role="group" aria-label="<%= t("directory.status") %>">
+        <% @counts.each do |key, count| %>
+          <%= link_to organization_directory_path(q: @query.presence, category: @category, status: (key unless key == :all)), aria: { current: ("page" if @status == key.to_s) } do %>
+            <%= t("directory.#{key}") %> <span><%= number_with_delimiter(count) %></span>
+          <% end %>
+        <% end %>
+      </div>
+    </div>
+    <% if @categories.any? %>
+      <% filters = { q: @query.presence, status: (@status unless @status == "all") }.compact %>
+      <org-category-filter class="org-dir-categories">
+        <button type="button" data-step="-1" hidden aria-label="<%= t("directory.previous_categories") %>">‹</button>
+        <nav class="org-dir-pills" aria-label="<%= t("directory.category") %>">
+          <%= link_to t("directory.all_categories"), organization_directory_path(filters), aria: { current: ("page" unless @category) } %>
+          <% @categories.each do |key| %>
+            <%= link_to t("directory.categories.#{key}"), organization_directory_path(**filters, category: key), class: "org-dir-category", data: { category: key }, aria: { current: ("page" if @category == key) } %>
+          <% end %>
+        </nav>
+        <button type="button" data-step="1" hidden aria-label="<%= t("directory.next_categories") %>">›</button>
+      </org-category-filter>
+    <% end %>
+    <% if @featured.any? %>
+      <section class="org-dir-section org-dir-section--featured" aria-labelledby="directory-featured">
+        <header class="org-dir-section__heading">
+          <h2 id="directory-featured"><%= t("directory.elevated") %></h2>
+          <span><%= number_with_delimiter(@featured.size) %></span>
+        </header>
+        <ul class="org-dir-cards org-dir-cards--featured">
+          <%= render partial: "card", collection: @featured, as: :org %>
+        </ul>
+      </section>
+    <% end %>
+    <% if @organizations.any? %>
+      <section class="org-dir-section" aria-labelledby="directory-remaining">
+        <header class="org-dir-section__heading">
+          <h2 id="directory-remaining"><%= t(@featured.any? ? "directory.more" : "directory.results_heading") %></h2>
+          <span><%= number_with_delimiter(@ordinary_count) %></span>
+        </header>
+        <ul class="org-dir-cards org-dir-cards--compact">
+          <%= render "more_cards" %>
+        </ul>
+      </section>
+    <% end %>
+    <% if @organizations.empty? && @featured.empty? %>
+      <div class="org-dir-empty">
+        <h2><%= t("directory.empty") %></h2>
+        <%= link_to t("directory.reset"), organization_directory_path, class: "crayons-btn crayons-btn--secondary" %>
+      </div>
+    <% end %>
+  </div>
+</main>
+<%= javascript_include_tag "organization_directory", defer: true %>

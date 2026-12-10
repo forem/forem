@@ -25,6 +25,7 @@ en:
         email_not_verified: Email address is not verified
     v1:
       audience_segments_controller:
+        invalid_user_ids: Provide an array of 1 to 10,000 numeric user IDs.
         invalid_review_state: Only drafts can be created with an explicit review state.
       images_controller:
         image_required: An 'image' file is required (multipart/form-data)

@@ -66,11 +66,13 @@ module Authorizer
       unless SubPermissions.clauses_for(resource_type).include?(clause.to_s)
         raise ArgumentError, "unknown #{resource_type} sub-permission: #{clause}"
       end
-      return true if any_admin?
-
-      SubPermissions.grants_for(user: user, resource: resource).any? do |unrestricted, sub_permissions|
-        unrestricted || SubPermissions::Config.new(sub_permissions, resource_type: resource_type).allows?(clause)
+      if Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
+        return true if super_admin?
+      else
+        return true if any_admin?
       end
+
+      SubPermissions.grants_allow?(user: user, resource: resource, clauses: [clause])
     end
 
     def auditable?

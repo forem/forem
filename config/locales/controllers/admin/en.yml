@@ -100,6 +100,7 @@ en:
       deactivated: User query was successfully deactivated.
     audience_segments_controller:
       use_membership_api: Use the segment API to add or remove draft members in batches.
+      membership_processed: Membership request processed.
       approved: Audience approved.
       created: Audience segment was successfully created.
       updated: Audience segment was successfully updated.
@@ -167,6 +168,7 @@ en:
       org_feature_invalid: "Invalid org feature specified."
       bulk_add_users:
         added: "Successfully added %{count} user(s) (%{usernames}) to the organization."
+        updated: "%{count} existing member(s) (%{usernames}) changed to %{role}."
         already_members: "Already member(s): %{usernames}."
         not_found: "User(s) not found: %{usernames}."
         failed: "Failed to add %{count} user(s): %{errors}."

@@ -5,6 +5,17 @@ require "rails_helper"
 RSpec.describe "Api::V1::Organizations" do
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
 
+  def create(name, *traits, **options)
+    overrides = traits.last.is_a?(Hash) ? traits.pop.dup : options.dup
+    if name == :user
+      overrides[:profile_image] = nil unless overrides.key?(:profile_image)
+    elsif name == :article
+      overrides[:with_tags] = false if overrides.slice(:tag_list, :tags, :with_tags).empty?
+      overrides[:with_main_image] = false unless overrides.key?(:with_main_image)
+    end
+    super(name, *traits, **overrides)
+  end
+
   describe "admin-only endpoints" do
     let!(:org_params) do
       {
@@ -29,7 +40,7 @@ RSpec.describe "Api::V1::Organizations" do
       end
 
       it "rejects requests with a non-admin token" do
-        api_secret = create(:api_secret, user: create(:user))
+        api_secret = create(:api_secret, user: create(:user, :without_profile))
         admin_headers = headers.merge({ "api-key" => api_secret.secret })
 
         expect do
@@ -42,7 +53,7 @@ RSpec.describe "Api::V1::Organizations" do
       end
 
       it "rejects delete requests with a regular admin token" do
-        api_secret = create(:api_secret, user: create(:user, :admin))
+        api_secret = create(:api_secret, user: create(:user, :admin, :without_profile))
         admin_headers = headers.merge({ "api-key" => api_secret.secret })
 
         expect do
@@ -54,7 +65,7 @@ RSpec.describe "Api::V1::Organizations" do
     end
 
     describe "POST /api/organizations" do
-      let!(:user) { create(:user, :super_admin) }
+      let(:user) { create(:user, :super_admin, :without_profile) }
       let(:api_secret) { create(:api_secret, user: user) }
       let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
 
@@ -80,7 +91,7 @@ RSpec.describe "Api::V1::Organizations" do
       end
 
       context "when user does not have site-admin-level privileges" do
-        let!(:user) { create(:user, :admin) }
+        let(:user) { create(:user, :admin, :without_profile) }
         let(:api_secret) { create(:api_secret, user: user) }
         let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
 
@@ -105,7 +116,7 @@ RSpec.describe "Api::V1::Organizations" do
     end
 
     describe "PUT /api/organizations/:id" do
-      let!(:org_admin) { create(:user, :org_admin, :admin) }
+      let!(:org_admin) { create(:user, :org_admin, :admin, :without_profile) }
       let(:api_secret) { create(:api_secret, user: org_admin) }
       let!(:organization) { org_admin.organizations.first }
       let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
@@ -133,7 +144,7 @@ RSpec.describe "Api::V1::Organizations" do
 
     describe "DELETE /api/organizations/:id" do
       context "when the user is a super admin" do
-        let!(:super_admin) { create(:user, :org_admin, :super_admin) }
+        let!(:super_admin) { create(:user, :org_admin, :super_admin, :without_profile) }
         let(:super_api_secret) { create(:api_secret, user: super_admin) }
         let!(:organization) { super_admin.organizations.first }
         let(:super_admin_headers) { headers.merge({ "api-key" => super_api_secret.secret }) }
@@ -159,7 +170,7 @@ RSpec.describe "Api::V1::Organizations" do
       end
 
       context "when the user is not a super admin" do
-        let!(:org_admin) { create(:user, :org_admin, :admin) }
+        let!(:org_admin) { create(:user, :org_admin, :admin, :without_profile) }
         let(:api_secret) { create(:api_secret, user: org_admin) }
         let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
         let!(:organization) { org_admin.organizations.first }
@@ -264,97 +275,80 @@ RSpec.describe "Api::V1::Organizations" do
   end
 
   describe "GET /api/organizations/:organization_id_or_slug/users" do
-    let!(:org_user) { create(:user, :org_member) }
+    let(:org_user) { create(:user, :org_member) }
     let(:organization) { org_user.organizations.first }
 
-    shared_examples "a lookup by ID or slug" do
-      it "returns 404 if the organization is not found" do
-        get "/api/organizations/invalid-id-or-username/users", headers: headers
-        expect(response).to have_http_status(:not_found)
+    it "returns the organization's users by ID or username and 404 when missing", :aggregate_failures do
+      get api_organization_users_path(organization.id), headers: headers
+      expect(response).to have_http_status(:ok)
+      id_body = response.body
+      response_org_users = response.parsed_body.first
+
+      expect(response_org_users["type_of"]).to eq("user")
+      %w[id username name twitter_username github_username].each do |attr|
+        expect(response_org_users[attr]).to eq(org_user.public_send(attr))
       end
 
-      it "supports pagination" do
-        create(:organization_membership, user: create(:user), organization: organization)
-
-        get api_organization_users_path(id_or_slug), params: { page: 1, per_page: 1 }, headers: headers
-        expect(response.parsed_body.length).to eq(1)
-
-        get api_organization_users_path(id_or_slug), params: { page: 2, per_page: 1 }, headers: headers
-        expect(response.parsed_body.length).to eq(1)
-
-        get api_organization_users_path(id_or_slug), params: { page: 3, per_page: 1 }, headers: headers
-        expect(response.parsed_body.length).to eq(0)
+      org_user_profile = org_user.profile
+      %w[summary location website_url].each do |attr|
+        expect(response_org_users[attr]).to eq(org_user_profile.public_send(attr))
       end
 
-      it "respects API_PER_PAGE_MAX limit set in ENV variable" do
-        allow(ApplicationConfig).to receive(:[]).and_return(nil)
-        allow(ApplicationConfig).to receive(:[]).with("APP_PROTOCOL").and_return("http://")
-        allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return(2)
+      expect(response_org_users["joined_at"]).to eq(org_user.created_at.strftime("%b %e, %Y"))
+      expect(response_org_users["profile_image"]).to eq(org_user.profile_image_url_for(length: 320))
+      expect(response_org_users.key?("email")).to be false
 
-        create(:organization_membership, user: create(:user), organization: organization)
-        create(:organization_membership, user: create(:user), organization: organization)
-        create(:organization_membership, user: create(:user), organization: organization)
+      get api_organization_users_path(organization.username), headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq(id_body)
 
-        get api_organization_users_path(id_or_slug), params: { per_page: 10 }
-        expect(response.parsed_body.count).to eq(2)
-      end
-
-      it "returns the correct json representation of the organizations users", :aggregate_failures do
-        get api_organization_users_path(id_or_slug), headers: headers
-
-        response_org_users = response.parsed_body.first
-
-        expect(response_org_users["type_of"]).to eq("user")
-
-        %w[id username name twitter_username github_username].each do |attr|
-          expect(response_org_users[attr]).to eq(org_user.public_send(attr))
-        end
-
-        org_user_profile = org_user.profile
-        %w[summary location website_url].each do |attr|
-          expect(response_org_users[attr]).to eq(org_user_profile.public_send(attr))
-        end
-
-        expect(response_org_users["joined_at"]).to eq(org_user.created_at.strftime("%b %e, %Y"))
-        expect(response_org_users["profile_image"]).to eq(org_user.profile_image_url_for(length: 320))
-        expect(response_org_users.key?("email")).to be false
-      end
-
-      it "matches Jbuilder byte-for-byte via ForemNative under UTC", :aggregate_failures do
-        org_user.update!(name: "Ada <V1> & Co.", created_at: Time.utc(2026, 1, 5, 8, 30, 0))
-        allow(ENV).to receive(:[]).and_call_original
-        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
-
-        Time.use_zone("UTC") do
-          native_results = []
-          allow(ForemNative).to receive(:serialize_api_users_json).and_wrap_original do |method, *args|
-            method.call(*args).tap { |res| native_results << res }
-          end
-
-          get api_organization_users_path(id_or_slug), headers: headers
-          native_body = response.body
-          native_media_type = response.media_type
-          expect(native_results.length).to eq(1)
-          expect(native_results.first).to be_a(String)
-
-          allow(ForemNative).to receive(:serialize_api_users_json).and_return(nil)
-          get api_organization_users_path(id_or_slug), headers: headers
-          expect(response.media_type).to eq(native_media_type)
-          expect(native_body).to eq(response.body)
-        end
-      end
+      get "/api/organizations/invalid-id-or-username/users", headers: headers
+      expect(response).to have_http_status(:not_found)
     end
 
-    context "when looking up by the organization's id" do
-      let(:id_or_slug) { organization.id }
+    it "supports pagination and respects API_PER_PAGE_MAX", :aggregate_failures do
+      create(:organization_membership, user: create(:user), organization: organization)
 
-      it_behaves_like "a lookup by ID or slug"
+      get api_organization_users_path(organization.id), params: { page: 1, per_page: 1 }, headers: headers
+      expect(response.parsed_body.length).to eq(1)
+
+      get api_organization_users_path(organization.username), params: { page: 2, per_page: 1 }, headers: headers
+      expect(response.parsed_body.length).to eq(1)
+
+      get api_organization_users_path(organization.id), params: { page: 3, per_page: 1 }, headers: headers
+      expect(response.parsed_body.length).to eq(0)
+
+      allow(ApplicationConfig).to receive(:[]).and_return(nil)
+      allow(ApplicationConfig).to receive(:[]).with("APP_PROTOCOL").and_return("http://")
+      allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return(2)
+      create(:organization_membership, user: create(:user), organization: organization)
+
+      get api_organization_users_path(organization.id), params: { per_page: 10 }, headers: headers
+      expect(response.parsed_body.count).to eq(2)
     end
 
-    context "when looking up by the organization's username" do
-      let(:id_or_slug) { organization.username }
+    it "matches Jbuilder byte-for-byte via ForemNative under UTC", :aggregate_failures do
+      org_user.update!(name: "Ada <V1> & Co.", created_at: Time.utc(2026, 1, 5, 8, 30, 0))
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
 
-      it_behaves_like "a lookup by ID or slug"
+      Time.use_zone("UTC") do
+        native_results = []
+        allow(ForemNative).to receive(:serialize_api_users_json).and_wrap_original do |method, *args|
+          method.call(*args).tap { |res| native_results << res }
+        end
+
+        get api_organization_users_path(organization.id), headers: headers
+        native_body = response.body
+        native_media_type = response.media_type
+        expect(native_results.length).to eq(1)
+        expect(native_results.first).to be_a(String)
+
+        allow(ForemNative).to receive(:serialize_api_users_json).and_return(nil)
+        get api_organization_users_path(organization.id), headers: headers
+        expect(response.media_type).to eq(native_media_type)
+        expect(native_body).to eq(response.body)
+      end
     end
   end
 
@@ -379,78 +373,57 @@ RSpec.describe "Api::V1::Organizations" do
   describe "GET /api/organizations/:organization_id_or_slug/articles" do
     let(:org_user) { create(:user, :org_member) }
     let(:organization) { org_user.organizations.first }
-    let!(:article) { create(:article, user: org_user, organization: organization) }
 
-    shared_examples "a lookup by ID or slug" do
-      it "returns 404 if the organization is not found" do
-        get "/api/organizations/invalid-id-or-username/articles", headers: headers
-        expect(response).to have_http_status(:not_found)
+    it "returns the organization's articles by ID or username and 404 when missing", :aggregate_failures do
+      article = create(:article, user: org_user, organization: organization, with_tags: true)
+
+      get api_organization_articles_path(organization.id), headers: headers
+      expect(response).to have_http_status(:ok)
+      id_body = response.body
+      response_article = response.parsed_body.first
+      expect(response_article["type_of"]).to eq("article")
+
+      %w[id title slug description path public_reactions_count
+         positive_reactions_count comments_count published_timestamp].each do |attr|
+        expect(response_article[attr]).to eq(article.public_send(attr))
       end
 
-      it "supports pagination" do
-        create(:article, organization: organization)
-
-        get api_organization_articles_path(id_or_slug),
-            params: { page: 1, per_page: 1 },
-            headers: headers
-        expect(response.parsed_body.length).to eq(1)
-
-        get api_organization_articles_path(id_or_slug),
-            params: { page: 2, per_page: 1 },
-            headers: headers
-        expect(response.parsed_body.length).to eq(1)
-
-        get api_organization_articles_path(id_or_slug),
-            params: { page: 3, per_page: 1 },
-            headers: headers
-        expect(response.parsed_body.length).to eq(0)
+      expect(response_article["tag_list"]).to match_array(article.tag_list)
+      %w[name username twitter_username github_username].each do |attr|
+        expect(response_article["user"][attr]).to eq(org_user.public_send(attr))
+      end
+      expect(response_article["user"]["website_url"]).to eq(org_user.profile.website_url)
+      %w[name username slug].each do |attr|
+        expect(response_article["organization"][attr]).to eq(organization.public_send(attr))
       end
 
-      it "returns the correct json representation of the organizations articles", :aggregate_failures do
-        get api_organization_articles_path(id_or_slug), headers: headers
-        response_article = response.parsed_body.first
-        expect(response_article["type_of"]).to eq("article")
+      get api_organization_articles_path(organization.username), headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq(id_body)
 
-        %w[id title slug description path public_reactions_count
-           positive_reactions_count comments_count published_timestamp].each do |attr|
-          expect(response_article[attr]).to eq(article.public_send(attr))
-        end
-
-        expect(response_article["tag_list"]).to match_array(article.tag_list)
-
-        %w[name username twitter_username github_username].each do |attr|
-          expect(response_article["user"][attr]).to eq(org_user.public_send(attr))
-        end
-
-        expect(response_article["user"]["website_url"]).to eq(org_user.profile.website_url)
-
-        %w[name username slug].each do |attr|
-          expect(response_article["organization"][attr]).to eq(organization.public_send(attr))
-        end
-      end
-
-      it "respects API_PER_PAGE_MAX limit set in ENV variable" do
-        allow(ApplicationConfig).to receive(:[]).and_return(nil)
-        allow(ApplicationConfig).to receive(:[]).with("APP_PROTOCOL").and_return("http://")
-        allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return(2)
-
-        create_list(:article, 3, organization: organization)
-
-        get api_organization_articles_path(id_or_slug), params: { per_page: 10 }, headers: headers
-        expect(response.parsed_body.count).to eq(2)
-      end
+      get "/api/organizations/invalid-id-or-username/articles", headers: headers
+      expect(response).to have_http_status(:not_found)
     end
 
-    context "when looking up by the organization's ID" do
-      let(:id_or_slug) { organization.id }
+    it "supports pagination and respects API_PER_PAGE_MAX", :aggregate_failures do
+      create_list(:article, 2, user: org_user, organization: organization)
 
-      it_behaves_like "a lookup by ID or slug"
-    end
+      get api_organization_articles_path(organization.id), params: { page: 1, per_page: 1 }, headers: headers
+      expect(response.parsed_body.length).to eq(1)
 
-    context "when looking up by the organization's username" do
-      let(:id_or_slug) { organization.username }
+      get api_organization_articles_path(organization.username), params: { page: 2, per_page: 1 }, headers: headers
+      expect(response.parsed_body.length).to eq(1)
 
-      it_behaves_like "a lookup by ID or slug"
+      get api_organization_articles_path(organization.id), params: { page: 3, per_page: 1 }, headers: headers
+      expect(response.parsed_body.length).to eq(0)
+
+      allow(ApplicationConfig).to receive(:[]).and_return(nil)
+      allow(ApplicationConfig).to receive(:[]).with("APP_PROTOCOL").and_return("http://")
+      allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return(2)
+      create(:article, user: org_user, organization: organization)
+
+      get api_organization_articles_path(organization.id), params: { per_page: 10 }, headers: headers
+      expect(response.parsed_body.count).to eq(2)
     end
   end
 end

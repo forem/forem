@@ -27,6 +27,33 @@ fr:
       new_reply: "%{name} a répondu à votre %{type}"
       feedback: Merci pour votre rapport sur %{community}
       export: L'exportation de votre contenu est prête
+      export_email:
+        heading: Votre contenu a été exporté.
+        attached_intro: Veuillez consulter le fichier joint.
+        download_intro: Votre archive d'exportation est prête à être téléchargée via le lien ci-dessous.
+        download_cta: Télécharger votre exportation
+        download_expires:
+          one: Ce lien de téléchargement expirera dans %{count} jour.
+          other: Ce lien de téléchargement expirera dans %{count} jours.
+        download_expires_hours:
+          one: Ce lien de téléchargement expirera dans %{count} heure.
+          other: Ce lien de téléchargement expirera dans %{count} heures.
+        download_expires_minutes:
+          one: Ce lien de téléchargement expirera dans %{count} minute.
+          other: Ce lien de téléchargement expirera dans %{count} minutes.
+        download_expires_seconds:
+          one: Ce lien de téléchargement expirera dans %{count} seconde.
+          other: Ce lien de téléchargement expirera dans %{count} secondes.
+        images_included:
+          zero: Aucune image d'article n'a été incluse dans votre exportation (consultez images/manifest.json dans l'archive pour plus de détails).
+          one: "%{count} image d'article a été incluse dans votre exportation dans le dossier images/ (consultez images/manifest.json pour la correspondance URL-fichier)."
+          other: "%{count} images d'articles ont été incluses dans votre exportation dans le dossier images/ (consultez images/manifest.json pour la correspondance URL-fichier)."
+        images_limit_reached:
+          one: "Votre exportation a atteint la limite configurée de %{limit_mb} Mo pour les images, donc %{count} image supplémentaire a été ignorée. Consultez images/manifest.json dans l'archive pour plus de détails."
+          other: "Votre exportation a atteint la limite configurée de %{limit_mb} Mo pour les images, donc %{count} images supplémentaires ont été ignorées. Consultez images/manifest.json dans l'archive pour plus de détails."
+        images_failed:
+          one: "%{count} image n'a pas pu être téléchargée. Consultez images/manifest.json dans l'archive pour plus de détails."
+          other: "%{count} images n'ont pas pu être téléchargées. Consultez images/manifest.json dans l'archive pour plus de détails."
       unread_notifications:
         one: "🔥 Vous avez %{count} notification non lue sur %{community}"
         other: "🔥 Vous avez %{count} notifications non lues sur  %{community}"
@@ -39,14 +66,14 @@ fr:
         comment_heading: Votre commentaire est une pépite !
         untitled: un article
         greeting: "Bonjour %{name},"
-        article_intro: Les curateurs de la communauté ont choisi votre article, « %{title} », comme pépite.
-        comment_intro: Les curateurs de la communauté ont choisi votre commentaire sur « %{title} » comme pépite.
-        why: Les pépites sont rares. Les curateurs n'en ont que quelques-unes à offrir, et ils les réservent aux articles et commentaires qui apprennent quelque chose de nouveau, lancent une belle discussion ou illuminent la journée de quelqu'un. Le vôtre s'est démarqué, et une pépite aide davantage de personnes sur %{community} à le découvrir. C'est une belle reconnaissance, alors merci !
+        article_intro: "Quelqu'un de la communauté a choisi votre article, « %{title} », comme pépite."
+        comment_intro: "Quelqu'un de la communauté a choisi votre commentaire sur « %{title} » comme pépite."
+        why: "Les pépites sont rares. Chaque personne n'en a que quelques-unes à offrir, et elle les réserve aux articles et commentaires qui apprennent quelque chose de nouveau, lancent une belle discussion ou illuminent la journée de quelqu'un. Le vôtre s'est démarqué, et une pépite aide davantage de personnes sur %{community} à le découvrir. C'est une belle reconnaissance, alors merci !"
         view_article: Voir votre article
         view_comment: Voir votre commentaire
-        pay_forward_heading: Vous avez une pépite à offrir
-        pay_forward: Chaque pépite que vous recevez vous en donne une à transmettre. Quand vous trouvez un article ou un commentaire sur %{community} qui mérite plus d'attention, sélectionnez l'icône de pépite pour le choisir. Partagez l'amour !
-        pay_forward_cta: Trouver une pépite à offrir
+        pay_forward_heading: "Vous avez aussi une pépite à offrir"
+        pay_forward: "Comme votre contribution a été choisie comme pépite, vous avez gagné une pépite à transmettre. Quand vous trouvez un article ou un commentaire sur %{community} qui vous a appris quelque chose ou a illuminé votre journée, sélectionnez l'icône de pépite pour le choisir. Votre tableau de bord indique combien de pépites vous pouvez offrir et toutes celles que vous avez reçues."
+        pay_forward_cta: "Voir vos pépites"
         sign_off: Merci de rendre %{community} meilleur,
         team: L'équipe %{community}
     verification_mailer:

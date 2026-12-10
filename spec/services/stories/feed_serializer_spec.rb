@@ -284,6 +284,34 @@ RSpec.describe Stories::FeedSerializer do
     ENV["RAILS_CACHE_ID"] = prev
   end
 
+  it "changes cache keys when any article invalidation attribute or locale changes", :aggregate_failures do
+    base_story = build_article(id: 42)
+    base_key = described_class.cache_key_for(base_story)
+
+    changed_user = Articles::CachedEntity.new(
+      "Bob", "bob", "bob", "https://img.example/bob-90.png", "https://img.example/bob.png", false, false
+    )
+    changed_org = Articles::CachedEntity.new(
+      "Other Org", "other", "other", "https://img.example/o-90.png", "https://img.example/o.png", false, true
+    )
+
+    {
+      updated_at: base_story.updated_at + 1.minute,
+      edited_at: base_story.edited_at + 1.hour,
+      last_comment_at: base_story.last_comment_at + 1.minute,
+      public_reactions_count: base_story.public_reactions_count + 1,
+      favorited_by_user_id: 99,
+      cached_user: changed_user,
+      cached_organization: changed_org
+    }.each do |attr, value|
+      mutated_key = described_class.cache_key_for(build_article(attr => value))
+      expect(mutated_key).not_to eq(base_key), "expected cache key to change when #{attr} changes"
+    end
+
+    es_key = I18n.with_locale(:es) { described_class.cache_key_for(base_story) }
+    expect(es_key).not_to eq(base_key)
+  end
+
   it "preserves the article's local readable_publish_date when its timestamp has a non-UTC DST offset" do
     bst_time = Time.new(2026, 7, 2, 0, 30, 0, "+01:00")
     story = build_article(id: 42, published_at: bst_time, edited_at: nil)

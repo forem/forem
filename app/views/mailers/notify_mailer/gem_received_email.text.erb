@@ -12,7 +12,7 @@
 
 <%= t("pay_forward", scope: scope, community: @community_name) %>
 
-<%= URL.url("/", @subforem_domain) %>
+<%= URL.url(dashboard_gems_path, @subforem_domain) %>
 <% end -%>
 
 <%= t("sign_off", scope: scope, community: @community_name) %>

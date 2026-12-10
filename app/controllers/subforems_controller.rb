@@ -13,7 +13,7 @@ class SubforemsController < ApplicationController
   end
 
   def new
-    @survey = Survey.find_by(id: ENV["SUBFOREM_SURVEY_ID"].to_i) if ENV["SUBFOREM_SURVEY_ID"].present?
+    @survey = Survey.find_by(id: ENV["SUBFOREM_SURVEY_ID"].to_i, draft: false) if ENV["SUBFOREM_SURVEY_ID"].present?
   end
 
   def edit
@@ -319,7 +319,7 @@ class SubforemsController < ApplicationController
     return unless params[:community_name].present? || params[:community_description].present? || 
                   params[:tagline].present? || params[:member_label].present? || 
                   params[:internal_content_description_spec].present? || 
-                  params[:expanded_content_advisement_spec].present? || params[:sidebar_tags].present?
+                  params[:expanded_content_advisement_spec].present? || params.key?(:sidebar_tags)
 
     # Only admins can update community_name
     if params[:community_name].present? && current_user.any_admin?
@@ -349,13 +349,13 @@ class SubforemsController < ApplicationController
                                                                subforem_id: @subforem.id)
     end
 
-    return unless params[:sidebar_tags].present?
+    return unless params.key?(:sidebar_tags)
 
     # Parse and set sidebar tags
     sidebar_tags = params[:sidebar_tags].to_s.downcase.delete(" ").split(",").reject(&:blank?)
     Settings::General.set_sidebar_tags(sidebar_tags, subforem_id: @subforem.id)
     # Create tags if they don't exist
-    Tag.find_or_create_all_with_like_by_name(sidebar_tags)
+    Tag.find_or_create_all_with_like_by_name(sidebar_tags) if sidebar_tags.any?
   end
 
   def update_user_experience_settings

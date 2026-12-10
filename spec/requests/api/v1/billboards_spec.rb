@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Api::V1::Billboards" do
-  let!(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
+  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
 
   let(:organization) { create(:organization) }
   let(:billboard_params) do
@@ -19,6 +19,16 @@ RSpec.describe "Api::V1::Billboards" do
     }
   end
   let(:billboard1) { create(:billboard, published: true, approved: true, type_of: "in_house") }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+    return super(:api_secret, *traits, user: create(:user), **options) if name == :api_secret && !options.key?(:user)
+
+    if name == :billboard && !options.key?(:organization) && !options.key?(:organization_id)
+      options = options.merge(organization: nil)
+    end
+    super
+  end
 
   shared_context "when user is authorized" do
     let(:api_secret) { create(:api_secret) }
@@ -50,7 +60,6 @@ RSpec.describe "Api::V1::Billboards" do
         expect(response).to have_http_status(:created)
         expect(Billboard.find(response.parsed_body.fetch("id")).audience_segment_id).to eq(segment.id)
       end
-
       it "rejects a draft audience segment without creating a billboard" do
         segment = create(:audience_segment, review_state: :draft)
 
@@ -130,39 +139,24 @@ RSpec.describe "Api::V1::Billboards" do
         expect(response.parsed_body["target_geolocations"]).to contain_exactly("US-WA", "CA-BC")
       end
 
-      it "returns a malformed response with invalid display_to" do
-        post api_billboards_path, params: billboard_params.merge(display_to: "steve").to_json, headers: auth_header
+      it "returns 422 for invalid display_to, geolocation, or liquid tag URL", :aggregate_failures do
+        [
+          [{ display_to: "steve" }, "'steve' is not a valid display_to"],
+          [{ target_geolocations: "US-FAKE" }, "US-FAKE is not an enabled target ISO 3166-2 code"],
+          [
+            { body_markdown: "{% cta invalid-url %}Click here{% endcta %}" },
+            "Invalid URL for 'link': only http and https URLs are allowed",
+          ],
+        ].each do |overrides, expected_error|
+          expect do
+            post api_billboards_path, params: billboard_params.merge(overrides).to_json, headers: auth_header
+          end.not_to change(Billboard, :count)
 
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.media_type).to eq("application/json")
-        expect(response.parsed_body.keys).to contain_exactly("error", "status")
-        expect(response.parsed_body["error"]).to include("'steve' is not a valid display_to")
-      end
-
-      it "returns a malformed response with invalid geolocation" do
-        expect do
-          post api_billboards_path,
-               params: billboard_params.merge(target_geolocations: "US-FAKE").to_json,
-               headers: auth_header
-        end.not_to change(Billboard, :count)
-
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.media_type).to eq("application/json")
-        expect(response.parsed_body.keys).to contain_exactly("error", "status")
-        expect(response.parsed_body["error"]).to include("US-FAKE is not an enabled target ISO 3166-2 code")
-      end
-
-      it "returns 422 when body_markdown contains an invalid liquid tag URL" do
-        expect do
-          post api_billboards_path,
-               params: billboard_params.merge(body_markdown: "{% cta invalid-url %}Click here{% endcta %}").to_json,
-               headers: auth_header
-        end.not_to change(Billboard, :count)
-
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.media_type).to eq("application/json")
-        expect(response.parsed_body.keys).to contain_exactly("error", "status")
-        expect(response.parsed_body["error"]).to include("Invalid URL for 'link': only http and https URLs are allowed")
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response.media_type).to eq("application/json")
+          expect(response.parsed_body.keys).to contain_exactly("error", "status")
+          expect(response.parsed_body["error"]).to include(expected_error)
+        end
       end
     end
 
@@ -237,24 +231,21 @@ RSpec.describe "Api::V1::Billboards" do
         )
       end
 
-      it "returns a malformed response with invalid geolocation" do
-        put api_billboard_path(billboard1.id), params: { target_geolocations: "US-FAKE" }.to_json, headers: auth_header
+      it "returns 422 for invalid geolocation or liquid tag URL", :aggregate_failures do
+        [
+          [{ target_geolocations: "US-FAKE" }, "US-FAKE is not an enabled target ISO 3166-2 code"],
+          [
+            { body_markdown: "{% cta invalid-url %}Click here{% endcta %}" },
+            "Invalid URL for 'link': only http and https URLs are allowed",
+          ],
+        ].each do |payload, expected_error|
+          put api_billboard_path(billboard1.id), params: payload.to_json, headers: auth_header
 
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.media_type).to eq("application/json")
-        expect(response.parsed_body.keys).to contain_exactly("error", "status")
-        expect(response.parsed_body["error"]).to include("US-FAKE is not an enabled target ISO 3166-2 code")
-      end
-
-      it "returns 422 when updated body_markdown contains an invalid liquid tag URL" do
-        put api_billboard_path(billboard1.id),
-            params: { body_markdown: "{% cta invalid-url %}Click here{% endcta %}" }.to_json,
-            headers: auth_header
-
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.media_type).to eq("application/json")
-        expect(response.parsed_body.keys).to contain_exactly("error", "status")
-        expect(response.parsed_body["error"]).to include("Invalid URL for 'link': only http and https URLs are allowed")
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response.media_type).to eq("application/json")
+          expect(response.parsed_body.keys).to contain_exactly("error", "status")
+          expect(response.parsed_body["error"]).to include(expected_error)
+        end
       end
     end
 
@@ -268,7 +259,7 @@ RSpec.describe "Api::V1::Billboards" do
     end
 
     describe "POST /api/billboards/preview" do
-      it "renders processed_html and minimized_processed_html without saving a billboard" do
+      it "renders preview HTML without saving and returns 422 for invalid liquid tags", :aggregate_failures do
         expect do
           post preview_api_billboards_path,
                params: {
@@ -282,9 +273,7 @@ RSpec.describe "Api::V1::Billboards" do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["processed_html"]).to include("Billboard Headline")
         expect(response.parsed_body["minimized_processed_html"]).to include("<strong>Minimized copy</strong>")
-      end
 
-      it "returns 422 when markdown contains an invalid liquid tag" do
         post preview_api_billboards_path,
              params: { body_markdown: "{% link invalid_link_that_does_not_exist %}" }.to_json,
              headers: auth_header
@@ -308,36 +297,37 @@ RSpec.describe "Api::V1::Billboards" do
                                   sub_permissions: SubPermissions.build(allow: allowed))
     end
 
-    it "can still list and read billboards", :aggregate_failures do
+    it "lists, reads, previews, and creates unapproved unpublished billboards", :aggregate_failures do
       get api_billboards_path, headers: auth_header
       expect(response).to have_http_status(:success)
 
       get api_billboard_path(billboard1.id), headers: auth_header
       expect(response).to have_http_status(:success)
-    end
 
-    it "creates an unapproved, unpublished billboard", :aggregate_failures do
+      post preview_api_billboards_path, params: { body_markdown: "## Preview" }.to_json, headers: auth_header
+      expect(response).to have_http_status(:ok)
+
       expect do
         post api_billboards_path, params: draft_params.to_json, headers: auth_header
       end.to change(Billboard, :count).by(1)
-
       expect(response).to have_http_status(:created)
       expect(Billboard.last).to have_attributes(approved: false, published: false)
-    end
 
-    it "defaults to unapproved and unpublished when the flags are omitted" do
       post api_billboards_path, params: billboard_params.except(:approved, :published).to_json, headers: auth_header
-
       expect(response).to have_http_status(:created)
       expect(Billboard.last).to have_attributes(approved: false, published: false)
     end
 
-    {
-      "approved" => { approved: true, published: false, missing: "approve billboards" },
-      "published" => { approved: false, published: true, missing: "publish billboards" },
-      "live" => { approved: true, published: true, missing: "approve billboards and publish billboards" }
-    }.each do |state, attrs|
-      it "refuses to create a billboard #{state} and saves nothing", :aggregate_failures do
+    it "refuses creating approved or published billboards, including cast booleans, without auditing",
+       :aggregate_failures do
+      allow(Audit::Logger).to receive(:log)
+
+      [
+        { approved: true, published: false, missing: "approve billboards" },
+        { approved: false, published: true, missing: "publish billboards" },
+        { approved: true, published: true, missing: "approve billboards and publish billboards" },
+        { approved: "1", published: "true", missing: "approve billboards and publish billboards" },
+      ].each do |attrs|
         expect do
           post api_billboards_path, params: billboard_params.merge(attrs.slice(:approved, :published)).to_json,
                                     headers: auth_header
@@ -349,18 +339,6 @@ RSpec.describe "Api::V1::Billboards" do
           "status" => 403,
         )
       end
-    end
-
-    it "accepts approval flags in any form Rails casts to true" do
-      post api_billboards_path, params: billboard_params.merge(approved: "1", published: "true").to_json,
-                                headers: auth_header
-
-      expect(response).to have_http_status(:forbidden)
-    end
-
-    it "does not write an audit log for a refused write" do
-      allow(Audit::Logger).to receive(:log)
-      post api_billboards_path, params: billboard_params.to_json, headers: auth_header
 
       expect(Audit::Logger).not_to have_received(:log)
     end
@@ -368,56 +346,44 @@ RSpec.describe "Api::V1::Billboards" do
     describe "updating an unapproved billboard" do
       let(:draft) { create(:billboard, approved: false, published: false) }
 
-      it "edits its content" do
+      it "edits content on a draft but refuses to approve or publish it", :aggregate_failures do
         put api_billboard_path(draft.id), params: { name: "Renamed", body_markdown: "New copy" }.to_json,
                                           headers: auth_header
 
         expect(response).to have_http_status(:success)
         expect(draft.reload).to have_attributes(name: "Renamed", body_markdown: "New copy")
-      end
 
-      it "refuses to approve or publish it and leaves it unchanged", :aggregate_failures do
-        original_name = draft.name
-        put api_billboard_path(draft.id), params: { name: "Renamed", approved: true }.to_json, headers: auth_header
+        put api_billboard_path(draft.id), params: { name: "Blocked", approved: true }.to_json, headers: auth_header
         expect(response).to have_http_status(:forbidden)
 
         put api_billboard_path(draft.id), params: { published: true }.to_json, headers: auth_header
         expect(response).to have_http_status(:forbidden)
 
-        expect(draft.reload).to have_attributes(name: original_name, approved: false, published: false)
+        expect(draft.reload).to have_attributes(name: "Renamed", approved: false, published: false)
       end
     end
 
     describe "updating an approved billboard" do
-      it "refuses to change its content and leaves it unchanged", :aggregate_failures do
+      it "refuses content edits, allows no-op writes, and allows takedown via unapprove or unpublish",
+         :aggregate_failures do
         original = billboard1.body_markdown
         put api_billboard_path(billboard1.id), params: { body_markdown: "Swapped after approval" }.to_json,
                                                headers: auth_header
-
         expect(response).to have_http_status(:forbidden)
         expect(response.parsed_body["error"]).to include("change or delete approved billboards")
         expect(billboard1.reload.body_markdown).to eq(original)
-      end
 
-      it "accepts a write that changes nothing" do
         put api_billboard_path(billboard1.id), params: { approved: true, published: true }.to_json,
                                                headers: auth_header
-
         expect(response).to have_http_status(:success)
-      end
 
-      it "takes it down by unapproving it" do
-        put api_billboard_path(billboard1.id), params: { approved: false }.to_json, headers: auth_header
-
-        expect(response).to have_http_status(:success)
-        expect(billboard1.reload).not_to be_approved
-      end
-
-      it "takes it down through the unpublish endpoint" do
         put unpublish_api_billboard_path(billboard1.id), headers: auth_header
-
         expect(response).to have_http_status(:no_content)
         expect(billboard1.reload).not_to be_published
+
+        put api_billboard_path(billboard1.id), params: { approved: false }.to_json, headers: auth_header
+        expect(response).to have_http_status(:success)
+        expect(billboard1.reload).not_to be_approved
       end
     end
 
@@ -459,7 +425,7 @@ RSpec.describe "Api::V1::Billboards" do
       end
       let!(:event_billboard) { create(:billboard, event: event, approved: false, published: true) }
 
-      it "refuses to change content the broadcast worker would then approve", :aggregate_failures do
+      it "refuses content edits before broadcast approval and lets unpublish keep it down", :aggregate_failures do
         original = event_billboard.body_markdown
         put api_billboard_path(event_billboard.id), params: { body_markdown: "Unreviewed" }.to_json,
                                                     headers: auth_header
@@ -467,9 +433,7 @@ RSpec.describe "Api::V1::Billboards" do
 
         Events::ManageBroadcastBillboardsWorker.new.perform
         expect(event_billboard.reload).to have_attributes(approved: true, body_markdown: original)
-      end
 
-      it "lets it be taken down, and the worker does not bring it back live", :aggregate_failures do
         put unpublish_api_billboard_path(event_billboard.id), headers: auth_header
         expect(response).to have_http_status(:no_content)
 
@@ -478,25 +442,15 @@ RSpec.describe "Api::V1::Billboards" do
       end
     end
 
-    it "still renders previews" do
-      post preview_api_billboards_path, params: { body_markdown: "## Preview" }.to_json, headers: auth_header
-
-      expect(response).to have_http_status(:ok)
-    end
-
     context "when the grant allows approving and publishing" do
       let(:allowed) { %w[approve publish] }
 
-      it "creates a live billboard" do
+      it "creates a live billboard but still refuses to change an approved billboard", :aggregate_failures do
         post api_billboards_path, params: billboard_params.to_json, headers: auth_header
-
         expect(response).to have_http_status(:created)
         expect(Billboard.last).to have_attributes(approved: true, published: true)
-      end
 
-      it "still cannot change an approved billboard" do
         put api_billboard_path(billboard1.id), params: { name: "Changed" }.to_json, headers: auth_header
-
         expect(response).to have_http_status(:forbidden)
       end
     end
@@ -520,17 +474,13 @@ RSpec.describe "Api::V1::Billboards" do
         draft.update_column(:impressions_count, 900)
       end
 
-      it "refuses to attach a billboard to the campaign", :aggregate_failures do
+      it "refuses to attach or detach a billboard from the campaign", :aggregate_failures do
         put api_billboard_path(draft.id), params: { billboard_campaign_id: campaign.id }.to_json, headers: auth_header
-
         expect(response).to have_http_status(:forbidden)
         expect(draft.reload.billboard_campaign_id).to be_nil
-      end
 
-      it "refuses to detach a billboard from the campaign", :aggregate_failures do
         draft.update_column(:billboard_campaign_id, campaign.id)
         put api_billboard_path(draft.id), params: { billboard_campaign_id: nil }.to_json, headers: auth_header
-
         expect(response).to have_http_status(:forbidden)
         expect(draft.reload.billboard_campaign_id).to eq(campaign.id)
       end
@@ -554,15 +504,11 @@ RSpec.describe "Api::V1::Billboards" do
     end
   end
 
-  context "when unauthenticated and get to index" do
-    it "returns unauthorized" do
+  context "when unauthenticated or unauthorized" do
+    it "returns unauthorized without an API key or with an invalid API key", :aggregate_failures do
       get api_billboards_path, headers: v1_headers
       expect(response).to have_http_status(:unauthorized)
-    end
-  end
 
-  context "when unauthorized and get to show" do
-    it "returns unauthorized" do
       get api_billboards_path, params: { id: billboard1.id },
                                headers: v1_headers.merge({ "api-key" => "invalid api key" })
       expect(response).to have_http_status(:unauthorized)
