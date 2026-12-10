@@ -49,6 +49,7 @@ module Admin
     def preview
       @survey = Survey.where(draft: true).includes(polls: :poll_options).find(params[:id])
       no_store
+      response.headers["Surrogate-Control"] = "no-store"
     end
 
     def create

@@ -26,7 +26,8 @@
               <%= link_to survey.title, admin_survey_path(survey), class: "fw-medium" %>
             </td>
             <td>
-              <span class="crayons-badge crayons-badge--<%= survey.active? ? "success" : "danger" %>">
+              <% badge_variant = survey.draft? ? "ghost" : (survey.active? ? "success" : "danger") %>
+              <span class="crayons-badge crayons-badge--<%= badge_variant %>">
                 <%= survey.draft? ? t("admin.surveys.draft.label") : (survey.active? ? "Active" : "Inactive") %>
               </span>
             </td>

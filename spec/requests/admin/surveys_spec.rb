@@ -26,7 +26,16 @@ RSpec.describe "Admin::Surveys", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.headers.fetch("Cache-Control")).to include("no-store")
+      expect(response.headers.fetch("Surrogate-Control")).to eq("no-store")
       expect(response.body).to include("How is this draft?", "<fieldset disabled")
+    end
+
+    it "renders drafts with the ghost badge on the index page" do
+      survey
+      get admin_surveys_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("crayons-badge--ghost")
     end
 
     it "does not preview a previously launched survey" do

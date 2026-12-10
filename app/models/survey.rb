@@ -5,6 +5,7 @@ class Survey < ApplicationRecord
   validates :draft, inclusion: { in: [true, false] }
   validates :target_response_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validate :validate_draft_creation, on: :create, if: :draft?
+  validate :cannot_revert_launched_survey_to_draft, on: :update
   validate :target_completion_date_in_future, if: :validate_target_completion_date?
 
   before_validation :generate_slug, on: :create
@@ -109,6 +110,10 @@ class Survey < ApplicationRecord
 
   def validate_draft_creation
     errors.add(:draft, :invalid) unless FeatureFlag.enabled?(:survey_drafts)
+  end
+
+  def cannot_revert_launched_survey_to_draft
+    errors.add(:draft, :invalid) if draft_changed?(from: false, to: true)
   end
 
   def prepare_draft
