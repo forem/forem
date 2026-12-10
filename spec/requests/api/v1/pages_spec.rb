@@ -1,8 +1,18 @@
 require "rails_helper"
 
 RSpec.describe "Api::V1::Pages" do
-  let!(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
-  let!(:page) { create(:page) }
+  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
+  let(:page) { create(:page) }
+
+  def create(name, *traits, **options)
+    if name == :user
+      return super(:user, :without_profile, *traits, profile_image: nil, **options)
+    elsif name == :api_secret && !options.key?(:user) && !options.key?(:user_id)
+      options = options.merge(user: create(:user))
+    end
+
+    super
+  end
 
   shared_context "when user is authorized" do
     let(:api_secret) { create(:api_secret) }
@@ -11,54 +21,33 @@ RSpec.describe "Api::V1::Pages" do
     before { user.add_role(:admin) }
   end
 
-  context "when unauthenticated and get a page" do
-    context "when no page with specified ID" do
-      it "returns not found" do
-        get api_page_path(1234), headers: v1_headers
-        expect(response).to have_http_status(:not_found)
-      end
-    end
-  end
+  context "when unauthenticated" do
+    it "returns not found for missing page and unauthorized for write actions", :aggregate_failures do
+      get api_page_path(1234), headers: v1_headers
+      expect(response).to have_http_status(:not_found)
 
-  context "when unauthenticated and post a new page" do
-    it "returns unauthorized" do
       post api_pages_path, params: { title: "Doesn't Matter" }.to_json, headers: v1_headers
       expect(response).to have_http_status(:unauthorized)
-    end
-  end
 
-  context "when unauthenticated and update a page" do
-    it "returns unauthorized" do
       put api_page_path(page.id), params: page.attributes.merge(title: "Doesn't Matter").to_json, headers: v1_headers
       expect(response).to have_http_status(:unauthorized)
-    end
-  end
 
-  context "when unauthenticated and delete a page" do
-    it "returns unauthorized" do
       delete api_page_path(page.id), headers: v1_headers
       expect(response).to have_http_status(:unauthorized)
     end
   end
 
   context "when authenticated but not authorized to edit pages" do
-    let(:non_auth_header) do
-      non_admin_secret = create(:api_secret)
-      v1_headers.merge "api-key" => non_admin_secret.secret
-    end
+    let(:non_auth_header) { v1_headers.merge("api-key" => create(:api_secret).secret) }
 
-    it "returns unauthorized from create" do
+    it "returns unauthorized from create, update, and destroy", :aggregate_failures do
       post api_pages_path, params: { title: "Also Doesn't Matter" }.to_json, headers: non_auth_header
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "returns unauthorized from update" do
       put api_page_path(page.id), params: page.attributes.merge(title: "Doesn't Matter").to_json,
                                   headers: non_auth_header
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "returns unauthorized from destroy" do
       delete api_page_path(page.id), headers: non_auth_header
       expect(response).to have_http_status(:unauthorized)
     end
@@ -128,7 +117,8 @@ RSpec.describe "Api::V1::Pages" do
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
-    it "hides draft event pages from unauthenticated and non-admin callers" do
+    it "hides draft event pages from non-admins and allows admins to read them without caching",
+       :aggregate_failures do
       draft_event = create(:event, :unpublished, event_name_slug: "secret-api-evt", event_variation_slug: "2026")
       draft_page = create(
         :page,
@@ -153,17 +143,6 @@ RSpec.describe "Api::V1::Pages" do
 
       get api_page_path(draft_page), headers: regular_headers
       expect(response).to have_http_status(:not_found)
-    end
-
-    it "allows admins to read draft event pages via index and show without caching" do
-      draft_event = create(:event, :unpublished, event_name_slug: "admin-api-evt", event_variation_slug: "2026")
-      draft_page = create(
-        :page,
-        event: draft_event,
-        slug: draft_event.page_slug_for("notes"),
-        title: "Admin Draft Notes",
-        body_markdown: "Draft body",
-      )
 
       get api_pages_path, params: { event_id: draft_event.id }, headers: auth_header
       expect(response).to have_http_status(:ok)
@@ -198,123 +177,79 @@ RSpec.describe "Api::V1::Pages" do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "rejects hiding a site page through the API" do
-      put api_page_path(page), params: { show_in_navigation: false }.to_json, headers: auth_header
-
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(page.reload.show_in_navigation?).to be(true)
-    end
-
-    it "can create a new page via post" do
+    it "creates pages with markdown, body_html, both body_html and markdown, and body_css", :aggregate_failures do
       post api_pages_path, params: post_params.to_json, headers: auth_header
       expect(response).to have_http_status(:success)
+
+      html_params = post_params.merge(title: "Html Page", slug: "html-page", body_html: body_html, body_markdown: "")
+      post api_pages_path, params: html_params.to_json, headers: auth_header
+      expect(Page.find_by(title: "Html Page").processed_html).to eq(body_html)
+
+      both_params = post_params.merge(title: "Both Page", slug: "both-page", body_html: body_html,
+                                      body_markdown: "other")
+      post api_pages_path, params: both_params.to_json, headers: auth_header
+      expect(Page.find_by(title: "Both Page").processed_html).to include("other")
+
+      css_params = post_params.merge(title: "Css Page", slug: "css-page", template: "css",
+                                     body_css: body_css, body_markdown: "")
+      post api_pages_path, params: css_params.to_json, headers: auth_header
+      expect(Page.find_by(title: "Css Page").body_css).to eq(body_css)
     end
 
-    it "creates a page with body_html" do
-      post_params[:body_html] = body_html
-      post_params[:body_markdown] = ""
-      post api_pages_path, params: post_params.to_json, headers: auth_header
-      page = Page.find_by(title: post_params[:title])
-      expect(page.processed_html).to eq(body_html)
+    it "rejects page creation when no body content is provided and returns X-Error-Text", :aggregate_failures do
+      invalid_params = post_params.merge(body_html: nil, body_markdown: nil)
+      post api_pages_path, params: invalid_params.to_json, headers: auth_header
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.headers["X-Error-Text"]).to be_present
+      expect(Page.find_by(title: post_params[:title])).to be_nil
+
+      invalid_css_params = post_params.merge(template: "css", body_html: nil, body_markdown: nil, body_css: nil)
+      post api_pages_path, params: invalid_css_params.to_json, headers: auth_header
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(Page.find_by(title: post_params[:title])).to be_nil
     end
 
-    it "creates a page when both body_html and markdown are passed" do
-      post_params[:body_html] = body_html
-      post_params[:body_markdown] = "other"
-      post api_pages_path, params: post_params.to_json, headers: auth_header
-      page = Page.find_by(title: post_params[:title])
-      expect(page.processed_html).to include("other")
-    end
+    it "updates title, body_html, body_markdown, and body_css, and rejects invalid updates", :aggregate_failures do
+      put api_page_path(page), params: { show_in_navigation: false }.to_json, headers: auth_header
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(page.reload.show_in_navigation?).to be(true)
 
-    it "doesn't create a page when no html or md are passed" do
-      post_params[:body_html] = nil
-      post_params[:body_markdown] = nil
-      post api_pages_path, params: post_params.to_json, headers: auth_header
-      page = Page.find_by(title: post_params[:title])
-      expect(page).to be_nil
-    end
-
-    context "when creation fails validation" do
-      it "returns the error header with a message" do
-        # Assuming that a page requires either body_html or body_markdown.
-        post_params[:body_html] = nil
-        post_params[:body_markdown] = nil
-        post api_pages_path, params: post_params.to_json, headers: auth_header
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.headers["X-Error-Text"]).to be_present
-      end
-    end
-
-    it "can update an existing page via put" do
       put api_page_path(page.id), params: page.attributes.merge(title: "Brand New Title").to_json, headers: auth_header
       expect(response).to have_http_status(:success)
       expect(page.reload.title).to eq("Brand New Title")
-    end
 
-    it "updates an existing page via put with body_html" do
-      post_params = page.attributes.merge(body_html: body_html, body_markdown: nil)
-      put api_page_path(page.id), params: post_params.to_json, headers: auth_header
+      put api_page_path(page.id), params: page.attributes.merge(body_html: body_html, body_markdown: nil).to_json,
+                                  headers: auth_header
       expect(response).to have_http_status(:success)
       expect(page.reload.processed_html).to eq(body_html)
-    end
 
-    it "updates an existing page via put when both body_html and body_markdown are passed" do
-      post_params = page.attributes.merge(body_html: body_html, body_markdown: "other")
-      put api_page_path(page.id), params: post_params.to_json, headers: auth_header
+      put api_page_path(page.id), params: page.attributes.merge(body_html: body_html, body_markdown: "other").to_json,
+                                  headers: auth_header
       expect(response).to have_http_status(:success)
       expect(page.reload.processed_html).to include("other")
-    end
 
-    context "when update fails validation" do
-      it "returns the error header with a message" do
-        # Here we assume that an update fails if both body_html and body_markdown are nil.
-        invalid_params = page.attributes.merge(body_html: nil, body_markdown: nil)
-        put api_page_path(page.id), params: invalid_params.to_json, headers: auth_header
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.headers["X-Error-Text"]).to be_present
-      end
-    end
+      invalid_params = page.attributes.merge(body_html: nil, body_markdown: nil)
+      put api_page_path(page.id), params: invalid_params.to_json, headers: auth_header
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.headers["X-Error-Text"]).to be_present
 
-    it "creates a page with body_css" do
-      post_params[:template] = "css"
-      post_params[:body_css] = body_css
-      post_params[:body_markdown] = ""
-      post api_pages_path, params: post_params.to_json, headers: auth_header
-      page = Page.find_by(title: post_params[:title])
-      expect(page.body_css).to eq(body_css)
-    end
-
-    it "doesn't create a page when no html or md or css are passed" do
-      post_params[:template] = "css"
-      post_params[:body_html] = nil
-      post_params[:body_markdown] = nil
-      post_params[:body_css] = nil
-      post api_pages_path, params: post_params.to_json, headers: auth_header
-      page = Page.find_by(title: post_params[:title])
-      expect(page).to be_nil
-    end
-
-    it "updates an existing page via put with body_css" do
-      post_params = page.attributes.merge(body_css: body_css, body_markdown: nil, template: "css")
-      put api_page_path(page.id), params: post_params.to_json, headers: auth_header
+      css_update = page.attributes.merge(body_css: body_css, body_markdown: nil, template: "css")
+      put api_page_path(page.id), params: css_update.to_json, headers: auth_header
       expect(response).to have_http_status(:success)
       expect(page.reload.body_css).to eq(body_css)
     end
 
-    it "can destroy an existing page via delete" do
+    it "destroys a page and returns unprocessable_entity when destroy fails", :aggregate_failures do
+      allow(Page).to receive(:find).with(page.id.to_s).and_return(page)
+      allow(page).to receive(:destroy).and_return(false)
+      delete api_page_path(page.id), headers: auth_header
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(Page).to exist(page.id)
+
+      allow(page).to receive(:destroy).and_call_original
       delete api_page_path(page.id), headers: auth_header
       expect(response).to have_http_status(:success)
       expect(Page).not_to exist(page.id)
-    end
-
-    context "when destroy fails" do
-      it "returns the error header with a message" do
-        # For testing failure, we can stub the destroy method to simulate a failure.
-        allow_any_instance_of(Page).to receive(:destroy).and_return(false)
-        delete api_page_path(page.id), headers: auth_header
-        expect(response).to have_http_status(:unprocessable_entity)
-        # expect(response.headers["X-Error-Text"]).to be_present
-      end
     end
 
     context "when providing a social image url" do
@@ -342,6 +277,7 @@ RSpec.describe "Api::V1::Pages" do
   end
 
   it "retrieves all pages and renders the collection as json" do
+    page
     get api_pages_path, headers: v1_headers
     expect(response).to have_http_status(:success)
     expect(response.parsed_body.size).to eq(1)
@@ -394,14 +330,12 @@ RSpec.describe "Api::V1::Pages" do
     context "when org_readme feature flag is disabled" do
       before { FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization]) }
 
-      it "returns unauthorized from create" do
+      it "returns unauthorized from create, update, and destroy", :aggregate_failures do
         post api_pages_path,
              params: { organization_id: organization.id, title: "Welcome", body_markdown: "# Hi" }.to_json,
              headers: org_auth_header
         expect(response).to have_http_status(:unauthorized)
-      end
 
-      it "returns unauthorized from update and destroy" do
         org_page = create(:page, organization: organization, slug: "#{organization.slug}/readme")
 
         put api_page_path(org_page.id),
@@ -450,7 +384,7 @@ RSpec.describe "Api::V1::Pages" do
                       template: "full_within_layout", position: 0)
       end
 
-      it "creates a hidden custom page, exposes it publicly, and restores its tab visibility" do
+      it "manages visibility for custom pages while rejecting hiding the Showcase", :aggregate_failures do
         post api_pages_path,
              params: { organization_id: organization.id, title: "Talk", slug: "talk",
                        body_markdown: "# Talk", show_in_navigation: false }.to_json,
@@ -471,9 +405,7 @@ RSpec.describe "Api::V1::Pages" do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["show_in_navigation"]).to be(true)
         expect(custom_page.reload.show_in_navigation?).to be(true)
-      end
 
-      it "rejects hiding the Showcase through the API" do
         put api_page_path(readme_page), params: { show_in_navigation: false }.to_json, headers: org_auth_header
 
         expect(response).to have_http_status(:unprocessable_entity)
@@ -481,7 +413,8 @@ RSpec.describe "Api::V1::Pages" do
         expect(readme_page.reload.show_in_navigation?).to be(true)
       end
 
-      it "creates subsequent pages with a slug suffix or full org slug and auto-increments position" do
+      it "creates subsequent pages with valid slugs and rejects invalid slugs or wrong org prefixes",
+         :aggregate_failures do
         post api_pages_path,
              params: {
                organization_id: organization.id,
@@ -510,9 +443,7 @@ RSpec.describe "Api::V1::Pages" do
         team_page = organization.pages.find_by(slug: "#{organization.slug}/team")
         expect(team_page).to be_present
         expect(team_page.position).to eq(5)
-      end
 
-      it "rejects invalid slug suffixes or another organization's slug prefix on create" do
         post api_pages_path,
              params: {
                organization_id: organization.id,
@@ -535,7 +466,7 @@ RSpec.describe "Api::V1::Pages" do
         expect(response).to have_http_status(:unprocessable_entity)
       end
 
-      it "updates the readme page while keeping slug and position locked" do
+      it "updates readme and custom org pages and deletes an organization page", :aggregate_failures do
         put api_page_path(readme_page.id),
             params: {
               title: "Updated Showcase",
@@ -551,9 +482,7 @@ RSpec.describe "Api::V1::Pages" do
         expect(readme_page.slug).to eq("#{organization.slug}/readme")
         expect(readme_page.position).to eq(0)
         expect(readme_page.processed_html).to include("Updated markdown")
-      end
 
-      it "updates a custom org page's title, markdown, slug, and position" do
         custom_page = create(:page, organization: organization, slug: "#{organization.slug}/about",
                                     template: "full_within_layout", position: 1)
 
@@ -571,9 +500,7 @@ RSpec.describe "Api::V1::Pages" do
         expect(custom_page.title).to eq("Our Story")
         expect(custom_page.slug).to eq("#{organization.slug}/story")
         expect(custom_page.position).to eq(2)
-      end
 
-      it "deletes an organization page" do
         expect do
           delete api_page_path(readme_page.id), headers: org_auth_header
         end.to change(Page, :count).by(-1)
@@ -611,7 +538,8 @@ RSpec.describe "Api::V1::Pages" do
       FeatureFlag.disable(:org_readme, FeatureFlag::Actor[other_org])
     end
 
-    it "previews an organization page with organization liquid tags without saving" do
+    it "previews an organization page with liquid tags and returns 422 on invalid liquid syntax",
+       :aggregate_failures do
       expect do
         post preview_api_pages_path,
              params: {
@@ -624,9 +552,7 @@ RSpec.describe "Api::V1::Pages" do
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["processed_html"]).to include("Welcome to #{organization.name}")
       expect(response.parsed_body["processed_html"]).to include("org-team")
-    end
 
-    it "returns 422 when previewing invalid liquid syntax on an organization page" do
       post preview_api_pages_path,
            params: {
              organization_id: organization.id,
@@ -659,7 +585,8 @@ RSpec.describe "Api::V1::Pages" do
   describe "POST /api/pages/preview" do
     include_context "when user is authorized"
 
-    it "renders markdown preview for a site admin without persisting a page" do
+    it "renders markdown preview for a site admin without persisting and returns 401 when unauthenticated",
+       :aggregate_failures do
       expect do
         post preview_api_pages_path,
              params: { body_markdown: "## Custom Page Preview" }.to_json,
@@ -668,9 +595,7 @@ RSpec.describe "Api::V1::Pages" do
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["processed_html"]).to include("Custom Page Preview")
-    end
 
-    it "returns 401 when unauthenticated" do
       post preview_api_pages_path,
            params: { body_markdown: "## Custom Page Preview" }.to_json,
            headers: v1_headers

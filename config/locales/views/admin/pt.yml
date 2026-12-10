@@ -31,6 +31,16 @@ pt:
           super_admin_notice: Somente Super Admins podem excluir contas de administrador.
           self_delete_notice: Você não pode excluir sua própria conta pelo painel de administração.
           submit: Excluir agora
+        export:
+          heading: Exportar dados de %{user}
+          desc1_html: Escolha entre enviar os dados exportados para o e-mail de contato do Administrador, %{contact}, ou diretamente para o %{user_email} de %{user}.
+          desc2: Os dados exportados incluem as publicações e comentários do usuário.
+          include_images_label: Incluir imagens das publicações
+          include_images_desc: Também baixar e agrupar imagens incorporadas nas publicações do usuário e imagens de capa (até %{limit_mb} MB). Dependendo da configuração de armazenamento, a exportação será enviada como anexo de e-mail ou por meio de um link temporário de download.
+          user_email: e-mail do usuário
+          to_admin: Exportar para o Admin
+          to_user: Exportar para o Usuário
+          confirm: Tem certeza de que deseja exportar o conteúdo deste usuário para %{email}?
         content_flags:
           description: Sinalizações feitas nas publicações e comentários deste membro, incluindo as geradas automaticamente pela moderação. Marcar uma como inválida restaura a pontuação do conteúdo.
           no_flags: Nenhuma sinalização recebida nas publicações ou comentários deste usuário até o momento.
@@ -47,6 +57,7 @@ pt:
               resource_admin_flag_appeal: "Flag Appeal Admin"
               resource_admin_survey: "Survey Admin"
               resource_admin_organization: "Organization Admin"
+              resource_admin_organization_directory: "Administração do diretório de organizações"
               resource_admin_organization_page_management: "Organization Page Management Admin"
               resource_admin_podcast: "Podcast Admin"
               resource_admin_navigation_link: "Navigation Link Admin"
@@ -63,6 +74,7 @@ pt:
           "Resource Admin: FlagAppeal": "Resource Admin: FlagAppeal"
           "Resource Admin: Survey": "Resource Admin: Survey"
           "Resource Admin: Organization": "Resource Admin: Organization"
+          "Resource Admin: OrganizationDirectory": "Administração do diretório de organizações"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
@@ -277,7 +289,6 @@ pt:
         reload: Recarregar
         download: Baixar
         upload: Fazer upload
-        export: Exportar
         import: Importar
         print: Imprimir
         share: Compartilhar
@@ -595,7 +606,7 @@ pt:
             enabled_notice: A API de análise de artigos está habilitada para esta organização.
         bulk_add_users:
           heading: Adicionar Membros em Massa
-          description: "Adicione múltiplos usuários a esta organização de uma só vez. Digite uma lista de nomes de usuário separados por vírgula (com ou sem @ e espaços). Membros existentes serão ignorados."
+          description: "Adicione múltiplos usuários a esta organização de uma só vez. Digite uma lista de nomes de usuário separados por vírgula (com ou sem @ e espaços). Para tornar membros existentes administradores, escolha Administrador; funções existentes nunca são rebaixadas, então escolher Membro mantém os administradores atuais como administradores."
           usernames_label: Nomes de Usuário
           usernames_placeholder: "usuario1, @usuario2, usuario3"
           role_label: Função
@@ -726,7 +737,7 @@ pt:
           allow_articles: "Permitir Artigos"
           allow_articles_description: "Permitir que artigos sejam marcados diretamente neste evento e exibidos na página do evento após o início."
           priority_elevation: "Destaque Prioritário"
-          priority_elevation_description: "Exibe este evento primeiro (em ordem cronológica) na barra lateral em destaque, acima dos demais eventos em destaque. Ativa automaticamente o destaque."
+          priority_elevation_description: "Dá preferência a este evento para os cinco lugares da barra lateral em destaque. Uma transmissão ao vivo em andamento aparece primeiro; os demais eventos são listados pela data de início, os mais próximos primeiro. Ativa automaticamente o destaque."
           time_zone: "Fuso Horário de Exibição"
           time_zone_description: "Fuso IANA opcional (ex.: 'America/New_York', 'UTC')."
           registration_url: "URL de Inscrição Externa"
@@ -867,3 +878,7 @@ pt:
           hidden_by_default_desc_html: Os painéis publicitários continuam sendo entregues a esta área de posicionamento, mas são exibidos ocultos e não registram impressões até que a lógica do frontend os revele com %{reveal_call}. Os painéis renderizados incluem %{placement_attribute}.
           fully_cached: Totalmente em cache
           fully_cached_desc: Serve uma única resposta em cache por localização do visitante para esta área de posicionamento, compartilhada por todos os artigos e páginas e também por visitantes conectados, usando a expiração de cache acima. Apenas painéis que não segmentam tags, artigos, páginas, segmentos de público, funções, respostas a pesquisas ou tipos de navegador são exibidos aqui. Artigos cujos autores recusam patrocinadores próximos mantêm o comportamento padrão. Só se aplica a painéis carregados separadamente da página, não aos renderizados nela (como a barra lateral da página inicial).
+      settings:
+        data_exports:
+          heading: Exportações de Dados
+          export_images_max_size_mb_label: Tamanho máximo de imagens de publicações agrupadas (MB)

@@ -379,5 +379,83 @@ RSpec.describe "Articles" do
         expect(response.body).not_to include("gem-history-entry")
       end
     end
+
+    context "when the article is unpublished or scheduled" do
+      it "renders historical stats and an Unpublished badge for a previously published post", :aggregate_failures do
+        article = create_test_article
+        article.update_columns(published: false, published_at: 2.days.ago)
+
+        get "#{article.path}/stats"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Unpublished")
+        expect(response.body).to include(I18n.t("views.stats.unpublished_description"))
+        expect(response.body).to include("summary-stats")
+      end
+
+      it "renders a Draft badge and hides blank charts for a post that has never been published", :aggregate_failures do
+        draft = create(:unpublished_article, user: user)
+
+        get "#{draft.path}/stats"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Draft")
+        expect(response.body).to include('data-testid="never-published-stats-notice"')
+        expect(response.body).not_to include("summary-stats")
+      end
+
+      it "renders a Scheduled badge and hides blank charts for a future scheduled post", :aggregate_failures do
+        scheduled = create(:article, user: user, published: true, published_at: 2.days.from_now, with_tags: false)
+
+        get "#{scheduled.path}/stats"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Scheduled")
+        expect(response.body).to include('data-testid="never-published-stats-notice"')
+        expect(response.body).not_to include("summary-stats")
+      end
+
+      it "renders a Draft badge and empty state for a canceled scheduled post before and after its scheduled date",
+         :aggregate_failures do
+        scheduled = create(:article, user: user, published: true, published_at: 1.day.from_now, with_tags: false)
+        Articles::Unpublish.call(user, scheduled)
+
+        get "#{scheduled.path}/stats"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Draft")
+        expect(response.body).to include(I18n.t("views.stats.never_published.draft_heading"))
+        expect(response.body).to include("analytics-empty-state")
+        expect(response.body).not_to include(I18n.t("views.stats.never_published.scheduled_heading"))
+        expect(response.body).not_to include("Scheduled")
+        expect(response.body).not_to include("summary-stats")
+
+        Timecop.travel(2.days.from_now) do
+          get "#{scheduled.path}/stats"
+
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("Draft")
+          expect(response.body).to include(I18n.t("views.stats.never_published.draft_heading"))
+          expect(response.body).to include('data-testid="never-published-stats-notice"')
+          expect(response.body).not_to include("summary-stats")
+          expect(response.body).not_to include("Unpublished")
+        end
+      end
+
+      it "only sets data-organization-id when the viewer is an active member of the organization",
+         :aggregate_failures do
+        org = create(:organization)
+        org_article = create(:article, user: user, organization: org, with_tags: false)
+
+        get "#{org_article.path}/stats"
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css("#article")["data-organization-id"]).to be_nil
+
+        create(:organization_membership, user: user, organization: org, type_of_user: "member")
+        get "#{org_article.path}/stats"
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css("#article")["data-organization-id"]).to eq(org.id.to_s)
+      end
+    end
   end
 end

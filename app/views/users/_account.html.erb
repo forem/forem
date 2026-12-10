@@ -17,9 +17,18 @@
     <p class="-mt-2"><%= t("views.settings.account.export.desc") %></p>
 
     <%= form_for(@user, html: { id: nil }) do |f| %>
-      <div class="crayons-field crayons-field--checkbox mb-6">
+      <div class="crayons-field crayons-field--checkbox mb-4">
         <%= f.check_box :export_requested, class: "crayons-checkbox" %>
         <%= f.label :export_requested, t("views.settings.account.export.label"), class: "crayons-field__label" %>
+      </div>
+      <div class="crayons-field crayons-field--checkbox mb-6">
+        <%= check_box_tag "user[export_include_images]", "1", false, id: "user_export_include_images", class: "crayons-checkbox" %>
+        <div class="mt-0">
+          <%= label_tag "user_export_include_images", t("views.settings.account.export.include_images_label"), class: "crayons-field__label" %>
+          <p class="crayons-field__description">
+            <%= t("views.settings.account.export.include_images_desc", limit_mb: Exporter::Service.effective_image_limit_mb) %>
+          </p>
+        </div>
       </div>
       <%= f.hidden_field :tab, value: @tab, id: nil %>
       <div><button type="submit" class="crayons-btn"><%= t("views.settings.account.export.submit") %></button></div>

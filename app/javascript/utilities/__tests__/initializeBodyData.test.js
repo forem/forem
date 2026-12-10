@@ -53,7 +53,8 @@ describe('fetchBaseData', () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       'Error fetching base data:',
       expect.objectContaining({
-        message: 'Failed to fetch /async_info/base_data (503 Service Unavailable)',
+        message:
+          'Failed to fetch /async_info/base_data (503 Service Unavailable)',
       }),
     );
     expect(document.body.dataset.loaded).toBeUndefined();
@@ -85,12 +86,12 @@ describe('fetchBaseData', () => {
     const fetchBaseData = loadFetchBaseData();
     await fetchBaseData();
 
-    expect(
-      document.querySelector("meta[name='csrf-token']").content,
-    ).toBe('csrf-token-value');
-    expect(
-      document.querySelector("meta[name='csrf-param']").content,
-    ).toBe('authenticity_token');
+    expect(document.querySelector("meta[name='csrf-token']").content).toBe(
+      'csrf-token-value',
+    );
+    expect(document.querySelector("meta[name='csrf-param']").content).toBe(
+      'authenticity_token',
+    );
     expect(document.body.dataset.loaded).toBe('true');
   });
 
@@ -108,5 +109,35 @@ describe('fetchBaseData', () => {
     const fetchBaseData = loadFetchBaseData();
     await expect(fetchBaseData()).rejects.toThrow(SyntaxError);
     expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it('dispatches forem:userDataLoaded after hydrating signed-in user data', async () => {
+    const onUserDataLoaded = jest.fn();
+    document.addEventListener('forem:userDataLoaded', onUserDataLoaded);
+    global.checkUserLoggedIn = jest.fn(() => true);
+    global.watchColorModeChanges = jest.fn();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: jest.fn().mockResolvedValue({
+        token: 'csrf-token-value',
+        param: 'authenticity_token',
+        user: JSON.stringify({
+          id: 1,
+          config_body_class: 'default-header',
+          policies: [{ dom_class: 'js-policy-comment-create', visible: true }],
+        }),
+      }),
+    });
+
+    try {
+      const fetchBaseData = loadFetchBaseData();
+      await fetchBaseData();
+
+      expect(onUserDataLoaded).toHaveBeenCalledTimes(1);
+      expect(document.body.dataset.user).toContain('js-policy-comment-create');
+    } finally {
+      document.removeEventListener('forem:userDataLoaded', onUserDataLoaded);
+      delete global.watchColorModeChanges;
+    }
   });
 });

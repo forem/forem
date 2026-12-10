@@ -67,6 +67,16 @@ RSpec.describe "users/edit" do
           'svg#color-select-preview-logo[style*="background-color: #e036c4;"][style*="fill: #ffffff;"]',
         )
       end
+
+      it "masks the organization secret by default and renders a visibility toggle button", :aggregate_failures do
+        render
+        expect(rendered).to have_css('input#settings-org-secret[type="password"][readonly]')
+        expect(rendered).to have_css(
+          'button#settings-org-secret-visibility-btn[type="button"][aria-pressed="false"]',
+        )
+        expect(rendered).to have_css("button#settings-org-secret-visibility-btn .js-org-secret-eye")
+        expect(rendered).to have_css("button#settings-org-secret-visibility-btn .js-org-secret-eye-off.hidden")
+      end
     end
   end
 end

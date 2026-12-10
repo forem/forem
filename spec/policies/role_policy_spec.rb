@@ -16,6 +16,12 @@ describe RolePolicy do
   let(:admin_user) { build(:user, :admin) }
 
   permissions :remove_role? do
+    it "reserves directory role removal for super admins", :aggregate_failures do
+      directory_role = build(:role, name: "single_resource_admin", resource_type: "OrganizationDirectory")
+      expect(role).not_to permit(admin_user, directory_role)
+      expect(role).to permit(super_admin_user, directory_role)
+    end
+
     it "allows access for super_admin if the role is suspended" do
       expect(role).to permit(super_admin_user, role_suspended)
     end

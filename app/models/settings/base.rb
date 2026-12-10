@@ -14,19 +14,31 @@ module Settings
 
     PROTECTED_KEYS = %w[var value].freeze
     SEPARATOR_REGEXP = /[\n,;]+/
+    MEMORY_CACHE_EXPIRY = 1.minute
+    REDIS_CACHE_EXPIRY = 1.week
+    MEMORY_CACHE_EXCLUDED_CLASSES = %w[Settings::Authentication].freeze
 
     after_commit :clear_cache, on: %i[create update destroy]
 
     class << self
+      def bypass_memory_cache_for_request!
+        RequestStore.store[:bypass_settings_memory_cache] = true
+        RequestStore.store.delete_if { |key, _| key.to_s.start_with?("settings/") }
+      end
+
       def clear_cache
         # Clear the main cache and any subforem-specific caches in RequestStore
         RequestStore.store.delete_if { |key, _| key == cache_key || key.to_s.start_with?("#{cache_key}-") }
-        Rails.cache.delete(cache_key)
-        return if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+        if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+          Rails.cache.delete(cache_key)
+          return
+        end
 
-        # Clear any subforem-specific caches in Rails.cache
+        delete_cache_key(cache_key)
+
+        # Clear any subforem-specific caches in MemoryFirstCache (L1) and Rails.cache (L2)
         Subforem.ids.each do |subforem_id|
-          Rails.cache.delete("#{cache_key}-#{subforem_id}")
+          delete_cache_key("#{cache_key}-#{subforem_id}")
         end
       end
 
@@ -191,21 +203,49 @@ module Settings
         # Use a subforem-specific cache key if we have a subforem_id
         cache_key_with_subforem = subforem_id.present? ? "#{cache_key}-#{subforem_id}" : cache_key
 
-        RequestStore[cache_key_with_subforem] ||= Rails.cache.fetch(cache_key_with_subforem, expires_in: 1.week) do
-          if table_exists?
-            records = settings_records_for(subforem_id, default_subforem_id)
-            result = {}
-            records.each do |record|
-              # The first time we set a var will be the subforem-specific row if it exists,
-              # else the default subforem or global one will remain.
-              result[record.var] = record.value if result[record.var].nil?
-            end
-            result.with_indifferent_access
-          else
-            # If table doesn't exist yet, return an empty hash
-            {}
-          end
+        RequestStore[cache_key_with_subforem] ||= if use_memory_cache?
+                                                    MemoryFirstCache.fetch(
+                                                      cache_key_with_subforem,
+                                                      memory_expires_in: MEMORY_CACHE_EXPIRY,
+                                                      redis_expires_in: REDIS_CACHE_EXPIRY,
+                                                    ) do
+                                                      load_settings_for(subforem_id, default_subforem_id)
+                                                    end.deep_dup
+                                                  else
+                                                    Rails.cache.fetch(
+                                                      cache_key_with_subforem,
+                                                      expires_in: REDIS_CACHE_EXPIRY,
+                                                    ) do
+                                                      load_settings_for(subforem_id, default_subforem_id)
+                                                    end
+                                                  end
+      end
+
+      def use_memory_cache?
+        !Rails.cache.is_a?(ActiveSupport::Cache::NullStore) &&
+          !RequestStore.store[:bypass_settings_memory_cache] &&
+          MEMORY_CACHE_EXCLUDED_CLASSES.exclude?(name)
+      end
+
+      def delete_cache_key(key)
+        if MEMORY_CACHE_EXCLUDED_CLASSES.include?(name)
+          Rails.cache.delete(key)
+        else
+          MemoryFirstCache.delete(key)
         end
+      end
+
+      def load_settings_for(subforem_id, default_subforem_id)
+        return {} unless table_exists?
+
+        records = settings_records_for(subforem_id, default_subforem_id)
+        result = {}
+        records.each do |record|
+          # The first time we set a var will be the subforem-specific row if it exists,
+          # else the default subforem or global one will remain.
+          result[record.var] = record.value if result[record.var].nil?
+        end
+        result.with_indifferent_access
       end
 
       def effective_default_subforem_id

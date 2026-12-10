@@ -32,6 +32,25 @@ RSpec.describe Ai::ChatService, type: :service do
       expect(ai_client).to have_received(:call).with(/Hi there/)
     end
 
+    it "excludes unpublished articles from viewed and reading list context" do
+      viewed_article = create(:article, title: "Viewed Draft", description: "Draft viewed")
+      user.page_views.create(article: viewed_article)
+      viewed_article.update_columns(published: false)
+
+      saved_article = create(:article, title: "Saved Draft", description: "Draft saved")
+      create(:reading_reaction, user: user, reactable: saved_article)
+      saved_article.update_columns(published: false)
+
+      allow(ai_client).to receive(:call).and_return("Hello human")
+
+      service.generate_response("Hi there")
+
+      expect(ai_client).to have_received(:call) do |prompt_text|
+        expect(prompt_text).not_to include("Viewed Draft")
+        expect(prompt_text).not_to include("Saved Draft")
+      end
+    end
+
     it "maintains history" do
       allow(ai_client).to receive(:call).and_return("Response 1", "Response 2")
 

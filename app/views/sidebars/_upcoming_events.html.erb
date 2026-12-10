@@ -24,13 +24,6 @@
 
       <% if stream_embed_url.present? %>
         <div class="sidebar-event-item sidebar-event-item--live-stream" data-live-stream-embed="true">
-          <% if visual && visual[:variant] == :banner %>
-            <div class="sidebar-event-item__cover sidebar-event-item__cover--banner"
-                 style="--event-brand-color: <%= event.background_hex_color %>;">
-              <img src="<%= visual[:url] %>" alt="<%= event.title %>" class="sidebar-event-item__cover-img" loading="lazy" />
-            </div>
-          <% end %>
-
           <div class="sidebar-event-item__badges">
             <span class="sidebar-event-item__type sidebar-event-item__type--<%= event.type_of %>">
               <%= sidebar_event_type_label(event) %>
@@ -40,6 +33,13 @@
               <%= t("views.main.side.events.live_badge") %>
             </span>
           </div>
+
+          <% if visual && visual[:variant] == :banner %>
+            <div class="sidebar-event-item__cover sidebar-event-item__cover--banner"
+                 style="--event-brand-color: <%= event.background_hex_color %>;">
+              <img src="<%= visual[:url] %>" alt="<%= event.title %>" class="sidebar-event-item__cover-img" loading="lazy" />
+            </div>
+          <% end %>
 
           <div class="sidebar-event-item__player">
             <iframe src="<%= stream_embed_url %>"
@@ -107,13 +107,6 @@
         </div>
       <% else %>
         <a class="crayons-link crayons-link--contentful sidebar-event-item" href="<%= link_target %>">
-          <% if visual.present? %>
-            <div class="sidebar-event-item__cover <%= 'sidebar-event-item__cover--banner' if visual[:variant] == :banner %>"
-                 <% if visual[:variant] == :banner %>style="--event-brand-color: <%= event.background_hex_color %>;"<% end %>>
-              <img src="<%= visual[:url] %>" alt="<%= event.title %>" class="sidebar-event-item__cover-img" loading="lazy" />
-            </div>
-          <% end %>
-
           <div class="sidebar-event-item__badges">
             <span class="sidebar-event-item__type sidebar-event-item__type--<%= event.type_of %>">
               <%= sidebar_event_type_label(event) %>
@@ -125,6 +118,13 @@
               </span>
             <% end %>
           </div>
+
+          <% if visual.present? %>
+            <div class="sidebar-event-item__cover <%= 'sidebar-event-item__cover--banner' if visual[:variant] == :banner %>"
+                 <% if visual[:variant] == :banner %>style="--event-brand-color: <%= event.background_hex_color %>;"<% end %>>
+              <img src="<%= visual[:url] %>" alt="<%= event.title %>" class="sidebar-event-item__cover-img" loading="lazy" />
+            </div>
+          <% end %>
 
           <div class="sidebar-event-item__title">
             <%= truncate(event.title, length: 100) %>

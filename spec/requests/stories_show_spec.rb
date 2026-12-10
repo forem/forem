@@ -24,11 +24,31 @@ RSpec.describe "StoriesShow" do
   end
 
   describe "GET /:username/:slug (articles)" do
-    it "renders proper title, Mastodon share link, and current-year vs past-year date classes", :aggregate_failures do
-      get article.path
+    it "renders default article metadata, share link, narrow SQL projection, and date classes", :aggregate_failures do
+      path_queries = []
+      negative_comment_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        path_queries << payload[:sql] if payload[:sql].include?(%("articles"."path" =))
+        negative_comment_queries << payload[:sql] if payload[:sql].include?("score < 0")
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
 
       share_url = "https://s2f.kytta.dev/?text=#{CGI.escape(URL.article(article))}"
+      expect(response).to have_http_status(:ok)
       expect(response.body).to include(CGI.escapeHTML(article.title), share_url, "date-no-year")
+      expect(response.body).not_to include("noindex", %("canonical" href=""))
+      expect(path_queries).not_to be_empty
+      expect(path_queries).to all(
+        include(%("articles"."processed_html"))
+          .and(exclude("semantic_embedding"))
+          .and(exclude("reading_list_document"))
+          .and(include(%("articles"."cached_user")))
+          .and(include(%("articles"."cached_organization"))),
+      )
+      expect(negative_comment_queries).to be_empty
 
       article.update_column(:published_at, 1.year.ago)
       get article.path
@@ -63,48 +83,52 @@ RSpec.describe "StoriesShow" do
       expect(response.body).not_to redirect_to("#{article.path}?i=j")
     end
 
-    it "renders the article with feed snapshots but without the embedding or search document" do
-      path_queries = []
-      callback = lambda do |*, payload|
-        path_queries << payload[:sql] if payload[:sql].include?(%("articles"."path" =))
-      end
+    # Full SQL projection edge cases (blank, Unicode whitespace, threshold) are covered in
+    # spec/decorators/article_decorator_spec.rb.
+    it "projects long_markdown without loading Markdown on article paths and custom domains", :aggregate_failures do
+      organization = create(:organization, custom_domain: "blog.example.com")
+      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[organization])
+      org_article = create(:article, user: user, organization: organization, published: true)
+      markdown_cases = ["a" * 900, "a" * 901]
 
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include(CGI.escapeHTML(article.title))
-      expect(path_queries).not_to be_empty
-      expect(path_queries).to all(
-        include(%("articles"."processed_html"))
-          .and(exclude("semantic_embedding"))
-          .and(exclude("reading_list_document"))
-          .and(include(%("articles"."cached_user")))
-          .and(include(%("articles"."cached_organization"))),
-      )
-    end
-
-    [false, true].each do |custom_domain|
-      it "projects long_markdown without loading Markdown on #{custom_domain ? 'custom domains' : 'article paths'}",
-         :aggregate_failures do
-        organization = create(:organization, custom_domain: "blog.example.com") if custom_domain
-        FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[organization]) if custom_domain
-        record = create(:article, user: user, organization: organization, published: true)
-
-        markdown_cases = [
-          nil, "", "a" * 900, "a" * 901, "word " * 200, " " * 950, "\u00A0" * 950, "#{' ' * 901}x"
-        ]
+      [[article, article.path], [org_article, "http://blog.example.com/#{org_article.slug}"]].each do |record, url|
         markdown_cases.each do |markdown|
           record.update_column(:body_markdown, markdown)
-          get custom_domain ? "http://blog.example.com/#{record.slug}" : record.path
+          get url
 
           expect(response).to have_http_status(:ok)
           loaded_article = controller.instance_variable_get(:@article).object
-          expected_long_markdown = markdown.present? && markdown.size > 900
+          expected_long_markdown = markdown.size > ArticleDecorator::LONG_MARKDOWN_THRESHOLD
           expect(loaded_article.has_attribute?(:body_markdown)).to be(false)
           expect(loaded_article[:long_markdown]).to eq(expected_long_markdown)
           expect(response.body.include?("below-post-bb")).to eq(expected_long_markdown)
         end
       end
+    end
+
+    it "skips discussion_locks and context_notes queries when absent and loads them when present",
+       :aggregate_failures do
+      queries = []
+      callback = ->(_name, _start, _finish, _id, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(queries.none? { |sql| sql.include?('FROM "discussion_locks"') }).to be(true)
+      expect(queries.none? { |sql| sql.include?('FROM "context_notes"') }).to be(true)
+      loaded_article = controller.instance_variable_get(:@article).object
+      expect(loaded_article.association(:discussion_lock)).to be_loaded
+      expect(loaded_article.association(:context_notes)).to be_loaded
+
+      discussion_lock = create(:discussion_lock, article: article, locking_user: user, reason: "Locked for testing")
+      context_note = create(:context_note, article: article, content: "<p>Helpful context note</p>")
+
+      get article.path
+
+      expect(response).to have_http_status(:ok)
+      expect(controller.instance_variable_get(:@discussion_lock)).to eq(discussion_lock)
+      expect(controller.instance_variable_get(:@context_note)).to eq(context_note)
+      expect(response.body).to include("Locked for testing", "Helpful context note")
     end
 
     it "preserves the article JSON response with the narrower show projection" do
@@ -133,26 +157,20 @@ RSpec.describe "StoriesShow" do
       expect(response.headers["Surrogate-Key"].split).to include(article.record_key, org.record_key)
     end
 
+    # Full preamble/auth matrix is unit-tested in spec/decorators/article_decorator_spec.rb.
     it "renders title tag and search_optimized_title_preamble based on auth state", :aggregate_failures do
       default_title = "<title>#{CGI.escapeHTML(article.title)} - #{community_name}</title>"
       preamble_title = "<title>Hey this is a test: #{CGI.escapeHTML(article.title)} - #{community_name}</title>"
       preamble_span = '<span class="fs-xl color-base-70 block">Hey this is a test</span>'
 
-      get article.path
-      expect(response.body).to include(default_title)
-      expect(response.body).not_to include(preamble_span)
-
-      sign_in user
-      get article.path
-      expect(response.body).to include(default_title)
-
       article.update_column(:search_optimized_title_preamble, "Hey this is a test")
+      sign_in user
       get article.path
       expect(response.body).to include(default_title)
       expect(response.body).not_to include(preamble_span)
 
       sign_out user
-      get article.reload.path
+      get article.path
       expect(response.body).to include(preamble_title, preamble_span)
     end
 
@@ -180,86 +198,61 @@ RSpec.describe "StoriesShow" do
       expect(response.body).to include %(with <a class="crayons-link" href="#{user2.path}">)
     end
 
+    # Title length classification tiers are unit-tested in spec/decorators/article_decorator_spec.rb.
     it "renders articles of long length without breaking" do
-      # This is a pretty weak test, just to exercise different lengths with no breakage
-      article.update(title: (0...75).map { rand(65..90).chr }.join)
+      article.update_column(:title, (0...118).map { rand(65..90).chr }.join)
       get article.path
-      article.update(title: (0...100).map { rand(65..90).chr }.join)
-      get article.path
-      article.update(title: (0...118).map { rand(65..90).chr }.join)
-      get article.path
+      expect(response).to have_http_status(:ok)
       expect(response.body).to include "title"
     end
 
-    it "redirects and checks the renamed user's article with an existence query instead of loading the full row",
+    it "redirects renamed users via existence query across single and double renames, and 404s on missing slugs",
        :aggregate_failures do
       old_username = user.username
-      user.update_columns(username: "new_hotness_#{rand(10_000)}", old_username: old_username,
-                          old_old_username: user.old_username)
+      middle_username = "new_hotness_#{rand(10_000)}"
+      user.update_columns(username: middle_username, old_username: old_username, old_old_username: user.old_username)
+
       queries = []
-      callback = lambda { |*, payload|
-        queries << payload[:sql] if payload[:sql].include?(%("articles"."slug"))
-      }
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?(%("articles"."slug")) }
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         get "/#{old_username}/#{article.slug}"
       end
 
       expect(response).to have_http_status(:moved_permanently)
-      expect(response.body).to redirect_to("/#{user.reload.username}/#{article.slug}")
+      expect(response.body).to redirect_to("/#{middle_username}/#{article.slug}")
       scoped_to_user = /FROM "articles" WHERE "articles"."user_id"/
       expect(queries).to include(a_string_matching(/SELECT 1 AS one #{scoped_to_user.source}/))
       expect(queries).not_to include(a_string_matching(/SELECT "articles"\.\* #{scoped_to_user.source}/))
-    end
 
-    it "returns not found when the renamed user has no article with the slug" do
+      newest_username = "new_new_username_#{rand(10_000)}"
+      user.update_columns(username: newest_username, old_username: middle_username, old_old_username: old_username)
+      article.update_column(:path, "/#{newest_username}/#{article.slug}")
+
+      [old_username, middle_username].each do |previous_username|
+        get "/#{previous_username}/#{article.slug}"
+        expect(response).to have_http_status(:moved_permanently)
+        expect(response.body).to redirect_to("/#{newest_username}/#{article.slug}")
+      end
+
       other_user = create(:user)
-      old_username = other_user.username
-      other_user.update_columns(username: "new_hotness_#{rand(10_000)}", old_username: old_username)
-
-      expect { get "/#{old_username}/#{article.slug}" }.to raise_error(ActiveRecord::RecordNotFound)
+      other_old_username = other_user.username
+      other_user.update_columns(username: "other_new_#{rand(10_000)}", old_username: other_old_username)
+      expect { get "/#{other_old_username}/#{article.slug}" }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
-    it "redirects to appropriate page if user changes username twice" do
-      old_username = user.username
-      user.update_columns(username: "new_hotness_#{rand(10_000)}", old_username: old_username,
-                          old_old_username: user.old_username)
-      user.update_columns(username: "new_new_username_#{rand(10_000)}", old_username: user.username,
-                          old_old_username: user.old_username)
-      get "/#{old_username}/#{article.slug}"
-      expect(response.body).to redirect_to("/#{user.username}/#{article.slug}")
-      expect(response).to have_http_status(:moved_permanently)
-    end
-
-    it "redirects to appropriate page if user changes username twice and go to middle username" do
-      user.update_columns(username: "new_hotness_#{rand(10_000)}", old_username: user.username,
-                          old_old_username: user.old_username)
-      middle_username = user.username
-      user.update_columns(username: "new_new_username_#{rand(10_000)}", old_username: user.username,
-                          old_old_username: user.old_username)
-      get "/#{middle_username}/#{article.slug}"
-      expect(response.body).to redirect_to("/#{user.username}/#{article.slug}")
-      expect(response).to have_http_status(:moved_permanently)
-    end
-
-    it "renders canonical url when exists" do
-      article = create(:article, with_canonical_url: true)
+    it "renders canonical url when present" do
+      article.update_column(:canonical_url, "https://example.com/canonical-post")
       get article.path
-      expect(response.body).to include(%("canonical" href="#{article.canonical_url}"))
-    end
-
-    it "does not render canonical url when not on article model" do
-      article = create(:article, with_canonical_url: false)
-      get article.path
-      expect(response.body).not_to include(%("canonical" href="#{article.canonical_url}"))
+      expect(response.body).to include(%("canonical" href="https://example.com/canonical-post"))
     end
 
     it "handles invalid slug characters" do
       path = article.path
       relation = instance_double(ActiveRecord::Relation)
-      allow(Article).to receive(:includes).with(:organization, user: %i[profile setting roles]).and_return(relation)
+      allow(Article).to receive(:includes).with(:organization, user: :profile).and_return(relation)
       excluded_columns = %w[body_markdown semantic_embedding reading_list_document]
       selected_columns = Article.column_names - excluded_columns
-      allow(relation).to receive(:select).with(*selected_columns, StoriesController::LONG_MARKDOWN_PROJECTION)
+      allow(relation).to receive(:select).with(*selected_columns, *StoriesController::ARTICLE_SHOW_PROJECTIONS)
         .and_return(relation)
       allow(relation).to receive(:find_by).with(path: path).and_raise(ArgumentError)
       get path
@@ -267,15 +260,11 @@ RSpec.describe "StoriesShow" do
       expect(response).to have_http_status(:bad_request)
     end
 
-    it "renders noindex for low-score articles and omits it for high or commented intermediate scores",
-       :aggregate_failures do
+    # Full skip_indexing? matrix is unit-tested in spec/models/article_spec.rb.
+    it "renders noindex for low-score articles and omits it for commented intermediate scores", :aggregate_failures do
       article.update_column(:score, -5)
       get article.path
       expect(response.body).to include("noindex")
-
-      article.update_column(:score, 6)
-      get article.path
-      expect(response.body).not_to include("noindex")
 
       article.update_column(:score, 3)
       user.update_column(:comments_count, 1)
@@ -296,38 +285,17 @@ RSpec.describe "StoriesShow" do
       expect(response.body).to include(%(property="og:image" content="#{social_image}"))
     end
 
-    it "marks the pinned article as pinned while looking up the pinned article once" do
+    it "marks only the pinned article as pinned while looking up PinnedArticle.id once", :aggregate_failures do
       PinnedArticle.set(article)
       allow(PinnedArticle).to receive(:id).and_call_original
 
       get article.path
-
       expect(response.body).to match(/data-pinned[\s>]/)
       expect(PinnedArticle).to have_received(:id).once
-    end
 
-    it "does not mark an article as pinned when another article is pinned" do
       PinnedArticle.set(create(:article))
-
       get article.path
-
       expect(response.body).not_to match(/data-pinned[\s>]/)
-    end
-
-    it "does not query for negative comments when the article has no comments" do
-      negative_comment_queries = []
-      callback = lambda do |*, payload|
-        next if payload[:name] == "SCHEMA"
-
-        negative_comment_queries << payload[:sql] if payload[:sql].include?("score < 0")
-      end
-
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get article.path
-      end
-
-      expect(response).to have_http_status(:ok)
-      expect(negative_comment_queries).to be_empty
     end
 
     it "reuses the loaded comment tree for the hidden negative comments notice without a score < 0 query" do
@@ -352,8 +320,14 @@ RSpec.describe "StoriesShow" do
 
     it "loads the series articles with a single query when rendering the series switcher" do
       collection = create(:collection, user: user)
-      series_articles = create_list(:article, 6, user: user, with_collection: collection)
-      series_article = series_articles.first
+      series_article = create(:article, user: user, with_collection: collection)
+      base_attributes = series_article.attributes.except("id", "tag_list")
+      inserted_paths = Array.new(5) do |index|
+        slug = "series-part-#{index + 2}"
+        path = "/#{user.username}/#{slug}"
+        Article.insert!(base_attributes.merge("title" => "Series Part #{index + 2}", "slug" => slug, "path" => path))
+        path
+      end
 
       collection_queries = []
       callback = lambda do |*, payload|
@@ -369,7 +343,7 @@ RSpec.describe "StoriesShow" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("series-switcher")
       expect(response.body).to include("6 Part Series")
-      series_articles.each { |a| expect(response.body).to include(a.path) }
+      ([series_article.path] + inserted_paths).each { |path| expect(response.body).to include(path) }
       expect(collection_queries.size).to eq(1)
     end
 
@@ -378,49 +352,38 @@ RSpec.describe "StoriesShow" do
       let!(:default_subforem) { create(:subforem) }
 
       before do
-        # Simulate a default_subforem stored in RequestStore
         RequestStore.store[:default_subforem_id] = default_subforem.id
       end
 
       after do
-        # Clear RequestStore for isolation
         RequestStore.store[:subforem_id] = nil
         RequestStore.store[:default_subforem_id] = nil
+        RequestStore.store[:subforem_domain] = nil
       end
 
-      it "redirects if article has subforem_id that doesn't match RequestStore.store[:subforem_id]" do
-        article.update_column(:subforem_id, create(:subforem, domain: "other.com").id)
-        # RequestStore is set to something different
+      it "redirects only when the article subforem mismatches RequestStore", :aggregate_failures do
+        other_subforem = create(:subforem, domain: "other.com")
 
+        article.update_column(:subforem_id, other_subforem.id)
         get article.path
         expect(response).to have_http_status(:moved_permanently)
         expect(response.body).to redirect_to URL.article(article)
-      end
 
-      it "does not redirect if article.subforem_id == RequestStore.store[:subforem_id]" do
         article.update_column(:subforem_id, subforem.id)
         RequestStore.store[:subforem_id] = subforem.id
-        # Set the subforem_domain to match what the middleware would set
         RequestStore.store[:subforem_domain] = subforem.domain
-
         get article.path
-        expect(response).not_to have_http_status(:moved_permanently)
         expect(response).to have_http_status(:ok)
-      end
 
-      it "redirects if article has no subforem_id and RequestStore has a non-default subforem_id" do
-        other_subforem_id = create(:subforem, domain: "other.com").id
-        allow(Subforem).to receive(:cached_id_by_domain).with("www.example.com").and_return(other_subforem_id)
-
+        RequestStore.store[:subforem_id] = nil
+        RequestStore.store[:subforem_domain] = nil
         article.update_column(:subforem_id, nil)
+        allow(Subforem).to receive(:cached_id_by_domain).with("www.example.com").and_return(other_subforem.id)
         get article.path
         expect(response).to have_http_status(:moved_permanently)
-      end
 
-      it "does not redirect if article has no subforem_id and RequestStore subforem_id == default_subforem" do
+        allow(Subforem).to receive(:cached_id_by_domain).and_call_original
         allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
-
-        article.update_column(:subforem_id, nil)
         get article.path
         expect(response).not_to have_http_status(:moved_permanently)
       end
@@ -612,6 +575,90 @@ RSpec.describe "StoriesShow" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('property="og:image" content="https://example.com/org-social-card.png"')
       expect(response.body).to include('name="twitter:image:src" content="https://example.com/org-social-card.png"')
+    end
+
+    it "uses cached author role names without separate users_roles queries while enforcing authoritative spam checks",
+       :aggregate_failures do
+      memory_cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_cache)
+      memory_cache.write("user-#{user.id}/role_names", [])
+
+      role_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        role_queries << payload[:sql] if payload[:sql].include?('FROM "users_roles"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(role_queries).to be_empty
+      expect(response.body).not_to include("c-indicator--danger")
+
+      # Stale positive "spam" cache does not falsely block or badge a non-spam author
+      memory_cache.write("user-#{user.id}/role_names", ["spam"])
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("c-indicator--danger")
+
+      # Actual spam author is still hidden from public visitors even if role_names has a stale negative
+      user.add_role(:spam)
+      memory_cache.write("user-#{user.id}/role_names", [])
+      expect { get article.path }.to raise_error(ActiveRecord::RecordNotFound)
+
+      admin = create(:user, :super_admin)
+      sign_in admin
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("c-indicator--danger")
+    end
+
+    it "projects author brand_color1 and adjacent_sponsors_permitted without a separate users_settings query",
+       :aggregate_failures do
+      BillboardPlacementAreaConfig.create!(placement_area: "post_comments", fully_cached: true)
+      user.setting.update_column(:brand_color1, "#123456")
+
+      setting_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        setting_queries << payload[:sql] if payload[:sql].include?('FROM "users_settings"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      expected_custom = Color::CompareHex.new(["#123456", "#ffffff"]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_custom};")
+      expect(response.body).to include("\"#{billboard_path(placement_area: :post_comments)}\"")
+
+      user.setting.update_columns(brand_color1: "", permit_adjacent_sponsors: false)
+      setting_queries.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      assigned = user.decorate.assigned_color
+      expected_fallback = Color::CompareHex.new([assigned[:bg], assigned[:text]]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_fallback};")
+      opted_out_url = article_billboard_path(
+        username: article.username,
+        slug: article.slug,
+        placement_area: :post_comments,
+      )
+      expect(response.body).to include("\"#{opted_out_url}\"")
+
+      org_article = create(:article, user: user, organization: org)
+      setting_queries.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get org_article.path }
+
+      expect(response).to have_http_status(:ok)
+      expect(setting_queries).to be_empty
+      org_colors = org.decorate.enriched_colors
+      expected_org = Color::CompareHex.new([org_colors[:bg], org_colors[:text]]).brightness(0.88)
+      expect(response.body).to include("border-top-color: #{expected_org};")
     end
   end
 

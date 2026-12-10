@@ -172,9 +172,15 @@ class ApplicationController < ActionController::Base
   # stop Fastly from caching it: an edge-cached 404 without Vary: Accept is served to browsers
   # requesting the same URL, and carries no surrogate key for a purge to clear it.
   def respond_with_missing_template
+    add_vary_header("Accept")
+    render_private_not_found
+  end
+
+  # Renders a 404 directly with `Cache-Control: private, no-store` instead of raising
+  # ActiveRecord::RecordNotFound so Fastly never caches a per-viewer denial across users.
+  def render_private_not_found
     unset_cache_control_headers
     response.headers["Cache-Control"] = "private, no-store"
-    add_vary_header("Accept")
 
     if request.format.html?
       render file: Rails.public_path.join("404.html"), layout: false, status: :not_found, content_type: "text/html"

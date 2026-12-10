@@ -5,7 +5,7 @@ module Organizations
     sidekiq_options queue: :high_priority
 
     def perform(article_id)
-      Article.find(article_id).save
+      Article.find_by(id: article_id)&.refresh_organization_cache!
     end
   end
 end

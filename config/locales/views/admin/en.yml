@@ -177,6 +177,8 @@ en:
           heading: Export %{user}'s data
           desc1_html: Choose between sending the exported data to either your Admin contact email, %{contact}, or to %{user}'s %{user_email} directly.
           desc2: Exported data includes a user's posts and comments.
+          include_images_label: Include images from posts
+          include_images_desc: Also download and bundle images embedded in the user's posts and cover images (up to %{limit_mb} MB). Depending on storage configuration, the export will be delivered as an email attachment or via a temporary download link.
           user_email: user email
           to_admin: Export to Admin
           to_user: Export to User
@@ -336,6 +338,7 @@ en:
               resource_admin_event: Event Admin
               resource_admin_survey: Survey Admin
               resource_admin_organization: Organization Admin
+              resource_admin_organization_directory: "Organization Directory Admin"
               resource_admin_organization_page_management: Organization Page Management Admin
               resource_admin_podcast: Podcast Admin
               resource_admin_navigation_link: Navigation Link Admin
@@ -516,6 +519,7 @@ en:
           "Resource Admin: Event": "Resource Admin: Event"
           "Resource Admin: Survey": "Resource Admin: Survey"
           "Resource Admin: Organization": "Resource Admin: Organization"
+          "Resource Admin: OrganizationDirectory": "Organization Directory Admin"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
@@ -687,7 +691,7 @@ en:
             enabled_notice: The article analytics API is enabled for this organization.
         bulk_add_users:
           heading: Bulk Add Members
-          description: "Add multiple users to this organization at once. Enter a comma-separated list of usernames (with or without @ and spaces). Existing members will be skipped."
+          description: "Add multiple users to this organization at once. Enter a comma-separated list of usernames (with or without @ and spaces). To make existing members admins, choose Admin; existing roles are never lowered, so choosing Member leaves current admins as admins."
           usernames_label: Usernames
           usernames_placeholder: "username1, @username2, username3"
           role_label: Role
@@ -818,7 +822,7 @@ en:
           allow_articles: "Allow Articles"
           allow_articles_description: "Allow articles to be tagged directly to this event and displayed on the event page once the event starts."
           priority_elevation: "Priority Elevation"
-          priority_elevation_description: "Shows this event first (chronologically) in the elevated homepage sidebar above regular elevated events. Automatically enables Elevated."
+          priority_elevation_description: "Gives this event preference for the five spots in the elevated homepage sidebar. A live stream that is currently playing is shown first; the other events are listed by start time, soonest first. Automatically enables Elevated."
           time_zone: "Display Time Zone"
           time_zone_description: "Optional IANA zone (e.g. 'America/New_York', 'UTC')."
           registration_url: "External Registration URL"
@@ -959,3 +963,7 @@ en:
           hidden_by_default_desc_html: Billboards are still delivered to this placement area but render hidden, and record no impressions, until frontend logic reveals them with %{reveal_call}. Rendered billboards carry %{placement_attribute}.
           fully_cached: Fully cached
           fully_cached_desc: Serve one cached response per visitor location for this placement area, shared by every article and page and by signed-in visitors too, using the cache expiry above. Only billboards that don't target tags, articles, pages, audience segments, roles, survey completions or browser types are shown here. Articles whose authors opt out of nearby sponsors keep the standard behavior. Only affects billboards loaded separately from the page, not ones rendered into it (such as the home page sidebar).
+      settings:
+        data_exports:
+          heading: Data Exports
+          export_images_max_size_mb_label: Maximum bundled post images size (MB)

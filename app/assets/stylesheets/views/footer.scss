@@ -9,6 +9,10 @@
   }
 }
 
+body:has(.analytics-empty-state) #footer-container {
+  content-visibility: visible;
+}
+
 .stories-index + #footer {
   display: none;
 }
