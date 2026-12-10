@@ -1,5 +1,7 @@
 class Survey < ApplicationRecord
   resourcify
+  belongs_to :draft_author, class_name: "User", optional: true, inverse_of: :draft_surveys
+
   validates :title, presence: true
   validates :slug, uniqueness: true, allow_nil: true
   validates :draft, inclusion: { in: [true, false] }

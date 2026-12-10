@@ -5,8 +5,9 @@ module Api
     DEFAULT_PER_PAGE = 30
 
     included do
-      before_action :authenticate_with_api_key_or_current_user!
+      before_action :authenticate!
       before_action :authorize_admin
+      before_action :require_full_access, only: %i[destroy poll_votes poll_text_responses]
       before_action :set_survey, only: %i[show update destroy poll_votes poll_text_responses]
       before_action :normalize_survey_params!, only: %i[create update]
     end
@@ -14,7 +15,7 @@ module Api
     def index
       num = [per_page, per_page_max].min
 
-      @surveys = Survey
+      @surveys = survey_access.visible_surveys
         .then do |q|
           if params[:active].present?
             q.where(active: ActiveModel::Type::Boolean.new.cast(params[:active]))
@@ -28,8 +29,13 @@ module Api
     def show; end
 
     def create
-      @survey = Survey.new(survey_params.merge(params.require(:survey).permit(:draft)))
+      attributes = survey_params.merge(params.require(:survey).permit(:draft))
+      @survey = Survey.new
+      return render_forbidden unless survey_access.save?(@survey, attributes)
+
+      @survey.assign_attributes(survey_access.create_attributes(attributes))
       if @survey.save
+        log_survey_write("api_survey_create")
         render :show, status: :created
       else
         render json: { errors: @survey.errors.full_messages }, status: :unprocessable_entity
@@ -37,7 +43,16 @@ module Api
     end
 
     def update
-      if @survey.with_lock { @survey.update(survey_params) }
+      attributes = survey_params
+      saved = @survey.with_lock do
+        next :forbidden unless survey_access.save?(@survey, attributes)
+
+        @survey.update(attributes)
+      end
+      return render_forbidden if saved == :forbidden
+
+      if saved
+        log_survey_write("api_survey_update")
         render :show, status: :ok
       else
         render json: { errors: @survey.errors.full_messages }, status: :unprocessable_entity
@@ -46,6 +61,7 @@ module Api
 
     def destroy
       if @survey.with_lock { @survey.destroy }
+        log_survey_write("api_survey_destroy")
         head :no_content
       else
         render json: { errors: @survey.errors.full_messages }, status: :unprocessable_entity
@@ -63,16 +79,36 @@ module Api
     private
 
     def set_survey
-      @survey = Survey.find_by(id: params[:id_or_slug]) ||
-        Survey.find_by(slug: params[:id_or_slug]) ||
-        Survey.find_by(old_slug: params[:id_or_slug]) ||
-        Survey.find_by(old_old_slug: params[:id_or_slug])
+      surveys = survey_access.visible_surveys
+      identifier = params[:id_or_slug]
+      @survey = surveys.find_by(id: identifier) ||
+        surveys.find_by(slug: identifier) ||
+        surveys.find_by(old_slug: identifier) ||
+        surveys.find_by(old_old_slug: identifier)
 
       raise ActiveRecord::RecordNotFound unless @survey
     end
 
     def authorize_admin
       authorize Survey, :access?, policy_class: InternalPolicy
+    end
+
+    def require_full_access
+      render_forbidden unless survey_access.full_access?
+    end
+
+    def render_forbidden
+      response.headers["Cache-Control"] = "no-store"
+      response.headers["Surrogate-Control"] = "no-store"
+      render json: { error: "forbidden", status: 403 }, status: :forbidden
+    end
+
+    def survey_access
+      @survey_access ||= SurveyPolicy.new(@user, Survey)
+    end
+
+    def log_survey_write(action)
+      Audit::Logger.log(:admin_api, @user, { "action" => action, "survey_id" => @survey.id })
     end
 
     def paginated_survey_responses(model_class)

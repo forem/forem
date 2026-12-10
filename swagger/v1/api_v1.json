@@ -6383,7 +6383,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve a list of surveys configured on the platform.\n\n### Surveys Overview:\n- Surveys are admin-defined questionnaires consisting of multiple choice or text polls.\n- Requires Administrator authorization.\n- Supports standard pagination controls and active status filtering.",
+        "description": "Retrieve a list of surveys configured on the platform.\n\n### Surveys Overview:\n- Surveys are admin-defined questionnaires consisting of multiple choice or text polls.\n- Requires survey admin access. Restricted editors only see their own drafts.\n- Supports standard pagination controls and active status filtering.",
         "operationId": "getSurveys",
         "parameters": [
           {
@@ -6426,7 +6426,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Create a survey with optional polls and options. Set draft to true to keep it private until launch. Requires survey admin access.",
+        "description": "Create a survey with optional polls and options. Set draft to true to keep it private until launch. Restricted editors can only create drafts.",
         "parameters": [
 
         ],
@@ -6440,6 +6440,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Draft-only access cannot request a non-draft survey"
           },
           "422": {
             "description": "Unprocessable Entity"
@@ -6466,7 +6469,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve a single survey (by ID or slug) with its nested structure.\n\n### Nested Format Details:\n- Returns the target Survey object including all associated Polls, multiple choice options, and configuration states.\n- Requires Administrator authorization.",
+        "description": "Retrieve a single survey (by ID or slug) with its nested structure.\n\n### Nested Format Details:\n- Returns the target Survey object including all associated Polls, multiple choice options, and configuration states.\n- Requires survey admin access. Restricted editors can preview only their own drafts.",
         "operationId": "getSurveyByIdOrSlug",
         "parameters": [
           {
@@ -6504,7 +6507,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Update a survey, including its polls and options. Set active to true on an existing draft to launch it. Requires survey admin access.",
+        "description": "Update a survey, including its polls and options. Full survey admins can launch a draft with active set to true. Restricted editors can only edit their own drafts and cannot set distribution options.",
         "parameters": [
           {
             "name": "id_or_slug",
@@ -6526,6 +6529,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Draft-only access cannot launch or configure distribution"
           },
           "404": {
             "description": "Not Found"
@@ -6553,7 +6559,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Delete an existing survey. Requires Administrator privileges.",
+        "description": "Delete an existing survey. Requires full survey admin access.",
         "parameters": [
           {
             "name": "id_or_slug",
@@ -6568,6 +6574,9 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "403": {
+            "description": "Draft-only access cannot delete surveys"
           },
           "404": {
             "description": "Not Found"
@@ -6587,7 +6596,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve multiple-choice poll votes for a specific survey.\n\n### Cursor Pagination Tip:\n- Uses cursor-based pagination to safely stream high volumes of voting records.\n- Specify the `after` query parameter with the last retrieved record ID to get the next page.\n- Requires Administrator authorization.",
+        "description": "Retrieve multiple-choice poll votes for a specific survey.\n\n### Cursor Pagination Tip:\n- Uses cursor-based pagination to safely stream high volumes of voting records.\n- Specify the `after` query parameter with the last retrieved record ID to get the next page.\n- Requires full survey admin access. Draft-only access does not include responses.",
         "operationId": "getSurveyPollVotes",
         "parameters": [
           {
@@ -6627,6 +6636,9 @@
               }
             }
           },
+          "403": {
+            "description": "Draft-only access cannot read poll votes"
+          },
           "401": {
             "description": "Unauthorized"
           },
@@ -6642,7 +6654,7 @@
         "tags": [
           "surveys"
         ],
-        "description": "Retrieve free-text poll responses for a specific survey.\n\n### Integration & Cursor Tip:\n- Fetches written user answers for text-input questions.\n- Uses cursor-based pagination (`after` query param) to stream responses.\n- Requires Administrator authorization.",
+        "description": "Retrieve free-text poll responses for a specific survey.\n\n### Integration & Cursor Tip:\n- Fetches written user answers for text-input questions.\n- Uses cursor-based pagination (`after` query param) to stream responses.\n- Requires full survey admin access. Draft-only access does not include responses.",
         "operationId": "getSurveyPollTextResponses",
         "parameters": [
           {
@@ -6681,6 +6693,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Draft-only access cannot read text responses"
           },
           "401": {
             "description": "Unauthorized"

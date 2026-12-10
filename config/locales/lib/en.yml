@@ -347,12 +347,15 @@ en:
       baseline_hints:
         organization_directory: Select the directory fields this user can edit for any organization.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
+        survey: Restricted access does not include launching, distributing, deleting, or reading responses.
       clause_descriptions:
         organization_directory:
           update_categories: Choose up to three directory categories.
           update_priority: Set the sort priority in the directory.
           update_intro: Edit the directory introduction (up to 160 characters).
           update_featured: Feature an organization or remove its featured status.
+        survey:
+          manage_own_drafts: Create, edit, and preview your own drafts without launching or distributing surveys.
         billboard:
           approve: Mark billboards as approved for display.
           modify_approved: Edit attributes of or delete billboards that are already approved.
@@ -363,6 +366,8 @@ en:
           update_priority: Update priority
           update_intro: Edit introduction
           update_featured: Change featured status
+        survey:
+          manage_own_drafts: manage your own survey drafts
         billboard:
           approve: approve billboards
           modify_approved: change or delete approved billboards and Event billboards
