@@ -2796,7 +2796,7 @@
         "tags": [
           "billboards"
         ],
-        "description": "Render a billboard's Markdown/HTML copy into `processed_html` and `minimized_processed_html` without saving it.",
+        "description": "Preview a draft or supply its id to override a stored billboard in memory. Returns the full billboard HTML along with stylesheet URLs. Preview links omit the persisted `?bb=<id>` query parameter, and `rendered_html` preserves draft scripts so consumers should render it inside a sandboxed iframe.",
         "operationId": "previewBillboard",
         "parameters": [
 
@@ -2808,14 +2808,30 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "processed_html",
+                    "minimized_processed_html",
+                    "rendered_html",
+                    "stylesheet_urls"
+                  ],
                   "properties": {
+                    "rendered_html": {
+                      "type": "string"
+                    },
                     "processed_html": {
-                      "type": "string",
-                      "nullable": true
+                      "type": "string"
                     },
                     "minimized_processed_html": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "stylesheet_urls": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "description": "Stylesheets for rendered billboard HTML"
                     }
                   }
                 }
@@ -2824,6 +2840,9 @@
           },
           "401": {
             "description": "unauthorized"
+          },
+          "404": {
+            "description": "billboard not found"
           },
           "422": {
             "description": "unprocessable"
@@ -2835,6 +2854,39 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "organization_id": {
+                    "type": "integer"
+                  },
+                  "page_id": {
+                    "type": "integer"
+                  },
+                  "template": {
+                    "type": "string"
+                  },
+                  "type_of": {
+                    "type": "string"
+                  },
+                  "custom_display_label": {
+                    "type": "string"
+                  },
+                  "color": {
+                    "type": "string"
+                  },
+                  "isolate_content": {
+                    "type": "boolean"
+                  },
+                  "special_behavior": {
+                    "type": "string"
+                  },
+                  "dismissal_sku": {
+                    "type": "string"
+                  },
+                  "browser_context": {
+                    "type": "string"
+                  },
                   "body_markdown": {
                     "type": "string",
                     "description": "The text (in markdown or raw HTML) of the ad"

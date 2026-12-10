@@ -82,7 +82,7 @@
     data-type-of="<%= billboard.type_of_display %>">
       <%= billboard_body_html(billboard, processed_html_final) %>
   </div>
-<% elsif billboard.placement_area.start_with?("feed_") %>
+<% elsif billboard.placement_area.to_s.start_with?("feed_") %>
   <div class="crayons-story crayons-story__billboard bb-placement js-billboard"
     style="<%= billboard.style_string %>"
     data-display-unit data-id="<%= billboard.id %>"

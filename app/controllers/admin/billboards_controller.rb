@@ -1,5 +1,7 @@
 module Admin
   class BillboardsController < Admin::ApplicationController
+    include BillboardPreview
+
     layout "admin"
 
     before_action :check_audience_selection, only: %i[create update]
@@ -60,6 +62,16 @@ module Admin
       ActiveRecord::Associations::Preloader.new(
         records: @events, associations: :user, scope: User.select(:id, :username),
       ).call
+    end
+
+    def preview
+      existing_csp = response.headers["Content-Security-Policy"].presence
+      directives = [existing_csp, "sandbox allow-scripts"]
+      directives << "frame-ancestors 'self'" unless existing_csp&.include?("frame-ancestors")
+      response.headers["Content-Security-Policy"] = directives.compact.join("; ")
+      render(**billboard_preview_partial(build_billboard_preview(current_user)))
+    rescue ContentRenderer::ContentParsingError, Billboards::BuildPreview::InvalidAttributesError => e
+      render plain: ErrorMessages::Clean.call(e.message), status: :unprocessable_entity
     end
 
     def new
