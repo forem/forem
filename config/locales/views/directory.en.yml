@@ -1,5 +1,7 @@
 en:
   directory:
+    all_posts: All Posts
+    open_showcase: Open Showcase
     title: "Explore organizations"
     results_heading: "Organizations"
     elevated: "Featured"

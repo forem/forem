@@ -576,6 +576,15 @@ en:
         title: API image upload window (seconds)
         description: Length of the window, in seconds, for the API image upload limit
           (e.g. 3600 for one hour).
+      api_spam_report_creation:
+        title: Limit number of spam reports submitted via the API
+        description: How many new spam reports can an API reporter submit within the
+          API spam report window? Duplicate retries do not count toward this limit. Set
+          to 0 to disable new API spam reports.
+      api_spam_report_creation_window:
+        title: API spam report window (seconds)
+        description: Length of the window, in seconds, for the API spam report limit
+          (e.g. 3600 for one hour).
       api_generation:
         title: Limit number of AI images generated via the API
         description: How many AI images can someone generate via the API within the

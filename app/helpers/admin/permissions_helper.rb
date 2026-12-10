@@ -11,7 +11,7 @@ module Admin
         next unless config[:name] == SubPermissions::ROLE_NAME && config[:resource_type].present?
 
         resource_type = config[:resource_type]
-        next if !is_super_admin && Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
+        next if !is_super_admin && Constants::Role::SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES.include?(resource_type)
 
         display_label = "#{resource_type} Admin"
         if include_configurable_hint && SubPermissions.configurable?(resource_type)
@@ -143,7 +143,7 @@ module Admin
       stored_config = restricted ? sub_permissions[[user.id, resource_type]] : nil
       base_label = "#{resource_type} Admin"
       label = restricted ? "#{base_label} (#{t('lib.sub_permissions.admin.restricted')})" : base_label
-      super_admin_only = Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
+      super_admin_only = Constants::Role::SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES.include?(resource_type)
 
       {
         label: label,

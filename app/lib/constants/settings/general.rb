@@ -40,10 +40,6 @@ module Constants
             description: I18n.t("lib.constants.settings.general.favicon.description"),
             placeholder: IMAGE_PLACEHOLDER
           },
-          ga_tracking_id: {
-            description: I18n.t("lib.constants.settings.general.ga_tracking.description"),
-            placeholder: ""
-          },
           ga_analytics_4_id: {
             description: I18n.t("lib.constants.settings.general.ga_analytics_4.description"),
             placeholder: ""

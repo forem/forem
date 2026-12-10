@@ -240,6 +240,8 @@ en:
             desc: "%{user} has requested to change their email to %{email}."
             confirm: Confirm new email
             confirm_dialog: "Are you sure you want to confirm this email change to %{email}?"
+            cancel: Cancel email change
+            cancel_dialog: "Cancel the pending change to %{email}? Their current email stays the same."
           not_verified:
             subtitle: Email not verified
             desc: "%{user}'s email hasn't been verified yet."
@@ -322,6 +324,7 @@ en:
               restricted_liquid_tag: Restricted Liquid Tag
               single_resource_admin: Single Resource Admin
               resource_admin_article: Article Admin
+              resource_admin_audience_segment: Audience Segment Admin
               resource_admin_badge: Badge Admin
               resource_admin_badge_achievement: Badge Achievement Admin
               resource_admin_broadcast: Broadcast Admin
@@ -340,6 +343,7 @@ en:
               resource_admin_organization: Organization Admin
               resource_admin_organization_directory: "Organization Directory Admin"
               resource_admin_organization_page_management: Organization Page Management Admin
+              resource_admin_spam_report: "Spam Report Admin"
               resource_admin_podcast: Podcast Admin
               resource_admin_navigation_link: Navigation Link Admin
               resource_admin_request_redirect: Request Redirect Admin
@@ -503,6 +507,7 @@ en:
           Super Admin: Super Admin
           Resource Admin: Resource Admin
           "Resource Admin: Article": "Resource Admin: Article"
+          "Resource Admin: AudienceSegment": "Audience Segment Admin"
           "Resource Admin: Badge": "Resource Admin: Badge"
           "Resource Admin: BadgeAchievement": "Resource Admin: BadgeAchievement"
           "Resource Admin: Broadcast": "Resource Admin: Broadcast"
@@ -521,6 +526,7 @@ en:
           "Resource Admin: Organization": "Resource Admin: Organization"
           "Resource Admin: OrganizationDirectory": "Organization Directory Admin"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
+          "Resource Admin: SpamReport": "Spam Report Admin"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"

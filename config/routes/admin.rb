@@ -73,6 +73,7 @@ namespace :admin do
         post "send_email_confirmation"
         post "confirm_email"
         post "confirm_pending_email"
+        post "cancel_pending_email"
         patch "unlock_access"
         post "unpublish_all_articles"
       end
@@ -143,6 +144,8 @@ namespace :admin do
     end
     resources :audience_segments do
       member do
+        get :review
+        post :approve
         post :add_users
         delete :remove_user
         post :remove_users
@@ -169,7 +172,9 @@ namespace :admin do
         post :trigger_lookback
       end
     end
-    resources :surveys
+    resources :surveys do
+      get :preview, on: :member
+    end
     resources :events do
       member do
         patch :end_broadcast
@@ -201,6 +206,7 @@ namespace :admin do
       end
     end
     resources :billboards do
+      get :audience_options, on: :collection
       post :preview, on: :collection
       get :preview, on: :member
     end

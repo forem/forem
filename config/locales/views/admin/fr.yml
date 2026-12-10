@@ -229,6 +229,8 @@ fr:
             desc: "%{user} a demandé à changer son e-mail pour %{email}."
             confirm: Confirmer le nouvel e-mail
             confirm_dialog: "Êtes-vous sûr de vouloir confirmer ce changement d'e-mail vers %{email} ?"
+            cancel: Annuler le changement d'e-mail
+            cancel_dialog: "Annuler le changement en attente vers %{email} ? L'adresse actuelle reste inchangée."
           not_verified:
             subtitle: Email not verified
             desc: "%{user}'s email hasn't been verified yet."
@@ -314,6 +316,7 @@ fr:
               restricted_liquid_tag: Restricted Liquid Tag
               single_resource_admin: Single Resource Admin
               resource_admin_article: Article Admin
+              resource_admin_audience_segment: "Administration des segments d’audience"
               resource_admin_badge: Badge Admin
               resource_admin_badge_achievement: Badge Achievement Admin
               resource_admin_broadcast: Broadcast Admin
@@ -332,6 +335,7 @@ fr:
               resource_admin_organization: Organization Admin
               resource_admin_organization_directory: "Administration de l’annuaire des organisations"
               resource_admin_organization_page_management: Organization Page Management Admin
+              resource_admin_spam_report: "Administration des signalements de spam"
               resource_admin_podcast: Podcast Admin
               resource_admin_navigation_link: Navigation Link Admin
               resource_admin_request_redirect: Request Redirect Admin
@@ -494,6 +498,7 @@ fr:
           Super Admin: Super Admin
           Resource Admin: Resource Admin
           "Resource Admin: Article": "Resource Admin: Article"
+          "Resource Admin: AudienceSegment": "Administration des segments d’audience"
           "Resource Admin: Badge": "Resource Admin: Badge"
           "Resource Admin: BadgeAchievement": "Resource Admin: BadgeAchievement"
           "Resource Admin: Broadcast": "Resource Admin: Broadcast"
@@ -512,6 +517,7 @@ fr:
           "Resource Admin: Organization": "Resource Admin: Organization"
           "Resource Admin: OrganizationDirectory": "Administration de l’annuaire des organisations"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
+          "Resource Admin: SpamReport": "Administration des signalements de spam"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"

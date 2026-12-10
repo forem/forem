@@ -476,4 +476,74 @@ RSpec.describe "UserSettings" do
       end
     end
   end
+
+  describe "DELETE /users/email_change" do
+    let(:pending_email) { "pending-#{SecureRandom.hex(4)}@example.com" }
+    let(:confirmation_token) { Devise.friendly_token }
+
+    def request_pending_change
+      user.update_columns(
+        unconfirmed_email: pending_email,
+        confirmation_token: confirmation_token,
+        confirmation_sent_at: Time.current,
+      )
+    end
+
+    context "when signed out" do
+      it "redirects to sign in" do
+        delete cancel_email_change_path
+
+        expect(response).to redirect_to("/enter")
+      end
+    end
+
+    context "when signed in" do
+      before { sign_in user }
+
+      it "offers cancel on settings pages that show the pending-change notice" do
+        request_pending_change
+
+        get user_settings_path("notifications")
+
+        expect(response.body).to include(I18n.t("views.settings.cancel_email_change"))
+        expect(response.body).to include(pending_email)
+        expect(response.body).to include("return confirm(")
+      end
+
+      it "clears the pending address and invalidates the emailed link without changing the current email",
+         :aggregate_failures do
+        request_pending_change
+        original_email = user.email
+
+        expect do
+          delete cancel_email_change_path
+        end.to change(Note, :count).by(1)
+
+        user.reload
+        expect(user.email).to eq(original_email)
+        expect(user.unconfirmed_email).to be_nil
+        expect(user.confirmation_token).to be_nil
+        expect(user.confirmed_at).to be_present
+        expect(response).to redirect_to(user_settings_path("profile"))
+        expect(flash[:settings_notice]).to eq(I18n.t("users_controller.email_change_cancelled"))
+
+        expect(user.notes.last.reason).to eq("email_change_cancelled")
+        expect(user.notes.last.content).to include(pending_email)
+
+        expect(User.confirm_by_token(confirmation_token).errors[:confirmation_token]).to be_present
+        expect(user.reload.email).to eq(original_email)
+      end
+
+      it "does nothing when no email change is pending" do
+        original_email = user.email
+
+        expect do
+          delete cancel_email_change_path
+        end.not_to change(Note, :count)
+
+        expect(user.reload.email).to eq(original_email)
+        expect(flash[:settings_notice]).to eq(I18n.t("users_controller.no_pending_email_change"))
+      end
+    end
+  end
 end

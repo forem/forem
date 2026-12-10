@@ -1,4 +1,5 @@
 <% now = Time.current %>
+<% show_event_visuals = !@has_more_upcoming_events %>
 <section class="crayons-card crayons-card--secondary crayons-layout__content sidebar-events-card sidebar-sticky-element" id="upcoming-events">
   <header class="crayons-card__header sidebar-events-card__header">
     <h3 class="crayons-subtitle-2 sidebar-events-card__title">
@@ -15,7 +16,7 @@
       <% is_live = event.live?(now) %>
       <% is_featured_live_stream = @featured_live_stream && event.id == @featured_live_stream.id %>
       <% stream_embed_url = is_featured_live_stream ? sidebar_event_stream_embed_url(event, parent_host: request.host) : nil %>
-      <% visual = sidebar_event_visual(event) %>
+      <% visual = show_event_visuals ? sidebar_event_visual(event) : nil %>
       <% host = event.organization || event.user %>
       <% host_avatar = host ? safe_event_url(host.profile_image_90) : nil %>
       <% location = sidebar_event_location(event) %>

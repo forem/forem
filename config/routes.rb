@@ -104,6 +104,7 @@ Rails.application.routes.draw do
         resources :billboard_campaigns, only: %i[index show create update]
 
         resources :segments, controller: "audience_segments", only: %i[index show create destroy] do
+          put "approve", on: :member
           get "users", on: :member
           put "add_users", on: :member
           put "remove_users", on: :member
@@ -129,7 +130,7 @@ Rails.application.routes.draw do
           end
         end
 
-        resources :feedback_messages, only: :update
+        resources :feedback_messages, only: %i[create update]
 
         resources :images, only: :create do
           post :generate, on: :collection
@@ -273,6 +274,7 @@ Rails.application.routes.draw do
     get "/appeal", to: "flag_appeals#new", as: :appeal
     post "/appeal", to: "flag_appeals#create"
     get "/appeal/success", to: "flag_appeals#show", as: :appeal_success
+    get "/orgs/:slug/preview", to: "organization_directory#preview", as: :organization_directory_preview
     get "/orgs", to: "organization_directory#index", as: :organization_directory
     resources :organizations, only: %i[update create destroy]
     resources :follows, only: %i[show create] do
@@ -466,6 +468,7 @@ Rails.application.routes.draw do
     post "users/remove_org_admin", to: "users#remove_org_admin"
     post "users/remove_from_org", to: "users#remove_from_org"
     delete "users/remove_identity", to: "users#remove_identity"
+    delete "users/email_change", to: "users#cancel_email_change", as: :cancel_email_change
     post "users/request_destroy", to: "users#request_destroy", as: :user_request_destroy
     get "users/confirm_destroy/:token", to: "users#confirm_destroy", as: :user_confirm_destroy
     delete "users/full_delete", to: "users#full_delete", as: :user_full_delete

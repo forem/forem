@@ -8,12 +8,24 @@ module Ga
 
     sidekiq_options queue: :medium_priority, retry: false
 
-    def perform(client_id, event_params)
-      measurement_id = Settings::General.ga_analytics_4_id
-      api_secret = Settings::General.ga_api_secret
+    def perform(client_id, event_params, options = {}) # rubocop:disable Style/OptionHash
+      opts = options.is_a?(Hash) ? options : {}
+      user_agent = opts["user_agent"] || event_params&.[]("user_agent")
+      return if FallbackPayload.bot_user_agent?(user_agent)
+
+      subforem_id = opts["subforem_id"]
+      measurement_id = Settings::General.ga_analytics_4_id(subforem_id: subforem_id)
+      api_secret = Settings::General.ga_api_secret(subforem_id: subforem_id)
       return if measurement_id.blank? || api_secret.blank?
 
-      TrackingService.new(measurement_id, api_secret, client_id).track_event("page_view", event_params)
+      TrackingService.new(
+        measurement_id,
+        api_secret,
+        client_id,
+        user_id: opts["user_id"],
+        user_agent: opts["user_agent"],
+        user_location: opts["user_location"],
+      ).track_event("page_view", event_params)
     end
   end
 end

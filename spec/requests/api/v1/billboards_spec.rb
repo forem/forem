@@ -51,6 +51,27 @@ RSpec.describe "Api::V1::Billboards" do
     end
 
     describe "POST /api/billboards" do
+      it "still accepts an existing legacy manual audience by ID" do
+        segment = create(:audience_segment)
+        post api_billboards_path, params: billboard_params.merge(audience_segment_type: "manual",
+                                                                 audience_segment_id: segment.id).to_json,
+                                  headers: auth_header
+
+        expect(response).to have_http_status(:created)
+        expect(Billboard.find(response.parsed_body.fetch("id")).audience_segment_id).to eq(segment.id)
+      end
+
+      it "rejects a draft audience segment without creating a billboard" do
+        segment = create(:audience_segment, review_state: :draft)
+
+        expect do
+          post api_billboards_path,
+               params: billboard_params.merge(audience_segment_id: segment.id).to_json,
+               headers: auth_header
+        end.not_to change(Billboard, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+
       it "creates a new billboard" do
         post api_billboards_path, params: billboard_params.to_json, headers: auth_header
 
@@ -160,6 +181,16 @@ RSpec.describe "Api::V1::Billboards" do
     end
 
     describe "PUT /api/billboards/:id" do
+      it "does not replace a selected audience with a draft" do
+        segment = create(:audience_segment)
+        draft = create(:audience_segment, review_state: :draft)
+        billboard1.update!(audience_segment: segment)
+
+        put api_billboard_path(billboard1), params: { audience_segment_id: draft.id }.to_json, headers: auth_header
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(billboard1.reload.audience_segment_id).to eq(segment.id)
+      end
+
       it "updates an existing billboard" do
         put api_billboard_path(billboard1.id),
             params: billboard_params.merge(name: "Updated!", type_of: "external").to_json,

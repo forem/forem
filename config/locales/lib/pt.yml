@@ -144,8 +144,6 @@ pt:
               description: Extra large credit amount
           favicon:
             description: Favicon for the community
-          ga_tracking:
-            description: Google Analytics tracking ID
           ga_analytics_4:
             description: Google Analytics 4 tracking ID
           cookie_banner_user_context:
@@ -345,24 +343,39 @@ pt:
         summary: Subpermissões
         updated: Subpermissões de %{resource} atualizadas para %{username}
       baseline_hints:
+        audience_segment: Uma concessão restrita sem subpermissões não dá acesso a segmentos de público.
         organization_directory: Selecione os campos que este usuário pode editar para qualquer organização.
+        spam_report: Nenhuma ação está disponível sem uma permissão selecionada.
         billboard: Sempre permitido mesmo quando restrito — criar e editar rascunhos não aprovados, excluir rascunhos não aprovados e despublicar ou desaprovar billboards ativos.
+        survey: O acesso restrito não permite lançar, distribuir ou excluir pesquisas, nem ler respostas.
       clause_descriptions:
+        audience_segment:
+          manage_own_drafts: Crie e edite seus próprios rascunhos manuais sem consultar listas de membros nem aprovar segmentos.
         organization_directory:
           update_categories: Escolher até três categorias no diretório.
           update_priority: Definir a prioridade de ordenação no diretório.
           update_intro: Editar a apresentação no diretório (até 160 caracteres).
           update_featured: Destacar uma organização ou remover o destaque.
+        spam_report:
+          submit: Denunciar um perfil ou artigo sem poder ler ou resolver denúncias.
+        survey:
+          manage_own_drafts: Crie, edite e visualize seus próprios rascunhos sem lançar ou distribuir pesquisas.
         billboard:
           approve: Marcar billboards como aprovados para exibição.
           modify_approved: Editar atributos ou excluir billboards que já foram aprovados.
           publish: Colocar billboards no ar para que apareçam aos membros.
       clauses:
+        audience_segment:
+          manage_own_drafts: gerenciar seus próprios rascunhos de segmentos de público
         organization_directory:
           update_categories: Alterar categorias
           update_priority: Alterar prioridade
           update_intro: Editar apresentação
           update_featured: Alterar destaque
+        spam_report:
+          submit: enviar denúncias de spam
+        survey:
+          manage_own_drafts: gerenciar seus próprios rascunhos de pesquisa
         billboard:
           approve: aprovar billboards
           modify_approved: alterar ou excluir billboards aprovados e billboards de eventos

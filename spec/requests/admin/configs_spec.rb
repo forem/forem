@@ -174,12 +174,11 @@ RSpec.describe "/admin/customization/config" do
       end
 
       describe "Google Analytics Reporting" do
-        it "updates ga_tracking_id and ga_analytics_4_id", :aggregate_failures do
+        it "updates ga_analytics_4_id" do
           post admin_settings_general_settings_path, params: {
-            settings_general: { ga_tracking_id: "abc", ga_analytics_4_id: "def" }
+            settings_general: { ga_analytics_4_id: "G-TEST1234" }
           }
-          expect(Settings::General.ga_tracking_id).to eq("abc")
-          expect(Settings::General.ga_analytics_4_id).to eq("def")
+          expect(Settings::General.ga_analytics_4_id).to eq("G-TEST1234")
         end
       end
 
