@@ -1,0 +1,32 @@
+app/controllers/api/v1/feedback_messages_controller.rb
+  h_f968154a99632d 11-14
+app/helpers/rate_limit_checker_helper.rb
+  h_f968154a99632d 69-82
+app/lib/constants/role.rb
+  h_f968154a99632d 32,56
+app/models/settings/rate_limit.rb
+  h_f968154a99632d 36-40
+app/models/spam_report.rb
+  h_f968154a99632d 1
+app/services/rate_limit_checker.rb
+  h_f968154a99632d 13
+app/services/spam_reports/submit.rb
+  h_f968154a99632d 17-26,36,47
+config/locales/helpers/en.yml
+  h_f968154a99632d 579-587
+config/locales/helpers/fr.yml
+  h_f968154a99632d 621-630
+config/locales/helpers/pt.yml
+  h_f968154a99632d 586-595
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "972b71ecf4bbec6588daf28eaa089e6931fac1f1",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
