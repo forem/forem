@@ -1,0 +1,552 @@
+.cursorrules
+  h_f968154a99632d 82
+.env_sample
+  h_f968154a99632d 251-271,273-275
+.github/copilot-instructions.md
+  h_f968154a99632d 82
+.kamal/secrets-common
+  h_f968154a99632d 35
+.windsurfrules
+  h_f968154a99632d 82
+AGENTS.md
+  h_f968154a99632d 82
+README.md
+  h_f968154a99632d 77
+app/assets/images/favorite-checked.svg
+  h_f968154a99632d 1
+app/assets/images/small-favorite-checked.svg
+  h_f968154a99632d 1
+app/assets/javascripts/initializers/initializeBodyData.js
+  h_f968154a99632d 103
+app/assets/javascripts/organization_directory.js
+  h_f968154a99632d 153-383
+app/assets/javascripts/utilities/buildArticleHTML.js
+  h_f968154a99632d 207
+app/assets/stylesheets/components/hamburger.scss
+  h_f968154a99632d 35-37
+app/assets/stylesheets/views/_organization_directory.scss
+  h_f968154a99632d 259-367
+app/assets/stylesheets/views/article.scss
+  h_f968154a99632d 41-56,463-470
+app/assets/stylesheets/views/events.scss
+  h_f968154a99632d 2289
+app/controllers/admin/audience_segments_controller.rb
+  h_f968154a99632d 3-5,11,14-25,28,35-37,39,44,48-50,55,69,73-75,79-81,84-85,87-88,90,92-95,99,104-105,110-116,120,125,136-149,151-152,155-156,210-211,230-295,297-372,375-380,391-397,405-406,413,417,458-459
+app/controllers/admin/billboards_controller.rb
+  h_f968154a99632d 7-8,19-21,82,87-95,108,116,133,141,293,295-331
+app/controllers/admin/emails_controller.rb
+  h_f968154a99632d 3-4,13-14,81
+app/controllers/admin/permissions_controller.rb
+  h_f968154a99632d 5
+app/controllers/admin/surveys_controller.rb
+  h_f968154a99632d 4,7,13-15,43-46,51-57,61-65,68,78-81,83-88,98-99,102-103,113-120
+app/controllers/admin/users_controller.rb
+  h_f968154a99632d 666-676,678,710-753
+app/controllers/api/v1/audience_segments_controller.rb
+  h_f968154a99632d 6-8,11,15-16,21-22,24,28-29,31-32,36-57,59-67,73-79,81-85,93-95,99,103,108-145,149-158,174
+app/controllers/api/v1/feedback_messages_controller.rb
+  h_f968154a99632d 4-16
+app/controllers/api/v1/pages_controller.rb
+  h_f968154a99632d 104-111
+app/controllers/concerns/api/surveys_controller.rb
+  h_f968154a99632d 8,10,18,32-36,38,46-55,63-64,82-87,96-113
+app/controllers/concerns/audience_segment_selection.rb
+  h_f968154a99632d 1-18
+app/controllers/ga_events_controller.rb
+  h_f968154a99632d 12,19-20,22,26,29,40-42,44-57,70
+app/controllers/liquid_embeds_controller.rb
+  h_f968154a99632d 13-16
+app/controllers/organization_directory_controller.rb
+  h_f968154a99632d 15-17,63-77
+app/controllers/poll_skips_controller.rb
+  h_f968154a99632d 7-9
+app/controllers/poll_text_responses_controller.rb
+  h_f968154a99632d 76-77
+app/controllers/poll_votes_controller.rb
+  h_f968154a99632d 7-12,23-26
+app/controllers/subforems_controller.rb
+  h_f968154a99632d 16
+app/controllers/surveys_controller.rb
+  h_f968154a99632d 7,81,91
+app/controllers/users_controller.rb
+  h_f968154a99632d 3,237-259
+app/helpers/admin/permissions_helper.rb
+  h_f968154a99632d 14,146
+app/helpers/billboard_helper.rb
+  h_f968154a99632d 16,24,29-41
+app/helpers/events_helper.rb
+  h_f968154a99632d 283,286,335-341
+app/helpers/rate_limit_checker_helper.rb
+  h_f968154a99632d 69-83
+app/javascript/__tests__/baseTrackingGa4.test.js
+  h_f968154a99632d 1-230
+app/javascript/__tests__/organizationDirectoryTelemetry.test.js
+  h_f968154a99632d 1-118
+app/javascript/packs/admin/billboards.jsx
+  h_f968154a99632d 152-191,244-254,257
+app/javascript/packs/application.jsx
+  h_f968154a99632d 4-5,223,227-229,255-257,265-266,270-271
+app/javascript/packs/baseTracking.js
+  h_f968154a99632d 5-9,12-35,37-58,65-82,86-88,90-91,94,96-98,100-118,120-144,149,153,157-159,161-196,199-200,202-206,345-347,349-350,366-368,370,417,421-437
+app/javascript/packs/homePageFeed.jsx
+  h_f968154a99632d 12,15-18,23
+app/javascript/topNavigation/__tests__/utilities.test.js
+  h_f968154a99632d 5-6,8,71-162
+app/javascript/topNavigation/utilities.js
+  h_f968154a99632d 3-6,15,114-122,125-133
+app/lib/constants/role.rb
+  h_f968154a99632d 24,33,57-65
+app/lib/middlewares/metal_telemetry_fast_path.rb
+  h_f968154a99632d 280-281,283,291-310,327
+app/lib/sub_permissions.rb
+  h_f968154a99632d 23,25-27,81-84
+app/liquid_tags/poll_tag.rb
+  h_f968154a99632d 43-50,92,107,132,158
+app/liquid_tags/survey_tag.rb
+  h_f968154a99632d 459
+app/mailers/concerns/deliverable.rb
+  h_f968154a99632d 77-78
+app/models/audience_segment.rb
+  h_f968154a99632d 2-3,20-23,29-30,39,82-84,131,149-172,175-187
+app/models/billboard.rb
+  h_f968154a99632d 2
+app/models/concerns/audience_segment_targeting.rb
+  h_f968154a99632d 1-23
+app/models/email.rb
+  h_f968154a99632d 2-3
+app/models/settings/rate_limit.rb
+  h_f968154a99632d 36-40
+app/models/spam_report.rb
+  h_f968154a99632d 1-4
+app/models/subforem.rb
+  h_f968154a99632d 39-41
+app/models/survey.rb
+  h_f968154a99632d 3-4,7,9-11,14,17-19,109-140,148-149
+app/models/user.rb
+  h_f968154a99632d 67,115-117,1166-1182,1299-1319
+app/policies/audience_segment_policy.rb
+  h_f968154a99632d 1-29
+app/policies/role_policy.rb
+  h_f968154a99632d 15
+app/policies/spam_report_policy.rb
+  h_f968154a99632d 1-5
+app/policies/survey_policy.rb
+  h_f968154a99632d 1-50
+app/policies/user_policy.rb
+  h_f968154a99632d 73-74
+app/queries/billboards/filtered_ads_query.rb
+  h_f968154a99632d 39-43
+app/services/ai/base.rb
+  h_f968154a99632d 2-3,6-20,23-24,36-38,43-51,79-84,112-135,153-183
+app/services/ai/embedding.rb
+  h_f968154a99632d 3-10,18-34,41,48-49
+app/services/ai/function_config.rb
+  h_f968154a99632d 115,131-135
+app/services/ai/function_registry.rb
+  h_f968154a99632d 142-143,148-149
+app/services/ai/gemini_decision/client.rb
+  h_f968154a99632d 4-6,8-9,17,20-24,28-32,84,98,111,119,142-143,146-147,149-153,156-158,215,219,221-224,253-254,264-267,273-274,315-318
+app/services/ai/image_generator.rb
+  h_f968154a99632d 6-8,11-15,36-37,40-51,54,56,58,81,83,85,88,95-97,103,105,118-120,127,131,136-137,156,166,172,174,177,179,186,192-193,195-197,199,202,205,208-209,215-220,222,227,229-232,235-239,242-244,249-260,294,300-301,306-310,315-322,328,341-346,368,371,373,375-379,382-385,387-396,399-400,415
+app/services/ai/type_safe/client.rb
+  h_f968154a99632d 4-7,18,24-25,27-35,61,88,117,140-141,148-149,158-162,192
+app/services/content_renderer.rb
+  h_f968154a99632d 25,44
+app/services/ga/fallback_payload.rb
+  h_f968154a99632d 1-131
+app/services/ga/tracking_service.rb
+  h_f968154a99632d 1-4,7-10,12,16-18,22-39,41,44-45,49-50,52-53,55-85,87-92
+app/services/markdown_processor/parser.rb
+  h_f968154a99632d 58-59,82-83
+app/services/rate_limit_checker.rb
+  h_f968154a99632d 13
+app/services/segmented_users/bulk_delete.rb
+  h_f968154a99632d 26-30,32-33
+app/services/segmented_users/bulk_upsert.rb
+  h_f968154a99632d 7-8,12-13,15,30-35,37-38,43
+app/services/segmented_users/user_identifier_parser.rb
+  h_f968154a99632d 6-7,29-35,38,41-42,80-84,120-121,123,134-135,141,145,150-151,153
+app/services/spam_reports/submit.rb
+  h_f968154a99632d 1-53
+app/views/admin/audience_segments/_form.html.erb
+  h_f968154a99632d 19-22,30-34,36-40,55-56
+app/views/admin/audience_segments/_review_state.html.erb
+  h_f968154a99632d 1-3
+app/views/admin/audience_segments/draft_editor.html.erb
+  h_f968154a99632d 1-35
+app/views/admin/audience_segments/index.html.erb
+  h_f968154a99632d 12,40-42,51,61-65,69-74,87,92,128
+app/views/admin/audience_segments/new.html.erb
+  h_f968154a99632d 1-2,6
+app/views/admin/audience_segments/own_drafts.html.erb
+  h_f968154a99632d 1-22
+app/views/admin/audience_segments/review.html.erb
+  h_f968154a99632d 1-53
+app/views/admin/audience_segments/show.html.erb
+  h_f968154a99632d 16-18,24,33-38,60-64,66-70,113-115,139-141
+app/views/admin/billboards/_form.html.erb
+  h_f968154a99632d 121-123,127,130-142,144
+app/views/admin/settings/forms/_ai_functions.html.erb
+  h_f968154a99632d 15-18,22-33
+app/views/admin/surveys/_form.html.erb
+  h_f968154a99632d 16-21,34-40,43-48,51-56,59-64,66
+app/views/admin/surveys/index.html.erb
+  h_f968154a99632d 6-8,31-33,41-43
+app/views/admin/surveys/preview.html.erb
+  h_f968154a99632d 1-16
+app/views/admin/surveys/show.html.erb
+  h_f968154a99632d 5-7,21-25
+app/views/admin/users/show/emails/_verification.html.erb
+  h_f968154a99632d 24
+app/views/api/v0/surveys/_survey.json.jbuilder
+  h_f968154a99632d 9
+app/views/api/v1/shared/_user_show.json.jbuilder
+  h_f968154a99632d 13
+app/views/api/v1/surveys/_survey.json.jbuilder
+  h_f968154a99632d 9
+app/views/layouts/admin.html.erb
+  h_f968154a99632d 26
+app/views/liquids/_survey_poll.html.erb
+  h_f968154a99632d 7,93
+app/views/organization_directory/_card.html.erb
+  h_f968154a99632d 2,4
+app/views/organization_directory/_preview.html.erb
+  h_f968154a99632d 1-25
+app/views/organization_directory/index.html.erb
+  h_f968154a99632d 3
+app/views/pages/robots.text.erb
+  h_f968154a99632d 13
+app/views/sidebars/_upcoming_events.html.erb
+  h_f968154a99632d 2,19
+app/views/users/edit.html.erb
+  h_f968154a99632d 73-77
+app/workers/emails/batch_custom_send_worker.rb
+  h_f968154a99632d 12-14
+app/workers/emails/drip_email_worker.rb
+  h_f968154a99632d 34,54-65
+app/workers/emails/enqueue_custom_batch_send_worker.rb
+  h_f968154a99632d 19
+app/workers/emails/send_user_digest_worker.rb
+  h_f968154a99632d 62
+app/workers/emails/survey_daily_email_worker.rb
+  h_f968154a99632d 11
+app/workers/ga/track_event_worker.rb
+  h_f968154a99632d 11-18,21-28
+app/workers/surveys/generate_email_context_worker.rb
+  h_f968154a99632d 10
+app/workers/trends/generate_cover_image_worker.rb
+  h_f968154a99632d 12
+config/deploy.yml
+  h_f968154a99632d 64
+config/initializers/ai.rb
+  h_f968154a99632d 1
+config/initializers/filter_parameter_logging.rb
+  h_f968154a99632d 8
+config/locales/controllers/admin/en.yml
+  h_f968154a99632d 102-104,283-284
+config/locales/controllers/admin/fr.yml
+  h_f968154a99632d 102-104,283-284
+config/locales/controllers/admin/pt.yml
+  h_f968154a99632d 67-69,244-245
+config/locales/controllers/api/en.yml
+  h_f968154a99632d 27-29
+config/locales/controllers/api/fr.yml
+  h_f968154a99632d 27-29
+config/locales/controllers/api/pt.yml
+  h_f968154a99632d 27-29
+config/locales/controllers/en.yml
+  h_f968154a99632d 185-186
+config/locales/controllers/fr.yml
+  h_f968154a99632d 185-186
+config/locales/controllers/pt.yml
+  h_f968154a99632d 185-186
+config/locales/helpers/en.yml
+  h_f968154a99632d 579-587
+config/locales/helpers/fr.yml
+  h_f968154a99632d 621-630
+config/locales/helpers/pt.yml
+  h_f968154a99632d 586-595
+config/locales/lib/en.yml
+  h_f968154a99632d 346,348,350,352-353,359-362,368-369,375-378
+config/locales/lib/fr.yml
+  h_f968154a99632d 346,348,350,352-353,359-362,368-369,375-378
+config/locales/lib/pt.yml
+  h_f968154a99632d 346,348,350,352-353,359-362,368-369,375-378
+config/locales/models/en.yml
+  h_f968154a99632d 50-55
+config/locales/models/fr.yml
+  h_f968154a99632d 49-54
+config/locales/models/pt.yml
+  h_f968154a99632d 49-54
+config/locales/views/admin/audience_segments.en.yml
+  h_f968154a99632d 1-36
+config/locales/views/admin/audience_segments.fr.yml
+  h_f968154a99632d 1-36
+config/locales/views/admin/audience_segments.pt.yml
+  h_f968154a99632d 1-36
+config/locales/views/admin/billboards.en.yml
+  h_f968154a99632d 5-18
+config/locales/views/admin/billboards.fr.yml
+  h_f968154a99632d 5-18
+config/locales/views/admin/billboards.pt.yml
+  h_f968154a99632d 5-18
+config/locales/views/admin/en.yml
+  h_f968154a99632d 243-244,327,346,510,529
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 232-233,319,338,501,520
+config/locales/views/admin/permissions/en.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/permissions/fr.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/permissions/pt.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 25-28,60,67,79,86
+config/locales/views/admin/surveys.en.yml
+  h_f968154a99632d 4-8
+config/locales/views/admin/surveys.fr.yml
+  h_f968154a99632d 4-8
+config/locales/views/admin/surveys.pt.yml
+  h_f968154a99632d 4-8
+config/locales/views/directory.en.yml
+  h_f968154a99632d 3-4
+config/locales/views/directory.fr.yml
+  h_f968154a99632d 3-4
+config/locales/views/directory.pt.yml
+  h_f968154a99632d 3-4
+config/locales/views/settings/en.yml
+  h_f968154a99632d 164-165
+config/locales/views/settings/fr.yml
+  h_f968154a99632d 164-165
+config/locales/views/settings/pt.yml
+  h_f968154a99632d 5-6
+config/routes.rb
+  h_f968154a99632d 107,133,277,471
+config/routes/admin.rb
+  h_f968154a99632d 76,147-148,175-177,209
+db/migrate/20261203003000_add_draft_to_surveys.rb
+  h_f968154a99632d 1-5
+db/migrate/20261203004000_add_draft_author_to_surveys.rb
+  h_f968154a99632d 1-5
+db/migrate/20261203020000_add_review_state_to_audience_segments.rb
+  h_f968154a99632d 1-5
+db/migrate/20261203030000_track_reviewed_audience_membership.rb
+  h_f968154a99632d 1-13
+db/migrate/20261203030500_add_reviewed_audience_membership_triggers.rb
+  h_f968154a99632d 1-54
+db/migrate/20261203040000_add_draft_author_to_audience_segments.rb
+  h_f968154a99632d 1-5
+db/schema.rb
+  h_f968154a99632d 306-308,310,1923-1924,2554-2589
+docs/billboards.md
+  h_f968154a99632d 492,496,582-585
+docs/github_repo_recap_service.md
+  h_f968154a99632d 120-121
+spec/helpers/admin/permissions_helper_spec.rb
+  h_f968154a99632d 12-13,24-25,57,60-63,69,72-73,78-81
+spec/helpers/billboard_helper_spec.rb
+  h_f968154a99632d 55-83
+spec/helpers/crayons_helper_spec.rb
+  h_f968154a99632d 56-83
+spec/helpers/events_helper_spec.rb
+  h_f968154a99632d 301-311
+spec/lib/malformed_input_properties_spec.rb
+  h_f968154a99632d 1-21
+spec/lib/sub_permissions_spec.rb
+  h_f968154a99632d 144-155
+spec/liquid_tags/card_tag_spec.rb
+  h_f968154a99632d 35-46
+spec/liquid_tags/embed_url_properties_spec.rb
+  h_f968154a99632d 1-62
+spec/liquid_tags/survey_tag_spec.rb
+  h_f968154a99632d 17-29
+spec/mailers/concerns/deliverable_spec.rb
+  h_f968154a99632d 52-67
+spec/models/audience_segment_spec.rb
+  h_f968154a99632d 9-111
+spec/models/email_spec.rb
+  h_f968154a99632d 316-327
+spec/models/survey_spec.rb
+  h_f968154a99632d 10-63
+spec/models/user_spec.rb
+  h_f968154a99632d 358-415,2222-2246
+spec/policies/article_policy_spec.rb
+  h_f968154a99632d 30-35,37,39-57,148-168,233-263
+spec/policies/audience_segment_policy_spec.rb
+  h_f968154a99632d 1-48
+spec/policies/authorizer_spec.rb
+  h_f968154a99632d 200,206-207
+spec/policies/role_policy_spec.rb
+  h_f968154a99632d 19-24
+spec/policies/spam_report_policy_spec.rb
+  h_f968154a99632d 1-41
+spec/policies/survey_policy_spec.rb
+  h_f968154a99632d 1-89
+spec/queries/billboards/filtered_ads_query_spec.rb
+  h_f968154a99632d 144-159
+spec/rails_helper.rb
+  h_f968154a99632d 112-114,285-286
+spec/requests/admin/audience_segment_draft_access_spec.rb
+  h_f968154a99632d 1-262
+spec/requests/admin/audience_segments_spec.rb
+  h_f968154a99632d 27-38,44-205,275
+spec/requests/admin/billboards_spec.rb
+  h_f968154a99632d 28-31,50-186,358-368
+spec/requests/admin/configs_spec.rb
+  h_f968154a99632d 177,179,181
+spec/requests/admin/emails_spec.rb
+  h_f968154a99632d 81-118,200-210
+spec/requests/admin/permissions_spec.rb
+  h_f968154a99632d 144-145,183-184,187-199,224-226,241-248,298-300,305,313-321,347-348,372-374,456,458-459,468-474,476-481,483-485,488-489,492,500,508-513,515-520,522-524,526-527,529,538-542,544-546,548-550,552-553,566-583,600-601,618-622
+spec/requests/admin/surveys_spec.rb
+  h_f968154a99632d 11-55
+spec/requests/admin/users_spec.rb
+  h_f968154a99632d 12-13,15-20,28-29,31,44-45,47-48,164,166,614-617,623-626,629-631,643,757-758,765-768,771-773,789-790,795-796,798-799,801,805-806,809-895,908,935,937-942,949,1042-1047,1049-1055,1057-1060,1314-1317,1321-1322,1327,1329
+spec/requests/ai_image_generations_spec.rb
+  h_f968154a99632d 24,33,52,73,97,119,140,161,194,268
+spec/requests/api/v1/audience_segments_spec.rb
+  h_f968154a99632d 9,19-22,33,43-46,71-309,390-391,397-530,687-707
+spec/requests/api/v1/billboards_spec.rb
+  h_f968154a99632d 54-74,184-193
+spec/requests/api/v1/docs/audience_segments_spec.rb
+  h_f968154a99632d 20-27,31,35,47,93,98-102,105-106,113-135,159,171-174,217,220-221,266,279-342,351,362,365-371,425-427,450-457,519-521,548-556
+spec/requests/api/v1/docs/billboards_spec.rb
+  h_f968154a99632d 183,248-256
+spec/requests/api/v1/docs/feedback_messages_spec.rb
+  h_f968154a99632d 13-111,150-160
+spec/requests/api/v1/docs/pages_spec.rb
+  h_f968154a99632d 324-326
+spec/requests/api/v1/docs/surveys_spec.rb
+  h_f968154a99632d 12-19,21,34,82,140,165-171,210,235-241,266-267,300-306,330-332,352-360,394,406-412
+spec/requests/api/v1/feedback_messages_spec.rb
+  h_f968154a99632d 82-201
+spec/requests/api/v1/organization_article_analytics_spec.rb
+  h_f968154a99632d 33-34,40-49,60,67-72,190-191,195-197,199
+spec/requests/api/v1/pages_spec.rb
+  h_f968154a99632d 599-601,608-621
+spec/requests/api/v1/surveys_spec.rb
+  h_f968154a99632d 15-42
+spec/requests/billboard_events_spec.rb
+  h_f968154a99632d 4-7,10-11,13,16,29,33-35,37-44,47-52,55-56,58-67,70-76,79,92-100,102-112,128-129,160-171,173,175,179-184,186-188,191-197,199-205,207-208,210-211,216-217,226,241,246,257-258,261-262,269,278-279
+spec/requests/favorites_spec.rb
+  h_f968154a99632d 8-17,134-135,148-152,154-155
+spec/requests/ga_events_spec.rb
+  h_f968154a99632d 3,60-61,67-68,72-82,84-94,97-116,119-120,127-131,138-167,170-171,179-188,191,201-210
+spec/requests/liquid_embeds_spec.rb
+  h_f968154a99632d 7-21
+spec/requests/onboardings_spec.rb
+  h_f968154a99632d 4,30-31,33-35,37-40,42-46,48-51,53-58,60-61,63-64,108-109,112-115,117,119-120,122,125-126,128,132-133,222-225,227-239,241,244-250
+spec/requests/organization_directory_spec.rb
+  h_f968154a99632d 4-51
+spec/requests/pages_spec.rb
+  h_f968154a99632d 281
+spec/requests/reactions_spec.rb
+  h_f968154a99632d 21-22,45-56,152-163,272-283,508,511-513,517-518,523-524,540-541,544-547,550-554,556-557,559-561
+spec/requests/search_spec.rb
+  h_f968154a99632d 11-13,27-32,37-38,45-46,48-49,51,54-55,60,120,122-123,131-132,134,219-224,226-227,229-233,235-236,238-239
+spec/requests/session_skip_redis_store_spec.rb
+  h_f968154a99632d 162-164
+spec/requests/sidebars_spec.rb
+  h_f968154a99632d 502-526
+spec/requests/stories_index_spec.rb
+  h_f968154a99632d 224
+spec/requests/survey_draft_access_spec.rb
+  h_f968154a99632d 1-234
+spec/requests/surveys_controller_spec.rb
+  h_f968154a99632d 15-54
+spec/requests/tags_spec.rb
+  h_f968154a99632d 97-98,100,103-106,142,146-149
+spec/requests/user/user_profile_spec.rb
+  h_f968154a99632d 19-30,33-34,42,57-58,100,125-126,128-132,134-137,140,144-151,157-159,185-186,199-200,207,223-229,318-321,323,328-329,342-345,347,349-351,353-354
+spec/requests/user/user_settings_spec.rb
+  h_f968154a99632d 479-548
+spec/sanitizers/sanitization_properties_spec.rb
+  h_f968154a99632d 1-119
+spec/services/ai/base_spec.rb
+  h_f968154a99632d 5-8,14,17,19-24,31-32,34-46,65-73,75-111,115,118-134,138,142-144,199-232
+spec/services/ai/comment_check_spec.rb
+  h_f968154a99632d 86
+spec/services/ai/embedding_spec.rb
+  h_f968154a99632d 8,10-11,13,15-19,23-24,28-37,41-43,48-54,60-74
+spec/services/ai/function_config_spec.rb
+  h_f968154a99632d 16,25,36,49-50,91,95,119,124
+spec/services/ai/gemini_decision/client_spec.rb
+  h_f968154a99632d 4-5,42,51,60-62,70-71,87,90,94,96-110,134,151,162,167,178,180-182,187,207,214,248-276
+spec/services/ai/image_generator_spec.rb
+  h_f968154a99632d 6-33,76-77,87,90-92,95-98,101-102,104-106,112,116-117,122,124,127-130,136,142-144,150,152-154,160-161,164,167-172,175,182,184-186,192,195-198,204,208-211,217-219,223,227,233-237,239-242,245-248,252-262,266,268,272,276-277,281,285-286,291,298,315-316,319-324,326-328,330-332,334-336,338-342,344-345,347,349-353,355-363,365-372,374-375,377-380,382-384
+spec/services/ai/search_reranker_spec.rb
+  h_f968154a99632d 117,124-125,132,134
+spec/services/ai/spam_escalation_check_spec.rb
+  h_f968154a99632d 100,111,119-120,126,133-134,141,143
+spec/services/ai/type_safe/client_spec.rb
+  h_f968154a99632d 4-5,16,40-41,55,66,70,79-80,91,95,109,119,121,125,165,183-203,205
+spec/services/articles/feeds/basic_spec.rb
+  h_f968154a99632d 19-20,22,24-25,27,32-37,44,56-60,62,65-66,69-75,78,80-82,84-86
+spec/services/broadcasts/welcome_notification/generator_spec.rb
+  h_f968154a99632d 38-43,66-68,71,73-76,81-83,87,91,101,105,109,113,115,122,124-127,130-131,135,139,147-152,155-157,159-160,163,169,171-174,177,181-186,191,193-195,198,206,210-214,216-217,219-222,224-228,230-234,236-239,244,246-248,251
+spec/services/content_renderer_spec.rb
+  h_f968154a99632d 27
+spec/services/favorites/create_spec.rb
+  h_f968154a99632d 8-9,11-15,18-19,21,23-24,26-28,30-34,43-44,48-49,51-53,55-58,63,66,68-70,74,77,79,84,87,91-92,101,108-112,124-130,140,148-149
+spec/services/feeds/resolve_author_spec.rb
+  h_f968154a99632d 29-48,69-70,72-73,75-76,78-79,84,86,88,90-94,96,98,133-136,138-141
+spec/services/ga/fallback_payload_spec.rb
+  h_f968154a99632d 1-169
+spec/services/ga/tracking_service_spec.rb
+  h_f968154a99632d 1-139
+spec/services/safe_http_properties_spec.rb
+  h_f968154a99632d 1-51
+spec/services/segmented_users/user_identifier_parser_spec.rb
+  h_f968154a99632d 95-121
+spec/services/spam/handler_spec.rb
+  h_f968154a99632d 215-221,268-269,1119-1125,1141
+spec/services/spam_reports/submit_spec.rb
+  h_f968154a99632d 1-66
+spec/services/users/delete_spec.rb
+  h_f968154a99632d 243-244
+spec/services/users/identifier_properties_spec.rb
+  h_f968154a99632d 1-46
+spec/support/jev_helpers.rb
+  h_f968154a99632d 4,6,10,12,26,31-32
+spec/swagger_helper.rb
+  h_f968154a99632d 522,575-576,675,685,714-718
+spec/system/admin/admin_selects_billboard_audience_spec.rb
+  h_f968154a99632d 1-23
+spec/system/articles/card_embedded_video_cover_spec.rb
+  h_f968154a99632d 1-74
+spec/system/authentication/user_logs_in_with_apple_spec.rb
+  h_f968154a99632d 60-65,71-72,74
+spec/system/tags/user_updates_a_tag_spec.rb
+  h_f968154a99632d 3-5,7-14,17-20,22-24
+spec/workers/articles/quality_reaction_worker_spec.rb
+  h_f968154a99632d 4-6,14-54,73,89,93,123,136,145,147,150-165,175-181,186,204,236-237,239-243,257,262,278,283,299
+spec/workers/emails/batch_custom_send_worker_spec.rb
+  h_f968154a99632d 31-38,266
+spec/workers/emails/drip_email_worker_spec.rb
+  h_f968154a99632d 124-151
+spec/workers/emails/enqueue_custom_batch_send_worker_spec.rb
+  h_f968154a99632d 47-61
+spec/workers/emails/send_user_digest_worker_spec.rb
+  h_f968154a99632d 184-192
+spec/workers/emails/survey_daily_email_worker_spec.rb
+  h_f968154a99632d 19-29
+spec/workers/ga/track_event_worker_spec.rb
+  h_f968154a99632d 1-74
+spec/workers/surveys/generate_email_context_worker_spec.rb
+  h_f968154a99632d 31-36
+spec/workers/trends/generate_cover_image_worker_spec.rb
+  h_f968154a99632d 12,17,19
+swagger/v1/api_v1.json
+  h_f968154a99632d 1664,1695,1697-1699,1702-1718,1723-1747,1757,1778-1791,1809,1835-1841,1846-1909,1916,1930-1932,1938-1940,1969,1988-1990,2019,2038-2040,2702,2737-2739,4046-4135,4158-4160,5786-5793,6669,6712,6727-6729,6755,6793,6816-6818,6845,6861-6863,6882,6922-6924,6940,6980-6982,9679,9815-9827,10156-10159,10204,10267-10271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e2b8ddfcb62c5d7272ee74040fbc4516ac323918",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
