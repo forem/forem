@@ -465,6 +465,8 @@ RSpec.describe "/admin/customization/billboards" do
     it "rejects invalid Liquid and unknown render modes", :aggregate_failures do
       post preview_admin_billboards_path, params: { body_markdown: "{% link invalid_link_that_does_not_exist %}" }
       expect(response).to have_http_status(:unprocessable_entity)
+      post preview_admin_billboards_path, params: { body_markdown: "{% unknown_preview_tag %}" }
+      expect(response).to have_http_status(:unprocessable_entity)
       post preview_admin_billboards_path, params: { render_mode: "unknown" }
       expect(response).to have_http_status(:unprocessable_entity)
     end

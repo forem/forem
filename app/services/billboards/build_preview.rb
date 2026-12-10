@@ -1,9 +1,15 @@
 module Billboards
   class BuildPreview
+    class InvalidAttributesError < StandardError; end
+
     def self.call(attributes, user:)
       id = attributes[:id]
       billboard = id.present? ? Billboard.readonly.find(id) : Billboard.new
-      billboard.assign_attributes(attributes.except(:id))
+      begin
+        billboard.assign_attributes(attributes.except(:id))
+      rescue ArgumentError => e
+        raise InvalidAttributesError, e.message
+      end
       billboard.creator ||= user
       billboard.organization_id = nil if billboard.organization_id? && !billboard.organization
 

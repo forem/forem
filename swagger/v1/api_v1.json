@@ -2796,7 +2796,7 @@
         "tags": [
           "billboards"
         ],
-        "description": "Preview a draft or supply its id to override a stored billboard in memory. Returns the full billboard HTML.",
+        "description": "Preview a draft or supply its id to override a stored billboard in memory. Returns the full billboard HTML along with stylesheet URLs. Preview links omit the persisted `?bb=<id>` query parameter, and `rendered_html` preserves draft scripts so consumers should render it inside a sandboxed iframe.",
         "operationId": "previewBillboard",
         "parameters": [
 
@@ -2811,7 +2811,8 @@
                   "required": [
                     "processed_html",
                     "minimized_processed_html",
-                    "rendered_html"
+                    "rendered_html",
+                    "stylesheet_urls"
                   ],
                   "properties": {
                     "rendered_html": {
@@ -2823,6 +2824,14 @@
                     "minimized_processed_html": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "stylesheet_urls": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "description": "Stylesheets for rendered billboard HTML"
                     }
                   }
                 }

@@ -625,7 +625,8 @@ class Billboard < ApplicationRecord
 
     if render_mode == "forem_markdown"
       renderer = ContentRenderer.new(markdown, source: self, user: creator)
-      renderer.process(prefix_images_options: { width: prefix_width,
+      renderer.process(raise_liquid_errors: true,
+                       prefix_images_options: { width: prefix_width,
                                                 quality: 100,
                                                 synchronous_detail_detection: false }).processed_html.delete("\n")
     else

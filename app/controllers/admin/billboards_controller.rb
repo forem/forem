@@ -70,7 +70,7 @@ module Admin
       directives << "frame-ancestors 'self'" unless existing_csp&.include?("frame-ancestors")
       response.headers["Content-Security-Policy"] = directives.compact.join("; ")
       render(**billboard_preview_partial(build_billboard_preview(current_user)))
-    rescue ContentRenderer::ContentParsingError, ArgumentError => e
+    rescue ContentRenderer::ContentParsingError, Billboards::BuildPreview::InvalidAttributesError => e
       render plain: ErrorMessages::Clean.call(e.message), status: :unprocessable_entity
     end
 

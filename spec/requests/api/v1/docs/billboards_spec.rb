@@ -321,7 +321,7 @@ RSpec.describe "api/v1/billboards" do
       post "Preview a billboard" do
         tags "billboards"
         description(<<-DESCRIBE.strip)
-        Preview a draft or supply its id to override a stored billboard in memory. Returns the full billboard HTML.
+        Preview a draft or supply its id to override a stored billboard in memory. Returns the full billboard HTML along with stylesheet URLs. Preview links omit the persisted `?bb=<id>` query parameter, and `rendered_html` preserves draft scripts so consumers should render it inside a sandboxed iframe.
         DESCRIBE
         operationId "previewBillboard"
         produces "application/json"
@@ -362,11 +362,13 @@ RSpec.describe "api/v1/billboards" do
         response(200, "successful") do
           let(:"api-key") { api_secret.secret }
           schema type: :object,
-                 required: %w[processed_html minimized_processed_html rendered_html],
+                 required: %w[processed_html minimized_processed_html rendered_html stylesheet_urls],
                  properties: {
                    rendered_html: { type: :string },
                    processed_html: { type: :string },
-                   minimized_processed_html: { type: :string, nullable: true }
+                   minimized_processed_html: { type: :string, nullable: true },
+                   stylesheet_urls: { type: :array, items: { type: :string, format: :uri },
+                                      description: "Stylesheets for rendered billboard HTML" }
                  }
           add_examples
 

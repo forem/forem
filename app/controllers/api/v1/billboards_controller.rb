@@ -61,12 +61,14 @@ module Api
 
       def preview
         billboard = build_billboard_preview(@user)
+        stylesheet_urls = %w[minimal views crayons].map { |name| view_context.stylesheet_url(name) }
         render json: {
           processed_html: billboard.processed_html,
           minimized_processed_html: billboard.minimized_processed_html,
-          rendered_html: render_to_string(**billboard_preview_partial(billboard))
+          rendered_html: render_to_string(**billboard_preview_partial(billboard)),
+          stylesheet_urls: stylesheet_urls
         }
-      rescue ContentRenderer::ContentParsingError, ArgumentError => e
+      rescue ContentRenderer::ContentParsingError, Billboards::BuildPreview::InvalidAttributesError => e
         error_unprocessable_entity(ErrorMessages::Clean.call(e.message))
       end
 

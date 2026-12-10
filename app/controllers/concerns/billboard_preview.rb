@@ -2,7 +2,9 @@ module BillboardPreview
   extend ActiveSupport::Concern
 
   included do
+    # rubocop:disable Rails/LexicallyScopedActionFilter
     before_action :prevent_preview_caching, only: :preview
+    # rubocop:enable Rails/LexicallyScopedActionFilter
   end
 
   private
