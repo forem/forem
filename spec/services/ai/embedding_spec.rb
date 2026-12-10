@@ -15,7 +15,6 @@ RSpec.describe Ai::Embedding do
             model: "google/gemini-embedding-2",
             input: text,
             dimensions: 768,
-            input_type: "search_document",
           ),
         )
         .to_return(
@@ -28,9 +27,9 @@ RSpec.describe Ai::Embedding do
       expect(AiAudit.last.prompt_token_count).to eq(2)
     end
 
-    it "sends query embeddings with the search_query input type" do
+    it "sends no input_type, which OpenRouter would turn into a prompt prefix the stored vectors lack" do
       stub_request(:post, endpoint)
-        .with(body: hash_including(input_type: "search_query"))
+        .with { |request| !JSON.parse(request.body).key?("input_type") }
         .to_return(status: 200, body: { data: [{ embedding: [0.4] }] }.to_json,
                    headers: { "Content-Type" => "application/json" })
 
