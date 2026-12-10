@@ -2,7 +2,9 @@
   <div>
     <h1 class="fs-4xl fw-bold"><%= @survey.title %></h1>
     <div class="mt-2 flex items-center gap-2">
-      <% if @survey.active? %>
+      <% if @survey.draft? %>
+        <span class="crayons-badge crayons-badge--ghost"><%= t("admin.surveys.draft.label") %></span>
+      <% elsif @survey.active? %>
         <span class="crayons-badge crayons-badge--success">Active</span>
       <% else %>
         <span class="crayons-badge crayons-badge--danger">Inactive</span>
@@ -16,7 +18,11 @@
       <% end %>
     </div>
     <div class="mt-2 text-sm color-base-60">
-      Public Link: <%= link_to survey_url(@survey.slug), survey_path(@survey.slug), class: "underline color-base-80 hover:color-base-100", target: "_blank", rel: "noopener" %>
+      <% if @survey.draft? %>
+        <%= link_to t("admin.surveys.draft.preview"), preview_admin_survey_path(@survey), class: "underline color-base-80 hover:color-base-100" %>
+      <% else %>
+        Public Link: <%= link_to survey_url(@survey.slug), survey_path(@survey.slug), class: "underline color-base-80 hover:color-base-100", target: "_blank", rel: "noopener" %>
+      <% end %>
     </div>
   </div>
   <div>

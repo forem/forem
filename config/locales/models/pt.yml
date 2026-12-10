@@ -46,6 +46,12 @@ pt:
       no_images_or_embeds: não pode incluir imagens ou incorporações
       invalid_link_url: contém uma URL de link inválida ou insegura
     audience_segment:
+      cannot_delete_reviewed_audience: "Somente um rascunho vazio pode ser excluído. Primeiro, remova os membros pela API."
+      unavailable_for_targeting: "Este segmento de público não está disponível para segmentação."
+      not_draft: "Somente um rascunho pode ser aprovado."
+      stale_review: "O público mudou. Revise os membros novamente antes de aprovar."
+      empty_draft: "Adicione pelo menos um membro antes de aprovar este rascunho."
+      already_approved: "Os públicos aprovados não podem ser alterados."
       type_ofs:
         manual: Gerenciado em outro lugar
         trusted: São confiáveis

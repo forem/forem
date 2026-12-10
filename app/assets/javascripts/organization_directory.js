@@ -320,3 +320,64 @@ if (!customElements.get('org-directory-previews')) {
     }
   });
 }
+
+(() => {
+  const directory = document.getElementById('org-directory');
+  if (!directory || directory.dataset.telemetryReady) return;
+  directory.dataset.telemetryReady = 'true';
+
+  const form = directory.querySelector('form.org-dir-inputs');
+  const inputValue = (name) => form?.querySelector(`input[name="${name}"]`)?.value;
+  const context = () => ({
+    category: inputValue('category') || null,
+    has_query: Boolean(inputValue('q')?.trim()),
+  });
+
+  function isInstantClickNavigation() {
+    if (window.__orgDirInitialLoadTracked) return true;
+    const navEntry = window.performance?.getEntriesByType?.('navigation')?.[0];
+    if (!navEntry?.name) return false;
+    try {
+      return new URL(navEntry.name).pathname !== window.location.pathname;
+    } catch {
+      return false;
+    }
+  }
+
+  function referrerHost() {
+    if (isInstantClickNavigation()) return window.location.hostname || null;
+    window.__orgDirInitialLoadTracked = true;
+    if (!document.referrer) return null;
+    try {
+      return new URL(document.referrer).hostname || null;
+    } catch {
+      return null;
+    }
+  }
+
+  window.ahoy?.track?.('Org directory view', {
+    referrer_host: referrerHost(),
+    status: inputValue('status') || 'all',
+    ...context(),
+  });
+
+  directory.addEventListener('click', (event) => {
+    const link = event.target.closest('a');
+    if (!link) return;
+    const card = link.closest('[data-directory-card]');
+    if (card) {
+      window.ahoy?.track?.('Org directory card click', {
+        slug: link.pathname.slice(1),
+        section: card.closest('.org-dir-section--featured') ? 'featured' : 'more',
+        showcase: card.dataset.showcase === 'true',
+        verified: card.dataset.verified === 'true',
+        ...context(),
+      });
+    } else if (link.closest('.org-dir-tabs, .org-dir-pills')) {
+      const kind = link.closest('.org-dir-tabs') ? 'status' : 'category';
+      window.ahoy?.track?.('Org directory filter click', {
+        kind, value: new URL(link.href).searchParams.get(kind) || 'all',
+      });
+    }
+  });
+})();

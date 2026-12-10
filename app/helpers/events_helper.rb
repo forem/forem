@@ -280,10 +280,10 @@ module EventsHelper
   end
 
   def sidebar_event_visual(event)
-    banner_url = event_banner_image_url(event, width: 800, fallback_to_cover: false)
+    banner_url = sidebar_event_image_url(event.banner_image.presence&.url || event.banner_image_url)
     return { url: banner_url, variant: :banner } if banner_url.present?
 
-    cover_url = event_banner_image_url(event, width: 640, fallback_to_cover: true)
+    cover_url = sidebar_event_image_url(event.cover_image.presence&.url)
     return { url: cover_url, variant: :cover } if cover_url.present?
 
     nil
@@ -331,6 +331,13 @@ module EventsHelper
   end
 
   private
+
+  def sidebar_event_image_url(candidate)
+    raw_url = safe_event_url(candidate)
+    return if raw_url.blank?
+
+    optimized_image_url(raw_url, width: 800, random_fallback: false)
+  end
 
   def apply_twitch_parent_host(embed_url, parent_host)
     embed_uri = URI.parse(embed_url)

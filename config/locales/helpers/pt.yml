@@ -583,6 +583,16 @@ pt:
         title: Janela de envio de imagens da API (segundos)
         description: Duração da janela, em segundos, para o limite de envio de imagens
           pela API (por exemplo, 3600 para uma hora).
+      api_spam_report_creation:
+        title: Limitar o número de denúncias de spam enviadas pela API
+        description: Quantas novas denúncias de spam um relator de API pode enviar
+          dentro da janela de denúncias de spam da API? Novas tentativas duplicadas não
+          contam para esse limite. Defina como 0 para desativar novas denúncias de spam
+          pela API.
+      api_spam_report_creation_window:
+        title: Janela de denúncias de spam da API (segundos)
+        description: Duração da janela, em segundos, para o limite de denúncias de
+          spam pela API (por exemplo, 3600 para uma hora).
       api_generation:
         title: Limitar o número de imagens de IA geradas pela API
         description: Quantas imagens de IA alguém pode gerar pela API dentro da janela

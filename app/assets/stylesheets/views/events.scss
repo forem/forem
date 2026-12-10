@@ -2286,8 +2286,7 @@ body.dark-theme {
 
   &__cover {
     width: 100%;
-    aspect-ratio: 1200 / 630;
-    max-height: 145px;
+    aspect-ratio: 1000 / 420;
     border-radius: var(--radius);
     overflow: hidden;
     background: var(--base-10);
@@ -2295,9 +2294,6 @@ body.dark-theme {
     margin-bottom: var(--su-1);
 
     &--banner {
-      aspect-ratio: 5 / 1;
-      min-height: 52px;
-      max-height: 84px;
       border-bottom: 3px solid var(--event-brand-color, var(--accent-brand));
     }
   }

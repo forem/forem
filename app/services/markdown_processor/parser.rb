@@ -55,7 +55,8 @@ module MarkdownProcessor
       @liquid_tag_options = liquid_tag_options.merge({ source: @source, user: @user })
     end
 
-    def finalize(link_attributes: {}, prefix_images_options: { width: 800, synchronous_detail_detection: false })
+    def finalize(link_attributes: {}, raise_liquid_errors: false,
+                 prefix_images_options: { width: 800, synchronous_detail_detection: false })
       instrument("markdown_processor.finalize", tags: { source_type: @source&.class&.name }) do
         options = { hard_wrap: true, filter_html: false, link_attributes: link_attributes }
         renderer = Redcarpet::Render::HTMLRouge.new(options)
@@ -78,6 +79,8 @@ module MarkdownProcessor
           Rails.logger.error("Liquid rendering error: #{e.message}")
           html = sanitized_content
         rescue Liquid::SyntaxError => e
+          raise if raise_liquid_errors
+
           html = e.message
         end
 

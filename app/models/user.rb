@@ -64,6 +64,7 @@ class User < ApplicationRecord
   ACTIVITY_TIMESTAMP_KEYS = %w[current_sign_in_at last_sign_in_at last_presence_at last_reacted_at
                                last_followed_at last_comment_at last_article_at].freeze
   ENGAGEMENT_EMIT_INTERVAL = 1.week
+  CUSTOMERIO_PROFILE_REQUEST_INTERVAL = 30.days
 
   enum :type_of, { member: 0, community_bot: 1, member_bot: 2 }
   enum :current_subscriber_status, { not_subscribed: 0, free_subscription: 1, trial_subscription: 2,
@@ -111,6 +112,9 @@ class User < ApplicationRecord
   has_many :concept_accesses, dependent: :delete_all
   has_many :accessible_concepts, through: :concept_accesses, source: :concept
   has_many :created_podcasts, class_name: "Podcast", foreign_key: :creator_id, inverse_of: :creator, dependent: :nullify
+  has_many :draft_audience_segments, class_name: "AudienceSegment", foreign_key: :draft_author_id,
+                                     inverse_of: :draft_author, dependent: :nullify
+  has_many :draft_surveys, class_name: "Survey", foreign_key: :draft_author_id, inverse_of: :draft_author, dependent: :nullify
   has_many :credits, dependent: :destroy
   has_many :discussion_locks, dependent: :delete_all, inverse_of: :locking_user, foreign_key: :locking_user_id
   has_many :billboard_events, dependent: :nullify
@@ -1157,6 +1161,23 @@ class User < ApplicationRecord
     return if spam_or_suspended?
 
     track!("user_engaged", { "engaged_at" => engaged_at.iso8601 })
+  end
+
+  # Asks Core to give this person a full Customer.io profile before Forem emails them through it.
+  # Core keeps some linked people out of Customer.io (pruned, or never synced), and a send keyed by
+  # their Core id would mint a bare profile. Core no-ops for anyone already there; the throttle keeps
+  # the ask to one per person per interval, which also re-admits someone Core pruned meanwhile.
+  # A failure never stops the email, and releases the slot so the next send asks again.
+  def request_customerio_profile
+    return if trackable_events_skipped? || spam_or_suspended?
+
+    key = "customerio_profile_request:#{id}"
+    return unless Rails.cache.write(key, true, expires_in: CUSTOMERIO_PROFILE_REQUEST_INTERVAL, unless_exist: true)
+
+    track!("user_customerio_profile_requested")
+  rescue StandardError => e
+    Rails.cache.delete(key) if key
+    Rails.error.report(e)
   end
 
   # Atomically claim the per-user throttle slot; the write only succeeds when no
