@@ -37,8 +37,12 @@ RSpec.describe "SurveysController", type: :request do
     it "does not collect votes, skips, text responses, or completions" do
       option1
       poll2
+      multi_poll = create(:poll, survey: survey, type_of: :multiple_choice)
+      multi_option = create(:poll_option, poll: multi_poll, markdown: "Multi option")
       expect do
         post poll_votes_path, params: { poll_vote: { poll_option_id: option1.id } }
+        expect(response).to have_http_status(:not_found)
+        post poll_votes_path, params: { poll_vote: { poll_option_ids: [multi_option.id] } }
         expect(response).to have_http_status(:not_found)
         post poll_skips_path, params: { poll_skip: { poll_id: poll1.id } }
         expect(response).to have_http_status(:not_found)

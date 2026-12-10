@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -140,6 +140,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
     t.index ["article_id"], name: "index_article_activities_on_article_id", unique: true
   end
 
+  create_table "article_notices", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.text "body_markdown", null: false
+    t.datetime "created_at", null: false
+    t.bigint "owner_id"
+    t.string "owner_type"
+    t.string "placement", null: false
+    t.text "processed_html", null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "placement"], name: "index_article_notices_on_article_id_and_placement"
+    t.index ["owner_type", "owner_id"], name: "index_article_notices_on_owner"
+    t.check_constraint "owner_type IS NULL AND owner_id IS NULL OR (owner_type::text = ANY (ARRAY['Organization'::character varying, 'User'::character varying]::text[])) AND owner_id IS NOT NULL", name: "check_article_notices_owner_consistency"
+  end
+
   create_table "articles", force: :cascade do |t|
     t.integer "ai_disclosure_level", default: 0, null: false
     t.text "ai_summary"
@@ -148,6 +162,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
     t.boolean "any_comments_hidden", default: false
     t.boolean "approved", default: false
     t.boolean "archived", default: false
+    t.integer "article_notices_count", default: 0, null: false
     t.integer "automod_label", default: 0, null: false
     t.integer "baseline_score", default: 0, null: false
     t.text "body_html"
@@ -1354,6 +1369,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
     t.text "cta_processed_html"
     t.boolean "currently_paused_promotional_billboards", default: false, null: false
     t.string "custom_domain"
+    t.string "directory_categories", default: [], null: false, array: true
+    t.boolean "directory_featured"
+    t.string "directory_intro"
+    t.integer "directory_priority", default: 0, null: false
     t.string "email"
     t.boolean "fully_trusted", default: false, null: false
     t.string "github_username"
@@ -1390,8 +1409,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
     t.string "verification_url"
     t.boolean "verified", default: false, null: false
     t.datetime "verified_at"
+    t.index "directory_priority DESC, lower((name)::text), id", name: "index_organizations_on_directory_order"
     t.index ["currently_paused_promotional_billboards"], name: "idx_orgs_on_currently_paused_promo_billboards"
     t.index ["custom_domain"], name: "index_organizations_on_custom_domain", unique: true, where: "((custom_domain IS NOT NULL) AND ((custom_domain)::text <> ''::text))"
+    t.index ["directory_categories"], name: "index_organizations_on_directory_categories", using: :gin
     t.index ["ideal_daily_promoted_billboard_impressions"], name: "idx_orgs_on_ideal_daily_promoted_bb_impressions"
     t.index ["old_old_slug"], name: "index_organizations_on_old_old_slug"
     t.index ["old_slug"], name: "index_organizations_on_old_slug"
@@ -2079,6 +2100,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
     t.datetime "created_at", precision: nil, null: false
     t.datetime "updated_at", precision: nil, null: false
     t.index ["blocked_id", "blocker_id"], name: "index_user_blocks_on_blocked_id_and_blocker_id", unique: true
+    t.index ["blocker_id", "blocked_id"], name: "index_user_blocks_on_blocker_id_and_blocked_id"
   end
 
   create_table "user_languages", force: :cascade do |t|
@@ -2254,6 +2276,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
     t.index ["sign_in_token"], name: "index_users_on_sign_in_token", where: "(sign_in_token IS NOT NULL)"
     t.index ["twitter_username"], name: "index_users_on_twitter_username", unique: true
     t.index ["type_of"], name: "index_users_on_type_of"
+    t.index ["unconfirmed_email"], name: "index_users_on_unconfirmed_email", where: "(unconfirmed_email IS NOT NULL)"
     t.index ["username"], name: "index_users_on_username", unique: true
     t.check_constraint "username IS NOT NULL", name: "users_username_not_null"
   end
@@ -2362,6 +2385,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_03_004000) do
   add_foreign_key "ai_audits", "users", column: "affected_user_id"
   add_foreign_key "api_secrets", "users", on_delete: :cascade
   add_foreign_key "article_activities", "articles"
+  add_foreign_key "article_notices", "articles", on_delete: :cascade
   add_foreign_key "articles", "collections", on_delete: :nullify
   add_foreign_key "articles", "events", on_delete: :nullify
   add_foreign_key "articles", "organizations", on_delete: :nullify

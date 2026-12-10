@@ -611,6 +611,284 @@
         }
       }
     },
+    "/api/articles/{article_id}/notices": {
+      "get": {
+        "summary": "List notices for a published article",
+        "tags": [
+          "articles",
+          "article_notices"
+        ],
+        "security": [
+
+        ],
+        "description": "Retrieve all attributed notices attached to a published, non-scheduled article, ordered with site notices first, followed by organization and user notices chronologically.\n\n### Caching & Filtering:\n- Publicly accessible without authentication and edge-cached with the article's surrogate key.\n- Optional `filter` query parameter narrows results to `body` or `discussion` placements.",
+        "operationId": "getArticleNotices",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the published article.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "description": "Optional placement filter (`body` or `discussion`).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "body",
+                "discussion"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of notices for the article",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ArticleNotice"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Article not found or not published"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a site notice on a published article",
+        "tags": [
+          "articles",
+          "article_notices"
+        ],
+        "description": "Attach a new site-attributed Markdown notice to a published, non-scheduled article.\n\n### Authorization & Constraints:\n- Requires an API key (or delegated Bearer token) belonging to a site admin (`admin` or `super_admin`). Single-resource admins and post authors are not permitted.\n- Accepts Markdown up to 300 characters (`body_markdown`) and a `placement` of `body` or `discussion`.\n- Images, embeds, Liquid tags, and unsafe link schemes are rejected.\n- Writes an `:admin_api` audit log entry and invalidates the article's edge cache.",
+        "operationId": "createArticleNotice",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the published article.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Site notice created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleNotice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "422": {
+            "description": "Validation failed or article ineligible"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticleNoticeInput"
+              }
+            }
+          },
+          "required": true,
+          "description": "Site notice payload."
+        }
+      }
+    },
+    "/api/articles/{article_id}/notices/{id}": {
+      "get": {
+        "summary": "Retrieve a single notice on a published article",
+        "tags": [
+          "articles",
+          "article_notices"
+        ],
+        "security": [
+
+        ],
+        "description": "Retrieve a specific attributed notice belonging to a published, non-scheduled article.",
+        "operationId": "getArticleNotice",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the published article.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the article notice.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The article notice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleNotice"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Article or notice not found"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update a site notice on a published article",
+        "tags": [
+          "articles",
+          "article_notices"
+        ],
+        "description": "Update the Markdown body or placement of an existing site-owned notice on a published, non-scheduled article. Requires site admin credentials.",
+        "operationId": "updateArticleNotice",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the published article.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the site notice to update.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Site notice updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleNotice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "article_notice": {
+                    "type": "object",
+                    "properties": {
+                      "body_markdown": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "placement": {
+                        "type": "string",
+                        "enum": [
+                          "body",
+                          "discussion"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "Updated notice attributes."
+        }
+      },
+      "delete": {
+        "summary": "Delete a site notice from an article",
+        "tags": [
+          "articles",
+          "article_notices"
+        ],
+        "description": "Remove an existing site-owned notice from an article. Requires site admin credentials.",
+        "operationId": "deleteArticleNotice",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the article.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The ID of the site notice to remove.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Site notice removed"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Notice not found"
+          }
+        }
+      }
+    },
     "/api/articles": {
       "post": {
         "summary": "Publish article",
@@ -4406,6 +4684,154 @@
         }
       }
     },
+    "/api/organizations/{id}/directory": {
+      "patch": {
+        "summary": "Update organization directory fields",
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "updateOrganizationDirectory",
+        "description": "Requires a super admin or an OrganizationDirectory grant covering every submitted field.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated directory fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "slug",
+                    "directory_categories",
+                    "directory_priority",
+                    "directory_intro",
+                    "directory_featured"
+                  ],
+                  "properties": {
+                    "directory_categories": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "ai_agents",
+                          "cloud_infrastructure",
+                          "data_databases",
+                          "web_frontend",
+                          "devops_platform",
+                          "backend_languages",
+                          "apis_integration",
+                          "security",
+                          "testing_quality",
+                          "mobile",
+                          "open_source",
+                          "education_community",
+                          "developer_tools",
+                          "publication"
+                        ]
+                      }
+                    },
+                    "directory_priority": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "directory_intro": {
+                      "type": "string",
+                      "maxLength": 160,
+                      "nullable": true
+                    },
+                    "directory_featured": {
+                      "type": "boolean",
+                      "nullable": true,
+                      "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Field or role denied"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid directory metadata"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "directory_categories": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ai_agents",
+                        "cloud_infrastructure",
+                        "data_databases",
+                        "web_frontend",
+                        "devops_platform",
+                        "backend_languages",
+                        "apis_integration",
+                        "security",
+                        "testing_quality",
+                        "mobile",
+                        "open_source",
+                        "education_community",
+                        "developer_tools",
+                        "publication"
+                      ]
+                    }
+                  },
+                  "directory_priority": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "directory_intro": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "nullable": true
+                  },
+                  "directory_featured": {
+                    "type": "boolean",
+                    "nullable": true,
+                    "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/organizations/{username}": {
       "get": {
         "summary": "An organization (by username)",
@@ -7834,7 +8260,7 @@
           "users",
           "admin"
         ],
-        "description": "Bulk link OAuth identities across multiple users. Requires Super Admin credentials.",
+        "description": "Bulk link OAuth identities across multiple users (up to 1,000 entries per request). Entries with a blank, NUL-containing, or > 2,000-byte uid are reported per-entry with status \"invalid\" without aborting the rest of the batch. Requires Super Admin credentials.",
         "parameters": [
 
         ],
@@ -7861,7 +8287,8 @@
                           "type": "integer"
                         },
                         "uid": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Provider UID (non-blank UTF-8 without NUL bytes, at most 2,000 bytes)."
                         }
                       },
                       "required": [
@@ -10833,6 +11260,106 @@
         },
         "required": [
           "event"
+        ]
+      },
+      "ArticleNotice": {
+        "type": "object",
+        "properties": {
+          "type_of": {
+            "type": "string",
+            "enum": [
+              "article_notice"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "article_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "owner_type": {
+            "type": "string",
+            "enum": [
+              "site",
+              "organization",
+              "user"
+            ]
+          },
+          "owner_id": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "body",
+              "discussion"
+            ]
+          },
+          "body_markdown": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "processed_html": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "type_of",
+          "id",
+          "article_id",
+          "owner_type",
+          "owner_id",
+          "owner_name",
+          "placement",
+          "body_markdown",
+          "processed_html",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "ArticleNoticeInput": {
+        "type": "object",
+        "properties": {
+          "article_notice": {
+            "type": "object",
+            "properties": {
+              "body_markdown": {
+                "type": "string",
+                "maxLength": 300,
+                "description": "Notice content in Markdown (up to 300 characters; links, emphasis, inline code, and lists allowed; images and embeds are forbidden)."
+              },
+              "placement": {
+                "type": "string",
+                "enum": [
+                  "body",
+                  "discussion"
+                ],
+                "description": "Where the notice renders: 'body' (before post body) or 'discussion' (above comment box)."
+              }
+            },
+            "required": [
+              "body_markdown",
+              "placement"
+            ]
+          }
+        },
+        "required": [
+          "article_notice"
         ]
       }
     }

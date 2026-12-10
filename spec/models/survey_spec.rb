@@ -51,6 +51,14 @@ RSpec.describe Survey, type: :model do
       draft.update!(active: true)
       expect(Surveys::GenerateEmailContextWorker).to have_received(:perform_async).with(draft.id).once
     end
+
+    it "does not allow reverting a launched survey back to draft" do
+      launched = create(:survey, draft: false, active: false)
+
+      expect(launched.update(draft: true)).to be(false)
+      expect(launched.errors[:draft]).to be_present
+      expect(launched.reload).not_to be_draft
+    end
   end
 
   describe "#slug" do

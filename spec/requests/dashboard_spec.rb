@@ -788,4 +788,58 @@ RSpec.describe "Dashboards" do
       expect(response.body).to include "pagination"
     end
   end
+
+  describe "GET /dashboard/gems" do
+    context "when gems are turned off" do
+      it "returns not found" do
+        sign_in user
+        get dashboard_gems_path
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    context "when gems are turned on" do
+      let(:curator) { create(:user, :community_leader_level_1) }
+
+      before do
+        FeatureFlag.add(:community_favorites)
+        FeatureFlag.enable(:community_favorites)
+        sign_in user
+      end
+
+      after { FeatureFlag.remove(:community_favorites) }
+
+      it "shows a member their earned gems and the gems they received", :aggregate_failures do
+        user.update_columns(earned_favorites_count: 2)
+        gemmed = create(:article, user: user, title: "My Gemmed Post")
+        gemmed.update_columns(favorited_by_user_id: curator.id, favorited_at: 1.hour.ago)
+
+        get dashboard_gems_path
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(I18n.t("views.dashboard.gems.balance.earned", count: 2))
+        expect(response.body).to include("My Gemmed Post")
+        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_user", username: curator.username))
+      end
+
+      it "lists the gems a member gave in the given section", :aggregate_failures do
+        given = create(:article, title: "Post I Gemmed")
+        given.update_columns(favorited_by_user_id: user.id, favorited_at: 1.hour.ago)
+        received = create(:article, user: user, title: "My Gemmed Post")
+        received.update_columns(favorited_by_user_id: curator.id, favorited_at: 1.hour.ago)
+
+        get dashboard_gems_path(section: "given")
+
+        expect(response.body).to include("Post I Gemmed")
+        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_you"))
+        expect(response.body).not_to include("My Gemmed Post")
+      end
+
+      it "explains when nothing has been gemmed yet" do
+        get dashboard_gems_path
+
+        expect(response.body).to include(I18n.t("views.dashboard.gems.sections.received_empty"))
+      end
+    end
+  end
 end

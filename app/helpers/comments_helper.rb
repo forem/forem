@@ -194,6 +194,7 @@ module CommentsHelper
   # rubocop:disable Metrics/BlockLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Rails/HelperInstanceVariable, Rails/OutputSafety
   def native_nested_comments(tree:, commentable:, is_view_root: false, is_admin: false)
     return unless defined?(ForemNative) && ForemNative.respond_to?(:render_comment_tree)
+    return if CommentPolicy.limit_comment_creation_to_admins?
 
     authors_buf = (@_comment_tree_authors_buf ||= [])
     nodes_buf = (@_comment_tree_nodes_buf ||= [])
@@ -456,9 +457,13 @@ module CommentsHelper
           modal_remaining_one: t("favorites.modal.remaining_one"),
           modal_remaining_other: t("favorites.modal.remaining_other"),
           modal_remaining_unlimited: t("favorites.modal.remaining_unlimited"),
+          modal_remaining_earned_zero: t("favorites.modal.remaining_earned_zero"),
+          modal_remaining_earned_one: t("favorites.modal.remaining_earned_one"),
+          modal_remaining_earned_other: t("favorites.modal.remaining_earned_other"),
           modal_close: t("favorites.modal.close"),
           modal_exhausted_title: t("favorites.modal_exhausted.title"),
           modal_exhausted_body: t("favorites.modal_exhausted.body"),
+          modal_exhausted_body_earned: t("favorites.modal_exhausted.body_earned"),
           modal_exhausted_close: t("favorites.modal_exhausted.close")
         },
       ).to_s

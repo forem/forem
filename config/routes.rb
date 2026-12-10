@@ -136,6 +136,7 @@ Rails.application.routes.draw do
         end
 
         resources :organizations, only: %i[index create update destroy]
+        patch "/organizations/:id/directory", to: "organization_directory#update"
         get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
         get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"
 
@@ -160,6 +161,10 @@ Rails.application.routes.draw do
 
         resources :articles, only: [] do
           get :semantic_search, on: :collection
+          resources :notices,
+                    only: %i[index show create update destroy],
+                    controller: "article_notices",
+                    constraints: { article_id: /\d+/, id: /\d+/ }
         end
 
         namespace :admin do
@@ -268,6 +273,7 @@ Rails.application.routes.draw do
     get "/appeal", to: "flag_appeals#new", as: :appeal
     post "/appeal", to: "flag_appeals#create"
     get "/appeal/success", to: "flag_appeals#show", as: :appeal_success
+    get "/orgs", to: "organization_directory#index", as: :organization_directory
     resources :organizations, only: %i[update create destroy]
     resources :follows, only: %i[show create] do
       collection do
@@ -590,6 +596,7 @@ Rails.application.routes.draw do
     get "dashboard/following_organizations", to: "dashboards#following_organizations"
     get "dashboard/following_podcasts", to: "dashboards#following_podcasts"
     get "dashboard/hidden_tags", to: "dashboards#hidden_tags"
+    get "dashboard/gems", to: "dashboards#gems", as: :dashboard_gems
     get "dashboard/feed_imports", to: "dashboards#feed_imports"
     get "/dashboard/subscriptions", to: "dashboards#subscriptions"
     scope "/dashboard", as: :dashboard do

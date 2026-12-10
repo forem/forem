@@ -110,6 +110,24 @@ RSpec.describe "OrganizationSettings" do
         FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
       end
 
+      it "respects the directory listing gate when saving settings" do
+        patch "/#{organization.slug}/settings", params: {
+          organization: { directory_intro: "Find community events", directory_categories: ["", "education_community", "mobile", "mobile"] }
+        }
+
+        expect(organization.reload.directory_intro).to eq("Find community events")
+        expect(organization.directory_categories).to eq(%w[education_community mobile])
+      end
+
+      it "rejects unknown categories and more than three distinct categories" do
+        organization.update!(directory_categories: %w[mobile security open_source])
+
+        [%w[mobile unknown], %w[mobile security open_source publication]].each do |categories|
+          patch "/#{organization.slug}/settings", params: { organization: { directory_categories: categories } }
+          expect(organization.reload.directory_categories).to eq(%w[mobile security open_source])
+        end
+      end
+
       it "removes an existing cover image" do
         organization.update!(cover_image: fixture_file_upload("800x600.png", "image/png"))
 
@@ -125,6 +143,15 @@ RSpec.describe "OrganizationSettings" do
       before do
         FeatureFlag.add(:org_readme)
         FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization])
+      end
+
+      it "respects the directory listing gate when saving settings" do
+        patch "/#{organization.slug}/settings", params: {
+          organization: { directory_intro: "Find community events", directory_categories: ["", "education_community", "mobile", "mobile"] }
+        }
+
+        expect(organization.reload.directory_intro).to eq(nil)
+        expect(organization.directory_categories).to be_empty
       end
 
       it "does not remove a cover image" do

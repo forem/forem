@@ -1709,6 +1709,296 @@ pub fn insert_html_ad(body_html: &str, ad_html: &str, target_paragraph: i64) -> 
     }
 }
 
+// ---------------------------------------------------------------------------
+// 7. Tier 1 Primitive: `match_user_agent` (`AgentPages::AgentRegistry.match_user_agent`)
+// ---------------------------------------------------------------------------
+
+/// Zero-allocation leftmost-longest-first matcher for all 62 built-in AI agents in
+/// `AgentPages::AgentRegistry`.
+///
+/// Semantics match `AgentPages::AgentRegistry.match_user_agent(user_agent)` identically:
+/// - Returns `None` on non-ASCII strings so Ruby's `Regexp::IGNORECASE` handles Unicode
+///   case-folding (e.g. `K` -> `k`, `ſ` -> `s`).
+/// - Returns `Some(None)` on blank strings or when no built-in agent matches.
+/// - Checks exact match `"google"` (case-insensitive) first -> `Some(Some("google-gemini-app"))`.
+/// - Otherwise scans left-to-right; at each starting byte, tests candidate tokens sorted
+///   longest-first (matching Onigmo's `(tok1|tok2|...)` alternation semantics identically).
+pub fn match_user_agent(user_agent: &str) -> Option<Option<&'static str>> {
+    if !user_agent.is_ascii() {
+        return None;
+    }
+
+    let bytes = user_agent.as_bytes();
+    if bytes.is_empty() || bytes.iter().all(|b| b.is_ascii_whitespace()) {
+        return Some(None);
+    }
+
+    // Exact match: `google-gemini-app` (`exact_match_value: "Google"`).
+    if bytes.eq_ignore_ascii_case(b"google") {
+        return Some(Some("google-gemini-app"));
+    }
+
+    let len = bytes.len();
+    for pos in 0..len {
+        let candidates: &[&str] = match bytes[pos].to_ascii_lowercase() {
+            b'a' => &[
+                "azureai-searchbot",
+                "aranet-searchbot",
+                "amzn-searchbot",
+                "anthropic-ai",
+                "amazonbot",
+                "ai2bot",
+            ],
+            b'b' => &["bytespider", "brightbot"],
+            b'c' => &[
+                "cohere-training-data-crawler",
+                "claude-searchbot",
+                "chatgpt-user",
+                "claude-code",
+                "claude-user",
+                "claude-web",
+                "claudebot",
+                "cohere-ai",
+                "crawl4ai",
+                "ccbot",
+            ],
+            b'd' => &["duckassistbot", "duckduckbot", "diffbot"],
+            b'e' => &["exasearchbot", "exauser", "exabot"],
+            b'g' => &[
+                "googleagent-urlcontext",
+                "google-cloudvertexbot",
+                "google-gemininotebook",
+                "gemini-deep-research",
+                "google-notebooklm",
+                "google-read-aloud",
+                "google-agent",
+                "gptbot",
+            ],
+            b'h' => &["hanaleibot"],
+            b'i' => &["isonai-user", "iaskspider"],
+            b'k' => &["keenable-user", "kunatocrawler", "kangaroo bot"],
+            b'l' => &["linkupbot"],
+            b'm' => &[
+                "meta-externalagent",
+                "meta-externalads",
+                "meta-webindexer",
+                "mistralai-user",
+                "manus-user",
+            ],
+            b'o' => &["oai-searchbot", "oai-adsbot"],
+            b'p' => &["perplexity-user", "perplexitybot", "petalbot"],
+            b'q' => &["qwantbot"],
+            b'r' => &["rednote-websearch-bot"],
+            b's' => &["shap-user", "shapbot"],
+            b't' => &["tiktokspider", "timpibot"],
+            b'y' => &[
+                "yandexaccessibilitybot",
+                "yandexadditional",
+                "yandexmetrika",
+                "yahoo! slurp",
+                "yandexbot",
+                "youbot",
+            ],
+            _ => continue,
+        };
+
+        let rem = &bytes[pos..];
+        for &tok in candidates {
+            let tbytes = tok.as_bytes();
+            if rem.len() >= tbytes.len() && rem[..tbytes.len()].eq_ignore_ascii_case(tbytes) {
+                return Some(Some(tok));
+            }
+        }
+    }
+
+    Some(None)
+}
+
+// ---------------------------------------------------------------------------
+// 8. Tier 2 Pipeline Kernel: `render_slim_html_document`
+// ---------------------------------------------------------------------------
+
+/// Input payload for [`render_slim_html_document`], matching `AgentPages::SlimHtmlRenderer#render`.
+pub struct SlimHtmlDocInput<'a> {
+    pub locale: &'a str,
+    pub title: &'a str,
+    pub canonical_url: Option<&'a str>,
+    pub description: Option<&'a str>,
+    pub preview: bool,
+    pub tags: &'a [&'a str],
+    pub author: Option<&'a str>,
+    pub published_at_iso: Option<&'a str>,
+    pub published_at_date: Option<&'a str>,
+    pub body_html: &'a str,
+    pub ad_html_fragment: Option<&'a str>,
+    pub target_paragraph: i64,
+    pub comments_html: &'a str,
+    pub footer_html: &'a str,
+}
+
+/// Exact equivalent of `ERB::Util.html_escape`: escapes `&`, `<`, `>`, `"`, and `'`.
+#[inline]
+fn push_erb_escaped(out: &mut String, s: &str) {
+    let bytes = s.as_bytes();
+    let mut last = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        let esc = match b {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#39;",
+            _ => continue,
+        };
+        if i > last {
+            out.push_str(&s[last..i]);
+        }
+        out.push_str(esc);
+        last = i + 1;
+    }
+    if last < bytes.len() {
+        out.push_str(&s[last..]);
+    }
+}
+
+/// Tier 2 single-pass pipeline kernel matching `AgentPages::SlimHtmlRenderer#render`.
+///
+/// Fuses optional ad insertion (`insert_html_ad`) with full HTML5 document assembly and
+/// `ERB::Util.html_escape` into a single pre-sized buffer. Returns `None` if ad insertion
+/// requires the `Nokogiri::HTML5` fallback.
+pub fn render_slim_html_document(input: &SlimHtmlDocInput<'_>) -> Option<String> {
+    let body_with_ad: Option<Cow<'_, str>> = match input.ad_html_fragment {
+        Some(ad) if !is_rails_blank(ad) => {
+            if is_rails_blank(input.body_html) || input.target_paragraph <= 0 {
+                None
+            } else {
+                Some(Cow::Owned(insert_html_ad(
+                    input.body_html,
+                    ad,
+                    input.target_paragraph,
+                )?))
+            }
+        }
+        _ => Some(Cow::Borrowed(input.body_html)),
+    };
+
+    let ad_len = input.ad_html_fragment.map_or(0, str::len);
+    let cap = 512
+        + input.title.len() * 2
+        + input.body_html.len()
+        + ad_len
+        + input.comments_html.len()
+        + input.footer_html.len();
+    let mut out = String::with_capacity(cap);
+
+    out.push_str("<!DOCTYPE html>\n<html lang=\"");
+    push_erb_escaped(&mut out, input.locale);
+    out.push_str("\">\n<head>\n<meta charset=\"utf-8\">\n<title>");
+    push_erb_escaped(&mut out, input.title);
+    out.push_str("</title>\n");
+
+    if let Some(canonical) = input.canonical_url.filter(|s| !is_rails_blank(s)) {
+        out.push_str("<link rel=\"canonical\" href=\"");
+        push_erb_escaped(&mut out, canonical);
+        out.push_str("\">\n");
+    }
+
+    if let Some(desc) = input.description.filter(|s| !is_rails_blank(s)) {
+        out.push_str("<meta name=\"description\" content=\"");
+        push_erb_escaped(&mut out, desc);
+        out.push_str("\">\n");
+    }
+
+    if input.preview {
+        out.push_str("<meta name=\"robots\" content=\"noindex, nofollow\">\n");
+    }
+
+    if !input.tags.is_empty() {
+        out.push_str("<meta name=\"keywords\" content=\"");
+        for (idx, tag) in input.tags.iter().enumerate() {
+            if idx > 0 {
+                out.push_str(", ");
+            }
+            push_erb_escaped(&mut out, tag);
+        }
+        out.push_str("\">\n");
+    }
+
+    out.push_str("</head>\n<body>\n<main>\n<article>\n<header>\n<h1>");
+    push_erb_escaped(&mut out, input.title);
+    out.push_str("</h1>\n");
+
+    let author = input.author.filter(|s| !is_rails_blank(s));
+    let pub_iso = input.published_at_iso.filter(|s| !is_rails_blank(s));
+    let pub_date = input.published_at_date.unwrap_or("");
+    let has_tags = !input.tags.is_empty();
+
+    if author.is_some() || pub_iso.is_some() || has_tags {
+        out.push_str("<p>");
+        let mut need_sep = false;
+        if let Some(a) = author {
+            out.push_str("By ");
+            push_erb_escaped(&mut out, a);
+            need_sep = true;
+        }
+        if let Some(iso) = pub_iso {
+            if need_sep {
+                out.push_str(" \u{00B7} ");
+            }
+            out.push_str("<time datetime=\"");
+            push_erb_escaped(&mut out, iso);
+            out.push_str("\">");
+            push_erb_escaped(&mut out, pub_date);
+            out.push_str("</time>");
+            need_sep = true;
+        }
+        if has_tags {
+            if need_sep {
+                out.push_str(" \u{00B7} ");
+            }
+            out.push_str("Tags: ");
+            for (idx, tag) in input.tags.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                out.push('#');
+                push_erb_escaped(&mut out, tag);
+            }
+        }
+        out.push_str("</p>\n");
+    }
+
+    out.push_str("</header>\n");
+
+    match body_with_ad {
+        Some(body) => out.push_str(&body),
+        None => {
+            if let Some(ad) = input.ad_html_fragment {
+                out.push_str(ad);
+                out.push('\n');
+            }
+            out.push_str(input.body_html);
+        }
+    }
+
+    out.push_str("\n</article>\n");
+
+    if !is_rails_blank(input.comments_html) {
+        out.push_str("<section aria-label=\"Discussion\">\n");
+        out.push_str(input.comments_html);
+        out.push_str("\n</section>\n");
+    }
+
+    if !is_rails_blank(input.footer_html) {
+        out.push_str("<footer>\n");
+        out.push_str(input.footer_html);
+        out.push_str("\n</footer>\n");
+    }
+
+    out.push_str("</main>\n</body>\n</html>\n");
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1883,5 +2173,64 @@ mod tests {
                 "<table><tbody><tr><td>Cell</td></tr></tbody></table><p class=\"a\">First</p>\n{ad}"
             )
         );
+    }
+
+    #[test]
+    fn test_match_user_agent() {
+        assert_eq!(match_user_agent(""), Some(None));
+        assert_eq!(match_user_agent("   \t\n "), Some(None));
+        assert_eq!(match_user_agent("Google"), Some(Some("google-gemini-app")));
+        assert_eq!(match_user_agent("gOoGlE"), Some(Some("google-gemini-app")));
+        assert_eq!(
+            match_user_agent("Mozilla/5.0 (compatible; Googlebot/2.1)"),
+            Some(None)
+        );
+        assert_eq!(
+            match_user_agent(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36"
+            ),
+            Some(None)
+        );
+        assert_eq!(
+            match_user_agent("Mozilla/5.0 AppleWebKit/537.36; compatible; ChatGPT-User/1.0"),
+            Some(Some("chatgpt-user"))
+        );
+        // Leftmost match wins over longer later match (matches Onigmo regex semantics)
+        assert_eq!(
+            match_user_agent("GPTBot/1.0 Google-GeminiNotebook"),
+            Some(Some("gptbot"))
+        );
+        // Non-ASCII defers to Ruby
+        assert_eq!(match_user_agent("Mozilla/5.0 Kangaroo"), None);
+    }
+
+    #[test]
+    fn test_render_slim_html_document() {
+        let input = SlimHtmlDocInput {
+            locale: "en",
+            title: "A & B <Test>",
+            canonical_url: Some("https://dev.to/a/b?x=1&y=2"),
+            description: Some("Desc \"quoted\""),
+            preview: true,
+            tags: &["rust", "web"],
+            author: Some("O'Connor"),
+            published_at_iso: Some("2026-01-02T03:04:05Z"),
+            published_at_date: Some("2026-01-02"),
+            body_html: "<p>First</p>\n<p>Second</p>",
+            ad_html_fragment: Some("<aside data-forem-agent-ad=\"true\">\n<p>Ad</p>\n</aside>"),
+            target_paragraph: 1,
+            comments_html: "<p>Nice!</p>",
+            footer_html: "<p>Foot</p>",
+        };
+        let html = render_slim_html_document(&input).unwrap();
+        assert!(html.contains("<title>A &amp; B &lt;Test&gt;</title>\n"));
+        assert!(html.contains("<link rel=\"canonical\" href=\"https://dev.to/a/b?x=1&amp;y=2\">\n"));
+        assert!(html.contains("<meta name=\"description\" content=\"Desc &quot;quoted&quot;\">\n"));
+        assert!(html.contains("<meta name=\"robots\" content=\"noindex, nofollow\">\n"));
+        assert!(html.contains("<meta name=\"keywords\" content=\"rust, web\">\n"));
+        assert!(html.contains("<p>By O&#39;Connor \u{00B7} <time datetime=\"2026-01-02T03:04:05Z\">2026-01-02</time> \u{00B7} Tags: #rust, #web</p>\n"));
+        assert!(html.contains("<p>First</p>\n<aside data-forem-agent-ad=\"true\">\n<p>Ad</p>\n</aside>\n\n<p>Second</p>"));
+        assert!(html.contains("<section aria-label=\"Discussion\">\n<p>Nice!</p>\n</section>\n"));
+        assert!(html.contains("<footer>\n<p>Foot</p>\n</footer>\n"));
     }
 }

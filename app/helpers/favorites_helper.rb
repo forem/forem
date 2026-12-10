@@ -103,9 +103,13 @@ module FavoritesHelper
         modal_remaining_one: t("favorites.modal.remaining_one"),
         modal_remaining_other: t("favorites.modal.remaining_other"),
         modal_remaining_unlimited: t("favorites.modal.remaining_unlimited"),
+        modal_remaining_earned_zero: t("favorites.modal.remaining_earned_zero"),
+        modal_remaining_earned_one: t("favorites.modal.remaining_earned_one"),
+        modal_remaining_earned_other: t("favorites.modal.remaining_earned_other"),
         modal_close: t("favorites.modal.close"),
         modal_exhausted_title: t("favorites.modal_exhausted.title"),
         modal_exhausted_body: t("favorites.modal_exhausted.body"),
+        modal_exhausted_body_earned: t("favorites.modal_exhausted.body_earned"),
         modal_exhausted_close: t("favorites.modal_exhausted.close")
       },
     ) do

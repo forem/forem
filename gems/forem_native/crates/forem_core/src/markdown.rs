@@ -167,7 +167,7 @@ fn find_byte(bytes: &[u8], from: usize, needle: u8) -> Option<usize> {
 /// Equivalent of `MarkdownProcessor::Parser#escape_liquid_tags_in_codeblock`:
 ///
 /// ```ruby
-/// content.gsub(/([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2|`{2}.+?`{2}|`{1}.+?`{1}/m) do |codeblock|
+/// content.gsub(/([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2|`{2}#{SPAN}+?`{2}|`{1}#{SPAN}+?`{1}/m) do |codeblock|
 ///   codeblock.gsub!("{% endraw %}", "{----% endraw %----}")
 ///   codeblock.gsub!("{% raw %}", "{----% raw %----}")
 ///   if codeblock.match?(/[[:space:]]*`{3,}/)
@@ -177,6 +177,12 @@ fn find_byte(bytes: &[u8], from: usize, needle: u8) -> Option<usize> {
 ///   end
 /// end
 /// ```
+///
+/// where `SPAN` is `(?:(?!INLINE_CODE_BOUNDARY).)` and `INLINE_CODE_BOUNDARY` is
+/// `(?:\r\n|\r(?!\n)|\n)(?>(?:[ ]{0,3}>[ \t]?)*)(?:[ \t]*+(?:\r|\n)|[ ]{0,3}(?:`{3,}|~{3,}))`:
+/// like Redcarpet/CommonMark, an inline code span stops at a blank line (LF, CRLF, or CR,
+/// including inside blockquotes) or a fenced code block opener, so a stray backtick cannot
+/// swallow later paragraphs or fences.
 ///
 /// Onigmo's `[[:space:]]` on UTF-8 strings is the Unicode `White_Space` property, the same set
 /// as `char::is_whitespace`. Every other delimiter is an ASCII byte, so slicing never splits a
@@ -279,6 +285,8 @@ struct CodeScanner<'a> {
     bytes: &'a [u8],
     // `absent_from[fence][k - 1]`: no run of `k` fence bytes starts at or after this offset.
     absent_from: [[usize; MEMO_RUN_CAP]; 2],
+    // `(from, found)`: the first inline code boundary at or after `from` starts at `found`.
+    inline_boundary: Option<(usize, usize)>,
 }
 
 impl<'a> CodeScanner<'a> {
@@ -286,6 +294,7 @@ impl<'a> CodeScanner<'a> {
         Self {
             bytes,
             absent_from: [[usize::MAX; MEMO_RUN_CAP]; 2],
+            inline_boundary: None,
         }
     }
 
@@ -301,24 +310,100 @@ impl<'a> CodeScanner<'a> {
             .take_while(|&&b| b == fence)
             .count();
         (3..=run).rev().find_map(|len| {
-            self.find_run(fence, len, start + len)
+            self.find_run(fence, len, start + len, usize::MAX)
                 .map(|close| close + len)
         })
     }
 
-    /// `` `{2}.+?`{2}|`{1}.+?`{1} `` at `start` (a backtick). `.+?` must consume at least
-    /// one character, and a backtick is never part of a multi-byte one.
+    /// `` `{2}SPAN+?`{2}|`{1}SPAN+?`{1} `` at `start` (a backtick), where `SPAN` is any
+    /// character except one that starts an inline code boundary (blank line or fence opener).
+    /// `SPAN+?` must consume at least one character, and a backtick is never part of a multi-byte one.
     fn inline_code_end(&mut self, start: usize) -> Option<usize> {
+        let limit = self.inline_code_boundary(start + 1);
         if self.bytes.get(start + 1) == Some(&b'`') {
-            if let Some(close) = self.find_run(b'`', 2, start + 3) {
+            if let Some(close) = self.find_run(b'`', 2, start + 3, limit) {
                 return Some(close + 2);
             }
         }
-        self.find_run(b'`', 1, start + 2).map(|close| close + 1)
+        self.find_run(b'`', 1, start + 2, limit)
+            .map(|close| close + 1)
     }
 
-    /// Offset of the first run of `len` consecutive `fence` bytes starting at or after `from`.
-    fn find_run(&mut self, fence: u8, len: usize, from: usize) -> Option<usize> {
+    /// Offset of the first inline code boundary at or after `from`, or the end of the input.
+    ///
+    /// Every query comes from a later position than the one before it, so the last answer
+    /// is reused while it is still ahead; a document without boundaries is scanned once.
+    fn inline_code_boundary(&mut self, from: usize) -> usize {
+        if let Some((cached_from, found)) = self.inline_boundary {
+            if from >= cached_from && from <= found {
+                return found;
+            }
+        }
+        let found = (from..self.bytes.len())
+            .find(|&i| self.is_inline_code_boundary(i))
+            .unwrap_or(self.bytes.len());
+        self.inline_boundary = Some((from, found));
+        found
+    }
+
+    /// Matches `(?:\r\n|\r(?!\n)|\n)(?>(?:[ ]{0,3}>[ \t]?)*)(?:[ \t]*+(?:\r|\n)|[ ]{0,3}(?:`{3,}|~{3,}))`
+    /// starting at byte offset `i`.
+    fn is_inline_code_boundary(&self, i: usize) -> bool {
+        let mut cur = match self.bytes[i] {
+            b'\n' => i + 1,
+            b'\r' => {
+                if self.bytes.get(i + 1) == Some(&b'\n') {
+                    i + 2
+                } else {
+                    i + 1
+                }
+            }
+            _ => return false,
+        };
+
+        // Consume optional blockquote prefixes `(?:[ ]{0,3}>[ \t]?)*` atomically.
+        loop {
+            let spaces = self.bytes[cur..]
+                .iter()
+                .take(3)
+                .take_while(|&&b| b == b' ')
+                .count();
+            if self.bytes.get(cur + spaces) == Some(&b'>') {
+                cur += spaces + 1;
+                if matches!(self.bytes.get(cur), Some(&b' ' | &b'\t')) {
+                    cur += 1;
+                }
+            } else {
+                break;
+            }
+        }
+
+        // Blank line (`[ \t]*+(?:\r|\n)`) or fenced code opener (`[ ]{0,3}(?:`{3,}|~{3,})`).
+        let mut ws = cur;
+        let mut only_spaces = true;
+        while let Some(&b) = self.bytes.get(ws) {
+            if b == b' ' {
+                ws += 1;
+            } else if b == b'\t' {
+                only_spaces = false;
+                ws += 1;
+            } else {
+                break;
+            }
+        }
+
+        match self.bytes.get(ws) {
+            Some(&b'\n' | &b'\r') => true,
+            Some(&b @ (b'`' | b'~')) if only_spaces && ws - cur <= 3 => {
+                self.bytes.get(ws + 1) == Some(&b) && self.bytes.get(ws + 2) == Some(&b)
+            }
+            _ => false,
+        }
+    }
+
+    /// Offset of the first run of `len` consecutive `fence` bytes that starts at or after
+    /// `from` and lies entirely before `limit`.
+    fn find_run(&mut self, fence: u8, len: usize, from: usize, limit: usize) -> Option<usize> {
         let memo = &mut self.absent_from[usize::from(fence == b'~')];
         if memo[..len.min(MEMO_RUN_CAP)]
             .iter()
@@ -328,7 +413,13 @@ impl<'a> CodeScanner<'a> {
         }
 
         let mut count = 0;
-        for (i, &b) in self.bytes.iter().enumerate().skip(from) {
+        for (i, &b) in self
+            .bytes
+            .iter()
+            .enumerate()
+            .skip(from)
+            .take(limit.saturating_sub(from))
+        {
             if b == fence {
                 count += 1;
                 if count == len {
@@ -339,7 +430,8 @@ impl<'a> CodeScanner<'a> {
             }
         }
 
-        if len <= MEMO_RUN_CAP {
+        // Only a search that ran to the end of the input proves the run is absent for good.
+        if len <= MEMO_RUN_CAP && limit >= self.bytes.len() {
             memo[len - 1] = memo[len - 1].min(from);
         }
         None
@@ -1680,6 +1772,80 @@ mod tests {
             escape("\u{200b}```x```"),
             "\u{200b}\n{% raw %}\n```x```\n{% endraw %}\n"
         );
+    }
+
+    #[test]
+    fn inline_code_stops_at_a_blank_line() {
+        // A stray backtick must not pair with a backtick in a later paragraph or fence.
+        assert_eq!(
+            escape("a ` b\n\n```go\nx\n```\n"),
+            "a ` b\n{% raw %}\n\n\n```go\nx\n```\n{% endraw %}\n\n"
+        );
+        assert_eq!(escape("a ` b\n\nc ` d"), "a ` b\n\nc ` d");
+        assert_eq!(escape("a `` b\n \t\r\nc `` d"), "a `` b\n \t\r\nc `` d");
+        assert_eq!(escape("a `` b\r\n\r\nc `` d"), "a `` b\r\n\r\nc `` d");
+        // CR-only and mixed line-ending blank lines also stop inline code spans.
+        assert_eq!(escape("a ` b\r\rc ` d"), "a ` b\r\rc ` d");
+        assert_eq!(escape("a ` b\r \t\rc ` d"), "a ` b\r \t\rc ` d");
+        assert_eq!(escape("a ` b\n\rc ` d"), "a ` b\n\rc ` d");
+        assert_eq!(escape("a ` b\r \nc ` d"), "a ` b\r \nc ` d");
+        assert_eq!(
+            escape("a ` b\r\r```go\rx\r```\r"),
+            "a ` b\n{% raw %}\n\r\r```go\rx\r```\n{% endraw %}\n\r"
+        );
+        // Blockquote blank lines stop inline code spans; normal blockquote continuations do not.
+        assert_eq!(escape("> a ` b\n>\n> c ` d"), "> a ` b\n>\n> c ` d");
+        assert_eq!(
+            escape("> > a ` b\n> > \t\n> > c ` d"),
+            "> > a ` b\n> > \t\n> > c ` d"
+        );
+        assert_eq!(
+            escape("> a `b\n> c` d"),
+            "> a {% raw %}`b\n> c`{% endraw %} d"
+        );
+        // Fenced code block openers stop inline code spans even without a preceding blank line.
+        assert_eq!(
+            escape("a ` b\n```go\nx\n```\n"),
+            "a ` b\n{% raw %}\n\n```go\nx\n```\n{% endraw %}\n\n"
+        );
+        assert_eq!(
+            escape("a ` b\n   ```go\nx\n   ```\n"),
+            "a ` b\n{% raw %}\n\n   ```go\nx\n   ```\n{% endraw %}\n\n"
+        );
+        assert_eq!(
+            escape("a ` b\n~~~go\nx\n~~~\n"),
+            "a ` b{% raw %}\n~~~go\nx\n~~~{% endraw %}\n"
+        );
+        assert_eq!(
+            escape("> a ` b\n> ```go\n> x\n> ```\n"),
+            "> a ` b\n>\n{% raw %}\n ```go\n> x\n> ```\n{% endraw %}\n\n"
+        );
+        assert_eq!(
+            escape("a ` b\n## Heading\n```go\nx\n```\n"),
+            "a ` b\n## Heading\n{% raw %}\n\n```go\nx\n```\n{% endraw %}\n\n"
+        );
+        // Four-space-indented `>` or ``` is not a blockquote/fence opener in Redcarpet.
+        assert_eq!(
+            escape("a `foo\n    >\nbar` b"),
+            "a {% raw %}`foo\n    >\nbar`{% endraw %} b"
+        );
+        assert_eq!(
+            escape("a `foo\n    ```bar` b"),
+            "a {% raw %}`foo\n    `{% endraw %}{% raw %}``bar`{% endraw %} b"
+        );
+        // A span can still wrap lines across single LF, CRLF, or CR breaks.
+        assert_eq!(escape("a `b\nc` d"), "a {% raw %}`b\nc`{% endraw %} d");
+        assert_eq!(escape("a `b\r\nc` d"), "a {% raw %}`b\r\nc`{% endraw %} d");
+        assert_eq!(escape("a `b\rc` d"), "a {% raw %}`b\rc`{% endraw %} d");
+        assert_eq!(escape("a ``b\nc`` d"), "a {% raw %}``b\nc``{% endraw %} d");
+        // A closing backtick before a boundary is still found after a failed double.
+        assert_eq!(escape("``a`\n\nb`"), "{% raw %}``a`{% endraw %}\n\nb`");
+        assert_eq!(
+            escape("``a`\n```go\nx\n```\n"),
+            "{% raw %}``a`{% endraw %}\n{% raw %}\n\n```go\nx\n```\n{% endraw %}\n\n"
+        );
+        // The blank line must be a whole line: text after the newline keeps the span going.
+        assert_eq!(escape("`a\n b`"), "{% raw %}`a\n b`{% endraw %}");
     }
 
     #[test]

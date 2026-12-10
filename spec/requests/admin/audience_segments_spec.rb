@@ -3,24 +3,26 @@ require "rails_helper"
 RSpec.describe "/admin/audience_segments" do
   let(:admin_user) { create(:user, :admin) }
   let(:regular_user) { create(:user) }
-  let!(:manual_segment) { create(:audience_segment, name: "Alpha Testers") }
-  let!(:system_segment) { create(:audience_segment, type_of: :trusted, name: nil) }
+  let(:manual_segment) { create(:audience_segment, name: "Alpha Testers") }
+  let(:system_segment) { create(:audience_segment, type_of: :trusted, name: nil) }
 
-  context "when not signed in" do
-    it "raises unauthorized error" do
-      expect do
-        get admin_audience_segments_path
-      end.to raise_error(Pundit::NotAuthorizedError)
+  def create(name, *traits, **options)
+    if name == :user
+      options[:profile_image] = nil unless options.key?(:profile_image)
+      return super(:user, :without_profile, *traits, **options)
+    elsif name == :billboard
+      options[:organization] = nil unless options.key?(:organization)
     end
+
+    super
   end
 
-  context "when signed in as a non-admin user" do
-    before { sign_in regular_user }
+  context "when unauthorized" do
+    it "raises unauthorized error for unauthenticated and non-admin users", :aggregate_failures do
+      expect { get admin_audience_segments_path }.to raise_error(Pundit::NotAuthorizedError)
 
-    it "raises or redirects with unauthorized" do
-      expect do
-        get admin_audience_segments_path
-      end.to raise_error(Pundit::NotAuthorizedError)
+      sign_in regular_user
+      expect { get admin_audience_segments_path }.to raise_error(Pundit::NotAuthorizedError)
     end
   end
 
@@ -28,22 +30,23 @@ RSpec.describe "/admin/audience_segments" do
     before { sign_in admin_user }
 
     describe "GET /admin/audience_segments" do
-      it "renders the index page with manual and system segments" do
+      it "renders manual and system segments and filters custom segments by search term", :aggregate_failures do
+        manual_segment
+        system_segment
+        create(:audience_segment, name: "Beta Testers")
+
         get admin_audience_segments_path
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Alpha Testers")
-        expect(response.body).to include(system_segment.display_name)
-      end
+        expect(response.body).to include("Alpha Testers", "Beta Testers", system_segment.display_name)
 
-      it "filters custom segments by search term" do
-        create(:audience_segment, name: "Beta Testers")
         get admin_audience_segments_path, params: { search: "Alpha" }
         expect(response.body).to include("Alpha Testers")
         expect(response.body).not_to include("Beta Testers")
       end
 
-      it "batches email counts and caches system segment user counts without N+1 queries" do
+      it "batches email counts and caches system segment user counts without N+1 queries", :aggregate_failures do
         allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        system_segment
         second_manual = create(:audience_segment, name: "Beta Testers")
         create(:email, status: "draft", audience_segment: manual_segment)
         create(:email, status: "draft", audience_segment: second_manual)
@@ -81,10 +84,11 @@ RSpec.describe "/admin/audience_segments" do
     end
 
     describe "POST /admin/audience_segments" do
-      let!(:user1) { create(:user, username: "devuser1") }
-      let!(:user2) { create(:user, username: "devuser2") }
+      let(:user1) { create(:user, username: "devuser1") }
+      let(:user2) { create(:user, username: "devuser2") }
 
-      it "creates a new manual audience segment without initial users" do
+      it "creates manual segments with optional initial users, query results, warnings, and blank-name validation",
+         :aggregate_failures do
         expect do
           post admin_audience_segments_path, params: {
             audience_segment: { name: "New Segment" }
@@ -97,9 +101,8 @@ RSpec.describe "/admin/audience_segments" do
         expect(response).to redirect_to(admin_audience_segment_path(created))
         follow_redirect!
         expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.created"))
-      end
 
-      it "creates a new segment and bulk adds initial users from text input" do
+        user1
         expect do
           post admin_audience_segments_path, params: {
             audience_segment: { name: "Segment with Users" },
@@ -110,9 +113,7 @@ RSpec.describe "/admin/audience_segments" do
         created = AudienceSegment.last
         expect(created.users).to contain_exactly(user1, user2)
         expect(flash[:success]).to include("Segment created with 2 user(s).")
-      end
 
-      it "warns when initial user identifiers cannot be resolved" do
         expect do
           post admin_audience_segments_path, params: {
             audience_segment: { name: "Segment with Bad Users" },
@@ -121,9 +122,7 @@ RSpec.describe "/admin/audience_segments" do
         end.to change(AudienceSegment, :count).by(1)
 
         expect(flash[:warning]).to eq(I18n.t("admin.audience_segments_controller.no_valid_users_found"))
-      end
 
-      it "creates a new segment populated from a UserQuery" do
         query = create(:user_query, name: "Dev Users Query", created_by: admin_user,
                                     query: "SELECT id FROM users WHERE username = 'devuser1'")
         post admin_audience_segments_path, params: {
@@ -133,9 +132,7 @@ RSpec.describe "/admin/audience_segments" do
 
         created = AudienceSegment.last
         expect(created.users).to contain_exactly(user1)
-      end
 
-      it "rejects creation when name is blank" do
         expect do
           post admin_audience_segments_path, params: {
             audience_segment: { name: "" }
@@ -147,29 +144,39 @@ RSpec.describe "/admin/audience_segments" do
     end
 
     describe "GET /admin/audience_segments/:id" do
-      let!(:member_user) { create(:user, username: "member1", email: "member1@example.com") }
+      let(:member_user) { create(:user, username: "member1", email: "member1@example.com") }
 
-      before do
+      it "shows segment details, searches members, normalizes malformed pages, and hides Next at MAX_PAGE",
+         :aggregate_failures do
         manual_segment.segmented_users.create!(user: member_user)
-      end
-
-      it "shows segment details and member table" do
-        get admin_audience_segment_path(manual_segment)
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Alpha Testers")
-        expect(response.body).to include("member1")
-      end
-
-      it "searches members by username" do
         other_user = create(:user, username: "other_member")
         manual_segment.segmented_users.create!(user: other_user)
+
+        get admin_audience_segment_path(manual_segment)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Alpha Testers", "member1", "other_member")
 
         get admin_audience_segment_path(manual_segment), params: { search: "member1" }
         expect(response.body).to include("member1")
         expect(response.body).not_to include("other_member")
+
+        ["abc", -5, %w[2], { nested: "2" }].each do |malformed|
+          get admin_audience_segment_path(manual_segment), params: { page: malformed }
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("member1")
+        end
+
+        stub_const("Admin::AudienceSegmentsController::MEMBERS_PER_PAGE", 1)
+        stub_const("Admin::AudienceSegmentsController::MAX_PAGE", 1)
+        get admin_audience_segment_path(manual_segment), params: { page: 999_999_999 }
+        doc = Nokogiri::HTML(response.body)
+        expect(response).to have_http_status(:ok)
+        expect(doc.at_css('nav.admin-pagination a[rel="next"]')).to be_nil
       end
 
-      it "avoids duplicate segmented_users or emails COUNT(*) queries and unused profile preloads" do
+      it "avoids duplicate segmented_users or emails COUNT(*) queries and unused profile preloads",
+         :aggregate_failures do
+        manual_segment.segmented_users.create!(user: member_user)
         create(:email, status: "draft", subject: "Segment Newsletter", audience_segment: manual_segment)
 
         queries = []
@@ -185,30 +192,93 @@ RSpec.describe "/admin/audience_segments" do
         end
 
         expect(response.body).to include("Segment Newsletter")
-        expect(queries.grep(/SELECT COUNT\(\*\) FROM "segmented_users"/i).size).to be <= 1
+        expect(queries.grep(/SELECT COUNT\(\*\) FROM "segmented_users"/i)).to be_empty
         expect(queries.grep(/SELECT COUNT\(\*\) FROM "emails"/i)).to be_empty
         expect(queries.grep(/FROM "profiles"/i)).to be_empty
+        expect(queries.grep(/ORDER BY segmented_users\.user_id DESC/i).size).to eq(1)
+        expect(queries.grep(/ORDER BY segmented_users\.created_at DESC/i)).to be_empty
+        expect(queries.grep(/SELECT "users"\."id", "users"\."username", "users"\."name"/i).size).to eq(1)
+      end
+
+      it "caches summary counts across pagination and refreshes them on controller and bulk mutations",
+         :aggregate_failures do
+        manual_segment.segmented_users.create!(user: member_user)
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        get admin_audience_segment_path(manual_segment)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Segment Members (1)")
+
+        warm_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql].to_s
+          next if payload[:name] == "SCHEMA" || sql.match?(/\A(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/i)
+
+          warm_queries << sql
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get admin_audience_segment_path(manual_segment), params: { page: 2 }
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(I18n.t("views.pagination.aria_previous"))
+        expect(warm_queries.grep(/SELECT COUNT\(\*\)/i)).to be_empty
+
+        new_member = create(:user, username: "cache_bust_member")
+        post add_users_admin_audience_segment_path(manual_segment), params: { user_identifiers: new_member.username }
+        expect(memory_cache.read("admin/#{manual_segment.reload.cache_key_with_version}/summary_counts")).to be_nil
+
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (2)")
+
+        delete remove_user_admin_audience_segment_path(manual_segment), params: { user_id: new_member.id }
+        expect(memory_cache.read("admin/#{manual_segment.reload.cache_key_with_version}/summary_counts")).to be_nil
+
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (1)")
+
+        SegmentedUsers::BulkUpsert.call(manual_segment, user_ids: [new_member.id])
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (2)")
+
+        SegmentedUsers::BulkDelete.call(manual_segment, user_ids: [new_member.id])
+        get admin_audience_segment_path(manual_segment)
+        expect(response.body).to include("Segment Members (1)")
+      end
+
+      it "still queries email_eligible_users when a system segment has a stale cached total of zero" do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        eligible_user = create(:user)
+        eligible_user.notification_setting.update!(email_newsletter: true)
+        system_segment.segmented_users.create!(user: eligible_user)
+        memory_cache.write(AudienceSegment::SYSTEM_USER_COUNTS_CACHE_KEY, { system_segment.id => 0 })
+
+        get admin_audience_segment_path(system_segment), params: { page: 2 }
+
+        expect(response).to have_http_status(:ok)
+        cached = memory_cache.read("admin/#{system_segment.cache_key_with_version}/summary_counts")
+        expect(cached[:email_eligible]).to eq(1)
       end
     end
 
     describe "PATCH /admin/audience_segments/:id" do
-      it "updates the segment name" do
+      it "updates manual segment name, rejects blank names, and protects system segments", :aggregate_failures do
         patch admin_audience_segment_path(manual_segment), params: {
           audience_segment: { name: "Updated Alpha" }
         }
         expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
         expect(manual_segment.reload.name).to eq("Updated Alpha")
-      end
 
-      it "rejects update when name is blank" do
         patch admin_audience_segment_path(manual_segment), params: {
           audience_segment: { name: "" }
         }
         expect(response).to have_http_status(:unprocessable_entity)
-        expect(manual_segment.reload.name).to eq("Alpha Testers")
-      end
+        expect(manual_segment.reload.name).to eq("Updated Alpha")
 
-      it "prevents updating automatic system segments" do
         patch admin_audience_segment_path(system_segment), params: {
           audience_segment: { name: "Try to override" }
         }
@@ -218,9 +288,10 @@ RSpec.describe "/admin/audience_segments" do
     end
 
     describe "POST /admin/audience_segments/:id/add_users" do
-      let!(:new_user) { create(:user, username: "new_recruit") }
+      it "adds users, reports duplicates and unresolved identifiers, and surfaces query errors",
+         :aggregate_failures do
+        create(:user, username: "new_recruit")
 
-      it "adds users to an existing segment" do
         expect do
           post add_users_admin_audience_segment_path(manual_segment), params: {
             user_identifiers: "new_recruit"
@@ -229,10 +300,6 @@ RSpec.describe "/admin/audience_segments" do
 
         expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
         expect(flash[:success]).to include("1 user(s) successfully added")
-      end
-
-      it "reports already existing users and missing identifiers" do
-        manual_segment.segmented_users.create!(user: new_user)
 
         post add_users_admin_audience_segment_path(manual_segment), params: {
           user_identifiers: "new_recruit, missing_person_404"
@@ -240,9 +307,7 @@ RSpec.describe "/admin/audience_segments" do
 
         expect(flash[:success]).to include("1 user(s) were already in this segment.")
         expect(flash[:success]).to include("Could not resolve: missing_person_404.")
-      end
 
-      it "surfaces query execution error when user query fails" do
         broken_query = create(:user_query, name: "Broken Query", created_by: admin_user)
         executor = instance_double(UserQueryExecutor)
         allow(UserQueryExecutor).to receive(:new).with(broken_query).and_return(executor)
@@ -257,13 +322,17 @@ RSpec.describe "/admin/audience_segments" do
     end
 
     describe "DELETE /admin/audience_segments/:id/remove_user" do
-      let!(:member) { create(:user) }
-
-      before do
+      it "warns when removing a non-member and removes an existing member", :aggregate_failures do
+        member = create(:user)
         manual_segment.segmented_users.create!(user: member)
-      end
 
-      it "removes an individual user from the segment" do
+        delete remove_user_admin_audience_segment_path(manual_segment), params: {
+          user_id: admin_user.id
+        }
+
+        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
+        expect(flash[:warning]).to eq(I18n.t("admin.audience_segments_controller.user_not_in_segment"))
+
         expect do
           delete remove_user_admin_audience_segment_path(manual_segment), params: {
             user_id: member.id
@@ -273,28 +342,29 @@ RSpec.describe "/admin/audience_segments" do
         expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
         expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.user_removed"))
       end
-
-      it "warns when removing a user that is not in the segment" do
-        non_member = create(:user)
-        delete remove_user_admin_audience_segment_path(manual_segment), params: {
-          user_id: non_member.id
-        }
-
-        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
-        expect(flash[:warning]).to eq(I18n.t("admin.audience_segments_controller.user_not_in_segment"))
-      end
     end
 
     describe "PUT /admin/audience_segments/:id/remove_users" do
-      let!(:member1) { create(:user) }
-      let!(:member2) { create(:user) }
-
-      before do
+      it "warns on empty or non-member selections and removes multiple members in bulk", :aggregate_failures do
+        member1 = create(:user)
+        member2 = create(:user)
         manual_segment.segmented_users.create!(user: member1)
         manual_segment.segmented_users.create!(user: member2)
-      end
 
-      it "removes multiple users in bulk" do
+        put remove_users_admin_audience_segment_path(manual_segment), params: {
+          user_ids: []
+        }
+
+        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
+        expect(flash[:warning]).to eq(I18n.t("admin.audience_segments_controller.no_users_selected"))
+
+        put remove_users_admin_audience_segment_path(manual_segment), params: {
+          user_ids: [admin_user.id]
+        }
+
+        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
+        expect(flash[:warning]).to eq(I18n.t("admin.audience_segments_controller.no_users_removed"))
+
         expect do
           put remove_users_admin_audience_segment_path(manual_segment), params: {
             user_ids: [member1.id, member2.id]
@@ -304,77 +374,54 @@ RSpec.describe "/admin/audience_segments" do
         expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
         expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.users_removed", count: 2))
       end
-
-      it "warns when no users are selected" do
-        put remove_users_admin_audience_segment_path(manual_segment), params: {
-          user_ids: []
-        }
-
-        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
-        expect(flash[:warning]).to eq(I18n.t("admin.audience_segments_controller.no_users_selected"))
-      end
-
-      it "warns when selected users are not in the segment" do
-        non_member = create(:user)
-        put remove_users_admin_audience_segment_path(manual_segment), params: {
-          user_ids: [non_member.id]
-        }
-
-        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
-        expect(flash[:warning]).to eq(I18n.t("admin.audience_segments_controller.no_users_removed"))
-      end
     end
 
     describe "DELETE /admin/audience_segments/:id" do
-      it "deletes an unlinked manual audience segment" do
-        expect do
-          delete admin_audience_segment_path(manual_segment)
-        end.to change(AudienceSegment, :count).by(-1)
+      it "enforces deletion guards for system, email-linked, and active-billboard segments and deletes eligible ones",
+         :aggregate_failures do
+        system_segment
+        manual_segment
 
-        expect(response).to redirect_to(admin_audience_segments_path)
-        expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.deleted"))
-      end
-
-      it "prevents deleting a segment associated with emails" do
-        create(:email, status: "draft", audience_segment: manual_segment)
-
-        expect do
-          delete admin_audience_segment_path(manual_segment)
-        end.not_to change(AudienceSegment, :count)
-
-        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
-        expect(flash[:danger]).to be_present
-      end
-
-      it "prevents deleting a segment associated with approved and published billboards" do
-        create(:billboard, audience_segment: manual_segment, approved: true, published: true)
-
-        expect do
-          delete admin_audience_segment_path(manual_segment)
-        end.not_to change(AudienceSegment, :count)
-
-        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
-        expect(flash[:danger]).to be_present
-      end
-
-      it "allows deleting a segment associated only with unpublished billboards" do
-        create(:billboard, audience_segment: manual_segment, approved: false, published: false)
-
-        expect do
-          delete admin_audience_segment_path(manual_segment)
-        end.to change(AudienceSegment, :count).by(-1)
-
-        expect(response).to redirect_to(admin_audience_segments_path)
-        expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.deleted"))
-      end
-
-      it "prevents deleting a system automatic segment" do
         expect do
           delete admin_audience_segment_path(system_segment)
         end.not_to change(AudienceSegment, :count)
 
         expect(response).to redirect_to(admin_audience_segments_path)
         expect(flash[:danger]).to eq(I18n.t("admin.audience_segments_controller.system_segment_protected"))
+
+        email = create(:email, status: "draft", audience_segment: manual_segment)
+        expect do
+          delete admin_audience_segment_path(manual_segment)
+        end.not_to change(AudienceSegment, :count)
+
+        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
+        expect(flash[:danger]).to be_present
+        email.destroy!
+
+        active_billboard = create(:billboard, audience_segment: manual_segment, approved: true, published: true)
+        expect do
+          delete admin_audience_segment_path(manual_segment)
+        end.not_to change(AudienceSegment, :count)
+
+        expect(response).to redirect_to(admin_audience_segment_path(manual_segment))
+        expect(flash[:danger]).to be_present
+        active_billboard.destroy!
+
+        expect do
+          delete admin_audience_segment_path(manual_segment)
+        end.to change(AudienceSegment, :count).by(-1)
+
+        expect(response).to redirect_to(admin_audience_segments_path)
+        expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.deleted"))
+
+        segment_with_draft_billboard = create(:audience_segment, name: "Draft Billboard Segment")
+        create(:billboard, audience_segment: segment_with_draft_billboard, approved: false, published: false)
+        expect do
+          delete admin_audience_segment_path(segment_with_draft_billboard)
+        end.to change(AudienceSegment, :count).by(-1)
+
+        expect(response).to redirect_to(admin_audience_segments_path)
+        expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.deleted"))
       end
     end
   end

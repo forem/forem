@@ -54,6 +54,7 @@ module Admin
     def preview
       @survey = survey_access.visible_surveys.where(draft: true).includes(polls: :poll_options).find(params[:id])
       no_store
+      response.headers["Surrogate-Control"] = "no-store"
     end
 
     def create

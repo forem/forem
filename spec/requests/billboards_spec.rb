@@ -113,14 +113,6 @@ RSpec.describe "Billboards" do
   describe "GET /:username/:slug/billboards/:placement_area" do
     let(:billboard) { create_billboard(placement_area: "post_comments") }
 
-    it "returns the correct response" do
-      billboard
-      get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_comments")
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include(billboard.processed_html)
-    end
-
     # rubocop:disable RSpec/NestedGroups
     context "when client geolocation is present" do
       let(:client_in_alberta_canada) { { "X-Client-Geo" => "CA-AB", "X-Cacheable-Client-Geo" => "CA" } }
@@ -194,10 +186,13 @@ RSpec.describe "Billboards" do
     end
 
     context "when signed out" do
-      it "sets surrogate keys, x-accel-expires, and Fastly cache control headers", :aggregate_failures do
+      it "renders the billboard without hidden attribute and sets edge cache headers", :aggregate_failures do
         billboard
         get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_comments")
 
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(billboard.processed_html, 'data-placement-area="post_comments"')
+        expect(response.body).not_to include("data-placement-hidden")
         expect(response.headers["Surrogate-Key"].split).to eq(
           ["display_ads/#{billboard.id}", "billboard_responses", "billboard_responses/post_comments"],
         )
@@ -252,16 +247,6 @@ RSpec.describe "Billboards" do
         expect(response.headers["Surrogate-Control"]).to eq(
           "max-age=#{default_expiry}, stale-if-error=#{stale_if_error}",
         )
-      end
-    end
-
-    context "when the placement area is not hidden by default" do
-      it "tags the billboard with its placement area without hiding it" do
-        billboard
-        get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_comments")
-
-        expect(response.body).to include('data-placement-area="post_comments"')
-        expect(response.body).not_to include("data-placement-hidden")
       end
     end
 
@@ -446,78 +431,52 @@ RSpec.describe "Billboards" do
       end
     end
 
-    context "when the placement area is post_fixed_bottom" do
-      it "contains close button" do
-        billboard = create_billboard(placement_area: "post_fixed_bottom")
+    context "when rendering placement-area-specific controls and layouts" do
+      it "renders close triggers, read-more classes, and secondary isolation for article areas", :aggregate_failures do
+        fixed_bb = create_billboard(placement_area: "post_fixed_bottom")
         get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_fixed_bottom")
-        expect(response.body).to include "sponsorship-close-trigger-#{billboard.id}"
-      end
-    end
+        expect(response.body).to include("sponsorship-close-trigger-#{fixed_bb.id}")
 
-    context "when the placement area is post_body_bottom" do
-      it "contains read more button only when body is long", :aggregate_failures do
-        bb = create_billboard(placement_area: "post_body_bottom", body_markdown: "a " * 800)
+        body_bb = create_billboard(placement_area: "post_body_bottom", body_markdown: "a " * 800)
         get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_body_bottom")
-        expect(response.body).to include "text-styles--billboard long-bb-body"
+        expect(response.body).to include("text-styles--billboard long-bb-body")
 
-        bb.update!(body_markdown: "a " * 100)
+        body_bb.update!(body_markdown: "a " * 100)
         get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_body_bottom")
-        expect(response.body).not_to include "text-styles--billboard long-bb-body"
-      end
-    end
+        expect(response.body).not_to include("text-styles--billboard long-bb-body")
 
-    context "when the placement area is post_body_bottom_secondary" do
-      it "renders with the below-post body billboard styling" do
-        billboard = create_billboard(placement_area: "post_body_bottom_secondary", body_markdown: "a " * 800)
+        secondary_body_bb = create_billboard(placement_area: "post_body_bottom_secondary", body_markdown: "a " * 800)
         get article_billboard_path(username: article.username, slug: article.slug,
                                    placement_area: "post_body_bottom_secondary")
-        expect(response.body).to include("body-billboard")
-        expect(response.body).to include("text-styles--billboard long-bb-body")
-        expect(response.body).to include(%(data-id="#{billboard.id}"))
-      end
-    end
+        expect(response.body).to include("body-billboard", "text-styles--billboard long-bb-body",
+                                         %(data-id="#{secondary_body_bb.id}"))
 
-    %w[post_sidebar_secondary post_comments_secondary].each do |area|
-      context "when the placement area is #{area}" do
-        it "returns only billboards for the secondary area" do
-          primary = create_billboard(placement_area: area.delete_suffix("_secondary"))
+        sidebar_bb = create_billboard(placement_area: "post_sidebar")
+        get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_sidebar")
+        expect(response.body).not_to include("sponsorship-close-trigger-#{sidebar_bb.id}")
+
+        %w[post_sidebar_secondary post_comments_secondary].each do |area|
+          primary = area == "post_sidebar_secondary" ? sidebar_bb : billboard
           secondary = create_billboard(placement_area: area)
           get article_billboard_path(username: article.username, slug: article.slug, placement_area: area)
           expect(response.body).to include(%(data-id="#{secondary.id}"))
           expect(response.body).not_to include(%(data-id="#{primary.id}"))
         end
       end
-    end
 
-    context "when the placement area is page_fixed_bottom" do
-      let(:page) { create(:page) }
-
-      it "contains close button" do
-        billboard = create_billboard(placement_area: "page_fixed_bottom", page_id: page.id)
+      it "renders close triggers for page_fixed_bottom and dismissible feed_first placements", :aggregate_failures do
+        page = create(:page)
+        page_bb = create_billboard(placement_area: "page_fixed_bottom", page_id: page.id)
         get billboard_path(page_id: page.id, placement_area: "page_fixed_bottom")
-        expect(response.body).to include "sponsorship-close-trigger-#{billboard.id}"
-      end
-    end
+        expect(response.body).to include("sponsorship-close-trigger-#{page_bb.id}")
 
-    context "when the placement area is feed_first" do
-      it "includes sponsorship-close-trigger when there is a dismissal_sku" do
-        billboard = create_billboard(placement_area: "feed_first", dismissal_sku: "DISMISS_ME")
+        feed_bb = create_billboard(placement_area: "feed_first", dismissal_sku: "DISMISS_ME")
         get billboard_path(placement_area: "feed_first")
-        expect(response.body).to include "sponsorship-close-trigger-#{billboard.id}"
-      end
+        expect(response.body).to include("sponsorship-close-trigger-#{feed_bb.id}")
 
-      it "does not include sponsorship-close-trigger when there is no dismissal_sku" do
-        billboard = create_billboard(placement_area: "feed_first")
+        feed_bb.update_column(:dismissal_sku, nil)
         get billboard_path(placement_area: "feed_first")
-        expect(response.body).not_to include "sponsorship-close-trigger-#{billboard.id}"
-      end
-    end
-
-    context "when the placement area is post_sidebar" do
-      it "does not contain close button" do
-        billboard = create_billboard(placement_area: "post_sidebar")
-        get article_billboard_path(username: article.username, slug: article.slug, placement_area: "post_sidebar")
-        expect(response.body).not_to include "sponsorship-close-trigger-#{billboard.id}"
+        expect(response.body).not_to include("sponsorship-close-trigger-#{feed_bb.id}")
       end
     end
 
@@ -608,9 +567,20 @@ RSpec.describe "Billboards" do
                                  placement_area: "post_comments")
     end
 
-    it "does not load the article's large columns" do
+    it "compiles the article targeting lookup with allow_retry enabled" do
+      relation = Article.select(
+        *BillboardsController::ARTICLE_TARGETING_COLUMNS,
+        BillboardsController::ADJACENT_SPONSORS_PERMITTED,
+      ).where(path: "/user/slug")
+
+      _sql, _binds, _preparable, allow_retry = Article.connection.__send__(:to_sql_and_binds, relation.arel)
+      expect(allow_retry).to be(true)
+    end
+
+    it "skips large article columns and applies tag, organization, and co-author opt-out targeting",
+       :aggregate_failures do
       article
-      create_billboard(placement_area: "post_comments")
+      default_bb = create_billboard(placement_area: "post_comments")
       queries = []
       callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "articles"') }
 
@@ -618,46 +588,28 @@ RSpec.describe "Billboards" do
 
       expect(queries).not_to be_empty
       expect(queries.join("\n")).not_to include('"articles".*', "processed_html", "body_markdown")
-    end
 
-    it "compiles the article targeting lookup with allow_retry enabled" do
-      relation = Article.select(
-        *BillboardsController::ARTICLE_TARGETING_COLUMNS,
-        BillboardsController::ADJACENT_SPONSORS_PERMITTED,
-      ).where(path: article.path)
-
-      _sql, _binds, _preparable, allow_retry = Article.connection.__send__(:to_sql_and_binds, relation.arel)
-      expect(allow_retry).to be(true)
-    end
-
-    it "targets billboards by the article's tags" do
+      default_bb.destroy!
       ruby_billboard = create_billboard(placement_area: "post_comments", tag_list: "ruby")
-
       get_article_billboard(create(:article, user: user, tags: "ruby", with_main_image: false))
-
       expect(response.body).to include(ruby_billboard.processed_html)
-    end
+      ruby_billboard.destroy!
 
-    it "serves community billboards of the article's organization" do
       organization = create(:organization)
       org_article = create(:article, user: user, organization: organization, with_tags: false, with_main_image: false)
       community_billboard = create_billboard(placement_area: "post_comments", type_of: :community,
                                              organization: organization)
-      create_billboard(placement_area: "post_comments", type_of: :in_house)
-
+      in_house_bb = create_billboard(placement_area: "post_comments", type_of: :in_house)
       get_article_billboard(org_article)
-
       expect(response.body).to include(community_billboard.processed_html)
-    end
+      community_billboard.destroy!
+      in_house_bb.destroy!
 
-    it "does not serve external billboards when a co-author opts out of adjacent sponsors" do
       co_author = create(:user, :without_profile, profile_image: nil)
       co_author.setting.update!(permit_adjacent_sponsors: false)
       article.update!(co_author_ids: [co_author.id])
       create_billboard(placement_area: "post_comments", type_of: :external)
-
       get_article_billboard
-
       expect(response.body).to be_empty
     end
   end
@@ -885,8 +837,16 @@ RSpec.describe "Billboards" do
   describe "billboard and CSS Grid layout containment guardrails" do
     it "compiles zero-specificity billboard containment and sidebar min-width guardrails into CSS bundles",
        :aggregate_failures do
-      minimal_css = Rails.application.assets.find_asset("minimal.css").source
-      crayons_css = Rails.application.assets.find_asset("crayons.css").source
+      stylesheets_dir = Rails.root.join("app/assets/stylesheets")
+      expect(stylesheets_dir.join("minimal.scss").read).to include("@import 'billboards';")
+      expect(stylesheets_dir.join("crayons.scss").read).to include("@import 'base/layout';")
+
+      sass_opts = { syntax: :scss, load_paths: [stylesheets_dir.to_s] }
+      minimal_css = SassC::Engine.new("@import 'billboards';", sass_opts).render
+      crayons_css = SassC::Engine.new(
+        "@import 'config/variables';\n@import 'config/colors';\n@import 'base/layout';",
+        sass_opts,
+      ).render
 
       expect(minimal_css).to match(/:where\(\s*\.bb-shuffle-group,\s*\.crayons-article-sticky/)
       clip_pattern = Regexp.new(
@@ -961,11 +921,12 @@ RSpec.describe "Billboards" do
   end
 
   describe "narrow session viewer resolution and zero SELECT \"users\".* hydration" do
-    let!(:cached_area_bb) { create_billboard(placement_area: "post_comments", display_to: :logged_in) }
-    let!(:feed_bb) { create_billboard(placement_area: "feed_first", display_to: :logged_in) }
+    let(:cached_area_bb) { create_billboard(placement_area: "post_comments", display_to: :logged_in) }
+    let(:feed_bb) { create_billboard(placement_area: "feed_first", display_to: :logged_in) }
 
     it "serves fully cached billboards to signed-in session users with zero users queries and skips session writes",
        :aggregate_failures do
+      cached_area_bb
       sign_in user
       # Establish the session cookie on an initial request so the next request authenticates from session
       get billboard_path(placement_area: "post_comments")
@@ -989,6 +950,7 @@ RSpec.describe "Billboards" do
 
     it "loads only narrow viewer columns on contextual signed-in requests and rejects stale session salts",
        :aggregate_failures do
+      feed_bb
       sign_in user
       get billboard_path(placement_area: "feed_first")
       Warden::Manager._on_request.clear
@@ -1014,6 +976,47 @@ RSpec.describe "Billboards" do
       user.update_column(:encrypted_password, "invalidated_password_hash_00000000000000000")
       get billboard_path(placement_area: "feed_first")
       expect(response.body).not_to include(feed_bb.processed_html)
+    end
+  end
+
+  describe "MemoryFirstCache fragment caching" do
+    let(:l2_cache) { ActiveSupport::Cache::MemoryStore.new }
+    let!(:billboard) { create_billboard(placement_area: "post_comments", body_markdown: "Initial billboard copy") }
+
+    around do |example|
+      original_caching = ActionController::Base.perform_caching
+      ActionController::Base.perform_caching = true
+      example.run
+    ensure
+      ActionController::Base.perform_caching = original_caching
+    end
+
+    it "serves repeat renders from L1 memory without hitting L2 Rails.cache and invalidates on update",
+       :aggregate_failures do
+      allow(Rails).to receive(:cache).and_return(l2_cache)
+      path = billboard_path(placement_area: "post_comments")
+
+      get path
+      first_body = response.body
+      expect(first_body).to include("Initial billboard copy")
+
+      fragment_reads = []
+      allow(l2_cache).to receive(:read).and_wrap_original do |method, key, *args, **kwargs|
+        fragment_reads << key if key.to_s.include?("billboard-#{billboard.id}-")
+        method.call(key, *args, **kwargs)
+      end
+
+      get path
+      expect(response.body).to eq(first_body)
+      expect(fragment_reads).to be_empty
+
+      Timecop.travel(1.minute.from_now) do
+        billboard.update!(body_markdown: "Updated billboard copy")
+      end
+      get path
+      expect(response.body).to include("Updated billboard copy")
+      expect(response.body).not_to include("Initial billboard copy")
+      expect(fragment_reads.size).to eq(1)
     end
   end
 end

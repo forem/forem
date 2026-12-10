@@ -96,17 +96,19 @@ module Api
       end
 
       relation = ArticleApiIndexService.new(params).get
+      prefetched_ids = nil
       if native_index_serializable?(relation)
         rows = relation.except(:includes).pluck(*INDEX_PLUCK_COLUMNS)
+        prefetched_ids = rows.map(&:first)
         json_body = serialize_articles_index_natively(rows)
         if json_body
-          set_index_surrogate_keys(rows.map(&:first))
+          set_index_surrogate_keys(prefetched_ids)
           render json: json_body
           return
         end
       end
 
-      legacy_index(relation)
+      legacy_index(relation, prefetched_ids: prefetched_ids)
     end
 
     def show
@@ -185,8 +187,10 @@ module Api
       num = [per_page, per_page_max].min
 
       relation = me_articles_relation(num)
+      prefetched_ids = nil
       if native_me_serializable?(relation)
         rows = relation.pluck(*ME_PLUCK_COLUMNS)
+        prefetched_ids = rows.map(&:first)
         json_body = serialize_articles_me_natively(rows)
         if json_body
           render json: json_body
@@ -194,7 +198,7 @@ module Api
         end
       end
 
-      legacy_me(relation)
+      legacy_me(relation, prefetched_ids: prefetched_ids)
     end
 
     def unpublish
@@ -217,9 +221,11 @@ module Api
       # the existing index endpoint. There are some experiments which we want to conduct which I think makes sense on
       # a new endpoint rather than an existing one. We may want to refactor the index one in the future.
       articles = Articles::ApiSearchQuery.call(params)
+      prefetched_ids = nil
 
       if native_index_serializable?(articles)
         rows = articles.except(:includes).pluck(*INDEX_PLUCK_COLUMNS)
+        prefetched_ids = rows.map(&:first)
         single_body_markdown = nil
         if rows.size == 1
           refetched = Article.where(id: rows[0][0]).pick(*INDEX_PLUCK_COLUMNS, :body_markdown)
@@ -228,6 +234,7 @@ module Api
             rows = [refetched]
           else
             rows = []
+            prefetched_ids = []
           end
         end
         json_body = serialize_articles_search_natively(rows, single_body_markdown: single_body_markdown)
@@ -238,7 +245,7 @@ module Api
         end
       end
 
-      legacy_search(articles)
+      legacy_search(articles, prefetched_ids: prefetched_ids)
     end
 
     def preview
@@ -265,9 +272,26 @@ module Api
 
     private
 
-    def legacy_index(relation)
-      @articles = relation.select(INDEX_ATTRIBUTES_FOR_SERIALIZATION).decorate
+    def legacy_index(relation, prefetched_ids: nil)
+      @articles = if prefetched_ids
+                    load_prefetched_articles(prefetched_ids, INDEX_ATTRIBUTES_FOR_SERIALIZATION,
+                                             scope: Article.published)
+                  else
+                    relation.select(INDEX_ATTRIBUTES_FOR_SERIALIZATION).decorate
+                  end
       set_index_surrogate_keys(@articles.map(&:id))
+    end
+
+    # Re-fetch already-selected article IDs by primary key in their original order when native
+    # serialization falls back to Jbuilder, avoiding a second run of the filtered/sorted query.
+    def load_prefetched_articles(ids, columns, scope: Article)
+      return [] if ids.empty?
+
+      articles_by_id = scope.includes([{ user: :profile }, :organization])
+        .where(id: ids)
+        .select(columns)
+        .index_by(&:id)
+      ArticleDecorator.decorate_collection(ids.filter_map { |id| articles_by_id[id] })
     end
 
     def legacy_show
@@ -306,26 +330,43 @@ module Api
       scope.order(published_at: :desc, created_at: :desc).page(params[:page]).per(per_page_num)
     end
 
-    def legacy_me(relation)
-      @articles = relation
-        .includes({ user: :profile }, :organization)
-        .select(ME_ATTRIBUTES_FOR_SERIALIZATION)
-        .decorate
+    def legacy_me(relation, prefetched_ids: nil)
+      @articles = if prefetched_ids
+                    load_prefetched_articles(prefetched_ids, ME_ATTRIBUTES_FOR_SERIALIZATION)
+                  else
+                    relation
+                      .includes({ user: :profile }, :organization)
+                      .select(ME_ATTRIBUTES_FOR_SERIALIZATION)
+                      .decorate
+                  end
     end
 
-    def legacy_search(articles)
+    def legacy_search(articles, prefetched_ids: nil)
       # This adds some inconsistency where we omit the body markdown when the response has more than 1 article because
       # ChatGPT cannot process the long body request.
       # Load the page once and only re-query (with body_markdown) when it has at most one article, rather than
       # running a separate COUNT over the full search before every load.
-      @articles = articles.select(INDEX_ATTRIBUTES_FOR_SERIALIZATION).decorate
-      if @articles.size == 1
-        # Re-fetch the single hit by primary key rather than re-running the full-text search (rare terms that
-        # return 0-1 results are the slowest searches, so repeating them doubled their cost).
-        @articles = Article.includes([{ user: :profile }, :organization])
-          .where(id: @articles.first.id)
-          .select(ADDITIONAL_SEARCH_ATTRIBUTES_FOR_SERIALIZATION)
-          .decorate
+      if prefetched_ids
+        columns = if prefetched_ids.size == 1
+                    ADDITIONAL_SEARCH_ATTRIBUTES_FOR_SERIALIZATION
+                  else
+                    INDEX_ATTRIBUTES_FOR_SERIALIZATION
+                  end
+        @articles = load_prefetched_articles(prefetched_ids, columns, scope: Article.published)
+        if prefetched_ids.size > 1 && @articles.size == 1
+          @articles = load_prefetched_articles([@articles.first.id], ADDITIONAL_SEARCH_ATTRIBUTES_FOR_SERIALIZATION,
+                                               scope: Article.published)
+        end
+      else
+        @articles = articles.select(INDEX_ATTRIBUTES_FOR_SERIALIZATION).decorate
+        if @articles.size == 1
+          # Re-fetch the single hit by primary key rather than re-running the full-text search (rare terms that
+          # return 0-1 results are the slowest searches, so repeating them doubled their cost).
+          @articles = Article.includes([{ user: :profile }, :organization])
+            .where(id: @articles.first.id)
+            .select(ADDITIONAL_SEARCH_ATTRIBUTES_FOR_SERIALIZATION)
+            .decorate
+        end
       end
 
       set_surrogate_key_header Article.table_key, @articles.map(&:record_key)

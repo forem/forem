@@ -22,6 +22,7 @@ class DashboardsController < ApplicationController
   LIMIT_PER_PAGE_DEFAULT = 80
   LIMIT_PER_PAGE_MAX = 1000
   ARTICLES_PER_PAGE = 25
+  GEM_SECTIONS = %w[received given].freeze
 
   def show
     fetch_and_authorize_user
@@ -130,6 +131,17 @@ class DashboardsController < ApplicationController
   def hidden_tags
     fetch_and_authorize_user
     @hidden_tags = follows_for_tag(user: @user, order_by: :explicit_points, explicit_points: (...0))
+    @collections_count = collections_count(@user)
+  end
+
+  def gems
+    return head :not_found unless FeatureFlag.enabled?(:community_favorites)
+
+    fetch_and_authorize_user
+    @section = GEM_SECTIONS.include?(params[:section]) ? params[:section] : "received"
+    @gem_balance = @user.favorite_allowance_for_client
+    filter = @section == "given" ? { user: @user } : { author: @user }
+    @favorited = Favorites::Fetch.call(**filter, page: params[:page])
     @collections_count = collections_count(@user)
   end
 

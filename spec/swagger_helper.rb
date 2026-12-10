@@ -1148,6 +1148,48 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               }
             },
             required: %w[event]
+          },
+          ArticleNotice: {
+            type: :object,
+            properties: {
+              type_of: { type: :string, enum: ["article_notice"] },
+              id: { type: :integer, format: :int64 },
+              article_id: { type: :integer, format: :int64 },
+              owner_type: { type: :string, enum: %w[site organization user] },
+              owner_id: { type: :integer, format: :int64, nullable: true },
+              owner_name: { type: :string },
+              placement: { type: :string, enum: %w[body discussion] },
+              body_markdown: { type: :string, maxLength: 300 },
+              processed_html: { type: :string },
+              created_at: { type: :string, format: "date-time" },
+              updated_at: { type: :string, format: "date-time" }
+            },
+            required: %w[
+              type_of id article_id owner_type owner_id owner_name
+              placement body_markdown processed_html created_at updated_at
+            ]
+          },
+          ArticleNoticeInput: {
+            type: :object,
+            properties: {
+              article_notice: {
+                type: :object,
+                properties: {
+                  body_markdown: {
+                    type: :string,
+                    maxLength: 300,
+                    description: "Notice content in Markdown (up to 300 characters; links, emphasis, inline code, and lists allowed; images and embeds are forbidden)."
+                  },
+                  placement: {
+                    type: :string,
+                    enum: %w[body discussion],
+                    description: "Where the notice renders: 'body' (before post body) or 'discussion' (above comment box)."
+                  }
+                },
+                required: %w[body_markdown placement]
+              }
+            },
+            required: %w[article_notice]
           }
         }
       }

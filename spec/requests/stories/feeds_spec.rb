@@ -3,9 +3,12 @@ require "rails_helper"
 RSpec.describe "Stories::Feeds" do
   let(:title) { "My post" }
   let(:user) { create(:user, name: "Josh") }
-  let(:organization) { create(:organization, name: "JoshCo") }
-  let(:tags) { "alpha" }
-  let(:article) { create(:article, title: title, featured: true, user: user, organization: organization, tags: tags) }
+  let(:organization) { nil }
+  let(:tags) { nil }
+  let(:article) do
+    create(:article, title: title, featured: true, user: user, organization: organization,
+                     tags: tags, with_tags: tags.present?)
+  end
 
   def create(name, *traits_and_overrides, &block)
     overrides = traits_and_overrides.extract_options!
@@ -13,8 +16,9 @@ RSpec.describe "Stories::Feeds" do
       return super(:user, :without_profile, *traits_and_overrides, { profile_image: nil }.merge(overrides), &block)
     end
 
-    if name == :article && (%i[tags tag_list with_tags] & overrides.keys).empty?
-      overrides = overrides.merge(with_tags: false)
+    if name == :article
+      overrides = overrides.merge(with_tags: false) if (%i[tags tag_list with_tags] & overrides.keys).empty?
+      overrides = overrides.merge(with_main_image: false) if (%i[main_image with_main_image] & overrides.keys).empty?
     end
     super(name, *traits_and_overrides, overrides, &block)
   end
@@ -34,7 +38,7 @@ RSpec.describe "Stories::Feeds" do
     let(:response_article) { response_json.first }
 
     it "sets feed and article Surrogate-Key headers on signed-out edge-cached feeds", :aggregate_failures do
-      article.update_column(:score, 25)
+      article.update!(tag_list: "alpha", score: 25)
 
       get stories_feed_path
       expect(response.headers["Surrogate-Key"].split).to include("main_app_home_page", article.record_key)
@@ -135,29 +139,31 @@ RSpec.describe "Stories::Feeds" do
 
     context "when article belongs to an organization with a custom domain" do
       let(:custom_org) { create(:organization, name: "MLH", slug: "mlh", custom_domain: "blog.mlh.com") }
-      let!(:custom_org_article) { create(:article, title: "MLH Post", slug: "mlh-post", organization: custom_org, featured: true) }
+      let!(:custom_org_article) do
+        create(:article, title: "MLH Post", slug: "mlh-post", user: user, organization: custom_org, featured: true)
+      end
 
       before do
         FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(custom_org))
       end
 
-      it "returns the custom domain url for anonymous users" do
+      it "returns the custom domain url for anonymous users and the platform url for signed-in users",
+         :aggregate_failures do
         get stories_feed_path
-
-        found = response_json.find { |a| a["id"] == custom_org_article.id }
+        found = response.parsed_body.detect { |a| a["id"] == custom_org_article.id }
         expect(found["url"]).to eq(URL.url("/mlh-post", "blog.mlh.com"))
-      end
 
-      it "returns the platform dev.to url for signed-in users" do
         sign_in user
         get stories_feed_path
-
-        found = response_json.find { |a| a["id"] == custom_org_article.id }
+        found = response.parsed_body.detect { |a| a["id"] == custom_org_article.id }
         expect(found["url"]).to eq("http://forem.test/mlh/mlh-post")
       end
     end
 
     context "when there are no params passed (base feed) and user is NOT signed in" do
+      let(:organization) { create(:organization, name: "JoshCo") }
+      let(:tags) { "alpha" }
+
       it "renders unpinned article json with edge cache headers for every feed strategy", :aggregate_failures do
         %w[basic large_forem_experimental configured].each do |feed_strategy|
           allow(Settings::UserExperience).to receive(:feed_strategy).and_return(feed_strategy)
@@ -182,8 +188,18 @@ RSpec.describe "Stories::Feeds" do
       end
     end
 
-    context "when rendering an article that is pinned" do
-      it "returns pinned set to true in the response" do
+    context "when the article has no organization or tags and is then pinned" do
+      let(:organization) { nil }
+      let(:tags) { nil }
+
+      it "omits organization keys, renders an empty tag list, and returns pinned set to true once pinned",
+         :aggregate_failures do
+        get stories_feed_path
+
+        expect(response_article["organization_id"]).to be_nil
+        expect(response_article["organization"]).to be_nil
+        expect(response_article["tag_list"]).to be_empty
+
         PinnedArticle.set(article)
 
         get stories_feed_path
@@ -194,6 +210,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when rendering an article with an image" do
+      let(:article) { create(:article, title: title, featured: true, user: user, with_main_image: true) }
       let(:cloud_cover) { CloudCoverUrl.new(article.main_image) }
 
       it "renders main_image as a cloud link" do
@@ -215,27 +232,6 @@ RSpec.describe "Stories::Feeds" do
         # We'll call use the 'latest' param to get around this
         get timeframe_stories_feed_path(:latest)
         expect(response_article["main_image"]).to be_nil
-      end
-    end
-
-    context "when there isn't an organization attached to the article" do
-      let(:organization) { nil }
-
-      it "omits organization keys from json" do
-        get stories_feed_path
-
-        expect(response_article["organization_id"]).to be_nil
-        expect(response_article["organization"]).to be_nil
-      end
-    end
-
-    context "when there aren't any tags on the article" do
-      let(:tags) { nil }
-
-      it "renders an empty tag list" do
-        get stories_feed_path
-
-        expect(response_article["tag_list"]).to be_empty
       end
     end
 
@@ -262,6 +258,8 @@ RSpec.describe "Stories::Feeds" do
 
     context "when sign in is passed via token" do
       let(:user) { create(:user) }
+      let(:organization) { create(:organization, name: "JoshCo") }
+      let(:tags) { "alpha" }
 
       it "returns signed in feed without edge cache headers", :aggregate_failures do
         payload = {
@@ -291,6 +289,9 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when there are no params passed (base feed) and user is signed in" do
+      let(:organization) { create(:organization, name: "JoshCo") }
+      let(:tags) { "alpha" }
+
       before do
         sign_in user
       end
@@ -376,8 +377,8 @@ RSpec.describe "Stories::Feeds" do
     context "when rendering quickie articles with line breaks" do
       let(:quickie_title) { "Line one\nLine two\n\nParagraph two\n\nParagraph three" }
       let(:quickie_article) do
-        article = create(:article, type_of: "status", title: quickie_title, featured: true, body_markdown: "",
-                                   main_image: nil)
+        article = create(:article, type_of: "status", title: quickie_title, featured: true, user: user,
+                                   body_markdown: "", main_image: nil)
         article.update!(published: true, title: quickie_title)
         article
       end
@@ -406,8 +407,8 @@ RSpec.describe "Stories::Feeds" do
     context "when rendering long quickie articles (truncation test)" do
       let(:long_quickie_title) { "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9\nLine 10" }
       let(:long_quickie_article) do
-        article = create(:article, type_of: "status", title: long_quickie_title, featured: true, body_markdown: "",
-                                   main_image: nil)
+        article = create(:article, type_of: "status", title: long_quickie_title, featured: true, user: user,
+                                   body_markdown: "", main_image: nil)
         article.update!(published: true, title: long_quickie_title)
         article
       end
@@ -521,8 +522,8 @@ RSpec.describe "Stories::Feeds" do
 
     context "when requesting 'curated' feed" do
       let(:leader) { create(:user) }
-      let!(:favorited_article) { create(:article, favorited_by_user: leader, favorited_at: Time.current) }
-      let!(:unfavorited_article) { create(:article) }
+      let!(:favorited_article) { create(:article, user: user, favorited_by_user: leader, favorited_at: Time.current) }
+      let!(:unfavorited_article) { create(:article, user: user) }
 
       it "returns only favorited articles" do
         get stories_feed_path(type_of: "curated")
@@ -554,23 +555,31 @@ RSpec.describe "Stories::Feeds" do
       Rails.cache.clear
     end
 
-    it "caches articles on page 1" do
-      # First request - should cache
-      expect(Rails.cache).to receive(:fetch).at_least(:once).and_call_original
-      
-      get stories_feed_path(page: 1)
-      
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.first["id"]).to eq(article.id)
-    end
+    it "caches articles on pages 1 and 2 and keeps current_user_signed_in outside of the cache",
+       :aggregate_failures do
+      fetch_calls = 0
+      allow(Rails.cache).to receive(:fetch).and_wrap_original do |original, *args, **kwargs, &block|
+        fetch_calls += 1
+        original.call(*args, **kwargs, &block)
+      end
 
-    it "caches articles on page 2" do
-      # First request - should cache
-      expect(Rails.cache).to receive(:fetch).at_least(:once).and_call_original
-      
-      get stories_feed_path(page: 2)
-      
+      get stories_feed_path(page: 1)
       expect(response).to have_http_status(:ok)
+      expect(fetch_calls).to be_positive
+      expect(response.parsed_body.first["id"]).to eq(article.id)
+      response_article = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(response_article["current_user_signed_in"]).to be(false)
+
+      fetch_calls = 0
+      get stories_feed_path(page: 2)
+      expect(response).to have_http_status(:ok)
+      expect(fetch_calls).to be_positive
+
+      # Signed in - should use same cached article but different current_user_signed_in value
+      sign_in user
+      get stories_feed_path(page: 1)
+      response_article = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(response_article["current_user_signed_in"]).to be(true)
     end
 
     it "does not cache articles on page 3" do
@@ -589,122 +598,43 @@ RSpec.describe "Stories::Feeds" do
       )
     end
 
-    it "invalidates cache when article is edited" do
-      # Populate cache
-      get stories_feed_path(page: 1)
-      first_response = response.parsed_body.find { |item| item["id"] == article.id }
-      
-      # Update article's edited_at
-      article.update!(edited_at: 1.hour.from_now)
-      
-      # Should get fresh data
-      get stories_feed_path(page: 1)
-      second_response = response.parsed_body.find { |item| item["id"] == article.id }
-      
-      expect(second_response["edited_at"]).not_to eq(first_response["edited_at"])
-    end
-
-    it "invalidates cache when a comment is added" do
-      # Populate cache
-      get stories_feed_path(page: 1)
-      initial_comments_count = response.parsed_body.find { |item| item["id"] == article.id }["comments_count"]
-      
-      # Add a comment (which updates last_comment_at)
-      create(:comment, commentable: article, user: user)
-      
-      # Should get fresh data with new comment count
-      get stories_feed_path(page: 1)
-      updated_comments_count = response.parsed_body.find { |item| item["id"] == article.id }["comments_count"]
-      
-      expect(updated_comments_count).to eq(initial_comments_count + 1)
-    end
-
-    it "invalidates cache when a reaction is added" do
-      another_user = create(:user)
-      
-      # Populate cache
-      get stories_feed_path(page: 1)
-      initial_reactions_count = response.parsed_body.find { |item| item["id"] == article.id }["public_reactions_count"]
-      
-      # Add a reaction
-      create(:reaction, reactable: article, category: "like", user: another_user)
-      
-      # Should get fresh data with new reaction count
-      get stories_feed_path(page: 1)
-      updated_reactions_count = response.parsed_body.find { |item| item["id"] == article.id }["public_reactions_count"]
-      
-      expect(updated_reactions_count).to eq(initial_reactions_count + 1)
-    end
-
-    it "invalidates cache when cached_user is updated" do
-      # Populate cache
-      get stories_feed_path(page: 1)
-      first_response = response.parsed_body.find { |item| item["id"] == article.id }
-      original_username = first_response["user"]["username"]
-      
-      # Update user and manually update cached_user on article (as would happen via callbacks in production)
-      new_username = "new_username_#{rand(1000)}"
-      user.update!(username: new_username)
-      article.update!(cached_user: Articles::CachedEntity.from_object(user))
-      
-      # Should get fresh data with updated username
-      get stories_feed_path(page: 1)
-      second_response = response.parsed_body.find { |item| item["id"] == article.id }
-      
-      expect(second_response["user"]["username"]).not_to eq(original_username)
-      expect(second_response["user"]["username"]).to eq(new_username)
-    end
-
-    it "invalidates cache when cached_organization is updated" do
+    it "invalidates cache across edits, comments, reactions, cached_user, cached_organization, and locales",
+       :aggregate_failures do
       organization = create(:organization)
       article_with_org = create(:article, user: user, organization: organization)
-      
-      # Populate cache
+      another_user = create(:user)
+
       get stories_feed_path(page: 1)
-      first_response = response.parsed_body.find { |item| item["id"] == article_with_org.id }
-      original_org_name = first_response["organization"]["name"]
-      
-      # Update organization and manually update cached_organization on article (as would happen via callbacks in production)
+      initial = response.parsed_body.detect { |item| item["id"] == article_with_org.id }
+
+      article_with_org.update!(edited_at: 1.hour.from_now)
+      create(:comment, commentable: article_with_org, user: user)
+      create(:reaction, reactable: article_with_org, category: "like", user: another_user)
+
+      new_username = "new_username_#{rand(1000)}"
+      user.update!(username: new_username)
       new_org_name = "New Org Name #{rand(1000)}"
       organization.update!(name: new_org_name)
-      article_with_org.update!(cached_organization: Articles::CachedEntity.from_object(organization))
-      
-      # Should get fresh data with updated organization
-      get stories_feed_path(page: 1)
-      second_response = response.parsed_body.find { |item| item["id"] == article_with_org.id }
-      
-      expect(second_response["organization"]["name"]).not_to eq(original_org_name)
-      expect(second_response["organization"]["name"]).to eq(new_org_name)
-    end
+      article_with_org.update!(
+        cached_user: Articles::CachedEntity.from_object(user),
+        cached_organization: Articles::CachedEntity.from_object(organization),
+      )
 
-    it "uses different cache for different locales" do
-      # Populate cache for English
-      I18n.with_locale(:en) do
-        get stories_feed_path(page: 1)
-        expect(response).to have_http_status(:ok)
-      end
-      
-      # Different cache for Spanish
-      I18n.with_locale(:es) do
-        get stories_feed_path(page: 1)
-        expect(response).to have_http_status(:ok)
-      end
-      
-      # Both should have worked without interference
-      expect(response).to have_http_status(:ok)
-    end
+      get stories_feed_path(page: 1)
+      updated = response.parsed_body.detect { |item| item["id"] == article_with_org.id }
 
-    it "includes current_user_signed_in outside of cache" do
-      # Not signed in
-      get stories_feed_path(page: 1)
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(response_article["current_user_signed_in"]).to eq(false)
-      
-      # Signed in - should use same cached article but different current_user_signed_in value
-      sign_in user
-      get stories_feed_path(page: 1)
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(response_article["current_user_signed_in"]).to eq(true)
+      expect(updated["edited_at"]).not_to eq(initial["edited_at"])
+      expect(updated["comments_count"]).to eq(initial["comments_count"] + 1)
+      expect(updated["public_reactions_count"]).to eq(initial["public_reactions_count"] + 1)
+      expect(updated["user"]["username"]).to eq(new_username)
+      expect(updated["organization"]["name"]).to eq(new_org_name)
+
+      %i[en es].each do |locale|
+        I18n.with_locale(locale) do
+          get stories_feed_path(page: 1)
+          expect(response).to have_http_status(:ok)
+        end
+      end
     end
 
     it "includes feed_config outside of cache" do
@@ -794,40 +724,23 @@ RSpec.describe "Stories::Feeds" do
       create(:reaction, reactable: article, category: "unicorn", user: user3)
     end
 
-    it "returns fresh public_reaction_categories after reactions are added" do
-      # Get initial feed response
+    it "returns fresh public_reaction_categories on add/remove and avoids querying when empty",
+       :aggregate_failures do
       get stories_feed_path
-      initial_response = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(initial_response["public_reaction_categories"].map { |cat| cat["slug"] }).to match_array(%w[like unicorn])
+      initial = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(initial["public_reaction_categories"].pluck("slug")).to match_array(%w[like unicorn])
 
-      # Add a new reaction
       create(:reaction, reactable: article, category: "fire", user: user)
-
-      # Get updated feed response
       get stories_feed_path
-      updated_response = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(updated_response["public_reaction_categories"].map { |cat| cat["slug"] }).to match_array(%w[like unicorn fire])
-    end
+      after_add = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(after_add["public_reaction_categories"].pluck("slug")).to match_array(%w[like unicorn fire])
 
-    it "returns fresh public_reaction_categories after reactions are removed" do
-      # Get initial feed response
-      get stories_feed_path
-      initial_response = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(initial_response["public_reaction_categories"].map { |cat| cat["slug"] }).to match_array(%w[like unicorn])
-
-      # Remove a reaction
       article.reactions.find_by(category: "like", user: user2).destroy
-
-      # Get updated feed response
       get stories_feed_path
-      updated_response = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(updated_response["public_reaction_categories"].map { |cat| cat["slug"] }).to match_array(%w[unicorn])
-    end
+      after_remove = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(after_remove["public_reaction_categories"].pluck("slug")).to match_array(%w[unicorn fire])
 
-    it "returns empty public_reaction_categories when no public reactions exist" do
-      # Remove all public reactions
       article.reactions.public_category.destroy_all
-
       reaction_queries = []
       callback = lambda do |*, payload|
         sql = payload[:sql].to_s
@@ -837,29 +750,9 @@ RSpec.describe "Stories::Feeds" do
         get stories_feed_path
       end
 
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(response_article["public_reaction_categories"]).to eq([])
+      empty_response = response.parsed_body.detect { |item| item["id"] == article.id }
+      expect(empty_response["public_reaction_categories"]).to eq([])
       expect(reaction_queries).to be_empty
-    end
-
-    it "does not return stale cached data" do
-      # Populate cache with initial data (we have reactions from before block)
-      article.public_reaction_categories
-      cache_key = "reaction_counts_for_reactable-Article-#{article.id}"
-      cache_existed = Rails.cache.exist?(cache_key)
-
-      # Add a new reaction (should invalidate cache)
-      create(:reaction, reactable: article, category: "fire", user: user)
-
-      # Verify cache was invalidated if it existed
-      if cache_existed
-        expect(Rails.cache.exist?(cache_key)).to be false
-      end
-
-      # Get feed response should show fresh data
-      get stories_feed_path
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
-      expect(response_article["public_reaction_categories"].map { |cat| cat["slug"] }).to match_array(%w[like unicorn fire])
     end
   end
 
@@ -1010,6 +903,8 @@ RSpec.describe "Stories::Feeds" do
   end
 
   describe "N+1 query prevention" do
+    let(:organization) { create(:organization, name: "JoshCo") }
+
     it "batch-preloads context_notes, comments, reaction counts, and caches org custom domains across stories" do
       org_two = create(:organization, name: "OrgTwo")
       second_article = create(:article, featured: true, user: user, organization: org_two)

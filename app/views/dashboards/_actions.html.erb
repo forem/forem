@@ -107,6 +107,20 @@
       </a>
     </li>
 
+    <% if FeatureFlag.enabled?(:community_favorites) %>
+    <% gem_balance = @user.favorite_allowance_for_client %>
+    <li>
+      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "gems" %>"
+        href="<%= dashboard_gems_path %>"
+        <%= @action == "gems" ? ' aria-current="page"'.html_safe : "" %>>
+        <%= t("views.dashboard.actions.gems") %>
+        <% unless gem_balance.nil? %>
+          <span class="c-indicator"><%= gem_balance %></span>
+        <% end %>
+      </a>
+    </li>
+    <% end %>
+
     <li>
       <a class="crayons-link crayons-link--block js-hidden-tags-link <%= "crayons-link--current" if @action == "hidden_tags" %>"
         href="<%= dashboard_hidden_tags_path %>"
