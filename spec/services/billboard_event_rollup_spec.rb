@@ -30,7 +30,7 @@ RSpec.describe BillboardEventRollup, type: :service do
 
     expect(BillboardEvent.connection).to have_received(:execute)
       .with("SET LOCAL statement_timeout = '#{BillboardEventRollup::STATEMENT_TIMEOUT}s'").once
-    expect(BillboardEvent.connection).to have_received(:execute).with("RESET statement_timeout").twice
+    expect(BillboardEvent.connection).to have_received(:execute).with("RESET statement_timeout").once
   end
 
   it "fails if new attributes would be lost" do
@@ -159,6 +159,16 @@ RSpec.describe BillboardEventRollup, type: :service do
     expect(described_class.rollup(Date.current - 2)).to eq(1)
     results = BillboardEvent.where(created_at: days_ago_as_range(2))
     expect(results.pluck(:category, :user_id, :counts_for)).to eq([["signup", user1.id, 2]])
+  end
+
+  it "only compacts rows the given relation selects" do
+    create_list(:billboard_event, 2, category: "impression", billboard: billboard1, user_id: nil)
+    clicks = create_list(:billboard_event, 2, category: "click", billboard: billboard1, user_id: nil)
+
+    described_class.rollup(Date.current, relation: BillboardEvent.impressions)
+
+    expect(BillboardEvent.impressions.pluck(:counts_for)).to eq([2])
+    expect(BillboardEvent.clicks.ids).to match_array(clicks.map(&:id))
   end
 
   it "keeps the earliest created_at on the compacted row" do

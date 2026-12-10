@@ -6,25 +6,7 @@ class BillboardEventRollup
   # Merges each billboard's same-day events that share user, category and context into one row,
   # entirely in Postgres: loading a busy billboard's day into Ruby exhausted worker memory.
   # Events with no match keep their row. No model validations run: this compacts existing rows.
-  ROLLUP_SQL = <<~SQL.squish.freeze
-    WITH grouped AS (
-      SELECT user_id, display_ad_id, category, context_type,
-             array_agg(id) AS ids,
-             sum(counts_for) AS counts_for,
-             sum(seconds_visible) AS seconds_visible,
-             min(created_at) AS created_at
-      FROM %<table>s
-      WHERE display_ad_id = :display_ad_id AND created_at BETWEEN :from AND :to
-      GROUP BY user_id, display_ad_id, category, context_type
-      HAVING count(*) > 1
-    ), deleted AS (
-      DELETE FROM %<table>s WHERE id IN (SELECT unnest(ids) FROM grouped)
-    )
-    INSERT INTO %<table>s
-      (user_id, display_ad_id, category, context_type, counts_for, seconds_visible, created_at, updated_at)
-    SELECT user_id, display_ad_id, category, context_type, counts_for, seconds_visible, created_at, :now
-    FROM grouped
-  SQL
+  GROUP_COLUMNS = %i[user_id display_ad_id category context_type].freeze
 
   def self.rollup(date, relation: BillboardEvent)
     new(relation: relation).rollup(date)
@@ -47,20 +29,29 @@ class BillboardEventRollup
     display_ad_ids.sum do |display_ad_id|
       # Each billboard is processed in its own transaction
       relation.transaction(requires_new: true) do
+        # SET LOCAL ends with the transaction, so no RESET (which would fail in an aborted one).
         relation.connection.execute("SET LOCAL statement_timeout = '#{STATEMENT_TIMEOUT}s'")
         relation.connection.exec_update(rollup_sql(display_ad_id, day), "#{self.class.name} Rollup")
-      ensure
-        relation.connection.execute("RESET statement_timeout")
       end
     end
   end
 
   private
 
+  # Groups only rows the relation selects, and deletes only the rows it grouped.
   def rollup_sql(display_ad_id, day)
-    relation.sanitize_sql_array([
-                                  format(ROLLUP_SQL, table: relation.quoted_table_name),
-                                  { display_ad_id: display_ad_id, from: day.begin, to: day.end, now: Time.current },
-                                ])
+    grouped = relation.unscope(:order).where(display_ad_id: display_ad_id, created_at: day)
+      .group(*GROUP_COLUMNS).having("count(*) > 1")
+      .select(*GROUP_COLUMNS, "array_agg(id) AS ids", "sum(counts_for) AS counts_for",
+              "sum(seconds_visible) AS seconds_visible", "min(created_at) AS created_at")
+    table = relation.quoted_table_name
+    columns = [*GROUP_COLUMNS, :counts_for, :seconds_visible, :created_at].join(", ")
+
+    <<~SQL.squish
+      WITH grouped AS (#{grouped.to_sql}),
+      deleted AS (DELETE FROM #{table} WHERE id IN (SELECT unnest(ids) FROM grouped))
+      INSERT INTO #{table} (#{columns}, updated_at)
+      SELECT #{columns}, #{relation.connection.quote(Time.current)} FROM grouped
+    SQL
   end
 end
