@@ -26,6 +26,7 @@ describe('organization directory telemetry', () => {
     document.body.replaceChildren();
     history.replaceState(null, '', '/');
     delete window.ahoy;
+    delete window.__orgDirInitialLoadTracked;
     jest.restoreAllMocks();
   });
 
@@ -89,5 +90,29 @@ describe('organization directory telemetry', () => {
     initialize();
     document.querySelector('a span').click();
     document.querySelector('.org-dir-tabs a').click();
+  });
+
+  it('uses current hostname instead of stale referrer on repeat InstantClick visits', () => {
+    jest.spyOn(document, 'referrer', 'get').mockReturnValue('https://example.org/from');
+    initialize();
+    visit();
+    initialize();
+    expect(window.ahoy.track).toHaveBeenLastCalledWith('Org directory view', expect.objectContaining({
+      referrer_host: window.location.hostname,
+    }));
+  });
+
+  it('uses current hostname when initial navigation entry was a different path', () => {
+    jest.spyOn(document, 'referrer', 'get').mockReturnValue('https://example.org/from');
+    const origGetEntries = window.performance.getEntriesByType;
+    window.performance.getEntriesByType = jest.fn(() => [{ name: `${window.location.origin}/some-post` }]);
+    try {
+      initialize();
+      expect(window.ahoy.track).toHaveBeenCalledWith('Org directory view', expect.objectContaining({
+        referrer_host: window.location.hostname,
+      }));
+    } finally {
+      window.performance.getEntriesByType = origGetEntries;
+    }
   });
 });
