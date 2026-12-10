@@ -1661,7 +1661,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve a list of manually managed audience segments.\n\n### Audience Segments Overview:\n- Audience Segments are cohorts of users grouped together for targeting announcements, features, or promotional campaign banners (Billboards).\n- This endpoint lists manual cohorts created and maintained by site administrators.\n- Requires administrator privileges.\n\nThe endpoint supports pagination, and each page will contain `30` segments by default.",
+        "description": "Retrieve a list of manually managed audience segments.\n\n### Audience Segments Overview:\n- Audience Segments are cohorts of users grouped together for targeting announcements, features, or promotional campaign banners (Billboards).\n- This endpoint lists manual cohorts created and maintained by site administrators.\n- Administrators with full segment access receive all manual segments and their user counts. Helpers with manage_own_drafts receive only metadata and the stored user_count for manual drafts they created.\n\nThe endpoint supports pagination, and each page will contain `30` segments by default.",
         "operationId": "getSegments",
         "parameters": [
           {
@@ -1692,7 +1692,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add members in batches of up to 10,000, review the draft summary, then explicitly approve it.",
+        "description": "With full access, omit the body for a nameless legacy manual segment, or provide a name and review_state=draft for a draft. Helpers with manage_own_drafts can create only their own named manual drafts; review_state defaults to draft and the response includes the initial user_count. Creating drafts requires audience_segment_drafts. Helpers can prepare membership in batches of up to 10,000 but cannot inspect the roster, approve the draft, or use it for targeting.",
         "operationId": "createSegment",
         "parameters": [
 
@@ -1711,6 +1711,9 @@
           "404": {
             "description": "Draft creation is disabled"
           },
+          "403": {
+            "description": "Draft creation is disabled for restricted helpers"
+          },
           "422": {
             "description": "Invalid name or review state"
           },
@@ -1724,7 +1727,6 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "review_state",
                   "name"
                 ],
                 "properties": {
@@ -1752,7 +1754,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve segment metadata, including the exact member count. For drafts and approved segments, this summary does not enumerate or count roster rows. A draft also includes a review_token: save it before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned.",
+        "description": "Retrieve segment metadata, including the exact user_count. Draft and approved summaries use a stored count without scanning the roster. Helpers with manage_own_drafts can read only their own draft summaries, without a review_token. With full access, save the draft's review_token before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned.",
         "operationId": "getSegment",
         "parameters": [
           {
@@ -1782,7 +1784,7 @@
                       "properties": {
                         "review_token": {
                           "type": "string",
-                          "description": "Opaque draft roster review token, returned only for drafts."
+                          "description": "Opaque draft roster review token, returned only for drafts to callers with full access."
                         }
                       }
                     }
@@ -1804,7 +1806,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Delete an audience segment specified by ID.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.\n- Only empty drafts can be deleted. First remove members in batches of up to 10,000 via remove_users. Approved segments cannot be deleted.",
+        "description": "Delete an audience segment specified by ID. Requires full segment access.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.\n- Only empty drafts can be deleted. First remove members in batches of up to 10,000 via remove_users. Approved segments cannot be deleted.",
         "operationId": "deleteSegment",
         "parameters": [
           {
@@ -1832,6 +1834,9 @@
           "409": {
             "description": "Audience segment in use, or draft still has members"
           },
+          "403": {
+            "description": "Restricted helpers cannot delete segments"
+          },
           "422": {
             "description": "Approved segments cannot be deleted"
           }
@@ -1844,7 +1849,7 @@
         "tags": [
           "segments"
         ],
-        "description": "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited.",
+        "description": "An administrator with full segment access can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited.",
         "operationId": "approveSegment",
         "parameters": [
           {
@@ -1874,6 +1879,9 @@
           },
           "404": {
             "description": "Approval is disabled or manual segment not found"
+          },
+          "403": {
+            "description": "Restricted helpers cannot approve segments"
           },
           "422": {
             "description": "Not an approvable draft, or review token missing or stale"
@@ -1905,7 +1913,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve a paginated list of users enrolled in the specified manual audience segment.\n\n### Pagination Guidance:\n- Supports standard `page` and `per_page` controls, returning 30 users per page by default.",
+        "description": "Retrieve a paginated list of users enrolled in the specified manual audience segment. Requires full segment access, even for the draft's author.\n\n### Pagination Guidance:\n- Supports standard `page` and `per_page` controls, returning 30 users per page by default.",
         "operationId": "getUsersInSegment",
         "parameters": [
           {
@@ -1927,6 +1935,9 @@
           }
         ],
         "responses": {
+          "403": {
+            "description": "Restricted helpers cannot read the roster"
+          },
           "200": {
             "description": "A List of users in the audience segment",
             "content": {
@@ -1955,7 +1966,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Add users in bulk to the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns a list of successes and failures. Successful additions include users already present in the segment.\n- An approved segment rejects edits with status 422.",
+        "description": "Add users in bulk to the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- With full access, returns lists of successful and failed IDs. Successful additions include users already present in the segment.\n- Helpers with manage_own_drafts can submit up to 10,000 integer IDs per request for their own drafts. Success returns 204 with no per-user results. Retrying already-added members does not increase the count twice. Read user_count from the draft summary to check the resulting total.\n- An approved segment rejects edits with 422 for full-access callers. Helpers receive 404 for any segment outside their own drafts, including after approval.",
         "operationId": "addUsersToSegment",
         "parameters": [
           {
@@ -1973,6 +1984,9 @@
         "responses": {
           "200": {
             "description": "Result of adding the users to the segment."
+          },
+          "204": {
+            "description": "Helper's request processed without returning member identifiers"
           },
           "401": {
             "description": "Unauthorized"
@@ -2002,7 +2016,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Remove users in bulk from the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns successes (users successfully removed) and failures (users who were not members of the segment).\n- An approved segment rejects edits with status 422.",
+        "description": "Remove users in bulk from the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- With full access, returns lists of successful and failed IDs (users who were not members).\n- Helpers with manage_own_drafts can submit up to 10,000 integer IDs per request for their own drafts. Success returns 204 with no per-user results. Retrying already-removed members does not decrease the count twice. Read user_count from the draft summary to check the resulting total.\n- An approved segment rejects edits with 422 for full-access callers. Helpers receive 404 for any segment outside their own drafts, including after approval.",
         "operationId": "removeUsersFromSegment",
         "parameters": [
           {
@@ -2020,6 +2034,9 @@
         "responses": {
           "200": {
             "description": "Result of removing the users to the segment."
+          },
+          "204": {
+            "description": "Helper's request processed without returning member identifiers"
           },
           "401": {
             "description": "Unauthorized"

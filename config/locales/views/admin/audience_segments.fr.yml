@@ -2,8 +2,20 @@ fr:
   views:
     admin:
       audience_segments:
+        own_drafts: Mes brouillons d’audience
+        no_drafts: Vous n’avez aucun brouillon d’audience.
+        editor_description: Préparez ce brouillon pour sa vérification par l’équipe. Vous pouvez modifier ses membres jusqu’à son approbation. La liste des membres ne s’affiche pas ici.
+        draft_name: Nom du brouillon
+        save_name: Enregistrer le nom
+        membership: Modifier les membres
+        batch_help: Saisissez jusqu’à %{count} noms d’utilisateur ou identifiants à la fois, séparés par des virgules ou des espaces. Utilisez l’API pour les lots plus importants.
+        add_members_label: Membres à ajouter
+        remove_members_label: Membres à retirer
+        add_members: Ajouter les membres
+        remove_members: Retirer les membres
         new_draft: Nouveau brouillon d’audience
         create_draft: Créer le brouillon
+        draft_author: "Auteur du brouillon : @%{username}"
         draft_notice: Un brouillon ne peut servir au ciblage des e-mails ou des panneaux publicitaires qu’après approbation de la liste des membres.
         initial_members: Créez d’abord le brouillon, puis ajoutez les membres par lots avec l’API des segments.
         back: Tous les segments d’audience

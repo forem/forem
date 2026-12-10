@@ -21,6 +21,7 @@ module Constants
       "Community Leader Level 1" => { name: "community_leader_level_1", resource_type: nil },
       "Community Leader Level 2" => { name: "community_leader_level_2", resource_type: nil },
       "Resource Admin: Article" => { name: "single_resource_admin", resource_type: "Article" },
+      "Resource Admin: AudienceSegment" => { name: "single_resource_admin", resource_type: "AudienceSegment" },
       "Resource Admin: Badge" => { name: "single_resource_admin", resource_type: "Badge" },
       "Resource Admin: BadgeAchievement" => { name: "single_resource_admin", resource_type: "BadgeAchievement" },
       "Resource Admin: Broadcast" => { name: "single_resource_admin", resource_type: "Broadcast" },
@@ -54,6 +55,14 @@ module Constants
     SPECIAL_ROLES = SPECIAL_ROLES_LABELS_TO_WHERE_CLAUSE.keys.freeze
 
     SUPER_ADMIN_ONLY_RESOURCE_TYPES = %w[OrganizationPageManagement OrganizationDirectory SpamReport].freeze
+
+    # Resource Admin roles that only Super Admins can grant, revoke, or edit
+    # sub-permissions for. Includes SUPER_ADMIN_ONLY_RESOURCE_TYPES plus
+    # AudienceSegment (where regular Admins retain global access to segments
+    # themselves, but cannot mint or alter AudienceSegment Admin grants).
+    SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES = (
+      SUPER_ADMIN_ONLY_RESOURCE_TYPES + %w[AudienceSegment]
+    ).freeze
 
     ALL_ROLES_LABELS_TO_WHERE_CLAUSE =
       SPECIAL_ROLES_LABELS_TO_WHERE_CLAUSE.merge(BASE_ROLES_LABELS_TO_WHERE_CLAUSE).freeze

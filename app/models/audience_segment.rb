@@ -1,4 +1,6 @@
 class AudienceSegment < ApplicationRecord
+  resourcify
+
   # enum does not like names that start with "not_"
   enum :type_of, {
     manual: 0, # never matches anyone, used in test factory
@@ -18,6 +20,7 @@ class AudienceSegment < ApplicationRecord
   enum :review_state, { legacy: 0, draft: 1, approved: 2 }
   scope :targetable, -> { where(review_state: %i[legacy approved]) }
 
+  belongs_to :draft_author, class_name: "User", optional: true, inverse_of: :draft_audience_segments
   has_many :segmented_users, dependent: :destroy
   has_many :users, through: :segmented_users
   has_many :emails, dependent: :restrict_with_error

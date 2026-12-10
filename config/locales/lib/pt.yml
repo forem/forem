@@ -345,11 +345,14 @@ pt:
         summary: Subpermissões
         updated: Subpermissões de %{resource} atualizadas para %{username}
       baseline_hints:
+        audience_segment: Uma concessão restrita sem subpermissões não dá acesso a segmentos de público.
         organization_directory: Selecione os campos que este usuário pode editar para qualquer organização.
         spam_report: Nenhuma ação está disponível sem uma permissão selecionada.
         billboard: Sempre permitido mesmo quando restrito — criar e editar rascunhos não aprovados, excluir rascunhos não aprovados e despublicar ou desaprovar billboards ativos.
         survey: O acesso restrito não permite lançar, distribuir ou excluir pesquisas, nem ler respostas.
       clause_descriptions:
+        audience_segment:
+          manage_own_drafts: Crie e edite seus próprios rascunhos manuais sem consultar listas de membros nem aprovar segmentos.
         organization_directory:
           update_categories: Escolher até três categorias no diretório.
           update_priority: Definir a prioridade de ordenação no diretório.
@@ -364,6 +367,8 @@ pt:
           modify_approved: Editar atributos ou excluir billboards que já foram aprovados.
           publish: Colocar billboards no ar para que apareçam aos membros.
       clauses:
+        audience_segment:
+          manage_own_drafts: gerenciar seus próprios rascunhos de segmentos de público
         organization_directory:
           update_categories: Alterar categorias
           update_priority: Alterar prioridade

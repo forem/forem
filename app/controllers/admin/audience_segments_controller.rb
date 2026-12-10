@@ -1,48 +1,58 @@
 module Admin
   class AudienceSegmentsController < Admin::ApplicationController
+    DRAFT_BATCH_LIMIT = 100
+    DRAFT_INPUT_BYTES = 8192
+
     layout "admin"
 
     MEMBERS_PER_PAGE = 25
     MAX_PAGE = 1000
     MEMBER_USER_COLUMNS = %i[id username name email profile_image base_email_eligible].freeze
+    NON_ADMIN_MEMBER_USER_COLUMNS = %i[id username name profile_image base_email_eligible].freeze
     SEGMENT_COUNTS_CACHE_TTL = 5.minutes
 
+    before_action :require_full_access, except: %i[index new create show edit update add_users remove_users]
+    before_action :require_creation_access, only: %i[new create]
+    before_action :check_draft_input, only: %i[create update add_users remove_users]
+    before_action :forbid_user_query_for_non_admins, only: %i[create add_users]
     before_action :set_audience_segment, except: %i[index new create]
+    around_action :with_draft_write_access, only: %i[update]
     before_action :require_reviewable_draft, only: %i[review approve]
     before_action :disallow_modifying_protected_segments,
                   only: %i[edit update destroy add_users remove_user remove_users]
     before_action :require_legacy_membership_editor, only: %i[add_users remove_user remove_users]
     rescue_from ActiveRecord::RecordInvalid, with: :report_segment_error
-    helper_method :drafts_enabled?
+    helper_method :drafts_enabled?, :segment_access, :can_view_member_emails?, :can_access_emails?
 
     def index
-      @audience_segments = AudienceSegment.manual.including_user_counts.order(created_at: :desc)
+      @audience_segments = segment_access.visible_segments.manual.order(created_at: :desc)
 
       if params[:search].present?
         @audience_segments = @audience_segments.where("name ILIKE ?", "%#{params[:search].strip}%")
       end
 
       @audience_segments = @audience_segments.page(params[:page] || 1).per(20)
+      return render :own_drafts unless segment_access.full_access?
+
+      @audience_segments = @audience_segments.including_user_counts
       segment_ids = @audience_segments.map(&:id)
-      @email_counts = if segment_ids.any?
+      @email_counts = if can_access_emails? && segment_ids.any?
                         Email.where(audience_segment_id: segment_ids).group(:audience_segment_id).count
                       else
                         {}
                       end
-      @system_segments = AudienceSegment.system_segments_with_cached_counts
+      @system_segments = current_user.any_admin? ? AudienceSegment.system_segments_with_cached_counts : []
     end
 
     def show
+      return render :draft_editor unless segment_access.full_access?
       return render :review unless @audience_segment.legacy?
 
       @segmented_users_scope = @audience_segment.segmented_users
 
       if params[:search].present?
         search_term = "%#{params[:search].strip.downcase}%"
-        @segmented_users_scope = @segmented_users_scope.joins(:user).where(
-          "LOWER(users.username) LIKE :term OR LOWER(users.name) LIKE :term OR LOWER(users.email) LIKE :term",
-          term: search_term,
-        )
+        @segmented_users_scope = @segmented_users_scope.joins(:user).where(member_search_sql, term: search_term)
       end
 
       page = normalized_page
@@ -56,24 +66,22 @@ module Admin
       preload_member_users(@segmented_users)
       load_segment_summary_counts(page: page)
       @active_user_queries = active_user_queries_options
-      @linked_emails = @audience_segment.emails
-        .select(:id, :subject, :status, :type_of, :audience_segment_id)
-        .order(id: :desc)
-        .load
+      @linked_emails = load_linked_emails
     end
 
     def new
-      @audience_segment = AudienceSegment.new(type_of: :manual)
-      @audience_segment.review_state = :draft if drafts_enabled?
+      @audience_segment = build_segment
+      return render :draft_editor unless segment_access.full_access?
+
       @active_user_queries = active_user_queries_options
     end
 
-    def edit; end
+    def edit
+      render :draft_editor unless segment_access.full_access?
+    end
 
     def create
-      @audience_segment = AudienceSegment.new(audience_segment_params)
-      @audience_segment.type_of = :manual
-      @audience_segment.review_state = :draft if drafts_enabled?
+      @audience_segment = build_segment(audience_segment_params)
       return head :not_found if params[:create_draft].present? && !@audience_segment.draft?
 
       if @audience_segment.draft? && membership_inputs?
@@ -82,13 +90,13 @@ module Admin
       @audience_segment.errors.add(:name, :blank) if @audience_segment.name.blank?
 
       if @audience_segment.errors.empty? && @audience_segment.save
-        process_initial_users if params[:user_identifiers].present? || params[:user_query_id].present?
+        process_initial_users if params[:user_identifiers].present? ||
+          (current_user.any_admin? && params[:user_query_id].present?)
+        log_segment_write unless segment_access.full_access?
         flash[:success] = flash[:success].presence || I18n.t("admin.audience_segments_controller.created")
         redirect_to admin_audience_segment_path(@audience_segment)
       else
-        @active_user_queries = active_user_queries_options
-        flash.now[:danger] = @audience_segment.errors_as_sentence
-        render :new, status: :unprocessable_entity
+        render_invalid_form(:new)
       end
     end
 
@@ -101,16 +109,15 @@ module Admin
 
       if audience_segment_params[:name].blank?
         @audience_segment.errors.add(:name, :blank)
-        flash.now[:danger] = @audience_segment.errors_as_sentence
-        return render :edit, status: :unprocessable_entity
+        return render_invalid_form(:edit)
       end
 
       if @audience_segment.with_edit_lock { @audience_segment.update(audience_segment_params) }
+        log_segment_write unless segment_access.full_access?
         flash[:success] = I18n.t("admin.audience_segments_controller.updated")
         redirect_to admin_audience_segment_path(@audience_segment)
       else
-        flash.now[:danger] = @audience_segment.errors_as_sentence
-        render :edit, status: :unprocessable_entity
+        render_invalid_form(:edit)
       end
     end
 
@@ -141,9 +148,12 @@ module Admin
     end
 
     def add_users
+      return update_draft_members(SegmentedUsers::BulkUpsert) unless segment_access.full_access?
+
       parse_result = SegmentedUsers::UserIdentifierParser.call(
         raw_input: params[:user_identifiers],
-        user_query: params[:user_query_id],
+        user_query: (params[:user_query_id] if current_user.any_admin?),
+        allow_email: can_view_member_emails?,
       )
 
       if parse_result.query_error.present?
@@ -197,6 +207,8 @@ module Admin
     end
 
     def remove_users
+      return update_draft_members(SegmentedUsers::BulkDelete) unless segment_access.full_access?
+
       user_ids = Array(params[:user_ids]).compact_blank
       if user_ids.present?
         result = SegmentedUsers::BulkDelete.call(@audience_segment, user_ids: user_ids)
@@ -215,8 +227,120 @@ module Admin
 
     private
 
+    def authorize_admin
+      authorize AudienceSegment, :access?
+      head :not_acceptable unless segment_access.full_access? || request.format.html?
+    end
+
+    def segment_access
+      policy(AudienceSegment)
+    end
+
+    def can_view_member_emails?
+      current_user.any_admin?
+    end
+
+    def can_access_emails?
+      current_user.administrative_access_to?(resource: Email)
+    end
+
+    def forbid_user_query_for_non_admins
+      return if current_user.any_admin?
+      return unless params[:user_query_id].present? || params.dig(:audience_segment, :user_query_id).present?
+
+      head :forbidden
+    end
+
+    def member_search_sql
+      if can_view_member_emails?
+        "LOWER(users.username) LIKE :term OR LOWER(users.name) LIKE :term OR LOWER(users.email) LIKE :term"
+      else
+        "LOWER(users.username) LIKE :term OR LOWER(users.name) LIKE :term"
+      end
+    end
+
+    def load_linked_emails
+      return [] unless can_access_emails?
+
+      @audience_segment.emails
+        .select(:id, :subject, :status, :type_of, :audience_segment_id)
+        .order(id: :desc)
+        .load
+    end
+
+    def require_full_access
+      head :forbidden unless segment_access.full_access?
+    end
+
+    def require_creation_access
+      head :forbidden unless segment_access.create?
+    end
+
+    def check_draft_input
+      return if segment_access.full_access?
+
+      if %w[create update].include?(action_name)
+        head :forbidden if membership_inputs?
+        return
+      end
+
+      return head :forbidden if %i[user_query_id user_ids user_id].any? { |key| params.key?(key) }
+
+      input = params[:user_identifiers]
+      return if input.is_a?(String) && input.bytesize <= DRAFT_INPUT_BYTES &&
+        input.scan(/[^\s,;]+/).size.between?(1, DRAFT_BATCH_LIMIT)
+
+      head :unprocessable_entity
+    end
+
     def set_audience_segment
-      @audience_segment = AudienceSegment.find(params[:id])
+      @audience_segment = segment_access.visible_segments.find(params[:id])
+    end
+
+    def with_draft_write_access
+      return yield if segment_access.full_access?
+
+      @audience_segment.with_lock do
+        if segment_access.edit_draft?(@audience_segment)
+          yield
+        else
+          head :forbidden
+        end
+      end
+    end
+
+    def update_draft_members(service)
+      parsed = SegmentedUsers::UserIdentifierParser.call(
+        raw_input: params[:user_identifiers],
+        allow_email: false,
+        registered_only: true,
+      )
+      permitted = false
+      @audience_segment.with_lock do
+        permitted = segment_access.edit_draft?(@audience_segment)
+        next unless permitted
+
+        service.call(@audience_segment, user_ids: parsed.valid_user_ids) if parsed.valid_user_ids.any?
+        log_segment_write
+      end
+      return head :forbidden unless permitted
+
+      flash[:success] = I18n.t("admin.audience_segments_controller.membership_processed")
+      redirect_to admin_audience_segment_path(@audience_segment)
+    end
+
+    def log_segment_write
+      Audit::Logger.log(:internal, current_user, {
+                          "action" => "audience_segment_#{action_name}", "audience_segment_id" => @audience_segment.id
+                        })
+    end
+
+    def render_invalid_form(template)
+      flash.now[:danger] = @audience_segment.errors_as_sentence
+      return render :draft_editor, status: :unprocessable_entity unless segment_access.full_access?
+
+      @active_user_queries = active_user_queries_options if template == :new
+      render template, status: :unprocessable_entity
     end
 
     def drafts_enabled?
@@ -234,6 +358,7 @@ module Admin
     end
 
     def require_legacy_membership_editor
+      return unless segment_access.full_access?
       return if @audience_segment.legacy?
 
       flash[:danger] = I18n.t("admin.audience_segments_controller.use_membership_api")
@@ -263,6 +388,13 @@ module Admin
       params.require(:audience_segment).permit(:name)
     end
 
+    def build_segment(attributes = {})
+      segment = AudienceSegment.new(attributes.merge(type_of: :manual))
+      segment.review_state = :draft if drafts_enabled? || !segment_access.full_access?
+      segment.draft_author = current_user unless segment_access.full_access?
+      segment
+    end
+
     def normalized_page
       raw_page = params[:page]
       parsed_page = raw_page.is_a?(String) || raw_page.is_a?(Integer) ? raw_page.to_i : 1
@@ -270,7 +402,7 @@ module Admin
     end
 
     def active_user_queries_options
-      return unless @audience_segment.legacy?
+      return unless current_user.any_admin? && @audience_segment.legacy?
 
       UserQuery.active.select(:id, :name).order(:name).load
     end
@@ -278,10 +410,11 @@ module Admin
     def preload_member_users(segmented_users)
       return if segmented_users.empty?
 
+      columns = can_view_member_emails? ? MEMBER_USER_COLUMNS : NON_ADMIN_MEMBER_USER_COLUMNS
       ActiveRecord::Associations::Preloader.new(
         records: segmented_users,
         associations: :user,
-        scope: User.select(*MEMBER_USER_COLUMNS),
+        scope: User.select(*columns),
       ).call
     end
 
@@ -322,7 +455,8 @@ module Admin
     def process_initial_users
       parse_result = SegmentedUsers::UserIdentifierParser.call(
         raw_input: params[:user_identifiers],
-        user_query: params[:user_query_id],
+        user_query: (params[:user_query_id] if current_user.any_admin?),
+        allow_email: can_view_member_emails?,
       )
 
       if parse_result.valid_users.empty?

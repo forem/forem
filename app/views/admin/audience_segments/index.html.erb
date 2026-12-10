@@ -37,7 +37,9 @@
             <th>Name</th>
             <th>Members</th>
             <th>Created At</th>
-            <th>Emails</th>
+            <% if can_access_emails? %>
+              <th>Emails</th>
+            <% end %>
             <th>Actions</th>
           </tr>
         </thead>
@@ -56,16 +58,18 @@
               <td>
                 <%= segment.created_at.strftime("%Y-%m-%d %H:%M") %>
               </td>
-              <td>
-                <%= (@email_counts || {})[segment.id].to_i %>
-              </td>
+              <% if can_access_emails? %>
+                <td>
+                  <%= (@email_counts || {})[segment.id].to_i %>
+                </td>
+              <% end %>
               <td>
                 <div class="flex gap-2">
                   <%= link_to "View", admin_audience_segment_path(segment), class: "crayons-btn crayons-btn--s" %>
                   <% unless segment.approved? %>
                     <%= link_to "Edit", edit_admin_audience_segment_path(segment), class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
                   <% end %>
-                  <% unless segment.draft? %>
+                  <% if can_access_emails? && !segment.draft? %>
                     <%= link_to "Email", new_admin_email_path(audience_segment_id: segment.id), class: "crayons-btn crayons-btn--primary crayons-btn--s" %>
                   <% end %>
                 </div>
@@ -85,6 +89,7 @@
   <% end %>
 </div>
 
+<% if current_user.any_admin? %>
 <div class="crayons-card p-6">
   <h2 class="crayons-subtitle-2 mb-2">System Automatic Segments</h2>
   <p class="text-sm text-gray-600 mb-4">
@@ -120,3 +125,4 @@
     </table>
   </div>
 </div>
+<% end %>

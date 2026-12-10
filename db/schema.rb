@@ -303,6 +303,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
 
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.bigint "draft_author_id"
     t.bigint "members_count", default: 0, null: false
     t.bigint "membership_revision", default: 0, null: false
     t.string "name"
