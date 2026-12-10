@@ -1,4 +1,6 @@
 class AudienceSegment < ApplicationRecord
+  resourcify
+
   # enum does not like names that start with "not_"
   enum :type_of, {
     manual: 0, # never matches anyone, used in test factory
@@ -15,11 +17,17 @@ class AudienceSegment < ApplicationRecord
     experience5: 11
   }
 
+  enum :review_state, { legacy: 0, draft: 1, approved: 2 }
+  scope :targetable, -> { where(review_state: %i[legacy approved]) }
+
+  belongs_to :draft_author, class_name: "User", optional: true, inverse_of: :draft_audience_segments
   has_many :segmented_users, dependent: :destroy
   has_many :users, through: :segmented_users
   has_many :emails, dependent: :restrict_with_error
 
   validates :name, length: { maximum: 255 }, allow_nil: true
+  validates :name, presence: true, unless: :legacy?
+  validates :type_of, inclusion: { in: %w[manual] }, unless: :legacy?
   validates :name, uniqueness: { case_sensitive: false }, allow_nil: true, if: -> { name.present? }
   validate :name_cannot_be_cleared, if: -> { manual? && persisted? && name_was.present? }
 
@@ -28,6 +36,7 @@ class AudienceSegment < ApplicationRecord
   attr_writer :user_count
 
   after_validation :persist_recently_active_users, unless: :manual?
+  before_destroy :require_empty_draft, unless: :legacy?, prepend: true
   before_destroy :ensure_not_in_use_and_destroyable
   after_commit :expire_system_user_counts_cache, unless: :manual?
 
@@ -70,8 +79,9 @@ class AudienceSegment < ApplicationRecord
   def self.including_user_counts
     select(
       "audience_segments.*, " \
-      "(SELECT COUNT(*) FROM segmented_users " \
-      "WHERE segmented_users.audience_segment_id = audience_segments.id) AS user_count",
+      "CASE WHEN audience_segments.review_state = #{review_states.fetch(:legacy)} " \
+      "THEN (SELECT COUNT(*) FROM segmented_users WHERE segmented_users.audience_segment_id = audience_segments.id) " \
+      "ELSE audience_segments.members_count END AS user_count",
     )
   end
 
@@ -118,6 +128,7 @@ class AudienceSegment < ApplicationRecord
   end
 
   def user_count
+    return members_count unless legacy?
     return @user_count if defined?(@user_count)
 
     @user_count = if has_attribute?(:user_count)
@@ -135,7 +146,44 @@ class AudienceSegment < ApplicationRecord
 
   alias refresh! save!
 
+  def review_token
+    return unless draft?
+
+    Digest::SHA256.hexdigest([id, name, membership_revision].to_json)
+  end
+
+  def approve!(review_token:)
+    with_lock do
+      invalid_review!(:not_draft) unless draft?
+      invalid_review!(:stale_review) unless self.review_token == review_token
+      invalid_review!(:empty_draft) if members_count.zero?
+      approved!
+    end
+  end
+
+  def with_edit_lock
+    return yield if legacy?
+
+    with_lock do
+      invalid_review!(:already_approved) if approved?
+      yield
+    end
+  end
+
   private
+
+  def require_empty_draft
+    lock!
+    return if draft? && members_count.zero?
+
+    errors.add(:base, I18n.t("models.audience_segment.cannot_delete_reviewed_audience"))
+    throw :abort
+  end
+
+  def invalid_review!(reason)
+    errors.add(:base, I18n.t("models.audience_segment.#{reason}"))
+    raise ActiveRecord::RecordInvalid, self
+  end
 
   def ensure_not_in_use_and_destroyable
     unless manual?

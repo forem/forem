@@ -303,7 +303,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
 
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.bigint "draft_author_id"
+    t.bigint "members_count", default: 0, null: false
+    t.bigint "membership_revision", default: 0, null: false
     t.string "name"
+    t.integer "review_state", default: 0, null: false
     t.integer "type_of"
     t.datetime "updated_at", null: false
   end
@@ -1916,6 +1920,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
     t.datetime "created_at", null: false
     t.integer "daily_email_distributions", default: 0
     t.boolean "display_title", default: true
+    t.boolean "draft", default: false, null: false
+    t.bigint "draft_author_id"
     t.integer "emails_sent_count", default: 0, null: false
     t.text "extra_email_context_paragraph"
     t.string "old_old_slug"
@@ -2542,6 +2548,42 @@ NEW.reading_list_document :=
       )
     )
   ), 'D');
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_added_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:insert).
+      for_each(:statement).
+      new_as(:added) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count + batch.size, membership_revision = membership_revision + 1
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM added
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_removed_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:delete).
+      for_each(:statement).
+      old_as(:removed) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count - batch.size, membership_revision = membership_revision + 1
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM removed
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
     SQL_ACTIONS
   end
 

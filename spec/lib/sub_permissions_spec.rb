@@ -141,4 +141,16 @@ RSpec.describe SubPermissions do
       expect(grant_row(user, "Billboard").sub_permissions).to be_nil
     end
   end
+
+  describe ".unrestricted_grant?" do
+    it "is true only when the user holds a NULL sub_permissions grant covering the resource", :aggregate_failures do
+      user.add_role(:single_resource_admin, Billboard)
+      expect(described_class.unrestricted_grant?(user: user, resource: Billboard)).to be(true)
+
+      described_class.update_grant(user: user, resource_type: "Billboard",
+                                   sub_permissions: described_class.build(allow: %w[approve]))
+      expect(described_class.unrestricted_grant?(user: user, resource: Billboard)).to be(false)
+      expect(described_class.unrestricted_grant?(user: create(:user), resource: Billboard)).to be(false)
+    end
+  end
 end

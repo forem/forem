@@ -489,11 +489,11 @@ Forem exposes full REST APIs for managing Billboards, Billboard Campaigns, and A
 ### Authentication & Sub-Permissions
 
 All management endpoints require:
-- Header `api-key: <ADMIN_API_KEY>` (the user associated with the API key must have admin access to `Billboard` via `InternalPolicy`).
+- Header `api-key: <API_KEY>`. Billboard and campaign endpoints require Billboard access; the segments endpoints check the key owner's audience segment permissions.
 - Header `Accept: application/vnd.forem.api-v1+json`
 - Header `Content-Type: application/json` (for `POST` / `PUT`)
 
-Every write action is recorded in `AuditLog` (`Audit::Logger.log(:admin_api, ...)`).
+Billboard and campaign writes, audience approvals, and restricted helpers’ audience writes are recorded in `AuditLog` (`Audit::Logger.log(:admin_api, ...)`).
 
 #### Granular Sub-Permissions (`BillboardPolicy` & `BillboardCampaignPolicy`)
 If an API key belongs to a **restricted Billboard admin** (rather than an unrestricted admin / super admin), specific mutations require sub-permission clauses on `Billboard`:
@@ -578,6 +578,10 @@ Accepts `{ body_markdown, minimized_body_markdown, placement_area, render_mode }
 Manage manual audience segments before referencing `audience_segment_id` on a billboard:
 - `GET /api/segments`, `GET /api/segments/:id`, `POST /api/segments`, `DELETE /api/segments/:id`
 - `GET /api/segments/:id/users`, `PUT /api/segments/:id/add_users`, `PUT /api/segments/:id/remove_users`
+
+Super Admins can grant **AudienceSegment Admin** in Admin → Permissions (full access to manual segments without site-wide user emails, system segments, or saved `UserQuery` execution). To delegate draft preparation without roster visibility, give the helper account **AudienceSegment Admin → Restricted → Manage your own audience drafts**. The grant applies to the account, not to an individual API key. Creating a named manual draft requires the `audience_segment_drafts` flag. The helper can list its own drafts and submit membership changes through the API in batches of up to 10,000 user IDs. Admin accepts up to 100 usernames or user IDs per batch (email addresses are not accepted). Both surfaces show the stored member count so the helper can check the total after retrying a batch; neither displays the roster.
+
+The permission does not grant access to member lists, approval, deletion, or campaign targeting. Once staff approve a draft, the helper can no longer see or edit it. Removing the sub-permission also removes access to existing drafts.
 
 ---
 

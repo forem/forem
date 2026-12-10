@@ -20,8 +20,11 @@ module SubPermissions
   }.freeze
 
   CLAUSES = {
+    "AudienceSegment" => %w[manage_own_drafts].freeze,
     "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
-    "Billboard" => %w[approve publish modify_approved].freeze
+    "Billboard" => %w[approve publish modify_approved].freeze,
+    "Survey" => %w[manage_own_drafts].freeze,
+    "SpamReport" => %w[submit].freeze
   }.freeze
 
   Result = Struct.new(:success?, :errors, keyword_init: true)
@@ -73,6 +76,10 @@ module SubPermissions
 
     UserRole.where(user_id: user.id, role_id: roles.select(:id))
       .pluck(Arel.sql("users_roles.sub_permissions IS NULL"), :sub_permissions)
+  end
+
+  def self.unrestricted_grant?(user:, resource:)
+    grants_for(user: user, resource: resource).any?(&:first)
   end
 
   def self.grants_allow?(user:, resource:, clauses:)
