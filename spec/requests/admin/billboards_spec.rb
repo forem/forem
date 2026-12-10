@@ -210,6 +210,17 @@ RSpec.describe "/admin/customization/billboards" do
     describe "PUT /admin/customization/billboards" do
       let!(:billboard) { create(:billboard, approved: false, organization: nil) }
 
+      it "keeps the previous audience when a draft is submitted" do
+        segment = create(:audience_segment)
+        draft = create(:audience_segment, review_state: :draft)
+        billboard.update!(audience_segment: segment)
+
+        put admin_billboard_path(billboard), params: { audience_segment_id: draft.id }
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(billboard.reload.audience_segment_id).to eq(segment.id)
+        expect(response.body).not_to include("All users")
+      end
+
       it "updates campaign assignment, approval, priority, and special behavior", :aggregate_failures do
         campaign = BillboardCampaign.create!(name: "Launch")
         billboard.update!(billboard_campaign: campaign, max_clicks_count: 10)

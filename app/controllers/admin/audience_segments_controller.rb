@@ -7,8 +7,13 @@ module Admin
     MEMBER_USER_COLUMNS = %i[id username name email profile_image base_email_eligible].freeze
     SEGMENT_COUNTS_CACHE_TTL = 5.minutes
 
-    before_action :set_audience_segment, only: %i[show edit update destroy add_users remove_user remove_users]
-    before_action :disallow_modifying_system_segments, only: %i[edit update destroy add_users remove_user remove_users]
+    before_action :set_audience_segment, except: %i[index new create]
+    before_action :require_reviewable_draft, only: %i[review approve]
+    before_action :disallow_modifying_protected_segments,
+                  only: %i[edit update destroy add_users remove_user remove_users]
+    before_action :require_legacy_membership_editor, only: %i[add_users remove_user remove_users]
+    rescue_from ActiveRecord::RecordInvalid, with: :report_segment_error
+    helper_method :drafts_enabled?
 
     def index
       @audience_segments = AudienceSegment.manual.including_user_counts.order(created_at: :desc)
@@ -28,6 +33,8 @@ module Admin
     end
 
     def show
+      return render :review unless @audience_segment.legacy?
+
       @segmented_users_scope = @audience_segment.segmented_users
 
       if params[:search].present?
@@ -57,6 +64,7 @@ module Admin
 
     def new
       @audience_segment = AudienceSegment.new(type_of: :manual)
+      @audience_segment.review_state = :draft if drafts_enabled?
       @active_user_queries = active_user_queries_options
     end
 
@@ -65,15 +73,15 @@ module Admin
     def create
       @audience_segment = AudienceSegment.new(audience_segment_params)
       @audience_segment.type_of = :manual
+      @audience_segment.review_state = :draft if drafts_enabled?
+      return head :not_found if params[:create_draft].present? && !@audience_segment.draft?
 
-      if @audience_segment.name.blank?
-        @active_user_queries = active_user_queries_options
-        @audience_segment.errors.add(:name, :blank)
-        flash.now[:danger] = @audience_segment.errors_as_sentence
-        return render :new, status: :unprocessable_entity
+      if @audience_segment.draft? && membership_inputs?
+        @audience_segment.errors.add(:base, I18n.t("admin.audience_segments_controller.use_membership_api"))
       end
+      @audience_segment.errors.add(:name, :blank) if @audience_segment.name.blank?
 
-      if @audience_segment.save
+      if @audience_segment.errors.empty? && @audience_segment.save
         process_initial_users if params[:user_identifiers].present? || params[:user_query_id].present?
         flash[:success] = flash[:success].presence || I18n.t("admin.audience_segments_controller.created")
         redirect_to admin_audience_segment_path(@audience_segment)
@@ -85,13 +93,19 @@ module Admin
     end
 
     def update
+      if @audience_segment.draft? && membership_inputs?
+        @audience_segment.errors.add(:base, I18n.t("admin.audience_segments_controller.use_membership_api"))
+        flash.now[:danger] = @audience_segment.errors_as_sentence
+        return render :edit, status: :unprocessable_entity
+      end
+
       if audience_segment_params[:name].blank?
         @audience_segment.errors.add(:name, :blank)
         flash.now[:danger] = @audience_segment.errors_as_sentence
         return render :edit, status: :unprocessable_entity
       end
 
-      if @audience_segment.update(audience_segment_params)
+      if @audience_segment.with_edit_lock { @audience_segment.update(audience_segment_params) }
         flash[:success] = I18n.t("admin.audience_segments_controller.updated")
         redirect_to admin_audience_segment_path(@audience_segment)
       else
@@ -101,7 +115,7 @@ module Admin
     end
 
     def destroy
-      if @audience_segment.destroy
+      if @audience_segment.with_edit_lock { @audience_segment.destroy }
         expire_segment_counts_cache(@audience_segment)
         flash[:success] = I18n.t("admin.audience_segments_controller.deleted")
         redirect_to admin_audience_segments_path
@@ -110,6 +124,20 @@ module Admin
           I18n.t("admin.audience_segments_controller.cannot_delete_in_use")
         redirect_to admin_audience_segment_path(@audience_segment)
       end
+    end
+
+    def review; end
+
+    def approve
+      AudienceSegment.transaction do
+        @audience_segment.approve!(review_token: params[:review_token])
+        Audit::Logger.log(:internal, current_user, {
+                            "action" => "audience_segment_approve",
+                            "audience_segment_id" => @audience_segment.id
+                          })
+      end
+      flash[:success] = I18n.t("admin.audience_segments_controller.approved")
+      redirect_to admin_audience_segment_path(@audience_segment)
     end
 
     def add_users
@@ -191,7 +219,40 @@ module Admin
       @audience_segment = AudienceSegment.find(params[:id])
     end
 
-    def disallow_modifying_system_segments
+    def drafts_enabled?
+      FeatureFlag.enabled?(:audience_segment_drafts)
+    end
+
+    def require_reviewable_draft
+      head :not_found unless drafts_enabled? && @audience_segment.manual? && @audience_segment.draft?
+    end
+
+    def membership_inputs?
+      %i[user_ids user_id user_identifiers user_query_id].any? do |key|
+        params.key?(key) || params[:audience_segment]&.key?(key)
+      end
+    end
+
+    def require_legacy_membership_editor
+      return if @audience_segment.legacy?
+
+      flash[:danger] = I18n.t("admin.audience_segments_controller.use_membership_api")
+      redirect_to admin_audience_segment_path(@audience_segment)
+    end
+
+    def report_segment_error(exception)
+      raise exception unless exception.record.is_a?(AudienceSegment)
+
+      flash[:danger] = exception.record.errors_as_sentence
+      redirect_to admin_audience_segment_path(@audience_segment)
+    end
+
+    def disallow_modifying_protected_segments
+      if @audience_segment.approved?
+        flash[:danger] = I18n.t("models.audience_segment.already_approved")
+        return redirect_to admin_audience_segment_path(@audience_segment)
+      end
+
       return if @audience_segment.manual?
 
       flash[:danger] = I18n.t("admin.audience_segments_controller.system_segment_protected")
@@ -209,6 +270,8 @@ module Admin
     end
 
     def active_user_queries_options
+      return unless @audience_segment.legacy?
+
       UserQuery.active.select(:id, :name).order(:name).load
     end
 

@@ -1,6 +1,10 @@
 module Admin
   class BillboardsController < Admin::ApplicationController
+    include AudienceSegmentSelection
+
     layout "admin"
+
+    before_action(only: %i[create update]) { check_requested_audience(billboard_params[:audience_segment_id]) }
 
     INDEX_COLUMNS = %i[
       id name placement_area display_to type_of published approved priority weight

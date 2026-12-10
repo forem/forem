@@ -104,6 +104,7 @@ Rails.application.routes.draw do
         resources :billboard_campaigns, only: %i[index show create update]
 
         resources :segments, controller: "audience_segments", only: %i[index show create destroy] do
+          put "approve", on: :member
           get "users", on: :member
           put "add_users", on: :member
           put "remove_users", on: :member

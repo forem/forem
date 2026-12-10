@@ -1692,14 +1692,56 @@
         "tags": [
           "segments"
         ],
-        "description": "Create a new manually managed audience segment.\n\n### Usage Guidance:\n- Used by administrators to define a new target cohort group.\n- Users can be added or removed in bulk later via segment member endpoints.",
+        "description": "Omit the body to create a nameless legacy manual segment. With the audience_segment_drafts feature enabled, administrators can instead create a named draft. Drafts cannot target billboards or email. Add members in batches of up to 10,000, review the draft summary, then explicitly approve it.",
         "operationId": "createSegment",
+        "parameters": [
+
+        ],
         "responses": {
           "201": {
-            "description": "A manually managed audience segment"
+            "description": "A manually managed audience segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Segment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Draft creation is disabled"
+          },
+          "422": {
+            "description": "Invalid name or review state"
           },
           "401": {
             "description": "Unauthorized"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_state",
+                  "name"
+                ],
+                "properties": {
+                  "review_state": {
+                    "type": "string",
+                    "enum": [
+                      "draft"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1710,7 +1752,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Retrieve details of a single manually-managed audience segment specified by ID.\n\n### Integration Tip:\n- Includes segment type (`manual`), configuration, and metadata.\n- Automatic/system-generated segments cannot be queried or updated via this endpoint.",
+        "description": "Retrieve segment metadata, including the exact member count. For drafts and approved segments, this summary does not enumerate or count roster rows. A draft also includes a review_token: save it before optionally inspecting individual members via the paginated /api/segments/{id}/users endpoint. Submit the same token for approval. Automatic segments are not returned.",
         "operationId": "getSegment",
         "parameters": [
           {
@@ -1731,10 +1773,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "items": {
-                    "$ref": "#/components/schemas/Segment"
-                  }
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Segment"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "review_token": {
+                          "type": "string",
+                          "description": "Opaque draft roster review token, returned only for drafts."
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -1752,7 +1804,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Delete an audience segment specified by ID.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.",
+        "description": "Delete an audience segment specified by ID.\n\n### Constraints:\n- Audience segments cannot be deleted if they are currently assigned to any active or pending Billboards.\n- Only empty drafts can be deleted. First remove members in batches of up to 10,000 via remove_users. Approved segments cannot be deleted.",
         "operationId": "deleteSegment",
         "parameters": [
           {
@@ -1778,8 +1830,72 @@
             "description": "Audience Segment Not Found"
           },
           "409": {
-            "description": "Audience segment could not be deleted"
+            "description": "Audience segment in use, or draft still has members"
+          },
+          "422": {
+            "description": "Approved segments cannot be deleted"
           }
+        }
+      }
+    },
+    "/api/segments/{id}/approve": {
+      "put": {
+        "summary": "Approve a reviewed manual audience segment",
+        "tags": [
+          "segments"
+        ],
+        "description": "An administrator can approve a named, nonempty draft while audience_segment_drafts is enabled. Review the draft summary and, if needed, inspect pages of members. Submit the token from that summary to approve the same revision without scanning the roster. A stale token requires a fresh review. The token identifies the reviewed revision; it does not grant approval permission or prove a human reviewed every member. Approved segments are available for targeting and their membership cannot be edited.",
+        "operationId": "approveSegment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The approved audience segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Segment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Approval is disabled or manual segment not found"
+          },
+          "422": {
+            "description": "Not an approvable draft, or review token missing or stale"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
         }
       }
     },
@@ -1802,6 +1918,9 @@
               "format": "int32",
               "minimum": 1
             }
+          },
+          {
+            "$ref": "#/components/parameters/pageParam"
           },
           {
             "$ref": "#/components/parameters/perPageParam30to1000"
@@ -1836,7 +1955,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Add users in bulk to the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns a list of successes and failures. Successful additions include users already present in the segment.",
+        "description": "Add users in bulk to the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns a list of successes and failures. Successful additions include users already present in the segment.\n- An approved segment rejects edits with status 422.",
         "operationId": "addUsersToSegment",
         "parameters": [
           {
@@ -1883,7 +2002,7 @@
         "tags": [
           "segments"
         ],
-        "description": "Remove users in bulk from the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns successes (users successfully removed) and failures (users who were not members of the segment).",
+        "description": "Remove users in bulk from the specified manual audience segment.\n\n### Bulk Update Behavior:\n- Accepts a JSON array of `user_ids` in the request body.\n- Returns successes (users successfully removed) and failures (users who were not members of the segment).\n- An approved segment rejects edits with status 422.",
         "operationId": "removeUsersFromSegment",
         "parameters": [
           {
@@ -2563,7 +2682,7 @@
         "tags": [
           "billboards"
         ],
-        "description": "Update an existing billboard's configurations.  Successful writes log `api_billboard_update` with the actor and target ids in the admin API audit log.\n\n        ### Integration Guidance:\n        - Allows changing placement area, geolocations, target segments, or text copy.\n        - Updating an active billboard takes effect instantly in the layout delivery cache.\n\n        ### Restricted Billboard admins:\n        A Billboard admin whose grant has restricted sub-permissions gets a 403 naming what is missing when the\n        update would approve or publish the billboard, or change one that is already approved, without the\n        matching sub-permission (`approve`, `publish` or `modify_approved`). Unpublishing or unapproving a\n        billboard never needs a sub-permission.",
+        "description": "Update an existing billboard's configurations.  Successful writes log `api_billboard_update` with the actor and target ids in the admin API audit log.\n\n        ### Integration Guidance:\n        - Allows changing placement area, geolocations, target segments, or text copy.\n        - A draft audience segment ID is rejected; the previous audience is preserved.\n        - Updating an active billboard takes effect instantly in the layout delivery cache.\n\n        ### Restricted Billboard admins:\n        A Billboard admin whose grant has restricted sub-permissions gets a 403 naming what is missing when the\n        update would approve or publish the billboard, or change one that is already approved, without the\n        matching sub-permission (`approve`, `publish` or `modify_approved`). Unpublishing or unapproving a\n        billboard never needs a sub-permission.",
         "parameters": [
           {
             "name": "id",
@@ -2597,6 +2716,9 @@
           },
           "404": {
             "description": "not found"
+          },
+          "422": {
+            "description": "audience segment unavailable"
           },
           "401": {
             "description": "unauthorized"
@@ -9486,7 +9608,7 @@
           },
           "audience_segment_id": {
             "type": "integer",
-            "description": "Specifies a specific audience segment who will see this billboard"
+            "description": "ID of an existing segment available for targeting. Draft segments are not accepted."
           },
           "audience_segment_type": {
             "type": "string",
@@ -9621,6 +9743,19 @@
             ],
             "default": "manual",
             "description": "Marks the segment as manually managed (other types are internal)"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "review_state": {
+            "type": "string",
+            "enum": [
+              "legacy",
+              "draft",
+              "approved"
+            ],
+            "description": "Drafts cannot be used for targeting. Approved segments are read-only."
           },
           "user_count": {
             "type": "integer",
