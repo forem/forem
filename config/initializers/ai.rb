@@ -1,1 +1,1 @@
-::AI_AVAILABLE = ENV["GEMINI_API_KEY"].present?
+AI_AVAILABLE = ENV["OPENROUTER_API_KEY"].present? || ENV["GEMINI_API_KEY"].present?

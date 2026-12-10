@@ -97,7 +97,7 @@ RSpec.describe Ai::SpamEscalationCheck do
       expect(requests.first[:questions].keys).to eq(%i[spam offplatform_contact offtopic_promotion phishing])
     end
 
-    it "does not escalate when the TypeSafe API fails" do
+    it "does not escalate when the Jev call fails" do
       client = instance_double(Ai::TypeSafe::Client)
       allow(Ai::TypeSafe::Client).to receive(:new).and_return(client)
       allow(client).to receive(:evaluate).and_raise(Ai::TypeSafe::Client::Error.new("boom", status_code: 400))
@@ -108,7 +108,7 @@ RSpec.describe Ai::SpamEscalationCheck do
     it "logs the call to AiAudit under this check" do
       allow(Ai::TypeSafe::Client).to receive(:post).and_return(
         instance_double(HTTParty::Response, success?: true, code: 200, parsed_response: {
-                          "model" => "jev-1.13.0",
+                          "model" => "typesafe/jev-1.14-20261014",
                           "answers" => { "spam" => { "type" => "noul", "noul" => 0.1 },
                                          "offplatform_contact" => { "type" => "noul", "noul" => 0.1 } },
                           "usage" => { "input_tokens" => 42, "output_tokens" => 0 }
@@ -116,31 +116,31 @@ RSpec.describe Ai::SpamEscalationCheck do
       )
 
       expect { check.escalate? }.to change(AiAudit, :count).by(1)
-      expect(AiAudit.last).to have_attributes(ai_model: "jev-1.13.0", wrapper_object_class: described_class.name,
+      expect(AiAudit.last).to have_attributes(ai_model: "typesafe/jev-1.14-20261014",
+                                              wrapper_object_class: described_class.name,
                                               wrapper_object_version: described_class::VERSION,
                                               affected_content: article, prompt_token_count: 42)
     end
   end
 
-  it "escalates via Gemini Decision using GEMINI_API_KEY without needing a TypeSafe key" do
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
+  it "escalates via Gemini Decision" do
     enable_gemini_decision_for(:spam_escalation)
     stub_gemini_decision(offplatform_contact: 0.5)
 
     expect(check.escalate?).to be(true)
   end
 
-  it "does not escalate or call Jev when :spam_escalation is off, even with a TypeSafe key" do
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", "test-typesafe-key")
+  it "does not escalate or call Jev when :spam_escalation is off, even with an OpenRouter key" do
+    stub_const("Ai::Base::DEFAULT_KEY", "test-openrouter-key")
     allow(Ai::TypeSafe::Client).to receive(:new)
 
     expect(check.escalate?).to be(false)
     expect(Ai::TypeSafe::Client).not_to have_received(:new)
   end
 
-  it "does not escalate when Jev is selected but the TypeSafe key is missing" do
+  it "does not escalate when Jev is selected but the OpenRouter key is missing" do
     enable_jev_for(:spam_escalation)
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", nil)
+    stub_const("Ai::Base::DEFAULT_KEY", nil)
     allow(Ai::TypeSafe::Client).to receive(:new)
 
     expect(check.escalate?).to be(false)
