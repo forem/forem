@@ -1,0 +1,76 @@
+app/controllers/admin/audience_segments_controller.rb
+  h_f968154a99632d 11,17,19,25,39,44,55,69,93-94,155-156,239-270,313-327,405,413,417,458-459
+app/controllers/admin/permissions_controller.rb
+  h_f968154a99632d 5
+app/controllers/api/v1/audience_segments_controller.rb
+  h_f968154a99632d 6,36,99,117,120-126,128,133,151-154
+app/helpers/admin/permissions_helper.rb
+  h_f968154a99632d 14,146
+app/lib/constants/role.rb
+  h_f968154a99632d 59-66
+app/models/audience_segment.rb
+  h_f968154a99632d 23
+app/models/user.rb
+  h_f968154a99632d 115-116
+app/policies/audience_segment_policy.rb
+  h_f968154a99632d 5,19-20
+app/policies/role_policy.rb
+  h_f968154a99632d 15
+app/services/segmented_users/bulk_upsert.rb
+  h_f968154a99632d 7-8,12-13,15,32-33,43
+app/services/segmented_users/user_identifier_parser.rb
+  h_f968154a99632d 6-7,29-35,38,41-42,80-84,120-121,123,134-135,141,145,150-151,153
+app/views/admin/audience_segments/_form.html.erb
+  h_f968154a99632d 30-34,36-40
+app/views/admin/audience_segments/draft_editor.html.erb
+  h_f968154a99632d 2
+app/views/admin/audience_segments/index.html.erb
+  h_f968154a99632d 40-42,61-65,72,92,128
+app/views/admin/audience_segments/own_drafts.html.erb
+  h_f968154a99632d 1
+app/views/admin/audience_segments/review.html.erb
+  h_f968154a99632d 12-16,50
+app/views/admin/audience_segments/show.html.erb
+  h_f968154a99632d 16-18,24,33-38,60-64,66-70,113-115,139-141
+config/locales/views/admin/audience_segments.en.yml
+  h_f968154a99632d 11,18
+config/locales/views/admin/audience_segments.fr.yml
+  h_f968154a99632d 11,18
+config/locales/views/admin/audience_segments.pt.yml
+  h_f968154a99632d 11,18
+config/locales/views/admin/en.yml
+  h_f968154a99632d 325,508
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 317,499
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 56,75
+docs/billboards.md
+  h_f968154a99632d 582
+spec/helpers/admin/permissions_helper_spec.rb
+  h_f968154a99632d 12-13,24-25,62-63,73,79-81
+spec/policies/audience_segment_policy_spec.rb
+  h_f968154a99632d 8,10-22,24-25
+spec/policies/role_policy_spec.rb
+  h_f968154a99632d 20
+spec/requests/admin/audience_segment_draft_access_spec.rb
+  h_f968154a99632d 162-252
+spec/requests/admin/permissions_spec.rb
+  h_f968154a99632d 303-305,310,318-326,573
+spec/requests/api/v1/audience_segments_spec.rb
+  h_f968154a99632d 113-115,179,188-195,228,232-235,238,241,278-309
+spec/services/segmented_users/user_identifier_parser_spec.rb
+  h_f968154a99632d 95-121
+spec/services/users/delete_spec.rb
+  h_f968154a99632d 243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "00515c4ddb56b387213ef19bde1ad41165eea437",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
