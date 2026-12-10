@@ -159,8 +159,9 @@ RSpec.describe "RedisStore session loading with session_options[:skip]" do
     expect(response).to have_http_status(:ok)
     expect(request.session_options[:skip]).to be(true)
     expect(Ga::TrackEventWorker).to have_received(:perform_async).with(
-      kind_of(String),
-      hash_including("user_id" => user.id),
+      /\A\d+\.\d+\z/,
+      hash_including("page_location" => "https://localhost/example", "session_id" => /\A\d+\z/),
+      hash_including("user_id" => user.id.to_s),
     )
   end
 
