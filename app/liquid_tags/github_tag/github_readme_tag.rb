@@ -36,6 +36,7 @@ class GithubTag
       sanitized_input = input.gsub(GITHUB_DOMAIN_REGEXP, "")
 
       path, *options = sanitized_input.split
+      raise_error if path.nil?
 
       validate_options!(*options)
 

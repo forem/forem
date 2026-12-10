@@ -1,7 +1,35 @@
 require "rails_helper"
 
 RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
+  let(:default_user) { create(:user) }
+
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super(name, *traits, **lightweight_factory_options(name, options))
+  end
+
+  def lightweight_factory_options(name, options)
+    case name
+    when :article
+      defaults = { with_main_image: false }
+      defaults[:user] = default_user unless options.key?(:user_id)
+      defaults[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags)
+      defaults.merge(options)
+    when :published_article
+      defaults = { tag_list: "" }
+      defaults[:user] = default_user unless options.key?(:user_id)
+      defaults.merge(options)
+    when :billboard
+      options.key?(:organization_id) ? options : { organization: nil }.merge(options)
+    when :comment
+      options.key?(:user_id) ? options : { user: default_user }.merge(options)
+    else
+      options
+    end
+  end
 
   describe ".schedule_for_engagement" do
     let(:memory_cache) { ActiveSupport::Cache::MemoryStore.new }
@@ -11,15 +39,13 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       allow(described_class).to receive(:perform_in)
     end
 
-    it "returns false and enqueues nothing when the article has no dependent embeds" do
+    it "ignores articles without embeds, then uses a 15-second priority debounce window for active Billboards, " \
+       "coalesces bursts, and holds the reservation until perform starts", :aggregate_failures do
       article = create(:article)
 
       expect(described_class.schedule_for_engagement(article.id)).to be(false)
       expect(described_class).not_to have_received(:perform_in)
-    end
 
-    it "uses a 15-second priority debounce window for active Billboards and coalesces bursts" do
-      article = create(:article)
       billboard = create(
         :billboard,
         approved: true,
@@ -35,9 +61,25 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       expect(described_class).to have_received(:perform_in)
         .with(described_class::BILLBOARD_ENGAGEMENT_DEBOUNCE, article.id)
         .once
+
+      # 25s later (> 15s delay), Sidekiq hasn't executed perform yet: must NOT reschedule and starve
+      Timecop.travel(25.seconds.from_now) do
+        expect(described_class.schedule_for_engagement(article.id)).to be(false)
+      end
+      expect(described_class).to have_received(:perform_in).once
+
+      # Once perform actually runs, the reservation clears so subsequent engagement can schedule
+      Timecop.travel(26.seconds.from_now) do
+        described_class.new.perform(article.id)
+        expect(described_class.schedule_for_engagement(article.id)).to be(true)
+      end
+      expect(described_class).to have_received(:perform_in)
+        .with(described_class::BILLBOARD_ENGAGEMENT_DEBOUNCE, article.id)
+        .twice
     end
 
-    it "uses a 60-second debounce window for non-billboard embeds and resets the window once perform runs" do
+    it "uses a 60-second debounce for fresh non-billboard embeds, scales exponentially by age, " \
+       "and applies a post-refresh cooldown on archive content", :aggregate_failures do
       target = create(:article)
       holder = create(:published_article, title: "Holder Post", body_markdown: "Check out:\n{% link #{target.path} %}")
       SyncLiquidEmbedReferencesWorker.new.perform("Article", holder.id)
@@ -54,22 +96,15 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       expect(described_class).to have_received(:perform_in)
         .with(described_class::DEFAULT_ENGAGEMENT_DEBOUNCE, target.id)
         .twice
-    end
 
-    it "scales debounce exponentially by embedder age for < 24h content" do
-      target = create(:article)
-      holder = create(:published_article, title: "Two Hour Holder", body_markdown: "{% link #{target.path} %}")
+      memory_cache.clear
       holder.update_columns(published_at: 2.hours.ago, created_at: 2.hours.ago)
       SyncLiquidEmbedReferencesWorker.new.perform("Article", holder.id)
-
       expect(described_class.schedule_for_engagement(target.id)).to be(true)
       expect(described_class).to have_received(:perform_in).with(4.minutes, target.id).once
-    end
 
-    it "applies an exponential post-refresh cooldown on older content to avoid sending to Sidekiq at all" do
-      target = create(:article)
+      memory_cache.clear
       target.update_columns(published_at: 200.days.ago, created_at: 200.days.ago)
-      holder = create(:published_article, title: "Archive Holder", body_markdown: "{% link #{target.path} %}")
       holder.update_columns(published_at: 200.days.ago, created_at: 200.days.ago)
       SyncLiquidEmbedReferencesWorker.new.perform("Article", holder.id)
 
@@ -87,40 +122,17 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       Timecop.travel(48.hours.from_now) do
         expect(described_class.schedule_for_engagement(target.id)).to be(false)
       end
-      expect(described_class).to have_received(:perform_in).once
+      expect(described_class).to have_received(:perform_in)
+        .with(described_class::COLD_COALESCE_WINDOW, target.id)
+        .once
 
       # After the 72-hour cooldown expires, a new engagement event can schedule again
       Timecop.travel(73.hours.from_now) do
         expect(described_class.schedule_for_engagement(target.id)).to be(true)
       end
-      expect(described_class).to have_received(:perform_in).twice
-    end
-
-    it "keeps the debounce reservation until perform starts even if poller/queue latency exceeds delay" do
-      article = create(:article)
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        render_mode: :forem_markdown,
-        body_markdown: "{% link #{article.path} %}",
-      )
-      SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
-
-      expect(described_class.schedule_for_engagement(article.id)).to be(true)
-
-      # 25s later (> 15s delay), Sidekiq hasn't executed perform yet: must NOT reschedule and starve
-      Timecop.travel(25.seconds.from_now) do
-        expect(described_class.schedule_for_engagement(article.id)).to be(false)
-      end
-      expect(described_class).to have_received(:perform_in).once
-
-      # Once perform actually runs, the reservation clears so subsequent engagement can schedule
-      Timecop.travel(26.seconds.from_now) do
-        described_class.new.perform(article.id)
-        expect(described_class.schedule_for_engagement(article.id)).to be(true)
-      end
-      expect(described_class).to have_received(:perform_in).twice
+      expect(described_class).to have_received(:perform_in)
+        .with(described_class::COLD_COALESCE_WINDOW, target.id)
+        .twice
     end
 
     it "isolates structural and engagement lock_args and uses log conflict strategy on engagement pushes" do
@@ -230,7 +242,11 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
         title: "Holder Post",
         body_markdown: "Post embed:\n{% link #{article.path} %}",
       )
-      holder_comment = create(:comment, body_markdown: "Comment embed:\n{% link #{article.path} %}")
+      holder_comment = create(
+        :comment,
+        commentable: holder_article,
+        body_markdown: "Comment embed:\n{% link #{article.path} %}",
+      )
 
       SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
       SyncLiquidEmbedReferencesWorker.new.perform("Article", holder_article.id)
@@ -343,7 +359,7 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
         body_markdown: "{% link #{target.path} %}",
       )
       broken_page = create(:page, body_markdown: "{% link #{target.path} %}")
-      healthy_comment = create(:comment, body_markdown: "{% link #{target.path} %}")
+      healthy_comment = create(:comment, commentable: target, body_markdown: "{% link #{target.path} %}")
 
       SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
       SyncLiquidEmbedReferencesWorker.new.perform("Page", broken_page.id)

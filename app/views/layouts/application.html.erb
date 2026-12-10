@@ -204,7 +204,7 @@
 </div>
 <% unless internal_navigation? %>
   <% unless embedded_view? %>
-    <% cache("footer-and-signup-modal-#{user_signed_in?}-#{ForemInstance.deployed_at}-#{formatted_admin_action_taken_at}-#{request.host}-#{RequestStore.store[:subforem_id]}", expires_in: 24.hours) do %>
+    <% memory_first_fragment_cache("footer-and-signup-modal-#{user_signed_in?}-#{ForemInstance.deployed_at}-#{formatted_admin_action_taken_at}-#{request.host}-#{RequestStore.store[:subforem_id]}", redis_expires_in: 24.hours) do %>
       <%= render "layouts/footer" %>
       <%= render "layouts/signup_modal" unless user_signed_in? %>
       <div id="cookie-consent"></div>

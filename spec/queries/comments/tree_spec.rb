@@ -15,7 +15,7 @@ RSpec.describe Comments::Tree do
       expect(comments).to eq(comment => { child_comment => {} }, other_comment => {})
 
       root_comment = comments.keys.first
-      expect(root_comment.user.association(:roles)).to be_loaded
+      expect(root_comment.user.association(:roles)).not_to be_loaded
       expect(root_comment.user.association(:profile)).to be_loaded
       expect(root_comment.user.association(:setting)).to be_loaded
       expect(root_comment.user.association(:organization_memberships)).not_to be_loaded
@@ -137,12 +137,12 @@ RSpec.describe Comments::Tree do
       expect(included_root.association(:user)).to be_loaded
       expect(included_root.user.association(:profile)).to be_loaded
       expect(included_root.user.association(:setting)).to be_loaded
-      expect(included_root.user.association(:roles)).to be_loaded
+      expect(included_root.user.association(:roles)).not_to be_loaded
       expect(included_root.user.association(:organization_memberships)).not_to be_loaded
       expect(retained_child.association(:user)).to be_loaded
       expect(retained_child.user.association(:profile)).to be_loaded
       expect(retained_child.user.association(:setting)).to be_loaded
-      expect(retained_child.user.association(:roles)).to be_loaded
+      expect(retained_child.user.association(:roles)).not_to be_loaded
       expect(retained_child.user.association(:organization_memberships)).not_to be_loaded
       expect(excluded_root.association(:user)).not_to be_loaded
       expect(excluded_child.association(:user)).not_to be_loaded
@@ -224,10 +224,41 @@ RSpec.describe Comments::Tree do
       root_comment = tree.keys.first
 
       expect(root_comment.association(:user)).to be_loaded
-      expect(root_comment.user.association(:roles)).to be_loaded
+      expect(root_comment.user.association(:roles)).not_to be_loaded
       expect(root_comment.user.association(:profile)).to be_loaded
       expect(root_comment.user.association(:setting)).to be_loaded
       expect(root_comment.user.association(:organization_memberships)).not_to be_loaded
+    end
+
+    it "preloads cached_role_names from cache without querying roles and batches cache misses", :aggregate_failures do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      subscriber = create(:user, profile_image: nil)
+      subscriber.add_role(:base_subscriber)
+      sub_comment = create(:comment, commentable: article, parent: comment, user: subscriber)
+
+      role_queries = []
+      callback = lambda do |*, payload|
+        role_queries << payload[:sql] if payload[:sql].include?('"users_roles"') || payload[:sql].include?('"roles"')
+      end
+
+      # Cold cache: 1 batched join query for all missing commenters, warming cache
+      tree = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.for_root_comment(Comment.find(comment.id))
+      end
+      expect(role_queries.size).to eq(1)
+      loaded_sub = tree.values.first.keys.find { |node| node.id == sub_comment.id }
+      expect(loaded_sub.user.cached_base_subscriber?).to be(true)
+      expect(tree.keys.first.user.cached_base_subscriber?).to be(false)
+
+      # Warm cache: 0 role SQL queries across both for_root_comment and for_commentable
+      role_queries.clear
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        warm_tree = described_class.for_commentable(article)
+        warm_sub = Comment.flatten_arranged_nodes(warm_tree).find { |node| node.id == sub_comment.id }
+        expect(warm_sub.user.cached_base_subscriber?).to be(true)
+      end
+      expect(role_queries).to be_empty
     end
 
     it "skips organization_memberships preload unless the root article has an organization", :aggregate_failures do

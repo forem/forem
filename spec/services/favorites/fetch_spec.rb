@@ -9,6 +9,24 @@ RSpec.describe Favorites::Fetch, type: :service do
     favoritable
   end
 
+  context "when scoped to an author" do
+    let(:author) { create(:user) }
+
+    it "returns the author's articles and comments picked as gems by anyone" do
+      article = favorite(create(:article, user: author), leader, 1.hour.ago)
+      comment = favorite(create(:comment, user: author, commentable: create(:article)), other_leader, 2.hours.ago)
+
+      expect(described_class.call(author: author)).to eq([article, comment])
+    end
+
+    it "excludes gems given to other authors and the author's ungemmed content" do
+      favorite(create(:article), leader, 1.hour.ago)
+      create(:article, user: author)
+
+      expect(described_class.call(author: author)).to be_empty
+    end
+  end
+
   context "when scoped to a user" do
     it "returns that user's favorited articles and comments" do
       article = favorite(create(:article), leader, 1.hour.ago)

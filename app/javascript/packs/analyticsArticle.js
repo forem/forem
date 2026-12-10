@@ -1,13 +1,21 @@
-import { initCharts } from '../analytics/dashboard';
+import { initCharts, destroyCharts } from '../analytics/dashboard';
 
-function initDashboardArticle() {
+export function initDashboardArticle() {
   const article = document.getElementById('article');
+  if (!article || !document.getElementById('week-button')) {
+    destroyCharts();
+    return;
+  }
+
   const { articleId, organizationId } = article.dataset;
   initCharts({ articleId, organizationId });
 }
 
-window.InstantClick.on('change', () => {
-  initDashboardArticle();
-});
+if (window.InstantClick && !window._analyticsChangeRegistered) {
+  window._analyticsChangeRegistered = true;
+  window.InstantClick.on('change', () => {
+    destroyCharts();
+  });
+}
 
 initDashboardArticle();

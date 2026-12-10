@@ -1,14 +1,22 @@
 class Survey < ApplicationRecord
   resourcify
+  belongs_to :draft_author, class_name: "User", optional: true, inverse_of: :draft_surveys
+
   validates :title, presence: true
   validates :slug, uniqueness: true, allow_nil: true
+  validates :draft, inclusion: { in: [true, false] }
   validates :target_response_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
-  validate :target_completion_date_in_future, if: -> { target_completion_date.present? && target_completion_date_changed? }
+  validate :validate_draft_creation, on: :create, if: :draft?
+  validate :cannot_revert_launched_survey_to_draft, on: :update
+  validate :target_completion_date_in_future, if: :validate_target_completion_date?
 
   before_validation :generate_slug, on: :create
+  before_validation :prepare_draft, on: :create, if: :draft?
   before_validation :set_default_daily_email_distributions
   before_save :check_for_slug_change
-  after_commit :trigger_extra_email_context_generation, on: [:create, :update], if: -> { extra_email_context_paragraph.blank? && Ai::Base::DEFAULT_KEY.present? }
+  before_save :clear_draft, if: :launching_draft?
+  before_destroy :destroy_draft_polls, prepend: true
+  after_commit :trigger_extra_email_context_generation, on: %i[create update], if: :needs_email_context?
   has_many :polls, -> { order(:position) }, dependent: :nullify, inverse_of: :survey
   has_many :poll_votes, through: :polls
   has_many :survey_completions, dependent: :destroy
@@ -98,6 +106,38 @@ class Survey < ApplicationRecord
 
   private
 
+  def destroy_draft_polls
+    polls.destroy_all if draft?
+  end
+
+  def validate_draft_creation
+    errors.add(:draft, :invalid) unless FeatureFlag.enabled?(:survey_drafts)
+  end
+
+  def cannot_revert_launched_survey_to_draft
+    errors.add(:draft, :invalid) if draft_changed?(from: false, to: true)
+  end
+
+  def prepare_draft
+    self.active = false
+  end
+
+  def launching_draft?
+    persisted? && draft? && active?
+  end
+
+  def clear_draft
+    self.draft = false
+  end
+
+  def validate_target_completion_date?
+    target_completion_date.present? && (target_completion_date_changed? || launching_draft?)
+  end
+
+  def needs_email_context?
+    !draft? && extra_email_context_paragraph.blank? && Ai::Base::DEFAULT_KEY.present?
+  end
+
   def target_completion_date_in_future
     if target_completion_date < Time.current
       errors.add(:target_completion_date, "must be in the future")
@@ -105,6 +145,8 @@ class Survey < ApplicationRecord
   end
 
   def set_default_daily_email_distributions
+    return if draft? && !launching_draft?
+
     if target_based? && daily_email_distributions.to_i == 0
       days_remaining = (target_completion_date.to_time - Time.current).to_f / 1.day
       if days_remaining > 0

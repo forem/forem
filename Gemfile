@@ -38,10 +38,10 @@ gem "fastimage", "~> 2.2" # FastImage finds the size or type of an image given i
 gem "fastly", "~> 3.0" # Client library for the Fastly acceleration system
 gem "feedjira", "~> 4.0" # A feed fetching and parsing library
 gem "field_test", "~> 1.0" # A/B testing
-gem "flipper", "~> 1.4" # Feature flipping / flags for Ruby
-gem "flipper-active_record", "~> 1.4" # Store Flipper flags in ActiveRecord
-gem "flipper-active_support_cache_store", "~> 1.4" # Cache feature flags for a short time
-gem "flipper-ui", "~> 1.4" # UI for the Flipper gem
+gem "flipper", "~> 1.5" # Feature flipping / flags for Ruby
+gem "flipper-active_record", "~> 1.5" # Store Flipper flags in ActiveRecord
+gem "flipper-active_support_cache_store", "~> 1.5" # Cache feature flags for a short time
+gem "flipper-ui", "~> 1.5" # UI for the Flipper gem
 gem "fog-aws", "~> 3.33" # 'fog' gem to support Amazon Web Services
 gem "front_matter_parser", "~> 1.0" # Parse a front matter from syntactically correct strings or files
 gem "gibbon", "~> 4.1" # API wrapper for MailChimp's API
@@ -187,5 +187,5 @@ group :test do
   gem "zonebie", "~> 0.6.1" # Runs your tests in a random timezone
 end
 
-gem "neighbor", "~> 0.5.2"
+gem "neighbor", "~> 1.2"
 gem "forem_native", path: "gems/forem_native"

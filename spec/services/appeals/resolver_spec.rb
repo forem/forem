@@ -1,19 +1,95 @@
 require "rails_helper"
 
 RSpec.describe Appeals::Resolver do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: user, automod_label: "clear_and_obvious_spam", with_tags: false) }
+  let(:user) { insert_user("appellant") }
+  let(:admin) { insert_user("admin") }
+  let(:article) { insert_article }
   let(:appeal) { create(:flag_appeal, user: user, appealable: article) }
+  let(:mascot) { insert_user("mascot") }
 
-  let(:mascot) { create(:user, :without_profile, profile_image: nil) }
+  def insert_user(prefix = "user")
+    now = Time.current
+    token = SecureRandom.hex(4)
+    username = "#{prefix}_#{token}"
+    id = User.insert_all!(
+      [{
+        name: "User #{token}",
+        username: username,
+        email: "#{username}@example.com",
+        registered: true,
+        registered_at: now,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.first.first
+    User.find(id)
+  end
+
+  def insert_article(owner: user, published: true, published_at: Time.current,
+                     automod_label: "clear_and_obvious_spam", marked_as_spam_at: nil)
+    now = Time.current
+    token = SecureRandom.hex(4)
+    id = Article.insert_all!(
+      [{
+        user_id: owner.id,
+        title: "Article #{token}",
+        slug: "article-#{token}",
+        published: published,
+        published_at: published_at,
+        automod_label: automod_label,
+        marked_as_spam_at: marked_as_spam_at,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.first.first
+    Article.find(id)
+  end
+
+  def insert_comment(owner: user, commentable: article, parent: nil, score: 0)
+    now = Time.current
+    id = Comment.insert_all!(
+      [{
+        user_id: owner.id,
+        commentable_id: commentable.id,
+        commentable_type: commentable.class.name,
+        ancestry: parent&.id&.to_s,
+        body_markdown: "Test comment",
+        processed_html: "<p>Test comment</p>",
+        score: score,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.first.first
+    Comment.find(id)
+  end
+
+  def insert_vomit_reaction(reactor:, reactable:)
+    now = Time.current
+    id = Reaction.insert_all!(
+      [{
+        user_id: reactor.id,
+        reactable_id: reactable.id,
+        reactable_type: reactable.class.name,
+        category: "vomit",
+        status: "valid",
+        points: -100.0,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.first.first
+    Reaction.find(id)
+  end
 
   describe ".approve" do
     before do
       allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
       user.add_role(:suspended)
       user.add_role(:spam)
-      Reaction.create!(user_id: mascot.id, reactable: article, category: "vomit")
+      insert_vomit_reaction(reactor: mascot, reactable: article)
     end
 
     it "removes suspended/spam roles from user, clears article automod_label, and leaves an approval note",
@@ -49,8 +125,8 @@ RSpec.describe Appeals::Resolver do
     end
 
     it "approves appeal when appealable target is a Comment and cleans up vomit reactions" do
-      comment = create(:comment, user: user, score: -196)
-      Reaction.create!(user_id: mascot.id, reactable: comment, category: "vomit")
+      comment = insert_comment(score: -196)
+      insert_vomit_reaction(reactor: mascot, reactable: comment)
       comment_appeal = create(:flag_appeal, user: user, appealable: comment)
       allow(Comments::CalculateScoreWorker).to receive(:perform_async)
 
@@ -64,18 +140,23 @@ RSpec.describe Appeals::Resolver do
     end
 
     context "with the author's wider flagged history" do
-      let(:other_flagged) { create(:article, user: user, automod_label: "likely_spam", with_tags: false) }
-      let!(:high_quality) { create(:article, user: user, automod_label: "great_and_on_topic", with_tags: false) }
+      let(:other_flagged) { insert_article(automod_label: "likely_spam") }
+      let!(:high_quality) { insert_article(automod_label: "great_and_on_topic") }
 
       before do
         allow(Articles::BustMultipleCachesWorker).to receive(:perform_async)
         allow(Users::BustCacheWorker).to receive(:perform_async)
-        Reaction.create!(user_id: mascot.id, reactable: other_flagged, category: "vomit")
-        Reaction.create!(user_id: mascot.id, reactable: user, category: "vomit")
+        insert_vomit_reaction(reactor: mascot, reactable: other_flagged)
+        insert_vomit_reaction(reactor: mascot, reactable: user)
       end
 
-      it "resets flagged labels, destroys mascot vomit, restores score, and purges caches while sparing high quality",
+      it "resets flagged labels, clears mascot vomit, restores score, purges caches, and preserves others' state",
          :aggregate_failures do
+        human_vomit = insert_vomit_reaction(reactor: admin, reactable: other_flagged)
+        bystander = insert_user("bystander")
+        bystander_article = insert_article(owner: bystander)
+        insert_vomit_reaction(reactor: mascot, reactable: bystander_article)
+
         user.calculate_score
         expect(user.reload.score).to be < 0
 
@@ -83,36 +164,21 @@ RSpec.describe Appeals::Resolver do
 
         expect(other_flagged.reload.automod_label).to eq("no_moderation_label")
         expect(high_quality.reload.automod_label).to eq("great_and_on_topic")
-        expect(Reaction.where(user_id: mascot.id, category: "vomit")).to be_empty
+        expect(Reaction.where(user_id: mascot.id, reactable: [article, other_flagged, user], category: "vomit"))
+          .to be_empty
+        expect(Reaction.exists?(human_vomit.id)).to be true
+        expect(bystander_article.reload.automod_label).to eq("clear_and_obvious_spam")
+        expect(Reaction.exists?(user_id: mascot.id, reactable: bystander_article, category: "vomit")).to be true
         expect(user.reload.score).to eq(0)
         expect(Users::BustCacheWorker).to have_received(:perform_async).with(user.id).at_least(:once)
         expect(Articles::BustMultipleCachesWorker).to have_received(:perform_async)
           .with(array_including(article.id, other_flagged.id))
       end
-
-      it "keeps vomit reactions from moderators" do
-        human_vomit = create(:vomit_reaction, reactable: other_flagged)
-
-        described_class.approve(appeal: appeal, admin: admin)
-
-        expect(Reaction.exists?(human_vomit.id)).to be true
-      end
-
-      it "does not touch other users' articles or reactions" do
-        bystander = create(:user, :without_profile, profile_image: nil)
-        bystander_article = create(:article, user: bystander, automod_label: "clear_and_obvious_spam", with_tags: false)
-        Reaction.create!(user_id: mascot.id, reactable: bystander_article, category: "vomit")
-
-        described_class.approve(appeal: appeal, admin: admin)
-
-        expect(bystander_article.reload.automod_label).to eq("clear_and_obvious_spam")
-        expect(Reaction.exists?(user_id: mascot.id, reactable: bystander_article, category: "vomit")).to be true
-      end
     end
 
     it "stops the author from being treated as a repeat auto-flagged offender" do
-      create_list(:article, 3, user: user, automod_label: "clear_and_obvious_spam", with_tags: false).each do |flagged|
-        Reaction.create!(user_id: mascot.id, reactable: flagged, category: "vomit")
+      Array.new(3) { insert_article }.each do |flagged|
+        insert_vomit_reaction(reactor: mascot, reactable: flagged)
       end
       expect(Spam::Handler.__send__(:repeat_auto_flagged_author?, user: user)).to be true
 
@@ -142,8 +208,8 @@ RSpec.describe Appeals::Resolver do
     end
 
     it "recalculates the scores of all the author's content once the restriction is lifted" do
-      other_article = create(:article, user: user, with_tags: false)
-      comment = create(:comment, user: user, commentable: article)
+      other_article = insert_article(automod_label: "no_moderation_label")
+      comment = insert_comment
       allow(Articles::ScoreCalcWorker).to receive(:perform_async)
       allow(Comments::CalculateScoreWorker).to receive(:perform_async)
 
@@ -158,12 +224,12 @@ RSpec.describe Appeals::Resolver do
     it "only recalculates and unflags the appealed content when the author was not restricted" do
       user.remove_role(:suspended)
       user.remove_role(:spam)
-      other_flagged_article = create(:article, user: user, automod_label: "likely_spam", with_tags: false)
-      Reaction.create!(user_id: mascot.id, reactable: other_flagged_article, category: "vomit")
-      other_comment = create(:comment, user: user, commentable: article)
-      parent_comment = create(:comment, user: admin, commentable: article)
-      comment = create(:comment, user: user, commentable: article, parent: parent_comment)
-      Reaction.create!(user_id: mascot.id, reactable: comment, category: "vomit")
+      other_flagged_article = insert_article(automod_label: "likely_spam")
+      insert_vomit_reaction(reactor: mascot, reactable: other_flagged_article)
+      other_comment = insert_comment
+      parent_comment = insert_comment(owner: admin)
+      comment = insert_comment(parent: parent_comment)
+      insert_vomit_reaction(reactor: mascot, reactable: comment)
       comment_appeal = create(:flag_appeal, user: user, appealable: comment)
       allow(Comments::CalculateScoreWorker).to receive(:perform_async)
 
@@ -208,26 +274,26 @@ RSpec.describe Appeals::Resolver do
       expect(user.reload.suspended?).to be false
     end
 
-    it "refuses when a moderator banned the user after the automation did" do
+    it "refuses without an automatic block or when a moderator banned the user, but still allows admin approval",
+       :aggregate_failures do
+      expect(described_class.approve(appeal: appeal)).to be false
+      expect(user.reload.suspended?).to be true
+
+      human_note!("Spam", at: 2.days.ago)
+      automatic_block!(at: 1.day.ago)
+      expect(described_class.approve(appeal: appeal)).to be false
+      expect(user.reload.suspended?).to be true
+
+      Note.where(noteable: user).delete_all
+      AuditLog.where(user_id: mascot.id).delete_all
       automatic_block!(at: 2.days.ago)
       human_note!("Suspended", at: 1.day.ago)
-
       expect(described_class.approve(appeal: appeal)).to be false
       expect(user.reload.suspended?).to be true
       expect(appeal.reload.status).to eq("open")
-    end
 
-    it "refuses when a moderator banned the user before the automation re-flagged them" do
-      human_note!("Spam", at: 2.days.ago)
-      automatic_block!(at: 1.day.ago)
-
-      expect(described_class.approve(appeal: appeal)).to be false
-      expect(user.reload.suspended?).to be true
-    end
-
-    it "refuses when there is no record of an automatic block" do
-      expect(described_class.approve(appeal: appeal)).to be false
-      expect(user.reload.suspended?).to be true
+      expect(described_class.approve(appeal: appeal, admin: admin)).to be true
+      expect(user.reload.suspended?).to be false
     end
 
     it "ignores a manual ban from a restriction that was already lifted" do
@@ -239,30 +305,16 @@ RSpec.describe Appeals::Resolver do
       expect(user.reload.suspended?).to be false
     end
 
-    it "still lets an admin approve an appeal against a manual ban" do
-      human_note!("Suspended", at: 1.day.ago)
-
-      expect(described_class.approve(appeal: appeal, admin: admin)).to be true
-      expect(user.reload.suspended?).to be false
-    end
-
-    it "approves users that no longer have a restriction when the target was auto-flagged" do
+    it "evaluates unrestricted users by auto-flag status, publish state, and moderator vomit reactions",
+       :aggregate_failures do
       user.remove_role(:suspended)
-
       expect(described_class.auto_approvable?(appeal)).to be true
-    end
 
-    it "refuses when a moderator flagged the appealed target with a vomit reaction" do
-      user.remove_role(:suspended)
-      create(:vomit_reaction, reactable: article)
-
-      expect(described_class.auto_approvable?(appeal)).to be false
-    end
-
-    it "refuses when an unrestricted user's article was unpublished rather than auto-flagged" do
-      user.remove_role(:suspended)
       article.update_columns(published: false)
+      expect(described_class.auto_approvable?(appeal)).to be false
 
+      article.update_columns(published: true)
+      insert_vomit_reaction(reactor: admin, reactable: article)
       expect(described_class.auto_approvable?(appeal)).to be false
     end
   end
@@ -275,7 +327,7 @@ RSpec.describe Appeals::Resolver do
     end
 
     def unpublished_article(**attrs)
-      create(:article, user: user, with_tags: false).tap { |a| a.update_columns(published: false, **attrs) }
+      insert_article(published: false, **attrs)
     end
 
     def suspension_log!(ids, at: 1.day.ago)
@@ -350,7 +402,7 @@ RSpec.describe Appeals::Resolver do
 
       it "ignores suspensions that an earlier approved appeal already resolved" do
         suspension_log!([author_unpublished.id], at: 3.days.ago)
-        create(:flag_appeal, user: user, appealable: article, status: :approved, updated_at: 2.days.ago)
+        create(:flag_appeal, user: user, appealable: hidden, status: :approved, updated_at: 2.days.ago)
         suspension_log!([hidden.id])
 
         described_class.approve(appeal: user_appeal, admin: admin)
@@ -386,7 +438,7 @@ RSpec.describe Appeals::Resolver do
     it "does not overwrite an appeal that was already approved" do
       appeal.update!(status: :approved, resolved_by: admin)
 
-      expect(described_class.reject(appeal: FlagAppeal.find(appeal.id), admin: create(:user, :super_admin))).to be false
+      expect(described_class.reject(appeal: FlagAppeal.find(appeal.id), admin: insert_user("other_admin"))).to be false
       expect(appeal.reload.status).to eq("approved")
       expect(appeal.resolved_by).to eq(admin)
     end

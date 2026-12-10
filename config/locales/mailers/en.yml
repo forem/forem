@@ -27,6 +27,33 @@ en:
       new_reply: "%{name} replied to your %{type}"
       feedback: Thanks for your report on %{community}
       export: The export of your content is ready
+      export_email:
+        heading: Your content has been exported.
+        attached_intro: Please check the attached file.
+        download_intro: Your export bundle is ready to download using the link below.
+        download_cta: Download your export
+        download_expires:
+          one: This download link will expire in %{count} day.
+          other: This download link will expire in %{count} days.
+        download_expires_hours:
+          one: This download link will expire in %{count} hour.
+          other: This download link will expire in %{count} hours.
+        download_expires_minutes:
+          one: This download link will expire in %{count} minute.
+          other: This download link will expire in %{count} minutes.
+        download_expires_seconds:
+          one: This download link will expire in %{count} second.
+          other: This download link will expire in %{count} seconds.
+        images_included:
+          zero: No post images were included in your export (see images/manifest.json in the archive for details).
+          one: "%{count} post image was included in your export under the images/ folder (see images/manifest.json for the URL-to-file mapping)."
+          other: "%{count} post images were included in your export under the images/ folder (see images/manifest.json for the URL-to-file mapping)."
+        images_limit_reached:
+          one: "Your export reached the configured %{limit_mb} MB image limit, so %{count} additional image was skipped. See images/manifest.json inside the archive for details."
+          other: "Your export reached the configured %{limit_mb} MB image limit, so %{count} additional images were skipped. See images/manifest.json inside the archive for details."
+        images_failed:
+          one: "%{count} image could not be downloaded. See images/manifest.json inside the archive for details."
+          other: "%{count} images could not be downloaded. See images/manifest.json inside the archive for details."
       unread_notifications:
         one: "🔥 You have %{count} unread notifications on %{community}"
         other: "🔥 You have %{count} unread notifications on %{community}"
@@ -39,14 +66,14 @@ en:
         comment_heading: Your comment is a gem!
         untitled: a post
         greeting: "Hi %{name},"
-        article_intro: Community curators picked your post, "%{title}", as a gem.
-        comment_intro: Community curators picked your comment on "%{title}" as a gem.
-        why: Gems are rare. Curators only have a few to give, and they save them for the posts and comments that teach something new, start a great discussion, or make someone's day a little better. Yours stood out, and a gem helps more people on %{community} find it. That's a big deal, so thank you!
+        article_intro: "Someone in the community picked your post, \"%{title}\", as a gem."
+        comment_intro: "Someone in the community picked your comment on \"%{title}\" as a gem."
+        why: "Gems are rare. Each person only has a few to give, and they save them for the posts and comments that teach something new, start a great discussion, or make someone's day a little better. Yours stood out, and a gem helps more people on %{community} find it. That's a big deal, so thank you!"
         view_article: View your post
         view_comment: View your comment
-        pay_forward_heading: You have a gem to give
-        pay_forward: Every gem you receive gives you a gem of your own to pass on. When you find a post or comment on %{community} that deserves more love, select the gem icon to pick it. Share the love!
-        pay_forward_cta: Find something to gem
+        pay_forward_heading: "You also got a gem to give"
+        pay_forward: "Because your work was picked as a gem, you've earned a gem of your own to pass on. When you find a post or comment on %{community} that taught you something or made your day, select the gem icon to pick it. Your dashboard shows how many gems you have to give and every gem you've received."
+        pay_forward_cta: "See your gems"
         sign_off: Thanks for making %{community} better,
         team: The %{community} Team
     verification_mailer:

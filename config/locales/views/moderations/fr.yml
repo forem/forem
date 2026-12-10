@@ -169,6 +169,7 @@ fr:
         favorited_by: Choisi comme pépite par
         unfavorite: Retirer la pépite
         likes: aime
+        views: vues
         notes:
           user_notes: notes d'utilisateur
           view_all: Voir tout

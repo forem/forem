@@ -213,11 +213,16 @@ en:
             description: Enable the Agent Sessions feature for uploading and embedding coding agent session transcripts.
           enable_ai_disclosure:
             description: Allow authors to disclose AI tooling usage when publishing or editing posts.
-          limit_post_creation_to_admins:
-            description: Only admins can create new posts (including on behalf of an organization); existing drafts can still be edited and published by their authors, and other members can react to and comment on posts.
+          content_permissions:
+            heading: Post and Comment Permissions
+            description: Control whether non-admin members can create new posts and comments. Enable both to restrict all new posting and commenting to admins (members can still read, react, and edit their existing content).
             cache_expiry_note:
               one: "Note: UI changes may take up to %{count} minute to take effect for all members due to caching."
               other: "Note: UI changes may take up to %{count} minutes to take effect for all members due to caching."
+          limit_post_creation_to_admins:
+            description: Only admins can create new posts (including on behalf of an organization). Existing drafts can still be edited and published by their authors.
+          limit_comment_creation_to_admins:
+            description: Only admins can create new comments and replies. Existing comments can still be edited or deleted by their authors.
           appeal_auto_unflag_threshold:
             description: Minimum AI confidence score (0.0 to 1.0) required to automatically approve an appeal when the AI recommends auto_unflag (only applies to automated restrictions, never human moderator bans). Set above 1.0 (e.g. 1.01) to disable automatic unflagging and route every appeal to human review.
           agent_pages_enabled:
@@ -247,6 +252,8 @@ en:
             description: Maximum time in milliseconds to wait for an external decision API response before failing open (25-2000ms; 150ms recommended).
           agent_pages_external_provider_name:
             description: Optional identifier emitted in X-Forem-Agent-Ad-Source response headers when an external decision provider serves an ad.
+          export_images_max_size_mb:
+            description: Maximum total size (in MB, 1–2048) of post images downloaded and bundled when a user or admin opts to include post images in a data export. Defaults to 500 MB (requires a private AWS_EXPORTS_BUCKET_NAME for bundles larger than email attachment limits).
           video:
             description: Secret key used to allow AWS video encoding through the VideoStatesController
         rate_limit:
@@ -339,10 +346,22 @@ en:
         updated: Updated %{resource} sub-permissions for %{username}
       baseline_hints:
         audience_segment: A restricted grant with no sub-permissions gives no audience segment access.
+        organization_directory: Select the directory fields this user can edit for any organization.
+        spam_report: No report actions are available unless selected.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
+        survey: Restricted access does not include launching, distributing, deleting, or reading responses.
       clause_descriptions:
         audience_segment:
           manage_own_drafts: Create and edit your own manual drafts, without viewing member lists or approving segments.
+        organization_directory:
+          update_categories: Choose up to three directory categories.
+          update_priority: Set the sort priority in the directory.
+          update_intro: Edit the directory introduction (up to 160 characters).
+          update_featured: Feature an organization or remove its featured status.
+        spam_report:
+          submit: Submit a profile or article for review without reading or resolving reports.
+        survey:
+          manage_own_drafts: Create, edit, and preview your own drafts without launching or distributing surveys.
         billboard:
           approve: Mark billboards as approved for display.
           modify_approved: Edit attributes of or delete billboards that are already approved.
@@ -350,6 +369,15 @@ en:
       clauses:
         audience_segment:
           manage_own_drafts: manage your own audience drafts
+        organization_directory:
+          update_categories: Update categories
+          update_priority: Update priority
+          update_intro: Edit introduction
+          update_featured: Change featured status
+        spam_report:
+          submit: submit spam reports
+        survey:
+          manage_own_drafts: manage your own survey drafts
         billboard:
           approve: approve billboards
           modify_approved: change or delete approved billboards and Event billboards

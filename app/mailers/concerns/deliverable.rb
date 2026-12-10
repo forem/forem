@@ -20,6 +20,14 @@ module Deliverable
   # Backoff is 2^n seconds capped at 5 minutes, so 20 holds span ~1 hour.
   CUSTOMERIO_LINK_HOLD_ATTEMPTS = 20
 
+  # Devise mail a confirmed person is actively waiting on: an email-change
+  # confirmation, a password reset, an unlock. Dropping one leaves them unable
+  # to get back into or update their account, so it is never dropped for want
+  # of an mlh identity (see hold_for_link?).
+  SECURITY_ACTIONS = %w[confirmation_instructions reset_password_instructions unlock_instructions].freeze
+  # 2^1..2^7 seconds, ~4 minutes in total. 97% of links land within 2 minutes.
+  SECURITY_LINK_HOLD_ATTEMPTS = 7
+
   # A user's Customer.io id. Callers that mail someone after destroying their
   # user capture it first and pass it on as params[:customerio_id].
   def self.customerio_id_for(user)
@@ -64,7 +72,9 @@ module Deliverable
     return unless @_mail_was_called
 
     if deliver_via_customerio?
-      return hold_until_linked if customerio_recipient && customerio_mlh_uid.blank?
+      return hold_until_linked if hold_for_link?
+
+      customerio_recipient&.request_customerio_profile if customerio_mlh_uid
 
       # Deliverable on a Customer.io-only instance (no SMTP creds) must still
       # send, so the per-message flag overrides the SMTP-based default above.
@@ -158,12 +168,43 @@ module Deliverable
   end
 
   # People in Customer.io are keyed by MLH Core user id (DEV profiles were
-  # stitched via the dev:<id> anonymous id). Users are never keyed by email --
-  # hold_until_linked waits for the id instead -- so email only identifies
-  # recipients who are not users at all. A deleted user's mail is keyed by the
-  # id captured before deletion (params[:customerio_id]) when there is one.
+  # stitched via the dev:<id> anonymous id). Users are not keyed by email --
+  # hold_until_linked waits for the id instead -- so email identifies
+  # recipients who are not users, plus security mail to an account Core has
+  # not linked (see hold_for_link?). A deleted user's mail is keyed by the id
+  # captured before deletion (params[:customerio_id]) when there is one.
   def customerio_identifiers
     customerio_mlh_uid ? { id: customerio_mlh_uid } : { email: Array(mail.to).first }
+  end
+
+  # Mail for a user without an mlh identity waits for the link. Security mail
+  # to a confirmed account waits only briefly, and not at all when the account
+  # is outside the DEV -> Core sync (Core will never link it): after that it is
+  # sent keyed by email. That can leave an email-keyed person in Customer.io
+  # that Core never merges, but only for accounts Core has not linked, which
+  # beats silently dropping a reset or confirmation link. Unconfirmed signups
+  # still get the full hold: for them the signup race is real.
+  def hold_for_link?
+    return false unless customerio_recipient.present? && customerio_mlh_uid.blank?
+    return true unless security_mail?
+
+    customerio_recipient.core_sync_eligible? && link_hold_attempt < SECURITY_LINK_HOLD_ATTEMPTS
+  end
+
+  def security_mail?
+    return false unless SECURITY_ACTIONS.include?(action_name)
+
+    user = customerio_recipient
+    return false if user.confirmed_at.blank?
+
+    # A confirmed account only gets confirmation_instructions to confirm a new
+    # address; resets and unlocks go to the address on file.
+    address = action_name == "confirmation_instructions" ? user.unconfirmed_email : user.email
+    address.present? && address.casecmp?(Array(mail.to).first.to_s)
+  end
+
+  def link_hold_attempt
+    params.to_h.fetch(:customerio_link_hold, 0)
   end
 
   def customerio_mlh_uid
@@ -177,11 +218,15 @@ module Deliverable
   # within 2m), but signup-time mail (confirmation, magic link) goes out first.
   # Keying that send by email would mint a Customer.io person Core's id-keyed
   # person never merges with, so skip it and re-run the same mailer call once
-  # the link has had time to land. Users who never link are ones Core rejected
-  # (disposable domains, no email); after ~1h they are dropped, not mailed.
+  # the link has had time to land. Users who never link are mostly ones Core
+  # rejected (disposable domains, no email) or refused (a Core user already
+  # linked to another DEV account); after ~1h they are dropped, not mailed.
+  # Security mail is the exception (see hold_for_link?): its first hold also
+  # asks Core to sync the account now, since nothing else may for days.
   def hold_until_linked
     message.perform_deliveries = false
-    attempt = params.to_h.fetch(:customerio_link_hold, 0) + 1
+    customerio_recipient.track!("user_updated") if security_mail? && link_hold_attempt.zero?
+    attempt = link_hold_attempt + 1
     if attempt > CUSTOMERIO_LINK_HOLD_ATTEMPTS
       Rails.logger.warn(
         "[Deliverable] dropped #{self.class.name}##{action_name} for unlinked user #{customerio_recipient.id}",

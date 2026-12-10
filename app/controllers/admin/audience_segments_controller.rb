@@ -5,6 +5,11 @@ module Admin
 
     layout "admin"
 
+    MEMBERS_PER_PAGE = 25
+    MAX_PAGE = 1000
+    MEMBER_USER_COLUMNS = %i[id username name email profile_image base_email_eligible].freeze
+    SEGMENT_COUNTS_CACHE_TTL = 5.minutes
+
     before_action :require_full_access, except: %i[index new create show edit update add_users remove_users]
     before_action :require_creation_access, only: %i[new create]
     before_action :check_draft_input, only: %i[create update add_users remove_users]
@@ -41,7 +46,7 @@ module Admin
       return render :draft_editor unless segment_access.full_access?
       return render :review unless @audience_segment.legacy?
 
-      @segmented_users_scope = @audience_segment.segmented_users.preload(:user)
+      @segmented_users_scope = @audience_segment.segmented_users
 
       if params[:search].present?
         search_term = "%#{params[:search].strip.downcase}%"
@@ -51,10 +56,16 @@ module Admin
         )
       end
 
-      @segmented_users = @segmented_users_scope.order("segmented_users.created_at DESC")
-        .page(params[:page] || 1)
-        .per(25)
-      @audience_segment.user_count = @segmented_users.total_count if params[:search].blank?
+      page = normalized_page
+      @segmented_users = @segmented_users_scope
+        .order("segmented_users.user_id DESC")
+        .page(page)
+        .per(MEMBERS_PER_PAGE)
+        .without_count
+        .load
+
+      preload_member_users(@segmented_users)
+      load_segment_summary_counts(page: page)
       @active_user_queries = active_user_queries_options
       @linked_emails = @audience_segment.emails
         .select(:id, :subject, :status, :type_of, :audience_segment_id)
@@ -95,6 +106,7 @@ module Admin
     def update
       if @audience_segment.draft? && membership_inputs?
         @audience_segment.errors.add(:base, I18n.t("admin.audience_segments_controller.use_membership_api"))
+        flash.now[:danger] = @audience_segment.errors_as_sentence
         return render :edit, status: :unprocessable_entity
       end
 
@@ -114,6 +126,7 @@ module Admin
 
     def destroy
       if @audience_segment.with_edit_lock { @audience_segment.destroy }
+        expire_segment_counts_cache(@audience_segment)
         flash[:success] = I18n.t("admin.audience_segments_controller.deleted")
         redirect_to admin_audience_segments_path
       else
@@ -158,6 +171,7 @@ module Admin
 
         if users_to_add.any?
           SegmentedUsers::BulkUpsert.call(@audience_segment, user_ids: users_to_add)
+          expire_segment_counts_cache(@audience_segment)
         end
 
         messages = []
@@ -186,6 +200,7 @@ module Admin
       user_id = params[:user_id]
       result = SegmentedUsers::BulkDelete.call(@audience_segment, user_ids: [user_id])
       if result&.succeeded&.any?
+        expire_segment_counts_cache(@audience_segment)
         flash[:success] = I18n.t("admin.audience_segments_controller.user_removed")
       else
         flash[:warning] = I18n.t("admin.audience_segments_controller.user_not_in_segment")
@@ -201,6 +216,7 @@ module Admin
         result = SegmentedUsers::BulkDelete.call(@audience_segment, user_ids: user_ids)
         deleted_count = result&.succeeded&.size || 0
         if deleted_count.positive?
+          expire_segment_counts_cache(@audience_segment)
           flash[:success] = I18n.t("admin.audience_segments_controller.users_removed", count: deleted_count)
         else
           flash[:warning] = I18n.t("admin.audience_segments_controller.no_users_removed")
@@ -337,10 +353,60 @@ module Admin
       segment
     end
 
+    def normalized_page
+      raw_page = params[:page]
+      parsed_page = raw_page.is_a?(String) || raw_page.is_a?(Integer) ? raw_page.to_i : 1
+      parsed_page.clamp(1, MAX_PAGE)
+    end
+
     def active_user_queries_options
       return unless @audience_segment.legacy?
 
-      UserQuery.active.select(:id, :name).order(:name)
+      UserQuery.active.select(:id, :name).order(:name).load
+    end
+
+    def preload_member_users(segmented_users)
+      return if segmented_users.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: segmented_users,
+        associations: :user,
+        scope: User.select(*MEMBER_USER_COLUMNS),
+      ).call
+    end
+
+    def load_segment_summary_counts(page:)
+      if params[:search].blank? && page == 1 && @segmented_users.empty?
+        @total_members_count = 0
+        @email_eligible_count = 0
+        @audience_segment.user_count = 0
+        return
+      end
+
+      counts = Rails.cache.fetch(segment_counts_cache_key(@audience_segment), expires_in: SEGMENT_COUNTS_CACHE_TTL) do
+        total = compute_segment_total_count(page: page)
+        email_eligible = @audience_segment.manual? && total.zero? ? 0 : @audience_segment.email_eligible_users.count
+        { total: total, email_eligible: email_eligible }
+      end
+
+      @total_members_count = counts[:total]
+      @email_eligible_count = counts[:email_eligible]
+      @audience_segment.user_count = @total_members_count
+    end
+
+    def compute_segment_total_count(page:)
+      return @segmented_users.size if params[:search].blank? && page == 1 && @segmented_users.size < MEMBERS_PER_PAGE
+      return @audience_segment.segmented_users.count if @audience_segment.manual?
+
+      AudienceSegment.cached_system_user_counts[@audience_segment.id].to_i
+    end
+
+    def segment_counts_cache_key(segment)
+      "admin/#{segment.cache_key_with_version}/summary_counts"
+    end
+
+    def expire_segment_counts_cache(segment)
+      Rails.cache.delete(segment_counts_cache_key(segment))
     end
 
     def process_initial_users

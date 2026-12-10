@@ -64,6 +64,7 @@ class User < ApplicationRecord
   ACTIVITY_TIMESTAMP_KEYS = %w[current_sign_in_at last_sign_in_at last_presence_at last_reacted_at
                                last_followed_at last_comment_at last_article_at].freeze
   ENGAGEMENT_EMIT_INTERVAL = 1.week
+  CUSTOMERIO_PROFILE_REQUEST_INTERVAL = 30.days
 
   enum :type_of, { member: 0, community_bot: 1, member_bot: 2 }
   enum :current_subscriber_status, { not_subscribed: 0, free_subscription: 1, trial_subscription: 2,
@@ -111,6 +112,7 @@ class User < ApplicationRecord
   has_many :concept_accesses, dependent: :delete_all
   has_many :accessible_concepts, through: :concept_accesses, source: :concept
   has_many :created_podcasts, class_name: "Podcast", foreign_key: :creator_id, inverse_of: :creator, dependent: :nullify
+  has_many :draft_surveys, class_name: "Survey", foreign_key: :draft_author_id, inverse_of: :draft_author, dependent: :nullify
   has_many :credits, dependent: :destroy
   has_many :discussion_locks, dependent: :delete_all, inverse_of: :locking_user, foreign_key: :locking_user_id
   has_many :billboard_events, dependent: :nullify
@@ -174,6 +176,7 @@ class User < ApplicationRecord
                                 inverse_of: :favorited_by_user, dependent: :nullify
   has_many :favorited_comments, class_name: "Comment", foreign_key: :favorited_by_user_id,
                                 inverse_of: :favorited_by_user, dependent: :nullify
+  has_many :article_notices, as: :owner, dependent: :destroy
 
   def cached_recent_user_ids
     Rails.cache.fetch("user-#{id}/recent_users", expires_in: 5.minutes) do
@@ -555,8 +558,35 @@ class User < ApplicationRecord
     end
   end
 
+  def self.preload_cached_role_names(users)
+    candidates = users.compact.reject { |u| u.id.nil? || u.association(:roles).loaded? }
+    return if candidates.empty?
+
+    users_by_key = candidates.group_by { |u| "user-#{u.id}/role_names" }
+    names_by_key = Rails.cache.read_multi(*users_by_key.keys)
+    missing_keys = users_by_key.keys - names_by_key.keys
+    if missing_keys.any?
+      missing_ids = missing_keys.map { |key| users_by_key[key].first.id }
+      by_user_id = Hash.new { |hash, user_id| hash[user_id] = [] }
+      Role.joins("INNER JOIN users_roles ON users_roles.role_id = roles.id")
+        .where(users_roles: { user_id: missing_ids })
+        .pluck(Arel.sql("users_roles.user_id"), :name)
+        .each { |user_id, role_name| by_user_id[user_id] << role_name }
+
+      computed = missing_keys.index_with { |key| by_user_id[users_by_key[key].first.id] }
+      Rails.cache.write_multi(computed, expires_in: 200.hours)
+      names_by_key.merge!(computed)
+    end
+
+    users_by_key.each do |key, group|
+      role_names = names_by_key[key] || []
+      group.each { |user| user.instance_variable_set(:@preloaded_cached_role_names, role_names) }
+    end
+  end
+
   def cached_role_names
     return roles.map(&:name) if association(:roles).loaded?
+    return @preloaded_cached_role_names if defined?(@preloaded_cached_role_names) && !@preloaded_cached_role_names.nil?
     if defined?(@cached_role_names) && @cached_role_names && Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
       return @cached_role_names
     end
@@ -571,6 +601,7 @@ class User < ApplicationRecord
 
   def reload(*args)
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     super
   end
 
@@ -591,6 +622,7 @@ class User < ApplicationRecord
     return true if suspended?
 
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     Rails.cache.delete("user-#{id}/role_names")
     false
   end
@@ -600,6 +632,7 @@ class User < ApplicationRecord
     return true if spam_or_suspended?
 
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     Rails.cache.delete("user-#{id}/role_names")
     false
   end
@@ -775,6 +808,10 @@ class User < ApplicationRecord
   #
   # @see #moderator_for_tags_not_cached
   def moderator_for_tags
+    # With roles already loaded (e.g. AsyncInfo), a user holding no Tag-scoped tag_moderator
+    # role moderates nothing, so skip the Redis round-trip (#moderator_for_tags_not_cached is [] too).
+    return [] if roles_loaded_without?("tag_moderator", "Tag")
+
     Rails.cache.fetch("user-#{id}/moderator_for_tags", expires_in: 200.hours) do
       moderator_for_tags_not_cached
     end
@@ -788,6 +825,8 @@ class User < ApplicationRecord
   #
   # @see #moderator_for_subforems_not_cached
   def moderator_for_subforems
+    return [] if roles_loaded_without?("subforem_moderator", "Subforem")
+
     Rails.cache.fetch("user-#{id}/moderator_for_subforems", expires_in: 200.hours) do
       moderator_for_subforems_not_cached
     end
@@ -1122,6 +1161,23 @@ class User < ApplicationRecord
     track!("user_engaged", { "engaged_at" => engaged_at.iso8601 })
   end
 
+  # Asks Core to give this person a full Customer.io profile before Forem emails them through it.
+  # Core keeps some linked people out of Customer.io (pruned, or never synced), and a send keyed by
+  # their Core id would mint a bare profile. Core no-ops for anyone already there; the throttle keeps
+  # the ask to one per person per interval, which also re-admits someone Core pruned meanwhile.
+  # A failure never stops the email, and releases the slot so the next send asks again.
+  def request_customerio_profile
+    return if trackable_events_skipped? || spam_or_suspended?
+
+    key = "customerio_profile_request:#{id}"
+    return unless Rails.cache.write(key, true, expires_in: CUSTOMERIO_PROFILE_REQUEST_INTERVAL, unless_exist: true)
+
+    track!("user_customerio_profile_requested")
+  rescue StandardError => e
+    Rails.cache.delete(key) if key
+    Rails.error.report(e)
+  end
+
   # Atomically claim the per-user throttle slot; the write only succeeds when no
   # unexpired key exists, so its truthy return doubles as the "due" signal and
   # concurrent writers cannot both emit inside the interval.
@@ -1134,13 +1190,20 @@ class User < ApplicationRecord
   # The setting is resolved via the default subforem (like mailers do) because the
   # admin panel saves it subforem-scoped and callbacks may run without request context.
   def trackable_events_skipped?
-    # Bots (community_bot / member_bot) are not people; the Core backfill
-    # excluded them and the live sync must too.
-    return true unless member?
-    return true unless Settings::General.customerio_cdp_enabled(subforem_id: Subforem.cached_default_id)
-    return true unless FeatureFlag.enabled_for_user?(:dev_core_user_sync, self)
+    return true unless core_sync_eligible?
 
     super
+  end
+
+  # Whether this account is in the DEV -> Core sync at all. Core only links
+  # (and pushes back an mlh identity for) accounts it hears about, so mail
+  # held for an account outside the sync would wait for a link that never comes.
+  def core_sync_eligible?
+    # Bots (community_bot / member_bot) are not people; the Core backfill
+    # excluded them and the live sync must too.
+    member? &&
+      Settings::General.customerio_cdp_enabled(subforem_id: Subforem.cached_default_id) &&
+      FeatureFlag.enabled_for_user?(:dev_core_user_sync, self)
   end
 
   # User deletion / unlink is intentionally out of scope for the DEV → Core sync
@@ -1241,6 +1304,11 @@ class User < ApplicationRecord
   end
 
   private
+
+  def roles_loaded_without?(role_name, resource_type)
+    association(:roles).loaded? &&
+      roles.none? { |role| role.name == role_name && role.resource_type == resource_type }
+  end
 
   def generate_social_images
     return if previously_new_record?
@@ -1411,6 +1479,7 @@ class User < ApplicationRecord
 
   def update_user_roles_cache(role)
     @cached_role_names = nil
+    @preloaded_cached_role_names = nil
     authorizer.clear_cache
     Rails.cache.delete("user-#{id}/has_trusted_role")
     Rails.cache.delete("user-#{id}/role_names")

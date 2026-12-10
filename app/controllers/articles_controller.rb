@@ -237,7 +237,11 @@ class ArticlesController < ApplicationController
 
   def stats
     authorize @article
-    @organization_id = @article.organization_id
+    if @article.organization_id && current_user.org_member?(@article.organization_id)
+      @organization_id = @article.organization_id
+    end
+    return unless @article.ever_published?
+
     @reactions = @article.reactions.public_category.order(created_at: :desc).limit(500).includes(:user)
     # Gems are stored on the article itself rather than as Reactions, so they
     # are surfaced separately in the Reaction History.
@@ -359,14 +363,22 @@ class ArticlesController < ApplicationController
     allowed_tags = MarkdownProcessor::AllowedTags::FEED
     allowed_attributes = MarkdownProcessor::AllowedAttributes::FEED
     scrubber = FeedMarkdownScrubber.new
+    descriptions = nil
 
-    if request.format.rss? && ForemNative.available? &&
-        (xml = serialize_rss_feed_natively(allowed_tags: allowed_tags, allowed_attributes: allowed_attributes,
-                                           scrubber: scrubber))
-      render plain: xml, content_type: "application/xml"
-      return
+    if request.format.rss? && ForemNative.available?
+      descriptions = native_feed_item_descriptions(
+        allowed_tags: allowed_tags,
+        allowed_attributes: allowed_attributes,
+        scrubber: scrubber,
+      )
+      if (xml = serialize_rss_feed_natively(descriptions))
+        render plain: xml, content_type: "application/xml"
+        return
+      end
     end
 
+    # When the native XML serializer declines, hand the already-sanitized descriptions to the
+    # Builder template so it doesn't sanitize every body again behind a Redis fetch_multi.
     render layout: false, content_type: "application/xml", locals: {
       articles: @articles,
       user: @user,
@@ -374,16 +386,12 @@ class ArticlesController < ApplicationController
       latest: @latest,
       allowed_tags: allowed_tags,
       allowed_attributes: allowed_attributes,
-      scrubber: scrubber
+      scrubber: scrubber,
+      precomputed_descriptions: descriptions
     }
   end
 
-  def serialize_rss_feed_natively(allowed_tags:, allowed_attributes:, scrubber:)
-    descriptions = native_feed_item_descriptions(
-      allowed_tags: allowed_tags,
-      allowed_attributes: allowed_attributes,
-      scrubber: scrubber,
-    )
+  def serialize_rss_feed_natively(descriptions)
     items_flat = native_rss_items_flat(descriptions)
     return unless items_flat
 

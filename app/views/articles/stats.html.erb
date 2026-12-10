@@ -1,10 +1,39 @@
 <% title t("views.stats.meta.title") %>
+<% is_scheduled = @article.published? && @article.scheduled? %>
 
 <main class="dashboard-container analytics-container crayons-layout mb-6" id="main-content">
-  <h1 class="fs-4xl fw-bold mt-5 mx-5">
-    <%= link_to(@article.title, @article.current_state_path, id: "article", data: { "article-id" => @article.id, "organization-id" => @organization_id }) %></h1>
+  <div class="mt-5 mx-5">
+    <div class="flex flex-wrap items-center gap-2">
+      <h1 class="fs-4xl fw-bold">
+        <%= link_to(@article.title, @article.current_state_path, id: "article", data: { "article-id" => @article.id, "organization-id" => @organization_id }) %>
+      </h1>
+      <% if !@article.published? && @article.ever_published? %>
+        <span class="c-indicator c-indicator--warning fw-normal"><%= t("views.stats.status.unpublished") %></span>
+      <% elsif is_scheduled %>
+        <span class="c-indicator c-indicator--warning fw-normal"><%= t("views.dashboard.article.scheduled") %></span>
+      <% elsif !@article.ever_published? %>
+        <span class="c-indicator c-indicator--warning fw-normal"><%= t("views.dashboard.article.draft") %></span>
+      <% end %>
+    </div>
+    <% if !@article.published? && @article.ever_published? %>
+      <p class="fs-s color-base-60 mt-1"><%= t("views.stats.unpublished_description") %></p>
+    <% end %>
+  </div>
 
-  <%= render "shared/stats" %>
+  <% if @article.ever_published? %>
+    <%= render "shared/stats" %>
+  <% else %>
+    <div class="crayons-card p-6 mx-5 mt-4 align-center analytics-empty-state" data-testid="never-published-stats-notice">
+      <p class="fs-l fw-bold color-base-90 mb-1">
+        <%= t(is_scheduled ? "views.stats.never_published.scheduled_heading" : "views.stats.never_published.draft_heading") %>
+      </p>
+      <p class="fs-base color-base-60">
+        <%= t("views.stats.never_published.description") %>
+      </p>
+    </div>
+  <% end %>
 </main>
 
-<%= javascript_include_tag "analyticsArticle", defer: true %>
+<% if @article.ever_published? %>
+  <%= javascript_include_tag "analyticsArticle", defer: true %>
+<% end %>

@@ -11,7 +11,8 @@ module Reactions
 
       reactable.touch_by_reaction if reactable.respond_to?(:touch_by_reaction)
       if reactable.respond_to?(:sync_reactions_count)
-        ThrottledCall.perform(:sync_reactions_count, throttle_for: 15.minutes) do
+        throttle_key = "sync_reactions_count:#{reaction.reactable_type}:#{reaction.reactable_id}"
+        ThrottledCall.perform(throttle_key, throttle_for: 15.minutes) do
           reactable.sync_reactions_count
         end
       end

@@ -213,11 +213,16 @@ fr:
             description: Enable the Agent Sessions feature for uploading and embedding coding agent session transcripts.
           enable_ai_disclosure:
             description: "Permettre aux auteurs de divulguer l'utilisation d'outils d'IA lors de la publication ou de l'édition d'articles."
-          limit_post_creation_to_admins:
-            description: "Seuls les administrateurs peuvent créer de nouveaux articles (y compris au nom d'une organisation) ; les brouillons existants peuvent toujours être modifiés et publiés par leurs auteurs, et les autres membres peuvent réagir et commenter."
+          content_permissions:
+            heading: Autorisations des articles et commentaires
+            description: "Contrôlez si les membres non-administrateurs peuvent créer de nouveaux articles et commentaires. Activez les deux options pour réserver la création d'articles et de commentaires aux administrateurs (les membres peuvent toujours lire, réagir et modifier leur contenu existant)."
             cache_expiry_note:
               one: "Remarque : les modifications de l'interface peuvent prendre jusqu'à %{count} minute pour s'appliquer à tous les membres en raison du cache."
               other: "Remarque : les modifications de l'interface peuvent prendre jusqu'à %{count} minutes pour s'appliquer à tous les membres en raison du cache."
+          limit_post_creation_to_admins:
+            description: "Seuls les administrateurs peuvent créer de nouveaux articles (y compris au nom d'une organisation). Les brouillons existants peuvent toujours être modifiés et publiés par leurs auteurs."
+          limit_comment_creation_to_admins:
+            description: "Seuls les administrateurs peuvent créer de nouveaux commentaires et réponses. Les commentaires existants peuvent toujours être modifiés ou supprimés par leurs auteurs."
           appeal_auto_unflag_threshold:
             description: "Score de confiance minimal de l'IA (de 0,0 à 1,0) requis pour approuver automatiquement un recours lorsque l'IA recommande auto_unflag (s'applique uniquement aux restrictions automatisées, jamais aux suspensions par un modérateur humain). Définissez une valeur supérieure à 1,0 (par ex. 1,01) pour désactiver le désignalement automatique."
           agent_pages_enabled:
@@ -247,6 +252,8 @@ fr:
             description: "Délai maximal en millisecondes avant d'ignorer l'API externe sans bloquer la page (25 à 2000 ms ; 150 ms recommandé)."
           agent_pages_external_provider_name:
             description: "Identifiant optionnel envoyé dans l'en-tête X-Forem-Agent-Ad-Source lorsqu'un fournisseur externe sert une annonce."
+          export_images_max_size_mb:
+            description: "Taille totale maximale (en Mo, 1 à 2048) des images d'articles téléchargées et incluses lorsqu'un utilisateur ou un administrateur choisit d'inclure les images dans une exportation de données. 500 Mo par défaut (nécessite un bucket privé AWS_EXPORTS_BUCKET_NAME pour les archives dépassant la limite des pièces jointes)."
           video:
             description: Secret key used to allow AWS video encoding through the VideoStatesController
         rate_limit:
@@ -339,10 +346,22 @@ fr:
         updated: Sous-permissions %{resource} mises à jour pour %{username}
       baseline_hints:
         audience_segment: Un rôle restreint sans sous-permission ne donne aucun accès aux segments d’audience.
+        organization_directory: Sélectionnez les champs que cet utilisateur peut modifier pour toute organisation.
+        spam_report: Aucune action sans autorisation sélectionnée.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
+        survey: Un accès restreint ne permet pas de lancer, diffuser ou supprimer les sondages, ni de lire les réponses.
       clause_descriptions:
         audience_segment:
           manage_own_drafts: Créez et modifiez vos propres brouillons manuels sans consulter la liste des membres ni approuver de segments.
+        organization_directory:
+          update_categories: Choisir jusqu’à trois catégories dans l’annuaire.
+          update_priority: Définir la priorité de tri dans l’annuaire.
+          update_intro: Modifier la présentation dans l’annuaire (160 caractères maximum).
+          update_featured: Mettre une organisation en avant ou retirer sa mise en avant.
+        spam_report:
+          submit: Signaler un profil ou un article sans pouvoir consulter ni traiter les signalements.
+        survey:
+          manage_own_drafts: Créer, modifier et prévisualiser vos propres brouillons sans lancer ni diffuser de sondages.
         billboard:
           approve: Marquer les billboards comme approuvés pour l'affichage.
           modify_approved: Modifier les attributs ou supprimer des billboards déjà approuvés.
@@ -350,6 +369,15 @@ fr:
       clauses:
         audience_segment:
           manage_own_drafts: gérer vos propres brouillons de segments d’audience
+        organization_directory:
+          update_categories: Modifier les catégories
+          update_priority: Modifier la priorité
+          update_intro: Modifier la présentation
+          update_featured: Modifier la mise en avant
+        spam_report:
+          submit: soumettre des signalements de spam
+        survey:
+          manage_own_drafts: gérer vos propres brouillons de sondage
         billboard:
           approve: approuver les billboards
           modify_approved: "modifier ou supprimer les billboards approuvés et les billboards d'événements"

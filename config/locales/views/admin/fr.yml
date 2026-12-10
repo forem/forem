@@ -170,6 +170,8 @@ fr:
           heading: Export %{user}'s data
           desc1_html: Choose between sending the exported data to either your Admin contact email, %{contact}, or to %{user}'s %{user_email} directly.
           desc2: Exported data includes a user's posts and comments.
+          include_images_label: Inclure les images des articles
+          include_images_desc: Télécharger et inclure également les images intégrées dans les articles de l'utilisateur et les images de couverture (jusqu'à %{limit_mb} Mo). Selon la configuration du stockage, l'exportation sera envoyée en pièce jointe ou via un lien de téléchargement temporaire.
           user_email: user email
           to_admin: Export to Admin
           to_user: Export to User
@@ -328,7 +330,9 @@ fr:
               resource_admin_event: Event Admin
               resource_admin_survey: Survey Admin
               resource_admin_organization: Organization Admin
+              resource_admin_organization_directory: "Administration de l’annuaire des organisations"
               resource_admin_organization_page_management: Organization Page Management Admin
+              resource_admin_spam_report: "Administration des signalements de spam"
               resource_admin_podcast: Podcast Admin
               resource_admin_navigation_link: Navigation Link Admin
               resource_admin_request_redirect: Request Redirect Admin
@@ -507,7 +511,9 @@ fr:
           "Resource Admin: Event": "Resource Admin: Event"
           "Resource Admin: Survey": "Resource Admin: Survey"
           "Resource Admin: Organization": "Resource Admin: Organization"
+          "Resource Admin: OrganizationDirectory": "Administration de l’annuaire des organisations"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
+          "Resource Admin: SpamReport": "Administration des signalements de spam"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"
@@ -678,7 +684,7 @@ fr:
             enabled_notice: L'API analytique des articles est activée pour cette organisation.
         bulk_add_users:
           heading: Ajouter des membres en bloc
-          description: "Ajoutez plusieurs utilisateurs à cette organisation en une seule fois. Entrez une liste de noms d'utilisateur séparés par des virgules (avec ou sans @ et espaces). Les membres existants seront ignorés."
+          description: "Ajoutez plusieurs utilisateurs à cette organisation en une seule fois. Entrez une liste de noms d'utilisateur séparés par des virgules (avec ou sans @ et espaces). Pour nommer administrateurs des membres existants, choisissez Administrateur ; les rôles existants ne sont jamais abaissés, donc choisir Membre laisse les administrateurs actuels administrateurs."
           usernames_label: Noms d'utilisateur
           usernames_placeholder: "utilisateur1, @utilisateur2, utilisateur3"
           role_label: Rôle
@@ -809,7 +815,7 @@ fr:
           allow_articles: "Autoriser les articles"
           allow_articles_description: "Permettre d'associer directement des articles à cet événement et de les afficher sur la page de l'événement une fois celui-ci commencé."
           priority_elevation: "Mise en avant prioritaire"
-          priority_elevation_description: "Affiche cet événement en premier (par ordre chronologique) dans la barre latérale mise en avant, au-dessus des autres événements mis en avant. Active automatiquement la mise en avant."
+          priority_elevation_description: "Donne la préférence à cet événement pour les cinq places de la barre latérale mise en avant. Un livestream en cours de diffusion est affiché en premier ; les autres événements sont listés par date de début, les plus proches en premier. Active automatiquement la mise en avant."
           time_zone: "Fuseau horaire d'affichage"
           time_zone_description: "Fuseau IANA optionnel (ex. 'America/New_York', 'UTC')."
           registration_url: "URL d'inscription externe"
@@ -950,3 +956,7 @@ fr:
           hidden_by_default_desc_html: Les panneaux publicitaires sont toujours diffusés dans cet emplacement, mais s'affichent masqués et n'enregistrent aucune impression jusqu'à ce que la logique frontend les révèle avec %{reveal_call}. Les panneaux affichés portent %{placement_attribute}.
           fully_cached: Entièrement en cache
           fully_cached_desc: Sert une seule réponse en cache par localisation du visiteur pour cet emplacement, partagée par tous les articles et pages ainsi que par les visiteurs connectés, avec la durée de cache ci-dessus. Seuls les panneaux qui ne ciblent ni tags, ni articles, ni pages, ni segments d'audience, ni rôles, ni réponses à des sondages, ni types de navigateur sont affichés ici. Les articles dont les auteurs refusent les sponsors à proximité conservent le comportement standard. Ne s'applique qu'aux panneaux chargés séparément de la page, pas à ceux intégrés dans la page (comme la barre latérale de la page d'accueil).
+      settings:
+        data_exports:
+          heading: Exportations de données
+          export_images_max_size_mb_label: Taille maximale des images d'articles incluses (Mo)

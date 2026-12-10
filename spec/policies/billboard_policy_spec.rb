@@ -4,6 +4,15 @@ RSpec.describe BillboardPolicy, type: :policy do
   let(:user) { create(:user) }
   let(:allowed) { [] }
 
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :billboard && !options.key?(:organization) && !options.key?(:organization_id)
+      options = options.merge(organization: nil)
+    end
+    super
+  end
+
   before do
     user.add_role(:single_resource_admin, Billboard)
     SubPermissions.update_grant(user: user, resource_type: "Billboard",
@@ -89,27 +98,26 @@ RSpec.describe BillboardPolicy, type: :policy do
       expect(missing(billboard)).to be_empty
     end
 
-    %i[body_markdown name placement_area display_to type_of creator_id organization_id expires_at
-       target_geolocations tag_list render_mode isolate_content template].each do |attribute|
-      it "needs modify_approved to change #{attribute}" do
-        value = {
-          body_markdown: "Changed after approval",
-          name: "Changed",
-          placement_area: "post_comments",
-          display_to: "logged_in",
-          type_of: "external",
-          creator_id: create(:user).id,
-          organization_id: create(:organization).id,
-          expires_at: 1.week.from_now,
-          target_geolocations: "US-WA",
-          tag_list: "ruby",
-          render_mode: "raw",
-          isolate_content: true,
-          template: "plain"
-        }.fetch(attribute)
+    it "needs modify_approved to change any content or targeting attribute", :aggregate_failures do
+      {
+        body_markdown: "Changed after approval",
+        name: "Changed",
+        placement_area: "post_comments",
+        display_to: "logged_in",
+        type_of: "external",
+        creator_id: billboard.creator_id.to_i + 1,
+        organization_id: billboard.organization_id.to_i + 1,
+        expires_at: 1.week.from_now,
+        target_geolocations: "US-WA",
+        tag_list: "ruby",
+        render_mode: "raw",
+        isolate_content: true,
+        template: "plain"
+      }.each do |attribute, value|
+        billboard.restore_attributes
         billboard.public_send(:"#{attribute}=", value)
 
-        expect(missing(billboard)).to eq(%w[modify_approved])
+        expect(missing(billboard)).to eq(%w[modify_approved]), "expected modify_approved for #{attribute}"
       end
     end
 

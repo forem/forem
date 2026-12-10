@@ -6,6 +6,7 @@ json.extract!(
   :title,
   :slug,
   :active,
+  :draft,
   :display_title,
   :allow_resubmission,
   :daily_email_distributions,

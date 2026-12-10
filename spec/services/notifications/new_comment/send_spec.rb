@@ -145,6 +145,56 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
     expect(Notification).not_to have_received(:schedule_cleanup_for)
   end
 
+  it "only notifies recipients who can still view the target content", :aggregate_failures do
+    org_admin = create(:user)
+    create(:organization_membership, user: org_admin, organization: organization, type_of_user: "admin")
+    create(:notification_subscription, user: org_admin, notifiable: article)
+    create(:notification_subscription, user: user3, notifiable: article)
+    [user, org_admin, user3].each { |u| u.notification_setting.update(mobile_comment_notifications: true) }
+    article.update_columns(published: false, organization_id: organization.id)
+    allow(PushNotifications::Send).to receive(:call)
+
+    described_class.call(comment)
+
+    notified_user_ids = Notification.where(notifiable_type: "Comment", notifiable_id: comment.id,
+                                           organization_id: nil).pluck(:user_id)
+    expect(notified_user_ids).to contain_exactly(user.id, org_admin.id)
+    expect(Notification.where(notifiable: comment, organization_id: organization.id)).to be_empty
+    expect(PushNotifications::Send).to have_received(:call).with(
+      hash_including(user_ids: contain_exactly(user.id, org_admin.id)),
+    )
+  end
+
+  it "restricts notifications to admins when the article author is marked as spam", :aggregate_failures do
+    admin = create(:user, :admin)
+    create(:notification_subscription, user: admin, notifiable: article)
+    create(:notification_subscription, user: user3, notifiable: article)
+    user.add_role(:spam)
+    article.update_column(:organization_id, organization.id)
+
+    described_class.call(comment)
+
+    notified_user_ids = Notification.where(notifiable_type: "Comment", notifiable_id: comment.id,
+                                           organization_id: nil).pluck(:user_id)
+    expect(notified_user_ids).to eq([admin.id])
+    expect(Notification.where(notifiable: comment, organization_id: organization.id)).to be_empty
+  end
+
+  it "suppresses non-admin notifications when the comment is hidden", :aggregate_failures do
+    admin = create(:user, :admin)
+    create(:notification_subscription, user: admin, notifiable: article)
+    create(:notification_subscription, user: user3, notifiable: article)
+    comment.update_column(:hidden_by_commentable_user, true)
+    article.update_column(:organization_id, organization.id)
+
+    described_class.call(comment)
+
+    notified_user_ids = Notification.where(notifiable_type: "Comment", notifiable_id: comment.id,
+                                           organization_id: nil).pluck(:user_id)
+    expect(notified_user_ids).to eq([admin.id])
+    expect(Notification.where(notifiable: comment, organization_id: organization.id)).to be_empty
+  end
+
   context "when running under UTC with ForemNative bulk upsert" do
     around do |example|
       Time.use_zone("UTC") { example.run }
@@ -173,6 +223,20 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
       expect { sender.call }.not_to raise_error
       notified_ids = Notification.where(notifiable: child_comment).pluck(:user_id)
       expect(notified_ids).to contain_exactly(user.id, user2.id)
+    end
+
+    it "filters out ineligible recipients before bulk upsert when content is unpublished", :aggregate_failures do
+      create(:notification_subscription, user: user3, notifiable: article)
+      article.update_column(:published, false)
+      allow(Notifications).to receive(:comment_bulk_upsert_sql).and_call_original
+
+      described_class.call(comment)
+
+      expect(Notifications).to have_received(:comment_bulk_upsert_sql).with(
+        hash_including(user_ids: [user.id]),
+      )
+      notified_ids = Notification.where(notifiable: comment).pluck(:user_id)
+      expect(notified_ids).to eq([user.id])
     end
   end
 end

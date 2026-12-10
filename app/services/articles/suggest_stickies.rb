@@ -5,6 +5,7 @@ module Articles
 
     DEFAULT_TAG_ARTICLES_LIMIT = 3
     DEFAULT_MORE_ARTICLES_LIMIT = 7
+    SELECT_COLUMNS = %i[id path title cached_tag_list cached_user organization_id user_id subforem_id].freeze
 
     # @api public
     #
@@ -33,12 +34,61 @@ module Articles
     end
 
     def call
+      return sample_from_cached_pool unless Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
       (tag_articles + more_articles).uniq.sample(@sample_size)
     end
 
     private
 
     attr_accessor :article, :score_num, :comment_score_num
+
+    def sample_from_cached_pool
+      article_tags = article.cached_tag_list.to_s.split(", ") - ["discuss"]
+      eligible = cached_candidate_pool.reject { |r| r["id"].to_i == article.id || r["user_id"].to_i == article.user_id }
+      tag_pool = article_tags.empty? ? [] : eligible.select { |r| row_matches_tags?(r, article_tags) }
+      more_pool = eligible.select do |r|
+        r["comment_score"] && r["comment_score"].to_i > comment_score_num && row_matches_tags?(r, SUGGESTION_TAGS)
+      end
+      candidates = (tag_pool.sample(DEFAULT_TAG_ARTICLES_LIMIT) + more_pool.sample(DEFAULT_MORE_ARTICLES_LIMIT)).uniq
+      revalidate_candidates(candidates, tag_pool + more_pool).sample(@sample_size)
+    end
+
+    def revalidate_candidates(candidates, fallback_pool)
+      valid_articles = fetch_valid_articles(candidates)
+      return valid_articles if valid_articles.size >= @sample_size || valid_articles.size == candidates.size
+
+      checked_ids = candidates.to_set { |r| r["id"].to_i }
+      remaining = fallback_pool.uniq { |r| r["id"] }.reject { |r| checked_ids.include?(r["id"].to_i) }
+      valid_articles + fetch_valid_articles(remaining.sample(DEFAULT_TAG_ARTICLES_LIMIT + DEFAULT_MORE_ARTICLES_LIMIT))
+    end
+
+    def fetch_valid_articles(rows)
+      return [] if rows.empty?
+
+      # Re-check current subforem, ownership, and display fields since cached rows can go stale
+      Article.published.from_subforem.where(archived: false, id: rows.map { |r| r["id"].to_i })
+        .not_authored_by(article.user_id).select(*SELECT_COLUMNS).to_a
+    end
+
+    def cached_candidate_pool
+      MemoryFirstCache.fetch(pool_cache_key, memory_expires_in: 5.minutes, redis_expires_in: 10.minutes) do
+        relation = Article.published.from_subforem.where(archived: false)
+          .where("score > ? OR comment_score > ?", score_num, comment_score_num)
+          .where("published_at > ?", 5.days.ago).select(:id, :user_id, :cached_tag_list, :comment_score)
+        Article.connection.select_all(relation.to_sql).to_a
+      end
+    end
+
+    def pool_cache_key
+      keys = %i[subforem_id root_subforem_id default_subforem_id]
+      scope = Subforem.disabled_by_env? ? "all" : RequestStore.store.values_at(*keys).join(":")
+      "suggest_stickies_pool/v1/#{scope}/#{score_num}/#{comment_score_num}"
+    end
+
+    def row_matches_tags?(row, tags)
+      row["cached_tag_list"].to_s.split(",").any? { |tag| tags.include?(tag.strip) }
+    end
 
     def tag_articles
       article_tags = article.cached_tag_list.to_s.split(", ") - ["discuss"]
@@ -72,7 +122,7 @@ module Articles
         .where(archived: false)
         .cached_tagged_with_any(tags)
         .unscope(:select)
-        .select(:id, :path, :title, :cached_tag_list, :cached_user, :organization_id, :user_id, :subforem_id)
+        .select(*SELECT_COLUMNS)
         .where.not(id: article.id)
         .not_authored_by(article.user_id)
         .where("published_at > ?", 5.days.ago)
