@@ -14,7 +14,7 @@ RSpec.describe Spam::Handler, type: :service do
     when :comment
       options = options.dup
       options[:user] ||= create(:user) unless options.key?(:user_id)
-      options[:commentable] ||= create(:article) unless options.key?(:commentable_id)
+      options[:commentable] ||= create(:article, user: options[:user]) unless options.key?(:commentable_id)
     end
 
     super
@@ -54,15 +54,40 @@ RSpec.describe Spam::Handler, type: :service do
     Comment.insert_all!(rows, returning: %i[id]).rows.flatten
   end
 
+  def insert_articles(count, user_id:, published: true, published_at: Time.current,
+                      title: nil, automod_label: "no_moderation_label", score: 0)
+    now = Time.current
+    offset = SecureRandom.hex(4)
+    label_id = Article.automod_labels.fetch(automod_label.to_s)
+    rows = Array.new(count) do |i|
+      slug = "spam-spec-#{offset}-#{i}"
+      { user_id: user_id, title: title || "Article #{slug}", slug: slug, path: "/u/#{slug}",
+        body_markdown: "Body #{slug}", processed_html: "<p>Body #{slug}</p>", published: published,
+        published_at: published_at, automod_label: label_id, score: score, created_at: now, updated_at: now }
+    end
+    Article.insert_all!(rows, returning: %i[id]).rows.flatten
+  end
+
+  def insert_mascot_user
+    now = Time.current
+    token = SecureRandom.hex(4)
+    row = {
+      username: "mascot_#{token}", name: "Mascot", email: "mascot_#{token}@example.com",
+      confirmed_at: now, registered_at: now, created_at: now, updated_at: now
+    }
+    User.find(User.insert_all!([row], returning: %i[id]).rows.first.first)
+  end
+
+  let(:mascot_user) { insert_mascot_user }
+
   describe ".handle_article!" do
     subject(:handler) { described_class.handle_article!(article: article) }
 
     let!(:article) { create(:article) }
-    let(:mascot_user) { create(:user) }
     let(:text_to_check) { [article.title, article.body_markdown].join("\n") }
 
     before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot_user.id)
+      allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
     end
 
     context "when content is not spam" do
@@ -175,9 +200,7 @@ RSpec.describe Spam::Handler, type: :service do
 
       # The model rejects a repeated title within five minutes, so farms space their copies out.
       def publish_copies(count, published_at: article.published_at - 1.hour)
-        create_list(:article, count, user: article.user).each do |copy|
-          copy.update_columns(title: article.title, published_at: published_at)
-        end
+        insert_articles(count, user_id: article.user_id, title: article.title, published_at: published_at)
       end
 
       it "flags it as clear spam without asking the labeler, even for a high-badge author" do
@@ -401,21 +424,17 @@ RSpec.describe Spam::Handler, type: :service do
         end
 
         it "skips the check when user has a prior high-quality published article" do
-          prior = create(:article, user: article.user)
-          prior.update_column(:automod_label, "very_good_and_on_topic")
+          insert_articles(1, user_id: article.user_id, automod_label: "very_good_and_on_topic")
           expect(handler).to eq(:not_spam)
         end
 
         it "skips the check when user has a prior published article meeting index_minimum_score" do
-          prior = create(:article, user: article.user)
-          prior.update_column(:score, Settings::UserExperience.index_minimum_score)
+          insert_articles(1, user_id: article.user_id, score: Settings::UserExperience.index_minimum_score)
           expect(handler).to eq(:not_spam)
         end
 
         it "skips the check when user has at least 2 prior okay_and_on_topic articles with positive score" do
-          create_list(:article, 2, user: article.user).each do |prior|
-            prior.update_columns(automod_label: "okay_and_on_topic", score: 5)
-          end
+          insert_articles(2, user_id: article.user_id, automod_label: "okay_and_on_topic", score: 5)
           expect(handler).to eq(:not_spam)
         end
 
@@ -513,25 +532,29 @@ RSpec.describe Spam::Handler, type: :service do
       end
 
       # Two earlier flags plus the mascot's vomit on the current article make three, which is enough
-      # to mark the author. Each "does not count" example breaks exactly one of the earlier flags.
+      # to mark the author. Each sparing case breaks exactly one condition.
       context "with a low-trust author whose earlier posts were already auto-flagged" do
         let(:author) { article.user }
-        let(:earlier_articles) { create_list(:article, 2, user: author) }
-        let(:earlier_flags) { Reaction.where(user: mascot_user, reactable: earlier_articles) }
+        let(:earlier_ids) { insert_articles(2, user_id: author.id, automod_label: "clear_and_obvious_spam") }
+        let(:earlier_flags) do
+          Reaction.where(user_id: mascot_user.id, reactable_type: "Article", reactable_id: earlier_ids)
+        end
         let(:auto_spam_notes) { Note.where(noteable: author, reason: "automatic_spam") }
         let(:other_user) { create(:user) }
 
         before do
           allow(Reaction).to receive(:user_has_been_given_too_many_spammy_article_reactions?)
             .with(user: author, include_user_profile: false).and_return(false)
-          earlier_articles.each do |earlier|
-            earlier.update_column(:automod_label, "clear_and_obvious_spam")
-            create(:reaction, user: mascot_user, reactable: earlier, category: "vomit")
-          end
+          now = Time.current
+          Reaction.insert_all!(earlier_ids.map do |id|
+            { user_id: mascot_user.id, reactable_id: id, reactable_type: "Article",
+              category: "vomit", status: "valid", created_at: now, updated_at: now }
+          end)
         end
 
-        it "marks the author as spam, logs an audit entry, and leaves an automatic_spam note", :aggregate_failures do
-          expect { handler }.to change(auto_spam_notes, :count).by(1)
+        it "marks the author as spam, logs an audit entry, leaves a single note, and avoids duplicates",
+           :aggregate_failures do
+          expect { described_class.handle_article!(article: article) }.to change(auto_spam_notes, :count).by(1)
 
           expect(author.reload).to be_spam
           expect(author).not_to be_suspended
@@ -544,30 +567,15 @@ RSpec.describe Spam::Handler, type: :service do
             I18n.t("services.spam.article_handler.marked_spam_repeat_auto_flags", count: 3),
           )
           expect(Note.where(noteable: author, reason: "automatic_suspend")).to be_empty
-        end
 
-        it "leaves the author alone when flagged posts are under 75% of their recent posts" do
-          create_list(:article, 2, user: author)
-          handler
-          expect(author.reload).not_to be_spam
-        end
-
-        it "does not add another note when the author is already marked as spam" do
-          author.add_role(:spam)
-          expect { handler }.not_to change(auto_spam_notes, :count)
-          expect(author.reload).to be_spam
-        end
-
-        it "leaves a single note when another flagged post is handled afterwards" do
-          handler
+          expect { described_class.handle_article!(article: article) }.not_to change(auto_spam_notes, :count)
           later_article = create(:article, user: author)
           described_class.handle_article!(article: later_article)
-
           expect(later_article.reload.automod_label).to eq("clear_and_obvious_spam")
           expect(auto_spam_notes.count).to eq(1)
         end
 
-        it "suspends instead when the author already has too many confirmed flags" do
+        it "suspends instead when the author already has too many confirmed flags", :aggregate_failures do
           allow(Reaction).to receive(:user_has_been_given_too_many_spammy_article_reactions?)
             .with(user: author, include_user_profile: false).and_return(true)
           handler
@@ -576,87 +584,50 @@ RSpec.describe Spam::Handler, type: :service do
           expect(auto_spam_notes).to be_empty
         end
 
-        it "marks authors with 3 badges" do
-          author.update_column(:badge_achievements_count, 3)
-          handler
-          expect(author.reload).to be_spam
+        it "marks authors with 3 badges, confirmed flags, harmful/inciting labels, and likely_spam flags",
+           :aggregate_failures do
+          labels = Article.automod_labels
+          check_marked = lambda do |&block|
+            ActiveRecord::Base.transaction(requires_new: true) do
+              block.call
+              described_class.handle_article!(article: article)
+              expect(author.reload).to be_spam
+              raise ActiveRecord::Rollback
+            end
+          end
+
+          check_marked.call { author.update_column(:badge_achievements_count, 3) }
+          check_marked.call { earlier_flags.update_all(status: "confirmed") }
+          check_marked.call do
+            Article.where(id: earlier_ids.first).update_all(automod_label: labels["clear_and_obvious_harmful"])
+            Article.where(id: earlier_ids.second).update_all(automod_label: labels["clear_and_obvious_inciting"])
+          end
+          check_marked.call { Article.where(id: earlier_ids.first).update_all(automod_label: labels["likely_spam"]) }
         end
 
-        it "leaves authors with 4 or more badges alone" do
-          author.update_column(:badge_achievements_count, 4)
-          handler
-          expect(author.reload).not_to be_spam
-          expect(auto_spam_notes).to be_empty
-        end
+        it "spares authors when badge, share, status, recency, label, quality, or ownership rules fail",
+           :aggregate_failures do
+          first_earlier = Article.where(id: earlier_ids.first)
+          check_spared = lambda do |&block|
+            ActiveRecord::Base.transaction(requires_new: true) do
+              block.call
+              described_class.handle_article!(article: article)
+              expect(author.reload).not_to be_spam
+              expect(auto_spam_notes).to be_empty
+              raise ActiveRecord::Rollback
+            end
+          end
 
-        it "counts auto-flags that moderators have confirmed" do
-          earlier_flags.update_all(status: "confirmed")
-          handler
-          expect(author.reload).to be_spam
-        end
-
-        it "counts posts labeled harmful or inciting" do
-          earlier_articles.first.update_column(:automod_label, "clear_and_obvious_harmful")
-          earlier_articles.second.update_column(:automod_label, "clear_and_obvious_inciting")
-          handler
-          expect(author.reload).to be_spam
-        end
-
-        it "ignores auto-flags that moderators have invalidated" do
-          earlier_flags.update_all(status: "invalid")
-          handler
-          expect(author.reload).not_to be_spam
-          expect(auto_spam_notes).to be_empty
-        end
-
-        it "does not mark the author with only two auto-flags" do
-          earlier_flags.first.destroy
-          handler
-          expect(author.reload).not_to be_spam
-          expect(auto_spam_notes).to be_empty
-        end
-
-        it "does not count posts published more than a month ago" do
-          earlier_articles.first.update_column(:published_at, 2.months.ago)
-          handler
-          expect(author.reload).not_to be_spam
-        end
-
-        it "does not count posts that are no longer published" do
-          earlier_articles.first.update_column(:published, false)
-          handler
-          expect(author.reload).not_to be_spam
-        end
-
-        it "counts posts the spam check flagged without a clear-violation label" do
-          earlier_articles.first.update_column(:automod_label, "likely_spam")
-          handler
-          expect(author.reload).to be_spam
-        end
-
-        it "does not count flagged posts the labeler rated on topic" do
-          earlier_articles.first.update_column(:automod_label, "okay_and_on_topic")
-          handler
-          expect(author.reload).not_to be_spam
-        end
-
-        it "leaves authors alone when any recent post is labeled high quality" do
-          create(:article, user: author).update_column(:automod_label, "very_good_and_on_topic")
-          handler
-          expect(author.reload).not_to be_spam
-          expect(auto_spam_notes).to be_empty
-        end
-
-        it "does not count vomits from users other than the mascot" do
-          earlier_flags.first.update_column(:user_id, other_user.id)
-          handler
-          expect(author.reload).not_to be_spam
-        end
-
-        it "does not count auto-flags on other authors' posts" do
-          earlier_articles.first.update_column(:user_id, other_user.id)
-          handler
-          expect(author.reload).not_to be_spam
+          check_spared.call { insert_articles(2, user_id: author.id) }
+          check_spared.call { author.update_column(:badge_achievements_count, 4) }
+          check_spared.call { earlier_flags.update_all(status: "invalid") }
+          check_spared.call { earlier_flags.first.destroy }
+          check_spared.call { first_earlier.update_all(published_at: 2.months.ago) }
+          check_spared.call { first_earlier.update_all(published: false) }
+          check_spared.call { first_earlier.update_all(automod_label: Article.automod_labels["okay_and_on_topic"]) }
+          check_spared.call { insert_articles(1, user_id: author.id, automod_label: "very_good_and_on_topic") }
+          check_spared.call { earlier_flags.first.update_column(:user_id, other_user.id) }
+          check_spared.call { first_earlier.update_all(user_id: other_user.id) }
         end
       end
 
@@ -853,9 +824,7 @@ RSpec.describe Spam::Handler, type: :service do
       it "skips linked-domain and repeated-title spam overrides" do
         LinkedDomain.create!(host: "bad-seo-site.com", net_score: -50_000)
         allow(article).to receive(:processed_html).and_return('<a href="https://bad-seo-site.com/foo">link</a>')
-        create_list(:article, 2, user: article.user).each do |copy|
-          copy.update_columns(title: article.title, published_at: article.published_at - 1.hour)
-        end
+        insert_articles(2, user_id: article.user_id, title: article.title, published_at: article.published_at - 1.hour)
         labeler = instance_double(
           Ai::ContentModerationLabeler,
           evaluate: { label: "likely_spam", compellingness_score: 0.4 },
@@ -950,10 +919,9 @@ RSpec.describe Spam::Handler, type: :service do
     subject(:handler) { described_class.handle_comment!(comment: comment) }
 
     let!(:comment) { create(:comment) }
-    let(:mascot_user) { create(:user) }
 
     before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot_user.id)
+      allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
       stub_const("Ai::Base::DEFAULT_KEY", "present")
     end
 
@@ -1392,10 +1360,9 @@ RSpec.describe Spam::Handler, type: :service do
     subject(:handler) { described_class.handle_user!(user: user) }
 
     let!(:user) { create(:user) }
-    let(:mascot_user) { create(:user) }
 
     before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot_user.id)
+      allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
     end
 
     context "when using :more_rigorous_user_profile_spam_checking but there's no spam" do
@@ -1443,10 +1410,9 @@ RSpec.describe Spam::Handler, type: :service do
     subject(:handler) { described_class.handle_profile_update!(user: user) }
 
     let!(:user) { create(:user) }
-    let(:mascot_user) { create(:user) }
 
     before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot_user.id)
+      allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
       stub_const("Ai::Base::DEFAULT_KEY", "present")
     end
 
@@ -1463,7 +1429,7 @@ RSpec.describe Spam::Handler, type: :service do
 
     context "when user has more than 3 published articles" do
       before do
-        create_list(:article, 4, user: user)
+        insert_articles(4, user_id: user.id)
       end
 
       it "skips and does not label" do
