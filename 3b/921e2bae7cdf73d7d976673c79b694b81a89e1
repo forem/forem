@@ -1,0 +1,14 @@
+spec/services/users/delete_spec.rb
+  h_f968154a99632d 243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b921e2bae7cdf73d7d976673c79b694b81a89e1",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
