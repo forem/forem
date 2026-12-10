@@ -39,6 +39,14 @@ class CalendarController < ApplicationController
 
   private
 
+  def public_markdown_filters
+    super.except("start", "end", "month").merge(
+      "start" => parse_date(params[:start])&.iso8601,
+      "end" => parse_date(params[:end])&.iso8601,
+      "month" => parse_month(params[:month])&.strftime("%Y-%m"),
+    ).compact
+  end
+
   def published_events
     events = Event.published.select(AGENDA_COLUMNS).includes(:organization, :user)
     events = events.where(type_of: params[:type_of]) if valid_type?

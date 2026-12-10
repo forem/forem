@@ -1,16 +1,17 @@
 module AgentPages
   module Builders
     class TagBuilder
-      def self.build(tag:, stories:, page: 1, timeframe: nil, canonical_url: nil)
-        new(tag: tag, stories: stories, page: page, timeframe: timeframe, canonical_url: canonical_url).build
+      def self.build(...)
+        new(...).build
       end
 
-      def initialize(tag:, stories:, page: 1, timeframe: nil, canonical_url: nil)
+      def initialize(tag:, stories:, page: 1, timeframe: nil, canonical_url: nil, markdown_links: false)
         @tag = tag
         @stories = Array(stories).compact
         @page = page.to_i
         @timeframe = timeframe.presence
         @canonical_url = canonical_url || URL.url("/t/#{tag.name}")
+        @markdown_links = markdown_links
       end
 
       def build
@@ -92,7 +93,7 @@ module AgentPages
                else
                  "/t/#{@tag.name}"
                end
-        URL.url("#{path}?page=#{page}")
+        URL.url("#{path}#{'.md' if @markdown_links}?page=#{page}")
       end
     end
   end

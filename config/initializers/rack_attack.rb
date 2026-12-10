@@ -108,8 +108,10 @@ module Rack
         ActionDispatch::Request.new(env).params["email"].to_s.strip.downcase.presence
       end
 
-      def agent_view_preview?
-        return false unless (get? || head?) && query_string.present?
+      def agent_view_request?
+        return false unless get? || head?
+        return true if path.end_with?(".md") || env["HTTP_ACCEPT"].to_s.match?(%r{\btext/markdown\b}i)
+        return false if query_string.blank?
 
         ActionDispatch::Request.new(env).query_parameters.key?("agent_view")
       rescue ActionDispatch::Http::Parameters::ParseError, Rack::Utils::InvalidParameterError
@@ -303,7 +305,7 @@ module Rack
     end
 
     throttle("agent_view_preview_throttle_per_minute", limit: 30, period: 1.minute) do |request|
-      if request.agent_view_preview? && !verified_signed_in?(request)
+      if request.agent_view_request? && !verified_signed_in?(request)
         request.track_and_return_ip
       end
     end

@@ -39,6 +39,7 @@ Rails.application.routes.draw do
   get "/a/:code", to: "articles#short_link", as: :article_short, constraints: { code: /[0-9a-pA-P]+/ }
 
   constraints OrgCustomDomainConstraint.new do
+    get "/index.content.md", to: "stories#custom_domain_show", format: false, defaults: { slug: "index", format: "md" }
     get "/index.md", to: "stories#custom_domain_index", format: false, defaults: { format: "md" }
     get "/", to: "stories#custom_domain_index"
     get "/feed", to: "articles#feed", as: nil, defaults: { format: "rss" }
@@ -59,6 +60,7 @@ Rails.application.routes.draw do
   end
 
   get "/index.md", to: "stories#index", format: false, defaults: { format: "md" }
+  get "/index.content.md", to: "stories#index", format: false, defaults: { username: "index", format: "md" }
 
   # [@forem/delightful] - all routes are nested under this optional scope to
   # begin supporting i18n.

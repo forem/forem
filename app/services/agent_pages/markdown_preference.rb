@@ -1,6 +1,6 @@
 module AgentPages
   class MarkdownPreference
-    def self.preferred?(accept)
+    def self.preferred?(accept, existing: "text/html")
       return false unless accept.to_s.match?(%r{text/markdown}i)
 
       qualities = accept.downcase.split(",").to_h do |range|
@@ -10,7 +10,7 @@ module AgentPages
       end
       markdown = qualities.fetch("text/markdown", 0)
       html = qualities["text/html"] || qualities["text/*"] || qualities["*/*"] || 0
-      markdown.positive? && markdown >= html
+      markdown.positive? && markdown >= html && markdown >= qualities.fetch(existing, 0)
     end
   end
 end

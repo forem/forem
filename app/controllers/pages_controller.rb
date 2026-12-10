@@ -13,13 +13,7 @@ class PagesController < ApplicationController
     not_found_conditions
     return if performed?
 
-    if @page.redirect_to_url.present?
-      redirect_options = { status: :moved_permanently }
-      redirect_options[:allow_other_host] = true if @page.redirect_to_url.start_with?("http://", "https://")
-      redirect_to @page.redirect_to_url, **redirect_options
-      return
-    end
-
+    return redirect_configured_page if @page.redirect_to_url.present?
 
     case @page.template
     when "txt"
@@ -29,7 +23,7 @@ class PagesController < ApplicationController
     when "css"
       render plain: @page.body_css, content_type: "text/css"
     else
-      if discoverable_agent_page_request?
+      if agent_page_request?
         render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
       end
     end
@@ -37,13 +31,13 @@ class PagesController < ApplicationController
 
   def about
     @page = Page.from_subforem.find_by(slug: "about")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "about_page"
   end
 
   def about_listings
     @page = Page.find_by(slug: "about-listings")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "about_listings_page"
   end
 
@@ -54,55 +48,55 @@ class PagesController < ApplicationController
 
   def bounty
     @page = Page.find_by(slug: "security")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "bounty_page", "show-page-security"
   end
 
   def code_of_conduct
     @page = Page.find_by(slug: "code-of-conduct")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "code_of_conduct_page"
   end
 
   def community_moderation
     @page = Page.find_by(slug: "community-moderation")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "community_moderation_page"
   end
 
   def contact
     @page = Page.find_by(slug: "contact")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "contact"
   end
 
   def faq
     @page = Page.find_by(slug: "faq")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "faq_page", "show-page-faq"
   end
 
   def post_a_job
     @page = Page.find_by(slug: "post-a-job")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "post_a_job_page"
   end
 
   def privacy
     @page = Page.find_by(slug: "privacy")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "privacy_page"
   end
 
   def tag_moderation
     @page = Page.find_by(slug: "tag-moderation")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "tag_moderation_page"
   end
 
   def terms
     @page = Page.find_by(slug: "terms")
-    render :show if @page
+    render_configured_page
     set_surrogate_key_header "terms_page"
   end
 
@@ -168,11 +162,25 @@ class PagesController < ApplicationController
 
   private
 
+  def render_configured_page
+    return unless @page
+    return redirect_configured_page if @page.redirect_to_url.present?
+
+    render :show
+  end
+
+  def redirect_configured_page
+    url = @page.redirect_to_url
+    redirect_to url, status: :moved_permanently, allow_other_host: url.start_with?("http://", "https://")
+  end
+
   def robots_content_signal
     return unless Settings::UserExperience.public
 
+    dev_policy = request.host.in?(%w[dev.to www.dev.to]) && ForemInstance.dev_to?
     %w[search ai-input ai-train].filter_map do |signal|
       value = ApplicationConfig["ROBOTS_CONTENT_SIGNAL_#{signal.upcase.tr('-', '_')}"]
+      value = "yes" if dev_policy && value.nil? && signal != "ai-train"
       "#{signal}=#{value}" if value.in?(%w[yes no])
     end.join(", ")
   end
