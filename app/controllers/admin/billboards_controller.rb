@@ -15,6 +15,8 @@ module Admin
     RECENT_EVENTS_WINDOW = 30.days
     CAMPAIGN_FILTER_LIMIT = 200
     AUDIENCE_OPTION_LIMIT = 25
+    MAX_AUDIENCE_FILTER_LENGTH = 255
+    VALID_SEGMENT_ID_RANGE = (1...(2**63))
 
     SORT_CLAUSES = {
       "newest" => { id: :desc },
@@ -74,8 +76,10 @@ module Admin
     end
 
     def audience_options
-      prefix = ActiveRecord::Base.sanitize_sql_like(params[:filter].to_s.strip)
+      prefix = ActiveRecord::Base.sanitize_sql_like(params[:filter].to_s.strip.first(MAX_AUDIENCE_FILTER_LENGTH))
       choices = approved_audience_options.where("name ILIKE ?", "#{prefix}%").limit(AUDIENCE_OPTION_LIMIT)
+      response.headers["Cache-Control"] = "no-store"
+      response.headers["Surrogate-Control"] = "no-store"
       render json: approved_audience_labels(choices.pluck(:name, :id, :members_count))
     end
 
@@ -305,7 +309,12 @@ module Admin
       return if id == ""
 
       selectable = AudienceSegment.not_manual.or(AudienceSegment.manual.approved)
-      return if id.to_s.match?(/\A[1-9]\d*\z/) && selectable.exists?(id)
+      if (id.is_a?(String) || id.is_a?(Integer)) &&
+          id.to_s.match?(/\A[1-9]\d*\z/) &&
+          VALID_SEGMENT_ID_RANGE.cover?(id.to_i) &&
+          selectable.exists?(id.to_i)
+        return
+      end
 
       render plain: I18n.t("models.audience_segment.unavailable_for_targeting"), status: :unprocessable_entity
     end

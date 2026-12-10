@@ -60,6 +60,7 @@ RSpec.describe "Api::V1::Billboards" do
         expect(response).to have_http_status(:created)
         expect(Billboard.find(response.parsed_body.fetch("id")).audience_segment_id).to eq(segment.id)
       end
+
       it "rejects a draft audience segment without creating a billboard" do
         segment = create(:audience_segment, review_state: :draft)
 

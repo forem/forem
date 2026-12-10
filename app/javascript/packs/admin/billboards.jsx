@@ -150,10 +150,10 @@ function clearExcludeIds() {
  */
 document.ready.then(() => {
   const searchButton = document.getElementById('search-audiences');
-  if (searchButton) {
-    const filter = document.getElementById('audience_filter');
-    const group = document.getElementById('approved-audience-options');
-    const status = document.getElementById('audience-search-status');
+  const filter = document.getElementById('audience_filter');
+  const group = document.getElementById('approved-audience-options');
+  const status = document.getElementById('audience-search-status');
+  if (searchButton && filter && group && status) {
     filter.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
@@ -165,9 +165,13 @@ document.ready.then(() => {
       try {
         const url = new URL(searchButton.dataset.url, window.location.origin);
         url.searchParams.set('filter', filter.value);
-        const response = await fetch(url);
+        const response = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+        });
         if (!response.ok) throw new Error();
         const choices = await response.json();
+        if (!Array.isArray(choices)) throw new Error();
         const selected = group.querySelector('option:checked');
         const options = choices
           .filter(([, id]) => String(id) !== selected?.value)
@@ -238,13 +242,16 @@ document.ready.then(() => {
 
   const userRadios = document.querySelectorAll('input[name=display_to]');
   const audience = document.getElementById('audience_segment_id');
+  const loggedInRadio = document.getElementById('display_to_logged_in');
   const updateAudienceVisibility = () => {
+    if (!audience || !loggedInRadio) return;
+
     audience.parentElement.classList.toggle(
       'hidden',
-      !document.getElementById('display_to_logged_in').checked && !audience.value,
+      !loggedInRadio.checked && !audience.value,
     );
   };
-  audience.addEventListener('change', updateAudienceVisibility);
+  audience?.addEventListener('change', updateAudienceVisibility);
   userRadios.forEach((radio) => {
     radio.addEventListener('change', (event) => {
       updateAudienceVisibility();

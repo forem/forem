@@ -28,9 +28,10 @@ module BillboardHelper
 
   def billboard_audience_options(billboard, approved_options)
     selected = billboard.audience_segment_id
+    approved_list = Array(approved_options)
     groups = [[t("views.admin.billboards.audience.automatic"), automatic_audience_segments_options_array]]
-    if approved_options.any?
-      groups << [t("views.admin.billboards.audience.approved"), approved_options, { id: "approved-audience-options" }]
+    if approved_list.any?
+      groups << [t("views.admin.billboards.audience.approved"), approved_list, { id: "approved-audience-options" }]
     end
     options = grouped_options_for_select(groups, selected)
     return options if billboard.targetable_audience?

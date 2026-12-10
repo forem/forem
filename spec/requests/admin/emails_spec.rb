@@ -108,6 +108,14 @@ RSpec.describe "/admin/emails" do
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
+    it "rejects negative, malformed, and out-of-range audience_segment_id values", :aggregate_failures do
+      ["-1", "invalid", "0", (2**63).to_s].each do |invalid_id|
+        get new_admin_email_path(audience_segment_id: invalid_id)
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).not_to include("audience_segment_select")
+      end
+    end
+
     it "uses cached system segment counts and trimmed event/user_query columns" do
       memory_store = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_store)

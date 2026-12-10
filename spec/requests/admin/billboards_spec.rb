@@ -87,6 +87,8 @@ RSpec.describe "/admin/customization/billboards" do
         expect(option["value"]).to eq(approved.id.to_s)
 
         get audience_options_admin_billboards_path, params: { filter: "wORk" }
+        expect(response.headers["Cache-Control"]).to include("no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
         expect(response.parsed_body).to eq([["Workshop (1 member)", approved.id]])
 
         get audience_options_admin_billboards_path
@@ -138,7 +140,10 @@ RSpec.describe "/admin/customization/billboards" do
       it "rejects unavailable or malformed selections without creating or broadening a billboard" do
         billboard = create(:billboard, audience_segment: approved)
         legacy = create(:audience_segment)
-        [legacy.id, AudienceSegment.maximum(:id) + 1, "#{approved.id}invalid", [approved.id]].each do |invalid|
+        invalid_ids = [
+          legacy.id, AudienceSegment.maximum(:id) + 1, "#{approved.id}invalid", [approved.id], "-1", (2**63).to_s
+        ]
+        invalid_ids.each do |invalid|
           expect do
             post admin_billboards_path, params: params.merge(audience_segment_id: invalid)
           end.not_to change(Billboard, :count)
@@ -148,6 +153,30 @@ RSpec.describe "/admin/customization/billboards" do
           expect(response).to have_http_status(:unprocessable_entity)
           expect(billboard.reload.audience_segment_id).to eq(approved.id)
         end
+      end
+
+      it "lets a restricted Billboard admin pick approved audiences for drafts while blocking approved edits",
+         :aggregate_failures do
+        approved
+        restricted = create(:user, :single_resource_admin, resource: Billboard)
+        SubPermissions.update_grant(user: restricted, resource_type: "Billboard",
+                                    sub_permissions: SubPermissions.build(allow: []))
+        live_billboard = create(:billboard, approved: true, published: true)
+        sign_in restricted
+
+        get audience_options_admin_billboards_path, params: { filter: "Work" }
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq([["Workshop (1 member)", approved.id]])
+
+        post admin_billboards_path, params: params.merge(audience_segment_id: approved.id,
+                                                         approved: false, published: false, target_geolocations: "")
+        draft_billboard = Billboard.last
+        expect(response).to redirect_to(edit_admin_billboard_path(draft_billboard))
+        expect(draft_billboard.audience_segment_id).to eq(approved.id)
+
+        put admin_billboard_path(live_billboard), params: { audience_segment_id: approved.id }
+        expect(response).to have_http_status(:forbidden)
+        expect(live_billboard.reload.audience_segment_id).to be_nil
       end
     end
 
