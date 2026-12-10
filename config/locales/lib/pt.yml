@@ -144,8 +144,6 @@ pt:
               description: Extra large credit amount
           favicon:
             description: Favicon for the community
-          ga_tracking:
-            description: Google Analytics tracking ID
           ga_analytics_4:
             description: Google Analytics 4 tracking ID
           cookie_banner_user_context:

@@ -2,140 +2,208 @@
 /* global isTouchDevice */
 import { isBotUserAgent } from '@utilities/isBot';
 
+const GA4_WAIT_INTERVAL_MS = 25;
+const GA4_MAX_WAIT_TICKS = 85;
+const CSRF_WAIT_INTERVAL_MS = 50;
+const CSRF_MAX_WAIT_TICKS = 100;
+
 let currentReferrer = document.referrer;
 let currentUrl = window.location.href;
+let ga4ScriptInjected = false;
+let ga4Configured = false;
+let ga4LoadFailed = false;
+let activeGa4Interval = null;
+let activeFallbackCsrfInterval = null;
 
-function initializeBaseTracking() {
+function getCookieStatus() {
+  try {
+    return localStorage.getItem('cookie_status');
+  } catch (_error) {
+    return null;
+  }
+}
+
+export function hasAnalyticsConsent() {
+  const cookieStatus = getCookieStatus();
+  if (cookieStatus === 'dismissed') {
+    return false;
+  }
+  if (cookieStatus === 'allowed') {
+    return true;
+  }
+  return !shouldShowCookieBanner();
+}
+
+function ensureGtag() {
+  window.dataLayer = window.dataLayer || [];
+  window.gtag =
+    window.gtag ||
+    function gtag() {
+      window.dataLayer.push(arguments);
+    };
+  return window.gtag;
+}
+
+function clearPendingGa4Timers() {
+  if (activeGa4Interval !== null) {
+    clearInterval(activeGa4Interval);
+    activeGa4Interval = null;
+  }
+  if (activeFallbackCsrfInterval !== null) {
+    clearInterval(activeFallbackCsrfInterval);
+    activeFallbackCsrfInterval = null;
+  }
+}
+
+export function initializeBaseTracking() {
   showCookieConsentBanner();
-  trackGoogleAnalytics3();
   trackGoogleAnalytics4();
   trackCustomImpressions();
   trackEmailClicks();
 }
 
-// Google Anlytics 3 is deprecated, and mostly not supported, but some sites may still be using it for now.
-function trackGoogleAnalytics3() {
-  let wait = 0;
-  let addedGA = false;
-  const gaTrackingCode = document.body.dataset.gaTracking;
-  if (gaTrackingCode && localStorage.getItem('cookie_status') === 'allowed') {
-    const waitingOnGA = setInterval(() => {
-      if (!addedGA) {
-        (function(i,s,o,g,r,a,m){i['GoogleAnalyticsObject']=r;i[r]=i[r]||function(){
-          (i[r].q=i[r].q||[]).push(arguments)},i[r].l=1*new Date();a=s.createElement(o),
-                                  m=s.getElementsByTagName(o)[0];a.async=1;a.src=g;m.parentNode.insertBefore(a,m)
-        })(window,document,'script','//www.google-analytics.com/analytics.js','ga');
-      }
-      addedGA = true;
-      wait++;
-      if (window.ga && ga.create) {
-        ga('create', gaTrackingCode, 'auto');
-        ga('set', 'anonymizeIp', true);
-        ga('send', 'pageview', location.pathname + location.search);
-        clearInterval(waitingOnGA);
-      }
-      if (wait > 85) {
-        clearInterval(waitingOnGA);
-        fallbackActivityRecording();
-      }
-    }, 25);
-    eventListening();
-  } else if (gaTrackingCode) {
-    fallbackActivityRecording();
+function configureGa4(ga4MeasurementCode) {
+  const gtag = ensureGtag();
+  if (!ga4Configured) {
+    const consent = getCookieStatus() === 'allowed' ? 'granted' : 'denied';
+    gtag('consent', 'default', {
+      ad_storage: consent,
+      analytics_storage: consent,
+    });
+    gtag('js', new Date());
+    gtag('config', ga4MeasurementCode, { anonymize_ip: true });
+    ga4Configured = true;
+  } else {
+    gtag('config', ga4MeasurementCode, {
+      anonymize_ip: true,
+      page_location: window.location.href,
+      page_title: document.title,
+      page_referrer: currentReferrer,
+    });
   }
 }
 
-function trackGoogleAnalytics4() {
-  let wait = 0;
-  let addedGA4 = false;
+export function trackGoogleAnalytics4() {
+  clearPendingGa4Timers();
+
   const ga4MeasurementCode = document.body.dataset.ga4TrackingId;
-  if (ga4MeasurementCode) {
-    const waitingOnGA4 = setInterval(() => {
-      if (!addedGA4) {
-        //Dynamically add the Google Analytics 4 script tag
-        const script = document.createElement('script');
-        script.src = `//www.googletagmanager.com/gtag/js?id=${  ga4MeasurementCode}`;
-        script.async = true;
-        document.head.appendChild(script);
-      }
-      addedGA4 = true;
-      wait++;
-      if (window.google_tag_manager) {
-        //Define the gtag function and call it. Adapted from https://stackoverflow.com/questions/22716542/google-analytics-code-explanation %>
-        window.dataLayer = window.dataLayer || [];
-        // eslint-disable-next-line no-inner-declarations
-        function gtag(){window.dataLayer.push(arguments);}
-
-        window['gtag'] = window['gtag'] || function () {
-          window.dataLayer.push(arguments)
-        }
-        const consent = localStorage.getItem('cookie_status') === 'allowed' ? 'granted' : 'denied';
-        gtag('js', new Date());
-        gtag('config', ga4MeasurementCode, { 'anonymize_ip': true });
-        gtag('consent', 'default', {
-          'ad_storage': consent,
-          'analytics_storage': consent
-        });
-        clearInterval(waitingOnGA4);
-      }
-      if (wait > 85) {
-        clearInterval(waitingOnGA4);
-        fallbackActivityRecording();
-      }
-    }, 25);
-    eventListening();
+  if (!ga4MeasurementCode) {
+    return;
   }
+
+  ga4eventListening();
+
+  if (window.google_tag_manager) {
+    configureGa4(ga4MeasurementCode);
+    return;
+  }
+
+  if (ga4LoadFailed) {
+    fallbackActivityRecording();
+    return;
+  }
+
+  let wait = 0;
+  let fallbackTriggered = false;
+  const triggerFallback = () => {
+    if (fallbackTriggered) {
+      return;
+    }
+    fallbackTriggered = true;
+    ga4LoadFailed = true;
+    if (activeGa4Interval !== null) {
+      clearInterval(activeGa4Interval);
+      activeGa4Interval = null;
+    }
+    fallbackActivityRecording();
+  };
+
+  if (!ga4ScriptInjected) {
+    ga4ScriptInjected = true;
+    const script = document.createElement('script');
+    script.src = `//www.googletagmanager.com/gtag/js?id=${ga4MeasurementCode}`;
+    script.async = true;
+    script.onerror = triggerFallback;
+    document.head.appendChild(script);
+  }
+
+  activeGa4Interval = setInterval(() => {
+    wait += 1;
+    if (window.google_tag_manager) {
+      clearInterval(activeGa4Interval);
+      activeGa4Interval = null;
+      configureGa4(ga4MeasurementCode);
+      return;
+    }
+    if (wait > GA4_MAX_WAIT_TICKS) {
+      triggerFallback();
+    }
+  }, GA4_WAIT_INTERVAL_MS);
 }
 
+function sendFallbackRequest(dataBody, csrfToken) {
+  window.fetch('/fallback_activity_recorder', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    },
+    body: JSON.stringify(dataBody),
+    credentials: 'same-origin',
+  });
+}
 
-function fallbackActivityRecording() {
-  const tokenMeta = document.querySelector("meta[name='csrf-token']")
-  if (!tokenMeta) {
-    return
+export function fallbackActivityRecording() {
+  if (isBotUserAgent(navigator.userAgent) || !hasAnalyticsConsent()) {
+    return;
   }
-  const csrfToken = tokenMeta.getAttribute('content')
-  const w = Math.max(document.documentElement.clientWidth, window.innerWidth || 0);
-  const h = Math.max(document.documentElement.clientHeight, window.innerHeight || 0);
-  const screenW = window.screen.availWidth;
-  const screenH = window.screen.availHeight;
+
+  const screenW = window.screen && (window.screen.width || window.screen.availWidth);
+  const screenH = window.screen && (window.screen.height || window.screen.availHeight);
   const dataBody = {
     path: location.pathname + location.search,
     user_language: navigator.language,
     referrer: currentReferrer,
     user_agent: navigator.userAgent,
-    viewport_size: `${h}x${w}`,
-    screen_resolution: `${screenH}x${screenW}`,
     document_title: document.title,
-    document_encoding: document.characterSet,
-    document_path: location.pathname + location.search,
+    document_path: window.location.href,
   };
-  window.fetch('/fallback_activity_recorder', {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'X-CSRF-Token': csrfToken,
-    },
-    body: JSON.stringify(dataBody),
-    credentials: 'same-origin'
-  });
-}
-
-function eventListening(){
-  const registerNowButt = document.getElementById("cta-comment-register-now-link");
-  if (registerNowButt) {
-    registerNowButt.onclick = function(){
-      ga('send', 'event', 'click', 'register-now-click', null, null);
-    }
+  if (screenW && screenH) {
+    dataBody.screen_resolution = `${screenW}x${screenH}`;
   }
+
+  const tokenMeta = document.querySelector("meta[name='csrf-token']");
+  if (tokenMeta && tokenMeta.getAttribute('content')) {
+    sendFallbackRequest(dataBody, tokenMeta.getAttribute('content'));
+    return;
+  }
+
+  let csrfWait = 0;
+  activeFallbackCsrfInterval = setInterval(() => {
+    csrfWait += 1;
+    const asyncTokenMeta = document.querySelector("meta[name='csrf-token']");
+    if (asyncTokenMeta && asyncTokenMeta.getAttribute('content')) {
+      clearInterval(activeFallbackCsrfInterval);
+      activeFallbackCsrfInterval = null;
+      sendFallbackRequest(dataBody, asyncTokenMeta.getAttribute('content'));
+      return;
+    }
+    if (csrfWait >= CSRF_MAX_WAIT_TICKS) {
+      clearInterval(activeFallbackCsrfInterval);
+      activeFallbackCsrfInterval = null;
+    }
+  }, CSRF_WAIT_INTERVAL_MS);
 }
 
-// eslint-disable-next-line no-unused-vars
-function ga4eventListening(){
-  const registerNowButt = document.getElementById("cta-comment-register-now-link");
+function ga4eventListening() {
+  const registerNowButt = document.getElementById('cta-comment-register-now-link');
   if (registerNowButt) {
-    registerNowButt.onclick = function(){
-      gtag('event', 'register-now-click' );
-    }
+    registerNowButt.onclick = function onRegisterNowClick() {
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', 'register-now-click');
+      }
+    };
   }
 }
 
@@ -274,10 +342,12 @@ function showCookieConsentBanner() {
         localStorage.setItem('cookie_status', 'allowed');
         cookieDiv.style.display = 'none';
         if (window.gtag) {
-          gtag('consent', 'update', {
-            'ad_storage': 'granted',
-            'analytics_storage': 'granted'
+          window.gtag('consent', 'update', {
+            ad_storage: 'granted',
+            analytics_storage: 'granted',
           });
+        } else if (ga4LoadFailed) {
+          fallbackActivityRecording();
         }
       });
 
@@ -293,11 +363,11 @@ function shouldShowCookieBanner() {
   const { userStatus, cookieBannerUserContext, cookieBannerPlatformContext } = document.body.dataset;
   function determineActualPlatformContext() {
     if (navigator.userAgent.includes('DEV-Native')) {
-      return 'mobile_app'
-    } else if (isTouchDevice()) {
-      return 'mobile_web'
+      return 'mobile_app';
+    } else if (typeof isTouchDevice === 'function' && isTouchDevice()) {
+      return 'mobile_web';
     }
-    return 'desktop_web'
+    return 'desktop_web';
   }
 
   // Determine the actual platform context
@@ -344,9 +414,24 @@ function trackFifteenSecondsOnPage(articleId, csrfToken) {
   }).catch((error) => console.error(error))
 }
 
-window.InstantClick.on('change', () => {
+export function handleInstantClickChange() {
   currentReferrer = currentUrl;
   currentUrl = window.location.href;
   initializeBaseTracking();
-});
-initializeBaseTracking();
+}
+
+export function resetTrackingStateForTests(options = {}) {
+  clearPendingGa4Timers();
+  currentReferrer = options.referrer !== undefined ? options.referrer : document.referrer;
+  currentUrl = options.url !== undefined ? options.url : window.location.href;
+  ga4ScriptInjected = false;
+  ga4Configured = false;
+  ga4LoadFailed = false;
+}
+
+if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test') {
+  if (window.InstantClick) {
+    window.InstantClick.on('change', handleInstantClickChange);
+  }
+  initializeBaseTracking();
+}
