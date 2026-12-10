@@ -13,7 +13,7 @@
 
 <main id="main-content" class="crayons-layout crayons-layout--header-inside events-landing">
   <header class="crayons-page-header flex items-center justify-between flex-wrap gap-3 mb-4">
-    <h1 class="events-year-header m-0"><%= Time.current.year %></h1>
+    <h1 class="crayons-title m-0"><%= t("views.events.meta.title") %></h1>
 
     <div class="flex items-center gap-2">
       <%= link_to calendar_path(type_of: @active_type_of), class: "crayons-btn crayons-btn--secondary flex items-center gap-2" do %>
@@ -29,6 +29,7 @@
   </header>
 
   <div class="mb-6">
+    <p><%= t("views.events.meta.description") %></p>
     <%= render "landing_nav", active: @active_type_of&.to_sym || :all %>
   </div>
 

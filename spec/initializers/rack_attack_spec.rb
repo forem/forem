@@ -872,6 +872,14 @@ describe Rack, ".attack", throttle: true, type: :request do
   describe "agent_view_preview_throttle_per_minute" do
     let!(:article) { create(:article, published: true) }
 
+    it "counts public Markdown URLs and Accept requests against the same budget as previews" do
+      [Rack::MockRequest.env_for("/index.md", method: "GET"),
+       Rack::MockRequest.env_for("/terms", method: "HEAD").merge("HTTP_ACCEPT" => "text/markdown")].each do |env|
+        expect(Rack::Attack::Request.new(env)).to be_agent_view_request
+      end
+      expect(Rack::Attack::Request.new(Rack::MockRequest.env_for("/terms"))).not_to be_agent_view_request
+    end
+
     it "throttles unauthenticated ?agent_view=1 previews even with spoofed api-key or remember cookie" do
       Timecop.freeze do
         headers = {

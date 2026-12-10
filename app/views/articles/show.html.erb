@@ -32,12 +32,6 @@
   <%= javascript_include_tag "commentCuePopup", defer: true %>
 <% end %>
 
-<% unless internal_navigation? || user_signed_in? %>
-  <script type="application/ld+json">
-    <%= structured_data_json(@article_json_ld).html_safe %>
-  </script>
-<% end %>
-
 <% if internal_navigation? %>
   <!-- You may be seeing the canonical URL in the body for human inspection -->
   <!-- This is because of navigation via InstantClick, instantclick.io -->
@@ -427,4 +421,10 @@
       })();
     </script>
   <% end %>
+<% end %>
+
+<% unless internal_navigation? || user_signed_in? %>
+  <script type="application/ld+json">
+    <%= structured_data_json(@article_json_ld).html_safe %>
+  </script>
 <% end %>

@@ -30,6 +30,9 @@
       <h2 class="event-card-title mb-3">
         <%= event.title %>
       </h2>
+      <% if event.description.present? %>
+        <p class="fs-s color-base-60 mb-3 mt-0"><%= truncate(event.description, length: 160) %></p>
+      <% end %>
 
       <div class="event-card-meta">
         <div class="meta-item">

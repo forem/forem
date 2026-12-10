@@ -18,8 +18,8 @@
     <% title = yield(:title) %>
     <title><%= title || community_name.to_s %></title>
     <%= yield(:page_meta) %>
-    <% if @markdown_alternate_url %>
-      <link rel="alternate" type="text/markdown" href="<%= @markdown_alternate_url %>">
+    <% if (markdown_url = public_markdown_alternate) %>
+      <link rel="alternate" type="text/markdown" href="<%= markdown_url %>">
     <% end %>
     <% unless internal_navigation? %>
       <meta name="last-updated" content="<%= Time.current %>">
