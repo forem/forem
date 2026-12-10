@@ -346,6 +346,7 @@ en:
         updated: Updated %{resource} sub-permissions for %{username}
       baseline_hints:
         organization_directory: Select the directory fields this user can edit for any organization.
+        spam_report: No report actions are available unless selected.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
         survey: Restricted access does not include launching, distributing, deleting, or reading responses.
       clause_descriptions:
@@ -354,6 +355,8 @@ en:
           update_priority: Set the sort priority in the directory.
           update_intro: Edit the directory introduction (up to 160 characters).
           update_featured: Feature an organization or remove its featured status.
+        spam_report:
+          submit: Submit a profile or article for review without reading or resolving reports.
         survey:
           manage_own_drafts: Create, edit, and preview your own drafts without launching or distributing surveys.
         billboard:
@@ -366,6 +369,8 @@ en:
           update_priority: Update priority
           update_intro: Edit introduction
           update_featured: Change featured status
+        spam_report:
+          submit: submit spam reports
         survey:
           manage_own_drafts: manage your own survey drafts
         billboard:

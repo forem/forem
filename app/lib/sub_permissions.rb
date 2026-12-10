@@ -22,7 +22,8 @@ module SubPermissions
   CLAUSES = {
     "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
     "Billboard" => %w[approve publish modify_approved].freeze,
-    "Survey" => %w[manage_own_drafts].freeze
+    "Survey" => %w[manage_own_drafts].freeze,
+    "SpamReport" => %w[submit].freeze
   }.freeze
 
   Result = Struct.new(:success?, :errors, keyword_init: true)

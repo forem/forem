@@ -3861,6 +3861,96 @@
         }
       }
     },
+    "/api/feedback_messages": {
+      "post": {
+        "summary": "Submit a spam report",
+        "tags": [
+          "feedback_messages"
+        ],
+        "operationId": "createFeedbackMessage",
+        "description": "Submit a spam report with the SpamReport submit sub-permission (or super admin role). The reported URL must be a canonical local profile or published article URL. Repeated reports return the existing ID without consuming rate-limit quota.",
+        "parameters": [
+
+        ],
+        "responses": {
+          "201": {
+            "description": "Report created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Existing report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reported_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Canonical URL of the reported content."
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "evidence_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "nullable": true,
+                    "description": "Optional HTTPS URL containing evidence."
+                  }
+                },
+                "required": [
+                  "reported_url",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/feedback_messages/{id}": {
       "patch": {
         "summary": "Update a feedback message's status (Admin)",
@@ -3883,6 +3973,9 @@
         "responses": {
           "200": {
             "description": "successful"
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         },
         "requestBody": {

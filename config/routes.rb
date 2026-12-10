@@ -129,7 +129,7 @@ Rails.application.routes.draw do
           end
         end
 
-        resources :feedback_messages, only: :update
+        resources :feedback_messages, only: %i[create update]
 
         resources :images, only: :create do
           post :generate, on: :collection

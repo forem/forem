@@ -332,6 +332,7 @@ fr:
               resource_admin_organization: Organization Admin
               resource_admin_organization_directory: "Administration de l’annuaire des organisations"
               resource_admin_organization_page_management: Organization Page Management Admin
+              resource_admin_spam_report: "Administration des signalements de spam"
               resource_admin_podcast: Podcast Admin
               resource_admin_navigation_link: Navigation Link Admin
               resource_admin_request_redirect: Request Redirect Admin
@@ -512,6 +513,7 @@ fr:
           "Resource Admin: Organization": "Resource Admin: Organization"
           "Resource Admin: OrganizationDirectory": "Administration de l’annuaire des organisations"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
+          "Resource Admin: SpamReport": "Administration des signalements de spam"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"

@@ -172,6 +172,17 @@ RSpec.describe "/admin/permissions" do
       expect(flash[:success]).to be_present
     end
 
+    it "grants spam submission independently of access to moderation reports" do
+      post grant_admin_permissions_path,
+           params: { username: target_user.username, role_name: "single_resource_admin|SpamReport",
+                     restricted: "1", allow: %w[submit] }
+
+      expect(flash[:success]).to be_present
+      expect(SpamReportPolicy.new(target_user.reload, SpamReport).create?).to be(true)
+      sign_in target_user
+      expect { get admin_reports_path }.to raise_error(Pundit::NotAuthorizedError)
+    end
+
     it "fails gracefully with invalid username or invalid role", :aggregate_failures do
       post grant_admin_permissions_path, params: { username: "does_not_exist", role_name: "admin" }
       expect(response).to redirect_to(admin_permissions_path)
@@ -532,6 +543,7 @@ RSpec.describe "/admin/permissions" do
 
   it_behaves_like "a protected resource admin role", OrganizationPageManagement
   it_behaves_like "a protected resource admin role", OrganizationDirectory
+  it_behaves_like "a protected resource admin role", SpamReport
 
   describe "global platform admin roles (super_admin, admin, tech_admin)" do
     let(:target_user) { create(:user) }

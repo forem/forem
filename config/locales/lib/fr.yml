@@ -346,6 +346,7 @@ fr:
         updated: Sous-permissions %{resource} mises à jour pour %{username}
       baseline_hints:
         organization_directory: Sélectionnez les champs que cet utilisateur peut modifier pour toute organisation.
+        spam_report: Aucune action sans autorisation sélectionnée.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
         survey: Un accès restreint ne permet pas de lancer, diffuser ou supprimer les sondages, ni de lire les réponses.
       clause_descriptions:
@@ -354,6 +355,8 @@ fr:
           update_priority: Définir la priorité de tri dans l’annuaire.
           update_intro: Modifier la présentation dans l’annuaire (160 caractères maximum).
           update_featured: Mettre une organisation en avant ou retirer sa mise en avant.
+        spam_report:
+          submit: Signaler un profil ou un article sans pouvoir consulter ni traiter les signalements.
         survey:
           manage_own_drafts: Créer, modifier et prévisualiser vos propres brouillons sans lancer ni diffuser de sondages.
         billboard:
@@ -366,6 +369,8 @@ fr:
           update_priority: Modifier la priorité
           update_intro: Modifier la présentation
           update_featured: Modifier la mise en avant
+        spam_report:
+          submit: soumettre des signalements de spam
         survey:
           manage_own_drafts: gérer vos propres brouillons de sondage
         billboard:
