@@ -172,6 +172,17 @@ RSpec.describe "/admin/permissions" do
       expect(flash[:success]).to be_present
     end
 
+    it "grants spam submission independently of access to moderation reports" do
+      post grant_admin_permissions_path,
+           params: { username: target_user.username, role_name: "single_resource_admin|SpamReport",
+                     restricted: "1", allow: %w[submit] }
+
+      expect(flash[:success]).to be_present
+      expect(SpamReportPolicy.new(target_user.reload, SpamReport).create?).to be(true)
+      sign_in target_user
+      expect { get admin_reports_path }.to raise_error(Pundit::NotAuthorizedError)
+    end
+
     it "fails gracefully with invalid username or invalid role", :aggregate_failures do
       post grant_admin_permissions_path, params: { username: "does_not_exist", role_name: "admin" }
       expect(response).to redirect_to(admin_permissions_path)
@@ -225,6 +236,22 @@ RSpec.describe "/admin/permissions" do
       expect(draft_only_user.sub_permission?(resource: Billboard, clause: "approve")).to be(false)
       expect(draft_only_user.sub_permission?(resource: Billboard, clause: "modify_approved")).to be(false)
     end
+
+    it "grants audience draft access without granting full segment or campaign access" do
+      post grant_admin_permissions_path, params: {
+        username: target_user.username,
+        role_name: "single_resource_admin|AudienceSegment",
+        restricted: "1",
+        allow: %w[manage_own_drafts]
+      }
+
+      expect(response).to redirect_to(admin_permissions_path)
+      policy = AudienceSegmentPolicy.new(target_user.reload, AudienceSegment)
+      expect(policy).to be_access
+      expect(policy).not_to be_full_access
+      expect(target_user.administrative_access_to?(resource: Billboard)).to be(false)
+      expect(target_user.administrative_access_to?(resource: Email)).to be(false)
+    end
   end
 
   describe "DELETE /admin/permissions/revoke" do
@@ -272,6 +299,32 @@ RSpec.describe "/admin/permissions" do
 
     context "when signed in as an admin" do
       before { sign_in create(:user, :admin) }
+
+      it "hides protected resource editors and rejects updates to their grants", :aggregate_failures do
+        dir_role = target_user.add_role(:single_resource_admin, OrganizationDirectory)
+        seg_role = target_user.add_role(:single_resource_admin, AudienceSegment)
+
+        get admin_permissions_path, params: { search: target_user.username }
+        expect(response.body).to include('data-testid="sub-permissions-Billboard"')
+        expect(response.body).not_to include('data-testid="sub-permissions-OrganizationDirectory"')
+        expect(response.body).not_to include('data-testid="sub-permissions-AudienceSegment"')
+
+        patch sub_permissions_admin_permissions_path,
+              params: { user_id: target_user.id, role_name: "single_resource_admin|OrganizationDirectory",
+                        restricted: "1", allow: %w[update_intro] }
+
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(flash[:error]).to include("Only super admins")
+        expect(UserRole.find_by!(user_id: target_user.id, role_id: dir_role.id).sub_permissions).to be_nil
+
+        patch sub_permissions_admin_permissions_path,
+              params: { user_id: target_user.id, role_name: "single_resource_admin|AudienceSegment",
+                        restricted: "1", allow: %w[manage_own_drafts] }
+
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(flash[:error]).to include("Only super admins")
+        expect(UserRole.find_by!(user_id: target_user.id, role_id: seg_role.id).sub_permissions).to be_nil
+      end
 
       it "restricts to checked clauses with an audit log, restricts to empty, and restores full access",
          :aggregate_failures do
@@ -421,13 +474,13 @@ RSpec.describe "/admin/permissions" do
     end
   end
 
-  describe "the OrganizationPageManagement resource admin role" do
+  shared_examples "a protected resource admin role" do |resource|
     let(:target_user) { create(:user) }
-    let(:role_name) { "single_resource_admin|OrganizationPageManagement" }
-    let(:noncanonical_role_name) { "single_resource_admin|::OrganizationPageManagement" }
+    let(:role_name) { "single_resource_admin|#{resource.name}" }
+    let(:noncanonical_role_name) { "single_resource_admin|::#{resource.name}" }
 
-    def page_management_role(user)
-      user.reload.roles.where(name: "single_resource_admin", resource_type: "OrganizationPageManagement")
+    def protected_role(user, resource)
+      user.reload.roles.where(name: "single_resource_admin", resource_type: resource.name)
     end
 
     context "when signed in as an admin who is not a super admin" do
@@ -437,38 +490,38 @@ RSpec.describe "/admin/permissions" do
         post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
 
         expect(response).to redirect_to(admin_permissions_path)
-        expect(page_management_role(target_user)).not_to exist
+        expect(protected_role(target_user, resource)).not_to exist
         expect(flash[:error]).to be_present
 
         post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical_role_name }
 
         expect(response).to redirect_to(admin_permissions_path)
-        expect(page_management_role(target_user)).not_to exist
+        expect(protected_role(target_user, resource)).not_to exist
         expect(flash[:error]).to be_present
       end
 
       it "refuses to revoke it, including via noncanonical or unscoped names", :aggregate_failures do
-        target_user.add_role(:single_resource_admin, OrganizationPageManagement)
+        target_user.add_role(:single_resource_admin, resource)
 
         [role_name, noncanonical_role_name, "single_resource_admin", "single_resource_admin|",
          "single_resource_admin|NonExistentResource"].each do |attempt|
           delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: attempt }
 
-          expect(page_management_role(target_user)).to exist
+          expect(protected_role(target_user, resource)).to exist
           expect(flash[:error]).to be_present
         end
       end
 
-      it "still revokes unrelated resource admin roles without touching OrganizationPageManagement",
+      it "still revokes unrelated resource admin roles without touching the protected grant",
          :aggregate_failures do
-        target_user.add_role(:single_resource_admin, OrganizationPageManagement)
+        target_user.add_role(:single_resource_admin, resource)
         target_user.add_role(:single_resource_admin, Event)
 
         delete revoke_admin_permissions_path,
                params: { user_id: target_user.id, role_name: "single_resource_admin|Event" }
 
         expect(target_user.reload.roles.where(name: "single_resource_admin", resource_type: "Event")).not_to exist
-        expect(page_management_role(target_user)).to exist
+        expect(protected_role(target_user, resource)).to exist
         expect(flash[:success]).to be_present
       end
     end
@@ -478,18 +531,18 @@ RSpec.describe "/admin/permissions" do
 
       it "refuses to grant it, including via noncanonical spelling", :aggregate_failures do
         post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
-        expect(page_management_role(target_user)).not_to exist
+        expect(protected_role(target_user, resource)).not_to exist
 
         post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical_role_name }
-        expect(page_management_role(target_user)).not_to exist
+        expect(protected_role(target_user, resource)).not_to exist
       end
 
       it "refuses to revoke it via unscoped or noncanonical names", :aggregate_failures do
-        target_user.add_role(:single_resource_admin, OrganizationPageManagement)
+        target_user.add_role(:single_resource_admin, resource)
 
         [role_name, noncanonical_role_name, "single_resource_admin"].each do |attempt|
           delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: attempt }
-          expect(page_management_role(target_user)).to exist
+          expect(protected_role(target_user, resource)).to exist
           expect(flash[:error]).to be_present
         end
       end
@@ -500,19 +553,24 @@ RSpec.describe "/admin/permissions" do
 
       it "grants and revokes it", :aggregate_failures do
         post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
-        expect(page_management_role(target_user)).to exist
+        expect(protected_role(target_user, resource)).to exist
 
         delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: role_name }
-        expect(page_management_role(target_user)).not_to exist
+        expect(protected_role(target_user, resource)).not_to exist
 
         post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical_role_name }
-        expect(page_management_role(target_user)).to exist
+        expect(protected_role(target_user, resource)).to exist
 
         delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: noncanonical_role_name }
-        expect(page_management_role(target_user)).not_to exist
+        expect(protected_role(target_user, resource)).not_to exist
       end
     end
   end
+
+  it_behaves_like "a protected resource admin role", OrganizationPageManagement
+  it_behaves_like "a protected resource admin role", OrganizationDirectory
+  it_behaves_like "a protected resource admin role", SpamReport
+  it_behaves_like "a protected resource admin role", AudienceSegment
 
   describe "global platform admin roles (super_admin, admin, tech_admin)" do
     let(:target_user) { create(:user) }

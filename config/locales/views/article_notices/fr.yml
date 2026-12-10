@@ -1,0 +1,5 @@
+---
+fr:
+  views:
+    article_notices:
+      heading: "Avis de %{owner_name}"

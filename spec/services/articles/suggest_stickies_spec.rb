@@ -134,5 +134,47 @@ RSpec.describe Articles::SuggestStickies, type: :service do
         expect(result_ids).not_to include(score_only_suggestion_article.id)
       end
     end
+
+    context "when Rails.cache is backed by a real store" do
+      before do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        MemoryFirstCache.clear
+        career_articles
+        discuss_articles
+      end
+
+      after { MemoryFirstCache.clear }
+
+      it "reuses MemoryFirstCache with PK revalidation and excludes unpublished/archived", :aggregate_failures do
+        first_result = described_class.call(article, sample_size: 10)
+        expect(first_result.map(&:id)).to match_array((career_articles + discuss_articles).map(&:id))
+        expect(first_result.first.cached_user.name).to eq(suggestion_author.name)
+        expect(first_result.first.decorate.cached_tag_list_array).not_to be_empty
+        expect { first_result.first.body_markdown }.to raise_error(ActiveModel::MissingAttributeError)
+        career_articles.first.update_column(:published, false)
+        discuss_articles.first.update_column(:archived, true)
+        career_articles[1].update_column(:path, "/updated/new-path")
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          second_result = described_class.call(article, sample_size: 3)
+          expect(second_result.size).to eq(3)
+          expect(second_result.map(&:id)).not_to include(career_articles.first.id, discuss_articles.first.id)
+          expect(second_result.find { |a| a.id == career_articles[1].id }.path).to eq("/updated/new-path")
+        end
+        expect(queries).to contain_exactly(satisfy { |sql| sql.exclude?("RANDOM()") })
+      end
+
+      it "replenishes rejected candidates and rechecks current ownership" do
+        extra = create_list(:article, 2, user: suggestion_author, published: true, cached_tag_list: "discuss")
+        ruby_articles = create_list(:article, 4, user: suggestion_author, published: true, cached_tag_list: "ruby")
+        transferred = create(:article, published: true, cached_tag_list: "ruby")
+        described_class.call(article)
+        # All 7 suggestion articles are always sampled; only 3 of the 5 tag articles are.
+        Article.where(id: (career_articles + discuss_articles + extra).map(&:id)).update_all(archived: true)
+        transferred.update_column(:user_id, user.id)
+        expect(described_class.call(article, sample_size: 10).map(&:id)).to match_array(ruby_articles.map(&:id))
+      end
+    end
   end
 end

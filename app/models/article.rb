@@ -208,6 +208,7 @@ class Article < ApplicationRecord
   }
 
   has_one :discussion_lock, dependent: :delete
+  has_many :article_notices, inverse_of: :article, dependent: :delete_all
 
   has_many :mentions, as: :mentionable, inverse_of: :mentionable, dependent: :delete_all
   has_many :co_author_invitations, dependent: :destroy
@@ -363,6 +364,9 @@ class Article < ApplicationRecord
   after_update :remove_uncredited_co_author_invitations, if: :saved_change_to_co_author_ids?
   after_update :withdraw_pending_co_author_invitations, if: lambda {
     saved_change_to_organization_id? && organization_id.present?
+  }
+  after_update :remove_stale_organization_notices, if: lambda {
+    saved_change_to_organization_id? && organization_id_before_last_save.present? && article_notices_count.positive?
   }
   after_update :refresh_co_author_invitation_notifications, if: lambda {
     saved_change_to_title? || saved_change_to_path? || saved_change_to_published?
@@ -1623,6 +1627,27 @@ class Article < ApplicationRecord
     self.path = calculated_path.downcase
   end
 
+  # Refreshes organization-derived metadata and caches without running editorial validations or
+  # unrelated save callbacks (such as outbound video duration fetches on legacy records).
+  def refresh_organization_cache!
+    previous_path = path
+    attrs = {
+      cached_organization: organization ? Articles::CachedEntity.from_object(organization) : nil,
+      updated_at: Time.current
+    }
+    attrs[:path] = calculated_path.downcase if organization || user
+
+    update_columns(attrs)
+
+    if previous_path != path
+      refresh_co_author_invitation_notifications
+      update_notifications if notifications.any?
+    end
+
+    bust_cache
+    collection&.touch
+  end
+
   def normalize_title
     return unless title
 
@@ -2312,6 +2337,13 @@ class Article < ApplicationRecord
 
     ProfilePin.where(profile_type: "Organization", profile_id: old_organization_id,
                       pinnable_type: "Article", pinnable_id: id).delete_all
+  end
+
+  def remove_stale_organization_notices
+    old_organization_id = organization_id_before_last_save
+    return if old_organization_id.blank?
+
+    article_notices.where(owner_type: "Organization", owner_id: old_organization_id).find_each(&:destroy!)
   end
 
   def recompile_organization_pages

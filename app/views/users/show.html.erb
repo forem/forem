@@ -3,7 +3,7 @@
 
 <%= content_for :page_meta do %>
   <%= render "users/meta" %>
-  <% if @user.score.negative? || @user.spam_or_suspended? %>
+  <% if @user.score.negative? || (defined?(@user_is_spam_or_suspended) ? @user_is_spam_or_suspended : @user.spam_or_suspended?) %>
     <meta name="robots" content="noindex">
     <meta name="robots" content="nofollow">
   <% end %>
@@ -16,6 +16,7 @@
 <% end %>
 
 <% cache "user-profile-header-area-#{@user.id}-#{@user.profile.cache_key_with_version}-#{@user.cache_key_with_version}-#{user_signed_in?}-#{@user.badge_achievements_count}", expires_in: 10.days do %>
+  <% user_is_spam = defined?(@user_is_spam) ? @user_is_spam : @user.spam? %>
   <style>
     :root {
       --profile-brand-color: <%= Color::CompareHex.new([user_colors(@user)[:bg], user_colors(@user)[:text]]).brightness(0.88) %>;
@@ -52,9 +53,9 @@
                     id="user-profile-dropdownmenu-spam-button"
                     data-profile-user-id="<%= @user.id %>"
                     data-profile-user-name="@<%= @user.username %>"
-                    data-is-user-spam="<%= @user.spam? %>"
+                    data-is-user-spam="<%= user_is_spam %>"
                     class="border-none crayons-link crayons-link--block">
-                    <%= t("views.users.#{@user.spam? ? 'unspam' : 'spam'}", user: @user.username) %>
+                    <%= t("views.users.#{user_is_spam ? 'unspam' : 'spam'}", user: @user.username) %>
                   </a>
                   <span
                     class="admin-actions hidden"
@@ -75,7 +76,7 @@
               <% if name_icons.present? %>
                 <span class="ml-2"><%= name_icons %></span>
               <% end %>
-              <% if @user.spam? %>
+              <% if user_is_spam %>
                 &nbsp;<span class="c-indicator c-indicator--danger">Spam</span>
               <% end %>
             </h1>

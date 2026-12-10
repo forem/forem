@@ -5,35 +5,25 @@ RSpec.describe "Organization index" do
   let(:organization) { org_user.organizations.first }
 
   context "when user does not follow organization" do
-    context "when 2 articles" do
-      before do
-        create_list(:article, 2, organization: organization, user: org_user, with_tags: false)
-        visit "/#{organization.slug}"
-      end
-
-      it "shows the header, articles, sidebar, post count, and title tag", :aggregate_failures do
-        within("h1.crayons-title") { expect(page).to have_content(organization.name) }
-        within("div.org-header-actions") do
-          expect(page).to have_button(I18n.t("core.follow"))
-        end
-        expect(page).to have_css("div.crayons-story", count: 2)
-        within("#sidebar-left") do
-          expect(page).to have_content("Meet the team")
-          expect(page).to have_link(nil, href: org_user.path)
-        end
-        expect(page).to have_content("2 posts published")
-        expect(page).to have_title("#{organization.name} - #{Settings::Community.community_name}")
-      end
-    end
-
-    context "when more than 8 articles" do
+    context "when there are more articles than fit on one page" do
       before do
         create_list(:article, 9, organization: organization, user: org_user, with_tags: false, with_main_image: false)
         visit "/#{organization.slug}"
       end
 
-      it "tells the user the correct amount of posts published" do
+      it "shows the header, first page of articles, sidebar, total post count, and title tag", :aggregate_failures do
+        within("h1.crayons-title") { expect(page).to have_content(organization.name) }
+        within("div.org-header-actions") do
+          expect(page).to have_button(I18n.t("core.follow"))
+        end
+        # The org index paginates 8 stories per page, but the sidebar counts every published post.
+        expect(page).to have_css("div.crayons-story", count: 8)
+        within("#sidebar-left") do
+          expect(page).to have_content("Meet the team")
+          expect(page).to have_link(nil, href: org_user.path)
+        end
         expect(page).to have_content("9 posts published")
+        expect(page).to have_title("#{organization.name} - #{Settings::Community.community_name}")
       end
     end
   end

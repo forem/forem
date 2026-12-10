@@ -698,6 +698,19 @@ RSpec.describe "/admin/member_manager/users" do
       expect { github_identity.reload }.to raise_error(ActiveRecord::RecordNotFound)
       expect(user.reload.github_username).to be_nil
       expect(GithubRepo.exists?(id: repo.id)).to be(false)
+      expect(flash[:success]).to include("GitHub")
+
+      mlh_identity = user.identities.mlh.first || create(:identity, user: user, provider: "mlh", uid: "mlh-remove-uid")
+      delete remove_identity_admin_user_path(user.id), params: { user: { identity_id: mlh_identity.id } }
+      expect(Identity.exists?(mlh_identity.id)).to be(false)
+      expect(flash[:success]).to include("MLH")
+
+      other_user = create(:user)
+      other_identity = create(:identity, user: other_user, provider: "google_oauth2", uid: "other-google-uid")
+      expect do
+        delete remove_identity_admin_user_path(user.id), params: { user: { identity_id: other_identity.id } }
+      end.to raise_error(ActiveRecord::RecordNotFound)
+      expect(Identity.exists?(other_identity.id)).to be(true)
     end
   end
 
@@ -834,10 +847,37 @@ RSpec.describe "/admin/member_manager/users" do
   end
 
   describe "POST /admin/member_manager/users/:id/export_data" do
-    it "redirects properly to the user edit page" do
+    before do
       sign_in admin
+    end
+
+    it "renders an unchecked optional checkbox to include post images in the admin export modal",
+       :aggregate_failures do
+      get admin_user_path(user)
+
+      expect(response).to have_http_status(:ok)
+      checkbox = Nokogiri::HTML(response.body).at_css('input#admin_export_include_images[type="checkbox"]')
+      expect(checkbox).to be_present
+      expect(checkbox["name"]).to eq("include_images")
+      expect(checkbox["checked"]).to be_nil
+    end
+
+    it "redirects properly and defaults to excluding post images", :aggregate_failures do
+      allow(ExportContentWorker).to receive(:perform_async)
+
       post export_data_admin_user_path(user), params: { send_to_admin: "true" }
+
       expect(response).to redirect_to admin_user_path(user)
+      expect(ExportContentWorker).to have_received(:perform_async).with(user.id, ForemInstance.contact_email)
+    end
+
+    it "enqueues ExportContentWorker with include_images when opted in", :aggregate_failures do
+      allow(ExportContentWorker).to receive(:perform_async)
+
+      post export_data_admin_user_path(user), params: { send_to_admin: "false", include_images: "1" }
+
+      expect(response).to redirect_to admin_user_path(user)
+      expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email, true)
     end
   end
 
@@ -846,14 +886,14 @@ RSpec.describe "/admin/member_manager/users" do
 
     before { user.update!(profile_image: upload) }
 
-    it "hides image controls, preserves images on text-only edits, and forbids image changes for an admin",
+    it "hides the upload control, preserves images on text-only edits, and forbids uploads for an admin",
        :aggregate_failures do
       sign_in create(:user, :admin)
       previous_image = user[:profile_image]
 
       get admin_user_path(user)
       expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include('name="user[profile_image]"', 'name="user[remove_profile_image]"')
+      expect(response.body).not_to include('name="user[profile_image]"')
 
       patch update_profile_admin_user_path(user), params: { user: { name: "Updated Name" } }
       expect(user.reload.name).to eq("Updated Name")
@@ -861,13 +901,21 @@ RSpec.describe "/admin/member_manager/users" do
 
       replacement = fixture_file_upload("podcast.png", "image/png")
 
-      [{ profile_image: replacement }, { remove_profile_image: "1" }].each do |attributes|
-        expect do
-          patch update_profile_admin_user_path(user), params: { user: attributes }
-        end.to raise_error(Pundit::NotAuthorizedError)
-      end
+      expect do
+        patch update_profile_admin_user_path(user), params: { user: { profile_image: replacement } }
+      end.to raise_error(Pundit::NotAuthorizedError)
 
       expect(user.reload[:profile_image]).to eq(previous_image)
+    end
+
+    it "lets an admin remove a profile image", :aggregate_failures do
+      sign_in create(:user, :admin)
+
+      get admin_user_path(user)
+      expect(response.body).to include('name="user[remove_profile_image]"')
+
+      patch update_profile_admin_user_path(user), params: { user: { remove_profile_image: "1" } }
+      expect(user.reload[:profile_image]).to be_blank
     end
 
     it "leaves the image unchanged if no image action is selected" do

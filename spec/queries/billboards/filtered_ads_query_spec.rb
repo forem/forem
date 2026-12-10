@@ -4,14 +4,33 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
   let(:placement_area) { "post_sidebar" }
 
   def create_billboard(**options)
-    defaults = {
+    now = Time.current
+    attrs = {
       approved: true,
       published: true,
       placement_area: placement_area,
-      display_to: :all
-    }
-    defaults[:organization] = nil unless options.key?(:organization) || options.key?(:organization_id)
-    create(:billboard, **options.reverse_merge(defaults))
+      display_to: :all,
+      cached_tag_list: "",
+      created_at: now,
+      updated_at: now
+    }.merge(options)
+
+    %i[organization audience_segment event billboard_campaign].each do |assoc|
+      attrs[:"#{assoc}_id"] = attrs.delete(assoc)&.id if attrs.key?(assoc)
+    end
+    { display_to: Billboard.display_tos, type_of: Billboard.type_ofs,
+      browser_context: Billboard.browser_contexts }.each do |col, mapping|
+      attrs[col] = mapping.fetch(attrs[col].to_s) if attrs[col].is_a?(Symbol) || attrs[col].is_a?(String)
+    end
+    if (ids = attrs[:exclude_article_ids]).is_a?(String)
+      attrs[:exclude_article_ids] = ids.split(",").map(&:to_i)
+    end
+    if attrs[:target_geolocations].is_a?(String)
+      attrs[:target_geolocations] = Billboard.type_for_attribute(:target_geolocations).cast(attrs[:target_geolocations])
+    end
+
+    id = Billboard.insert_all!([attrs], returning: %i[id]).rows.first.first
+    Billboard.find(id)
   end
 
   def filter_billboards(**options)
@@ -38,27 +57,15 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
     let!(:no_tags) { create_billboard cached_tag_list: "" }
     let!(:mismatched) { create_billboard cached_tag_list: "career" }
 
-    it "shows no-tag billboards if the article tags do not contain matching tags" do
-      filtered = filter_billboards(article_id: 11, article_tags: %w[javascript])
-      expect(filtered).not_to include(mismatched)
-      expect(filtered).to include(no_tags)
-    end
+    it "shows untagged and matching-tag billboards while excluding mismatched tags", :aggregate_failures do
+      expect(filter_billboards(article_id: 11, article_tags: %w[javascript])).to include(no_tags)
+        .and exclude(mismatched)
+      expect(filter_billboards(article_id: 11, article_tags: [])).to include(no_tags)
+        .and exclude(mismatched)
 
-    it "shows billboards with no tags set if there are no article tags" do
-      filtered = filter_billboards(article_id: 11, article_tags: [])
-      expect(filtered).not_to include(mismatched)
-      expect(filtered).to include(no_tags)
-    end
-
-    context "when available ads have matching tags" do
-      let!(:matching) { create_billboard cached_tag_list: "linux, git, go" }
-
-      it "shows the billboards that contain tags that match any of the article tags" do
-        filtered = filter_billboards article_id: 11, article_tags: %w[linux productivity]
-        expect(filtered).not_to include(mismatched)
-        expect(filtered).to include(matching)
-        expect(filtered).to include(no_tags)
-      end
+      matching = create_billboard(cached_tag_list: "linux, git, go")
+      expect(filter_billboards(article_id: 11, article_tags: %w[linux productivity])).to include(matching, no_tags)
+        .and exclude(mismatched)
     end
   end
 
@@ -66,27 +73,15 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
     let!(:no_tags) { create_billboard placement_area: "feed_first", cached_tag_list: "" }
     let!(:mismatched) { create_billboard placement_area: "feed_first", cached_tag_list: "career" }
 
-    it "shows no-tag billboards if the user tags do not contain matching tags" do
-      filtered = filter_billboards(area: "feed_first", user_tags: %w[javascript])
-      expect(filtered).not_to include(mismatched)
-      expect(filtered).to include(no_tags)
-    end
+    it "shows untagged and matching-tag billboards while excluding mismatched tags", :aggregate_failures do
+      expect(filter_billboards(area: "feed_first", user_tags: %w[javascript])).to include(no_tags)
+        .and exclude(mismatched)
+      expect(filter_billboards(area: "feed_first", user_tags: [])).to include(no_tags)
+        .and exclude(mismatched)
 
-    it "shows billboards with no tags set if there are no user tags" do
-      filtered = filter_billboards(area: "feed_first", user_tags: [])
-      expect(filtered).not_to include(mismatched)
-      expect(filtered).to include(no_tags)
-    end
-
-    context "when available ads have matching tags" do
-      let!(:matching) { create_billboard placement_area: "feed_first", cached_tag_list: "linux, git, go" }
-
-      it "shows the billboards that contain tags that match any of the user tags" do
-        filtered = filter_billboards area: "feed_first", user_tags: %w[linux productivity]
-        expect(filtered).not_to include(mismatched)
-        expect(filtered).to include(matching)
-        expect(filtered).to include(no_tags)
-      end
+      matching = create_billboard(placement_area: "feed_first", cached_tag_list: "linux, git, go")
+      expect(filter_billboards(area: "feed_first", user_tags: %w[linux productivity])).to include(matching, no_tags)
+        .and exclude(mismatched)
     end
   end
 
@@ -129,9 +124,10 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
     let!(:audience_segment) { create(:audience_segment, type_of: :no_posts_yet) }
     let!(:targets_segment) { create_billboard audience_segment: audience_segment }
     let!(:no_targets) { create_billboard display_to: :all }
-    let!(:not_in_segment) { create(:user, :without_profile, profile_image: nil) } # won't be in any segment
+    let(:not_in_segment) { create(:user, :without_profile, profile_image: nil) } # won't be in any segment
 
     before do
+      audience_segment.refresh!
       _targets_other = create_billboard audience_segment: create(:audience_segment)
     end
 
@@ -145,12 +141,28 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       filtered = filter_billboards user_signed_in: false
       expect(filtered).to contain_exactly(no_targets)
     end
+
+    it "only serves a reviewed manual audience to its members, on both query paths" do
+      segment = create(:audience_segment, review_state: :draft)
+      segment.segmented_users.create!(user: in_segment)
+      reviewed = create_billboard
+      reviewed.update_column(:audience_segment_id, segment.id)
+
+      query = ->(user) { filter_billboards(user_signed_in: true, user_id: user.id).to_a }
+      expect(query.call(in_segment)).not_to include(reviewed)
+      expect(filter_billboards(user_signed_in: true, user_id: in_segment)).not_to include(reviewed)
+
+      segment.approve!(review_token: segment.reload.review_token)
+      expect(query.call(in_segment)).to include(reviewed)
+      expect(query.call(not_in_segment)).not_to include(reviewed)
+      expect(filter_billboards(user_signed_in: true, user_id: in_segment)).to include(reviewed)
+    end
   end
 
   context "when the placement area is fully cached" do
     let!(:untargeted) { create_billboard }
 
-    it "only offers billboards that don't target anything about the individual request" do
+    it "only offers request-independent billboards while respecting signed-in state", :aggregate_failures do
       tagged = create_billboard(cached_tag_list: "ruby")
       excludes_article = create_billboard(exclude_article_ids: "11")
       for_segment = create_billboard(audience_segment: create(:audience_segment))
@@ -159,21 +171,18 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       excludes_role = create_billboard(exclude_role_names: ["editor"])
       excludes_survey_takers = create_billboard(exclude_survey_completions: true, exclude_survey_ids: [1])
       desktop_only = create_billboard(browser_context: :desktop)
+      logged_out_only = create_billboard(display_to: :logged_out)
 
       expect(filter_billboards(user_signed_in: true, fully_cached: true)).to contain_exactly(untargeted)
+      expect(filter_billboards(user_signed_in: false, fully_cached: true)).to contain_exactly(
+        untargeted, logged_out_only
+      )
 
       # Without that filtering, a response shared by every signed-in visitor would include these
       expect(filter_billboards(user_signed_in: true)).to include(
         tagged, excludes_article, for_page, excludes_role, excludes_survey_takers, desktop_only
       )
-      expect(filter_billboards(user_signed_in: true)).not_to include(for_segment, for_role)
-    end
-
-    it "still respects whether the visitor is signed in" do
-      logged_out_only = create_billboard(display_to: :logged_out)
-
-      expect(filter_billboards(user_signed_in: true, fully_cached: true)).not_to include(logged_out_only)
-      expect(filter_billboards(user_signed_in: false, fully_cached: true)).to include(logged_out_only)
+      expect(filter_billboards(user_signed_in: true)).not_to include(for_segment, for_role, logged_out_only)
     end
   end
 
@@ -201,58 +210,34 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
     let!(:external_ad) { create_billboard organization_id: organization.id, type_of: :external }
     let!(:other_external) { create_billboard organization_id: other_org.id, type_of: :external }
 
-    it "always shows :community ad if matching, otherwise shows in_house/external", :aggregate_failure do
-      filtered = filter_billboards organization_id: organization.id
-      expect(filtered).to contain_exactly(community_ad)
-      expect(filtered).not_to include(other_community)
-
-      filtered = filter_billboards organization_id: no_ads_org.id
-      expect(filtered).to contain_exactly(in_house_ad, external_ad, other_external)
-      expect(filtered).not_to include(other_community)
-
-      filtered = filter_billboards organization_id: nil
-      expect(filtered).to contain_exactly(in_house_ad, external_ad, other_external)
-      expect(filtered).not_to include(community_ad, other_community)
-    end
-
-    it "suppresses external ads when permit_adjacent_sponsors is false" do
-      filtered = filter_billboards organization_id: organization.id, permit_adjacent_sponsors: false
-      expect(filtered).to contain_exactly(community_ad)
-      expect(filtered).not_to include(other_community)
-
-      filtered = filter_billboards organization_id: nil, permit_adjacent_sponsors: false
-      expect(filtered).to contain_exactly(in_house_ad)
-      expect(filtered).not_to include(other_community)
-    end
-
-    it "checks for matching community ads within the single billboards query" do
+    it "prioritizes matching community ads, respects permit_adjacent_sponsors, and avoids extra queries",
+       :aggregate_failures do
       no_ads_org_id = no_ads_org.id
       queries = []
       callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
       with_community = nil
       without_community = nil
+      nil_org_results = nil
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         with_community = filter_billboards(organization_id: organization.id).to_a
         without_community = filter_billboards(organization_id: no_ads_org_id).to_a
+        nil_org_results = filter_billboards(organization_id: nil).to_a
       end
 
-      expect(with_community).to contain_exactly(community_ad)
+      expect(with_community).to contain_exactly(community_ad).and exclude(other_community)
       expect(without_community).to contain_exactly(in_house_ad, external_ad, other_external)
-      expect(queries.grep(/FROM "display_ads"/).size).to eq(2)
+        .and exclude(other_community)
+      expect(nil_org_results).to contain_exactly(in_house_ad, external_ad, other_external)
+        .and exclude(community_ad, other_community)
+      expect(queries.grep(/FROM "display_ads"/).size).to eq(3)
       expect(queries.grep(/SELECT 1 AS one FROM "display_ads"/)).to be_empty
-    end
-
-    it "does not preload organizations for every candidate billboard" do
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] }
-      filtered = nil
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        filtered = filter_billboards(organization_id: nil).to_a
-      end
-
-      expect(filtered).to contain_exactly(in_house_ad, external_ad, other_external)
       expect(queries.grep(/FROM "organizations"/)).to be_empty
-      expect(filtered.detect { |bb| bb.id == external_ad.id }.organization).to eq(organization)
+      expect(nil_org_results.detect { |bb| bb.id == external_ad.id }.organization).to eq(organization)
+
+      expect(filter_billboards(organization_id: organization.id, permit_adjacent_sponsors: false))
+        .to contain_exactly(community_ad)
+      expect(filter_billboards(organization_id: nil, permit_adjacent_sponsors: false))
+        .to contain_exactly(in_house_ad)
     end
   end
 
@@ -280,32 +265,13 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
     let!(:targets_quebec_and_newfoundland) { create_billboard(target_geolocations: "CA-QC, CA-NL") }
     let!(:targets_maine_alberta_and_ontario) { create_billboard(target_geolocations: "US-ME, CA-AB, CA-ON") }
 
-    context "when location targeting feature is not enabled" do
-      before do
-        allow(FeatureFlag).to receive(:enabled?).with(:billboard_location_targeting).and_return(false)
-      end
-
-      it "ignores the target geolocations" do
-        filtered = filter_billboards(location: "CA-NL") # User is in Newfoundland, Canada
-
-        expect(filtered).to include(
-          no_targets,
-          targets_canada,
-          targets_new_york_and_canada,
-          targets_california_and_texas,
-          targets_quebec_and_newfoundland,
-          targets_maine_alberta_and_ontario,
-        )
-      end
-    end
-
     context "when location targeting feature is enabled" do
       before do
         allow(FeatureFlag).to receive(:enabled?).with(:billboard_location_targeting).and_return(true)
       end
 
-      it "filters billboards by no location, region match, country match, and unsupported country",
-         :aggregate_failures do
+      it "filters billboards by no location, region match, country match, and unsupported country, " \
+         "and ignores targeting once the feature is disabled", :aggregate_failures do
         expect(filter_billboards).to include(no_targets).and exclude(
           targets_canada, targets_new_york_and_canada, targets_california_and_texas,
           targets_quebec_and_newfoundland, targets_maine_alberta_and_ontario
@@ -334,6 +300,13 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
         # User is in an unsupported country
         expect(filter_billboards(location: "FR-BRE")).to include(no_targets).and exclude(
           targets_canada, targets_new_york_and_canada, targets_california_and_texas,
+          targets_quebec_and_newfoundland, targets_maine_alberta_and_ontario
+        )
+
+        # FeatureFlag.enabled? is read per call, so disabling it switches targeting off
+        allow(FeatureFlag).to receive(:enabled?).with(:billboard_location_targeting).and_return(false)
+        expect(filter_billboards(location: "CA-NL")).to include(
+          no_targets, targets_canada, targets_new_york_and_canada, targets_california_and_texas,
           targets_quebec_and_newfoundland, targets_maine_alberta_and_ontario
         )
       end
@@ -448,68 +421,28 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       memory_store.clear
     end
 
-    context "when no organizations are paused" do
-      before do
-        # Ensure cache is empty or has no paused orgs
-        Rails.cache.write(
-          Organizations::TrackPromotionalBillboardImpressionsWorker::CACHE_KEY,
-          [],
-          expires_in: 15.minutes,
-        )
-      end
+    it "excludes billboards only for paused organizations across empty, single, multiple, and nil cache states",
+       :aggregate_failures do
+      cache_key = Organizations::TrackPromotionalBillboardImpressionsWorker::CACHE_KEY
 
-      it "includes all billboards regardless of organization" do
-        filtered = filter_billboards
-        expect(filtered).to include(no_org_billboard, paused_org_billboard, active_org_billboard)
-      end
-    end
+      Rails.cache.write(cache_key, [], expires_in: 15.minutes)
+      MemoryFirstCache.clear
+      expect(filter_billboards).to include(no_org_billboard, paused_org_billboard, active_org_billboard)
 
-    context "when an organization is paused" do
-      before do
-        # Set paused organization in cache
-        Rails.cache.write(
-          Organizations::TrackPromotionalBillboardImpressionsWorker::CACHE_KEY,
-          [paused_organization.id],
-          expires_in: 15.minutes,
-        )
-      end
+      Rails.cache.write(cache_key, [paused_organization.id], expires_in: 15.minutes)
+      MemoryFirstCache.clear
+      expect(filter_billboards).to include(no_org_billboard, active_org_billboard).and exclude(paused_org_billboard)
 
-      it "excludes billboards from paused organizations" do
-        filtered = filter_billboards
-        expect(filtered).not_to include(paused_org_billboard)
-        expect(filtered).to include(no_org_billboard, active_org_billboard)
-      end
-    end
+      another_paused_organization = create(:organization)
+      another_paused_billboard = create_billboard(organization: another_paused_organization)
+      Rails.cache.write(cache_key, [paused_organization.id, another_paused_organization.id], expires_in: 15.minutes)
+      MemoryFirstCache.clear
+      expect(filter_billboards).to include(no_org_billboard, active_org_billboard)
+        .and exclude(paused_org_billboard, another_paused_billboard)
 
-    context "when multiple organizations are paused" do
-      let(:another_paused_organization) { create(:organization) }
-      let(:another_paused_billboard) { create_billboard organization: another_paused_organization }
-
-      before do
-        # Set multiple paused organizations in cache
-        Rails.cache.write(
-          Organizations::TrackPromotionalBillboardImpressionsWorker::CACHE_KEY,
-          [paused_organization.id, another_paused_organization.id],
-          expires_in: 15.minutes,
-        )
-      end
-
-      it "excludes billboards from all paused organizations" do
-        filtered = filter_billboards
-        expect(filtered).not_to include(paused_org_billboard, another_paused_billboard)
-        expect(filtered).to include(no_org_billboard, active_org_billboard)
-      end
-    end
-
-    context "when cache is empty or nil" do
-      before do
-        Rails.cache.delete(Organizations::TrackPromotionalBillboardImpressionsWorker::CACHE_KEY)
-      end
-
-      it "includes all billboards" do
-        filtered = filter_billboards
-        expect(filtered).to include(no_org_billboard, paused_org_billboard, active_org_billboard)
-      end
+      Rails.cache.delete(cache_key)
+      MemoryFirstCache.clear
+      expect(filter_billboards).to include(no_org_billboard, paused_org_billboard, active_org_billboard)
     end
   end
 
@@ -564,16 +497,7 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       create_billboard(exclude_survey_completions: true, exclude_survey_ids: [survey.id])
     end
 
-    it "excludes the billboard when the signed-in user completed a matching survey" do
-      create(:survey_completion, user: user, survey: survey)
-      expect(filter_billboards(user_signed_in: true, user_id: user.id)).not_to include(survey_bb)
-    end
-
-    it "includes the billboard when the signed-in user has not completed a matching survey" do
-      expect(filter_billboards(user_signed_in: true, user_id: user.id)).to include(survey_bb)
-    end
-
-    it "executes a single SQL query for signed-in users without extra pre-queries" do
+    it "includes or excludes the billboard based on survey completion in a single SQL query", :aggregate_failures do
       uid = user.id
       queries = []
       callback = lambda do |*, payload|
@@ -586,8 +510,10 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         expect(filter_billboards(user_signed_in: true, user_id: uid).to_a).to include(survey_bb)
       end
-
       expect(queries.size).to eq(1)
+
+      create(:survey_completion, user: user, survey: survey)
+      expect(filter_billboards(user_signed_in: true, user_id: uid)).not_to include(survey_bb)
     end
   end
 
@@ -604,7 +530,8 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       MemoryFirstCache.clear
     end
 
-    it "excludes billboards belonging to excluded campaigns on both native and legacy paths", :aggregate_failures do
+    it "excludes excluded campaigns on native and legacy paths and includes all when none are excluded",
+       :aggregate_failures do
       allow(Billboards::CampaignPacing).to receive(:excluded_campaign_ids).and_return([throttled_campaign.id])
 
       native_results = filter_billboards.to_a
@@ -614,13 +541,9 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       legacy_results = described_class.new(area: "post_sidebar", user_signed_in: false).__send__(:legacy_call).to_a
       expect(legacy_results).not_to include(throttled_bb)
       expect(legacy_results).to include(active_bb, uncampaigned_bb)
-    end
 
-    it "includes all campaign billboards when no campaigns are excluded" do
       allow(Billboards::CampaignPacing).to receive(:excluded_campaign_ids).and_return([])
-
-      results = filter_billboards.to_a
-      expect(results).to include(throttled_bb, active_bb, uncampaigned_bb)
+      expect(filter_billboards.to_a).to include(throttled_bb, active_bb, uncampaigned_bb)
     end
   end
 

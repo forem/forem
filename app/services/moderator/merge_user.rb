@@ -1,15 +1,29 @@
 module Moderator
   class MergeUser < ManageActivityAndRoles
-    def self.call(admin:, keep_user:, delete_user_id:)
-      new(keep_user: keep_user, admin: admin, delete_user_id: delete_user_id).merge
+    # MLH identities are platform-provisioned links to MLH Core rather than
+    # user-chosen social logins. Exclude them from the multi-identity safety
+    # guard and duplicate-provider conflict check: when both accounts carry a
+    # platform-managed identity, keep @keep_user's canonical link (and let the
+    # `user_merged` event reconcile the accounts in Core); when only
+    # @delete_user carries one, transfer it to @keep_user.
+    PLATFORM_MANAGED_IDENTITY_PROVIDERS = %w[mlh].freeze
+
+    def self.call(admin:, keep_user:, delete_user_id:, allow_multiple_identities: false)
+      new(
+        keep_user: keep_user,
+        admin: admin,
+        delete_user_id: delete_user_id,
+        allow_multiple_identities: allow_multiple_identities,
+      ).merge
     end
 
     attr_reader :keep_user, :admin, :delete_user_id
 
-    def initialize(admin:, keep_user:, delete_user_id:)
+    def initialize(admin:, keep_user:, delete_user_id:, allow_multiple_identities: false) # rubocop:disable Lint/MissingSuper
       @keep_user = keep_user
       @admin = admin
       @delete_user = User.find(delete_user_id.to_i)
+      @allow_multiple_identities = allow_multiple_identities
     end
 
     def merge
@@ -46,6 +60,8 @@ module Moderator
       @duplicate_comment_keys = []
       @duplicate_comment_paths = []
       @duplicate_comment_commentables = Set.new
+      @merged_article_notice_keys = []
+      @merged_article_notice_paths = []
     end
 
     # The merged-away account is deleted in the background, so it's locked
@@ -61,21 +77,57 @@ module Moderator
     end
 
     def handle_identities
-      raise StandardError, I18n.t("services.moderator.merge_user.multiple") if @delete_user.identities.count >= 2
-      raise StandardError, I18n.t("services.moderator.merge_user.duplicate") if
-        (@delete_user.identities.pluck(:provider) & @keep_user.identities.pluck(:provider)).any?
+      delete_providers = @delete_user.identities.pluck(:provider)
+      return true if delete_providers.empty?
 
-      return true if @delete_user.identities.none?
+      keep_providers = @keep_user.identities.pluck(:provider)
+      validate_user_identities!(delete_providers, keep_providers)
 
-      @delete_user.identities.update_all(user_id: @keep_user.id)
+      duplicate_platform_providers =
+        (delete_providers & keep_providers) & PLATFORM_MANAGED_IDENTITY_PROVIDERS
+      if duplicate_platform_providers.any?
+        @delete_user.identities.where(provider: duplicate_platform_providers).delete_all
+      end
+
+      if (delete_providers - duplicate_platform_providers).any?
+        @delete_user.identities.update_all(user_id: @keep_user.id)
+      end
+
+      @keep_user.association(:identities).reset
+      @delete_user.association(:identities).reset
+      true
+    end
+
+    def validate_user_identities!(delete_providers, keep_providers)
+      user_delete_providers = delete_providers - PLATFORM_MANAGED_IDENTITY_PROVIDERS
+      user_keep_providers = keep_providers - PLATFORM_MANAGED_IDENTITY_PROVIDERS
+
+      if !@allow_multiple_identities && user_delete_providers.size >= 2
+        raise StandardError, I18n.t(
+          "services.moderator.merge_user.multiple",
+          providers: format_provider_names(user_delete_providers),
+        )
+      end
+
+      duplicate_providers = user_delete_providers & user_keep_providers
+      return if duplicate_providers.empty?
+
+      raise StandardError, I18n.t(
+        "services.moderator.merge_user.duplicate",
+        providers: format_provider_names(duplicate_providers),
+      )
+    end
+
+    def format_provider_names(providers)
+      providers.uniq.sort.map { |provider| Authentication::Providers.official_name(provider) }.join(", ")
     end
 
     def update_social
       old_tu = @delete_user.twitter_username
       old_gu = @delete_user.github_username
       @delete_user.update_columns(twitter_username: nil, github_username: nil)
-      @keep_user.update_columns(twitter_username: old_tu) if @keep_user.twitter_username.nil? && old_tu.present?
-      @keep_user.update_columns(github_username: old_gu) if @keep_user.github_username.nil? && old_gu.present?
+      @keep_user.update_columns(twitter_username: old_tu) if @keep_user.twitter_username.blank? && old_tu.present?
+      @keep_user.update_columns(github_username: old_gu) if @keep_user.github_username.blank? && old_gu.present?
       @keep_user.touch(:profile_updated_at, :last_followed_at) # clears cache on sidebar
     end
 
@@ -209,6 +261,7 @@ module Moderator
       merge_comments if @delete_user.comments.exists?
       merge_reactions if @delete_user.reactions.exists?
       merge_articles if @delete_user.articles.exists?
+      merge_article_notices if @delete_user.article_notices.exists?
     end
 
     def merge_reactions
@@ -487,9 +540,13 @@ module Moderator
         Reactions::UpdateRelevantScoresWorker.perform_async(reaction_id)
       end
 
+      delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
+      if @merged_article_notice_keys.any?
+        EdgeCache::PurgeByKeyWorker.perform_in(delay, @merged_article_notice_keys, @merged_article_notice_paths)
+      end
+
       return if @duplicate_comment_keys.empty?
 
-      delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
       EdgeCache::PurgeByKeyWorker.perform_in(delay, @duplicate_comment_keys, @duplicate_comment_paths)
       @duplicate_comment_commentables.each do |commentable_type, commentable_id|
         Comments::BustCommentableCacheWorker.perform_in(delay, commentable_type, commentable_id)
@@ -500,6 +557,16 @@ module Moderator
       resolve_conflicting_article_slugs
       @delete_user.articles.update_all(user_id: @keep_user.id)
       @keep_user.update_column(:articles_count, @keep_user.articles.count)
+    end
+
+    def merge_article_notices
+      affected_article_ids = @delete_user.article_notices.distinct.pluck(:article_id)
+      Article.where(id: affected_article_ids).select(:id, :path).find_each do |article|
+        @merged_article_notice_keys << article.record_key
+        @merged_article_notice_paths << article.path
+        @merged_article_notice_paths << "#{article.path}/comments"
+      end
+      @delete_user.article_notices.update_all(owner_id: @keep_user.id)
     end
 
     def resolve_conflicting_article_slugs

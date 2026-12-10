@@ -27,12 +27,34 @@ RSpec.describe ArticlePolicy do
   end
   let(:policy) { described_class.new(user, resource) }
 
+  def create(name, *traits, **options)
+    return super(:user, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
   # Builds an ArticlePolicy for the given role symbol and aligns resource ownership/organization.
-  def policy_for_role(role)
+  def policy_for_role(role, record: resource)
     role_user = role == :suspended_author ? suspended_user : public_send(role)
-    resource.user_id = %i[author suspended_author].include?(role) ? role_user.id : -1
-    resource.organization = role == :org_admin ? role_user.organizations.first : nil
-    described_class.new(role_user, resource)
+    record.user_id = %i[author suspended_author].include?(role) ? role_user.id : -1
+    record.organization = role == :org_admin ? role_user.organizations.first : nil
+    described_class.new(role_user, record)
+  end
+
+  def expect_policy_access(methods, record: resource, requires_user: true, requires_good_standing: false,
+                           permitted: [], disallowed: [], **stubs)
+    stubs.each { |k, v| allow(described_class).to receive(k).and_return(v) }
+    Array(methods).each do |m|
+      if requires_user
+        expect { described_class.new(nil, record).public_send(m) }.to raise_error(ApplicationPolicy::UserRequiredError)
+      end
+      if requires_good_standing
+        susp = policy_for_role(:suspended_author, record: record)
+        expect { susp.public_send(m) }.to raise_error(ApplicationPolicy::UserSuspendedError)
+      end
+      permitted.each { |r| expect(policy_for_role(r, record: record).public_send(m)).to be_truthy }
+      disallowed.each { |r| expect(policy_for_role(r, record: record).public_send(m)).to be_falsey }
+    end
   end
 
   describe ".scope_users_authorized_to_action" do
@@ -123,87 +145,29 @@ RSpec.describe ArticlePolicy do
     it { is_expected.to be_truthy }
   end
 
-  describe "#create? and #new?" do
-    let(:policy_method) { %i[create? new?] }
-
-    it_behaves_like "it requires an authenticated user"
-    it_behaves_like "it requires a user in good standing"
-    it_behaves_like "permitted roles", to: %i[anyone], limit_post_creation_to_admins?: false
-    it_behaves_like "permitted roles", to: %i[super_admin admin], limit_post_creation_to_admins?: true
-    it_behaves_like "disallowed roles", to: %i[anyone], limit_post_creation_to_admins?: true
-
-    context "when is_root_subforem? is true" do
-      let(:user) { author }
-
-      before do
-        allow(described_class).to receive_messages(
-          is_root_subforem?: true,
-          limit_post_creation_to_admins?: false,
-        )
-      end
-
-      it "returns false regardless of user role", :aggregate_failures do
-        policy_method.each do |method_name|
-          expect(policy.public_send(method_name)).to be(false)
-        end
+  describe "#create?, #new?, #preview?, and #has_existing_articles_or_can_create_new_ones?" do
+    it "enforces auth, good standing, admin creation limits, root subforem, and existing-article rules",
+       :aggregate_failures do
+      expect_policy_access(%i[create? new?], requires_good_standing: true, permitted: %i[anyone],
+                                             limit_post_creation_to_admins?: false)
+      expect_policy_access(%i[create? new?], requires_user: false, permitted: %i[super_admin admin],
+                                             disallowed: %i[anyone], limit_post_creation_to_admins?: true)
+      expect_policy_access(%i[create? new?], requires_user: false, disallowed: %i[author],
+                                             is_root_subforem?: true, limit_post_creation_to_admins?: false)
+      allow(described_class).to receive(:is_root_subforem?).and_return(false)
+      preview_methods = %i[preview? has_existing_articles_or_can_create_new_ones?]
+      expect_policy_access(preview_methods, requires_user: false, permitted: %i[anyone],
+                                            limit_post_creation_to_admins?: false)
+      expect_policy_access(preview_methods, requires_user: false, permitted: %i[super_admin admin],
+                                            disallowed: %i[anyone], limit_post_creation_to_admins?: true)
+      article = create(:article, published: true, user: anyone, with_tags: false, with_main_image: false)
+      [[true, false, false], [true, true, false], [false, false, false], [false, true, false],
+       [false, false, true]].each do |pub, limit, root|
+        article.update_columns(published: pub, published_at: pub ? Time.current : nil) if article.published != pub
+        allow(described_class).to receive_messages(limit_post_creation_to_admins?: limit, is_root_subforem?: root)
+        expect(policy_for_role(:anyone)).to be_preview.and be_has_existing_articles_or_can_create_new_ones
       end
     end
-  end
-
-  describe "#preview? and #has_existing_articles_or_can_create_new_ones?" do
-    let(:policy_method) { %i[preview? has_existing_articles_or_can_create_new_ones?] }
-
-    it_behaves_like "permitted roles", to: %i[anyone], limit_post_creation_to_admins?: false
-    it_behaves_like "permitted roles", to: %i[super_admin admin], limit_post_creation_to_admins?: true
-    it_behaves_like "disallowed roles", to: %i[anyone], limit_post_creation_to_admins?: true
-
-    context "when user has published articles" do
-      before { create(:article, published: true, user: anyone, with_tags: false, with_main_image: false) }
-
-      it "permits anyone regardless of limit_post_creation_to_admins?", :aggregate_failures do
-        [false, true].each do |limit|
-          allow(described_class).to receive(:limit_post_creation_to_admins?).and_return(limit)
-          expect(policy_for_role(:anyone)).to be_preview.and be_has_existing_articles_or_can_create_new_ones
-        end
-      end
-    end
-
-    context "when user has only unpublished articles" do
-      before { create(:article, published: false, user: anyone, with_tags: false, with_main_image: false) }
-
-      it "permits anyone across limit_post_creation_to_admins? and root subforem states", :aggregate_failures do
-        [{ limit_post_creation_to_admins?: false }, { limit_post_creation_to_admins?: true },
-         { is_root_subforem?: true }].each do |stubs|
-          allow(described_class).to receive_messages(**stubs)
-          expect(policy_for_role(:anyone)).to be_preview.and be_has_existing_articles_or_can_create_new_ones
-        end
-      end
-    end
-
-    context "when user has no published articles" do
-      before { user.articles.delete_all }
-
-      it_behaves_like "permitted roles", to: %i[anyone], limit_post_creation_to_admins?: false
-      it_behaves_like "disallowed roles", to: %i[anyone], limit_post_creation_to_admins?: true
-    end
-  end
-
-  describe "#moderate?" do
-    let(:policy_method) { :moderate? }
-
-    it_behaves_like "it requires a user in good standing"
-    it_behaves_like "it requires an authenticated user"
-    it_behaves_like "permitted roles", to: %i[trusted super_admin admin], limit_post_creation_to_admins?: false
-    it_behaves_like "disallowed roles", to: %i[author], limit_post_creation_to_admins?: false
-    it_behaves_like "disallowed roles", to: %i[trusted super_admin admin], limit_post_creation_to_admins?: true
-  end
-
-  describe "#allow_tag_adjustment?" do
-    let(:policy_method) { :allow_tag_adjustment? }
-
-    it_behaves_like "it requires an authenticated user"
-    it_behaves_like "permitted roles", to: %i[super_admin admin moderator tag_mod]
-    it_behaves_like "disallowed roles", to: %i[org_admin author other_users]
   end
 
   describe "#tag_moderator_eligible?" do
@@ -266,95 +230,37 @@ RSpec.describe ArticlePolicy do
     end
   end
 
-  describe "#update? and #edit?" do
-    let(:policy_method) { %i[update? edit?] }
-
-    it_behaves_like "it requires an authenticated user"
-    it_behaves_like "it requires a user in good standing"
-    it_behaves_like "permitted roles", to: %i[super_admin admin org_admin]
-    it_behaves_like "disallowed roles", to: [:other_users]
-  end
-
-  describe "#stats?" do
-    let(:policy_method) { :stats? }
-
-    it_behaves_like "it requires an authenticated user"
-    it_behaves_like "permitted roles", to: %i[super_admin org_admin suspended_author]
-    it_behaves_like "disallowed roles", to: %i[admin other_users]
-  end
-
-  describe "subscriptions?" do
-    let(:policy_method) { :subscriptions? }
-
-    it_behaves_like "it requires an authenticated user"
-    it_behaves_like "permitted roles", to: %i[super_admin suspended_author]
-    it_behaves_like "disallowed roles", to: %i[admin org_admin other_users]
-  end
-
-  describe "#revoke_publication? and its moderator action aliases" do
-    let(:policy_method) do
-      %i[
-        admin_unpublish? admin_featured_toggle? revoke_publication? toggle_featured_status?
-        can_adjust_any_tag? can_perform_moderator_actions?
-      ]
+  describe "article action role matrix" do
+    it "enforces role access across moderation, ownership, publication, spam, and lifecycle actions",
+       :aggregate_failures do
+      elevated = %i[super_admin admin moderator]
+      expect_policy_access(:moderate?, requires_good_standing: true, permitted: %i[trusted super_admin admin],
+                                       disallowed: %i[author], limit_post_creation_to_admins?: false)
+      expect_policy_access(:moderate?, requires_user: false, disallowed: %i[trusted super_admin admin],
+                                       limit_post_creation_to_admins?: true)
+      expect_policy_access(:allow_tag_adjustment?, permitted: elevated + %i[tag_mod],
+                                                   disallowed: %i[org_admin author other_users])
+      expect_policy_access(%i[update? edit?], requires_good_standing: true, permitted: %i[super_admin admin org_admin],
+                                              disallowed: %i[other_users])
+      expect_policy_access(:stats?, permitted: %i[super_admin org_admin suspended_author],
+                                    disallowed: %i[admin other_users])
+      expect_policy_access(:subscriptions?, permitted: %i[super_admin suspended_author],
+                                            disallowed: %i[admin org_admin other_users])
+      expect_policy_access(%i[destroy? delete_confirm? discussion_lock_confirm? discussion_unlock_confirm?],
+                           permitted: %i[super_admin admin org_admin suspended_author], disallowed: %i[other_users])
+      mod_actions = %i[admin_unpublish? admin_featured_toggle? revoke_publication? toggle_featured_status?
+                       can_adjust_any_tag? can_perform_moderator_actions?]
+      pub = resource.dup.tap { |a| a.published = true }
+      unpub = resource.dup.tap { |a| a.assign_attributes(published: false, published_at: nil) }
+      expect_policy_access(mod_actions, record: pub, permitted: elevated, disallowed: %i[org_admin author other_users])
+      expect_policy_access(mod_actions, record: unpub, disallowed: elevated + %i[org_admin author other_users])
+      marked = resource.dup.tap { |a| a.marked_as_spam_at = Time.current }
+      non_elevated = %i[org_admin author trusted tag_mod other_users]
+      expect_policy_access(:admin_mark_as_spam?, permitted: elevated, disallowed: non_elevated)
+      expect_policy_access(:admin_mark_as_spam?, record: marked, requires_user: false,
+                                                 disallowed: elevated + %i[author])
+      expect_policy_access(:admin_unmark_as_spam?, record: marked, permitted: elevated, disallowed: non_elevated)
+      expect_policy_access(:admin_unmark_as_spam?, requires_user: false, disallowed: elevated)
     end
-
-    context "when published article" do
-      let(:resource) { super().tap { |article| article.published = true } }
-
-      it_behaves_like "it requires an authenticated user"
-      it_behaves_like "permitted roles", to: %i[super_admin admin moderator]
-      it_behaves_like "disallowed roles", to: %i[org_admin author other_users]
-    end
-
-    context "when unpublished article" do
-      let(:resource) { super().tap { |article| article.assign_attributes(published: false, published_at: nil) } }
-
-      it_behaves_like "it requires an authenticated user"
-      it_behaves_like "permitted roles", to: %i[]
-      it_behaves_like "disallowed roles", to: %i[super_admin admin moderator org_admin author other_users]
-    end
-  end
-
-  describe "#admin_mark_as_spam?" do
-    let(:policy_method) { :admin_mark_as_spam? }
-
-    context "when the article is not marked as spam" do
-      it_behaves_like "it requires an authenticated user"
-      it_behaves_like "permitted roles", to: %i[super_admin admin moderator]
-      it_behaves_like "disallowed roles", to: %i[org_admin author trusted tag_mod other_users]
-    end
-
-    context "when the article is already marked as spam" do
-      let(:resource) { super().tap { |article| article.marked_as_spam_at = Time.current } }
-
-      it_behaves_like "permitted roles", to: %i[]
-      it_behaves_like "disallowed roles", to: %i[super_admin admin moderator author]
-    end
-  end
-
-  describe "#admin_unmark_as_spam?" do
-    let(:policy_method) { :admin_unmark_as_spam? }
-
-    context "when the article is marked as spam" do
-      let(:resource) { super().tap { |article| article.marked_as_spam_at = Time.current } }
-
-      it_behaves_like "it requires an authenticated user"
-      it_behaves_like "permitted roles", to: %i[super_admin admin moderator]
-      it_behaves_like "disallowed roles", to: %i[org_admin author trusted tag_mod other_users]
-    end
-
-    context "when the article is not marked as spam" do
-      it_behaves_like "permitted roles", to: %i[]
-      it_behaves_like "disallowed roles", to: %i[super_admin admin moderator]
-    end
-  end
-
-  describe "#destroy?, #delete_confirm?, #discussion_lock_confirm?, and #discussion_unlock_confirm?" do
-    let(:policy_method) { %i[destroy? delete_confirm? discussion_lock_confirm? discussion_unlock_confirm?] }
-
-    it_behaves_like "it requires an authenticated user"
-    it_behaves_like "permitted roles", to: %i[super_admin admin org_admin suspended_author]
-    it_behaves_like "disallowed roles", to: [:other_users]
   end
 end

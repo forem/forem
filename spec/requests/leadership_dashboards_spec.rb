@@ -45,6 +45,24 @@ RSpec.describe "Curation dashboard" do
         expect(response.body).not_to include(I18n.t("views.leadership.cards.further_discussion"))
       end
 
+      it "shows who gemmed each article consistently with gemmed comments", :aggregate_failures do
+        other_curator = create(:user, :community_leader_level_1)
+        other_gem = create(:article, title: "Article Gemmed By Other")
+        other_gem.update_columns(favorited_by_user_id: other_curator.id, favorited_at: 1.hour.ago)
+
+        own_gem = create(:article, title: "Article Gemmed By Me")
+        own_gem.update_columns(favorited_by_user_id: leader.id, favorited_at: 30.minutes.ago)
+
+        get curation_path
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(
+          I18n.t("views.leadership.cards.picked_by_user", username: other_curator.username),
+        )
+        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_you"))
+        expect(response.body).not_to include("data-favorited-marker")
+      end
+
       it "shows your gems in the 'yours' section" do
         my_gem = create(:article, title: "My Curated Article")
         my_gem.update_columns(favorited_by_user_id: leader.id, favorited_at: 3.days.ago)

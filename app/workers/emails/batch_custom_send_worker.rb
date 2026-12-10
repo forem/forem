@@ -9,6 +9,9 @@ module Emails
     def perform(user_ids, subject, content, type_of, email_id, from_name = nil)
       return if ForemInstance.customerio_email_cutover?
 
+      email = Email.find_by(id: email_id) if email_id.present?
+      return if email && !email.targetable_audience?
+
       user_ids = user_ids.map(&:to_i)
 
       # Optimized: Load all users in one query instead of N queries (avoids N+1)
@@ -40,8 +43,6 @@ module Emails
                                 SQL
                                 Ahoy::Message.connection.select_values(sql).map(&:to_i).to_set
                               end
-
-      email = Email.find_by(id: email_id) if email_id.present?
 
       user_ids.each do |id|
         user = users_by_id[id]

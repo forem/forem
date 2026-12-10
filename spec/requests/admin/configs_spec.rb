@@ -218,6 +218,31 @@ RSpec.describe "/admin/customization/config" do
         end
       end
 
+      describe "Data Exports" do
+        it "updates export_images_max_size_mb and rejects invalid values", :aggregate_failures do
+          get admin_config_path
+          expect(response.body).to include("settings_general[export_images_max_size_mb]")
+
+          post admin_settings_general_settings_path, params: {
+            settings_general: { export_images_max_size_mb: "250" }
+          }
+          expect(response).to have_http_status(:ok)
+          expect(Settings::General.export_images_max_size_mb).to eq(250)
+
+          post admin_settings_general_settings_path, params: {
+            settings_general: { export_images_max_size_mb: "0" }
+          }
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(Settings::General.export_images_max_size_mb).to eq(250)
+
+          post admin_settings_general_settings_path, params: {
+            settings_general: { export_images_max_size_mb: (Settings::General::MAX_EXPORT_IMAGES_MAX_SIZE_MB + 1).to_s }
+          }
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(Settings::General.export_images_max_size_mb).to eq(250)
+        end
+      end
+
       describe "Mascot" do
         it "updates mascot_user_id and mascot_image_url", :aggregate_failures do
           default_image_url = Settings::General.get_default(:mascot_image_url)
@@ -485,15 +510,29 @@ RSpec.describe "/admin/customization/config" do
         end
       end
 
-      describe "Post Permissions" do
-        it "defaults limit_post_creation_to_admins to false and updates it to true", :aggregate_failures do
+      describe "Post and Comment Permissions" do
+        it "renders both post and comment creation settings on the config page", :aggregate_failures do
+          get admin_config_path
+
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("Post and Comment Permissions")
+          expect(response.body).to include("settings_general_limit_post_creation_to_admins")
+          expect(response.body).to include("settings_general_limit_comment_creation_to_admins")
+        end
+
+        it "defaults both limits to false and updates them to true", :aggregate_failures do
           expect(Settings::General.limit_post_creation_to_admins).to be(false)
+          expect(Settings::General.limit_comment_creation_to_admins).to be(false)
 
           post admin_settings_general_settings_path, params: {
-            settings_general: { limit_post_creation_to_admins: "1" }
+            settings_general: {
+              limit_post_creation_to_admins: "1",
+              limit_comment_creation_to_admins: "1"
+            }
           }
           expect(Settings::General.limit_post_creation_to_admins).to be(true)
           expect(FeatureFlag.enabled?(:limit_post_creation_to_admins)).to be(true)
+          expect(Settings::General.limit_comment_creation_to_admins).to be(true)
         end
 
         it "redirects legacy /admin/content_manager/spaces path to /admin/customization/config" do

@@ -287,9 +287,53 @@ RSpec.describe "UserSettings" do
       expect(flash[:error]).to include("Password doesn't match password confirmation")
     end
 
+    context "when changing the account email with Customer.io delivery on" do
+      let(:new_email) { "changed-#{SecureRandom.hex(4)}@example.com" }
+
+      let(:api_client) { instance_double(Customerio::APIClient, send_email: { "delivery_id" => "x" }) }
+
+      before do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
+        FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
+        stub_const("CUSTOMERIO_API", api_client)
+      end
+
+      after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
+
+      it "hands the verification mail to Customer.io for the new address instead of holding it", :aggregate_failures do
+        perform_enqueued_jobs do
+          put "/users/#{user.id}", params: { user: { tab: "account", email: new_email } }
+        end
+
+        expect(user.reload.unconfirmed_email).to eq(new_email)
+        expect(flash[:settings_notice]).to be_present
+        expect(api_client).to have_received(:send_email).once.with(
+          satisfy do |request|
+            request.message[:to] == new_email &&
+              request.message[:identifiers] == { email: new_email } &&
+              request.message[:disable_message_retention] == true
+          end,
+        )
+      end
+    end
+
     context "when requesting an export of the articles" do
-      def send_request(export_requested: true)
-        put user_path(user.id), params: { user: { tab: :account, export_requested: export_requested } }
+      def send_request(export_requested: true, export_include_images: nil)
+        user_params = { tab: :account, export_requested: export_requested }
+        user_params[:export_include_images] = export_include_images unless export_include_images.nil?
+        put user_path(user.id), params: { user: user_params }
+      end
+
+      it "renders an unchecked optional checkbox to include post images on the account settings page",
+         :aggregate_failures do
+        get user_settings_path(:account)
+
+        expect(response).to have_http_status(:ok)
+        checkbox = Nokogiri::HTML(response.body).at_css('input#user_export_include_images[type="checkbox"]')
+        expect(checkbox).to be_present
+        expect(checkbox["name"]).to eq("user[export_include_images]")
+        expect(checkbox["checked"]).to be_nil
       end
 
       it "updates export_requested, sets flash, updates the account page, and sends an email", :aggregate_failures do
@@ -308,9 +352,22 @@ RSpec.describe "UserSettings" do
         end.to change { ActionMailer::Base.deliveries.count }.by(1)
       end
 
+      it "enqueues ExportContentWorker without images by default and with images when opted in",
+         :aggregate_failures do
+        allow(ExportContentWorker).to receive(:perform_async)
+
+        send_request(export_requested: true)
+        expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email).once
+
+        user.update!(export_requested: false)
+        send_request(export_requested: true, export_include_images: "1")
+        expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email, true).once
+      end
+
       it "does not send an email if there was no request" do
         sidekiq_perform_enqueued_jobs(only: ExportContentWorker) do
-          expect { send_request(export_requested: false) }.not_to(change { ActionMailer::Base.deliveries.count })
+          expect { send_request(export_requested: false, export_include_images: "1") }
+            .not_to(change { ActionMailer::Base.deliveries.count })
         end
       end
     end

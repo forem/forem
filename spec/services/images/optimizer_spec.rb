@@ -29,6 +29,14 @@ RSpec.describe Images::Optimizer, type: :service do
       expect(described_class).not_to have_received(:imgproxy)
     end
 
+    it "does not optimize urls with data_exports path" do
+      export_url = "https://exports-bucket.s3.amazonaws.com/data_exports/1/abc-123/devto-export.zip"
+      expect(described_class.call(export_url)).to eq(export_url)
+      expect(described_class).not_to have_received(:cloudinary)
+      expect(described_class).not_to have_received(:cloudflare)
+      expect(described_class).not_to have_received(:imgproxy)
+    end
+
     it "returns the image if neither cloudinary nor imgproxy are enabled", :aggregate_failures do
       allow(described_class).to receive_messages(cloudinary_enabled?: false, imgproxy_enabled?: false)
 

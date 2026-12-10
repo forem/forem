@@ -104,6 +104,7 @@ Rails.application.routes.draw do
         resources :billboard_campaigns, only: %i[index show create update]
 
         resources :segments, controller: "audience_segments", only: %i[index show create destroy] do
+          put "approve", on: :member
           get "users", on: :member
           put "add_users", on: :member
           put "remove_users", on: :member
@@ -129,13 +130,14 @@ Rails.application.routes.draw do
           end
         end
 
-        resources :feedback_messages, only: :update
+        resources :feedback_messages, only: %i[create update]
 
         resources :images, only: :create do
           post :generate, on: :collection
         end
 
         resources :organizations, only: %i[index create update destroy]
+        patch "/organizations/:id/directory", to: "organization_directory#update"
         get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
         get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"
 
@@ -160,6 +162,10 @@ Rails.application.routes.draw do
 
         resources :articles, only: [] do
           get :semantic_search, on: :collection
+          resources :notices,
+                    only: %i[index show create update destroy],
+                    controller: "article_notices",
+                    constraints: { article_id: /\d+/, id: /\d+/ }
         end
 
         namespace :admin do
@@ -268,6 +274,7 @@ Rails.application.routes.draw do
     get "/appeal", to: "flag_appeals#new", as: :appeal
     post "/appeal", to: "flag_appeals#create"
     get "/appeal/success", to: "flag_appeals#show", as: :appeal_success
+    get "/orgs", to: "organization_directory#index", as: :organization_directory
     resources :organizations, only: %i[update create destroy]
     resources :follows, only: %i[show create] do
       collection do

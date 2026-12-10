@@ -1,0 +1,30 @@
+<% showcase = @showcases.include?(org.id) %>
+<% description = org.directory_intro.presence || org.summary.presence || org.tag_line.presence %>
+<li id="<%= dom_id(org) %>" data-directory-card data-category="<%= org.directory_categories.join(" ") %>" data-verified="<%= org.verified? %>" data-showcase="<%= showcase %>">
+  <%= link_to org.path, class: "org-dir-card" do %>
+    <div class="org-dir-card__identity">
+      <% if (logo = org.profile_image_url.presence) %>
+        <div class="org-dir-card__art">
+          <%= image_tag Images::Optimizer.call(logo, width: 90), alt: "", loading: "lazy" %>
+        </div>
+      <% end %>
+      <h3><%= org.name %></h3>
+      <% if org.verified? %>
+        <span class="org-dir-card__verified" role="img" aria-label="<%= t("directory.verified") %>" title="<%= t("directory.verified") %>">
+          <%= crayons_icon_tag(:verified, width: 17, height: 17, aria_hidden: true) %>
+        </span>
+      <% end %>
+    </div>
+    <% if description %><p class="org-dir-card__description"><%= description %></p><% end %>
+    <div class="org-dir-card__footer">
+      <div class="org-dir-meta">
+        <% if @category.blank? %>
+          <% org.directory_categories.each do |category| %>
+            <span class="org-dir-category" data-category="<%= category %>" title="<%= t("directory.categories.#{category}") %>"><%= t("directory.categories.#{category}") %></span>
+          <% end %>
+        <% end %>
+      </div>
+      <span class="org-dir-card__arrow" aria-hidden="true">→</span>
+    </div>
+  <% end %>
+</li>

@@ -75,8 +75,8 @@ fr:
       manage_activity_and_roles:
         need_super: Vous devez avoir le statut de super administrateur pour effectuer cette action
       merge_user:
-        duplicate: L'utilisateur a des méthodes d'authentification en double sur les deux comptes. Veuillez vérifier et supprimer l'identité que l'utilisateur n'utilise plus. Il s'agit généralement du compte social déjà supprimé, ou de la méthode d'authentification liée à l'utilisateur à supprimer.
-        multiple: L'utilisateur à supprimer possède déjà deux méthodes d'authentification ou plus. Êtes-vous sûr qu'il s'agit du bon utilisateur à supprimer ? Si oui, un super administrateur devra le faire à partir de la console pour être sûr.
+        duplicate: L'utilisateur a des méthodes d'authentification en double sur les deux comptes (%{providers}). Veuillez vérifier et supprimer l'identité que l'utilisateur n'utilise plus. Il s'agit généralement du compte social déjà supprimé, ou de la méthode d'authentification liée à l'utilisateur à supprimer.
+        multiple: L'utilisateur à supprimer possède déjà deux méthodes d'authentification ou plus (%{providers}). Êtes-vous sûr qu'il s'agit du bon utilisateur à supprimer ? Si oui, supprimez d'abord les identités inutilisées ou en double dans l'onglet Identités d'authentification de l'utilisateur, ou demandez à un super administrateur de le faire à partir de la console pour être sûr.
         same_user: Vous ne pouvez pas fusionner les deux mêmes identifiants d'utilisateur.
     notifications:
       new_comment:

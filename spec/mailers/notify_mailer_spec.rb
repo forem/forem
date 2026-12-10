@@ -691,8 +691,18 @@ RSpec.describe NotifyMailer do
       expect(email.subject).to include("export of your content is ready")
       expect(email.to).to eq([user.email])
       expect(email.attachments[0].content_type).to include("application/zip")
-      expected_filename = "devto-export-#{Date.current.iso8601}.zip"
+      expected_filename = "foremtest-export-#{Date.current.iso8601}.zip"
       expect(email.attachments[0].filename).to eq(expected_filename)
+    end
+
+    it "names the zip attachment after the Forem domain", :aggregate_failures do
+      allow(Settings::General).to receive(:app_domain).and_return("dev.to")
+      dev_email = described_class.with(email: user.email, attachment: "attachment").export_email
+      expect(dev_email.attachments[0].filename).to eq("devto-export-#{Date.current.iso8601}.zip")
+
+      allow(Settings::General).to receive(:app_domain).and_return("community.codenewbie.org")
+      other_email = described_class.with(email: user.email, attachment: "attachment").export_email
+      expect(other_email.attachments[0].filename).to eq("communitycodenewbieorg-export-#{Date.current.iso8601}.zip")
     end
 
     context "when routed through Customer.io" do
@@ -711,8 +721,104 @@ RSpec.describe NotifyMailer do
         expect(settings[:transactional_message_id]).to eq("dev_export_email")
         expect(settings[:message_data]["community_name"]).to eq(Settings::Community.community_name)
         expect(email.attachments[0].content_type).to include("application/zip")
-        expected_filename = "devto-export-#{Date.current.iso8601}.zip"
+        expected_filename = "foremtest-export-#{Date.current.iso8601}.zip"
         expect(email.attachments[0].filename).to eq(expected_filename)
+      end
+    end
+
+    context "when delivering an S3 download link with image export summary" do
+      let(:summary) do
+        {
+          downloaded_count: 3,
+          skipped_size_limit_count: 2,
+          failed_count: 1,
+          limit_mb: 500,
+          limit_reached: true
+        }
+      end
+      let(:email) do
+        described_class.with(
+          email: user.email,
+          download_url: "https://s3.example.com/signed-export.zip",
+          download_expires_in_days: 7,
+          image_export_summary: summary,
+        ).export_email
+      end
+
+      it "renders the download link, expiration, and image export notes without a zip attachment",
+         :aggregate_failures do
+        expect(email.attachments).to be_empty
+        expect(email.html_part.body.to_s).to include("https://s3.example.com/signed-export.zip")
+        expect(email.html_part.body.to_s).to include("expire in 7 days")
+        expect(email.html_part.body.to_s).to include("3 post images were included")
+        expect(email.html_part.body.to_s).to include("500 MB image limit")
+        expect(email.html_part.body.to_s).to include("2 additional images were skipped")
+        expect(email.html_part.body.to_s).to include("1 image could not be downloaded")
+        expect(email.text_part.body.to_s).to include("https://s3.example.com/signed-export.zip")
+      end
+    end
+
+    context "when delivering an S3 download link via Customer.io" do
+      let(:email) do
+        described_class.with(
+          email: user.email,
+          download_url: "https://s3.example.com/signed-export.zip",
+          download_expires_in_days: 7,
+          image_export_summary: { downloaded_count: 1, skipped_size_limit_count: 0, failed_count: 0, limit_mb: 500,
+                                  limit_reached: false },
+        ).export_email
+      end
+
+      before do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
+        FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
+        link_mlh_identity(user)
+      end
+
+      after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
+
+      it "uses body passthrough and disables click tracking for presigned URLs", :aggregate_failures do
+        settings = email.message.delivery_method.settings
+
+        expect(settings[:transactional_message_id]).to be_nil
+        expect(settings[:tracked]).to be(false)
+        expect(email.attachments).to be_empty
+      end
+    end
+
+    context "when signing an s3_key with sub-day TTL at delivery time" do
+      let(:s3_key) { Exporter::S3Storage.generate_key(user.id, "devto-export-2026-12-08.zip") }
+
+      before do
+        allow(Exporter::S3Storage).to receive(:presigned_get_url)
+          .and_return("https://s3.example.com/fresh-link")
+      end
+
+      it "signs the URL on render and reports accurate hour, minute, and second expiries", :aggregate_failures do
+        hour_mail = described_class.with(
+          email: user.email,
+          s3_key: s3_key,
+          download_ttl_seconds: 3600,
+          image_export_summary: { downloaded_count: 0, skipped_size_limit_count: 1, failed_count: 0, limit_mb: 5,
+                                  limit_reached: true },
+        ).export_email
+
+        expect(hour_mail.html_part.body.to_s).to include("https://s3.example.com/fresh-link")
+        expect(Exporter::S3Storage).to have_received(:presigned_get_url).with(s3_key, expires_in: 3600)
+        expect(hour_mail.html_part.body.to_s).to include("expire in 1 hour.")
+        expect(hour_mail.text_part.body.to_s).to include("expire in 1 hour.")
+        expect(hour_mail.text_part.body.to_s).to include("No post images were included in your export")
+
+        minute_mail = described_class.with(
+          email: user.email, s3_key: s3_key, download_ttl_seconds: 900,
+        ).export_email
+        expect(minute_mail.text_part.body.to_s).to include("expire in 15 minutes.")
+
+        second_mail = described_class.with(
+          email: user.email, s3_key: s3_key, download_ttl_seconds: 45,
+        ).export_email
+        expect(second_mail.text_part.body.to_s).to include("expire in 45 seconds.")
       end
     end
   end
