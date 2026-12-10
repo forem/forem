@@ -119,7 +119,8 @@ sub vcl_recv {
         if (client.geo.country_code != "**") {
           set req.http.X-Forem-Agent-Country = client.geo.country_code;
         }
-      } else if (req.url.path ~ "(?i)\.md$" || req.http.Accept ~ "(?i)(^|[,\s])text/markdown([;\s,]|$)") {
+      } else if ((req.url.path ~ "(?i)\.md/*$" || req.http.Accept ~ "(?i)(^|[,\s])text/markdown([;\s,]|$)")
+                 && table.lookup(forem_agent_routing, "__public_markdown__", "") == "1") {
         set req.http.X-Forem-Agent-Variant = "public:reader";
       } else if (!req.http.X-Requested-With && !req.http.Content-Type
                  && (!req.http.Accept || req.http.Accept ~ "(?i)^\s*(text/html|\*/\*)\s*$"

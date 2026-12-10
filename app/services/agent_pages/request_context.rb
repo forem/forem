@@ -95,7 +95,7 @@ module AgentPages
     def request_public_markdown!(explicit_path:)
       return if preview? || fetcher?
       return unless explicit_path || MarkdownPreference.preferred?(request.headers["Accept"],
-                                                                   existing: request.format.to_s)
+                                                                   existing: request.format)
 
       @mode ||= :reader
       @format = :markdown

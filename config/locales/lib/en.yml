@@ -225,6 +225,8 @@ en:
             description: Minimum AI confidence score (0.0 to 1.0) required to automatically approve an appeal when the AI recommends auto_unflag (only applies to automated restrictions, never human moderator bans). Set above 1.0 (e.g. 1.01) to disable automatic unflagging and route every appeal to human review.
           agent_pages_enabled:
             description: Master switch for serving Markdown or slim HTML agent pages to enabled AI user-agents. Keep unchecked to leave all live agent traffic untouched while testing via ?agent_view=1.
+          public_markdown_enabled:
+            label: Offer public Markdown links and Accept negotiation to signed-out readers
           agent_pages_preview_enabled:
             description: Allow previewing the agent version of any public page by appending ?agent_view=1 (Markdown), ?agent_view=md, ?agent_view=html (slim HTML), or ?agent_view=auto. Preview responses carry noindex and never record billboard impressions.
           agent_pages_enabled_user_agents:

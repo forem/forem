@@ -1,5 +1,5 @@
 # Offline, from the repository root (Falco 1.21):
-# main=$(mktemp); printf 'table forem_agent_routing {}\ninclude "agent_page_routing.vcl";\n' > "$main"
+# main=$(mktemp); printf 'table forem_agent_routing { "__public_markdown__": "1" }\ninclude "agent_page_routing.vcl";\n' > "$main"
 # falco test -I spec/fastly -I config/fastly/snippets "$main"
 # rm "$main"
 

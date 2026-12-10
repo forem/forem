@@ -221,6 +221,8 @@ pt:
             description: "Apenas administradores podem criar novos comentários e respostas. Comentários existentes ainda podem ser editados ou excluídos por seus autores."
           appeal_auto_unflag_threshold:
             description: "Pontuação mínima de confiança da IA (0,0 a 1,0) necessária para aprovar automaticamente um recurso quando a IA recomendar auto_unflag (aplica-se apenas a restrições automatizadas, nunca a bloqueios de moderadores humanos). Defina acima de 1,0 (por ex. 1,01) para desativar a remoção automática de sinalização."
+          public_markdown_enabled:
+            label: Oferecer links Markdown e negociação pelo cabeçalho Accept a visitantes não autenticados
           agent_pages_enabled:
             description: "Chave principal para servir páginas em Markdown ou HTML enxuto para agentes de IA ativados. Deixe desmarcada para não alterar o tráfego real enquanto testa com ?agent_view=1."
           agent_pages_preview_enabled:

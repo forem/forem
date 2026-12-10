@@ -34,16 +34,26 @@ module AgentPageRenderable
 
   def prepare_public_markdown
     explicit = request.path_parameters[:format] == "md"
-    path = public_content_path
-    unless public_markdown_candidate? && AgentPages::Config.path_allowed?(path.presence || "/")
-      head :not_found if explicit
-      return
-    end
+    return if explicit && (agent_page_context.preview? || agent_page_context.fetcher?)
 
+    path = public_content_path
+    allowed = Settings::General.public_markdown_enabled && AgentPages::Config.path_allowed?(path)
+    if allowed && public_markdown_candidate?
+      offer_public_markdown(path, explicit: explicit)
+    elsif explicit && !agent_page_request?
+      if allowed && user_signed_in? && request.query_parameters.empty?
+        redirect_to "#{request.base_url}#{path}"
+      else
+        head :not_found
+      end
+    end
+  end
+
+  def offer_public_markdown(path, explicit:)
     filters = public_markdown_filters.to_query
     query = "?#{filters}" if filters.present?
-    @public_agent_url = "#{request.base_url}#{path.presence || '/'}#{query}"
-    alternate = path == "/index" ? "/index.content" : (path.presence || "/index")
+    @public_agent_url = "#{request.base_url}#{path}#{query}"
+    alternate = { "/" => "/index", "/index" => "/index.content" }.fetch(path, path)
     @markdown_alternate_url = "#{request.base_url}#{alternate}.md#{query}"
     agent_page_context.request_public_markdown!(explicit_path: explicit)
     return unless agent_page_context.mode == :reader
@@ -53,10 +63,11 @@ module AgentPageRenderable
   end
 
   def public_content_path
-    return "" if request.path == "/index.md"
-    return "/index" if request.path == "/index.content.md"
+    path = request.path.sub(%r{/+\z}, "")
+    return "/" if path.empty? || path == "/index.md"
+    return "/index" if path == "/index.content.md"
 
-    request.path.delete_suffix(".md").delete_suffix("/")
+    path.delete_suffix(".md")
   end
 
   def public_markdown_filters
