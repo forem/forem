@@ -11,7 +11,7 @@ sub vcl_fetch {
   # when `Surrogate-Control` / `Cache-Control` lacks `max-age` (such as Rails's
   # `PublicExceptions` 404 page). Setting `Surrogate-Control = "max-age=30"`
   # keeps `#FASTLY fetch` at 30s and gets stripped automatically on delivery.
-  if (beresp.status >= 400 && beresp.status != 429 && !(req.url ~ "^/api") && (!beresp.http.Cache-Control || beresp.http.Cache-Control !~ "(private|no-store)")) {
+  if (beresp.status >= 400 && beresp.status != 429 && !(req.url ~ "^/api") && !req.http.X-Forem-Agent-Variant && (!beresp.http.Cache-Control || beresp.http.Cache-Control !~ "(private|no-store)")) {
     set beresp.http.Surrogate-Control = "max-age=30";
     set beresp.ttl = 30s;
     set beresp.cacheable = true;

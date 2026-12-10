@@ -118,6 +118,8 @@ sub vcl_recv {
         if (client.geo.country_code != "**") {
           set req.http.X-Forem-Agent-Country = client.geo.country_code;
         }
+      } else if (req.url.path ~ "(?i)\.md$" || req.http.Accept ~ "(?i)(^|[,\s])text/markdown([;\s,]|$)") {
+        set req.http.X-Forem-Agent-Variant = "public:reader";
       }
     }
   }

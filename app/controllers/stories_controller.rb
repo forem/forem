@@ -278,7 +278,7 @@ class StoriesController < ApplicationController
 
     if @page.template == "json"
       render json: @page.body_json
-    elsif agent_page_request?
+    elsif discoverable_agent_page_request?
       render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
     else
       render template: "pages/show"
@@ -287,7 +287,7 @@ class StoriesController < ApplicationController
 
   def handle_base_index
     @home_page = true
-    if agent_page_request?
+    if discoverable_agent_page_request?
       unset_cache_control_headers
       assign_feed_stories(anonymous: true)
       return render_agent_page(
@@ -317,6 +317,7 @@ class StoriesController < ApplicationController
                               stale_while_revalidate: 60,
                               stale_if_error: 86_400)
 
+    self.formats = [:html] if params[:format].blank? && !request.format.json?
     render template: "articles/index"
   end
 
@@ -343,7 +344,7 @@ class StoriesController < ApplicationController
     @list_of = "podcast-episodes"
     @podcast_episodes = @podcast.podcast_episodes
       .reachable.order(published_at: :desc).page(params[:page]).per(30)
-    if agent_page_request?
+    if discoverable_agent_page_request?
       return render_agent_page(
         AgentPages::Builders::PodcastBuilder.build_index(podcast: @podcast, episodes: @podcast_episodes),
       )
@@ -437,7 +438,7 @@ class StoriesController < ApplicationController
 
     @cover_image_url = @organization.cover_image_url if @organization.cover_image.present?
 
-    if agent_page_request?
+    if discoverable_agent_page_request?
       return render_agent_page(
         AgentPages::Builders::OrganizationBuilder.build(
           organization: @organization,
@@ -490,7 +491,7 @@ class StoriesController < ApplicationController
 
     @profile = @user&.profile&.decorate || Profile.create(user: @user)&.decorate
 
-    if agent_page_request?
+    if discoverable_agent_page_request?
       return render_agent_page(
         AgentPages::Builders::UserBuilder.build(
           user: @user,
@@ -509,7 +510,7 @@ class StoriesController < ApplicationController
   def handle_podcast_show
     set_surrogate_key_header @episode.record_key, @podcast.record_key, "podcasts/#{@podcast.slug}"
     @episode = @episode.decorate
-    if agent_page_request?
+    if discoverable_agent_page_request?
       return render_agent_page(
         AgentPages::Builders::PodcastBuilder.build_episode(podcast: @podcast, episode: @episode),
       )
@@ -586,7 +587,7 @@ class StoriesController < ApplicationController
     redirect_article_to_custom_domain_if_needed
     return if performed?
 
-    if agent_page_request?
+    if discoverable_agent_page_request?
       return render_agent_page(
         AgentPages::Builders::ArticleBuilder.build(
           article: @article,
@@ -1148,7 +1149,8 @@ class StoriesController < ApplicationController
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))
 
     query_string = request.query_string.present? ? "?#{request.query_string}" : ""
-    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{query_string}",
+    index = "index.md" if request.path_parameters[:format] == "md"
+    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{index}#{query_string}",
                 allow_other_host: true,
                 status: :found
   end
@@ -1161,7 +1163,8 @@ class StoriesController < ApplicationController
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))
 
     query_string = request.query_string.present? ? "?#{request.query_string}" : ""
-    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{query_string}",
+    suffix = ".md" if request.path_parameters[:format] == "md"
+    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{suffix}#{query_string}",
                 allow_other_host: true,
                 status: :found
   end

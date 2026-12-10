@@ -92,6 +92,14 @@ module AgentPages
       html? ? "html" : "markdown"
     end
 
+    def request_public_markdown!(explicit_path:)
+      return if preview? || fetcher?
+      return unless explicit_path || MarkdownPreference.preferred?(request.headers["Accept"])
+
+      @mode ||= :reader
+      @format = :markdown
+    end
+
     private
 
     def resolve!
@@ -151,7 +159,9 @@ module AgentPages
 
     def negotiate_format(token)
       accept = request.headers["Accept"].to_s
-      return :markdown if accept.match?(%r{\btext/markdown\b}i)
+      if accept.match?(%r{\btext/markdown\b}i)
+        return MarkdownPreference.preferred?(accept) ? :markdown : :html
+      end
       return :html if accept.match?(%r{\btext/html\b}i) && accept.exclude?("*/*")
       return :html if Config.html_preferred_agent?(token)
 

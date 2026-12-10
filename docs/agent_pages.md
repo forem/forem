@@ -22,6 +22,14 @@ This guide documents Forem's vendor-agnostic **Agent Pages** architecture: servi
 
 ## 1. Architecture & Request Flow
 
+### Public Markdown and crawler policy
+
+Public feeds, published articles, profiles, tags, podcasts and HTML custom pages advertise a Markdown alternate in the HTML head and the HTTP `Link` header. Fetch `/index.md` for the homepage, append `.md` to a content URL, or send `Accept: text/markdown` to the HTML URL. The Markdown response links back to the canonical page. HTML wins when preferred; a wildcard alone does not opt a browser into Markdown. Responses vary on `Accept`.
+
+This explicit reader mode respects the configured path prefixes and does not require enabling automatic User-Agent routing. It does not request ads or record impressions for an unrecognized reader. Existing agent, fetcher and preview modes retain their own settings. Fastly isolates Markdown requests from cached browser HTML; ordinary browsers still use their normal cache key.
+
+To publish a Content-Signal policy in the wildcard group of `/robots.txt`, set any of `ROBOTS_CONTENT_SIGNAL_SEARCH`, `ROBOTS_CONTENT_SIGNAL_AI_INPUT`, and `ROBOTS_CONTENT_SIGNAL_AI_TRAIN` to `yes` or `no`. Only configured directives are published; absence does not grant or refuse permission. For example, the first two set to `yes` publish `search=yes, ai-input=yes` without taking a position on training. Choose values under the publisher's policy. These deployment settings do not apply to organization-owned custom domains or private communities; existing crawl restrictions are unchanged.
+
 Forem owns the entire content pipeline, agent routing, cache isolation, and ad assembly directly—no third-party proxy sits in front of canonical URLs, and human visitors and standard search engines (`Googlebot`, `GoogleOther`, `Bingbot`, `Applebot`) are never touched.
 
 ```mermaid
