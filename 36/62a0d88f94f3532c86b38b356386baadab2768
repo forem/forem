@@ -1,0 +1,34 @@
+app/controllers/concerns/api/surveys_controller.rb
+  h_f968154a99632d 8,34,52,97-103
+app/lib/sub_permissions.rb
+  h_f968154a99632d 79-82
+app/models/survey.rb
+  h_f968154a99632d 3
+app/models/user.rb
+  h_f968154a99632d 115
+app/policies/survey_policy.rb
+  h_f968154a99632d 8,45-48
+config/locales/views/admin/permissions/en.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/permissions/fr.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/permissions/pt.yml
+  h_f968154a99632d 23,26-27,67,69-70
+spec/lib/sub_permissions_spec.rb
+  h_f968154a99632d 144-155
+spec/policies/survey_policy_spec.rb
+  h_f968154a99632d 1-89
+spec/requests/survey_draft_access_spec.rb
+  h_f968154a99632d 90-91,94-95,108-113,168-233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3662a0d88f94f3532c86b38b356386baadab2768",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
