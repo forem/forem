@@ -19,9 +19,9 @@ en:
         draft_notice: Drafts cannot be used for email or billboards until their membership is approved.
         initial_members: Create the draft first, then add members in batches through the segment API.
         back: All audience segments
-        review_description: Keep this page open while you review the membership through the API. Approve only when you’re ready to lock the name and membership.
+        review_description: Reload this page after any API membership changes so the approval token stays current. Keep it open while you review the membership through the API, and approve only when you’re ready to lock the name and membership.
         approved_description: This audience is approved for email and billboards. Its name and membership can no longer be edited.
-        read_api: List members one page at a time with an authorized Forem v1 API key.
+        read_api: "List members one page at a time with an authorized Forem v1 API key and header Accept: application/vnd.forem.api-v1+json."
         prepare: Add or remove members using the API
         write_api: Send user_ids in small batches to the appropriate endpoint. To delete a draft, remove all its members first.
         approve: Approve audience
