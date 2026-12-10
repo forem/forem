@@ -25,9 +25,13 @@ RSpec.describe "/admin/audience_segments" do
       expect { get admin_audience_segments_path }.to raise_error(Pundit::NotAuthorizedError)
     end
 
-    it "does not allow reviewing or approving a draft" do
+    it "does not allow reviewing or approving a draft", :aggregate_failures do
       FeatureFlag.enable(:audience_segment_drafts)
       draft = create(:audience_segment, name: "Staff only", review_state: :draft)
+      expect { get review_admin_audience_segment_path(draft) }.to raise_error(Pundit::NotAuthorizedError)
+      expect { post approve_admin_audience_segment_path(draft) }.to raise_error(Pundit::NotAuthorizedError)
+
+      sign_in regular_user
       expect { get review_admin_audience_segment_path(draft) }.to raise_error(Pundit::NotAuthorizedError)
       expect { post approve_admin_audience_segment_path(draft) }.to raise_error(Pundit::NotAuthorizedError)
       expect(draft.reload).to be_draft

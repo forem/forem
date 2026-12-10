@@ -95,6 +95,7 @@ module Admin
     def update
       if @audience_segment.draft? && membership_inputs?
         @audience_segment.errors.add(:base, I18n.t("admin.audience_segments_controller.use_membership_api"))
+        flash.now[:danger] = @audience_segment.errors_as_sentence
         return render :edit, status: :unprocessable_entity
       end
 

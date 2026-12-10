@@ -16,6 +16,10 @@ RSpec.describe "Api::V1::AudienceSegments" do
     [
       -> { get api_segment_path(segment_id), headers: request_headers },
       -> { get users_api_segment_path(segment_id), headers: request_headers },
+      lambda {
+        put approve_api_segment_path(segment_id), params: { review_token: "token" },
+                                                  headers: request_headers, as: :json
+      },
       -> { put add_users_api_segment_path(segment_id), params: { user_ids: [1] }, headers: request_headers, as: :json },
       lambda {
         put remove_users_api_segment_path(segment_id), params: { user_ids: [1] }, headers: request_headers, as: :json
@@ -26,6 +30,7 @@ RSpec.describe "Api::V1::AudienceSegments" do
 
   describe "authentication and authorization" do
     it "returns unauthorized when no API secret is provided or user is not an admin", :aggregate_failures do
+      FeatureFlag.enable(:audience_segment_drafts)
       segment = AudienceSegment.create!(type_of: "manual")
       regular_user = create(:user, :without_profile, profile_image: nil)
       regular_api_secret = create(:api_secret, user: regular_user)
@@ -35,6 +40,10 @@ RSpec.describe "Api::V1::AudienceSegments" do
         [
           -> { get api_segments_path, headers: request_headers },
           -> { post api_segments_path, headers: request_headers },
+          lambda {
+            post api_segments_path, params: { review_state: "draft", name: "Draft" },
+                                    headers: request_headers, as: :json
+          },
           *call_segment_endpoints(segment.id, request_headers: request_headers),
         ].each do |req|
           req.call
@@ -154,8 +163,6 @@ RSpec.describe "Api::V1::AudienceSegments" do
 
       before { FeatureFlag.enable(:audience_segment_drafts) }
 
-      it_behaves_like "an admin-only protected resource"
-
       it "creates a named manual draft" do
         make_request
 
@@ -204,8 +211,6 @@ RSpec.describe "Api::V1::AudienceSegments" do
     end
 
     after { Audit::Subscribe.forget :admin_api }
-
-    it_behaves_like "an admin-only protected resource"
 
     it "approves the roster reviewed with the draft detail token" do
       get api_segment_path(draft), headers: headers

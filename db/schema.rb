@@ -2558,7 +2558,12 @@ NEW.reading_list_document :=
     <<-SQL_ACTIONS
 UPDATE audience_segments AS segment
 SET members_count = members_count + batch.size, membership_revision = membership_revision + 1
-FROM (SELECT audience_segment_id, COUNT(*) AS size FROM added GROUP BY audience_segment_id) AS batch
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM added
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
 WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
     SQL_ACTIONS
   end
@@ -2571,7 +2576,12 @@ WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
     <<-SQL_ACTIONS
 UPDATE audience_segments AS segment
 SET members_count = members_count - batch.size, membership_revision = membership_revision + 1
-FROM (SELECT audience_segment_id, COUNT(*) AS size FROM removed GROUP BY audience_segment_id) AS batch
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM removed
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
 WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
     SQL_ACTIONS
   end
