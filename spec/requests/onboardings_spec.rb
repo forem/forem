@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Onboardings" do
-  let(:user) { create(:user, saw_onboarding: false) }
+  let(:user) { create(:user, :without_profile, profile_image: nil, saw_onboarding: false) }
 
   describe "GET /onboarding" do
     it "redirects user if unauthenticated" do
@@ -27,89 +27,41 @@ RSpec.describe "Onboardings" do
   end
 
   describe "GET /users_and_organizations" do
-    context "when no suggestions are found" do
-      it "returns an empty array (no automated suggested follow)" do
-        sign_in user
+    it "returns empty, user-only, organization-only, and ordered combined follow suggestions", :aggregate_failures do
+      sign_in user
 
-        get users_and_organizations_onboarding_path
+      get users_and_organizations_onboarding_path
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq([])
 
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to eq([])
-      end
-    end
+      tag = create(:tag)
+      other_user = create(:user)
+      user.follow(tag)
+      create(:article, user: other_user, tags: [tag.name], with_main_image: false)
 
-    context "when only user suggestions are found" do
-      let(:tag) { create(:tag) }
-      let(:other_user) { create(:user) }
+      get users_and_organizations_onboarding_path
+      expect(response.parsed_body.first).to include(
+        "id" => other_user.id,
+        "profile_image_url" => other_user.profile_image_url,
+      )
 
-      # Prepare auto-generated user suggestions
-      before do
-        user.follow(tag)
-        create(:article, user: other_user, tags: [tag.name])
-      end
+      suggested_orgs = create_list(:organization, 2)
+      allow(FeatureFlag).to receive(:enabled?).and_return(true)
+      allow(Organizations::SuggestProminent).to receive(:call).and_return(suggested_orgs)
+      allow(Users::SuggestProminent).to receive(:call).and_return([])
 
-      it "returns follow suggestions with profile images for an authenticated user", :aggregate_failures do
-        sign_in user
+      get users_and_organizations_onboarding_path
+      expect(response.parsed_body.pluck("id")).to match_array(suggested_orgs.map(&:id))
+      expect(response.parsed_body.first.keys).to match_array(
+        %w[id name username profile_image_url following summary type_identifier],
+      )
+      expect(response.parsed_body.first["profile_image_url"]).to eq(suggested_orgs.first.profile_image_url)
 
-        get users_and_organizations_onboarding_path
+      suggested_users = [other_user, create(:user, profile_image: nil)]
+      allow(Users::SuggestProminent).to receive(:call).and_return(suggested_users)
 
-        response_user = response.parsed_body.first
-        expect(response_user["id"]).to eq(other_user.id)
-        expect(response_user["profile_image_url"]).to eq(other_user.profile_image_url)
-      end
-    end
-
-    context "when organization suggestions are found" do
-      let(:suggested_orgs) { create_list(:organization, 2) }
-
-      let(:expected_json_keys) do
-        %w[id name username profile_image_url following summary type_identifier]
-      end
-
-      before do
-        allow(FeatureFlag).to receive(:enabled?).and_return(true)
-        allow(Organizations::SuggestProminent).to receive(:call).and_return(suggested_orgs)
-      end
-
-      it "returns organization follow suggestions with profile images for an authenticated user", :aggregate_failures do
-        sign_in user
-
-        get users_and_organizations_onboarding_path
-
-        response_org_ids = response.parsed_body.pluck("id")
-        expect(response_org_ids).to match_array(suggested_orgs.map(&:id))
-
-        response_org = response.parsed_body.first
-        expect(response_org.keys).to match_array(expected_json_keys)
-        expect(response_org["profile_image_url"]).to eq(suggested_orgs.first.profile_image_url)
-      end
-    end
-
-    context "when organization and user suggestions are found" do
-      let(:suggested_users) { create_list(:user, 2) }
-      let(:suggested_orgs) { create_list(:organization, 2) }
-
-      let(:expected_json_keys) do
-        %w[id name username profile_image_url following summary type_identifier]
-      end
-
-      before do
-        allow(FeatureFlag).to receive(:enabled?).and_return(true)
-        allow(Organizations::SuggestProminent).to receive(:call).and_return(suggested_orgs)
-        allow(Users::SuggestProminent).to receive(:call).and_return(suggested_users)
-      end
-
-      it "returns users first, then organizations" do
-        sign_in user
-
-        get users_and_organizations_onboarding_path
-
-        response_ids = response.parsed_body.pluck("id")
-        expect(response_ids.size).to eq(4)
-
-        suggested_ids = suggested_users.map(&:id) + suggested_orgs.map(&:id)
-        expect(response_ids).to eq(suggested_ids)
-      end
+      get users_and_organizations_onboarding_path
+      expect(response.parsed_body.pluck("id")).to eq(suggested_users.map(&:id) + suggested_orgs.map(&:id))
     end
   end
 
@@ -153,54 +105,32 @@ RSpec.describe "Onboardings" do
 
   describe "PATCH /onboarding" do
     context "when signed in" do
+      let(:user) { create(:user, profile_image: nil, saw_onboarding: false) }
+
       before { sign_in user }
 
-      it "updates the user's last_onboarding_page attribute" do
+      it "updates user and profile onboarding attributes and validates blank username", :aggregate_failures do
+        expect { patch "/onboarding", params: { user: { last_onboarding_page: "" } } }
+          .not_to change { user.reload.last_onboarding_page }
+
         params = { user: { last_onboarding_page: "v2: personal info form", username: "test" } }
-        expect do
-          patch "/onboarding", params: params
-        end.to change(user, :last_onboarding_page)
-      end
+        expect { patch "/onboarding", params: params }.to change { user.reload.last_onboarding_page }
 
-      it "updates the user's username attribute" do
-        params = { user: { username: "WilhuffTarkin" } }
-        expect do
-          patch "/onboarding", params: params
-        end.to change(user, :username).to("wilhufftarkin")
-      end
+        expect { patch "/onboarding", params: { user: { username: "WilhuffTarkin" } } }
+          .to change { user.reload.username }.to("wilhufftarkin")
 
-      it "returns a 422 error if the username is blank" do
-        params = { user: { username: "" } }
-        patch "/onboarding", params: params
+        patch "/onboarding", params: { user: { username: "" } }
         expect(response).to have_http_status(:unprocessable_entity)
-      end
 
-      it "updates the user's profile" do
-        params = { profile: { location: "Galactic Empire" } }
-        expect do
-          patch "/onboarding", params: params
-        end.to change(user.profile, :location).to("Galactic Empire")
-      end
+        expect { patch "/onboarding", params: { profile: { location: "Galactic Empire" } } }
+          .to change { user.profile.reload.location }.to("Galactic Empire")
 
-      it "ignores a summary sent under user params instead of raising" do
-        params = { user: { name: "Wilhuff Tarkin", summary: "Grand Moff" } }
-        patch "/onboarding", params: params
+        patch "/onboarding", params: { user: { name: "Wilhuff Tarkin", summary: "Grand Moff" } }
         expect(response).to have_http_status(:ok)
         expect(user.reload.name).to eq("Wilhuff Tarkin")
-      end
 
-      it "updates the user's profile summary" do
-        params = { profile: { summary: "Grand Moff" } }
-        expect do
-          patch "/onboarding", params: params
-        end.to change { user.profile.reload.summary }.to("Grand Moff")
-      end
-
-      it "does not update the user's last_onboarding_page if it is empty" do
-        params = { user: { last_onboarding_page: "" } }
-        expect do
-          patch "/onboarding", params: params
-        end.not_to change(user, :last_onboarding_page)
+        expect { patch "/onboarding", params: { profile: { summary: "Grand Moff" } } }
+          .to change { user.profile.reload.summary }.to("Grand Moff")
       end
     end
 
@@ -289,65 +219,35 @@ RSpec.describe "Onboardings" do
       allow(FeatureFlag).to receive(:enabled?).with(:onboarding_custom_actions).and_return(true)
     end
 
-    context "when following challenges" do
-      it "follows the 'devchallenge' tag", :aggregate_failures do
-        challenge_tag
-        patch "/onboarding/custom_actions", params: { follow_challenges: true }, as: :json
-        expect(Follow.where(followable_id: challenge_tag.id, followable_type: "ActsAsTaggableOn::Tag",
-                            follower_id: user.id).size).to eq(1)
+    it "follows selected tags and organizations individually, together, and skips when false", :aggregate_failures do
+      challenge_tag
+      education_tag
+      featured_org
+
+      patch "/onboarding/custom_actions",
+            params: { follow_challenges: false, follow_education_tracks: false, follow_featured_accounts: false },
+            as: :json
+      expect(response).to have_http_status(:ok)
+      expect(user.following_tags).to be_empty
+      expect(user.following_organizations).to be_empty
+
+      [
+        [{ follow_challenges: true }, challenge_tag, "ActsAsTaggableOn::Tag"],
+        [{ follow_education_tracks: true }, education_tag, "ActsAsTaggableOn::Tag"],
+        [{ follow_featured_accounts: true }, featured_org, "Organization"],
+      ].each do |params, target, type|
+        patch "/onboarding/custom_actions", params: params, as: :json
         expect(response).to have_http_status(:ok)
+        expect(Follow.where(followable_id: target.id, followable_type: type, follower_id: user.id).size).to eq(1)
       end
-    end
 
-    context "when following education tracks" do
-      it "follows the 'deved' tag", :aggregate_failures do
-        education_tag
-        patch "/onboarding/custom_actions", params: { follow_education_tracks: true }, as: :json
-        expect(Follow.where(followable_id: education_tag.id, followable_type: "ActsAsTaggableOn::Tag",
-                            follower_id: user.id).size).to eq(1)
-        expect(response).to have_http_status(:ok)
-      end
-    end
-
-    context "when following featured accounts" do
-      it "follows the 'googleai' organization", :aggregate_failures do
-        featured_org
-        patch "/onboarding/custom_actions", params: { follow_featured_accounts: true }, as: :json
-        expect(Follow.where(followable_id: featured_org.id, followable_type: "Organization",
-                            follower_id: user.id).size).to eq(1)
-        expect(response).to have_http_status(:ok)
-      end
-    end
-
-    context "when multiple params are provided" do
-      it "follows the appropriate tags and organizations", :aggregate_failures do
-        challenge_tag
-        education_tag
-        featured_org
-        patch "/onboarding/custom_actions", params: {
-          follow_challenges: true,
-          follow_education_tracks: true,
-          follow_featured_accounts: true
-        }, as: :json
-
-        expect(Follow.where(followable_type: "ActsAsTaggableOn::Tag", follower_id: user.id).count).to eq(2)
-        expect(Follow.where(followable_type: "Organization", follower_id: user.id).count).to eq(1)
-        expect(response).to have_http_status(:ok)
-      end
-    end
-
-    context "when params are false or not present" do
-      it "does not follow any tags or organizations", :aggregate_failures do
-        patch "/onboarding/custom_actions", params: {
-          follow_challenges: false,
-          follow_education_tracks: false,
-          follow_featured_accounts: false
-        }, as: :json
-
-        expect(user.following_tags).to be_empty
-        expect(user.following_organizations).to be_empty
-        expect(response).to have_http_status(:ok)
-      end
+      user.follows.delete_all
+      patch "/onboarding/custom_actions",
+            params: { follow_challenges: true, follow_education_tracks: true, follow_featured_accounts: true },
+            as: :json
+      expect(response).to have_http_status(:ok)
+      expect(Follow.where(followable_type: "ActsAsTaggableOn::Tag", follower_id: user.id).count).to eq(2)
+      expect(Follow.where(followable_type: "Organization", follower_id: user.id).count).to eq(1)
     end
   end
 end
