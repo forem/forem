@@ -380,7 +380,17 @@ module Api
         tag_name = params[:tag].downcase.strip
         surrogate_keys << "api-articles-tag-#{tag_name}-top" if tag_name.match?(/\A[a-z0-9_-]+\z/)
       end
+      surrogate_keys << "api-articles-latest" if latest_articles_index_request?
       set_surrogate_key_header(*surrogate_keys)
+    end
+
+    def latest_articles_index_request?
+      return false if params[:tag].present? || params[:tags].present? ||
+        params[:tags_exclude].present? || params[:username].present?
+
+      return params[:state] == "recent" if params[:state].present?
+
+      params[:top].blank? && params[:collection_id].blank? && params[:sort] == "desc"
     end
 
     def native_serialization_supported?

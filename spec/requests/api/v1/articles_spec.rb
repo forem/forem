@@ -151,6 +151,17 @@ RSpec.describe "Api::V1::Articles" do
         expect(articles_by_id[article.id]["flare_tag"]["name"]).to eq("discuss")
         expect(articles_by_id[other_article.id]).not_to have_key("flare_tag")
       end
+
+      it "tags latest-articles responses with the api-articles-latest surrogate key", :aggregate_failures do
+        get "/api/articles/latest", params: { per_page: 10 }, headers: headers
+        expect(response.headers["Surrogate-Key"].split).to include("articles", article.record_key, "api-articles-latest")
+
+        get api_articles_path, params: { state: "recent" }, headers: headers
+        expect(response.headers["Surrogate-Key"].split).to include("api-articles-latest")
+
+        get api_articles_path, headers: headers
+        expect(response.headers["Surrogate-Key"].split).not_to include("api-articles-latest")
+      end
     end
 
     context "with username param" do

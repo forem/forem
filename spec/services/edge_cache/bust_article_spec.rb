@@ -160,5 +160,23 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
       expect(top_result[:keys]).to include("tag-go-home", "main_app_home_page")
       expect(top_result[:fallback_paths]).to include("/t/go", "/")
     end
+
+    it "purges api-articles-latest only for recently published articles", :aggregate_failures do
+      recent = create(:article, :past, published: true, past_published_at: 5.minutes.ago)
+      older = create(:article, :past, published: true, past_published_at: 2.hours.ago)
+      draft = create(:article, published: false)
+
+      recent_result = captured_purge_for(recent)
+      expect(recent_result[:keys]).to include("stories-latest", "api-articles-latest")
+      expect(recent_result[:fallback_paths]).to include("/latest", "/api/articles/latest")
+
+      older_result = captured_purge_for(older)
+      expect(older_result[:keys]).not_to include("stories-latest", "api-articles-latest")
+      expect(older_result[:fallback_paths]).not_to include("/latest", "/api/articles/latest")
+
+      draft_result = captured_purge_for(draft)
+      expect(draft_result[:keys]).not_to include("stories-latest", "api-articles-latest")
+      expect(draft_result[:fallback_paths]).not_to include("/latest", "/api/articles/latest")
+    end
   end
 end
