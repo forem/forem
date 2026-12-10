@@ -49,6 +49,22 @@ RSpec.describe Deliverable do
       expect(message.perform_deliveries).to be(true)
     end
 
+    it "asks Core for the recipient's Customer.io profile before sending by their Core id" do
+      FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
+      FeatureFlag.enable(:dev_core_user_sync, FeatureFlag::Actor[user])
+      Settings::General.customerio_cdp_enabled = true
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      allow(Trackable::Registry).to receive(:active_names).and_return([:any])
+      allow(Trackable::DispatchWorker).to receive(:perform_async)
+
+      with_trackable_events { built_message(to: user.email) }
+
+      expect(Trackable::DispatchWorker).to have_received(:perform_async)
+        .with(anything, "user_customerio_profile_requested", [user.id], anything, anything)
+    ensure
+      FeatureFlag.remove(:dev_core_user_sync)
+    end
+
     describe "a user recipient without an mlh identity yet" do
       let(:unlinked) { create(:user) }
 
