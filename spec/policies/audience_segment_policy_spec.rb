@@ -5,9 +5,24 @@ RSpec.describe AudienceSegmentPolicy, type: :policy do
 
   let(:user) { create(:user) }
 
-  it "preserves full access for an unrestricted resource grant" do
+  it "preserves full access for an unrestricted resource grant while scoping visibility to manual segments" do
     user.add_role(:single_resource_admin, AudienceSegment)
+    manual = create(:audience_segment, name: "Manual")
+    system = AudienceSegment.create!(type_of: :trusted)
+
     expect(policy).to be_full_access
+    expect(policy.visible_segments).to include(manual)
+    expect(policy.visible_segments).not_to include(system)
+  end
+
+  it "grants global admins full access to both manual and system segments and global sub-permission override" do
+    user.add_role(:admin)
+    manual = create(:audience_segment, name: "Manual")
+    system = AudienceSegment.create!(type_of: :trusted)
+
+    expect(policy).to be_full_access
+    expect(policy.visible_segments).to include(manual, system)
+    expect(user.sub_permission?(resource: AudienceSegment, clause: "manage_own_drafts")).to be(true)
   end
 
   it "preserves full access when a staff member also has a restricted grant" do

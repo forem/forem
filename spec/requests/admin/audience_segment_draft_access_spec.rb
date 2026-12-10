@@ -159,4 +159,95 @@ RSpec.describe "Restricted audience draft management" do
                                 sub_permissions: SubPermissions.build(allow: []))
     expect { get admin_audience_segment_path(draft) }.to raise_error(Pundit::NotAuthorizedError)
   end
+
+  it "never resolves private email addresses or unregistered users and still audits missed attempts" do
+    unregistered = create(:user, username: "unreg_guest", registered: false)
+    allow(Audit::Logger).to receive(:log).and_call_original
+
+    post add_users_admin_audience_segment_path(draft),
+         params: { user_identifiers: "#{member.email}, #{unregistered.username}" }
+    expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.membership_processed"))
+    expect(draft.reload).to have_attributes(users: [], user_count: 0)
+    expect(Audit::Logger).to have_received(:log).with(
+      :internal, helper_user, { "action" => "audience_segment_add_users", "audience_segment_id" => draft.id }
+    )
+
+    draft.segmented_users.create!(user: member)
+    post remove_users_admin_audience_segment_path(draft), params: { user_identifiers: member.email }
+    expect(flash[:success]).to eq(I18n.t("admin.audience_segments_controller.membership_processed"))
+    expect(draft.reload).to have_attributes(users: [member], user_count: 1)
+    expect(Audit::Logger).to have_received(:log).with(
+      :internal, helper_user, { "action" => "audience_segment_remove_users", "audience_segment_id" => draft.id }
+    )
+  end
+
+  it "nullifies draft_author_id when the helper user is deleted without removing the segment" do
+    draft
+    Users::Delete.call(helper_user)
+    expect(draft.reload.draft_author_id).to be_nil
+  end
+
+  context "with an unrestricted AudienceSegment resource admin (non-global admin)" do
+    let(:segment_admin) { create(:user, :single_resource_admin, resource: AudienceSegment) }
+    let!(:system_segment) { AudienceSegment.create!(type_of: :trusted) }
+    let!(:legacy_segment) { create(:audience_segment, name: "Manual legacy", users: [member]) }
+    let!(:linked_email) { create(:email, subject: "Secret Campaign Subject", audience_segment: legacy_segment) }
+    let!(:user_query) do
+      create(:user_query, name: "Private Admin Query", created_by: create(:user),
+                          query: "SELECT id FROM users WHERE username = '#{member.username}'")
+    end
+
+    before do
+      sign_in segment_admin
+    end
+
+    it "manages manual segments and reviews drafts while hiding system segments, emails, and queries",
+       :aggregate_failures do
+      draft.segmented_users.create!(user: member)
+
+      get admin_audience_segments_path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(legacy_segment.name, draft.name)
+      expect(response.body).not_to include("System Automatic Segments", system_segment.display_name, "Compose Email")
+
+      expect { get admin_audience_segment_path(system_segment) }.to raise_error(ActiveRecord::RecordNotFound)
+
+      get admin_audience_segment_path(legacy_segment)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(member.username)
+      expect(response.body).not_to include(member.email, linked_email.subject, user_query.name, "user_query_id")
+
+      get admin_audience_segment_path(legacy_segment, search: member.email)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include(member.username)
+
+      get review_admin_audience_segment_path(draft)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("@#{helper_user.username}")
+
+      post approve_admin_audience_segment_path(draft), params: { review_token: draft.reload.review_token }
+      expect(response).to redirect_to(admin_audience_segment_path(draft))
+      expect(draft.reload).to be_approved
+    end
+
+    it "forbids saved UserQuery execution and ignores private email addresses on member addition",
+       :aggregate_failures do
+      other_member = create(:user, username: "other_attendee", email: "other_private@example.com")
+
+      post admin_audience_segments_path, params: { audience_segment: { name: "Blocked" }, user_query_id: user_query.id }
+      expect(response).to have_http_status(:forbidden)
+      expect(AudienceSegment.exists?(name: "Blocked")).to be(false)
+
+      post add_users_admin_audience_segment_path(legacy_segment), params: { user_query_id: user_query.id }
+      expect(response).to have_http_status(:forbidden)
+
+      post add_users_admin_audience_segment_path(legacy_segment), params: { user_identifiers: other_member.email }
+      expect(response).to redirect_to(admin_audience_segment_path(legacy_segment))
+      expect(legacy_segment.reload.users).not_to include(other_member)
+
+      post add_users_admin_audience_segment_path(legacy_segment), params: { user_identifiers: other_member.username }
+      expect(response).to redirect_to(admin_audience_segment_path(legacy_segment))
+      expect(legacy_segment.reload.users).to include(other_member)
+    end
+  end
 end

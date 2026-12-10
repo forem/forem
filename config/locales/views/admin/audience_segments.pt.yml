@@ -8,13 +8,14 @@ pt:
         draft_name: Nome do rascunho
         save_name: Salvar nome
         membership: Alterar membros
-        batch_help: Insira até %{count} nomes de usuário, endereços de e-mail ou IDs de usuário por vez, separados por vírgulas ou espaços. Use a API para lotes maiores.
+        batch_help: Insira até %{count} nomes de usuário ou IDs de usuário por vez, separados por vírgulas ou espaços. Use a API para lotes maiores.
         add_members_label: Membros a adicionar
         remove_members_label: Membros a remover
         add_members: Adicionar membros
         remove_members: Remover membros
         new_draft: Novo rascunho de público
         create_draft: Criar rascunho
+        draft_author: "Autor do rascunho: @%{username}"
         draft_notice: O rascunho só poderá ser usado para direcionar e-mails e outdoors após a aprovação da lista de membros.
         initial_members: Crie o rascunho e depois adicione os membros em lotes pela API de segmentos.
         back: Todos os segmentos de público

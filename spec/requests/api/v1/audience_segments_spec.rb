@@ -110,6 +110,9 @@ RSpec.describe "Api::V1::AudienceSegments" do
         post api_segments_path, params: { name: "Campaign" }, headers: headers, as: :json
       end.not_to change(AudienceSegment, :count)
       expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body).to eq({ "error" => "forbidden", "status" => 403 })
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
     end
 
     it "lists and shows only owned draft metadata without querying the membership table" do
@@ -173,13 +176,21 @@ RSpec.describe "Api::V1::AudienceSegments" do
     end
 
     it "rejects malformed and oversized membership requests without echoing submitted identifiers" do
-      [[member.email], Array.new(10_001, member.id)].each do |ids|
+      [[member.email], Array.new(10_001, member.id), [10**30], [-(10**30)]].each do |ids|
         put add_users_api_segment_path(draft), params: { user_ids: ids }, headers: headers, as: :json
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.parsed_body.fetch("error"))
           .to eq(I18n.t("api.v1.audience_segments_controller.invalid_user_ids"))
       end
       expect(draft.users).to be_empty
+    end
+
+    it "skips unregistered accounts when adding members to a draft" do
+      unregistered = create(:user, registered: false)
+      put add_users_api_segment_path(draft), params: { user_ids: [member.id, unregistered.id] },
+                                             headers: headers, as: :json
+      expect(response).to have_http_status(:no_content)
+      expect(draft.reload.users).to contain_exactly(member)
     end
 
     it "denies access to other drafts, approved and legacy segments by direct ID" do
@@ -214,15 +225,20 @@ RSpec.describe "Api::V1::AudienceSegments" do
       end
     end
 
-    it "cannot read the roster, approve, delete, or target even its own draft" do
+    it "cannot read the roster, approve, delete, or target even its own draft", :aggregate_failures do
       draft.users << member
       get users_api_segment_path(draft), headers: headers
       expect(response).to have_http_status(:forbidden)
-      expect(response.body).to be_empty
+      expect(response.parsed_body).to eq({ "error" => "forbidden", "status" => 403 })
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+      expect(response.body).not_to include(member.username, member.email)
       put approve_api_segment_path(draft), params: { review_token: draft.review_token }, headers: headers, as: :json
       expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body).to eq({ "error" => "forbidden", "status" => 403 })
       delete api_segment_path(draft), headers: headers
       expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body).to eq({ "error" => "forbidden", "status" => 403 })
       expect(draft.reload).to be_draft
       expect do
         post api_billboards_path, params: { audience_segment_id: draft.id }, headers: headers, as: :json
@@ -256,6 +272,38 @@ RSpec.describe "Api::V1::AudienceSegments" do
       put add_users_api_segment_path(draft), params: { user_ids: [member.id] }, headers: headers, as: :json
       expect(response).to have_http_status(:unauthorized)
       expect(draft.users).to be_empty
+    end
+  end
+
+  context "with an API key belonging to an unrestricted AudienceSegment resource admin" do
+    let(:segment_admin) { create(:user, :single_resource_admin, resource: AudienceSegment) }
+    let(:api_secret) { create(:api_secret, user: segment_admin) }
+    let(:member) { create(:user, email: "segment_member@example.com") }
+
+    it "manages manual segments without exposing user emails or automatic segments", :aggregate_failures do
+      FeatureFlag.enable(:audience_segment_drafts)
+      automatic = AudienceSegment.create!(type_of: :trusted)
+
+      post api_segments_path, params: { review_state: "draft", name: "Resource Admin Draft" },
+                              headers: headers, as: :json
+      expect(response).to have_http_status(:created)
+      segment = AudienceSegment.find(response.parsed_body.fetch("id"))
+
+      put add_users_api_segment_path(segment), params: { user_ids: [member.id] }, headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+
+      get users_api_segment_path(segment), headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.pluck("id")).to eq([member.id])
+      expect(response.body).not_to include(member.email)
+
+      put approve_api_segment_path(segment), params: { review_token: segment.reload.review_token },
+                                             headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(segment.reload).to be_approved
+
+      get api_segment_path(automatic), headers: headers
+      expect(response).to have_http_status(:not_found)
     end
   end
 

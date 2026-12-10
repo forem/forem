@@ -9,6 +9,11 @@
     <h1 class="crayons-title"><%= @audience_segment.name %></h1>
     <%= render "review_state", segment: @audience_segment %>
   </div>
+  <% if @audience_segment.draft_author.present? %>
+    <p class="fs-s color-base-70 mb-2">
+      <%= t("views.admin.audience_segments.draft_author", username: @audience_segment.draft_author.username) %>
+    </p>
+  <% end %>
   <p class="color-base-70 mb-6">
     <%= t(@audience_segment.draft? ? "views.admin.audience_segments.draft_notice" : "views.admin.audience_segments.approved_description") %>
   </p>
@@ -42,7 +47,7 @@
                       method: :delete, class: "crayons-btn crayons-btn--danger" %>
       <% end %>
     </div>
-  <% else %>
+  <% elsif can_access_emails? %>
     <%= link_to t("views.admin.audience_segments.compose_email"), new_admin_email_path(audience_segment_id: @audience_segment.id), class: "crayons-btn" %>
   <% end %>
 </div>

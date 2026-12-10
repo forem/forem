@@ -322,6 +322,7 @@ en:
               restricted_liquid_tag: Restricted Liquid Tag
               single_resource_admin: Single Resource Admin
               resource_admin_article: Article Admin
+              resource_admin_audience_segment: Audience Segment Admin
               resource_admin_badge: Badge Admin
               resource_admin_badge_achievement: Badge Achievement Admin
               resource_admin_broadcast: Broadcast Admin
@@ -504,6 +505,7 @@ en:
           Super Admin: Super Admin
           Resource Admin: Resource Admin
           "Resource Admin: Article": "Resource Admin: Article"
+          "Resource Admin: AudienceSegment": "Audience Segment Admin"
           "Resource Admin: Badge": "Resource Admin: Badge"
           "Resource Admin: BadgeAchievement": "Resource Admin: BadgeAchievement"
           "Resource Admin: Broadcast": "Resource Admin: Broadcast"

@@ -300,12 +300,14 @@ RSpec.describe "/admin/permissions" do
     context "when signed in as an admin" do
       before { sign_in create(:user, :admin) }
 
-      it "hides the directory editor and rejects updates to its grant", :aggregate_failures do
-        role = target_user.add_role(:single_resource_admin, OrganizationDirectory)
+      it "hides protected resource editors and rejects updates to their grants", :aggregate_failures do
+        dir_role = target_user.add_role(:single_resource_admin, OrganizationDirectory)
+        seg_role = target_user.add_role(:single_resource_admin, AudienceSegment)
 
         get admin_permissions_path, params: { search: target_user.username }
         expect(response.body).to include('data-testid="sub-permissions-Billboard"')
         expect(response.body).not_to include('data-testid="sub-permissions-OrganizationDirectory"')
+        expect(response.body).not_to include('data-testid="sub-permissions-AudienceSegment"')
 
         patch sub_permissions_admin_permissions_path,
               params: { user_id: target_user.id, role_name: "single_resource_admin|OrganizationDirectory",
@@ -313,7 +315,15 @@ RSpec.describe "/admin/permissions" do
 
         expect(response).to redirect_to(admin_permissions_path)
         expect(flash[:error]).to include("Only super admins")
-        expect(UserRole.find_by!(user_id: target_user.id, role_id: role.id).sub_permissions).to be_nil
+        expect(UserRole.find_by!(user_id: target_user.id, role_id: dir_role.id).sub_permissions).to be_nil
+
+        patch sub_permissions_admin_permissions_path,
+              params: { user_id: target_user.id, role_name: "single_resource_admin|AudienceSegment",
+                        restricted: "1", allow: %w[manage_own_drafts] }
+
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(flash[:error]).to include("Only super admins")
+        expect(UserRole.find_by!(user_id: target_user.id, role_id: seg_role.id).sub_permissions).to be_nil
       end
 
       it "restricts to checked clauses with an audit log, restricts to empty, and restores full access",
@@ -560,6 +570,7 @@ RSpec.describe "/admin/permissions" do
   it_behaves_like "a protected resource admin role", OrganizationPageManagement
   it_behaves_like "a protected resource admin role", OrganizationDirectory
   it_behaves_like "a protected resource admin role", SpamReport
+  it_behaves_like "a protected resource admin role", AudienceSegment
 
   describe "global platform admin roles (super_admin, admin, tech_admin)" do
     let(:target_user) { create(:user) }

@@ -56,6 +56,14 @@ module Constants
 
     SUPER_ADMIN_ONLY_RESOURCE_TYPES = %w[OrganizationPageManagement OrganizationDirectory SpamReport].freeze
 
+    # Resource Admin roles that only Super Admins can grant, revoke, or edit
+    # sub-permissions for. Includes SUPER_ADMIN_ONLY_RESOURCE_TYPES plus
+    # AudienceSegment (where regular Admins retain global access to segments
+    # themselves, but cannot mint or alter AudienceSegment Admin grants).
+    SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES = (
+      SUPER_ADMIN_ONLY_RESOURCE_TYPES + %w[AudienceSegment]
+    ).freeze
+
     ALL_ROLES_LABELS_TO_WHERE_CLAUSE =
       SPECIAL_ROLES_LABELS_TO_WHERE_CLAUSE.merge(BASE_ROLES_LABELS_TO_WHERE_CLAUSE).freeze
   end

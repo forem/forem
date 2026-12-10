@@ -1,4 +1,5 @@
 <% persisted = @audience_segment.persisted? %>
+<% content_for :title, (persisted ? @audience_segment.name : t("views.admin.audience_segments.new_draft")) %>
 <div class="crayons-card p-6">
   <%= link_to t("views.admin.audience_segments.own_drafts"), admin_audience_segments_path, class: "crayons-link" %>
   <div class="flex flex-wrap items-center gap-2 mt-4 mb-2">

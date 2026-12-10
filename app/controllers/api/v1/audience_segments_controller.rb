@@ -3,6 +3,7 @@ module Api
     class AudienceSegmentsController < ApiController
       DEFAULT_PER_PAGE = 30
       MAX_USER_IDS = 10_000
+      BIGINT_RANGE = (-(2**63)...(2**63))
       SEGMENT_ATTRIBUTES = %i[id name type_of review_state created_at updated_at].freeze
       DRAFT_ATTRIBUTES = %i[id name type_of review_state created_at].freeze
       USER_ATTRIBUTES_FOR_SERIALIZATION = %i[
@@ -32,7 +33,7 @@ module Api
       end
 
       def create
-        return head :forbidden unless segment_access.create?
+        return render_forbidden unless segment_access.create?
 
         segment = AudienceSegment.manual.new
         restricted = !segment_access.full_access?
@@ -95,7 +96,7 @@ module Api
       end
 
       def add_users
-        update_membership(SegmentedUsers::BulkUpsert)
+        update_membership(SegmentedUsers::BulkUpsert, registered_only: !segment_access.full_access?)
       end
 
       def remove_users
@@ -113,17 +114,23 @@ module Api
       end
 
       def require_full_access
-        head :forbidden unless segment_access.full_access?
+        render_forbidden unless segment_access.full_access?
       end
 
-      def update_membership(service)
+      def render_forbidden
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Surrogate-Control"] = "no-store"
+        render json: { error: "forbidden", status: 403 }, status: :forbidden
+      end
+
+      def update_membership(service, **options)
         segment = scope.find(params[:id])
-        return render json: service.call(segment, user_ids: @user_ids) if segment_access.full_access?
+        return render json: service.call(segment, user_ids: @user_ids, **options) if segment_access.full_access?
 
         segment.with_lock do
           raise ActiveRecord::RecordNotFound unless segment_access.edit_draft?(segment)
 
-          service.call(segment, user_ids: @user_ids)
+          service.call(segment, user_ids: @user_ids, **options)
           log_write(segment)
         end
         head :no_content
@@ -141,7 +148,10 @@ module Api
       def restrict_user_ids
         unless segment_access.full_access?
           @user_ids = params[:user_ids]
-          return if @user_ids.is_a?(Array) && @user_ids.size.between?(1, MAX_USER_IDS) && @user_ids.all?(Integer)
+          if @user_ids.is_a?(Array) && @user_ids.size.between?(1, MAX_USER_IDS) &&
+              @user_ids.all? { |id| id.is_a?(Integer) && BIGINT_RANGE.cover?(id) }
+            return
+          end
 
           return error_unprocessable_entity(I18n.t("api.v1.audience_segments_controller.invalid_user_ids"))
         end

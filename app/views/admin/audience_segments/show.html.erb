@@ -13,13 +13,15 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <%= link_to "Compose Email for Segment", new_admin_email_path(audience_segment_id: @audience_segment.id), class: "crayons-btn crayons-btn--primary" %>
+      <% if can_access_emails? %>
+        <%= link_to "Compose Email for Segment", new_admin_email_path(audience_segment_id: @audience_segment.id), class: "crayons-btn crayons-btn--primary" %>
+      <% end %>
       <%= link_to "Edit Name", edit_admin_audience_segment_path(@audience_segment), class: "crayons-btn crayons-btn--secondary" %>
       <%= link_to "Delete Segment", admin_audience_segment_path(@audience_segment), method: :delete, data: { confirm: "Are you sure you want to delete this segment? This action cannot be undone." }, class: "crayons-btn crayons-btn--danger" %>
     </div>
   </div>
 
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+  <div class="grid grid-cols-1 <%= can_access_emails? ? 'md:grid-cols-3' : 'md:grid-cols-2' %> gap-4 mb-6">
     <div class="p-4 bg-gray-50 rounded-lg border border-gray-200">
       <span class="text-xs uppercase font-semibold text-gray-500">Total Members</span>
       <p class="text-2xl font-bold mt-1"><%= @audience_segment.user_count %></p>
@@ -28,10 +30,12 @@
       <span class="text-xs uppercase font-semibold text-gray-500">Email Eligible</span>
       <p class="text-2xl font-bold mt-1 text-green-700"><%= @email_eligible_count %></p>
     </div>
-    <div class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-      <span class="text-xs uppercase font-semibold text-gray-500">Targeted Emails</span>
-      <p class="text-2xl font-bold mt-1 text-indigo-700"><%= @linked_emails.size %></p>
-    </div>
+    <% if can_access_emails? %>
+      <div class="p-4 bg-gray-50 rounded-lg border border-gray-200">
+        <span class="text-xs uppercase font-semibold text-gray-500">Targeted Emails</span>
+        <p class="text-2xl font-bold mt-1 text-indigo-700"><%= @linked_emails.size %></p>
+      </div>
+    <% end %>
   </div>
 
   <% if @linked_emails.any? %>
@@ -53,10 +57,17 @@
     <h3 class="crayons-subtitle-2 mb-3">Add Users to this Segment</h3>
     <%= form_with url: add_users_admin_audience_segment_path(@audience_segment), method: :post, local: true do |f| %>
       <div class="crayons-field mb-4">
-        <%= label_tag :user_identifiers, "Usernames, Emails, or User IDs:", class: "crayons-field__label" %>
-        <%= text_area_tag :user_identifiers, "", rows: 3, class: "crayons-textfield font-mono", placeholder: "@user1, user2@example.com, 42" %>
+        <%= label_tag :user_identifiers,
+                      can_view_member_emails? ? "Usernames, Emails, or User IDs:" : "Usernames or User IDs:",
+                      class: "crayons-field__label" %>
+        <%= text_area_tag :user_identifiers, "", rows: 3, class: "crayons-textfield font-mono",
+                          placeholder: can_view_member_emails? ? "@user1, user2@example.com, 42" : "@user1, 42" %>
         <p class="crayons-field__description">
-          Add users by username, email, or ID. Multi-line and comma-separated formats supported.
+          <% if can_view_member_emails? %>
+            Add users by username, email, or ID. Multi-line and comma-separated formats supported.
+          <% else %>
+            Add users by username or ID. Multi-line and comma-separated formats supported.
+          <% end %>
         </p>
       </div>
 
@@ -99,7 +110,9 @@
                 <input type="checkbox" id="select_all_users" title="Select all on this page" aria-label="Select all on this page" />
               </th>
               <th>User</th>
-              <th>Email</th>
+              <% if can_view_member_emails? %>
+                <th>Email</th>
+              <% end %>
               <th>Email Eligible?</th>
               <th>Added At</th>
               <th>Actions</th>
@@ -123,7 +136,9 @@
                     </div>
                   </div>
                 </td>
-                <td><%= user.email %></td>
+                <% if can_view_member_emails? %>
+                  <td><%= user.email %></td>
+                <% end %>
                 <td>
                   <% if user.respond_to?(:base_email_eligible?) && user.base_email_eligible? %>
                     <span class="crayons-tag crayons-tag--success">Eligible</span>
