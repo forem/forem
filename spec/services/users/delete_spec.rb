@@ -240,6 +240,7 @@ RSpec.describe Users::Delete, type: :service do
         banished_users
         billboard_events
         created_podcasts
+        draft_audience_segments
         draft_surveys
         favorited_articles
         favorited_comments

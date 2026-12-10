@@ -53,6 +53,7 @@ pt:
         overview:
           roles:
             name:
+              resource_admin_audience_segment: "Administração de segmentos de público"
               resource_admin_event: "Event Admin"
               resource_admin_flag_appeal: "Flag Appeal Admin"
               resource_admin_survey: "Survey Admin"
@@ -71,6 +72,7 @@ pt:
               community_leader_level_1: "Community Leader Level 1"
               community_leader_level_2: "Community Leader Level 2"
         roles:
+          "Resource Admin: AudienceSegment": "Administração de segmentos de público"
           "Resource Admin: Event": "Resource Admin: Event"
           "Resource Admin: FlagAppeal": "Resource Admin: FlagAppeal"
           "Resource Admin: Survey": "Resource Admin: Survey"

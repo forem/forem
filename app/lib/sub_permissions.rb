@@ -20,6 +20,7 @@ module SubPermissions
   }.freeze
 
   CLAUSES = {
+    "AudienceSegment" => %w[manage_own_drafts].freeze,
     "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
     "Billboard" => %w[approve publish modify_approved].freeze,
     "Survey" => %w[manage_own_drafts].freeze,
