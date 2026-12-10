@@ -5,7 +5,7 @@ class SurveyPolicy < ApplicationPolicy
   def full_access?
     return @full_access if defined?(@full_access)
 
-    @full_access = user.any_admin? || SubPermissions.grants_for(user: user, resource: Survey).any?(&:first)
+    @full_access = user.any_admin? || SubPermissions.unrestricted_grant?(user: user, resource: Survey)
   end
 
   def create?
@@ -42,8 +42,9 @@ class SurveyPolicy < ApplicationPolicy
   end
 
   def draft_attributes?(attributes)
-    (attributes.keys - DRAFT_FIELDS).empty? &&
-      !BOOLEAN.cast(attributes[:active]) &&
-      (!attributes.key?(:draft) || BOOLEAN.cast(attributes[:draft]))
+    attrs = attributes.to_h.stringify_keys
+    (attrs.keys - DRAFT_FIELDS).empty? &&
+      (!attrs.key?("active") || BOOLEAN.cast(attrs["active"]) == false) &&
+      (!attrs.key?("draft") || BOOLEAN.cast(attrs["draft"]) == true)
   end
 end

@@ -5,7 +5,7 @@ module Api
     DEFAULT_PER_PAGE = 30
 
     included do
-      before_action :authenticate_with_api_key_or_current_user!
+      before_action :authenticate!
       before_action :authorize_admin
       before_action :require_full_access, only: %i[destroy poll_votes poll_text_responses]
       before_action :set_survey, only: %i[show update destroy poll_votes poll_text_responses]
@@ -31,7 +31,7 @@ module Api
     def create
       attributes = survey_params.merge(params.require(:survey).permit(:draft))
       @survey = Survey.new
-      return head :forbidden unless survey_access.save?(@survey, attributes)
+      return render_forbidden unless survey_access.save?(@survey, attributes)
 
       @survey.assign_attributes(survey_access.create_attributes(attributes))
       if @survey.save
@@ -49,7 +49,7 @@ module Api
 
         @survey.update(attributes)
       end
-      return head :forbidden if saved == :forbidden
+      return render_forbidden if saved == :forbidden
 
       if saved
         log_survey_write("api_survey_update")
@@ -94,7 +94,13 @@ module Api
     end
 
     def require_full_access
-      head :forbidden unless survey_access.full_access?
+      render_forbidden unless survey_access.full_access?
+    end
+
+    def render_forbidden
+      response.headers["Cache-Control"] = "no-store"
+      response.headers["Surrogate-Control"] = "no-store"
+      render json: { error: "forbidden", status: 403 }, status: :forbidden
     end
 
     def survey_access

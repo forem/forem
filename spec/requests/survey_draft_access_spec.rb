@@ -87,7 +87,11 @@ RSpec.describe "Restricted survey draft access" do
 
         post api_surveys_path, params: { survey: { title: "Launch", draft: false } }, headers: headers
         expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body).to eq({ "error" => "forbidden", "status" => 403 })
+        expect(response.headers.fetch("Cache-Control")).to include("no-store")
         patch path, params: { survey: { active: true, title: "Launch" } }, headers: headers
+        expect(response).to have_http_status(:forbidden)
+        patch path, params: { survey: { active: nil } }, headers: headers, as: :json
         expect(response).to have_http_status(:forbidden)
         patch path, params: { survey: { target_response_count: 100 } }, headers: headers
         expect(response).to have_http_status(:forbidden)
@@ -99,6 +103,12 @@ RSpec.describe "Restricted survey draft access" do
         expect(response).to have_http_status(:forbidden)
         expect(draft.reload).to have_attributes(draft: true, active: false, target_response_count: 0)
         expect(AuditLog.where(user_id: editor.id)).not_to exist
+      end
+
+      it "rejects a suspended restricted editor" do
+        editor.add_role(:suspended)
+        get api_surveys_path, headers: headers
+        expect(response).to have_http_status(:unauthorized)
       end
 
       it "hides other drafts and loses access to its own draft when staff launches it", :aggregate_failures do
@@ -154,5 +164,71 @@ RSpec.describe "Restricted survey draft access" do
     expect(response).to have_http_status(:forbidden)
     post admin_surveys_path, params: { survey: { title: "Not yet available" } }
     expect(response).to have_http_status(:forbidden)
+  end
+
+  it "blocks direct admin access to another author's draft and rejects empty-clause grants", :aggregate_failures do
+    other_draft = create(:survey, draft: true, title: "Other author's draft")
+    sign_in editor
+
+    expect { get admin_survey_path(other_draft) }.to raise_error(ActiveRecord::RecordNotFound)
+    expect { get edit_admin_survey_path(other_draft) }.to raise_error(ActiveRecord::RecordNotFound)
+    expect { get preview_admin_survey_path(other_draft) }.to raise_error(ActiveRecord::RecordNotFound)
+    expect do
+      patch admin_survey_path(other_draft), params: { survey: { title: "Hijack" } }
+    end.to raise_error(ActiveRecord::RecordNotFound)
+
+    SubPermissions.update_grant(user: editor, resource_type: "Survey",
+                                sub_permissions: SubPermissions.build(allow: []))
+    get new_admin_survey_path
+    expect(response).to have_http_status(:forbidden)
+    post admin_surveys_path, params: { survey: { title: "Blocked" } }
+    expect(response).to have_http_status(:forbidden)
+    delete admin_survey_path(other_draft)
+    expect(response).to have_http_status(:forbidden)
+  end
+
+  it "rejects a restricted update if staff launches the draft before the row lock is acquired" do
+    draft = create(:survey, draft: true, draft_author: editor, title: "Original draft")
+    key = create(:api_secret, user: editor)
+    headers = { "api-key" => key.secret, "Accept" => "application/vnd.forem.api-v1+json" }
+
+    launched_before_lock = false
+    callback = lambda do |*, payload|
+      next if launched_before_lock || payload[:class_name] != "Survey"
+
+      launched_before_lock = true
+      Survey.where(id: draft.id).update_all(draft: false, active: true)
+    end
+
+    ActiveSupport::Notifications.subscribed(callback, "instantiation.active_record") do
+      patch api_survey_path(draft), params: { survey: { title: "Stale edit" } }, headers: headers
+    end
+
+    expect(response).to have_http_status(:forbidden)
+    expect(draft.reload).to have_attributes(draft: false, active: true, title: "Original draft")
+  end
+
+  it "can be granted and restricted through Admin::PermissionsController", :aggregate_failures do
+    super_admin = create(:user, :super_admin)
+    target = create(:user)
+    sign_in super_admin
+
+    post grant_admin_permissions_path, params: {
+      username: target.username,
+      role_name: "single_resource_admin|Survey",
+      restricted: "1",
+      allow: ["manage_own_drafts"]
+    }
+
+    expect(response).to redirect_to(admin_permissions_path)
+    expect(target.reload.sub_permission?(resource: Survey, clause: "manage_own_drafts")).to be(true)
+    expect(SubPermissions.unrestricted_grant?(user: target, resource: Survey)).to be(false)
+  end
+
+  it "nullifies draft_author_id when the draft author user is destroyed" do
+    draft = create(:survey, draft: true, draft_author: editor)
+    editor.destroy!
+
+    expect(draft.reload.draft_author_id).to be_nil
   end
 end

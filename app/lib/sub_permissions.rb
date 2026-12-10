@@ -76,6 +76,10 @@ module SubPermissions
       .pluck(Arel.sql("users_roles.sub_permissions IS NULL"), :sub_permissions)
   end
 
+  def self.unrestricted_grant?(user:, resource:)
+    grants_for(user: user, resource: resource).any?(&:first)
+  end
+
   def self.grants_allow?(user:, resource:, clauses:)
     return false if clauses.empty?
 
