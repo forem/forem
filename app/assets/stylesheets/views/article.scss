@@ -39,9 +39,10 @@
         max-height: calc(77vh - var(--header-height));
       }
 
-      &__feed:has(iframe) {
+      &__feed:not([style]):has(iframe) {
         position: relative;
         height: auto;
+        max-height: none;
         aspect-ratio: 16 / 9;
 
         iframe {
