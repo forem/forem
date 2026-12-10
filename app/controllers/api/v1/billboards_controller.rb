@@ -66,7 +66,7 @@ module Api
           minimized_processed_html: billboard.minimized_processed_html,
           rendered_html: render_to_string(**billboard_preview_partial(billboard))
         }
-      rescue ContentRenderer::ContentParsingError => e
+      rescue ContentRenderer::ContentParsingError, ArgumentError => e
         error_unprocessable_entity(ErrorMessages::Clean.call(e.message))
       end
 
