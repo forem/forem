@@ -298,6 +298,17 @@ RSpec.describe EventsHelper do
       expect(visual[:url]).to include("banner_image")
     end
 
+    it "uses the uncropped banner_image upload rather than its 5:1 banner version" do
+      event = create(
+        :event,
+        banner_image: fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png"),
+      )
+
+      allow(helper).to receive(:optimized_image_url) { |url, **| url }
+
+      expect(helper.sidebar_event_visual(event)[:url]).to eq(event.banner_image.url)
+    end
+
     it "uses data banner_image_url with :banner variant when no banner_image is uploaded", :aggregate_failures do
       event = build_stubbed(:event, data: { "banner_image_url" => "https://images.unsplash.com/wide-banner" })
       allow(helper).to receive(:optimized_image_url)
