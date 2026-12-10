@@ -45,6 +45,7 @@ class AsyncInfoController < ApplicationController
   #       the cache key and for that which we cache.
   def user_data
     cache_key = "#{current_user.cache_key_with_version}/user-info-json-#{RequestStore.store[:subforem_id]}"
+    cache_key = "#{cache_key}-comments-admin-only" if CommentPolicy.limit_comment_creation_to_admins?
     cached = Rails.cache.fetch(cache_key, expires_in: NUMBER_OF_MINUTES_FOR_CACHE_EXPIRY.minutes) do
       AsyncInfo.to_hash(user: @user, context: self).to_json
     end

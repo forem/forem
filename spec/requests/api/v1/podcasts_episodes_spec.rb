@@ -24,7 +24,7 @@ RSpec.describe "Api::V1::PodcastEpisodes" do
 
       get api_podcast_episodes_path, headers: headers
 
-      expect(response.parsed_body.pluck("id")).not_to include(pe.id.to_s)
+      expect(response.parsed_body.pluck("id")).not_to include(pe.id)
     end
 
     it "returns correct attributes for an episode", :aggregate_failures do
@@ -88,17 +88,20 @@ RSpec.describe "Api::V1::PodcastEpisodes" do
 
       get api_podcast_episodes_path, headers: headers
 
-      expected_key = ["podcast_episodes", podcast_episode.record_key].to_set
+      expected_key = ["podcast_episodes", "podcast_episodes_all", podcast_episode.record_key].to_set
       expect(response.headers["surrogate-key"].split.to_set).to eq(expected_key)
     end
 
     context "when given a username parameter" do
-      it "returns only podcasts for a given username" do
+      it "returns only podcasts for a given username", :aggregate_failures do
         pe1 = create(:podcast_episode, podcast: podcast)
         create(:podcast_episode, podcast: create(:podcast))
 
         get api_podcast_episodes_path(username: podcast.slug), headers: headers
         expect(response.parsed_body.pluck("id")).to eq([pe1.id])
+        expect(response.headers["surrogate-key"].split).to include(
+          "podcast_episodes", "podcast_episodes_all", "podcasts/#{podcast.slug}", pe1.record_key
+        )
       end
 
       it "returns not found if the episode belongs to an unpublished podcast" do

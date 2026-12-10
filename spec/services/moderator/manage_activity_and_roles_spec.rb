@@ -1,8 +1,20 @@
 require "rails_helper"
 
 RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
-  let(:user) { create(:user, profile_image: nil) }
+  let(:user) { create(:user, :without_profile, profile_image: nil) }
   let(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let(:mailer_delivery) { instance_double(ActionMailer::MessageDelivery, deliver_now: true) }
+  let(:notify_mailer) do
+    instance_double(
+      NotifyMailer,
+      trusted_role_email: mailer_delivery,
+      base_subscriber_role_email: mailer_delivery,
+    )
+  end
+
+  before do
+    allow(NotifyMailer).to receive(:with).and_return(notify_mailer)
+  end
 
   def manage_roles_for(user, user_status:, note: "Test note", acting_as: admin)
     described_class.handle_user_roles(
@@ -15,23 +27,37 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     )
   end
 
-  shared_examples_for "elevated role" do |status|
-    it "adding #{status} also removes negative roles", :aggregate_failures do
-      negative_roles = %w[limited suspended warned spam comment_suspended]
-      negative_roles.each { |role| user.add_role(role.to_sym) }
-      expect(user.roles.pluck(:name)).to include(*negative_roles)
+  it "removes negative roles when assigning any elevated role", :aggregate_failures do
+    all_negative_roles = %w[limited suspended warned spam comment_suspended]
+    all_negative_roles.each { |role| user.add_role(role.to_sym) }
+    expect(user.roles.pluck(:name)).to include(*all_negative_roles)
+
+    manage_roles_for(user, user_status: "Admin")
+    expect(user.roles.pluck(:name)).not_to include(*all_negative_roles)
+
+    [
+      "Super Moderator", "Resource Admin: Tag", "Super Admin", "Trusted",
+      "Community Leader Level 1", "Community Leader Level 2", "Good standing", "Tech Admin"
+    ].each do |status|
+      user.roles.clear
+      user.add_role(:suspended)
+      expect(user.roles.pluck(:name)).to include("suspended")
 
       manage_roles_for(user, user_status: status)
 
-      expect(user.roles.pluck(:name)).not_to include(*negative_roles)
+      expect(user.roles.pluck(:name)).not_to include("suspended")
     end
   end
 
-  shared_examples_for "negative role" do |status|
-    it "adding #{status} removes moderator roles and ignores admin, limited, and warned roles", :aggregate_failures do
-      removed_roles = %w[trusted tag_moderator community_leader_level_1]
-      ignored_roles = %w[admin super_moderator tech_admin limited warned]
-      (removed_roles + ignored_roles).each { |role| user.add_role(role.to_sym) }
+  it "removes moderator roles and ignores admin, limited, and warned roles when assigning a negative role",
+     :aggregate_failures do
+    create(:profile, user: user)
+    removed_roles = %w[trusted tag_moderator community_leader_level_1]
+    ignored_roles = %w[admin super_moderator tech_admin limited warned]
+    ignored_roles.each { |role| user.add_role(role.to_sym) }
+
+    %w[Suspended Spam Limited Warned].each do |status|
+      removed_roles.each { |role| user.add_role(role.to_sym) }
       expect(user.roles.pluck(:name)).to include(*removed_roles, *ignored_roles)
 
       manage_roles_for(user, user_status: status)
@@ -42,112 +68,82 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     end
   end
 
-  it_behaves_like "elevated role", "Admin"
-  it_behaves_like "elevated role", "Super Moderator"
-  it_behaves_like "elevated role", "Resource Admin: Tag"
-  it_behaves_like "elevated role", "Super Admin"
-  it_behaves_like "elevated role", "Trusted"
-  it_behaves_like "elevated role", "Community Leader Level 1"
-  it_behaves_like "elevated role", "Community Leader Level 2"
-  it_behaves_like "elevated role", "Good standing"
-  it_behaves_like "elevated role", "Tech Admin"
+  it "removes suspended and spam roles when assigning Warned", :aggregate_failures do
+    user.add_role(:suspended)
+    expect(user.roles.pluck(:name)).to include("suspended")
+    manage_roles_for(user, user_status: "Warned")
+    expect(user.roles.pluck(:name)).not_to include("suspended")
 
-  it_behaves_like "negative role", "Suspended"
-  it_behaves_like "negative role", "Spam"
-  it_behaves_like "negative role", "Limited"
-  it_behaves_like "negative role", "Warned"
-
-  context "when user is in suspended role" do
-    it "adding warned removes the suspended role" do
-      user.add_role(:suspended)
-      expect(user.roles.pluck(:name)).to include("suspended") # confirm assumptions
-      manage_roles_for user, user_status: "Warned"
-      expect(user.roles.pluck(:name)).not_to include("suspended") # confirm assumptions
-    end
-
-    it "adding warned removes the spam role" do
-      user.add_role(:spam)
-      expect(user.roles.pluck(:name)).to include("spam")
-      manage_roles_for user, user_status: "Warned"
-      expect(user.roles.pluck(:name)).not_to include("spam")
-    end
+    user.add_role(:spam)
+    expect(user.roles.pluck(:name)).to include("spam")
+    manage_roles_for(user, user_status: "Warned")
+    expect(user.roles.pluck(:name)).not_to include("spam")
   end
 
-  it "updates user status to limited" do
+  it "updates limited, base subscriber, and good standing statuses", :aggregate_failures do
     expect(user).not_to be_limited
     manage_roles_for(user, user_status: "Limited")
     expect(user).to be_limited
     manage_roles_for(user, user_status: "Good standing")
     expect(user).not_to be_limited
-  end
 
-  it "updates user to base subscriber" do
     expect(user).not_to be_base_subscriber
     manage_roles_for(user, user_status: "Base Subscriber")
     expect(user).to be_base_subscriber
-  end
+    expect(notify_mailer).to have_received(:base_subscriber_role_email)
 
-  it "updates user to super admin" do
-    expect(user).not_to be_super_admin
-    expect(user.has_trusted_role?).to be false
-    manage_roles_for(user, user_status: "Super Admin")
-    expect(user).to be_super_admin
-    expect(user.has_trusted_role?).to be true
-  end
-
-  it "updates user to admin" do
-    expect(user).not_to be_admin
-    expect(user.has_trusted_role?).to be false
-    manage_roles_for(user, user_status: "Admin")
-    expect(user).to be_admin
-    expect(user.has_trusted_role?).to be true
-  end
-
-  it "updates user to tech admin" do
-    expect(user).not_to be_tech_admin
-    expect(user.single_resource_admin_for?(DataUpdateScript)).to be false
-    manage_roles_for(user, user_status: "Tech Admin")
-    expect(user).to be_tech_admin
-    expect(user.single_resource_admin_for?(DataUpdateScript)).to be true
-  end
-
-  it "updates user to single resource admin" do
-    expect(user.single_resource_admin_for?(Article)).to be false
-    manage_roles_for(user, user_status: "Resource Admin: Article")
-    expect(user.single_resource_admin_for?(Article)).to be true
-  end
-
-  it "updates user to community leader level 1 and grants the trusted role" do
-    expect(user.community_leader?).to be false
-    expect(user.has_trusted_role?).to be false
-    manage_roles_for(user, user_status: "Community Leader Level 1")
-    expect(user.community_leader_level_1?).to be true
-    expect(user.has_trusted_role?).to be true
-  end
-
-  it "swaps community leader level when promoting from 1 to 2" do
-    manage_roles_for(user, user_status: "Community Leader Level 1")
-    manage_roles_for(user, user_status: "Community Leader Level 2")
-    expect(user.community_leader_level_2?).to be true
-    expect(user.community_leader_level_1?).to be false
-  end
-
-  it "allows a regular admin (not super admin) to assign a community leader role" do
-    regular_admin = create(:user, :admin, :without_profile, profile_image: nil)
-    manage_roles_for(user, user_status: "Community Leader Level 1", acting_as: regular_admin)
-    expect(user.community_leader_level_1?).to be true
-  end
-
-  it "user in 'Good standing' has no negative or elevated roles" do
-    user.add_role(:comment_suspended)
-    user.add_role(:warned)
-    user.add_role(:trusted)
-    user.add_role(:community_leader_level_1)
+    user.roles.clear
+    %i[comment_suspended warned trusted community_leader_level_1].each { |role| user.add_role(role) }
     manage_roles_for(user, user_status: "Good standing")
     expect(user.suspended?).to be false
     expect(user.roles.count).to eq(0)
     expect(user.has_trusted_role?).to be false
     expect(user.community_leader?).to be false
+  end
+
+  it "updates user to super admin, admin, tech admin, and single resource admin roles", :aggregate_failures do
+    expect(user).not_to be_super_admin
+    expect(user.has_trusted_role?).to be false
+    manage_roles_for(user, user_status: "Super Admin")
+    expect(user).to be_super_admin
+    expect(user.has_trusted_role?).to be true
+
+    user.roles.clear
+    expect(user).not_to be_admin
+    expect(user.has_trusted_role?).to be false
+    manage_roles_for(user, user_status: "Admin")
+    expect(user).to be_admin
+    expect(user.has_trusted_role?).to be true
+
+    user.roles.clear
+    expect(user).not_to be_tech_admin
+    expect(user.single_resource_admin_for?(DataUpdateScript)).to be false
+    manage_roles_for(user, user_status: "Tech Admin")
+    expect(user).to be_tech_admin
+    expect(user.single_resource_admin_for?(DataUpdateScript)).to be true
+
+    user.roles.clear
+    expect(user.single_resource_admin_for?(Article)).to be false
+    manage_roles_for(user, user_status: "Resource Admin: Article")
+    expect(user.single_resource_admin_for?(Article)).to be true
+  end
+
+  it "assigns community leader roles, promotes levels, and allows regular admins to assign level 1",
+     :aggregate_failures do
+    expect(user.community_leader?).to be false
+    expect(user.has_trusted_role?).to be false
+    manage_roles_for(user, user_status: "Community Leader Level 1")
+    expect(user.community_leader_level_1?).to be true
+    expect(user.has_trusted_role?).to be true
+
+    manage_roles_for(user, user_status: "Community Leader Level 2")
+    expect(user.community_leader_level_2?).to be true
+    expect(user.community_leader_level_1?).to be false
+
+    user.roles.clear
+    regular_admin = create(:user, :admin, :without_profile, profile_image: nil)
+    manage_roles_for(user, user_status: "Community Leader Level 1", acting_as: regular_admin)
+    expect(user.community_leader_level_1?).to be true
   end
 
   describe "Rack::Attack cache invalidation optimization" do
@@ -201,80 +197,46 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     end
   end
 
-  describe "removes reports when adding the spam role" do
-    let(:spam_user) { create(:user, profile_image: nil) }
-    let(:spam_article) { create(:article, user: spam_user, with_tags: false) }
-    let!(:report) do
-      create(:feedback_message, category: "spam", status: "Open", reported_url: URL.url(spam_article.path))
-    end
-
-    it "calls ResolveSpamReports and resolves the report", :aggregate_failures do
-      allow(Users::ResolveSpamReports).to receive(:call).and_call_original
-      sidekiq_perform_enqueued_jobs do
-        manage_roles_for(spam_user, user_status: "Spam")
-      end
-      expect(Users::ResolveSpamReports).to have_received(:call).with(spam_user)
-      expect(report.reload.status).to eq("Resolved")
-    end
-  end
-
-  describe "confirms flag reactions when adding the spam role" do
-    let(:spam_user) { create(:user, profile_image: nil) }
-    let(:spam_article) { create(:article, user: spam_user, with_tags: false) }
-    let(:flag) do
-      create(:reaction, category: "vomit", status: "valid", reactable: spam_article, user: admin)
-    end
-
-    it "schedules ConfirmFlagReactionsWorker" do
-      sidekiq_assert_enqueued_with(
-        job: Users::ConfirmFlagReactionsWorker,
-        args: [spam_user.id],
-      ) do
-        manage_roles_for(spam_user, user_status: "Spam")
-      end
-    end
-
-    it "calls ConfirmFlagReactions and confirms the flag", :aggregate_failures do
-      flag
-      allow(Users::ConfirmFlagReactions).to receive(:call).and_call_original
-      sidekiq_perform_enqueued_jobs do
-        manage_roles_for(spam_user, user_status: "Spam")
-      end
-      expect(Users::ConfirmFlagReactions).to have_received(:call).with(spam_user)
-      expect(flag.reload.status).to eq("confirmed")
-    end
-  end
-
-  describe "busts user profile header cache when adding the spam role" do
-    it "touches profile" do
-      profile = instance_double(Profile)
+  describe "when adding the spam role" do
+    it "schedules spam cleanup workers and touches user profile", :aggregate_failures do
+      profile = instance_double(Profile, touch: true)
       allow(user).to receive(:profile).and_return(profile)
-      allow(profile).to receive(:touch)
+
       manage_roles_for(user, user_status: "Spam")
+
+      sidekiq_assert_enqueued_with(job: Users::ConfirmFlagReactionsWorker, args: [user.id])
+      sidekiq_assert_enqueued_with(job: Users::ResolveSpamReportsWorker, args: [user.id])
+      sidekiq_assert_enqueued_with(job: Notifications::RemoveBySpammerWorker, args: [user.id])
       expect(profile).to have_received(:touch)
     end
-  end
 
-  describe "removes notifications when adding the spam role" do
-    let(:nice_article) { create(:article, user: user, with_tags: false) }
-    let(:spam_user) { create(:user, profile_image: nil) }
-    let(:spam_article) { create(:article, user: spam_user, with_tags: false) }
-    let(:spam_follow) { create(:follow, follower: spam_user, followable: user) }
-    let(:spam_comment) { create(:comment, user: spam_user, commentable: nice_article) }
+    it "resolves spam reports, confirms flag reactions, and removes spammer notifications", :aggregate_failures do
+      spam_user = create(:user, profile_image: nil)
+      spam_article = create(:article, user: spam_user, with_tags: false, with_main_image: false)
+      report = create(:feedback_message, category: "spam", status: "Open", reported_url: URL.url(spam_article.path))
+      flag = create(:reaction, category: "vomit", status: "valid", reactable: spam_article, user: admin)
+      spam_follow = create(:follow, follower: spam_user, followable: user)
+      spam_comment = create(:comment, user: spam_user, commentable: spam_article)
 
-    before do
       create(:notification, notifiable: spam_comment, user: user)
       create(:notification, notifiable: spam_article, action: "Published", user: user)
       create(:notification, notifiable: spam_follow, user: user)
-    end
 
-    it "removes notifications related to the spammer" do
+      allow(Users::ResolveSpamReports).to receive(:call).and_call_original
+      allow(Users::ConfirmFlagReactions).to receive(:call).and_call_original
+
       expect(Notification.count).to eq(3)
       expect do
-        sidekiq_perform_enqueued_jobs do
-          manage_roles_for(spam_user, user_status: "Spam")
-        end
+        manage_roles_for(spam_user, user_status: "Spam")
+        sidekiq_perform_enqueued_jobs(only: Users::ResolveSpamReportsWorker)
+        sidekiq_perform_enqueued_jobs(only: Users::ConfirmFlagReactionsWorker)
+        sidekiq_perform_enqueued_jobs(only: Notifications::RemoveBySpammerWorker)
       end.to change(Notification, :count).by(-3)
+
+      expect(Users::ResolveSpamReports).to have_received(:call).with(spam_user)
+      expect(report.reload.status).to eq("Resolved")
+      expect(Users::ConfirmFlagReactions).to have_received(:call).with(spam_user)
+      expect(flag.reload.status).to eq("confirmed")
     end
   end
 

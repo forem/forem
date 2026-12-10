@@ -26,4 +26,13 @@ RSpec.describe UserBlock do
       expect(Rails.cache).to have_received(:delete).with("blocked_ids_for_blocker/#{blocker.id}").twice
     end
   end
+
+  describe "database indexes" do
+    it "has a covering index on blocker_id and blocked_id for blocker lookups" do
+      index = described_class.connection.indexes(:user_blocks)
+        .detect { |idx| idx.name == "index_user_blocks_on_blocker_id_and_blocked_id" }
+
+      expect(index).to have_attributes(columns: %w[blocker_id blocked_id])
+    end
+  end
 end

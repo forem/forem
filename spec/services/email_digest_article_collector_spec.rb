@@ -5,19 +5,70 @@ RSpec.describe EmailDigestArticleCollector, type: :service do
   let(:other_user) { create(:user) }
   let(:default_subforem) { create(:subforem, domain: "default.test") }
 
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+  def insert_user
+    now = Time.current.utc
+    token = SecureRandom.hex(6)
+    username = "digest_user_#{token}"
+    id = User.insert_all!(
+      [{
+        name: "Digest User #{token}",
+        username: username,
+        email: "#{username}@example.com",
+        registered: true,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.first.first
+    User.find(id)
+  end
 
-    if name == :article
-      options[:user] ||= other_user unless options.key?(:user_id)
-      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:with_main_image)
+  def insert_articles(amount, *traits, **options)
+    now = Time.current.utc
+    published_at = traits.include?(:past) && options[:past_published_at] ? options[:past_published_at].utc : now
+    user_id = options.fetch(:user_id) { (options[:user] || other_user).id }
+    subforem_id = options[:subforem]&.id || options[:subforem_id]
+    tags = Array(options[:tag_list].is_a?(String) ? options[:tag_list].split(",") : options[:tag_list])
+      .map { |tag| tag.to_s.strip }.reject(&:empty?)
+    token = SecureRandom.hex(4)
+
+    rows = Array.new(amount) do |i|
+      slug = "digest-article-#{token}-#{i}"
+      {
+        user_id: user_id,
+        subforem_id: subforem_id,
+        title: options[:title] || "Digest Article #{token} #{i}",
+        slug: slug,
+        path: "/author/#{slug}",
+        published: true,
+        published_at: published_at,
+        email_digest_eligible: options.fetch(:email_digest_eligible, true),
+        featured: options.fetch(:featured, false),
+        score: options.fetch(:score, 0),
+        comment_score: options.fetch(:comment_score, 0),
+        public_reactions_count: options.fetch(:public_reactions_count, 0),
+        cached_tag_list: tags.join(", "),
+        tags_array: tags,
+        created_at: published_at,
+        updated_at: now
+      }
     end
+
+    ids = Article.insert_all!(rows, returning: %i[id]).rows.flatten
+    Article.where(id: ids).order(:id).to_a
+  end
+
+  def create(name, *traits, **options)
+    return insert_user if name == :user && traits.empty? && options.empty?
+    return insert_articles(1, *traits, **options).first if name == :article && !options[:with_tags]
+
     super
   end
 
   def create_list(name, amount, *traits, **options)
-    Array.new(amount) { create(name, *traits, **options) }
+    return insert_articles(amount, *traits, **options) if name == :article && !options[:with_tags]
+
+    super
   end
 
   describe "#articles_to_send" do
@@ -203,13 +254,14 @@ RSpec.describe EmailDigestArticleCollector, type: :service do
 
     context "when it's been more than the set number of digest email days" do
       before do
+        tag = create(:tag)
         Ahoy::Message.create(mailer: "DigestMailer#digest_email", user_id: user.id,
                              sent_at: Time.current.utc)
         user.follow(other_user)
         user.update(following_users_count: 1)
         create_list(:article, 3, user_id: other_user.id, public_reactions_count: 40, score: 40,
-                                 subforem: default_subforem, with_tags: true)
-        user.follow(Article.last.tags.first)
+                                 subforem: default_subforem, tag_list: tag.name)
+        user.follow(tag)
       end
 
       it "evaluates that user is ready to receive an email" do
@@ -222,9 +274,9 @@ RSpec.describe EmailDigestArticleCollector, type: :service do
 
     context "when using tags" do
       it "takes 'antifollowed' tags into account", :aggregate_failures do
-        articles = create_list(:article, 3, public_reactions_count: 40, score: 40,
-                                            subforem: default_subforem, with_tags: true)
-        tag = articles.first.tags.first
+        tag = create(:tag)
+        create_list(:article, 3, public_reactions_count: 40, score: 40,
+                                 subforem: default_subforem, tag_list: tag.name)
         user.follow(tag)
 
         digest1 = described_class.new(user).articles_to_send
@@ -256,39 +308,25 @@ RSpec.describe EmailDigestArticleCollector, type: :service do
       end
     end
 
-    context "when the last email included the title of the first article" do
-      it "bumps the second article to the front" do
+    context "when checking the last email subject for title deduplication" do
+      it "bumps the second article to the front only when the last email subject includes the first article's title",
+         :aggregate_failures do
         articles = (1..3).map do |i|
           create(:article, public_reactions_count: 40, featured: true, score: 100 - i,
                            subforem: default_subforem, user: other_user, with_tags: false)
         end
 
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 25.hours.ago,
-                             clicked_at: 20.hours.ago,
-                             subject: articles.first.title)
-
+        message = Ahoy::Message.create!(mailer: "DigestMailer#digest_email",
+                                        user_id: user.id, sent_at: 25.hours.ago,
+                                        clicked_at: 20.hours.ago,
+                                        subject: "Some other title magoo")
         result = described_class.new(user).articles_to_send
-
-        expect(result.first.title).to eq articles.second.title
-        expect(result.last.title).to eq articles.first.title
-      end
-    end
-
-    context "when the last email does not include the title of any articles" do
-      it "makes first article come first" do
-        articles = (1..3).map do |i|
-          create(:article, public_reactions_count: 40, featured: true, score: 100 - i,
-                           subforem: default_subforem, user: other_user, with_tags: false)
-        end
-
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 25.hours.ago,
-                             clicked_at: 20.hours.ago,
-                             subject: "Some other title magoo")
-        result = described_class.new(user).articles_to_send
-
         expect(result.first.title).to eq articles.first.title
+
+        message.update!(subject: articles.first.title)
+        rotated = described_class.new(user).articles_to_send
+        expect(rotated.first.title).to eq articles.second.title
+        expect(rotated.last.title).to eq articles.first.title
       end
     end
 
@@ -557,92 +595,47 @@ RSpec.describe EmailDigestArticleCollector, type: :service do
   end
 
   describe "#should_receive_email?" do
-    let(:collector) { described_class.new(user) }
-
     before do
       Settings::General.periodic_email_digest = 3
     end
 
-    context "when the user clicked the last email within the lookback period" do
-      it "returns true" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 2.days.ago, clicked_at: 1.day.ago)
-        expect(collector.should_receive_email?).to be true
-      end
+    it "evaluates periodic digest lookback and click history", :aggregate_failures do
+      expect(described_class.new(user).should_receive_email?).to be true
+
+      message = Ahoy::Message.create!(mailer: "DigestMailer#digest_email",
+                                      user_id: user.id, sent_at: 2.days.ago, clicked_at: 1.day.ago)
+      expect(described_class.new(user).should_receive_email?).to be true
+
+      message.update!(sent_at: 4.days.ago, clicked_at: nil)
+      expect(described_class.new(user).should_receive_email?).to be true
+
+      message.update!(sent_at: 2.days.ago, clicked_at: nil)
+      expect(described_class.new(user).should_receive_email?).to be false
+
+      message.update!(sent_at: 3.days.ago, clicked_at: nil)
+      expect(described_class.new(user).should_receive_email?).to be true
+
+      message.update!(sent_at: 33.days.ago, clicked_at: 32.days.ago)
+      expect(described_class.new(user).should_receive_email?).to be true
+
+      Ahoy::Message.create!(mailer: "DigestMailer#digest_email", user_id: user.id, sent_at: 2.days.ago)
+      expect(described_class.new(user).should_receive_email?).to be false
     end
 
-    context "when the user has not received any emails" do
-      it "returns true" do
-        expect(collector.should_receive_email?).to be true
-      end
-    end
+    it "enforces the 18-hour cooldown and requires a click between 18 hours and the lookback window",
+       :aggregate_failures do
+      message = Ahoy::Message.create!(mailer: "DigestMailer#digest_email",
+                                      user_id: user.id, sent_at: 19.hours.ago, clicked_at: 1.day.ago)
+      expect(described_class.new(user).should_receive_email?).to be true
 
-    context "when the last email was received outside the periodic email digest days" do
-      it "returns true" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 4.days.ago)
-        expect(collector.should_receive_email?).to be true
-      end
-    end
+      message.update!(clicked_at: nil)
+      expect(described_class.new(user).should_receive_email?).to be false
 
-    context "when the last email was received within the periodic email digest days without click" do
-      it "returns false" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 2.days.ago)
-        expect(collector.should_receive_email?).to be false
-      end
-    end
+      message.update!(sent_at: 17.hours.ago, clicked_at: 12.hours.ago)
+      expect(described_class.new(user).should_receive_email?).to be false
 
-    context "when the last email was received just before the periodic email digest days limit" do
-      it "returns true" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 3.days.ago)
-        expect(collector.should_receive_email?).to be true
-      end
-    end
-
-    context "when the last email was clicked but outside the lookback period" do
-      it "returns true" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 33.days.ago, clicked_at: 32.days.ago)
-        expect(collector.should_receive_email?).to be true
-      end
-
-      it "returns false when there is a sent at within the threshold" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 33.days.ago, clicked_at: 32.days.ago)
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 2.days.ago)
-        expect(collector.should_receive_email?).to be false
-      end
-    end
-
-    context "when the last email sent is more than 18 hours ago" do
-      it "sends if last email clicked" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 19.hours.ago, clicked_at: 1.day.ago)
-        expect(collector.should_receive_email?).to be true
-      end
-
-      it "does not send if last email is not clicked" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 19.hours.ago, clicked_at: nil)
-        expect(collector.should_receive_email?).to be false
-      end
-    end
-
-    context "when the last email sent is less than 18 hours ago" do
-      it "does not send if last email is clicked" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 17.hours.ago, clicked_at: 12.hours.ago)
-        expect(collector.should_receive_email?).to be false
-      end
-
-      it "does not send if last email clicked is false" do
-        Ahoy::Message.create(mailer: "DigestMailer#digest_email",
-                             user_id: user.id, sent_at: 17.hours.ago, clicked_at: nil)
-        expect(collector.should_receive_email?).to be false
-      end
+      message.update!(clicked_at: nil)
+      expect(described_class.new(user).should_receive_email?).to be false
     end
   end
 end

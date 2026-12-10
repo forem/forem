@@ -2,6 +2,30 @@
 en:
   views:
     dashboard:
+      gems:
+        heading: "Dashboard » Gems"
+        icon: "Gem"
+        balance:
+          unlimited: "You have unlimited gems to give"
+          leader:
+            zero: "You have no gems left to give today"
+            one: "You have 1 gem left to give today"
+            other: "You have %{count} gems left to give today"
+          earned:
+            zero: "You don't have any gems to give right now"
+            one: "You have 1 gem to give"
+            other: "You have %{count} gems to give"
+        explainer:
+          earned: "Every time someone picks one of your posts or comments as a gem, you get a gem of your own to pass on. Gems are rare, so save yours for a post or comment that taught you something, started a great discussion, or made your day. To give one, select the gem icon on it."
+          leader: "As a community leader, your gem allowance refreshes regularly. Save your gems for posts and comments that taught you something, started a great discussion, or made someone's day."
+        give_cta: "Find something to gem"
+        curation_cta: "Open the curation dashboard"
+        sections:
+          label: "Gems"
+          received: "Received"
+          given: "Given"
+          received_empty: "None of your posts or comments have been picked as a gem yet."
+          given_empty: "You haven't given any gems yet."
       meta:
         title: Dashboard - %{site}
       heading: Dashboard
@@ -26,6 +50,7 @@ en:
         following_users: Following users
         following_orgs: Following organizations
         following_pods: Following podcasts
+        gems: "Gems"
         hidden_tags: Hidden tags
         listings: Listings
         analytics: Analytics

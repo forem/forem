@@ -2,6 +2,30 @@
 pt:
   views:
     dashboard:
+      gems:
+        heading: "Dashboard » Joias"
+        icon: "Joia"
+        balance:
+          unlimited: "Você tem joias ilimitadas para dar"
+          leader:
+            zero: "Você não tem mais joias para dar hoje"
+            one: "Você tem 1 joia para dar hoje"
+            other: "Você tem %{count} joias para dar hoje"
+          earned:
+            zero: "Você não tem joias para dar no momento"
+            one: "Você tem 1 joia para dar"
+            other: "Você tem %{count} joias para dar"
+        explainer:
+          earned: "Cada vez que alguém escolhe um dos seus posts ou comentários como joia, você ganha uma joia para passar adiante. Joias são raras, então guarde as suas para um post ou comentário que te ensinou algo, começou uma ótima discussão ou melhorou seu dia. Para dar uma, selecione o ícone de joia."
+          leader: "Como líder da comunidade, seu limite de joias é renovado regularmente. Guarde suas joias para posts e comentários que ensinam algo, começam uma ótima discussão ou melhoram o dia de alguém."
+        give_cta: "Encontrar algo para dar uma joia"
+        curation_cta: "Abrir o painel de curadoria"
+        sections:
+          label: "Joias"
+          received: "Recebidas"
+          given: "Dadas"
+          received_empty: "Nenhum dos seus posts ou comentários foi escolhido como joia ainda."
+          given_empty: "Você ainda não deu nenhuma joia."
       meta:
         title: Painel - %{site}
       heading: Painel
@@ -26,6 +50,7 @@ pt:
         following_users: Usuários seguidos
         following_orgs: Organizações seguidas
         following_pods: Podcasts seguidos
+        gems: "Joias"
         hidden_tags: Tags ocultas
         listings: Anúncios
         analytics: Analytics

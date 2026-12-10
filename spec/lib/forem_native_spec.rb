@@ -881,7 +881,10 @@ RSpec.describe ForemNative do
   describe ".escape_liquid_tags_in_codeblock" do
     let(:legacy_escape_liquid_tags_in_codeblock) do
       lambda do |content|
-        content.gsub(/([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2|`{2}.+?`{2}|`{1}.+?`{1}/m) do |codeblock|
+        boundary = /(?:\r\n|\r(?!\n)|\n)(?>(?:[ ]{0,3}>[ \t]?)*)(?:[ \t]*+(?:\r|\n)|[ ]{0,3}(?:`{3,}|~{3,}))/
+        span_char = /(?:(?!#{boundary}).)/m
+        regex = /([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2|`{2}#{span_char}+?`{2}|`{1}#{span_char}+?`{1}/m
+        content.gsub(regex) do |codeblock|
           codeblock.gsub!("{% endraw %}", "{----% endraw %----}")
           codeblock.gsub!("{% raw %}", "{----% raw %----}")
           if codeblock.match?(/[[:space:]]*`{3,}/)
@@ -902,7 +905,15 @@ RSpec.describe ForemNative do
         "a\n```js\n{{ x }}\n```\nb", "```\r\ncode\r\n```\r\n", " 　 ```x```", "​```x```",
         "᠎```x```", "﻿`x`", "`é` and `日本` 🚀", "`\n`", "{% raw %}`{% raw %}x{% endraw %}`",
         "```\n{% raw %}some text{% endraw %}\n```", "``{% raw %}some text{% endraw %}``", "`{% endraw %}`",
-        "`{% raw {% raw %}%}`", "~~~\n{% endraw %}{% raw %}\n~~~", "#{' ' * 500}```x", "~~~~#{" 　~~ x\t" * 50}"
+        "`{% raw {% raw %}%}`", "~~~\n{% endraw %}{% raw %}\n~~~", "#{' ' * 500}```x", "~~~~#{" 　~~ x\t" * 50}",
+        "a ` b\n\n```go\nx\n```\n", "a ` b\n \t\n`c`", "a ``b\r\n\r\nc`` d", "a `b\nc` d", "``a`\n\nb`",
+        "`a\n b`", "a `\n\n`", "`\n\n\n`", "a ` b\r\r`c`", "a ` b\r \t\r`c`", "a ` b\n\r`c`", "a ` b\r \n`c`",
+        "a `b\r\nc` d", "a `b\rc` d", "a ` b\n```go\nx\n```\n", "a ` b\n   ```go\nx\n   ```\n",
+        "a ` b\n    ```go\nx\n    ```\n", "a ` b\n\t```go\nx\n\t```\n", "a ` b\n~~~go\nx\n~~~\n",
+        "> a ` b\n>\n> `c`", "> > a ` b\n> > \t\n> > `c`", "> a `b\n> c` d", "> a ` b\n> ```go\n> x\n> ```\n",
+        "> a ` b\n>    ```go\n> x\n>    ```\n", "> a ` b\n>     ```go\n> x\n>     ```\n",
+        "> a ` b\n>\t```go\n> x\n>\t```\n", "a `foo\n    >\nbar` b", "a ` b\n## Heading\n```go\nx\n```\n",
+        "a ` b\n---\n```go\nx\n```\n", "``a`\n```go\nx\n```\n", "a `` b\n```go\nx\n```\n"
       ]
     end
 
@@ -917,12 +928,26 @@ RSpec.describe ForemNative do
     it "declines non-UTF-8, String subclasses, and invalid byte sequences so the parser keeps Ruby semantics" do
       input = "a `{% raw %}` b"
       expected = "a {% raw %}`{----% raw %----}`{% endraw %} b"
+      # A stray backtick before a blank line or fence opener must not pair on the Ruby fallback either.
+      stray = "a ` b\n\n`{% raw %}` c"
+      stray_expected = "a ` b\n\n{% raw %}`{----% raw %----}`{% endraw %} c"
+      stray_cr = "a ` b\r\r`{% raw %}` c"
+      stray_cr_expected = "a ` b\r\r{% raw %}`{----% raw %----}`{% endraw %} c"
+      stray_fence = "a ` b\n```go\n{% raw %}\n```\n"
+      stray_fence_expected = "a ` b\n{% raw %}\n\n```go\n{----% raw %----}\n```\n{% endraw %}\n\n"
 
-      [input.b, input.dup.force_encoding(Encoding::US_ASCII), ActiveSupport::SafeBuffer.new(input)].each do |other|
-        expect(described_class.escape_liquid_tags_in_codeblock(other)).to be_nil
-        result = parser.escape_liquid_tags_in_codeblock(other)
-        expect(result).to eq(expected)
-        expect(result.encoding).to eq(other.encoding)
+      {
+        input => expected,
+        stray => stray_expected,
+        stray_cr => stray_cr_expected,
+        stray_fence => stray_fence_expected
+      }.each do |sample, sample_expected|
+        [sample.b, sample.dup.force_encoding(Encoding::US_ASCII), ActiveSupport::SafeBuffer.new(sample)].each do |other|
+          expect(described_class.escape_liquid_tags_in_codeblock(other)).to be_nil
+          result = parser.escape_liquid_tags_in_codeblock(other)
+          expect(result).to eq(sample_expected)
+          expect(result.encoding).to eq(other.encoding)
+        end
       end
 
       expect(ForemNative::Native.escape_liquid_tags_in_codeblock("#{input}\xFF")).to be_nil
@@ -944,9 +969,10 @@ RSpec.describe ForemNative do
 
     it "passes differential equivalence across 1,000 generated code-heavy Markdown inputs" do
       rng = Random.new(424_242)
-      tokens = ["`", "``", "```", "````", "`````", "~", "~~", "~~~", "~~~~", " ", "  ", "\t", "\n", "\r\n", " ",
-                "　", " ", "​", "\u0085", "word", "x", "é", "🚀", "日本", "{% raw %}", "{% endraw %}",
-                "{%", "%}", "{{ x }}", "{% tag %}", "```ruby\n", "~~~js\n", "\\", "|", "#"]
+      tokens = ["`", "``", "```", "````", "`````", "~", "~~", "~~~", "~~~~", " ", "  ", "   ", "    ", "\t",
+                "\n", "\r\n", "\r", "\r\r", "\n\r", " ", "　", " ", "​", "\u0085", "word", "x", "é", "🚀", "日本",
+                "{% raw %}", "{% endraw %}", "{%", "%}", "{{ x }}", "{% tag %}", "```ruby\n", "~~~js\n",
+                "\\", "|", "#", ">", "> ", "   >", "    >", ">\n", "\n\n", "\n \n"]
 
       1_000.times do |iteration|
         sample = Array.new(rng.rand(1..40)) { tokens.sample(random: rng) }.join
@@ -4003,6 +4029,10 @@ RSpec.describe ForemNative do
           "<code>\nconst x = 1;\n</code>\n",
           "```ruby\n{% raw %}\nputs 'hi' \\|\n{% endraw %}\n```\n",
           "``inline {% what %} code`` and `single {% tag %}`\n",
+          "stray ` backtick\n\n```go\nfmt.Println(\"{{ hi }}\")\n```\n",
+          "stray ` before fence\n```go\nfmt.Println(\"{{ hi }}\")\n```\n",
+          "> stray ` in quote\n>\n> ```go\n> x\n> ```\n",
+          "stray ` cr\r\r`ok`\r",
           "~~~js\nconst s = \"src='data\";\n~~~\n",
           "src='data:text/html;base64,xxx'\n",
           "data:text/html,alert(1)\n",
@@ -16728,6 +16758,771 @@ RSpec.describe ForemNative do
         actual = described_class.sanitize_comment_email(html)
         resolved = actual.nil? ? expected : actual
         expect(resolved).to eq(expected), "sanitize_comment_email mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_match_user_agent" do
+    let(:substring_tokens) do
+      %w[
+        gptbot chatgpt-user oai-searchbot oai-adsbot claudebot claude-user claude-searchbot
+        claude-web claude-code anthropic-ai perplexitybot perplexity-user google-cloudvertexbot
+        google-agent google-notebooklm google-gemininotebook googleagent-urlcontext
+        gemini-deep-research google-read-aloud meta-externalagent meta-externalads meta-webindexer
+        amazonbot amzn-searchbot azureai-searchbot mistralai-user cohere-ai
+        cohere-training-data-crawler exasearchbot exauser duckassistbot duckduckbot bytespider
+        tiktokspider yandexaccessibilitybot yandexadditional yandexmetrika yandexbot shapbot
+        shap-user ai2bot manus-user iaskspider crawl4ai brightbot aranet-searchbot hanaleibot
+        kunatocrawler petalbot rednote-websearch-bot qwantbot ccbot diffbot exabot timpibot
+        youbot linkupbot keenable-user isonai-user
+      ] + ["kangaroo bot", "yahoo! slurp"]
+    end
+
+    let(:substring_regex) do
+      sorted = substring_tokens.sort_by { |t| [-t.length, t] }
+      Regexp.new("(#{sorted.map { |t| Regexp.escape(t) }.join('|')})", Regexp::IGNORECASE)
+    end
+
+    let(:legacy_match) do
+      lambda do |ua|
+        return if ua.nil? || ua.strip.empty?
+        return "google-gemini-app" if ua.casecmp?("Google")
+
+        match = substring_regex.match(ua)
+        match ? match[1].downcase : nil
+      end
+    end
+
+    it "matches exact Google, non-matches, and defers non-ASCII or non-String inputs", :aggregate_failures do
+      expect(described_class.agent_pages_match_user_agent("Google")).to eq("google-gemini-app")
+      expect(described_class.agent_pages_match_user_agent("gOoGlE")).to eq("google-gemini-app")
+      expect(described_class.agent_pages_match_user_agent("")).to be(false)
+      expect(described_class.agent_pages_match_user_agent("   \t\n")).to be(false)
+      expect(
+        described_class.agent_pages_match_user_agent("Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36"),
+      ).to be(false)
+      expect(described_class.agent_pages_match_user_agent("Mozilla/5.0 Kangaroo")).to be_nil
+      expect(described_class.agent_pages_match_user_agent(nil)).to be_nil
+      expect(described_class.agent_pages_match_user_agent(123)).to be_nil
+    end
+
+    it "matches all 61 built-in substring agent tokens" do
+      substring_tokens.each do |tok|
+        ua = "Mozilla/5.0 (compatible; #{tok.upcase}/1.0; +https://example.com)"
+        expect(described_class.agent_pages_match_user_agent(ua)).to eq(tok)
+      end
+    end
+
+    it "matches legacy Onigmo regex across 1,000 randomized User-Agent strings" do
+      rng = Random.new(424_266)
+      browsers = [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+        "curl/8.7.1",
+        "Google",
+        "google",
+        "GOOGLE ",
+      ]
+      1_000.times do |i|
+        ua = case rng.rand(5)
+             when 0
+               browsers.sample(random: rng)
+             when 1
+               tok = substring_tokens.sample(random: rng)
+               cased = tok.chars.map { |c| rng.rand(2).zero? ? c.upcase : c }.join
+               "#{browsers.sample(random: rng)} #{cased}/2.0"
+             when 2
+               t1 = substring_tokens.sample(random: rng)
+               t2 = substring_tokens.sample(random: rng)
+               "Prefix #{t1} middle #{t2.upcase} suffix"
+             when 3
+               "Mozilla/5.0 #{Array.new(rng.rand(1..6)) { ('a'..'z').to_a.sample(random: rng) }.join}"
+             else
+               "CustomBot/#{rng.rand(1..9)}.#{rng.rand(0..9)} (compatible; #{substring_tokens.sample(random: rng)})"
+             end
+
+        expected = legacy_match.call(ua)
+        actual = described_class.agent_pages_match_user_agent(ua)
+        resolved = actual == false ? nil : actual
+        expect(resolved).to eq(expected), "agent_pages_match_user_agent mismatch on iter #{i}: #{ua.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_sanitize_ad_html" do
+    let(:allowed_tags) do
+      %w[
+        p br a strong b em i u s del code pre ul ol li blockquote
+        h1 h2 h3 h4 h5 h6 hr span div img figure figcaption small sup sub
+        table thead tbody tr th td
+      ]
+    end
+    let(:allowed_attrs) { %w[href src alt title rel target width height] }
+    let(:sanitizer) { Rails::HTML5::SafeListSanitizer.new }
+    let(:scrubber) do
+      Rails::HTML::PermitScrubber.new.tap do |s|
+        s.tags = allowed_tags
+        s.attributes = allowed_attrs
+      end
+    end
+
+    let(:legacy_sanitize_ad_html) do
+      lambda do |html|
+        cleaned = sanitizer.sanitize(html.to_s, scrubber: scrubber).to_s
+        next cleaned.strip unless cleaned.include?("href") || cleaned.include?("src") || cleaned.include?("<pre")
+
+        frag = Nokogiri::HTML5.fragment(cleaned)
+        url_attrs = %w[href src]
+        frag.css("*").each do |node|
+          url_attrs.each do |attr_name|
+            attr = node.attribute(attr_name)
+            next unless attr
+
+            normalized = attr.value.to_s.gsub(/[\x00-\x1F\x7F]+/, "").strip
+            allowed = attr_name == "href" ? %w[http https mailto] : %w[http https]
+            safe = begin
+              if normalized.empty? || normalized.start_with?("//")
+                false
+              else
+                uri = URI.parse(normalized)
+                uri.scheme.nil? || allowed.include?(uri.scheme.downcase)
+              end
+            rescue URI::Error
+              false
+            end
+            attr.remove unless safe
+          end
+        end
+        frag.to_html.strip
+      end
+    end
+
+    it "sanitizes common ad HTML on the fast path and defers <pre> / unsafe schemes cleanly", :aggregate_failures do
+      fast_cases = [
+        "<p><strong>Plain Sponsor</strong></p>",
+        '  <p><a href="https://partner.example.com/offer?bb=7" onclick="evil()">Safe HTTPS</a></p>  ',
+        '<p><a href="/offers/7?bb=7#top">Rel</a> <a href="//evil.example.com/phish">ProtoRel</a></p>',
+        '<img src="mailto:hello@example.com" alt="no"><img src="https://cdn.example.com/logo.png" alt="ok">',
+        '<figure><img src="https://cdn.example.com/hero.png" width="300" height="200">' \
+        '<figcaption>Cap</figcaption></figure>',
+      ]
+      fast_cases.each do |html|
+        actual = described_class.agent_pages_sanitize_ad_html(html)
+        expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
+        expect(actual).to eq(legacy_sanitize_ad_html.call(html))
+      end
+
+      deferred_cases = [
+        "<pre>\n\nX</pre>",
+        '<a href="javascript:alert(1)">XSS</a>',
+        "<script>alert(1)</script><p>ok</p>",
+        '<a href="ftp://evil.example/file">FTP</a>',
+        '<a href="tel:+15551234567">Tel</a>',
+        '<a href="http://example.com/a#b#c">MultiHash</a>',
+        '<a href="/a#b#c">RelMultiHash</a>',
+        '<a href="mailto:hello@example.com">ValidMailto</a>',
+        '<a href="mailto:">EmptyMailto</a>',
+        '<a href="mailto:foo/bar">BadMailtoSlash</a>',
+        '<a href="mailto:foo@bar@baz">BadMailtoDoubleAt</a>',
+        '<a href="http:relative">OpaqueHttp</a>',
+      ]
+      deferred_cases.each do |html|
+        expect(described_class.agent_pages_sanitize_ad_html(html)).to be_nil, "expected nil for #{html.inspect}"
+      end
+      expect(described_class.agent_pages_sanitize_ad_html(nil)).to be_nil
+    end
+
+    it "matches legacy Loofah + Nokogiri::HTML5 ad sanitizer across 1,000 randomized fragments" do
+      rng = Random.new(424_267)
+      chunks = [
+        "<p>Try <strong>Forem Cloud</strong> today!</p>",
+        '<p><a href="https://partner.example.com/offer?bb=7&amp;ref=dev" target="_blank" ' \
+        'rel="noopener">Learn more</a></p>',
+        '<p><a href="mailto:hello@example.com" onclick="evil()">Email us</a></p>',
+        '<p><a href="/offers/7?bb=7">Relative link</a></p>',
+        '<p><a href="//evil.example.com/phish">Protocol relative</a></p>',
+        '<p><a href="javascript:alert(1)">Bad JS</a></p>',
+        '<p><a href="ftp://evil.example/file">FTP link</a></p>',
+        '<p><a href="tel:+15551234567">Tel link</a></p>',
+        '<p><a href="http://example.com/a#b#c">Multi hash</a></p>',
+        '<p><a href="mailto:foo/bar">Malformed mailto</a></p>',
+        '<p><img src="https://cdn.example.com/logo.png" alt="Logo" width="120" height="40"></p>',
+        '<p><img src="mailto:bad@example.com" alt="Bad src"></p>',
+        '<p><img src="data:image/svg+xml;base64,PHN2Zz4=" alt="Data URI"></p>',
+        "<script>alert(1)</script>",
+        "<svg onload=\"alert(1)\"></svg>",
+        "<pre>\n\nCode</pre>",
+        "<ul><li>Item <em>one</em></li><li>Item <code>two</code></li></ul>",
+        "  <div><small>Sponsored &amp; verified</small></div>  ",
+      ]
+
+      1_000.times do |i|
+        html = Array.new(rng.rand(1..5)) { chunks.sample(random: rng) }.join("\n")
+        expected = legacy_sanitize_ad_html.call(html)
+        actual = described_class.agent_pages_sanitize_ad_html(html)
+        resolved = actual.nil? ? expected : actual
+        expect(resolved).to eq(expected), "agent_pages_sanitize_ad_html mismatch on iter #{i}: #{html.inspect}"
+      end
+    end
+  end
+
+  describe ".agent_pages_render_slim_html_document" do
+    let(:legacy_render_doc) do
+      lambda do |payload|
+        locale, title, canonical_url, description, preview, tags, author, pub_iso, pub_date,
+          body_html, ad_fragment, target_paragraph, comments_html, footer_html = payload
+
+        esc = ->(v) { ERB::Util.html_escape(v.to_s) }
+        final_body = if ad_fragment && !ad_fragment.strip.empty?
+                       if body_html.strip.empty? || target_paragraph <= 0
+                         "#{ad_fragment}\n#{body_html}"
+                       else
+                         described_class.agent_pages_insert_html_ad(body_html, ad_fragment, target_paragraph)
+                       end
+                     else
+                       body_html
+                     end
+
+        canonical_tag = if canonical_url && !canonical_url.strip.empty?
+                          %(<link rel="canonical" href="#{esc.call(canonical_url)}">\n)
+                        else
+                          ""
+                        end
+        desc_tag = if description && !description.strip.empty?
+                     %(<meta name="description" content="#{esc.call(description)}">\n)
+                   else
+                     ""
+                   end
+        robots_tag = preview ? %(<meta name="robots" content="noindex, nofollow">\n) : ""
+        tags_tag = tags.any? ? %(<meta name="keywords" content="#{esc.call(tags.join(', '))}">\n) : ""
+
+        meta_items = []
+        meta_items << "By #{esc.call(author)}" if author && !author.strip.empty?
+        if pub_iso && !pub_iso.strip.empty?
+          meta_items << %(<time datetime="#{esc.call(pub_iso)}">#{esc.call(pub_date)}</time>)
+        end
+        meta_items << "Tags: #{esc.call(tags.map { |t| "##{t}" }.join(', '))}" if tags.any?
+        meta_html = meta_items.empty? ? "" : "<p>#{meta_items.join(' · ')}</p>\n"
+
+        comments_sec = if comments_html.strip.empty?
+                         ""
+                       else
+                         "<section aria-label=\"Discussion\">\n#{comments_html}\n</section>\n"
+                       end
+        footer_sec = footer_html.strip.empty? ? "" : "<footer>\n#{footer_html}\n</footer>\n"
+
+        <<~HTML
+          <!DOCTYPE html>
+          <html lang="#{esc.call(locale)}">
+          <head>
+          <meta charset="utf-8">
+          <title>#{esc.call(title)}</title>
+          #{canonical_tag}#{desc_tag}#{robots_tag}#{tags_tag}</head>
+          <body>
+          <main>
+          <article>
+          <header>
+          <h1>#{esc.call(title)}</h1>
+          #{meta_html}</header>
+          #{final_body}
+          </article>
+          #{comments_sec}#{footer_sec}</main>
+          </body>
+          </html>
+        HTML
+      end
+    end
+
+    it "matches legacy SlimHtmlRenderer document assembly across 1,000 randomized documents" do
+      rng = Random.new(424_268)
+      locales = ["en", "fr", "pt-BR", "en&x"]
+      titles = ["Simple Title", "A & B <Test> \"Quoted\" O'Reilly", "Unicode 🚀 日本語"]
+      urls = [nil, "", "https://dev.to/author/post?a=1&b=2"]
+      descs = [nil, "   ", "Short description with <tags> & \"quotes\""]
+      tag_sets = [[], %w[ruby], %w[rust web a&b]]
+      authors = [nil, "", "Ada O'Lovelace & Friends"]
+      pubs = [[nil, nil], ["2026-05-01T12:00:00Z", "2026-05-01"]]
+      bodies = ["", "<p>Only one.</p>", "<p>First.</p>\n<p>Second.</p>\n<p>Third.</p>"]
+      ads = [nil, "", "<aside data-forem-agent-ad=\"true\">\n<p>Sponsor</p>\n</aside>"]
+      comments = ["", "<p>Great post!</p>"]
+      footers = ["", "<p>Footer link</p>"]
+
+      1_000.times do |i|
+        pub_iso, pub_date = pubs.sample(random: rng)
+        payload = [
+          locales.sample(random: rng),
+          titles.sample(random: rng),
+          urls.sample(random: rng),
+          descs.sample(random: rng),
+          rng.rand(2).zero?,
+          tag_sets.sample(random: rng),
+          authors.sample(random: rng),
+          pub_iso,
+          pub_date,
+          bodies.sample(random: rng),
+          ads.sample(random: rng),
+          rng.rand(0..4),
+          comments.sample(random: rng),
+          footers.sample(random: rng),
+        ]
+
+        expected = legacy_render_doc.call(payload)
+        actual = described_class.agent_pages_render_slim_html_document(payload)
+        expect(actual).to eq(expected), "agent_pages_render_slim_html_document mismatch on iter #{i}"
+      end
+    end
+  end
+
+  describe ".embed_html_clean_raw_string" do
+    it "strips NUL bytes and leading UTF-8 BOM, returning the same object when already clean", :aggregate_failures do
+      clean = "<p>Hello 🚀</p>"
+      result = described_class.embed_html_clean_raw_string(clean)
+      expect(result).to eq(clean)
+      expect(result.object_id).to eq(clean.object_id)
+
+      dirty = "\uFEFF<p>He\x00llo</p>\uFEFF"
+      expect(described_class.embed_html_clean_raw_string(dirty)).to eq("<p>Hello</p>\uFEFF")
+      expect(described_class.embed_html_clean_raw_string(nil)).to be_nil
+      expect(described_class.embed_html_clean_raw_string(+"abc".b)).to be_nil
+    end
+
+    it "matches Ruby cleanup across 1,000 randomized UTF-8 strings" do
+      rng = Random.new(424_272)
+      fragments = ["\uFEFF", "\x00", " ", "<p>世界</p>", "🚀", ""]
+      1_000.times do
+        raw = Array.new(rng.rand(0..12)) { fragments.sample(random: rng) }.join
+        expect(described_class.embed_html_clean_raw_string(raw)).to eq(raw.delete("\x00").delete_prefix("\uFEFF"))
+      end
+    end
+
+    it "defers bytes that do not match their declared encoding" do
+      raw = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      expect(described_class.embed_html_clean_raw_string(raw)).to be_nil
+    end
+
+    it "preserves US-ASCII when the cleaned string changes" do
+      raw = "a\0b".encode(Encoding::US_ASCII)
+      expect(described_class.embed_html_clean_raw_string(raw).encoding).to eq(Encoding::US_ASCII)
+    end
+  end
+
+  describe ".embed_html_validate_complexity" do
+    let(:legacy_validate_complexity) do
+      lambda do |raw_html, max_depth:, max_nodes:|
+        cleaned = raw_html.to_s.delete("\x00").delete_prefix("\uFEFF")
+        doc = begin
+          Nokogiri::HTML5.parse(cleaned, max_tree_depth: max_depth, max_errors: -1)
+        rescue ArgumentError
+          nil
+        end
+        return :too_deep if doc.nil?
+        return :too_many_nodes if doc.xpath("count(//*)").to_i > max_nodes
+
+        :ok
+      end
+    end
+
+    it "handles edge cases, complexity limits, and defers to nil on ambiguous HTML5", :aggregate_failures do
+      expect(described_class.embed_html_validate_complexity("", max_depth: 256, max_nodes: 15_000)).to eq(:ok)
+      deep = "#{'<div>' * 255}deep#{'</div>' * 255}"
+      expect(described_class.embed_html_validate_complexity(deep, max_depth: 256, max_nodes: 15_000))
+        .to eq(:too_deep)
+      ok_depth = "#{'<div>' * 254}ok#{'</div>' * 254}"
+      expect(described_class.embed_html_validate_complexity(ok_depth, max_depth: 256, max_nodes: 15_000))
+        .to eq(:ok)
+      void_at_limit = "#{'<div>' * 254}<img>#{'</div>' * 254}"
+      expect(described_class.embed_html_validate_complexity(void_at_limit, max_depth: 256, max_nodes: 15_000))
+        .to eq(legacy_validate_complexity.call(void_at_limit, max_depth: 256, max_nodes: 15_000))
+      many = "<div><span>1</span><span>2</span><span>3</span></div>"
+      expect(described_class.embed_html_validate_complexity(many, max_depth: 256, max_nodes: 5))
+        .to eq(:too_many_nodes)
+
+      # Out-of-domain HTML5 constructs defer cleanly to Nokogiri::HTML5
+      expect(described_class.embed_html_validate_complexity("<div><p>unclosed", max_depth: 256, max_nodes: 15_000))
+        .to be_nil
+      expect(described_class.embed_html_validate_complexity("<table><tr><td>x</td></tr></table>",
+                                                            max_depth: 256, max_nodes: 15_000)).to be_nil
+      expect(described_class.embed_html_validate_complexity("<svg><circle/></svg>", max_depth: 256, max_nodes: 15_000))
+        .to be_nil
+      expect(described_class.embed_html_validate_complexity("<p><span><p>x</p></span></p>",
+                                                            max_depth: 256, max_nodes: 15_000)).to be_nil
+    end
+
+    it "defers bytes that do not match their declared encoding" do
+      html = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      expect(described_class.embed_html_validate_complexity(html, max_depth: 256, max_nodes: 15_000)).to be_nil
+    end
+
+    it "defers depth and node limits outside the signed 64-bit range", :aggregate_failures do
+      html = "<p>Embed</p>"
+      expect(described_class.embed_html_validate_complexity(html, max_depth: 2**63, max_nodes: 5)).to be_nil
+      expect(described_class.embed_html_validate_complexity(html, max_depth: 256, max_nodes: 2**63)).to be_nil
+    end
+
+    it "matches Nokogiri::HTML5 complexity validation across 1,000 randomized documents" do
+      rng = Random.new(424_270)
+      tags = %w[div section article p span header footer main a strong em]
+      voids = ["<br>", "<hr>", '<img src="a.png">', '<input type="text">']
+
+      1_000.times do |i|
+        parts = []
+        depth = rng.rand(0..8)
+        opened = []
+        depth.times do
+          t = tags.sample(random: rng)
+          t = "span" if opened.include?("p") && %w[div section article p header footer main].include?(t)
+          t = "span" if opened.include?("a") && t == "a"
+          parts << "<#{t}>"
+          opened << t
+        end
+        rng.rand(0..5).times do
+          v = voids.sample(random: rng)
+          v = "<br>" if opened.include?("p") && v == "<hr>"
+          parts << (rng.rand(2).zero? ? v : "text #{i}")
+        end
+        opened.reverse_each { |t| parts << "</#{t}>" }
+        html = parts.join
+
+        max_depth = rng.rand(4..14)
+        max_nodes = rng.rand(4..20)
+        actual = described_class.embed_html_validate_complexity(html, max_depth: max_depth, max_nodes: max_nodes)
+        expected = legacy_validate_complexity.call(html, max_depth: max_depth, max_nodes: max_nodes)
+        expect(actual).to eq(expected), "validate_complexity mismatch on iter #{i}: html=#{html.inspect}"
+      end
+    end
+  end
+
+  describe ".embed_html_sanitize_and_wrap" do
+    let(:dangerous_elements) { %w[base iframe frame frameset portal object embed applet] }
+    let(:dangerous_meta_http_equiv) do
+      %w[refresh set-cookie content-security-policy x-frame-options location window-target]
+    end
+    let(:disallowed_meta_names) { %w[referrer viewport] }
+    let(:disallowed_form_targets) { %w[_top _parent] }
+    let(:disallowed_link_rels) { %w[dns-prefetch preconnect prefetch prerender] }
+    let(:unsafe_uri_re) { /\A[\x00-\x20]*(?:javascript|vbscript|data|file):/i }
+    let(:allowed_link_schemes) { %w[http https mailto] }
+
+    let(:legacy_sanitize_and_wrap) do
+      lambda do |raw_html, csp_content:, base_css:, guard_bootstrap_js:, max_depth:, max_nodes:|
+        cleaned = raw_html.to_s.delete("\x00").delete_prefix("\uFEFF")
+        source_doc = begin
+          Nokogiri::HTML5.parse(cleaned, max_tree_depth: max_depth, max_errors: -1)
+        rescue ArgumentError
+          nil
+        end
+        return :too_complex if source_doc.nil?
+        return :too_complex if source_doc.xpath("count(//*)").to_i > max_nodes
+
+        source_doc.css(dangerous_elements.join(", ")).each(&:remove)
+        source_doc.css("meta").each do |meta|
+          equiv = meta["http-equiv"].to_s.strip.downcase
+          name = meta["name"].to_s.strip.downcase
+          meta.remove if dangerous_meta_http_equiv.include?(equiv) ||
+            disallowed_meta_names.include?(name) || meta.key?("charset")
+        end
+        source_doc.css("link").each do |link|
+          rels = link["rel"].to_s.downcase.split(/\s+/)
+          if (rels & disallowed_link_rels).any? || link["href"].to_s.match?(unsafe_uri_re)
+            link.remove
+          end
+        end
+        source_doc.css("[autofocus]").each { |n| n.remove_attribute("autofocus") }
+        source_doc.css("a[ping], area[ping]").each { |n| n.remove_attribute("ping") }
+        source_doc.css("button[formaction], input[formaction]").each { |n| n.remove_attribute("formaction") }
+        source_doc.css("form").each do |form|
+          form.remove_attribute("action") if form["action"].to_s.match?(unsafe_uri_re)
+          form.remove_attribute("target") if disallowed_form_targets.include?(form["target"].to_s.strip.downcase)
+        end
+        source_doc.css("a[href], area[href]").each do |link|
+          href = link["href"].to_s.strip
+          next if href.blank? || href.start_with?("#")
+
+          normalized = href.gsub(/[\x00-\x20]+/, "").downcase
+          scheme_match = /\A([a-z][a-z0-9+.\-]*):/.match(normalized)
+          unsafe_explicit = scheme_match && allowed_link_schemes.exclude?(scheme_match[1])
+          if normalized.match?(unsafe_uri_re) || unsafe_explicit
+            link.remove_attribute("href")
+            next
+          end
+
+          link["target"] = "_blank"
+          existing_rel = link["rel"].to_s.split(/\s+/).compact_blank
+          link["rel"] = (existing_rel | %w[noopener noreferrer]).join(" ")
+        end
+        source_doc.css("img").each do |img|
+          img["loading"] = "lazy" if img["loading"].blank?
+          img["decoding"] = "async" if img["decoding"].blank?
+        end
+        source_doc.css("audio[autoplay], video[autoplay]").each { |m| m.remove_attribute("autoplay") }
+
+        out_doc = Nokogiri::HTML5::Document.new
+        html_node = out_doc.create_element("html")
+        source_doc.at_css("html")&.attribute_nodes&.each do |attr|
+          lname = attr.name.downcase
+          next if lname.start_with?("data-forem-") || lname == "autofocus"
+
+          html_node[attr.name] = attr.value
+        end
+        html_node["data-forem-embed"] = "1"
+        html_node["data-forem-theme"] = "light"
+        out_doc.add_child(html_node)
+
+        head_node = out_doc.create_element("head")
+        html_node.add_child(head_node)
+        head_node.add_child(out_doc.create_element("meta", charset: "utf-8"))
+        head_node.add_child(out_doc.create_element("meta", name: "viewport",
+                                                           content: "width=device-width, initial-scale=1"))
+        head_node.add_child(out_doc.create_element("meta", "name" => "referrer", "content" => "no-referrer",
+                                                           "data-forem-wrapper-meta" => "1"))
+        head_node.add_child(out_doc.create_element("meta", "http-equiv" => "Content-Security-Policy",
+                                                           "content" => csp_content,
+                                                           "data-forem-wrapper-meta" => "1"))
+        style = out_doc.create_element("style", "data-forem-wrapper-style" => "1")
+        style.content = base_css
+        head_node.add_child(style)
+        script = out_doc.create_element("script", "data-forem-wrapper-script" => "1")
+        script.content = guard_bootstrap_js
+        head_node.add_child(script)
+        source_doc.at_css("head")&.children&.each { |c| head_node.add_child(c.dup) }
+
+        body_node = out_doc.create_element("body")
+        source_body = source_doc.at_css("body")
+        source_body&.attribute_nodes&.each do |attr|
+          lname = attr.name.downcase
+          next if lname.start_with?("data-forem-") || lname == "autofocus"
+
+          body_node[attr.name] = attr.value
+        end
+        source_body&.children&.each { |c| body_node.add_child(c.dup) }
+        html_node.add_child(body_node)
+
+        html_output = out_doc.to_html
+        html_output.start_with?("<!DOCTYPE html>") ? html_output : "<!DOCTYPE html>#{html_output}"
+      end
+    end
+
+    it "matches the wrapper for Unicode whitespace in HTML attributes", :aggregate_failures do
+      html = <<~HTML
+        <meta name="\u00A0viewport">
+        <meta http-equiv="\u3000refresh">
+        <link rel="author\u00A0preconnect" href="https://example.com">
+        <a href="\u00A0#top" rel="author\u00A0next \u3000">Top</a>
+        <form target="\u3000_parent"><button>Submit</button></form>
+        <img loading="\u00A0" decoding="\u3000" src="icon.png">
+      HTML
+      wrapper = Pages::EmbedHtmlWrapper.new(html, blocked_hosts: [], local_http: false)
+
+      actual = described_class.embed_html_sanitize_and_wrap(
+        html,
+        csp_content: Pages::EmbedHtmlWrapper.meta_csp_content(local_http: false),
+        base_css: Pages::EmbedHtmlWrapper::BASE_WRAPPER_CSS,
+        guard_bootstrap_js: wrapper.__send__(:build_guard_bootstrap_js),
+        max_depth: 256,
+        max_nodes: 15_000,
+      )
+
+      expect(actual).to eq(wrapper.__send__(:legacy_call))
+      expect(Nokogiri::HTML5.parse(actual).at_css("a")["target"]).to eq("_blank")
+    end
+
+    it "matches Nokogiri serialization of leading newlines in pre and textarea" do
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      %w[pre textarea].product(["\n", "\n\n", "\r\n\r\n"]).each do |tag, newlines|
+        html = "<#{tag}>#{newlines}line</#{tag}>"
+        expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+          .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+      end
+    end
+
+    it "defers content and wrapper options that do not match their declared encoding", :aggregate_failures do
+      invalid = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      html = "<p>Embed</p>"
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      expect(described_class.embed_html_sanitize_and_wrap(invalid, **opts)).to be_nil
+      %i[csp_content base_css guard_bootstrap_js].each do |option|
+        expect(described_class.embed_html_sanitize_and_wrap(html, **opts.merge(option => invalid))).to be_nil
+      end
+    end
+
+    it "keeps implicit head whitespace when an explicit body follows" do
+      html = "<style>p { color: blue }</style> \n<body>hello</body>"
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+        .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+    end
+
+    it "consumes the same leading BOMs as the wrapper's Nokogiri parser" do
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      (1..3).each do |bom_count|
+        html = "#{"\uFEFF" * bom_count}<title>Widget</title><p>Embed</p>"
+        expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+          .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+      end
+    end
+
+    it "preserves order while removing duplicates from long rel attributes" do
+      rel = (0...30_000).map { |i| i.to_s(36) }.join(" ")
+      html = %(<a href="/workshops" rel="#{rel} 0 noopener 1">Workshops</a>)
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts))
+        .to eq(legacy_sanitize_and_wrap.call(html, **opts))
+    end
+
+    it "defers depth and node limits outside the signed 64-bit range", :aggregate_failures do
+      html = "<p>Embed</p>"
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts.merge(max_depth: 2**63))).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap(html, **opts.merge(max_nodes: 2**63))).to be_nil
+    end
+
+    it "defers to nil on out-of-domain HTML5 inputs (entities in href, unclosed tags, svg, tables)",
+       :aggregate_failures do
+      opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
+               max_depth: 256, max_nodes: 15_000 }
+      expect(described_class.embed_html_sanitize_and_wrap('<a href="&#106;avascript:alert(1)">x</a>', **opts))
+        .to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<div><p>unclosed", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<svg><rect/></svg>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<table><tr><td>a</td></tr></table>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<a href="a" href="b">dup</a>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<ul><li>1<li>2</ul>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<form><form></form></form>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<div><!--><img src="x"><!-- --></div>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<div><frame><p>Keep</p></frame></div>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<textarea>Draft</textarea/><p>Keep</p></textarea>", **opts))
+        .to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("#{'<h1>' * 255}x#{'</h1>' * 255}", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("#{'<button>' * 255}x#{'</button>' * 255}", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<p><center>x</center></p>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<p>a</p><head><img src="x"></head>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<head><div>hi</div></head>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<head>hello</head>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<head></head><style>p{}</style><p>x</p>", **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<p>a<br_x>b</p>", **opts)).to be_nil
+      expect(
+        described_class.embed_html_sanitize_and_wrap(
+          '<p><image src="https://cdn.example.test/x.png"></image></p>', **opts
+        ),
+      ).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<bgsound src="a.mid"><p>x</p>', **opts)).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap('<basefont size="3"><p>x</p>', **opts)).to be_nil
+
+      [
+        "  hello",
+        "<meta name=\"description\" content=\"x\">\n hello",
+        "<head></head> hello",
+        "<head></head>  \n<p>x</p>",
+        "<head></head><p>x</p><style>p{}</style>",
+      ].each do |ws_html|
+        expect(described_class.embed_html_sanitize_and_wrap(ws_html, **opts))
+          .to eq(legacy_sanitize_and_wrap.call(ws_html, **opts))
+      end
+
+      attrs_400 = (0...400).map { |i| "data-a#{i}=\"1\"" }.join(" ")
+      attrs_401 = (0...401).map { |i| "data-a#{i}=\"1\"" }.join(" ")
+      expect(
+        described_class.embed_html_validate_complexity("<div #{attrs_400}>ok</div>", max_depth: 256, max_nodes: 15_000),
+      ).to eq(:ok)
+      expect(described_class.embed_html_sanitize_and_wrap("<div #{attrs_400}>ok</div>", **opts)).to be_a(String)
+      expect(
+        described_class.embed_html_validate_complexity("<div #{attrs_401}>no</div>", max_depth: 256, max_nodes: 15_000),
+      ).to be_nil
+      expect(described_class.embed_html_sanitize_and_wrap("<div #{attrs_401}>no</div>", **opts)).to be_nil
+    end
+
+    it "matches Nokogiri::HTML5 Pages::EmbedHtmlWrapper output byte-for-byte across 1,000 randomized documents" do
+      rng = Random.new(424_271)
+      csp = "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:"
+      css = ":where(body) { margin: 0; }"
+      js = '(() => { initEmbedInnerGuard({"blockedHosts":["dev.to"],"allowLocalHttp":false}); })();'
+
+      head_snippets = [
+        "<title>Widget &amp; Demo</title>",
+        "<style>body > p { color: navy; }</style>",
+        '<meta charset="utf-8">',
+        '<meta http-equiv="refresh" content="0;url=https://evil.test/">',
+        '<meta name="referrer" content="unsafe-url">',
+        '<meta name="description" content="Safe desc">',
+        '<link rel="dns-prefetch" href="https://tracker.test">',
+        '<link rel="stylesheet" href="https://cdn.example.test/style.css">',
+        '<link rel="stylesheet" href="javascript:alert(1)">',
+        '<base href="https://evil.test/">',
+      ]
+
+      body_snippets = [
+        '<div id="demo" class="box">Hello &amp; welcome 🚀</div>',
+        '<p>Content with &lt;tags&gt; and "quotes" &amp; 日本語</p>',
+        '<a id="safe" href="https://example.com" target="_top" ping="https://track.test">Safe</a>',
+        '<a href="https://example.com/2" rel="external noopener">Rel</a>',
+        '<a href="mailto:hi@example.com">Mail</a>',
+        '<a href="javascript:alert(1)">JS</a>',
+        '<a href="ftp://files.example.com">FTP</a>',
+        '<a href="#section-2">Jump</a>',
+        '<a href="   ">Blank</a>',
+        "<a href=\"\u00A0\">Unicode blank href</a>",
+        "<a href=\"/workshops\" rel=\"author \u00A0 next\">Unicode blank rel token</a>",
+        "<img src=\"icon.png\" loading=\"\u00A0\" decoding=\"\u3000\">",
+        '<form action="javascript:alert(1)" target="_top"><input autofocus><button formaction="https://evil.test">Go</button></form>',
+        '<form action="https://example.com/submit" target="_self"><input type="text"></form>',
+        '<img src="https://cdn.example.test/pic.png">',
+        '<img src="https://cdn.example.test/pic2.png" loading="eager" decoding="sync">',
+        '<img src="https://cdn.example.test/pic3.png" loading="  " decoding="">',
+        '<audio autoplay src="https://cdn.example.test/sound.mp3"></audio>',
+        '<video autoplay controls src="https://cdn.example.test/v.mp4"></video>',
+        '<iframe srcdoc="<script>alert(1)</script>"></iframe>',
+        '<object data="https://evil.test/x.swf"><p>fallback</p></object>',
+        '<embed src="https://evil.test/x.swf">',
+        "<script>const ok = 1 < 2 && true;</script>",
+        "<pre>\nline1\nline2\n</pre>",
+        "<textarea>\nhello\n</textarea>",
+      ]
+
+      1_000.times do |i|
+        full_doc = rng.rand(2).zero?
+        chosen_head = Array.new(rng.rand(0..4)) { head_snippets.sample(random: rng) }.join("\n  ")
+        chosen_body = Array.new(rng.rand(1..6)) { body_snippets.sample(random: rng) }.join("\n  ")
+
+        html = if full_doc
+                 html_attr = rng.rand(2).zero? ? ' lang="fr" data-forem-spoof="1" autofocus' : ""
+                 body_attr = rng.rand(2).zero? ? ' class="custom" data-widget="yes" data-forem-x="bad"' : ""
+                 "<!DOCTYPE html>\n<html#{html_attr}>\n  <head>\n  #{chosen_head}\n  </head>\n  " \
+                   "<body#{body_attr}>\n  #{chosen_body}\n  </body>\n</html>\n"
+               else
+                 prefix = rng.rand(3).zero? ? "\uFEFF" : ""
+                 "#{prefix}#{chosen_head}\n#{chosen_body}"
+               end
+
+        max_nodes = rng.rand(10).zero? ? 6 : 15_000
+        actual = described_class.embed_html_sanitize_and_wrap(
+          html,
+          csp_content: csp,
+          base_css: css,
+          guard_bootstrap_js: js,
+          max_depth: 256,
+          max_nodes: max_nodes,
+        )
+        expected = legacy_sanitize_and_wrap.call(
+          html,
+          csp_content: csp,
+          base_css: css,
+          guard_bootstrap_js: js,
+          max_depth: 256,
+          max_nodes: max_nodes,
+        )
+        expect(actual).to eq(expected), "embed_html_sanitize_and_wrap mismatch on iter #{i}:\nHTML:\n#{html}"
       end
     end
   end

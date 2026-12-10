@@ -1,6 +1,16 @@
 require "rails_helper"
 
 RSpec.describe "Pages" do
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
+
   after do
     # Make sure we reset this to avoid polluting any subsequent tests
     RequestStore.store[:subforem_id] = nil
@@ -14,23 +24,16 @@ RSpec.describe "Pages" do
       expect(response.body).to include("/page/#{page.slug}")
     end
 
-    it "has proper headline and classes for top-level" do
+    it "has proper headline, classes, and surrogate keys for top-level and InstantClick fetches",
+       :aggregate_failures do
       page = create(:page, title: "Edna O'Brien96", is_top_level_path: true)
+
       get "/#{page.slug}"
       expect(response.body).to include(CGI.escapeHTML(page.title))
       expect(response.body).not_to include("/page/#{page.slug}")
-      expect(response.body).to include("stories-show")
-      expect(response.body).to include(" pageslug-#{page.slug}")
-    end
-
-    it "sets the page's surrogate key on a top-level page" do
-      page = create(:page, is_top_level_path: true)
-      get "/#{page.slug}"
+      expect(response.body).to include("stories-show", " pageslug-#{page.slug}")
       expect(response.headers["Surrogate-Key"]).to eq("show-page-#{page.slug}")
-    end
 
-    it "sets the page's surrogate key on the InstantClick fetch of a top-level page" do
-      page = create(:page, is_top_level_path: true)
       get "/#{page.slug}?i=0123456789"
       expect(response.headers["Surrogate-Key"]).to eq("show-page-#{page.slug}")
     end
@@ -46,7 +49,7 @@ RSpec.describe "Pages" do
         get "/page/%00.json", headers: { "Accept" => "application/json" }
         expect(response).to have_http_status(:bad_request)
         expect(response.content_type).to start_with("application/json")
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["error"]).to eq(I18n.t("application_controller.bad_request"))
       end
     end
@@ -81,67 +84,44 @@ RSpec.describe "Pages" do
     end
 
     context "when redirect_if_different_subforem is triggered" do
-      let(:subforem) { create(:subforem) }
-      let!(:page) { create(:page, slug: "some-page", subforem_id: subforem.id) }
+      it "redirects only when RequestStore subforem_id and page subforem_id are both present and differ",
+         :aggregate_failures do
+        subforem = create(:subforem)
+        other_subforem = create(:subforem, domain: "other.com")
+        page = create(:page, slug: "some-page", subforem_id: subforem.id)
 
-      context "when RequestStore.store[:subforem_id] is set and differs" do
+        get "/page/#{page.slug}", headers: { "Host" => other_subforem.domain }
+        expect(response).to have_http_status(:redirect)
 
-        it "redirects to the subforem-based URL" do
-          get "/page/#{page.slug}", headers: { "Host" => create(:subforem, domain: "other.com").domain }
+        RequestStore.store[:subforem_id] = 42
+        get "/page/#{page.slug}"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(CGI.escapeHTML(page.title))
 
-          expect(response).to have_http_status(:redirect)
-        end
-      end
+        RequestStore.store[:subforem_id] = nil
+        get "/page/#{page.slug}"
+        expect(response).to have_http_status(:ok)
 
-      context "when RequestStore.store[:subforem_id] matches the page" do
-        before do
-          RequestStore.store[:subforem_id] = 42
-        end
-
-        it "does not redirect" do
-          get "/page/#{page.slug}"
-          expect(response).to have_http_status(:ok)
-          expect(response.body).to include(CGI.escapeHTML(page.title))
-        end
-      end
-
-      context "when RequestStore.store[:subforem_id] or page.subforem_id is nil" do
-        it "does not redirect if page.subforem_id is nil" do
-          page.update!(subforem_id: nil)
-          get "/page/#{page.slug}"
-          expect(response).to have_http_status(:ok)
-        end
-
-        it "does not redirect if RequestStore.store[:subforem_id] is nil" do
-          RequestStore.store[:subforem_id] = nil
-          get "/page/#{page.slug}"
-          expect(response).to have_http_status(:ok)
-        end
+        page.update_column(:subforem_id, nil)
+        get "/page/#{page.slug}"
+        expect(response).to have_http_status(:ok)
       end
     end
 
     context "when json template" do
-      let(:json_text) { "{\"foo\": \"bar\"}" }
-      let(:page) do
-        create(:page, title: "sample_data", template: "json", body_json: json_text, body_html: nil, body_markdown: nil)
-      end
-
-      before do
+      it "returns json data for nested and top level templates", :aggregate_failures do
+        json_text = "{\"foo\": \"bar\"}"
+        page = create(:page, title: "sample_data", template: "json", body_json: json_text, body_html: nil,
+                             body_markdown: nil)
         page.save! # Trigger processing of page.body_html
-      end
 
-      it "returns json data" do
         get "/page/#{page.slug}"
-
         expect(response.media_type).to eq("application/json")
         expect(response.body).to include(json_text)
-      end
 
-      it "returns json data for top level template" do
         page.is_top_level_path = true
         page.save!
         get "/#{page.slug}"
-
         expect(response.media_type).to eq("application/json")
         expect(response.body).to include(json_text)
       end
@@ -163,41 +143,19 @@ RSpec.describe "Pages" do
   end
 
   describe "GET /slug/slug/slug/etc." do
-    it "keys a nested top-level page on its own slug, not its parent's" do
-      page = create(:page, slug: "first-slug/second-slug", is_top_level_path: true)
-      get "/#{page.slug}"
-      expect(response.headers["Surrogate-Key"]).to eq("show-page-#{page.slug}")
-    end
+    it "renders nested top-level pages with 1 to 5 subdirectories and keys them on their full slug",
+       :aggregate_failures do
+      segments = %w[first-slug second-slug third-slug fourth-slug fifth-slug sixth-slug]
+      page = create(:page, slug: segments.first(2).join("/"), is_top_level_path: true)
 
-    it "renders proper page when slug has one subdirectory" do
-      page = create(:page, slug: "first-slug/second-slug", is_top_level_path: true)
-      get "/#{page.slug}"
-      expect(response.body).to include(CGI.escapeHTML(page.title))
-    end
+      (2..segments.length).each do |depth|
+        slug = segments.first(depth).join("/")
+        page.update_column(:slug, slug) if depth > 2
 
-    it "renders proper page when slug has two subdirectories" do
-      page = create(:page, slug: "first-slug/second-slug/third-slug", is_top_level_path: true)
-      get "/#{page.slug}"
-      expect(response.body).to include(CGI.escapeHTML(page.title))
-    end
-
-    it "renders proper page when slug has three subdirectories" do
-      page = create(:page, slug: "first-slug/second-slug/third-slug/fourth-slug", is_top_level_path: true)
-      get "/#{page.slug}"
-      expect(response.body).to include(CGI.escapeHTML(page.title))
-    end
-
-    it "renders proper page when slug has four subdirectories" do
-      page = create(:page, slug: "first-slug/second-slug/third-slug/fourth-slug/fifth-slug", is_top_level_path: true)
-      get "/#{page.slug}"
-      expect(response.body).to include(CGI.escapeHTML(page.title))
-    end
-
-    it "renders proper page when slug has five subdirectories" do
-      page = create(:page, slug: "first-slug/second-slug/third-slug/fourth-slug/fifth-slug/sixth-slug",
-                           is_top_level_path: true)
-      get "/#{page.slug}"
-      expect(response.body).to include(CGI.escapeHTML(page.title))
+        get "/#{slug}"
+        expect(response.body).to include(CGI.escapeHTML(page.title))
+        expect(response.headers["Surrogate-Key"]).to eq("show-page-#{slug}") if depth == 2
+      end
     end
 
     it "returns not found when five directories, but no page" do
@@ -214,10 +172,10 @@ RSpec.describe "Pages" do
         ENV["NO_SUBFOREM_FILTER"] = original
       end
 
-      def page_queries_during(&)
+      def page_queries_during(&block)
         queries = []
         callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "pages"') }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &)
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
         queries
       end
 
@@ -243,31 +201,23 @@ RSpec.describe "Pages" do
     end
   end
 
-  describe "GET /about" do
-    it "has proper headline" do
-      get "/about"
-      expect(response.body).to include("About")
-    end
-  end
-
-  describe "GET /community-moderation" do
-    it "has proper headline" do
-      get "/community-moderation"
-      expect(response.body).to include("Community Moderation Guide")
-    end
-  end
-
-  describe "GET /tag-moderation" do
-    it "has proper headline" do
-      get "/tag-moderation"
-      expect(response.body).to include("Tag Moderation Guide")
-    end
-  end
-
-  describe "GET /page/post-a-job" do
-    it "has proper headline" do
-      get "/page/post-a-job"
-      expect(response.body).to include("Posting a Job on #{Settings::Community.community_name} Listings")
+  describe "static pages (/about, /community-moderation, /tag-moderation, /page/post-a-job, /privacy, " \
+           "/terms, /security, /code-of-conduct, /contact)" do
+    it "renders each page with its proper headline", :aggregate_failures do
+      {
+        "/about" => ["About"],
+        "/community-moderation" => ["Community Moderation Guide"],
+        "/tag-moderation" => ["Tag Moderation Guide"],
+        "/page/post-a-job" => ["Posting a Job on #{Settings::Community.community_name} Listings"],
+        "/privacy" => ["Privacy Policy"],
+        "/terms" => ["Web Site Terms and Conditions of Use"],
+        "/security" => ["Reporting Vulnerabilities"],
+        "/code-of-conduct" => ["Code of Conduct"],
+        "/contact" => ["Contact", "@#{Settings::General.social_media_handles['twitter']}"]
+      }.each do |path, headlines|
+        get path
+        expect(response.body).to include(*headlines), "expected #{path} to include #{headlines.inspect}"
+      end
     end
   end
 
@@ -278,144 +228,56 @@ RSpec.describe "Pages" do
     end
   end
 
-  describe "GET /privacy" do
-    it "has proper headline" do
-      get "/privacy"
-      expect(response.body).to include("Privacy Policy")
-    end
-  end
+  describe "daily thread redirects (/welcome, /challenge, /checkin)" do
+    it "redirects /welcome and /challenge to the latest thread, sanitizes paths, or falls back to notifications",
+       :aggregate_failures do
+      user = create(:user, id: 1)
 
-  describe "GET /terms" do
-    it "has proper headline" do
-      get "/terms"
-      expect(response.body).to include("Web Site Terms and Conditions of Use")
-    end
-  end
-
-  describe "GET /security" do
-    it "has proper headline" do
-      get "/security"
-      expect(response.body).to include("Reporting Vulnerabilities")
-    end
-  end
-
-  describe "GET /code-of-conduct" do
-    it "has proper headline" do
-      get "/code-of-conduct"
-      expect(response.body).to include("Code of Conduct")
-    end
-  end
-
-  describe "GET /contact" do
-    it "has proper headline" do
-      get "/contact"
-      expect(response.body).to include("Contact")
-      expect(response.body).to include("@#{Settings::General.social_media_handles['twitter']}")
-    end
-  end
-
-  describe "GET /welcome" do
-    let(:user) { create(:user, id: 1) }
-
-    it "redirects to the latest welcome thread" do
-      earlier_welcome_thread = create(:article, user: user, tags: "welcome")
-      earlier_welcome_thread.update(published_at: 1.week.ago)
-      latest_welcome_thread = create(:article, user: user, tags: "welcome")
-      get "/welcome"
-
-      expect(response.body).to redirect_to(latest_welcome_thread.path)
-    end
-
-    context "when no welcome thread exists" do
-      it "redirects to the notifications page" do
-        get "/welcome"
-
+      %w[welcome challenge].each do |tag|
+        get "/#{tag}"
         expect(response.body).to redirect_to(notifications_path)
+
+        create(:article, :past, user: user, tags: tag, past_published_at: 1.week.ago)
+        latest_thread = create(:article, user: user, tags: tag)
+        Rails.cache.clear
+
+        get "/#{tag}"
+        expect(response.body).to redirect_to(latest_thread.path)
+
+        latest_thread.update_column(:path, "https://attacker.com/hijacked/#{tag}")
+        Rails.cache.clear
+
+        get "/#{tag}"
+        expect(response.body).to redirect_to("/hijacked/#{tag}")
       end
     end
 
-    context "when the welcome thread has an absolute URL stored as its path" do
-      it "redirects to a page on the same domain as the app" do
-        vulnerable_welcome_thread = create(:article, user: user, tags: "welcome")
-        vulnerable_welcome_thread.update_column(:path, "https://attacker.com/hijacked/welcome")
-
-        get "/welcome"
-
-        expect(response.body).to redirect_to("/hijacked/welcome")
-      end
-    end
-  end
-
-  describe "GET /challenge" do
-    let(:user) { create(:user, id: 1) }
-
-    it "redirects to the latest challenge thread" do
-      earlier_challenge_thread = create(:article, user: user, tags: "challenge")
-      earlier_challenge_thread.update(published_at: 1.week.ago)
-      latest_challenge_thread = create(:article, user: user, tags: "challenge")
-      get "/challenge"
-
-      expect(response.body).to redirect_to(latest_challenge_thread.path)
-    end
-
-    context "when no challenge thread exists" do
-      it "redirects to the notifications page" do
-        get "/challenge"
-
-        expect(response.body).to redirect_to(notifications_path)
-      end
-    end
-
-    context "when the challenge thread has an absolute URL stored as its path" do
-      it "redirects to a page on the same domain as the app" do
-        vulnerable_challenge_thread = create(:article, user: user, tags: "challenge")
-        vulnerable_challenge_thread.update_column(:path, "https://attacker.com/hijacked/challenge")
-
-        get "/challenge"
-
-        expect(response.body).to redirect_to("/hijacked/challenge")
-      end
-    end
-  end
-
-  describe "GET /checkin" do
-    let(:user) { create(:user, username: "codenewbiestaff") }
-
-    it "redirects to the latest CodeNewbie staff thread" do
-      earlier_staff_thread = create(:article, user: user, tags: "staff")
-      earlier_staff_thread.update(published_at: 1.week.ago)
-      latest_staff_thread = create(:article, user: user, tags: "staff")
+    it "redirects /checkin to the latest staff thread, sanitizes absolute paths, or falls back to notifications",
+       :aggregate_failures do
       get "/checkin"
+      expect(response.body).to redirect_to(notifications_path)
 
+      user = create(:user, username: "codenewbiestaff")
+      create(:article, :past, user: user, past_published_at: 1.week.ago)
+      latest_staff_thread = create(:article, user: user)
+
+      get "/checkin"
       expect(response.body).to redirect_to(latest_staff_thread.path)
-    end
 
-    context "when there is no staff user post" do
-      it "redirects to the notifications page" do
-        get "/checkin"
-
-        expect(response.body).to redirect_to(notifications_path)
-      end
-    end
-
-    context "when the staff thread has an absolute URL stored as its path" do
-      it "redirects to a page on the same domain as the app" do
-        vulnerable_staff_thread = create(:article, user: user, tags: "staff")
-        vulnerable_staff_thread.update_column(:path, "https://attacker.com/hijacked/staff")
-
-        get "/checkin"
-
-        expect(response.body).to redirect_to("/hijacked/staff")
-      end
+      latest_staff_thread.update_column(:path, "https://attacker.com/hijacked/staff")
+      get "/checkin"
+      expect(response.body).to redirect_to("/hijacked/staff")
     end
   end
 
   describe "GET /robots.txt" do
-    it "has proper text" do
+    it "has proper text", :aggregate_failures do
       get "/robots.txt"
 
       text = "Sitemap: #{URL.url('sitemap-index.xml')}"
       expect(response.body).to include(text)
+      expect(response.body).to include("Disallow: /orgs?*q=*")
+      expect(response.body).to include("Disallow: /orgs?*continuation=*")
     end
 
     context "when requested on a custom domain organization" do
@@ -428,15 +290,11 @@ RSpec.describe "Pages" do
         FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
       end
 
-      it "points the sitemap to the custom domain sitemap-index.xml" do
+      it "serves sitemap and agent guidance on the requested custom domain", :aggregate_failures do
         get "http://blog.mlh.com/robots.txt"
-
         expect(response.body).to include("Sitemap: http://blog.mlh.com/sitemap-index.xml")
-      end
 
-      it "serves agent guidance with links on the requested domain" do
         get "http://blog.mlh.com/llms.txt"
-
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("http://blog.mlh.com/api/v1/openapi.json")
         expect(response.body).to include("http://forem.com/code-of-conduct")
@@ -513,27 +371,23 @@ RSpec.describe "Pages" do
 
   describe "GET /report-abuse" do
     context "when provided the referer" do
-      it "prefills with the provided url" do
+      it "prefills plain and multibyte referers, strips ?i=i, and ignores invalid UTF-8 bytes", :aggregate_failures do
         url = Faker::Internet.url
         get "/report-abuse", headers: { referer: url }
         expect(response.body).to include(url)
-      end
 
-      it "prefills a valid multibyte UTF-8 referer sent as ASCII-8BIT and strips ?i=i" do
+        # Valid multibyte UTF-8 referer sent as ASCII-8BIT
         referer = "https://dev.to/user/caf\xC3\xA9?i=i".b
         get "/report-abuse", headers: { "HTTP_REFERER" => referer }
-
         expect(response).to have_http_status(:ok)
         expect(response.body.encoding).to eq(Encoding::UTF_8)
         expect(response.body).to be_valid_encoding
         expect(response.body).to include("https://dev.to/user/café")
         expect(response.body).not_to include("?i=i")
-      end
 
-      it "ignores an ASCII-8BIT referer containing invalid UTF-8 bytes without raising Encoding::CompatibilityError" do
+        # ASCII-8BIT referer with invalid UTF-8 bytes must not raise Encoding::CompatibilityError
         malformed_referer = "1 \xC0\xA7\xC0\xA2%2527%2522".b
         get "/report-abuse", headers: { "HTTP_REFERER" => malformed_referer }
-
         expect(response).to have_http_status(:ok)
         expect(response.body.encoding).to eq(Encoding::UTF_8)
         expect(response.body).to be_valid_encoding
@@ -542,39 +396,28 @@ RSpec.describe "Pages" do
     end
 
     context "when provided query parameters" do
-      it "falls back from blank reported_url to url param" do
-        url = "https://dev.to/some-post?i=i"
-        get "/report-abuse", params: { reported_url: "", url: url }
-
+      it "falls back from blank reported_url to url param, then to referer", :aggregate_failures do
+        get "/report-abuse", params: { reported_url: "", url: "https://dev.to/some-post?i=i" }
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("https://dev.to/some-post")
         expect(response.body).not_to include("?i=i")
-      end
 
-      it "falls back from whitespace-only reported_url and url params to referer" do
         valid_referer = "https://dev.to/fallback-post?i=i"
         get "/report-abuse", params: { reported_url: "   ", url: "" }, headers: { "HTTP_REFERER" => valid_referer.b }
-
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("https://dev.to/fallback-post")
         expect(response.body).not_to include("?i=i")
       end
 
-      it "ignores non-string url or billboard params without raising an error" do
+      it "ignores non-string or malformed params and prefills a valid billboard admin path", :aggregate_failures do
         get "/report-abuse", params: { reported_url: ["invalid"], url: { nested: "value" }, billboard: ["123"] }
-
         expect(response).to have_http_status(:ok)
-      end
 
-      it "ignores a malformed billboard param that cannot generate an admin billboard path" do
+        # A malformed billboard param cannot generate an admin billboard path
         get "/report-abuse", params: { billboard: "." }
-
         expect(response).to have_http_status(:ok)
-      end
 
-      it "prefills the admin billboard path when a valid billboard id is provided" do
         get "/report-abuse", params: { billboard: "42" }
-
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(admin_billboard_path("42"))
       end
@@ -583,7 +426,8 @@ RSpec.describe "Pages" do
 
   describe "Embedded page mode (?mode=embed)" do
     it "renders a contained page without navigation chrome while preserving content and surrogate keys" do
-      page = create(:page, slug: "embedded-contained", title: "Embedded Contained Page", body_markdown: "Embedded body text")
+      page = create(:page, slug: "embedded-contained", title: "Embedded Contained Page",
+                           body_markdown: "Embedded body text")
 
       get "/page/#{page.slug}", params: { mode: "embed" }
 
@@ -615,7 +459,8 @@ RSpec.describe "Pages" do
     end
 
     it "renders top-level and static pages without chrome when ?mode=embed is passed", :aggregate_failures do
-      top_page = create(:page, slug: "top-embedded", title: "Top Embedded", is_top_level_path: true, body_markdown: "Top content")
+      top_page = create(:page, slug: "top-embedded", title: "Top Embedded", is_top_level_path: true,
+                               body_markdown: "Top content")
 
       get "/#{top_page.slug}", params: { mode: "embed" }
       expect(response).to have_http_status(:ok)
@@ -664,6 +509,73 @@ RSpec.describe "Pages" do
 
       expect(response).to have_http_status(:moved_permanently)
       expect(response.headers["Location"]).to end_with("/page/#{page.slug}?mode=embed")
+    end
+  end
+
+  describe "feature-flagged page cache headers" do
+    let(:allowed_user) { create(:user) }
+    let(:denied_user) { create(:user) }
+
+    it "keeps edge caching for unflagged pages across nested and top-level routes", :aggregate_failures do
+      nested_page = create(:page, slug: "public-nested", is_top_level_path: false, body_markdown: "Public nested")
+      top_page = create(:page, slug: "public-top", is_top_level_path: true, body_markdown: "Public top")
+      two_segment_page = create(:page, slug: "public-dir/leaf", is_top_level_path: true, body_markdown: "Public leaf")
+
+      ["/page/#{nested_page.slug}", "/#{top_page.slug}", "/#{two_segment_page.slug}"].each do |path|
+        get path
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+        expect(response.headers["Surrogate-Control"]).to be_present
+        expect(response.headers["X-Accel-Expires"]).to be_present
+      end
+    end
+
+    it "prevents edge caching on both allowed and denied responses for feature-flagged pages", :aggregate_failures do
+      nested_page = create(:page, slug: "gated-nested", is_top_level_path: false, body_markdown: "Secret nested")
+      top_page = create(:page, slug: "gated-top", is_top_level_path: true, body_markdown: "Secret top")
+      two_segment_page = create(:page, slug: "gated-dir/leaf", is_top_level_path: true, body_markdown: "Secret leaf")
+      pages = [
+        [nested_page, "/page/#{nested_page.slug}", "Secret nested"],
+        [top_page, "/#{top_page.slug}", "Secret top"],
+        [two_segment_page, "/#{two_segment_page.slug}", "Secret leaf"],
+      ]
+
+      # Anonymous viewer is denied with private, no-store (never cached by Fastly)
+      pages.each do |page, path, secret_text|
+        FeatureFlag.enable(page.feature_flag_name, allowed_user)
+
+        get path
+        expect(response).to have_http_status(:not_found)
+        expect(response.body).not_to include(secret_text)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["X-Accel-Expires"]).to be_nil
+      end
+
+      # Signed-in user without access is denied with private, no-store
+      sign_in denied_user
+      pages.each do |_, path, secret_text|
+        get path
+        expect(response).to have_http_status(:not_found)
+        expect(response.body).not_to include(secret_text)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["X-Accel-Expires"]).to be_nil
+      end
+
+      # Signed-in user with access gets the page with private, no-store
+      sign_out denied_user
+      sign_in allowed_user
+      pages.each do |_, path, secret_text|
+        get path
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(secret_text)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["X-Accel-Expires"]).to be_nil
+      end
+    ensure
+      pages&.each { |page, _, _| FeatureFlag.remove(page.feature_flag_name) }
     end
   end
 end

@@ -1,67 +1,59 @@
 require "rails_helper"
 
 RSpec.describe "/api/admin/users" do
+  def create(name, *traits, with_profile: false, **options)
+    if name == :user
+      traits = [:without_profile, *traits] unless with_profile || traits.include?(:without_profile)
+      options = { profile_image: nil }.merge(options)
+    elsif name == :article
+      options = { with_tags: false, with_main_image: false }.merge(options)
+    end
+
+    super(name, *traits, **options)
+  end
+
   describe "POST /api/admin/users" do
     let(:params) { { email: "test@example.com" } }
     let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
 
     context "when unauthorized" do
-      it "rejects requests without an authorization token" do
-        expect do
-          post api_admin_users_path, params: params, headers: v1_headers
-        end.not_to change(User, :count)
-
+      it "rejects requests without a token, with a non-admin token, or with a regular admin token",
+         :aggregate_failures do
+        expect { post api_admin_users_path, params: params, headers: v1_headers }.not_to change(User, :count)
         expect(response).to have_http_status(:unauthorized)
-      end
 
-      it "rejects requests with a non-admin token" do
-        api_secret = create(:api_secret, user: create(:user))
-        headers = v1_headers.merge({ "api-key" => api_secret.secret })
+        caller_user = create(:user)
+        headers = v1_headers.merge("api-key" => create(:api_secret, user: caller_user).secret)
 
-        expect do
-          post api_admin_users_path, params: params, headers: headers
-        end.not_to change(User, :count)
-
+        expect { post api_admin_users_path, params: params, headers: headers }.not_to change(User, :count)
         expect(response).to have_http_status(:unauthorized)
-      end
 
-      it "rejects requests with a regular admin token" do
-        api_secret = create(:api_secret, user: create(:user, :admin))
-        headers = v1_headers.merge({ "api-key" => api_secret.secret })
-
-        expect do
-          post api_admin_users_path, params: params, headers: headers
-        end.not_to change(User, :count)
-
+        caller_user.add_role(:admin)
+        expect { post api_admin_users_path, params: params, headers: headers }.not_to change(User, :count)
         expect(response).to have_http_status(:unauthorized)
       end
     end
 
     context "when authorized" do
-      let!(:super_admin) { create(:user, :super_admin) }
-      let(:api_secret) { create(:api_secret, user: super_admin) }
-      let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
+      let!(:headers) { admin_api_headers }
 
-      it "accepts request with a super-admin token" do
+      it "invites an unregistered user with a super-admin token and enqueues custom invitation email",
+         :aggregate_failures do
+        allow(DeviseMailer).to receive(:invitation_instructions).and_call_original
+
         expect do
-          post api_admin_users_path, params: params, headers: headers
+          assert_enqueued_with(job: Devise.mailer.delivery_job) do
+            params = { email: "hey#{rand(1000)}@email.co",
+                       custom_invite_subject: "Custom Subject!",
+                       custom_invite_message: "**Custom message**",
+                       custom_invite_footnote: "Custom footnote" }
+
+            post api_admin_users_path, params: params, headers: headers
+          end
         end.to change(User, :count).by(1)
 
         expect(response).to have_http_status(:ok)
-      end
-
-      it "enqueues an invitation email to be sent with custom options", :aggregate_failures do
-        allow(DeviseMailer).to receive(:invitation_instructions).and_call_original
-
-        assert_enqueued_with(job: Devise.mailer.delivery_job) do
-          params = { email: "hey#{rand(1000)}@email.co",
-                     custom_invite_subject: "Custom Subject!",
-                     custom_invite_message: "**Custom message**",
-                     custom_invite_footnote: "Custom footnote" }
-
-          post api_admin_users_path, params: params, headers: headers
-        end
-
+        expect(User.last.registered).to be false
         expect(DeviseMailer).to have_received(:invitation_instructions) do |_user, _token, args|
           expect(args).to include(
             custom_invite_subject: "Custom Subject!",
@@ -69,12 +61,6 @@ RSpec.describe "/api/admin/users" do
           )
         end
         expect(enqueued_jobs.first[:args]).to match(array_including("invitation_instructions"))
-      end
-
-      it "marks user as registered false" do
-        post api_admin_users_path, params: params, headers: headers
-
-        expect(User.last.registered).to be false
       end
     end
   end
@@ -96,7 +82,8 @@ RSpec.describe "/api/admin/users" do
       let!(:newer) { create(:user, email: "beta@example.com",  username: "beta_user",  created_at: 1.day.ago) }
       let(:headers) { admin_api_headers }
 
-      it "returns users ordered by created_at DESC without logging an audit entry", :aggregate_failures do
+      it "returns users in DESC order without auditing, paginates/clamps per_page, and filters cleanly",
+         :aggregate_failures do
         expect do
           get "/api/admin/users", headers: headers
         end.not_to change(AuditLog, :count)
@@ -110,11 +97,8 @@ RSpec.describe "/api/admin/users" do
         expect(newer_index).not_to be_nil
         expect(older_index).not_to be_nil
         expect(newer_index).to be < older_index
-      end
 
-      it "paginates with page and per_page and clamps per_page above 100 to 100", :aggregate_failures do
         get "/api/admin/users", params: { page: 1, per_page: 1 }, headers: headers
-
         body = response.parsed_body
         expect(body["users"].size).to eq(1)
         expect(body["page"]).to eq(1)
@@ -122,11 +106,8 @@ RSpec.describe "/api/admin/users" do
         expect(body["total"]).to be >= 2
 
         get "/api/admin/users", params: { per_page: 999 }, headers: headers
-
         expect(response.parsed_body["per_page"]).to eq(100)
-      end
 
-      it "filters by exact email, exact username, and identity_provider + identity_uid", :aggregate_failures do
         get "/api/admin/users", params: { email: "alpha@example.com" }, headers: headers
         expect(response.parsed_body["users"].pluck("id")).to eq([older.id])
 
@@ -156,7 +137,7 @@ RSpec.describe "/api/admin/users" do
   describe "GET /api/admin/users/:id" do
     let(:user) { create(:user) }
 
-    it "returns the user payload without logging an audit entry", :aggregate_failures do
+    it "returns the user payload without auditing and returns 404 for missing users", :aggregate_failures do
       omniauth_mock_mlh_payload if defined?(omniauth_mock_mlh_payload)
       create(:identity, user: user, provider: "mlh", uid: "core-99")
       headers = admin_api_headers
@@ -170,11 +151,8 @@ RSpec.describe "/api/admin/users" do
       expect(body["id"]).to eq(user.id)
       expect(body["username"]).to eq(user.username)
       expect(body["identities"].pluck("uid")).to include("core-99")
-    end
 
-    it "returns 404 with error_code for missing user", :aggregate_failures do
-      get "/api/admin/users/999999", headers: admin_api_headers
-
+      get "/api/admin/users/999999", headers: headers
       expect(response).to have_http_status(:not_found)
       expect(response.parsed_body["error_code"]).to eq("not_found")
     end
@@ -186,61 +164,48 @@ RSpec.describe "/api/admin/users" do
 
     let!(:target) { create(:user, name: "Old Name", username: "old_username") }
 
-    it "updates name and username" do
-      patch "/api/admin/users/#{target.id}",
-            params: { name: "New Name", username: "new_username" },
-            headers: admin_api_headers
+    it "updates user and profile fields, ignores unsupported fields, logs an audit entry, and validates",
+       :aggregate_failures do
+      headers = admin_api_headers
+
+      expect do
+        patch "/api/admin/users/#{target.id}",
+              params: {
+                name: "New Name",
+                username: "new_username",
+                summary: "New summary",
+                location: "Brooklyn",
+                website_url: "https://example.com",
+                reputation_modifier: 99
+              },
+              headers: headers
+      end.to change(AuditLog, :count).by(1)
 
       expect(response).to have_http_status(:ok)
       target.reload
       expect(target.name).to eq("New Name")
       expect(target.username).to eq("new_username")
-    end
+      expect(target.reputation_modifier).not_to eq(99)
 
-    it "updates profile fields summary, location, website_url" do
-      patch "/api/admin/users/#{target.id}",
-            params: { summary: "New summary", location: "Brooklyn", website_url: "https://example.com" },
-            headers: admin_api_headers
-
-      expect(response).to have_http_status(:ok)
-      profile = target.reload.profile
+      profile = target.profile
       expect(profile.summary).to eq("New summary")
       expect(profile.location).to eq("Brooklyn")
       expect(profile.website_url).to eq("https://example.com")
-    end
 
-    it "ignores unsupported fields silently" do
-      patch "/api/admin/users/#{target.id}",
-            params: { reputation_modifier: 99 },
-            headers: admin_api_headers
+      audit = AuditLog.last
+      expect(audit.slug).to eq("update_user")
+      expect(audit.data["target_user_id"]).to eq(target.id)
+      expect(audit.data["changed"]).to include("name", "username", "summary", "location", "website_url")
 
-      expect(response).to have_http_status(:ok)
-      expect(target.reload.reputation_modifier).not_to eq(99)
-    end
-
-    it "returns 422 with errors hash on validation failure" do
       taken_user = create(:user, username: "taken_username")
       patch "/api/admin/users/#{target.id}",
             params: { username: taken_user.username },
-            headers: admin_api_headers
+            headers: headers
 
       expect(response).to have_http_status(:unprocessable_entity)
       body = response.parsed_body
       expect(body["error_code"]).to eq("validation_failed")
       expect(body["errors"]).to have_key("username")
-    end
-
-    it "logs an audit entry with changed fields" do
-      expect do
-        patch "/api/admin/users/#{target.id}",
-              params: { name: "Audit Name" },
-              headers: admin_api_headers
-      end.to change(AuditLog, :count).by(1)
-
-      audit = AuditLog.last
-      expect(audit.slug).to eq("update_user")
-      expect(audit.data["target_user_id"]).to eq(target.id)
-      expect(audit.data["changed"]).to include("name")
     end
   end
 
@@ -249,18 +214,6 @@ RSpec.describe "/api/admin/users" do
     after  { Audit::Subscribe.forget :admin_api }
 
     let!(:target) { create(:user, email: "old@example.com") }
-
-    it "updates email without sending a confirmation email" do
-      ActionMailer::Base.deliveries.clear
-
-      put "/api/admin/users/#{target.id}/email",
-          params: { email: "new@example.com" },
-          headers: admin_api_headers
-
-      expect(response).to have_http_status(:ok)
-      expect(target.reload.email).to eq("new@example.com")
-      expect(ActionMailer::Base.deliveries).to be_empty
-    end
 
     # update_columns bypasses the Trackable after_commit, so the endpoint
     # must emit explicitly or Core never learns the new address.
@@ -282,57 +235,45 @@ RSpec.describe "/api/admin/users" do
       FeatureFlag.remove(:dev_core_user_sync)
     end
 
-    it "returns 409 email_taken on conflict" do
-      create(:user, email: "taken@example.com")
+    it "updates and normalizes email without confirmation, busts cache, audits, and rejects invalid or taken emails",
+       :aggregate_failures do
+      headers = admin_api_headers
+      ActionMailer::Base.deliveries.clear
 
+      create(:user, email: "taken@example.com")
       put "/api/admin/users/#{target.id}/email",
           params: { email: "taken@example.com" },
-          headers: admin_api_headers
+          headers: headers
 
       expect(response).to have_http_status(:conflict)
       expect(response.parsed_body["error_code"]).to eq("email_taken")
-    end
 
-    it "logs an audit entry" do
       expect do
-        put "/api/admin/users/#{target.id}/email",
-            params: { email: "audited@example.com" },
-            headers: admin_api_headers
+        sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [target.id]) do
+          put "/api/admin/users/#{target.id}/email",
+              params: { email: "  Mixed.Case@Example.COM  " },
+              headers: headers
+        end
       end.to change(AuditLog, :count).by(1)
+
+      expect(response).to have_http_status(:ok)
+      expect(target.reload.email).to eq("mixed.case@example.com")
+      expect(ActionMailer::Base.deliveries).to be_empty
 
       audit = AuditLog.last
       expect(audit.slug).to eq("update_user_email")
       expect(audit.data).to include(
         "target_user_id" => target.id,
         "old_email" => "old@example.com",
-        "new_email" => "audited@example.com",
+        "new_email" => "mixed.case@example.com",
       )
-    end
 
-    it "rejects malformed email" do
       put "/api/admin/users/#{target.id}/email",
           params: { email: "not-an-email" },
-          headers: admin_api_headers
+          headers: headers
 
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body["error_code"]).to eq("validation_failed")
-    end
-
-    it "normalizes the new email to downcased form" do
-      put "/api/admin/users/#{target.id}/email",
-          params: { email: "  Mixed.Case@Example.COM  " },
-          headers: admin_api_headers
-
-      expect(response).to have_http_status(:ok)
-      expect(target.reload.email).to eq("mixed.case@example.com")
-    end
-
-    it "enqueues a cache-bust for the target user" do
-      sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [target.id]) do
-        put "/api/admin/users/#{target.id}/email",
-            params: { email: "bust@example.com" },
-            headers: admin_api_headers
-      end
     end
   end
 
@@ -465,10 +406,11 @@ RSpec.describe "/api/admin/users" do
     before { Audit::Subscribe.listen :admin_api }
     after  { Audit::Subscribe.forget :admin_api }
 
-    let(:target) { create(:user, profile_image: nil) }
+    let(:target) { create(:user, with_profile: true) }
     let(:headers) { admin_api_headers }
 
-    it "applies moderation statuses, clears them with Good standing, and audits changes", :aggregate_failures do
+    it "applies moderation statuses, clears them with Good standing, audits changes, and rejects invalid statuses",
+       :aggregate_failures do
       %w[Suspended Spam Warned Trusted Limited].each do |status|
         expect do
           put "/api/admin/users/#{target.id}/status",
@@ -499,9 +441,7 @@ RSpec.describe "/api/admin/users" do
 
       expect(response).to have_http_status(:ok)
       expect(target.reload.limited?).to be false
-    end
 
-    it "rejects invalid and role-grant statuses", :aggregate_failures do
       put "/api/admin/users/#{target.id}/status",
           params: { status: "Banishedish" }, headers: headers
 
@@ -520,13 +460,17 @@ RSpec.describe "/api/admin/users" do
     before { Audit::Subscribe.listen :admin_api }
     after  { Audit::Subscribe.forget :admin_api }
 
-    let(:keeper) { create(:user, :without_profile, profile_image: nil) }
-    let(:loser)  { create(:user, profile_image: nil) }
+    let(:keeper) { create(:user) }
+    let(:loser)  { create(:user, with_profile: true) }
     let(:headers) { admin_api_headers }
 
-    it "merges loser into keeper, audits the merge, and deletes the merged-away user in the background",
+    it "merges loser into keeper, handles backfilled MLH identities, audits the merge, and deletes loser in background",
        :aggregate_failures do
-      article = create(:article, user: loser, with_main_image: false)
+      omniauth_mock_providers_payload
+      keep_mlh = create(:identity, user: keeper, provider: "mlh", uid: "api-keep-mlh")
+      lose_mlh = create(:identity, user: loser, provider: "mlh", uid: "api-lose-mlh")
+      lose_github = create(:identity, user: loser, provider: "github", uid: "api-lose-gh")
+      article = create(:article, user: loser)
       comment = create(:comment, user: loser, commentable: article)
 
       expect do
@@ -538,6 +482,9 @@ RSpec.describe "/api/admin/users" do
       end.to change(AuditLog, :count).by(1)
 
       expect(response).to have_http_status(:ok)
+      expect(keep_mlh.reload.user_id).to eq(keeper.id)
+      expect(Identity.exists?(lose_mlh.id)).to be(false)
+      expect(lose_github.reload.user_id).to eq(keeper.id)
       expect(article.reload.user_id).to eq(keeper.id)
       expect(comment.reload.user_id).to eq(keeper.id)
       audit = AuditLog.last
@@ -550,7 +497,8 @@ RSpec.describe "/api/admin/users" do
       expect(User.exists?(keeper.id)).to be(true)
     end
 
-    it "returns 409 when ids match and 404 when merge_user_id does not exist", :aggregate_failures do
+    it "returns 409 on self-merge or identity conflict and 404 when merge_user_id does not exist",
+       :aggregate_failures do
       post "/api/admin/users/#{keeper.id}/merge",
            params: { merge_user_id: keeper.id }, headers: headers
 
@@ -562,9 +510,7 @@ RSpec.describe "/api/admin/users" do
 
       expect(response).to have_http_status(:not_found)
       expect(response.parsed_body["error_code"]).to eq("not_found")
-    end
 
-    it "returns 409 merge_identity_conflict when MergeUser raises" do
       omniauth_mock_github_payload if defined?(omniauth_mock_github_payload)
       omniauth_mock_twitter_payload if defined?(omniauth_mock_twitter_payload)
       create(:identity, user: loser, provider: "github", uid: "1")

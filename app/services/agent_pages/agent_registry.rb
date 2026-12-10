@@ -223,14 +223,23 @@ module AgentPages
         return if user_agent.blank?
 
         ua = user_agent.to_s
-        exact_match = EXACT_ENTRIES.detect { |entry| entry.matches_user_agent?(ua) }
+        matched_token = ForemNative.agent_pages_match_user_agent(ua)
+        return if matched_token == false
+        return ENTRIES_BY_TOKEN[matched_token] if matched_token
+
+        legacy_match_user_agent(ua)
+      end
+
+      def legacy_match_user_agent(user_agent)
+        exact_match = EXACT_ENTRIES.detect { |entry| entry.matches_user_agent?(user_agent) }
         return exact_match if exact_match
 
-        match = SUBSTRING_REGEX.match(ua)
+        match = SUBSTRING_REGEX.match(user_agent)
         return unless match
 
         ENTRIES_BY_TOKEN[match[1].downcase]
       end
+      private :legacy_match_user_agent
     end
   end
 end

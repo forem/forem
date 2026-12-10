@@ -578,6 +578,22 @@ module ApplicationHelper
     end
   end
 
+  # Caches low-cardinality, self-invalidating layout fragments in L1 in-process memory
+  # backed by L2 Rails.cache, reusing Rails' digest-versioned fragment cache key.
+  def memory_first_fragment_cache(name, memory_expires_in: MemoryFirstCache::DEFAULT_MEMORY_EXPIRES_IN,
+                                  redis_expires_in: nil, &block)
+    return yield unless controller.perform_caching
+
+    key = ActiveSupport::Cache.expand_cache_key(
+      controller.combined_fragment_cache_key(cache_fragment_name(name)),
+    )
+    fragment = MemoryFirstCache.fetch(
+      key, memory_expires_in: memory_expires_in, redis_expires_in: redis_expires_in, return_type: :string
+    ) { capture(&block).to_s }
+    safe_concat(fragment)
+    nil
+  end
+
   def header_link(path)
     if request.env["forem.custom_domain_org"].present?
       URL.url(path)

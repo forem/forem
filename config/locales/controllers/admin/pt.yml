@@ -132,6 +132,7 @@ pt:
       org_feature_invalid: "Funcionalidade de organização especificada inválida."
       bulk_add_users:
         added: "%{count} usuário(s) (%{usernames}) adicionado(s) com sucesso à organização."
+        updated: "%{count} membro(s) existente(s) (%{usernames}) alterado(s) para %{role}."
         already_members: "Já membro(s): %{usernames}."
         not_found: "Usuário(s) não encontrado(s): %{usernames}."
         failed: "Falha ao adicionar %{count} usuário(s): %{errors}."

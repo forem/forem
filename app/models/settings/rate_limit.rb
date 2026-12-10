@@ -33,6 +33,11 @@ module Settings
     setting :api_image_upload_window_seconds,
             type: :integer, default: 3600,
             validates: { numericality: { only_integer: true, greater_than: 0 } }
+    setting :api_spam_report_creation, type: :integer, default: 60,
+                                       validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
+    setting :api_spam_report_creation_window_seconds,
+            type: :integer, default: 3600,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
     setting :article_update, type: :integer, default: 30
     setting :comment_antispam_creation, type: :integer, default: 1
     # The comment and published article limits count what a user created in the

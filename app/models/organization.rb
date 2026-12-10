@@ -30,6 +30,7 @@ class Organization < ApplicationRecord
 
   acts_as_followable
 
+  before_validation :normalize_directory_categories
   before_validation :downcase_slug
   before_validation :normalize_custom_domain
   before_validation :check_for_slug_change
@@ -52,6 +53,7 @@ class Organization < ApplicationRecord
   pg_search_scope :search_organizations, against: :name
 
   has_many :articles, dependent: :nullify
+  has_many :article_notices, as: :owner, dependent: :destroy
   has_many :collections, dependent: :nullify
   has_many :credits, dependent: :restrict_with_error
   has_many :billboards, class_name: "Billboard", dependent: :destroy
@@ -67,6 +69,11 @@ class Organization < ApplicationRecord
   has_many :active_memberships, -> { where.not(type_of_user: "pending") }, class_name: "OrganizationMembership"
   has_many :active_users, through: :active_memberships, source: :user
 
+  DIRECTORY_CATEGORIES = %w[ai_agents cloud_infrastructure data_databases web_frontend devops_platform backend_languages apis_integration security testing_quality mobile open_source education_community developer_tools publication].freeze
+
+  validates :directory_intro, length: { maximum: 160 }
+  validates :directory_categories, length: { maximum: 3 }
+  validate :directory_categories_are_supported
   validates :articles_count, presence: true
   validates :bg_color_hex, format: COLOR_HEX_REGEXP, allow_blank: true
   validates :company_size, format: { with: INTEGER_REGEXP, message: :integer_only, allow_blank: true }
@@ -223,6 +230,14 @@ class Organization < ApplicationRecord
   end
 
   private
+
+  def normalize_directory_categories
+    self.directory_categories = Array(directory_categories).compact_blank.uniq
+  end
+
+  def directory_categories_are_supported
+    errors.add(:directory_categories, :inclusion) unless (directory_categories - DIRECTORY_CATEGORIES).empty?
+  end
 
   HEADER_CTA_MAX_TEXT = 40
   HEADER_CTA_MAX_URL = 200

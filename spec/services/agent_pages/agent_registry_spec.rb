@@ -39,6 +39,14 @@ RSpec.describe AgentPages::AgentRegistry do
       expect(described_class.match_user_agent("Mozilla/5.0 (compatible; bingbot/2.0)")).to be_nil
       expect(described_class.match_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X) Applebot/0.1")).to be_nil
     end
+
+    it "keeps ForemNative.agent_pages_match_user_agent in exact sync with all 62 registered agents" do
+      described_class::ENTRIES.each do |entry|
+        sample_ua = entry.exact? ? entry.exact_match_value : "Mozilla/5.0 #{entry.token.upcase}/1.0"
+        expect(ForemNative.agent_pages_match_user_agent(sample_ua)).to eq(entry.token)
+        expect(described_class.match_user_agent(sample_ua)).to eq(entry)
+      end
+    end
   end
 
   describe "Fastly VCL consistency" do

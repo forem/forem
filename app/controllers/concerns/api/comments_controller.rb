@@ -56,8 +56,7 @@ module Api
           )
           if serialized
             json_body, included_ids = serialized
-            set_surrogate_key_header commentable.record_key, Comment.table_key,
-                                     comment_record_keys(included_ids)
+            set_comment_surrogate_keys(commentable, comment_record_keys(included_ids))
             render json: json_body
             return
           end
@@ -68,19 +67,22 @@ module Api
     end
 
     def show
-      comment_id = params[:id].to_i(26)
+      root_comment = Comment.select(:id, :commentable_id, :commentable_type).find(params[:id].to_i(26))
+      commentable = find_visible_commentable(root_comment)
+      raise ActiveRecord::RecordNotFound unless commentable
+
       if native_serializable_request?
-        rows = Comment.subtree_of(comment_id).order(:id).pluck(*COMMENT_PLUCK_COLUMNS)
+        rows = Comment.subtree_of(root_comment.id).order(:id).pluck(*COMMENT_PLUCK_COLUMNS)
         serialized = serialize_comments_natively(rows, single_root: true)
         if serialized
           json_body, included_ids = serialized
-          set_surrogate_key_header Comment.table_key, comment_record_keys(included_ids)
+          set_comment_surrogate_keys(commentable, comment_record_keys(included_ids))
           render json: json_body
           return
         end
       end
 
-      legacy_show(comment_id)
+      legacy_show(root_comment.id, commentable)
     end
 
     def preview
@@ -100,10 +102,35 @@ module Api
 
     def find_commentable
       if params[:a_id]
-        Article.select(:id).find(params[:a_id])
+        Article.published.select(:id).find(params[:a_id])
       else
-        PodcastEpisode.select(:id).find(params[:p_id])
+        PodcastEpisode.preload(:podcast).available.select(:id, :podcast_id).find(params[:p_id])
       end
+    end
+
+    def find_visible_commentable(comment)
+      case comment.commentable_type
+      when "Article"
+        Article.published.select(:id).find_by(id: comment.commentable_id)
+      when "PodcastEpisode"
+        PodcastEpisode.preload(:podcast).available.select(:id, :podcast_id).find_by(id: comment.commentable_id)
+      end
+    end
+
+    def commentable_surrogate_keys(commentable)
+      keys = [commentable.record_key]
+      if commentable.is_a?(PodcastEpisode) && commentable.podcast&.slug.present?
+        keys << "podcasts/#{commentable.podcast.slug}"
+      end
+      keys
+    end
+
+    def set_comment_surrogate_keys(commentable, comment_keys)
+      set_surrogate_key_header(
+        *commentable_surrogate_keys(commentable),
+        Comment.table_key,
+        comment_keys,
+      )
     end
 
     def pagination_bounds
@@ -316,10 +343,10 @@ module Api
         @comments = Kaminari.paginate_array(@comments.to_a).page(params[:page]).per(per_page).to_h
       end
 
-      set_surrogate_key_header commentable.record_key, Comment.table_key, edge_cache_keys(@comments)
+      set_comment_surrogate_keys(commentable, edge_cache_keys(@comments))
     end
 
-    def legacy_show(comment_id)
+    def legacy_show(comment_id, commentable)
       tree_with_root_comment = prune(Comment.subtree_of(comment_id)
         .includes(user: :profile)
         .select(ATTRIBUTES_FOR_SERIALIZATION)
@@ -329,7 +356,7 @@ module Api
       @comment = tree_with_root_comment.keys.first
       @comments = tree_with_root_comment[@comment]
 
-      set_surrogate_key_header Comment.table_key, edge_cache_keys(tree_with_root_comment)
+      set_comment_surrogate_keys(commentable, edge_cache_keys(tree_with_root_comment))
     end
 
     def prune(comments_trees, depth = 0)

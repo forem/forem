@@ -115,6 +115,13 @@ en:
       gem: Gem
       top_contributors:
         heading: Top Engagers
+      status:
+        unpublished: Unpublished
+      unpublished_description: "This post is currently unpublished. Showing historical activity from when it was live."
+      never_published:
+        draft_heading: "This post has never been published"
+        scheduled_heading: "This post hasn't been published yet"
+        description: "Analytics will appear here once this post goes live."
     sticky:
       joined: Joined
       default_cta: Learn more

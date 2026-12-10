@@ -1,0 +1,202 @@
+require "rails_helper"
+
+RSpec.describe "Organization directory" do
+  it "discovers existing verified profiles and public showcases without requiring directory fields" do
+    verified = create(:organization, verified: true)
+    showcase = create(:organization)
+    both = create(:organization, verified: true)
+    page_only = create(:organization)
+    flag_only = create(:organization, directory_intro: "Optional listing fields")
+    [showcase, both, page_only].each { |org| create(:page, organization: org, slug: "#{org.slug}/readme") }
+    [showcase, both, flag_only].each { |org| FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org]) }
+
+    get organization_directory_path
+
+    expect(response).to have_http_status(:ok)
+    cards = Nokogiri::HTML(response.body).css("[data-directory-card]")
+    paths = cards.map { |card| card.at_css("a")["href"] }
+    expect(paths.first(3)).to contain_exactly(verified.path, showcase.path, both.path)
+    expect(paths.last(2)).to contain_exactly(page_only.path, flag_only.path)
+    expect(cards.select { |card| card["data-showcase"] == "true" }.size).to eq(2)
+    expect(cards.select { |card| card["data-verified"] == "true" }.size).to eq(2)
+    both_card = cards.find { |card| card.at_css("a")["href"] == both.path }
+    expect(both_card.at_css(".org-dir-card__identity [aria-label='Verified']")).to be_present
+    expect(both_card.at_css(".org-dir-card__footer").text).not_to include("Showcase")
+    expect(both_card.at_css(".org-dir-card__footer").text).not_to include("Verified")
+    expect(cards.select { |card| card.at_css(".org-dir-card__verified") }.size).to eq(2)
+  end
+
+  it "applies featured overrides before verified and Showcase status" do
+    forced = create(:organization, directory_featured: true)
+    automatic = create(:organization, verified: true, directory_featured: nil)
+    verified = create(:organization, verified: true, directory_featured: false)
+    showcase = create(:organization, directory_featured: false)
+    create(:page, organization: showcase, slug: "#{showcase.slug}/readme")
+    FeatureFlag.enable(:org_readme, FeatureFlag::Actor[showcase])
+
+    get organization_directory_path
+    html = Nokogiri::HTML(response.body)
+    expect(html.css("[aria-labelledby='directory-featured'] [data-directory-card] a").pluck("href"))
+      .to contain_exactly(forced.path, automatic.path)
+    expect(html.css("[aria-labelledby='directory-remaining'] [data-directory-card] a").pluck("href"))
+      .to contain_exactly(verified.path, showcase.path)
+  end
+
+  it "finds ordinary profiles even when no organization qualifies for elevation" do
+    organization = create(:organization, slug: "directoryexample")
+    get organization_directory_path, params: { q: "directoryexample" }
+    cards = Nokogiri::HTML(response.body).css("[data-directory-card]")
+    expect(cards.map { |card| card.at_css("a")["href"] }).to eq([organization.path])
+  end
+
+  it "lists uncategorized organizations and filters the list with featured matches first" do
+    ordinary = create(:organization, name: "A Database", directory_categories: ["data_databases"])
+    featured = create(:organization, name: "Z Database", directory_featured: true, directory_categories: ["data_databases"])
+    unrelated = create(:organization, verified: true, directory_categories: ["security"])
+    unassigned = create(:organization)
+
+    get organization_directory_path
+    html = Nokogiri::HTML(response.body)
+    entries = html.css("[data-directory-card] a").map { |link| link["href"] }
+    expect(entries.first(2)).to contain_exactly(featured.path, unrelated.path)
+    expect(entries.last(2)).to contain_exactly(ordinary.path, unassigned.path)
+    expect(html.at_css(".org-dir-section h2").text).to eq("Featured")
+
+    get organization_directory_path, params: { category: "data_databases" }
+    html = Nokogiri::HTML(response.body)
+    expect(html.css("[data-directory-card] a").map { |link| link["href"] }).to eq([featured.path, ordinary.path])
+    expect(html.at_css(".org-dir-pills [aria-current=page]").text).to eq("Data & Databases")
+
+    get organization_directory_path, params: { category: "data_databases", status: "verified" }
+    expect(Nokogiri::HTML(response.body).css("[data-directory-card]")).to be_empty
+  end
+
+  it "shows all category labels and finds the organization under each category" do
+    categories = %w[security mobile]
+    org = create(:organization, directory_categories: categories)
+    get organization_directory_path
+    card = Nokogiri::HTML(response.body).at_css("#organization_#{org.id}")
+    expect(card["data-category"].split).to eq(categories)
+    expect(card.css(".org-dir-meta .org-dir-category").map(&:text)).to eq(%w[Security Mobile])
+
+    categories.each do |category|
+      get organization_directory_path(category: category)
+      card = Nokogiri::HTML(response.body).at_css("#organization_#{org.id}")
+      expect(card).to be_present
+      expect(card.css(".org-dir-category")).to be_empty
+    end
+  end
+
+  it "preserves search and status when selecting or clearing a category" do
+    database = create(:organization, name: "Signal Database", verified: true, directory_categories: ["data_databases"])
+    create(:organization, name: "Signal API", verified: true, directory_categories: ["apis_integration"])
+    create(:organization, name: "Signal Web", directory_categories: ["web_frontend"])
+    create(:organization, name: "Other Mobile", verified: true, directory_categories: ["mobile"])
+
+    get organization_directory_path(q: "Signal", status: "verified")
+    html = Nokogiri::HTML(response.body)
+    pills = html.css(".org-dir-pills a")
+    expect(pills.map(&:text)).to contain_exactly("All categories", "APIs & Integration", "Data & Databases")
+
+    get pills.find { |link| link.text == "Data & Databases" }["href"]
+    html = Nokogiri::HTML(response.body)
+    expect(html.css("[data-directory-card] a").pluck("href")).to eq([database.path])
+    expect(html.at_css(".org-dir-tabs [aria-current=page]").text).to include("Verified")
+    expect(html.at_css(".org-dir-pills [aria-current=page]").text).to eq("Data & Databases")
+    expect(html.at_css("form input[name=category]")["value"]).to eq("data_databases")
+    expect(html.at_css(".org-dir-tabs a")["href"]).to eq(organization_directory_path(q: "Signal", category: "data_databases"))
+    expect(html.at_css(".org-dir-pills a")["href"]).to eq(organization_directory_path(q: "Signal", status: "verified"))
+  end
+
+  it "uses existing profile copy for cards without a directory intro" do
+    curated = create(:organization, directory_intro: "Directory introduction", summary: "Profile summary")
+    legacy = create(:organization, summary: "Existing summary", tag_line: "Existing tagline")
+    minimal = create(:organization, summary: nil, tag_line: "Tagline only")
+
+    get organization_directory_path
+    cards = Nokogiri::HTML(response.body).css("[data-directory-card] a").to_h do |link|
+      [link["href"], link.at_css("p")&.text]
+    end
+    expect(cards).to include(curated.path => "Directory introduction", legacy.path => "Existing summary",
+                             minimal.path => "Tagline only")
+  end
+
+  it "includes page owners when showcases are enabled globally" do
+    owner = create(:organization)
+    create(:page, organization: owner, slug: "#{owner.slug}/readme")
+    create(:organization)
+    FeatureFlag.enable(:org_readme)
+
+    get organization_directory_path(status: "showcase")
+    expect(Nokogiri::HTML(response.body).css("[data-showcase=true] a").pluck("href")).to eq([owner.path])
+  end
+
+  it "finds fallback card text in summaries and taglines" do
+    summary = create(:organization, summary: "Observability tools")
+    tagline = create(:organization, summary: nil, tag_line: "Observability community")
+    create(:organization)
+
+    get organization_directory_path(q: "observability")
+    expect(Nokogiri::HTML(response.body).css("[data-directory-card] a").pluck("href"))
+      .to contain_exactly(summary.path, tagline.path)
+  end
+
+  it "orders Featured and More organizations by priority before name and hides negative priority" do
+    low_featured = create(:organization, name: "Alpha Featured", directory_featured: true, directory_priority: 10)
+    high_featured = create(:organization, name: "Zulu Featured", directory_featured: true, directory_priority: 90)
+    create(:organization, name: "Alpha", directory_priority: -5)
+    ordinary = create(:organization, name: "Bravo")
+    high = create(:organization, name: "Zulu", directory_priority: 50)
+
+    get organization_directory_path
+    html = Nokogiri::HTML(response.body)
+    featured_links = html.css("[aria-labelledby='directory-featured'] [data-directory-card] a")
+    expect(featured_links.pluck("href")).to eq([high_featured.path, low_featured.path])
+    links = html.css("[aria-labelledby='directory-remaining'] [data-directory-card] a")
+    expect(links.pluck("href")).to eq([high.path, ordinary.path])
+  end
+
+  it "rejects malformed continuation cursors" do
+    ["", "123:Name", "abc:1:Name", "+1:1:Name", "1000000000:1:Name", "0:-1:Name",
+     "0:1234567890123456789:Name", "0:1:", "0:1: "].each do |cursor|
+      get organization_directory_path(continuation: cursor)
+      expect(response).to have_http_status(:bad_request)
+    end
+  end
+
+  it "continues the filtered directory in stable order and offers bounded pages without JavaScript" do
+    stub_const("OrganizationDirectoryController::BATCH_SIZE", 2)
+    featured = create(:organization, directory_featured: true, directory_categories: ["security"])
+    matching = [["Zulu", 50], ["bravo:one", 10], ["Bravo:one", 10], ["Alpha", 0], ["Delta", 0]].map do |name, priority|
+      create(:organization, name: name, directory_priority: priority, directory_categories: ["security"])
+    end
+    create(:organization, name: "Hidden", directory_priority: -5, directory_categories: ["security"])
+    create(:organization, name: "Charlie", directory_categories: ["mobile"])
+
+    get organization_directory_path(category: "security")
+    html = Nokogiri::HTML(response.body)
+    paths = html.css("[data-directory-card] a").pluck("href")
+    expect(paths).to eq([featured.path, *matching.first(2).map(&:path)])
+    next_url = html.at_css("org-directory-more a")["href"]
+
+    2.times do
+      get html.at_css("org-directory-more")["data-src"]
+      expect(response.body).not_to include("<main")
+      expect(response).to have_http_status(:ok)
+      html = Nokogiri::HTML.fragment(response.body)
+      paths.concat(html.css("[data-directory-card] a").pluck("href"))
+    end
+    expect(html.at_css("org-directory-more")).to be_nil
+    expect(paths).to eq([featured.path, *matching.map(&:path)])
+
+    get next_url
+    html = Nokogiri::HTML(response.body)
+    expect(html.at_css("#directory-remaining + span").text).to eq(matching.size.to_s)
+    expect(html.css("main [data-directory-card] a").pluck("href")).to eq(matching[2, 2].map(&:path))
+
+    get html.at_css("org-directory-more a")["href"]
+    html = Nokogiri::HTML(response.body)
+    expect(html.css("main [data-directory-card] a").pluck("href")).to eq([matching.last.path])
+    expect(html.at_css("org-directory-more")).to be_nil
+  end
+end

@@ -10802,6 +10802,151 @@ fn agent_pages_insert_html_ad(
     Some(ruby.str_new(&out))
 }
 
+fn agent_pages_match_user_agent(ruby: &Ruby, user_agent: RString) -> Value {
+    if !user_agent.is_utf8_compatible_encoding() {
+        return ruby.qnil().as_value();
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let matched = {
+        let Ok(ua) = std::str::from_utf8(unsafe { user_agent.as_slice() }) else {
+            return ruby.qnil().as_value();
+        };
+        forem_core::agent_pages::match_user_agent(ua)
+    };
+    match matched {
+        Some(Some(token)) => ruby.str_new(token).as_value(),
+        Some(None) => ruby.qfalse().as_value(),
+        None => ruby.qnil().as_value(),
+    }
+}
+
+fn agent_pages_sanitize_ad_html(ruby: &Ruby, html: RString) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let out = {
+        let text = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::rendered_markdown_sanitize::sanitize_agent_ad_html(text)?
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn opt_utf8_rstring(val: Value) -> Option<Option<RString>> {
+    if val.is_nil() {
+        return Some(None);
+    }
+    let rstr = RString::from_value(val)?;
+    if !rstr.is_utf8_compatible_encoding() {
+        return None;
+    }
+    Some(Some(rstr))
+}
+
+fn req_utf8_rstring(val: Value) -> Option<RString> {
+    let rstr = RString::from_value(val)?;
+    if !rstr.is_utf8_compatible_encoding() {
+        return None;
+    }
+    Some(rstr)
+}
+
+fn agent_pages_render_slim_html_document(ruby: &Ruby, payload: RArray) -> Option<RString> {
+    // Complete all Ruby Value conversions before borrowing any RString byte slices so
+    // no Ruby VM call occurs while slices are borrowed and zero intermediate String copies occur.
+    let vals: [Value; 14] = {
+        // SAFETY: Read-only slice copy of 14 Value handles; no Ruby VM calls during borrow.
+        let slice = unsafe { payload.as_slice() };
+        if slice.len() != 14 {
+            return None;
+        }
+        slice.try_into().ok()?
+    };
+
+    let locale_rs = req_utf8_rstring(vals[0])?;
+    let title_rs = req_utf8_rstring(vals[1])?;
+    let canonical_rs = opt_utf8_rstring(vals[2])?;
+    let description_rs = opt_utf8_rstring(vals[3])?;
+    let preview = bool::try_convert(vals[4]).ok()?;
+
+    let tags_arr = RArray::from_value(vals[5])?;
+    let tag_vals: Vec<Value> = {
+        // SAFETY: Read-only slice copy of Value handles; no Ruby VM calls during borrow.
+        unsafe { tags_arr.as_slice() }.to_vec()
+    };
+    let mut tag_rstrs = Vec::with_capacity(tag_vals.len());
+    for tv in tag_vals {
+        tag_rstrs.push(req_utf8_rstring(tv)?);
+    }
+
+    let author_rs = opt_utf8_rstring(vals[6])?;
+    let pub_iso_rs = opt_utf8_rstring(vals[7])?;
+    let pub_date_rs = opt_utf8_rstring(vals[8])?;
+    let body_rs = req_utf8_rstring(vals[9])?;
+    let ad_rs = opt_utf8_rstring(vals[10])?;
+    let target_paragraph = i64::try_convert(vals[11]).ok()?;
+    let comments_rs = req_utf8_rstring(vals[12])?;
+    let footer_rs = req_utf8_rstring(vals[13])?;
+
+    // SAFETY: All RString handles are validated UTF-8-compatible and rooted on the Rust stack
+    // for the duration of this block; zero Ruby VM calls occur while slices are borrowed.
+    let out = {
+        let locale = std::str::from_utf8(unsafe { locale_rs.as_slice() }).ok()?;
+        let title = std::str::from_utf8(unsafe { title_rs.as_slice() }).ok()?;
+        let canonical_url = match &canonical_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let description = match &description_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let mut tag_refs = Vec::with_capacity(tag_rstrs.len());
+        for rs in &tag_rstrs {
+            tag_refs.push(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?);
+        }
+        let author = match &author_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let published_at_iso = match &pub_iso_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let published_at_date = match &pub_date_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let body_html = std::str::from_utf8(unsafe { body_rs.as_slice() }).ok()?;
+        let ad_html_fragment = match &ad_rs {
+            Some(rs) => Some(std::str::from_utf8(unsafe { rs.as_slice() }).ok()?),
+            None => None,
+        };
+        let comments_html = std::str::from_utf8(unsafe { comments_rs.as_slice() }).ok()?;
+        let footer_html = std::str::from_utf8(unsafe { footer_rs.as_slice() }).ok()?;
+
+        let input = forem_core::agent_pages::SlimHtmlDocInput {
+            locale,
+            title,
+            canonical_url,
+            description,
+            preview,
+            tags: &tag_refs,
+            author,
+            published_at_iso,
+            published_at_date,
+            body_html,
+            ad_html_fragment,
+            target_paragraph,
+            comments_html,
+            footer_html,
+        };
+
+        forem_core::agent_pages::render_slim_html_document(&input)?
+    };
+    Some(ruby.str_new(&out))
+}
+
 fn strip_highlight_panels(ruby: &Ruby, html: RString) -> Option<RString> {
     if !html.is_utf8_compatible_encoding() {
         return None;
@@ -11023,6 +11168,84 @@ fn sanitize_comment_email(ruby: &Ruby, html: RString) -> Option<RString> {
         forem_core::text_html::sanitize_comment_email(s)?
     };
     Some(ruby.str_new(&sanitized))
+}
+
+fn embed_html_clean_raw_string(ruby: &Ruby, raw: RString) -> Option<RString> {
+    if !raw.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; borrow ends before any Ruby allocation.
+    let cleaned = {
+        let s = unsafe { raw.test_as_str() }?;
+        match forem_core::embed_html::clean_raw_string(s) {
+            std::borrow::Cow::Borrowed(b) if b.len() == s.len() => None,
+            other => Some(other.into_owned()),
+        }
+    };
+    match cleaned {
+        None => Some(raw),
+        Some(owned) => Some(ruby.enc_str_new(&owned, raw.enc_get())),
+    }
+}
+
+fn embed_html_validate_complexity(
+    ruby: &Ruby,
+    raw: RString,
+    max_depth: i64,
+    max_nodes: i64,
+) -> Option<Value> {
+    if !raw.is_utf8_compatible_encoding() || max_depth < 0 || max_nodes < 0 {
+        return None;
+    }
+    let max_depth = usize::try_from(max_depth).ok()?;
+    let max_nodes = usize::try_from(max_nodes).ok()?;
+    // SAFETY: Pure Rust slice read only; borrow ends before symbol creation.
+    let status = {
+        let s = unsafe { raw.test_as_str() }?;
+        forem_core::embed_html::validate_complexity(s, max_depth, max_nodes)?
+    };
+    let sym = match status {
+        forem_core::embed_html::ComplexityStatus::Ok => "ok",
+        forem_core::embed_html::ComplexityStatus::TooDeep => "too_deep",
+        forem_core::embed_html::ComplexityStatus::TooManyNodes => "too_many_nodes",
+    };
+    Some(ruby.to_symbol(sym).as_value())
+}
+
+fn embed_html_sanitize_and_wrap(
+    ruby: &Ruby,
+    raw: RString,
+    csp_content: RString,
+    base_css: RString,
+    guard_bootstrap_js: RString,
+    max_depth: i64,
+    max_nodes: i64,
+) -> Option<Value> {
+    if !raw.is_utf8_compatible_encoding()
+        || !csp_content.is_utf8_compatible_encoding()
+        || !base_css.is_utf8_compatible_encoding()
+        || !guard_bootstrap_js.is_utf8_compatible_encoding()
+        || max_depth < 0
+        || max_nodes < 0
+    {
+        return None;
+    }
+    let max_depth = usize::try_from(max_depth).ok()?;
+    let max_nodes = usize::try_from(max_nodes).ok()?;
+    // SAFETY: Pure Rust slice reads only; all borrows end before any Ruby allocation.
+    let outcome = {
+        let raw_s = unsafe { raw.test_as_str() }?;
+        let csp_s = unsafe { csp_content.test_as_str() }?;
+        let css_s = unsafe { base_css.test_as_str() }?;
+        let js_s = unsafe { guard_bootstrap_js.test_as_str() }?;
+        forem_core::embed_html::sanitize_and_wrap(raw_s, csp_s, css_s, js_s, max_depth, max_nodes)?
+    };
+    match outcome {
+        forem_core::embed_html::WrapResult::Wrapped(html) => Some(ruby.str_new(&html).as_value()),
+        forem_core::embed_html::WrapResult::TooComplex => {
+            Some(ruby.to_symbol("too_complex").as_value())
+        }
+    }
 }
 
 #[magnus::init]
@@ -11917,6 +12140,18 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         function!(agent_pages_insert_html_ad, 3),
     )?;
     native_mod.define_singleton_method(
+        "agent_pages_match_user_agent",
+        function!(agent_pages_match_user_agent, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_sanitize_ad_html",
+        function!(agent_pages_sanitize_ad_html, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_render_slim_html_document",
+        function!(agent_pages_render_slim_html_document, 1),
+    )?;
+    native_mod.define_singleton_method(
         "strip_highlight_panels",
         function!(strip_highlight_panels, 1),
     )?;
@@ -11962,6 +12197,18 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     native_mod.define_singleton_method(
         "sanitize_comment_email",
         function!(sanitize_comment_email, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "embed_html_clean_raw_string",
+        function!(embed_html_clean_raw_string, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "embed_html_validate_complexity",
+        function!(embed_html_validate_complexity, 3),
+    )?;
+    native_mod.define_singleton_method(
+        "embed_html_sanitize_and_wrap",
+        function!(embed_html_sanitize_and_wrap, 6),
     )?;
     Ok(())
 }

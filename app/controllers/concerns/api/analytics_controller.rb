@@ -102,7 +102,14 @@ module Api
     end
 
     def load_owner
-      @owner = @org || @user
+      @owner = @org || super_admin_article_owner || @user
+    end
+
+    def super_admin_article_owner
+      return unless analytics_params[:article_id].present? && @user.super_admin?
+
+      article = Article.from_subforem.find_by(id: analytics_params[:article_id])
+      article&.organization || article&.user
     end
 
     def validate_date_params

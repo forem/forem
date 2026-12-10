@@ -39,6 +39,13 @@ en:
         no_ai: No AI
         some_ai: AI-assisted
         fully_autonomous: Fully Autonomous
+    article_notice:
+      invalid_owner: must include both owner type and owner ID
+      unsupported_owner_type: must be Organization or User
+      owner_not_found: must reference an existing record
+      invalid_markdown: contains invalid Markdown or unsafe HTML
+      no_images_or_embeds: cannot include images or embeds
+      invalid_link_url: contains an invalid or unsafe link URL
     audience_segment:
       cannot_delete_reviewed_audience: "Only an empty draft can be deleted. Remove its members through the API first."
       unavailable_for_targeting: "This audience segment is not available for targeting."

@@ -38,6 +38,13 @@ fr:
         no_ai: Sans IA
         some_ai: Assisté par IA
         fully_autonomous: Entièrement autonome
+    article_notice:
+      invalid_owner: doit inclure le type et l'identifiant du propriétaire
+      unsupported_owner_type: doit être Organization ou User
+      owner_not_found: doit faire référence à un enregistrement existant
+      invalid_markdown: contient du Markdown invalide ou du HTML non sécurisé
+      no_images_or_embeds: ne peut pas contenir d'images ni d'intégrations
+      invalid_link_url: contient une URL de lien invalide ou non sécurisée
     audience_segment:
       cannot_delete_reviewed_audience: "Seul un brouillon vide peut être supprimé. Retirez d’abord ses membres via l’API."
       unavailable_for_targeting: "Ce segment d’audience n’est pas disponible pour le ciblage."
