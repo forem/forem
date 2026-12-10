@@ -51,6 +51,16 @@ RSpec.describe "Api::V1::Billboards" do
     end
 
     describe "POST /api/billboards" do
+      it "still accepts an existing legacy manual audience by ID" do
+        segment = create(:audience_segment)
+        post api_billboards_path, params: billboard_params.merge(audience_segment_type: "manual",
+                                                                 audience_segment_id: segment.id).to_json,
+                                  headers: auth_header
+
+        expect(response).to have_http_status(:created)
+        expect(Billboard.find(response.parsed_body.fetch("id")).audience_segment_id).to eq(segment.id)
+      end
+
       it "rejects a draft audience segment without creating a billboard" do
         segment = create(:audience_segment, review_state: :draft)
 

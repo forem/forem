@@ -2219,6 +2219,31 @@ RSpec.describe User do
     end
   end
 
+  describe "#cancel_pending_email_change!" do
+    it "clears the pending address and confirmation token without changing the current email" do
+      user.update_columns(
+        unconfirmed_email: "pending@example.com",
+        confirmation_token: "pending-token",
+        confirmation_sent_at: Time.current,
+      )
+      original_email = user.email
+
+      expect(user.cancel_pending_email_change!).to eq("pending@example.com")
+
+      user.reload
+      expect(user.email).to eq(original_email)
+      expect(user.unconfirmed_email).to be_nil
+      expect(user.confirmation_token).to be_nil
+      expect(user.confirmation_sent_at).to be_nil
+      expect(user.confirmed_at).to be_present
+    end
+
+    it "returns nil when nothing is pending" do
+      expect(user.cancel_pending_email_change!).to be_nil
+      expect(user.reload.email).to be_present
+    end
+  end
+
   describe "#create_email_change_note" do
     it "creates a note when unconfirmed_email is set" do
       expect do

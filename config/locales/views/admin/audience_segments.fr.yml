@@ -19,9 +19,9 @@ fr:
         draft_notice: Un brouillon ne peut servir au ciblage des e-mails ou des panneaux publicitaires qu’après approbation de la liste des membres.
         initial_members: Créez d’abord le brouillon, puis ajoutez les membres par lots avec l’API des segments.
         back: Tous les segments d’audience
-        review_description: Gardez cette page ouverte pendant que vous vérifiez les membres avec l’API. N’approuvez l’audience que lorsque son nom et la liste de ses membres sont définitifs.
+        review_description: Actualisez cette page après toute modification des membres via l’API afin d’obtenir un jeton d’approbation à jour. Gardez-la ouverte pendant que vous vérifiez les membres avec l’API et n’approuvez l’audience que lorsque son nom et la liste de ses membres sont définitifs.
         approved_description: Cette audience est approuvée pour les e-mails et les panneaux publicitaires. Son nom et la liste de ses membres ne peuvent plus être modifiés.
-        read_api: Consultez les membres page par page avec une clé autorisée pour l’API Forem v1.
+        read_api: "Consultez les membres page par page avec une clé autorisée pour l’API Forem v1 et l’en-tête Accept: application/vnd.forem.api-v1+json."
         prepare: Ajouter ou retirer des membres avec l’API
         write_api: Envoyez les identifiants user_ids par petits lots à l’endpoint approprié. Pour supprimer un brouillon, retirez d’abord tous ses membres.
         approve: Approuver l’audience
