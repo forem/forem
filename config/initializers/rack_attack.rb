@@ -110,7 +110,7 @@ module Rack
 
       def agent_view_request?
         return false unless get? || head?
-        return true if path.end_with?(".md") || env["HTTP_ACCEPT"].to_s.match?(%r{\btext/markdown\b}i)
+        return true if normalized_path.end_with?(".md") || env["HTTP_ACCEPT"].to_s.match?(%r{\btext/markdown\b}i)
         return false if query_string.blank?
 
         ActionDispatch::Request.new(env).query_parameters.key?("agent_view")

@@ -3,7 +3,7 @@ module Admin
     class UserExperiencesController < Admin::Settings::BaseController
       def create
         super
-        return unless response.successful? && settings_params.key?(:public)
+        return unless settings_params.key?(:public)
 
         EdgeCache::PurgeByKey.call("robots_page", fallback_paths: "/robots.txt")
       end

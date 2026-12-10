@@ -71,6 +71,13 @@ RSpec.describe AgentPages::Config do
   end
 
   describe ".fastly_dictionary_entries" do
+    it "controls the public reader independently of User-Agent routing" do
+      Settings::General.public_markdown_enabled = true
+      expect(described_class.fastly_dictionary_entries).to eq("__public_markdown__" => "1")
+      Settings::General.public_markdown_enabled = false
+      expect(described_class.fastly_dictionary_entries).to be_empty
+    end
+
     it "produces only non-secret routing flags for enabled agents" do
       allow(ApplicationConfig).to receive(:[]).and_call_original
       allow(ApplicationConfig).to receive(:[]).with("AGENT_PAGES_FETCHER_KEY").and_return("top-secret-key")

@@ -1,6 +1,26 @@
 require "rails_helper"
 
 RSpec.describe "Public Markdown renditions" do
+  before { Settings::General.public_markdown_enabled = true }
+
+  it "stops public discovery and reader rendering without disabling previews" do
+    Settings::General.public_markdown_enabled = false
+    get "/", headers: { "Accept" => "text/markdown" }
+    expect(response.media_type).to eq("text/html")
+    expect(response.headers["Link"].to_s).not_to include("text/markdown")
+    get "/index.md"
+    expect(response).to have_http_status(:not_found)
+    get "/index.md", params: { agent_view: "html" }
+    expect(response.headers["X-Forem-Agent-Mode"]).to eq("preview")
+  end
+
+  it "takes signed-in readers of shared Markdown links to the corresponding HTML page" do
+    article = create(:article, with_main_image: false)
+    sign_in create(:user)
+    get "#{article.path}.md"
+    expect(response).to redirect_to(article.path)
+  end
+
   def expect_alternate(path)
     link = Nokogiri::HTML(response.body).at_css('head link[rel="alternate"][type="text/markdown"]')
     url = "#{request.base_url}#{path}"
@@ -143,6 +163,8 @@ RSpec.describe "Public Markdown renditions" do
   it "preserves explicit and higher-quality JSON on articles" do
     article = create(:article, with_main_image: false)
     get article.path, headers: { "Accept" => "application/json, text/markdown;q=0.1" }
+    expect(response.media_type).to eq("application/json")
+    get article.path, headers: { "Accept" => "text/x-json, text/markdown;q=0.1" }
     expect(response.media_type).to eq("application/json")
     get article.path, params: { format: "json" }, headers: { "Accept" => "text/markdown" }
     expect(response.media_type).to eq("application/json")

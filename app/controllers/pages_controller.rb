@@ -1,4 +1,6 @@
 class PagesController < ApplicationController
+  prepend_before_action -> { Settings::Base.bypass_memory_cache_for_request! }, only: :robots
+
   # No authorization required for entirely public controller
   before_action :set_cache_control_headers, only: %i[show badge bounty faq robots llms openapi]
 
@@ -177,10 +179,11 @@ class PagesController < ApplicationController
   def robots_content_signal
     return unless Settings::UserExperience.public
 
-    dev_policy = request.host.in?(%w[dev.to www.dev.to]) && ForemInstance.dev_to?
+    domain = Settings::General.app_domain
+    defaults = Rails.configuration.x.robots_content_signals[domain] if request.host.in?([domain, "www.#{domain}"])
     %w[search ai-input ai-train].filter_map do |signal|
       value = ApplicationConfig["ROBOTS_CONTENT_SIGNAL_#{signal.upcase.tr('-', '_')}"]
-      value = "yes" if dev_policy && value.nil? && signal != "ai-train"
+      value ||= defaults&.[](signal)
       "#{signal}=#{value}" if value.in?(%w[yes no])
     end.join(", ")
   end

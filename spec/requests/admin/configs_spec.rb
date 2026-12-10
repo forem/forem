@@ -37,6 +37,17 @@ RSpec.describe "/admin/customization/config" do
         sign_in(super_admin)
       end
 
+      it "purges robots when a privacy update persists alongside an invalid setting" do
+        allow(Settings::UserExperience).to receive(:public).and_call_original
+        allow(EdgeCache::PurgeByKey).to receive(:call)
+        post admin_settings_user_experiences_path, params: {
+          settings_user_experience: { public: "false", feed_style: "invalid" }
+        }
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(Settings::UserExperience.public).to be(false)
+        expect(EdgeCache::PurgeByKey).to have_received(:call).with("robots_page", fallback_paths: "/robots.txt")
+      end
+
       it "updates settings admin action taken and expires cached agent guidance", :aggregate_failures do
         allow(EdgeCache::PurgeByKey).to receive(:call)
 
