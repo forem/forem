@@ -1,6 +1,8 @@
 import '../shared/preact/preactRuntime';
 import 'focus-visible';
 import {
+  closeHeaderMenu,
+  closeMobileMenu,
   initializeMobileMenu,
   setCurrentPageIconLink,
   initializeMemberMenu,
@@ -218,12 +220,13 @@ function initializeNav() {
     return;
   }
   const { currentPage } = pageContent.dataset;
-  const menuTriggers = [
-    ...document.querySelectorAll('.js-hamburger-trigger, .hamburger a'),
-  ];
+  const menuTriggers = [...document.querySelectorAll('.js-hamburger-trigger')];
 
   setCurrentPageIconLink(currentPage, getPageEntries());
   initializeMobileMenu(menuTriggers);
+  document.querySelectorAll('.hamburger a').forEach((link) => {
+    link.onclick = closeMobileMenu;
+  });
 }
 
 const memberMenu = document.getElementById('crayons-header__menu');
@@ -249,6 +252,9 @@ async function getNavigation() {
     generatedElement.innerHTML = htmlContent;
 
     placeholderElement.appendChild(generatedElement);
+    placeholderElement.querySelectorAll('a').forEach((link) => {
+      link.onclick = closeMobileMenu;
+    });
   }
 }
 
@@ -256,9 +262,13 @@ async function getNavigation() {
 waitOnBaseData()
   .then(() => {
     InstantClick.on('change', () => {
+      closeMobileMenu();
+      closeHeaderMenu(memberMenu, menuNavButton);
       initializeNav();
     });
     InstantClick.on('restore', () => {
+      closeMobileMenu();
+      closeHeaderMenu(memberMenu, menuNavButton);
       initializeNav();
     });
 
