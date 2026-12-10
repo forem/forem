@@ -3,6 +3,7 @@ module AgentPageRenderable
 
   included do
     after_action :render_fallback_agent_page
+    after_action :link_markdown_alternate, if: -> { @markdown_alternate_url.present? }
   end
 
   private
@@ -22,14 +23,40 @@ module AgentPageRenderable
   end
 
   def canonical_agent_url
-    "#{request.base_url}#{request.path}"
+    @public_agent_url || "#{request.base_url}#{request.path}"
+  end
+
+  def discoverable_agent_page_request?
+    format = request.path_parameters[:format].to_s
+    return agent_page_request? unless format.in?(["", "md"]) && Settings::UserExperience.public
+    return agent_page_request? if params[:view].present? || params[:preview].present?
+
+    path = request.path == "/index.md" ? "" : request.path.delete_suffix(".md").delete_suffix("/")
+    return agent_page_request? unless AgentPages::Config.path_allowed?(path.presence || "/")
+
+    pagination = request.query_parameters.slice("page", "mode").to_query
+    query = "?#{pagination}" if pagination.present?
+    @public_agent_url = "#{request.base_url}#{path.presence || '/'}#{query}"
+    agent_page_context.request_public_markdown!(explicit_path: format == "md")
+    add_vary_header("Accept")
+    return true if agent_page_request?
+
+    @markdown_alternate_url = "#{request.base_url}#{path.presence || '/index'}.md#{query}"
+    false
+  end
+
+  def link_markdown_alternate
+    return unless response.status == 200 && response.media_type == "text/html"
+
+    alternate = %(<#{@markdown_alternate_url}>; rel="alternate"; type="text/markdown")
+    response.headers["Link"] = [response.headers["Link"], alternate].compact_blank.join(", ")
   end
 
   def render_agent_page(document)
     @agent_page_rendered = true
     unset_cache_control_headers
 
-    ad_unit = resolve_agent_ad_unit(document)
+    ad_unit = resolve_agent_ad_unit(document) unless agent_page_context.mode == :reader
     body = render_agent_document_body(document, ad_unit: ad_unit)
     apply_agent_response_headers(document: document, ad_unit: ad_unit)
 

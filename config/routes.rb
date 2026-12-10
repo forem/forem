@@ -39,11 +39,12 @@ Rails.application.routes.draw do
   get "/a/:code", to: "articles#short_link", as: :article_short, constraints: { code: /[0-9a-pA-P]+/ }
 
   constraints OrgCustomDomainConstraint.new do
+    get "/index.md", to: "stories#custom_domain_index", format: false, defaults: { format: "md" }
     get "/", to: "stories#custom_domain_index"
     get "/feed", to: "articles#feed", as: nil, defaults: { format: "rss" }
     get "/rss", to: "articles#feed", as: nil, defaults: { format: "rss" }
     get "/p/:page_suffix", to: "stories#custom_domain_index", as: "custom_domain_organization_custom_page",
-                           constraints: { format: /html/ }
+                           constraints: { format: /html|md/ }
     get "/:org_slug/:slug",
         to: "stories#custom_domain_show",
         constraints: {
@@ -56,6 +57,8 @@ Rails.application.routes.draw do
           slug: %r{[^/.]+}
         }
   end
+
+  get "/index.md", to: "stories#index", format: false, defaults: { format: "md" }
 
   # [@forem/delightful] - all routes are nested under this optional scope to
   # begin supporting i18n.
@@ -715,9 +718,9 @@ Rails.application.routes.draw do
     get "/:sitemap", to: "sitemaps#show",
                      constraints: { format: /xml/, sitemap: /sitemap-.+/ }
     get "/:username/p/:page_suffix", to: "stories#index", as: "organization_custom_page",
-                                     constraints: { format: /html/ }
+                                     constraints: { format: /html|md/ }
     get "/:username", to: "stories#index", as: "user_profile", # No txt format
-                      constraints: { format: /html/ }
+                      constraints: { format: /html|md/ }
     get "/:slug", to: "pages#show",
                   constraints: { format: /txt/ }
     get "/:slug_0/:slug_1", to: "pages#show", as: :page_0_1

@@ -23,7 +23,7 @@ module Stories
 
       set_stories(number_of_articles: @number_of_articles, tag: @tag, page: @page)
 
-      if agent_page_request?
+      if discoverable_agent_page_request?
         return render_agent_page(
           AgentPages::Builders::TagBuilder.build(
             tag: @tag,

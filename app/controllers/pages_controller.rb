@@ -29,7 +29,7 @@ class PagesController < ApplicationController
     when "css"
       render plain: @page.body_css, content_type: "text/css"
     else
-      if agent_page_request?
+      if discoverable_agent_page_request?
         render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
       end
     end
@@ -119,7 +119,7 @@ class PagesController < ApplicationController
 
   def robots
     # dynamically-generated static page
-    custom_domain_org
+    @content_signal = robots_content_signal unless custom_domain_org
     respond_to :text
     set_surrogate_key_header "robots_page"
   end
@@ -167,6 +167,15 @@ class PagesController < ApplicationController
   end
 
   private
+
+  def robots_content_signal
+    return unless Settings::UserExperience.public
+
+    %w[search ai-input ai-train].filter_map do |signal|
+      value = ApplicationConfig["ROBOTS_CONTENT_SIGNAL_#{signal.upcase.tr('-', '_')}"]
+      "#{signal}=#{value}" if value.in?(%w[yes no])
+    end.join(", ")
+  end
 
   def proper_page_by_slug
     subforem_pages = Page.from_subforem
