@@ -5,6 +5,13 @@ RSpec.describe "Restricted audience draft management" do
   let(:draft) { create(:audience_segment, name: "Workshop guests", review_state: :draft, draft_author: helper_user) }
   let(:member) { create(:user, username: "private_attendee") }
 
+  # These admin pages never render profiles or avatars, so skip building them for every user here.
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
   before do
     FeatureFlag.enable(:audience_segment_drafts)
     SubPermissions.update_grant(user: helper_user, resource_type: "AudienceSegment",
@@ -71,7 +78,8 @@ RSpec.describe "Restricted audience draft management" do
     )
   end
 
-  it "never executes saved queries and rejects oversized member input before writing" do
+  it "never executes saved queries, rejects oversized or nested member input, and refuses review, approval " \
+     "and deletion without writing or echoing identifiers", :aggregate_failures do
     allow(SegmentedUsers::UserIdentifierParser).to receive(:call).and_call_original
     post admin_audience_segments_path, params: { audience_segment: { name: "Unwanted" }, user_query_id: 1 }
     expect(response).to have_http_status(:forbidden)
@@ -83,24 +91,21 @@ RSpec.describe "Restricted audience draft management" do
     post add_users_admin_audience_segment_path(draft), params: { user_identifiers: "a" * 8193 }
     expect(response).to have_http_status(:unprocessable_entity)
     expect(SegmentedUsers::UserIdentifierParser).not_to have_received(:call)
-  end
 
-  it "rejects member input on creation without echoing the submitted identifiers" do
+    # Member input on creation is rejected without echoing the submitted identifiers
     post admin_audience_segments_path, params: { audience_segment: { name: "" }, user_identifiers: member.email }
     expect(response).to have_http_status(:forbidden)
     expect(response.body).not_to include(member.email)
-  end
 
-  it "rejects nested membership selectors on metadata edits without echoing the supplied identifiers" do
+    # Nested membership selectors on metadata edits are rejected without echoing the supplied identifiers
     patch admin_audience_segment_path(draft), params: {
       audience_segment: { name: "Changed", user_identifiers: member.email }
     }
     expect(response).to have_http_status(:forbidden)
     expect(response.body).not_to include(member.email)
     expect(draft.reload).to have_attributes(name: "Workshop guests", user_count: 0)
-  end
 
-  it "refuses review, approval and deletion, including for the owner's draft" do
+    # Review, approval and deletion are refused, including for the owner's draft
     get review_admin_audience_segment_path(draft)
     expect(response).to have_http_status(:forbidden)
     post approve_admin_audience_segment_path(draft), params: { review_token: draft.review_token }
@@ -110,6 +115,7 @@ RSpec.describe "Restricted audience draft management" do
     delete remove_user_admin_audience_segment_path(draft), params: { user_id: member.id }
     expect(response).to have_http_status(:forbidden)
     expect(draft.reload).to be_draft
+    expect(AudienceSegment.where(draft_author: helper_user)).to contain_exactly(draft)
   end
 
   it "can rename its own draft after rollout is disabled, but cannot create another" do
@@ -183,7 +189,10 @@ RSpec.describe "Restricted audience draft management" do
 
   it "nullifies draft_author_id when the helper user is deleted without removing the segment" do
     draft
+    # Users::Delete scrubs the profile, so give this user the profile production accounts always have
+    create(:profile, user: helper_user)
     Users::Delete.call(helper_user)
+    expect(AudienceSegment.exists?(draft.id)).to be(true)
     expect(draft.reload.draft_author_id).to be_nil
   end
 
