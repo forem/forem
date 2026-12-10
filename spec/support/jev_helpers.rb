@@ -1,15 +1,15 @@
 # Helpers for exercising the structured decision (TypeSafe Jev / Gemini Decision) path of AI functions
 # (see Ai::FunctionConfig).
 module JevHelpers
-  # Selects Jev for the given AI functions and provides a fake TypeSafe key.
+  # Selects Jev for the given AI functions and provides a fake OpenRouter key.
   def enable_jev_for(*function_keys)
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", "test-typesafe-key")
+    stub_const("Ai::Base::DEFAULT_KEY", "test-openrouter-key")
     Settings::AiFunctions.set_global_function_models(function_keys.to_h { |key| [key.to_s, "jev"] })
   end
 
-  # Selects Gemini Decision 1 for the given AI functions and provides a fake Gemini key.
+  # Selects Gemini Decision 1 for the given AI functions and provides a fake OpenRouter key.
   def enable_gemini_decision_for(*function_keys)
-    stub_const("Ai::Base::DEFAULT_KEY", "test-gemini-key")
+    stub_const("Ai::Base::DEFAULT_KEY", "test-openrouter-key")
     Settings::AiFunctions.set_global_function_models(function_keys.to_h { |key| [key.to_s, "gemini_decision"] })
   end
 
@@ -23,12 +23,13 @@ module JevHelpers
   # @yieldparam state [Object] With a block, answers are computed per request from its state.
   # @return [Array<Hash>] The requests sent, each with :state and :questions.
   def stub_jev(answers = {}, **keyword_answers, &per_request)
-    stub_decision_client(Ai::TypeSafe::Client, "jev-1.13.0", answers, **keyword_answers, &per_request)
+    stub_decision_client(Ai::TypeSafe::Client, "typesafe/jev-1.14-20261014", answers, **keyword_answers, &per_request)
   end
 
   # Replaces Ai::GeminiDecision::Client with a fake that answers every question actually sent.
   def stub_gemini_decision(answers = {}, **keyword_answers, &per_request)
-    stub_decision_client(Ai::GeminiDecision::Client, "gemini-decision-1", answers, **keyword_answers, &per_request)
+    stub_decision_client(Ai::GeminiDecision::Client, "google/gemini-decision-1", answers, **keyword_answers,
+                         &per_request)
   end
 
   private

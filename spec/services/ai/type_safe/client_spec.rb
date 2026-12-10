@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Ai::TypeSafe::Client do
-  let(:client) { described_class.new(api_key: "ts-key", model: "jev-latest") }
-  let(:endpoint) { "https://api.typesafe.ai/v1/systemone" }
+  let(:client) { described_class.new(api_key: "or-key", model: "~typesafe/jev-latest") }
+  let(:endpoint) { "https://openrouter.ai/api/alpha/decisions" }
   let(:questions) do
     {
       is_urgent: Ai::TypeSafe::Questions.noul("Does `message` convey urgency?"),
@@ -13,7 +13,7 @@ RSpec.describe Ai::TypeSafe::Client do
   let(:state) { { message: "Payouts have failed for 3 days." } }
   let(:success_body) do
     {
-      model: "jev-1.13.0",
+      model: "typesafe/jev-1.14-20261014",
       answers: {
         is_urgent: { type: "noul", noul: 0.95 },
         severity: { type: "score", score: 1.5, legend: { "0" => "Cosmetic", "1" => "Degraded", "2" => "Blocking" },
@@ -37,8 +37,8 @@ RSpec.describe Ai::TypeSafe::Client do
     expect(
       a_request(:post, endpoint).with do |request|
         body = JSON.parse(request.body)
-        request.headers["Authorization"] == "Bearer ts-key" &&
-          body["model"] == "jev-latest" &&
+        request.headers["Authorization"] == "Bearer or-key" &&
+          body["model"] == "~typesafe/jev-latest" &&
           body["state"] == { "message" => "Payouts have failed for 3 days." } &&
           body["questions"]["is_urgent"] == { "type" => "noul", "instructions" => "Does `message` convey urgency?" } &&
           body["questions"]["team"]["criteria"] == { "billing" => "Payments", "technical" => nil } &&
@@ -52,7 +52,7 @@ RSpec.describe Ai::TypeSafe::Client do
 
     result = client.evaluate(state: state, questions: questions)
 
-    expect(result.model).to eq("jev-1.13.0")
+    expect(result.model).to eq("typesafe/jev-1.14-20261014")
     expect(result.noul(:is_urgent)).to eq(0.95)
     expect(result.choice(:team)).to have_attributes(choice: "billing", confidence: 0.81)
     expect(result.score(:severity)).to have_attributes(score: 1.5, levels: 3, normalized: 0.75)
@@ -63,11 +63,11 @@ RSpec.describe Ai::TypeSafe::Client do
     wrapper = Ai::ArticleCheck.allocate
 
     expect do
-      described_class.new(api_key: "ts-key", wrapper: wrapper).evaluate(state: state, questions: questions)
+      described_class.new(api_key: "or-key", wrapper: wrapper).evaluate(state: state, questions: questions)
     end.to change(AiAudit, :count).by(1)
 
     audit = AiAudit.last
-    expect(audit).to have_attributes(ai_model: "jev-1.13.0", wrapper_object_class: "Ai::ArticleCheck",
+    expect(audit).to have_attributes(ai_model: "typesafe/jev-1.14-20261014", wrapper_object_class: "Ai::ArticleCheck",
                                      prompt_token_count: 300, candidates_token_count: 20, total_token_count: 320,
                                      status_code: 200, error_message: nil)
     expect(audit.request_body["questions"].keys).to match_array(%w[is_urgent severity team])
@@ -76,7 +76,8 @@ RSpec.describe Ai::TypeSafe::Client do
   it "retries rate-limited and overloaded responses, then succeeds" do
     stub_request(:post, endpoint)
       .to_return(
-        { status: 429, body: { detail: "slow down" }.to_json, headers: { "Content-Type" => "application/json" } },
+        { status: 429, body: { error: { message: "slow down" } }.to_json,
+          headers: { "Content-Type" => "application/json" } },
         { status: 529, body: "{}", headers: { "Content-Type" => "application/json" } },
       )
       .then.to_return(status: 200, body: success_body, headers: { "Content-Type" => "application/json" })
@@ -87,11 +88,11 @@ RSpec.describe Ai::TypeSafe::Client do
   end
 
   it "raises without retrying on a validation error" do
-    stub_request(:post, endpoint).to_return(status: 422, body: { detail: "bad question" }.to_json,
+    stub_request(:post, endpoint).to_return(status: 400, body: { error: { message: "bad question" } }.to_json,
                                             headers: { "Content-Type" => "application/json" })
 
     expect { client.evaluate(state: state, questions: questions) }
-      .to raise_error(described_class::Error, /422 - bad question/)
+      .to raise_error(described_class::Error, /400 - bad question/)
     expect(a_request(:post, endpoint)).to have_been_made.once
     expect(AiAudit.last.error_message).to include("bad question")
   end
@@ -105,7 +106,7 @@ RSpec.describe Ai::TypeSafe::Client do
 
   it "does not retry when asked to fail fast" do
     stub_request(:post, endpoint).to_return(status: 529, body: "{}", headers: { "Content-Type" => "application/json" })
-    fast_client = described_class.new(api_key: "ts-key", **described_class::FAIL_FAST)
+    fast_client = described_class.new(api_key: "or-key", **described_class::FAIL_FAST)
 
     expect { fast_client.evaluate(state: state, questions: questions) }.to raise_error(described_class::Error, /529/)
     expect(a_request(:post, endpoint)).to have_been_made.once
@@ -115,13 +116,13 @@ RSpec.describe Ai::TypeSafe::Client do
     allow(described_class).to receive(:post).and_raise(Net::ReadTimeout)
 
     expect do
-      described_class.new(api_key: "ts-key", timeout: 5, max_retries: 0).evaluate(state: state, questions: questions)
+      described_class.new(api_key: "or-key", timeout: 5, max_retries: 0).evaluate(state: state, questions: questions)
     end.to raise_error(Net::ReadTimeout)
-    expect(described_class).to have_received(:post).with("/systemone", hash_including(timeout: 5)).once
+    expect(described_class).to have_received(:post).with(described_class::API_URL, hash_including(timeout: 5)).once
   end
 
   context "with the circuit breaker" do
-    let(:fast_client) { described_class.new(api_key: "ts-key", **described_class::FAIL_FAST) }
+    let(:fast_client) { described_class.new(api_key: "or-key", **described_class::FAIL_FAST) }
 
     before { allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) }
 
@@ -161,7 +162,7 @@ RSpec.describe Ai::TypeSafe::Client do
     end
 
     it "does not open on validation errors" do
-      stub_request(:post, endpoint).to_return(status: 422, body: { detail: "bad question" }.to_json,
+      stub_request(:post, endpoint).to_return(status: 400, body: { error: { message: "bad question" } }.to_json,
                                               headers: { "Content-Type" => "application/json" })
       fail_outage_calls(described_class::CIRCUIT_FAILURE_THRESHOLD)
 
@@ -179,8 +180,29 @@ RSpec.describe Ai::TypeSafe::Client do
     end
   end
 
+  it "reads a refused question as a missing answer and keeps the others" do
+    answers = { "is_urgent" => { "type" => "noul", "noul" => 0.95 }, "team" => { "type" => "refusal" } }
+    body = JSON.parse(success_body).merge("answers" => answers)
+    stub_request(:post, endpoint).to_return(status: 200, body: body.to_json,
+                                            headers: { "Content-Type" => "application/json" })
+
+    result = client.evaluate(state: state, questions: questions)
+
+    expect(result.noul(:is_urgent)).to eq(0.95)
+    expect { result.choice(:team) }.to raise_error(Ai::TypeSafe::Result::MissingAnswerError)
+  end
+
+  it "raises without retrying when every question is refused" do
+    body = { model: "typesafe/jev-1.14-20261014", answers: { is_urgent: { type: "refusal" } } }.to_json
+    stub_request(:post, endpoint).to_return(status: 200, body: body, headers: { "Content-Type" => "application/json" })
+
+    expect { client.evaluate(state: state, questions: questions) }
+      .to raise_error(described_class::Error, /refused every question/)
+    expect(a_request(:post, endpoint)).to have_been_made.once
+  end
+
   it "rejects a response without answers" do
-    stub_request(:post, endpoint).to_return(status: 200, body: { model: "jev-1.13.0" }.to_json,
+    stub_request(:post, endpoint).to_return(status: 200, body: { model: "typesafe/jev-1.14-20261014" }.to_json,
                                             headers: { "Content-Type" => "application/json" })
 
     expect { client.evaluate(state: state, questions: questions) }.to raise_error(described_class::Error, /Malformed/)

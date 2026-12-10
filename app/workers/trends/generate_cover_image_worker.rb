@@ -9,7 +9,7 @@ module Trends
 
     def perform(trend_id)
       # Ensure API key is configured
-      return unless ENV["GEMINI_API_KEY"].present?
+      return if Ai::Base::DEFAULT_KEY.blank?
 
       trend = Trend.find_by(id: trend_id)
       return unless trend
