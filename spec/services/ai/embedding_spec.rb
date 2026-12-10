@@ -57,4 +57,19 @@ RSpec.describe Ai::Embedding do
       expect(custom_service.instance_variable_get(:@options)[:timeout]).to eq(1.2)
     end
   end
+
+  describe "#call with only GEMINI_API_KEY (Google's API directly)" do
+    it "calls embedContent with Gemini's task type and returns embedding values" do
+      stub_const("Ai::Base::OPENROUTER", false)
+      endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent?key=fake_key"
+      stub_request(:post, endpoint)
+        .with(body: { model: "models/gemini-embedding-2", content: { parts: [{ text: "hi" }] },
+                      outputDimensionality: 768, taskType: "RETRIEVAL_QUERY" }.to_json)
+        .to_return(status: 200, body: { embedding: { values: [0.5] } }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      service = described_class.new(api_key: "fake_key", model: "gemini-embedding-2")
+      expect(service.call("hi", task_type: "RETRIEVAL_QUERY")).to eq([0.5])
+    end
+  end
 end

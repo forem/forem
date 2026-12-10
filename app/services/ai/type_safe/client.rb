@@ -2,7 +2,9 @@ module Ai
   module TypeSafe
     ##
     # Client for TypeSafe's Jev through OpenRouter's Decisions API
-    # (https://openrouter.ai/docs/guides/features/decisions), which is in alpha.
+    # (https://openrouter.ai/docs/guides/features/decisions), which is in alpha, or TypeSafe's
+    # System One endpoint (https://docs.typesafe.ai/api) with TYPESAFE_API_KEY when
+    # Ai::Base::OPENROUTER is false.
     #
     # System One models such as Jev do not generate text. A request evaluates one `state`
     # against a map of typed questions (Noul, Choice, Score) and returns one typed answer
@@ -18,12 +20,19 @@ module Ai
     # raising CircuitOpenError immediately instead. Every caller fails open on errors.
     class Client
       include HTTParty
-      base_uri "https://openrouter.ai/api/alpha"
 
-      # "~typesafe/jev-latest" moves when TypeSafe ships a new release. Pin a versioned ID
-      # (e.g. "typesafe/jev-1.14") via OPENROUTER_JEV_MODEL once thresholds are tuned against it.
+      # The "latest" alias moves when TypeSafe ships a new release. Pin a versioned ID (e.g.
+      # "typesafe/jev-1.14", or "jev-1.13.0" on TypeSafe's API) once thresholds are tuned against it.
       # `presence` so a blank value from a copied .env file does not become the model name.
-      DEFAULT_MODEL = (ENV["OPENROUTER_JEV_MODEL"].presence || "~typesafe/jev-latest").freeze
+      if Ai::Base::OPENROUTER
+        DEFAULT_KEY = Ai::Base::DEFAULT_KEY
+        DEFAULT_MODEL = (ENV["OPENROUTER_JEV_MODEL"].presence || "~typesafe/jev-latest").freeze
+        API_URL = "https://openrouter.ai/api/alpha/decisions".freeze
+      else
+        DEFAULT_KEY = ENV["TYPESAFE_API_KEY"].presence.freeze
+        DEFAULT_MODEL = (ENV["TYPESAFE_API_MODEL"].presence || "jev-latest").freeze
+        API_URL = "https://api.typesafe.ai/v1/systemone".freeze
+      end
       TIMEOUT_SECONDS = 10
       MAX_RETRIES = 3
       # For calls inside high-priority jobs: one short attempt and no retries, the same as the
@@ -74,9 +83,9 @@ module Ai
 
       attr_reader :model, :last_response
 
-      def initialize(api_key: Ai::Base::DEFAULT_KEY, model: DEFAULT_MODEL, wrapper: nil, affected_user: nil,
+      def initialize(api_key: DEFAULT_KEY, model: DEFAULT_MODEL, wrapper: nil, affected_user: nil,
                      affected_content: nil, timeout: TIMEOUT_SECONDS, max_retries: MAX_RETRIES)
-        raise ArgumentError, "OpenRouter API key cannot be nil" if api_key.blank? && !Rails.env.test?
+        raise ArgumentError, "API key cannot be nil" if api_key.blank? && !Rails.env.test?
 
         @api_key = api_key
         @model = model
@@ -105,7 +114,7 @@ module Ai
         begin
           start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           @last_response = nil
-          @last_response = self.class.post("/decisions", body: body, headers: headers, timeout: @timeout)
+          @last_response = self.class.post(API_URL, body: body, headers: headers, timeout: @timeout)
           result = handle_response(@last_response)
           log_audit(body, retry_count: attempt, latency_ms: elapsed_ms(start_time))
           result
@@ -137,7 +146,7 @@ module Ai
         unless response.success?
           body = response.parsed_response
           error = body.is_a?(Hash) ? body["error"] : nil
-          message = error.is_a?(Hash) ? error["message"] : error
+          message = error.is_a?(Hash) ? error["message"] : error || (body["detail"] if body.is_a?(Hash))
           raise Error.new("TypeSafe API Error: #{response.code} - #{message || 'Unknown API Error'}",
                           status_code: response.code)
         end

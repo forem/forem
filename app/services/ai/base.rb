@@ -1,13 +1,23 @@
 module Ai
-  # A base class for calling Google's Gemini models through OpenRouter's Chat Completions API
-  # (https://openrouter.ai/docs/api_reference/overview) using HTTParty.
+  # A base class for calling Google's Gemini models using HTTParty, through OpenRouter's Chat
+  # Completions API (https://openrouter.ai/docs/api_reference/overview) or Google's Gemini API.
   class Base
     include HTTParty
-    base_uri "https://openrouter.ai/api/v1"
-    # OpenRouter serves no endpoint for gemini-2.5-pro, the previous default.
-    DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "google/gemini-3.1-pro-preview").freeze
-    DEFAULT_LITE_MODEL = ENV.fetch("OPENROUTER_LITE_MODEL", "google/gemini-3.1-flash-lite-preview").freeze
-    DEFAULT_KEY = ENV["OPENROUTER_API_KEY"].freeze
+    # Every AI client calls OpenRouter, unless only GEMINI_API_KEY is set: then Gemini models are
+    # called on Google's API directly (and Jev on TypeSafe's, with TYPESAFE_API_KEY).
+    OPENROUTER = ENV["OPENROUTER_API_KEY"].present? || ENV["GEMINI_API_KEY"].blank?
+    OPENROUTER_URL = "https://openrouter.ai/api/v1".freeze
+    GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta".freeze
+    if OPENROUTER
+      # OpenRouter serves no endpoint for gemini-2.5-pro, the Google default.
+      DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "google/gemini-3.1-pro-preview").freeze
+      DEFAULT_LITE_MODEL = ENV.fetch("OPENROUTER_LITE_MODEL", "google/gemini-3.1-flash-lite-preview").freeze
+      DEFAULT_KEY = ENV["OPENROUTER_API_KEY"].freeze
+    else
+      DEFAULT_MODEL = ENV.fetch("GEMINI_API_MODEL", "gemini-2.5-pro").freeze
+      DEFAULT_LITE_MODEL = ENV.fetch("GEMINI_API_LITE_MODEL", "gemini-3.1-flash-lite-preview").freeze
+      DEFAULT_KEY = ENV["GEMINI_API_KEY"].freeze
+    end
     attr_reader :model, :last_response
 
     # Gemini refused the prompt because its content is prohibited (Google's PROHIBITED_CONTENT
@@ -23,21 +33,22 @@ module Ai
       @wrapper = wrapper
       @affected_user = affected_user
       @affected_content = affected_content
-      @options = {
-        headers: {
-          "Authorization" => "Bearer #{api_key}",
-          "Content-Type" => "application/json",
-          "X-Title" => "Forem"
-        }
-      }
+      headers = { "Content-Type" => "application/json" }
+      headers = headers.merge("Authorization" => "Bearer #{api_key}", "X-Title" => "Forem") if OPENROUTER
+      @options = { headers: headers }
       @options[:timeout] = timeout if timeout
     end
 
     def call(prompt, retry_count: 0, response_mime_type: nil)
-      api_url = "/chat/completions"
-      body = { model: @model, messages: [{ role: "user", content: prompt }] }
-
-      body[:response_format] = { type: "json_object" } if response_mime_type == "application/json"
+      if OPENROUTER
+        api_url = "#{OPENROUTER_URL}/chat/completions"
+        body = { model: @model, messages: [{ role: "user", content: prompt }] }
+        body[:response_format] = { type: "json_object" } if response_mime_type == "application/json"
+      else
+        api_url = "#{GEMINI_URL}/models/#{@model}:generateContent?key=#{@api_key}"
+        body = { contents: [{ parts: [{ text: prompt }] }] }
+        body[:generationConfig] = { responseMimeType: response_mime_type } if response_mime_type
+      end
 
       @options[:body] = body.to_json
 
@@ -65,11 +76,12 @@ module Ai
     private
 
     def log_audit(retry_count: 0, latency_ms: nil, status_code: nil, error_message: nil)
-      usage = @last_response&.parsed_response
-      usage = usage.is_a?(Hash) ? usage["usage"] : nil
-      prompt_tokens = usage&.dig("prompt_tokens")
-      candidates_tokens = usage&.dig("completion_tokens")
-      total_tokens = usage&.dig("total_tokens")
+      parsed = @last_response&.parsed_response
+      parsed = {} unless parsed.is_a?(Hash)
+      prompt_tokens = parsed.dig("usage", "prompt_tokens") || parsed.dig("usageMetadata", "promptTokenCount")
+      candidates_tokens = parsed.dig("usage", "completion_tokens") ||
+        parsed.dig("usageMetadata", "candidatesTokenCount")
+      total_tokens = parsed.dig("usage", "total_tokens") || parsed.dig("usageMetadata", "totalTokenCount")
 
       AiAudit.create!(
         ai_model: @model,
@@ -97,6 +109,8 @@ module Ai
     end
 
     def handle_response(response)
+      return handle_gemini_response(response) unless OPENROUTER
+
       parsed_response = response.parsed_response
       # Errors after OpenRouter accepts the request arrive as a 200 whose body holds only "error".
       body_error = parsed_response.is_a?(Hash) && parsed_response["error"]
@@ -116,6 +130,25 @@ module Ai
       end
 
       choice.dig("message", "content")
+    end
+
+    def handle_gemini_response(response)
+      unless response.success?
+        error_info = response.parsed_response["error"] || { "message" => "Unknown API Error" }
+        raise "API Error: #{response.code} - #{error_info['message']}"
+      end
+
+      parsed_response = response.parsed_response
+      # Only the prompt-level block says the input itself was prohibited.
+      if parsed_response.dig("promptFeedback", "blockReason") == "PROHIBITED_CONTENT"
+        raise ProhibitedContentError, "Gemini blocked the prompt as PROHIBITED_CONTENT"
+      end
+      raise 'Malformed response: "candidates" key not found.' unless parsed_response.key?("candidates")
+
+      candidate = parsed_response["candidates"].first
+      raise "No candidates received from the API." unless candidate
+
+      candidate.dig("content", "parts", 0, "text")
     end
 
     def raise_api_error(response)

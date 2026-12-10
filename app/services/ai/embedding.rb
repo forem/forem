@@ -1,6 +1,10 @@
 module Ai
   class Embedding < Base
-    DEFAULT_EMBEDDING_MODEL = ENV.fetch("OPENROUTER_EMBEDDING_MODEL", "google/gemini-embedding-2").freeze
+    DEFAULT_EMBEDDING_MODEL = if OPENROUTER
+                                ENV.fetch("OPENROUTER_EMBEDDING_MODEL", "google/gemini-embedding-2").freeze
+                              else
+                                ENV.fetch("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2").freeze
+                              end
     # Gemini task types callers pass, as OpenRouter input types. The stored vectors were made with
     # RETRIEVAL_DOCUMENT and queries with RETRIEVAL_QUERY, so this mapping must reach Google intact.
     INPUT_TYPES = { "RETRIEVAL_DOCUMENT" => "search_document", "RETRIEVAL_QUERY" => "search_query" }.freeze
@@ -11,13 +15,23 @@ module Ai
     end
 
     def call(text, task_type: "RETRIEVAL_DOCUMENT", output_dimensionality: 768)
-      api_url = "/embeddings"
-      body = {
-        model: @model,
-        input: text,
-        dimensions: output_dimensionality,
-        input_type: INPUT_TYPES.fetch(task_type)
-      }
+      if OPENROUTER
+        api_url = "#{OPENROUTER_URL}/embeddings"
+        body = {
+          model: @model,
+          input: text,
+          dimensions: output_dimensionality,
+          input_type: INPUT_TYPES.fetch(task_type)
+        }
+      else
+        api_url = "#{GEMINI_URL}/models/#{@model}:embedContent?key=#{@api_key}"
+        body = {
+          model: "models/#{@model}",
+          content: { parts: [{ text: text }] },
+          outputDimensionality: output_dimensionality,
+          taskType: task_type
+        }
+      end
 
       @options[:body] = body.to_json
 
@@ -31,7 +45,7 @@ module Ai
         end
 
         parsed_response = @last_response.parsed_response
-        embedding_values = parsed_response.dig("data", 0, "embedding")
+        embedding_values = parsed_response.dig("data", 0, "embedding") || parsed_response.dig("embedding", "values")
 
         raise 'Malformed response: "embedding" key not found.' unless embedding_values
 

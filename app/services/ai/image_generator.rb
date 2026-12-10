@@ -4,13 +4,15 @@ require "tempfile"
 module Ai
   ##
   # Generates images with Google's Gemini image models (Nano Banana) through OpenRouter's
-  # Images API (https://openrouter.ai/docs/guides/overview/multimodal/image-generation).
+  # Images API (https://openrouter.ai/docs/guides/overview/multimodal/image-generation), or
+  # Google's Gemini API directly when Ai::Base::OPENROUTER is false.
   # Takes a text prompt and optionally input images to create, edit, or compose visuals.
   #
   # When an attempt comes back without an image for a transient reason (an empty
   # result, a 408/429/5xx, a network error), it is retried once on the fallback
-  # model. Refusals (OpenRouter's 403 content_policy_violation or refusal) are not
-  # retried. After a failed #generate, #failure_reason says which kind of failure it was.
+  # model. Refusals (OpenRouter's 403 content_policy_violation or refusal; Gemini's
+  # safety block reasons) are not retried. After a failed #generate, #failure_reason
+  # says which kind of failure it was.
   #
   # @example Generate an image from text
   #   generator = Ai::ImageGenerator.new("A photorealistic cat eating a banana")
@@ -35,15 +37,29 @@ module Ai
     GenerationResult = Struct.new(:url, keyword_init: true)
 
     # Blank values fall back to the defaults, so an uncommented `KEY=` from .env_sample is harmless.
-    IMAGE_MODEL = (ENV["OPENROUTER_IMAGE_MODEL"].presence&.strip || "google/gemini-nano-banana-2.1").freeze
-    # Used for the retry after a transient failure. Unlike the others, blank disables the retry.
-    IMAGE_FALLBACK_MODEL = ENV.fetch("OPENROUTER_IMAGE_FALLBACK_MODEL", "google/gemini-3.1-flash-lite-image")
-      .strip.freeze
+    # The fallback is used for the retry after a transient failure. Unlike the others, blank disables the retry.
+    if Ai::Base::OPENROUTER
+      IMAGE_MODEL = (ENV["OPENROUTER_IMAGE_MODEL"].presence&.strip || "google/gemini-nano-banana-2.1").freeze
+      IMAGE_FALLBACK_MODEL = ENV.fetch("OPENROUTER_IMAGE_FALLBACK_MODEL", "google/gemini-3.1-flash-lite-image")
+        .strip.freeze
+    else
+      IMAGE_MODEL = (ENV["GEMINI_IMAGE_MODEL"].presence&.strip || "gemini-nano-banana-2.1").freeze
+      IMAGE_FALLBACK_MODEL = ENV.fetch("GEMINI_IMAGE_FALLBACK_MODEL", "gemini-3.1-flash-lite-image").strip.freeze
+    end
+    # Google direct only. An explicit value applies to every model; otherwise each model gets its
+    # default below. Nano Banana 2.1 defaults to "medium", and "minimal" keeps generation fast.
+    # Gemini 3 Pro Image only accepts "high".
+    THINKING_LEVEL = ENV["GEMINI_IMAGE_THINKING_LEVEL"].presence&.strip.freeze
+    DEFAULT_THINKING_LEVELS = { "gemini-3-pro-image" => "high" }.freeze
     DEFAULT_API_KEY = Ai::Base::DEFAULT_KEY
 
-    # OpenRouter error types for a declined prompt. Retrying these wastes time and
-    # money, and the user needs to change the prompt.
+    # Ways a model declines a prompt: OpenRouter error types, and Gemini candidate finish reasons.
+    # Retrying these wastes time and money, and the user needs to change the prompt.
     REFUSAL_ERROR_TYPES = %w[content_policy_violation refusal].freeze
+    REFUSAL_FINISH_REASONS = %w[
+      SAFETY IMAGE_SAFETY PROHIBITED_CONTENT IMAGE_PROHIBITED_CONTENT
+      BLOCKLIST SPII RECITATION IMAGE_RECITATION
+    ].freeze
     RETRYABLE_STATUS_CODES = [408, 429, 500, 502, 503, 504].freeze
     # Gemini 3 image models return JPEG, older ones PNG; the stored file keeps the real type.
     IMAGE_EXTENSIONS = { "image/jpeg" => ".jpg", "image/png" => ".png", "image/webp" => ".webp" }.freeze
@@ -62,7 +78,7 @@ module Ai
       "21:9" => "1536x672"
     }.freeze
 
-    # Raised for a non-success HTTP response from the Images API.
+    # Raised for a non-success HTTP response from the image API.
     class ApiError < StandardError
       attr_reader :status_code, :error_type
 
@@ -74,7 +90,6 @@ module Ai
     end
 
     include HTTParty
-    base_uri "https://openrouter.ai/api/v1"
 
     # Why the last #generate returned nil: :refused (the model declined the
     # prompt), :transient (still no image after the retry: an empty result, or a
@@ -85,7 +100,7 @@ module Ai
     # @param prompt [String] The text prompt describing the desired image
     # @param input_images [Array<String>, nil] Optional paths to input images for editing/composition
     # @param aspect_ratio [String, nil] Optional aspect ratio (e.g., "16:9", "1:1")
-    # @param api_key [String] OpenRouter API key (defaults to ENV['OPENROUTER_API_KEY'])
+    # @param api_key [String] API key (defaults to Ai::Base::DEFAULT_KEY)
     # @param affected_user [User, nil] The user executing the action
     def initialize(prompt, input_images: nil, aspect_ratio: nil, api_key: DEFAULT_API_KEY, affected_user: nil)
       raise ArgumentError, "Prompt cannot be blank" if prompt.blank?
@@ -100,13 +115,9 @@ module Ai
       @aspect_ratio = aspect_ratio
       @api_key = api_key
       @affected_user = affected_user
-      @options = {
-        headers: {
-          "Authorization" => "Bearer #{api_key}",
-          "Content-Type" => "application/json",
-          "X-Title" => "Forem"
-        }
-      }
+      headers = { "Content-Type" => "application/json" }
+      headers = headers.merge("Authorization" => "Bearer #{api_key}", "X-Title" => "Forem") if Ai::Base::OPENROUTER
+      @options = { headers: headers }
     end
 
     ##
@@ -122,7 +133,7 @@ module Ai
       Rails.logger.info "Input images: #{@input_images&.count || 0}"
       Rails.logger.info "Aspect ratio: #{@aspect_ratio || 'default'}"
 
-      Rails.logger.info "[1/2] Requesting image from OpenRouter..."
+      Rails.logger.info "[1/2] Requesting image..."
       image_data = request_image
 
       unless image_data
@@ -183,13 +194,22 @@ module Ai
     def attempt_generation(model, attempt)
       response = call_images_api(build_request_body(model), model: model, retry_count: attempt)
       image_data = extract_image_data(response)
-      image_data ? [image_data, nil] : [nil, :transient]
+      return [image_data, nil] if image_data
+
+      [nil, gemini_refusal?(response) ? :refused : :transient]
     rescue ApiError => e
       Rails.logger.error "✗ Image generation failed: #{e.message}"
       [nil, classify_api_error(e)]
     rescue Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNRESET, Errno::ECONNREFUSED, SocketError => e
       Rails.logger.error "✗ Image generation failed: #{e.class} - #{e.message}"
       [nil, :transient]
+    end
+
+    def gemini_refusal?(response)
+      return false if Ai::Base::OPENROUTER || !response.is_a?(Hash)
+      return true if response.dig("promptFeedback", "blockReason").present?
+
+      REFUSAL_FINISH_REASONS.include?(response.dig("candidates", 0, "finishReason"))
     end
 
     def classify_api_error(error)
@@ -199,15 +219,34 @@ module Ai
     end
 
     ##
-    # Builds the request body for the Images API
+    # Builds the request body for the image API
     #
     # @param model [String] The model the request is for
     # @return [Hash] The request body
     def build_request_body(model)
+      return build_gemini_request_body(model) unless Ai::Base::OPENROUTER
+
       body = { model: model, prompt: prompt }
       body[:aspect_ratio] = aspect_ratio if aspect_ratio
       body[:input_references] = input_references if input_images&.any?
       body
+    end
+
+    # Image-only output with minimal thinking, to keep latency low.
+    def build_gemini_request_body(model)
+      parts = [{ text: prompt }]
+      input_images&.each do |image_path|
+        parts << { inlineData: { mimeType: detect_mime_type(image_path), data: encode_image(image_path) } }
+      end
+
+      config = { responseModalities: %w[Image] }
+      config[:imageConfig] = { aspectRatio: aspect_ratio } if aspect_ratio
+      # Gemini 2.x image models reject thinkingLevel, so an env override back to one of them still works.
+      unless model.start_with?("gemini-2")
+        config[:thinkingConfig] = { thinkingLevel: THINKING_LEVEL || DEFAULT_THINKING_LEVELS.fetch(model, "minimal") }
+      end
+
+      { contents: [{ parts: parts }], generationConfig: config }
     end
 
     ##
@@ -252,7 +291,7 @@ module Ai
     end
 
     ##
-    # Calls the Images API to generate the image
+    # Calls the image API to generate the image
     #
     # @param request_body [Hash] The request body
     # @param model [String] The model to call
@@ -264,7 +303,12 @@ module Ai
 
       start_time = Time.now.to_f
       begin
-        response = self.class.post("/images", options)
+        api_url = if Ai::Base::OPENROUTER
+                    "#{Ai::Base::OPENROUTER_URL}/images"
+                  else
+                    "#{Ai::Base::GEMINI_URL}/models/#{model}:generateContent?key=#{api_key}"
+                  end
+        response = self.class.post(api_url, options)
         latency_ms = ((Time.now.to_f - start_time) * 1000).to_i
         status_code = response.code
 
@@ -294,11 +338,12 @@ module Ai
     end
 
     def log_audit(response, model:, retry_count: 0, latency_ms: nil, status_code: nil, error_message: nil)
-      usage = response&.parsed_response
-      usage = usage.is_a?(Hash) ? usage["usage"] : nil
-      prompt_tokens = usage&.dig("prompt_tokens")
-      candidates_tokens = usage&.dig("completion_tokens")
-      total_tokens = usage&.dig("total_tokens")
+      parsed = response&.parsed_response
+      parsed = {} unless parsed.is_a?(Hash)
+      prompt_tokens = parsed.dig("usage", "prompt_tokens") || parsed.dig("usageMetadata", "promptTokenCount")
+      candidates_tokens = parsed.dig("usage", "completion_tokens") ||
+        parsed.dig("usageMetadata", "candidatesTokenCount")
+      total_tokens = parsed.dig("usage", "total_tokens") || parsed.dig("usageMetadata", "totalTokenCount")
 
       AiAudit.create!(
         ai_model: model,
@@ -325,6 +370,8 @@ module Ai
     # @param response [Hash] The parsed API response
     # @return [String, nil] Base64 encoded image data
     def extract_image_data(response)
+      return extract_gemini_image_data(response) unless Ai::Base::OPENROUTER
+
       image = response.is_a?(Hash) && response["data"].is_a?(Array) ? response["data"].first : nil
       image_data = image.is_a?(Hash) ? image["b64_json"] : nil
       unless image_data
@@ -335,6 +382,22 @@ module Ai
       @image_mime_type = image["media_type"]
       Rails.logger.info "Found image data (#{image_data.length} bytes base64)"
       image_data
+    end
+
+    # Thought parts are skipped: Gemini 3 image models can emit interim draft images while
+    # thinking, and only the final image should be used.
+    def extract_gemini_image_data(response)
+      candidate = response.is_a?(Hash) ? response["candidates"]&.first : nil
+      image_part = candidate&.dig("content", "parts")&.reject { |part| part["thought"] }&.reverse&.detect do |part|
+        part["inlineData"]
+      end
+      unless image_part
+        Rails.logger.error "No image data in the API response (finishReason: #{candidate&.dig('finishReason')})"
+        return
+      end
+
+      @image_mime_type = image_part.dig("inlineData", "mimeType")
+      image_part.dig("inlineData", "data")
     end
 
     ##

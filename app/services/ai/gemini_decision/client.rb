@@ -2,7 +2,8 @@ module Ai
   module GeminiDecision
     ##
     # Client for Google's Gemini Decision 1 through OpenRouter's Decisions API
-    # (https://openrouter.ai/docs/guides/features/decisions), which is in alpha.
+    # (https://openrouter.ai/docs/guides/features/decisions), which is in alpha, or Google's
+    # Decisions API (https://aistudio.google.com/docs/decisions-api) when Ai::Base::OPENROUTER is false.
     #
     # Gemini Decision 1 (`google/gemini-decision-1`) evaluates typed questions (Noul, Choice,
     # Score) over shared state in a single prefill forward pass and returns calibrated outcome
@@ -23,9 +24,12 @@ module Ai
     # missing answer. When every question is refused the call raises Error, so callers fail open.
     class Client
       include HTTParty
-      base_uri "https://openrouter.ai/api/alpha"
 
-      DEFAULT_MODEL = (ENV["OPENROUTER_DECISION_MODEL"].presence || "google/gemini-decision-1").freeze
+      DEFAULT_MODEL = if Ai::Base::OPENROUTER
+                        (ENV["OPENROUTER_DECISION_MODEL"].presence || "google/gemini-decision-1").freeze
+                      else
+                        (ENV["GEMINI_DECISION_API_MODEL"].presence || "gemini-decision-1").freeze
+                      end
       TIMEOUT_SECONDS = 10
       MAX_RETRIES = 3
       FAIL_FAST = { timeout: 5, max_retries: 0 }.freeze
@@ -77,7 +81,7 @@ module Ai
 
       def initialize(api_key: Ai::Base::DEFAULT_KEY, model: DEFAULT_MODEL, wrapper: nil, affected_user: nil,
                      affected_content: nil, timeout: TIMEOUT_SECONDS, max_retries: MAX_RETRIES)
-        raise ArgumentError, "OpenRouter API key cannot be nil" if api_key.blank? && !Rails.env.test?
+        raise ArgumentError, "API key cannot be nil" if api_key.blank? && !Rails.env.test?
 
         @api_key = api_key
         @model = model
@@ -104,7 +108,7 @@ module Ai
         wire_questions, wire_to_original = normalize_questions(questions)
         body = {
           model: @model,
-          state: format_state(state),
+          (Ai::Base::OPENROUTER ? :state : :input) => format_state(state),
           questions: wire_questions
         }.to_json
         attempt = 0
@@ -112,10 +116,13 @@ module Ai
         begin
           start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           @last_response = nil
-          @last_response = self.class.post("/decisions", body: body, headers: headers, timeout: @timeout)
+          @last_response = self.class.post(api_url, body: body, headers: headers, timeout: @timeout)
           result = handle_response(@last_response, wire_to_original)
           log_audit(body, retry_count: attempt, latency_ms: elapsed_ms(start_time))
           result
+        rescue Ai::Base::ProhibitedContentError => e
+          log_audit(body, retry_count: attempt, latency_ms: elapsed_ms(start_time), error_message: e.message)
+          raise
         rescue Error, *NETWORK_ERRORS => e
           log_audit(body, retry_count: attempt, latency_ms: elapsed_ms(start_time), error_message: e.message)
 
@@ -132,7 +139,13 @@ module Ai
 
       private
 
+      def api_url
+        Ai::Base::OPENROUTER ? "https://openrouter.ai/api/alpha/decisions" : "#{Ai::Base::GEMINI_URL}/decisions"
+      end
+
       def headers
+        return { "x-goog-api-key" => @api_key.to_s, "Content-Type" => "application/json" } unless Ai::Base::OPENROUTER
+
         {
           "Authorization" => "Bearer #{@api_key}",
           "Content-Type" => "application/json",
@@ -205,7 +218,10 @@ module Ai
       def format_noul_criteria(criteria)
         return unless criteria.is_a?(Hash)
 
-        criteria.stringify_keys.slice("true", "false").compact.transform_values { |value| stringify_value(value) }
+        criteria = criteria.stringify_keys.slice("true", "false").compact
+          .transform_values { |value| stringify_value(value) }
+        # Google's API names them true_description and false_description.
+        Ai::Base::OPENROUTER ? criteria : criteria.transform_keys { |key| "#{key}_description" }
       end
 
       def format_choice_criteria(criteria)
@@ -254,6 +270,12 @@ module Ai
         error_obj = body.is_a?(Hash) ? body["error"] : nil
         message = extract_error_message(body, error_obj)
 
+        # Only Google's API reports prohibited input; OpenRouter's has no equivalent.
+        if error_obj.is_a?(Hash) && error_obj["code"] == "prohibited_content"
+          raise Ai::Base::ProhibitedContentError,
+                "Gemini Decision blocked the input as prohibited_content: #{message || 'Prohibited content'}"
+        end
+
         raise Error.new("Gemini Decision API Error: #{response.code} - #{message || 'Unknown API Error'}",
                         status_code: response.code)
       end
@@ -290,9 +312,10 @@ module Ai
         parsed = @last_response&.parsed_response
         parsed = nil unless parsed.is_a?(Hash)
         usage = parsed&.dig("usage")
-        input_tokens = usage&.dig("input_tokens")
-        output_tokens = usage&.dig("output_tokens")
-        total_tokens = input_tokens && output_tokens ? input_tokens + output_tokens : nil
+        input_tokens = usage&.dig("input_tokens") || usage&.dig("total_input_tokens")
+        output_tokens = usage&.dig("output_tokens") || usage&.dig("total_output_tokens")
+        total_tokens = usage&.dig("total_tokens")
+        total_tokens ||= input_tokens + output_tokens if input_tokens && output_tokens
 
         AiAudit.create!(
           ai_model: parsed&.dig("model") || @model,

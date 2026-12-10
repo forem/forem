@@ -345,4 +345,43 @@ RSpec.describe Ai::ImageGenerator do
       expect(File.exist?(path)).to be false
     end
   end
+
+  describe "with only GEMINI_API_KEY (Google's API directly)" do
+    let(:generator) { described_class.new(prompt, aspect_ratio: "16:9", api_key: api_key) }
+    let(:google) { "https://generativelanguage.googleapis.com/v1beta/models" }
+    let(:primary_endpoint) { "#{google}/gemini-nano-banana-2.1:generateContent?key=#{api_key}" }
+    let(:fallback_endpoint) { "#{google}/gemini-3.1-flash-lite-image:generateContent?key=#{api_key}" }
+
+    before do
+      stub_const("Ai::Base::OPENROUTER", false)
+      stub_const("#{described_class}::IMAGE_MODEL", "gemini-nano-banana-2.1")
+      stub_const("#{described_class}::IMAGE_FALLBACK_MODEL", "gemini-3.1-flash-lite-image")
+      allow(Rails.logger).to receive(:info)
+      allow(Rails.logger).to receive(:warn)
+      allow(Rails.logger).to receive(:error)
+      stub_uploader
+    end
+
+    it "requests an image-only reply with minimal thinking and skips thought images" do
+      parts = [{ inlineData: { mimeType: "image/png", data: "draft" }, thought: true },
+               { inlineData: { mimeType: "image/jpeg", data: mock_image_data } }]
+      stub_request(:post, primary_endpoint)
+        .with(body: { contents: [{ parts: [{ text: prompt }] }],
+                      generationConfig: { responseModalities: ["Image"], imageConfig: { aspectRatio: "16:9" },
+                                          thinkingConfig: { thinkingLevel: "minimal" } } }.to_json)
+        .to_return(status: 200, body: { candidates: [{ content: { parts: parts } }] }.to_json, headers: json_headers)
+
+      expect(generator.generate.url).to eq(uploaded_url)
+    end
+
+    it "does not retry when Gemini refuses the prompt" do
+      stub_request(:post, primary_endpoint)
+        .to_return(status: 200, body: { candidates: [{ finishReason: "IMAGE_SAFETY" }] }.to_json,
+                   headers: json_headers)
+
+      expect(generator.generate).to be_nil
+      expect(generator.failure_reason).to eq(:refused)
+      expect(WebMock).not_to have_requested(:post, fallback_endpoint)
+    end
+  end
 end

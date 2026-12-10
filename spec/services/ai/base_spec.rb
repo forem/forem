@@ -31,7 +31,7 @@ RSpec.describe Ai::Base do
     it "posts the prompt to OpenRouter's chat completions API and returns the reply" do
       expect(client.call(prompt)).to eq("Hello there")
       expect(described_class).to have_received(:post).with(
-        "/chat/completions",
+        "https://openrouter.ai/api/v1/chat/completions",
         hash_including(
           body: { model: model, messages: [{ role: "user", content: prompt }] }.to_json,
           headers: hash_including("Authorization" => "Bearer #{api_key}"),
@@ -42,7 +42,7 @@ RSpec.describe Ai::Base do
     it "asks for a JSON object reply when given the JSON mime type" do
       client.call(prompt, response_mime_type: "application/json")
       expect(described_class).to have_received(:post).with(
-        "/chat/completions",
+        "https://openrouter.ai/api/v1/chat/completions",
         hash_including(body: a_string_including('"response_format":{"type":"json_object"}')),
       )
     end
@@ -194,6 +194,40 @@ RSpec.describe Ai::Base do
         expect(audit.latency_ms).to be_a(Integer)
         expect(audit.response_body).to eq(error_response.parsed_response)
       end
+    end
+  end
+
+  describe "#call with only GEMINI_API_KEY (Google's API directly)" do
+    let(:client) { described_class.new(api_key: "gemini-key", model: "gemini-2.5-pro") }
+    let(:endpoint) do
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key=gemini-key"
+    end
+
+    before { stub_const("Ai::Base::OPENROUTER", false) }
+
+    def stub_gemini(body, status: 200)
+      stub_request(:post, endpoint)
+        .to_return(status: status, body: body.to_json, headers: { "Content-Type" => "application/json" })
+    end
+
+    it "posts the prompt to generateContent without a bearer header and returns the text" do
+      stub_gemini({ "candidates" => [{ "content" => { "parts" => [{ "text" => "Hi" }] } }],
+                    "usageMetadata" => { "promptTokenCount" => 3, "candidatesTokenCount" => 1,
+                                         "totalTokenCount" => 4 } })
+
+      expect(client.call("Hello", response_mime_type: "application/json")).to eq("Hi")
+      expect(WebMock).to have_requested(:post, endpoint).with { |request|
+        JSON.parse(request.body) == { "contents" => [{ "parts" => [{ "text" => "Hello" }] }],
+                                      "generationConfig" => { "responseMimeType" => "application/json" } } &&
+          !request.headers.key?("Authorization")
+      }
+      expect(AiAudit.last).to have_attributes(prompt_token_count: 3, candidates_token_count: 1, total_token_count: 4)
+    end
+
+    it "raises ProhibitedContentError when Gemini blocks the prompt as PROHIBITED_CONTENT" do
+      stub_gemini({ "promptFeedback" => { "blockReason" => "PROHIBITED_CONTENT" } })
+
+      expect { client.call("Hello") }.to raise_error(described_class::ProhibitedContentError)
     end
   end
 end

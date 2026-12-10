@@ -245,4 +245,33 @@ RSpec.describe Ai::GeminiDecision::Client do
   it "requires at least one question" do
     expect { client.evaluate(state: state, questions: {}) }.to raise_error(ArgumentError)
   end
+
+  context "with only GEMINI_API_KEY (Google's API directly)" do
+    let(:google_endpoint) { "https://generativelanguage.googleapis.com/v1beta/decisions" }
+
+    before { stub_const("Ai::Base::OPENROUTER", false) }
+
+    it "posts input and true/false descriptions with the Google key header" do
+      stub_request(:post, google_endpoint)
+        .to_return(status: 200, body: success_body, headers: { "Content-Type" => "application/json" })
+
+      client.evaluate(state: state, questions: questions)
+
+      request = a_request(:post, google_endpoint).with do |req|
+        body = JSON.parse(req.body)
+        req.headers["X-Goog-Api-Key"] == "openrouter-key" && body["input"] == state.to_json &&
+          body.dig("questions", "is_urgent", "criteria").keys == %w[true_description false_description]
+      end
+      expect(request).to have_been_made.once
+    end
+
+    it "raises ProhibitedContentError for Google's prohibited_content error" do
+      stub_request(:post, google_endpoint)
+        .to_return(status: 400, body: { error: { code: "prohibited_content", message: "Blocked" } }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      expect { client.evaluate(state: state, questions: questions) }
+        .to raise_error(Ai::Base::ProhibitedContentError)
+    end
+  end
 end

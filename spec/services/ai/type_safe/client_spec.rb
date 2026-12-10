@@ -118,7 +118,7 @@ RSpec.describe Ai::TypeSafe::Client do
     expect do
       described_class.new(api_key: "or-key", timeout: 5, max_retries: 0).evaluate(state: state, questions: questions)
     end.to raise_error(Net::ReadTimeout)
-    expect(described_class).to have_received(:post).with("/decisions", hash_including(timeout: 5)).once
+    expect(described_class).to have_received(:post).with(described_class::API_URL, hash_including(timeout: 5)).once
   end
 
   context "with the circuit breaker" do
