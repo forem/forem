@@ -663,10 +663,19 @@ new_email = user_params[:email].to_s.strip.presence
 
     def confirm_pending_email
       @user = User.find(params[:id])
-      old_email = @user.email
-      new_email = @user.unconfirmed_email
+      old_email = nil
+      new_email = nil
+      # Same row lock as cancel, re-read inside it, so a cancel that won the
+      # race cannot have its address applied afterwards.
+      confirmed = @user.with_lock do
+        old_email = @user.email
+        new_email = @user.unconfirmed_email
+        next false if new_email.blank?
 
-      if new_email.present? && @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+        @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+      end
+
+      if confirmed
         # update_columns bypasses the Trackable after_commit, so tell the
         # DEV -> Core sync about the swapped address explicitly.
         @user.track!("user_updated")
@@ -697,6 +706,50 @@ new_email = user_params[:email].to_s.strip.presence
         end
       else
         message = I18n.t("admin.users_controller.pending_email_confirm_fail")
+
+        respond_to do |format|
+          format.html do
+            flash[:danger] = message
+            redirect_back(fallback_location: admin_user_path(params[:id]))
+          end
+
+          format.js { render json: { error: message }, content_type: "application/json", status: :service_unavailable }
+        end
+      end
+    end
+
+    def cancel_pending_email
+      @user = User.find(params[:id])
+      cancelled_email = @user.cancel_pending_email_change!
+
+      if cancelled_email
+        Note.create(
+          author_id: current_user.id,
+          noteable_id: @user.id,
+          noteable_type: "User",
+          reason: "pending_email_cancelled",
+          content: "Pending email change to #{cancelled_email} cancelled by #{current_user.username}. " \
+                   "Current email remains #{@user.email}",
+        )
+        Audit::Logger.log(:moderator, current_user, {
+                            "action" => params[:action],
+                            "controller" => params[:controller],
+                            "target_user_id" => @user.id,
+                            "cancelled_email" => cancelled_email
+                          })
+
+        respond_to do |format|
+          message = I18n.t("admin.users_controller.pending_email_cancelled")
+
+          format.html do
+            flash[:success] = message
+            redirect_back(fallback_location: admin_user_path(params[:id]))
+          end
+
+          format.js { render json: { result: message }, content_type: "application/json" }
+        end
+      else
+        message = I18n.t("admin.users_controller.pending_email_cancel_fail")
 
         respond_to do |format|
           format.html do

@@ -280,6 +280,8 @@ fr:
       email_confirm_fail: La confirmation de l'e-mail a échoué.
       pending_email_confirmed: Changement d'e-mail en attente confirmé !
       pending_email_confirm_fail: Aucun changement d'e-mail en attente à confirmer.
+      pending_email_cancelled: Changement d'e-mail en attente annulé.
+      pending_email_cancel_fail: Aucun changement d'e-mail en attente à annuler.
     welcome_controller:
       thread_content: |
         ---
