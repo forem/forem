@@ -37,7 +37,8 @@ module Admin
     end
 
     def new
-      @survey = Survey.new
+      @survey = Survey.new(draft: FeatureFlag.enabled?(:survey_drafts))
+      @survey.active = false if @survey.draft?
       @survey.polls.build
     end
 
@@ -45,8 +46,14 @@ module Admin
       @survey = Survey.includes(polls: :poll_options).find(params[:id])
     end
 
+    def preview
+      @survey = Survey.where(draft: true).includes(polls: :poll_options).find(params[:id])
+      no_store
+      response.headers["Surrogate-Control"] = "no-store"
+    end
+
     def create
-      @survey = Survey.new(survey_params)
+      @survey = Survey.new(survey_params.merge(draft: FeatureFlag.enabled?(:survey_drafts)))
 
       if @survey.save
         flash[:success] = I18n.t("admin.surveys_controller.created")
@@ -60,7 +67,7 @@ module Admin
     def update
       @survey = Survey.find(params[:id])
 
-      if @survey.update(survey_params)
+      if @survey.with_lock { @survey.update(survey_params) }
         flash[:success] = I18n.t("admin.surveys_controller.updated")
         redirect_to admin_surveys_path
       else
@@ -72,7 +79,7 @@ module Admin
     def destroy
       @survey = Survey.find(params[:id])
 
-      if @survey.destroy
+      if @survey.with_lock { @survey.destroy }
         flash[:success] = I18n.t("admin.surveys_controller.deleted")
       else
         flash[:danger] = @survey.errors_as_sentence

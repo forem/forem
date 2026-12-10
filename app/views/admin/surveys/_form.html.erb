@@ -13,10 +13,12 @@
     </div>
 
     <div class="grid s:grid-cols-3 gap-4">
-      <label class="crayons-field crayons-field--checkbox">
-        <%= f.check_box :active, class: "crayons-checkbox" %>
-        <div class="crayons-field__label pl-2">Active</div>
-      </label>
+      <% unless @survey.new_record? && @survey.draft? %>
+        <label class="crayons-field crayons-field--checkbox">
+          <%= f.check_box :active, class: "crayons-checkbox" %>
+          <div class="crayons-field__label pl-2"><%= @survey.draft? ? t("admin.surveys.draft.launch") : "Active" %></div>
+        </label>
+      <% end %>
 
       <label class="crayons-field crayons-field--checkbox">
         <%= f.check_box :display_title, class: "crayons-checkbox" %>

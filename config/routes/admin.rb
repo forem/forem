@@ -169,7 +169,9 @@ namespace :admin do
         post :trigger_lookback
       end
     end
-    resources :surveys
+    resources :surveys do
+      get :preview, on: :member
+    end
     resources :events do
       member do
         patch :end_broadcast
