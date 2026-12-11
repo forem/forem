@@ -205,6 +205,27 @@ RSpec.describe ArticleNotice do
       expect(article.reload.article_notices_count).to eq(1)
     end
 
+    it "clears notices left by any earlier organization on transfer", :aggregate_failures do
+      article.update!(organization: create(:organization))
+      stale = article.article_notices.create!(owner: create(:organization), body_markdown: "Old.", placement: "body")
+      new_organization = create(:organization)
+      article.update!(organization: new_organization)
+
+      expect(described_class.exists?(stale.id)).to be(false)
+      kept = article.article_notices.create!(owner: new_organization, body_markdown: "New.", placement: "body")
+      article.update!(title: "#{article.title} updated")
+      expect(described_class.exists?(kept.id)).to be(true)
+    end
+
+    it "marks links as user-generated for organization and user notices but not site notices", :aggregate_failures do
+      body = "See [the guide](https://example.com/guide)."
+      site = article.article_notices.create!(body_markdown: body, placement: "body")
+      owned = article.article_notices.create!(owner: create(:organization), body_markdown: body, placement: "body")
+
+      expect(Nokogiri::HTML5.fragment(site.processed_html).at_css("a")["rel"].to_s.split).not_to include("ugc")
+      expect(Nokogiri::HTML5.fragment(owned.processed_html).at_css("a")["rel"].split).to include("nofollow", "ugc")
+    end
+
     it "destroys organization-owned notices and decrements counter cache when the organization is destroyed",
        :aggregate_failures do
       organization = create(:organization)

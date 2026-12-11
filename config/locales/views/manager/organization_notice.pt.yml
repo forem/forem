@@ -1,0 +1,18 @@
+pt:
+  views:
+    manager:
+      organization_notice:
+        title: Aviso da organização
+        description: Adicione um aviso da organização sem alterar a publicação nem encerrar a discussão.
+        message: Aviso (Markdown, obrigatório)
+        message_help: Aceita Markdown (links, ênfase, código em linha, listas), com até 300 caracteres. Imagens e incorporações não são permitidas.
+        placement: Local de exibição (obrigatório)
+        placements:
+          body: Antes do corpo da publicação
+          discussion: Acima da caixa de comentários
+        save: Salvar aviso da organização
+        save_error: Corrija os erros abaixo para salvar o aviso da organização.
+        saved: Aviso da organização salvo.
+        remove: Remover aviso da organização
+        remove_confirm: "Remover este aviso da organização da publicação?"
+        removed: Aviso da organização removido.
