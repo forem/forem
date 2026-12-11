@@ -1,0 +1,43 @@
+---
+ar:
+  api:
+    v0:
+      analytics_controller:
+        invalid_date_format: يجب أن يكون المعاملان 'start' و 'end' بالصيغة 'yyyy-mm-dd'
+        start_missing: المعامل المطلوب 'start' مفقود
+      articles_controller:
+        must_be_json: يجب أن يكون المعامل article كائن JSON. النوع المُرسَل هو %{type}
+        offset_limit_exceeded: تقتصر إزاحة التصفح (offset) على 30000 بدون مفتاح API
+        page_limit_exceeded: يقتصر عمق الصفحات على 1000 بدون مفتاح API
+      follows_controller:
+        followed:
+          zero: لم تتم متابعة أي مستخدم
+          one: تمت متابعة %{count} مستخدم
+          two: تمت متابعة مستخدمين اثنين
+          few: تمت متابعة %{count} مستخدمين
+          many: تمت متابعة %{count} مستخدمًا
+          other: تمت متابعة %{count} مستخدم
+      health_checks_controller:
+        app_is_up: التطبيق يعمل!
+        database_connected: قاعدة البيانات متصلة
+        database_not_connected: قاعدة البيانات غير متصلة!
+        redis_connected: Redis متصل
+        redis_not_connected: Redis غير متصل!
+      listings_controller:
+        no_credit: الرصيد المتاح غير كافٍ
+      mobile_auth_controller:
+        email_not_verified: عنوان البريد الإلكتروني غير موثَّق
+    v1:
+      images_controller:
+        image_required: ملف 'image' مطلوب (multipart/form-data)
+        prompt_required: '''prompt'' مطلوب'
+        prompt_too_long: الحد الأقصى لعدد أحرف 'prompt' هو %{max}
+        invalid_aspect_ratio: 'يجب أن يكون ''aspect_ratio'' إحدى القيم التالية: %{valid}'
+        generation_unavailable: إنشاء الصور بالذكاء الاصطناعي غير متاح في Forem هذا
+      organization_article_analytics_controller:
+        end_before_start: يجب ألا يكون تاريخ 'end' قبل 'start'
+        range_too_long: 'يجب ألا يتجاوز النطاق الزمني الحد الأقصى المسموح به (بالأيام): %{max}'
+        start_and_end_required: يجب تقديم معاملي التاريخ 'start' و 'end' معًا
+      organization_article_reactions_controller:
+        invalid_article_id: يجب أن يكون 'article_id' عددًا صحيحًا موجبًا
+        invalid_since: يجب أن يكون 'since' طابعًا زمنيًا بصيغة RFC 3339 مع إزاحة UTC

@@ -1,0 +1,84 @@
+---
+ar:
+  views:
+    auth:
+      background: خلفية forem
+      create:
+        aria_label: إنشاء حساب جديد
+        text: إنشاء حساب
+      creator:
+        text1: لنبدأ رحلتك مع Forem!
+        text2: أنشئ حساب المسؤول الخاص بك أولًا.
+        text3: ثم سنرشدك خلال إعداد Forem الخاص بك.
+        hint:
+          aria_label: تعديل اسم المستخدم
+          icon: تعديل اسم المستخدم
+          text_html: '%{start}سيكون اسم المستخدم الخاص بك %{end}%{button}'
+        submit: إنشاء حسابي
+      already_have_an_account: هل لديك حساب بالفعل؟
+      sign_in: تسجيل الدخول
+      login:
+        aria_label: تسجيل الدخول
+        text: تسجيل الدخول
+        forgot: هل نسيت كلمة المرور؟
+      provider:
+        text: '%{action} باستخدام %{provider}'
+        login: متابعة
+        signup: إنشاء حساب
+        email:
+          icon: البريد الإلكتروني
+          text: إنشاء حساب بالبريد الإلكتروني
+      register:
+        errors:
+          zero: عذرًا، لم نجد أي مشكلة
+          one: عذرًا، وجدنا %{count} مشكلة
+          two: عذرًا، وجدنا مشكلتين
+          few: عذرًا، وجدنا %{count} مشكلات
+          many: عذرًا، وجدنا %{count} مشكلةً
+          other: عذرًا، وجدنا %{count} مشكلة
+        allow:
+          one_html: التسجيل مقتصر على عناوين البريد الإلكتروني <strong>@%{domain}</strong>.
+          list: التسجيل مقتصر على عناوين البريد الإلكتروني التالية
+        create: إنشاء حسابك
+        field:
+          name:
+            aria_label: الاسم
+            label: الاسم
+          username:
+            aria_label: اسم المستخدم
+            desc: يمكن أن يحتوي اسم المستخدم على أحرف وأرقام وشرطات سفلية فقط. الحد الأقصى لطول اسم المستخدم 30 حرفًا.
+            label: اسم المستخدم
+          email:
+            aria_label: البريد الإلكتروني
+            label: البريد الإلكتروني
+            placeholder: john@example.com
+          password:
+            aria_label: كلمة المرور
+            desc: 8 أحرف على الأقل
+            label: كلمة المرور
+            placeholder: ••••••••
+            hide: إخفاء كلمة المرور
+            show: إظهار كلمة المرور
+          confirm:
+            aria_label: تأكيد كلمة المرور
+            label: تأكيد كلمة المرور
+          required: '* - مطلوب'
+        secret:
+          label: سر Forem الجديد
+          placeholder: كما قدّمه مستضيف Forem الخاص بك
+          hide: إخفاء سر Forem الجديد
+          show: إظهار سر Forem الجديد
+        submit: إنشاء حساب
+      wizard:
+        meta:
+          title: لنبدأ مع Forem
+        heading: لنبدأ رحلتك مع Forem
+        step_1: أنشئ حسابًا. سيكون أول حساب مسؤول عام.
+        step_2_html: بعد إنشاء حسابك أدناه، يمكنك إعداد مجتمعك على %{path}.
+        step_3: هناك الكثير مما يمكنك فعله بصفتك مسؤولًا، لكن هناك منحنى تعلّم.
+        step_4: يرجى التواصل مع فريق Forem إذا لم تكن متأكدًا من أي شيء!
+        step_5: من أجل تمكين المجتمع 🌱
+      tagline: نحن مكان يشارك فيه المبرمجون ويواكبون الجديد وينمّون مسيرتهم المهنية.
+      title:
+        text_html: '%{name} مجتمع من %{maybe_size}%{label} رائعين'
+        size: '%{num} '

@@ -1,0 +1,78 @@
+---
+ar:
+  mailers:
+    digest_mailer:
+      from: الملخص
+      more_top_posts: المزيد من أبرز منشورات %{community}
+      more_top_posts_based: المزيد من أبرز منشورات %{community} بناءً على اهتماماتك
+      more_top_posts_from: المزيد من أبرز ما يُقرأ في المجتمع
+      more_trending_posts: المزيد من منشورات %{community} الرائجة
+      more_trending_posts_picked: المزيد من منشورات %{community} الرائجة المختارة لك
+      other_posts: منشورات أخرى قد تعجبك
+      other_community_posts: منشورات أخرى من %{community} قد تعجبك
+      other_top_posts: منشورات أخرى بارزة من %{community}
+      other_trending_posts: منشورات أخرى رائجة من %{community}
+    custom_mailer:
+      from: النشرة الإخبارية
+    notify_mailer:
+      account_deleted: '%{community} - تأكيد حذف الحساب'
+      deletion_requested: '%{community} - طلب حذف الحساب'
+      trusted: تهانينا! أصبحت الآن مستخدمًا «موثوقًا» في %{community}!
+      base_subscriber: تهانينا! أصبحت الآن مشتركًا في DEV++
+      moderator: 'تهانينا! أصبحت الآن مشرفًا على #%{tag_name}'
+      subforem_moderator: تهانينا! أصبحت الآن مشرفًا على %{subforem_name}
+      new_follower: بدأ بمتابعتك للتو في %{community}
+      new_mention: ذكرك %{name} للتو في %{type}
+      org_deleted: '%{community} - تأكيد حذف المؤسسة'
+      new_reply: ردّ %{name} على %{type} الخاص بك
+      feedback: شكرًا على بلاغك في %{community}
+      export: تصدير محتواك جاهز
+      unread_notifications:
+        zero: 🔥 ليس لديك إشعارات غير مقروءة في %{community}
+        one: 🔥 لديك %{count} إشعار غير مقروء في %{community}
+        two: 🔥 لديك إشعاران غير مقروءين في %{community}
+        few: 🔥 لديك %{count} إشعارات غير مقروءة في %{community}
+        many: 🔥 لديك %{count} إشعارًا غير مقروء في %{community}
+        other: 🔥 لديك %{count} إشعار غير مقروء في %{community}
+      new_badge: حصلت للتو على شارة
+      video_upload: اكتمل رفع الفيديو الخاص بك
+      gem_received:
+        article_subject: 💎 اختير منشورك جوهرةً
+        comment_subject: 💎 اختير تعليقك جوهرةً
+        article_heading: منشورك جوهرة!
+        comment_heading: تعليقك جوهرة!
+        untitled: منشور
+        greeting: مرحبًا %{name}،
+        article_intro: اختار أحد أفراد المجتمع منشورك «%{title}» جوهرةً.
+        comment_intro: اختار أحد أفراد المجتمع تعليقك على «%{title}» جوهرةً.
+        why: الجواهر نادرة. لا يملك كل شخص منها سوى القليل ليمنحه، ويدّخرها للمنشورات والتعليقات التي تعلّم شيئًا جديدًا، أو تبدأ نقاشًا رائعًا، أو تجعل يوم أحدهم أفضل قليلًا. لقد برز عملك، والجوهرة تساعد المزيد من الأشخاص في %{community} على العثور عليه. وهذا أمر كبير، فشكرًا لك!
+        view_article: عرض منشورك
+        view_comment: عرض تعليقك
+        pay_forward_heading: حصلت أيضًا على جوهرة لتمنحها
+        pay_forward: لأن عملك اختير جوهرةً، فقد حصلت على جوهرة خاصة بك لتمنحها لغيرك. وعندما تجد في %{community} منشورًا أو تعليقًا علّمك شيئًا أو جعل يومك أجمل، اضغط على أيقونة الجوهرة لاختياره. تعرض لوحة التحكم عدد الجواهر التي يمكنك منحها وكل جوهرة حصلت عليها.
+        pay_forward_cta: عرض جواهرك
+        sign_off: شكرًا لأنك تجعل %{community} أفضل،
+        team: فريق %{community}
+    verification_mailer:
+      from: التحقق من البريد الإلكتروني في %{community} <%{email}>
+      verify_ownership: التحقق من ملكية حسابك في %{community}
+    organization_invitation_mailer:
+      subject: تمت دعوتك للانضمام إلى %{organization_name} في %{community}
+      greeting: مرحبًا %{name}!
+      invited_by_html: دعاك <strong>%{inviter_name}</strong> للانضمام إلى <strong>%{organization_name}</strong> بصفة عضو.
+      invited_by_text: دعاك %{inviter_name} للانضمام إلى %{organization_name} بصفة عضو.
+      invited_html: تمت دعوتك للانضمام إلى <strong>%{organization_name}</strong> بصفة عضو.
+      invited_text: تمت دعوتك للانضمام إلى %{organization_name} بصفة عضو.
+      what_is_organization: تتيح المؤسسات في %{community} للفرق والمجموعات التعاون ومشاركة المحتوى وبناء حضور جماعي. وبصفتك عضوًا، ستتمكن من نشر المنشورات نيابةً عن المؤسسة والتعاون مع فريقك.
+      confirm_button: قبول الدعوة
+      alternative_link: 'أو انسخ هذا الرابط والصقه في متصفحك:'
+    organization_membership_notification_mailer:
+      subject: تمت إضافتك إلى %{organization_name} في %{community}
+      greeting: مرحبًا %{name}!
+      added_by_html: أضافك <strong>%{inviter_name}</strong> إلى <strong>%{organization_name}</strong> بصفة عضو.
+      added_by_text: أضافك %{inviter_name} إلى %{organization_name} بصفة عضو.
+      added_html: تمت إضافتك إلى <strong>%{organization_name}</strong> بصفة عضو.
+      added_text: تمت إضافتك إلى %{organization_name} بصفة عضو.
+      what_is_organization: تتيح المؤسسات في %{community} للفرق والمجموعات التعاون ومشاركة المحتوى وبناء حضور جماعي. وبصفتك عضوًا، ستتمكن من نشر المنشورات نيابةً عن المؤسسة والتعاون مع فريقك.
+      view_organization_button: عرض المؤسسة
+      organization_url: زيارة صفحة مؤسستك

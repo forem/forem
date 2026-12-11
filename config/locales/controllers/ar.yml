@@ -1,0 +1,193 @@
+---
+ar:
+  api_secrets_controller:
+    generated: 'تم إنشاء مفتاح API الخاص بك: %{secret}'
+    revoked: تم إبطال مفتاح API الخاص بك.
+  application_controller:
+    bad_request: 'خطأ: طلب غير صالح'
+    invalid_authenticity_token: 'خطأ: رمز المصادقة غير صالح'
+    not_authorized: 'خطأ: غير مصرّح'
+    please_sign_in: يرجى تسجيل الدخول
+  articles_controller:
+    deleted: تم حذف المنشور بنجاح.
+  co_author_invitations_controller:
+    not_updated: تعذّر تحديث دعوة المؤلف المشارك. ربما تم الرد عليها بالفعل أو سحبها.
+  comments_controller:
+    create:
+      success: تم الإنشاء
+      failure: التعليق موجود بالفعل
+      authorization_error: تم تعليق صلاحياتك.
+    delete:
+      error: حدث خطأ ما؛ لم يتم حذف التعليق.
+      notice: تم حذف التعليق بنجاح.
+    markdown: 'حدث خطأ في Markdown الخاص بك: %{error}'
+    markdown_html: <p>😔 حدث خطأ في Markdown الخاص بك</p><hr><p>%{error}</p>
+    moderated: غير مسموح بسبب إجراء إشرافي
+  confirmations_controller:
+    email_sent: تم إرسال البريد الإلكتروني! يرجى التواصل مع الدعم عبر %{email} إذا واجهت مشكلة في استلام تعليمات التأكيد.
+  credits_controller:
+    done:
+      zero: لم يتم شراء أي رصيد جديد.
+      one: 'تم شراء رصيد جديد: %{count}'
+      two: 'تم شراء رصيد جديد: %{count}'
+      few: 'تم شراء رصيد جديد: %{count}'
+      many: 'تم شراء رصيد جديد: %{count}'
+      other: 'تم شراء رصيد جديد: %{count}'
+  devices_controller:
+    not_found: غير موجود
+  discussion_locks_controller:
+    locked: تم قفل النقاش بنجاح!
+    unlocked: تم إلغاء قفل النقاش بنجاح!
+  email_subscriptions_controller:
+    badge_notifications: إشعارات الشارات
+    comment_notifications: إشعارات التعليقات
+    digest_emails: رسائل ملخص %{community} البريدية
+    follower_notifications: إشعارات المتابعين
+    mention_notifications: إشعارات الإشارات
+    this_list: هذه القائمة
+    unread_notifications: الإشعارات غير المقروءة
+    newsletter: النشرة الإخبارية
+  favorites_controller:
+    create:
+      already_favorited: تم اختيار هذا كجوهرة بالفعل.
+      no_allowance: لقد استنفدت رصيدك من الجواهر.
+      cannot_favorite: تعذّر اختيار هذا كجوهرة.
+  feeds:
+    sources:
+      created: تمت إضافة مصدر الخلاصة الخاص بك وبدء عملية الاستيراد.
+      updated: تم تحديث مصدر الخلاصة الخاص بك.
+      deleted: تمت إزالة مصدر الخلاصة الخاص بك.
+    validate_url:
+      bot_protection: تعذّر جلب عنوان URL للخلاصة — قد يكون محميًا بنظام كشف الروبوتات أو غير متاح مؤقتًا
+      not_found: تعذّر جلب عنوان URL للخلاصة — أعاد الخادم الخطأ 404 (غير موجود)
+      server_error: تعذّر جلب عنوان URL للخلاصة — أعاد الخادم الخطأ 500 (خطأ داخلي في الخادم)
+      status_error: تعذّر جلب عنوان URL للخلاصة — أعاد الخادم رمز الحالة %{code}
+      network_error: تعذّر الوصول إلى عنوان URL للخلاصة — يرجى التحقق من الرابط أو من اتصالك بالشبكة
+    xml_imports:
+      success: 'تم الاستيراد من XML الملصق. عدد المنشورات: %{count}'
+      blank: لا يمكن ترك محتوى XML فارغًا.
+      too_large: محتوى XML كبير جدًا (الحد الأقصى 500KB).
+      too_many_entries: تحتوي الخلاصة على عدد كبير جدًا من الإدخالات (الحد الأقصى %{max}). يرجى الاستيراد على دفعات أصغر أو إضافتها كمصدر خلاصة.
+      no_entries: لا تحتوي الخلاصة على إدخالات للاستيراد.
+      none_imported: لم يتم استيراد أي منشورات جديدة (قد تكون العناصر موجودة بالفعل أو غير صالحة).
+      invalid_xml: تعذّر تحليل XML — تأكد من أنه خلاصة RSS أو Atom صالحة.
+  feedback_messages_controller:
+    error_fill: 'تأكد من تعبئة الحقول. 🤖 أخطاء أخرى محتملة: %{errors}'
+    n_a: غير متاح
+    submitted: تم إرسال بلاغك
+  flag_appeals:
+    submitted_success: تم إرسال استئنافك للمراجعة. شكرًا لك!
+    already_pending: لديك استئناف مفتوح قيد المراجعة على هذا العنصر بالفعل.
+  follows_controller:
+    already_followed: تمت متابعته بالفعل
+    daily_limit: تم بلوغ الحد اليومي لمتابعة الحسابات!
+    followed: تمت المتابعة
+    unfollowed: تم إلغاء المتابعة
+  github_repos_controller:
+    repo_not_found: لم يُعثر على مستودع GitHub
+    github_unauthorized: 'GitHub: غير مصرّح به: %{e_message}'
+  ai_image_generations_controller:
+    prompt_required: الموجّه النصي للصورة مطلوب
+    generation_failed: تعذّر إنشاء الصورة. يرجى المحاولة مرة أخرى.
+    generation_refused: لا يمكن تحويل هذا الموجّه إلى صورة. جرّب وصفه بطريقة مختلفة.
+    timeout: انتهت مهلة إنشاء الصورة. يرجى المحاولة مرة أخرى.
+    unexpected_error: حدث خطأ غير متوقع أثناء إنشاء الصورة.
+  image_uploads_controller:
+    server_error: حدث خطأ في الخادم!
+  listings_controller:
+    deleted: تم حذف الإعلان المبوّب بنجاح.
+    no_credit: لا يوجد رصيد متاح كافٍ
+  omniauth_callbacks_controller:
+    log_in_error: 'خطأ في تسجيل الدخول: %{e}'
+    username_taken: اسم المستخدم مستخدم بالفعل
+    account_switch_title: تأكيد تبديل الحساب
+    account_switch_body_html: أنت مسجّل الدخول بمستخدم مختلف. هل تريد المتابعة إلى %{username}؟ سيؤدي ذلك إلى إنهاء جلستك الحالية وتسجيل دخولك إلى ذلك الحساب.
+    account_switch_confirm: تأكيد التبديل
+    account_switch_cancel: إلغاء
+    account_switch_expired: انتهت صلاحية محاولة تسجيل الدخول هذه. يرجى تسجيل الدخول مرة أخرى.
+  organization_invitations_controller:
+    accepted: انضممت إلى %{organization_name}.
+    declined: رفضت الدعوة للانضمام إلى %{organization_name}.
+  organizations_controller:
+    secret_updated: تم تحديث سر المؤسسة الخاص بك
+    deletion_scheduled: 'تمت جدولة حذف مؤسستك: «%{organization_name}». سيتم إشعارك عند حذفها.'
+    not_deleted: لم يتم حذف مؤسستك؛ يجب أن تكون مسؤولًا وعضوًا وحيدًا في المؤسسة، وألا تكون هناك منشورات مرتبطة بها.
+    created: تم إنشاء مؤسستك بنجاح وأصبحت مسؤولًا فيها.
+    updated: تم تحديث مؤسستك بنجاح.
+    page_save_error: 'تعذّر حفظ الصفحة: %{message}'
+    invite:
+      user_not_found: لم يُعثر على مستخدم باسم المستخدم «%{username}».
+      already_member: هذا المستخدم عضو في المؤسسة بالفعل.
+      already_pending: لدى هذا المستخدم دعوة قيد الانتظار بالفعل.
+      success: تمت دعوة %{username} إلى المؤسسة بنجاح.
+      added_success: تمت إضافة %{username} إلى المؤسسة بنجاح.
+      rate_limit_exceeded: لقد بلغت الحد اليومي للدعوات وهو %{limit} دعوة في اليوم. يرجى المحاولة مرة أخرى غدًا.
+      max_outstanding_exceeded: لقد بلغت الحد الأقصى للدعوات المعلّقة وهو %{limit}. يرجى الانتظار حتى يتم قبول بعض الدعوات أو إلغاؤها قبل إرسال المزيد.
+    confirm_invitation:
+      invalid_token: رمز الدعوة غير صالح أو منتهي الصلاحية.
+      already_confirmed: تم تأكيد هذه الدعوة بالفعل.
+      wrong_user: يجب تسجيل الدخول بحساب المستخدم المدعو لتأكيد هذه الدعوة.
+      sign_in_required: يرجى تسجيل الدخول لتأكيد عضويتك في المؤسسة.
+      success: تم الانضمام إلى %{organization_name} بنجاح!
+  lead_submissions:
+    inactive_form: لم يعد نموذج العملاء المحتملين هذا يقبل الإرسالات.
+    not_found: لم يُعثر على نموذج العملاء المحتملين.
+    already_submitted: لقد أرسلت هذا النموذج بالفعل.
+    name_and_email_required: الاسم والبريد الإلكتروني مطلوبان.
+  podcasts_controller:
+    podcast_suggested: تم اقتراح البودكاست
+  profiles_controller:
+    updated: تم تحديث ملفك الشخصي
+  rating_votes_controller:
+    not_upserted_successfully: تعذّر إدراج التقييم أو تحديثه
+  registrations_controller:
+    error:
+      captcha: يجب إكمال التحقق من CAPTCHA.
+      recaptcha: يجب إكمال اختبار reCAPTCHA ✅
+      domain: غير مدرج ضمن النطاقات المسموح بها.
+  response_templates_controller:
+    response_template_error: 'خطأ في قالب الرد: %{errors}'
+    created: تم إنشاء قالب الرد «%{title}».
+    deleted: تم حذف قالب الرد «%{title}».
+    updated: تم تحديث قالب الرد «%{title}».
+  social_previews_controller:
+    fonts: Roboto|Roboto+Condensed
+  stories:
+    pinned_articles_controller:
+      not_found: غير موجود
+  stories_controller:
+    404_bio_not_found: 404 — النبذة الشخصية غير موجودة
+    searching: جارٍ البحث...
+  stripe_active_cards_controller:
+    cannot_remove: لا يمكن إزالة البطاقة أثناء وجود عضوية نشطة. يرجى إلغاء عضويتك أولًا.
+    cannot_update: حدثت مشكلة أثناء تحديث معلومات الفوترة الخاصة بك.
+    updated: تم تحديث معلومات الفوترة الخاصة بك
+    removed: تمت إزالة بطاقتك بنجاح.
+  tag_adjustments_controller:
+    failure: 'تعذّر التنفيذ: %{errors}'
+    destroyed: تم حذف تعديل الوسم
+  tags_controller:
+    tag_successfully_updated: 'تم تحديث الوسم بنجاح! 👍 '
+  users_controller:
+    removed_admin: '%{name} لم يعد مسؤولًا.'
+    removed_member: '%{name} لم يعد جزءًا من مؤسستك.'
+    added_admin: '%{name} أصبح الآن مسؤولًا.'
+    provide_email: يرجى إدخال بريدك الإلكتروني لحذف حسابك.
+    provide_email_delete: يرجى إدخال بريدك الإلكتروني لحذف حسابك
+    send_export: ' سيتم إرسال ملف التصدير إلى بريدك الإلكتروني قريبًا.'
+    invalid_secret: سر المؤسسة المُدخل غير صالح.
+    username_blank: لا يمكن ترك اسم المستخدم فارغًا
+    deletion_in_progress: لقد طلبت حذف حسابك بالفعل. يرجى مراجعة بريدك الإلكتروني للحصول على مزيد من التعليمات.
+    joined_org: لقد انضممت إلى المؤسسة %{organization_name}.
+    left_org: لقد غادرت مؤسستك.
+    deletion_requested: لقد طلبت حذف حسابك. يرجى مراجعة بريدك الإلكتروني للحصول على مزيد من التعليمات.
+    log_in_to_delete: يجب تسجيل الدخول لمتابعة حذف الحساب.
+    deletion_scheduled: تمت جدولة حذف حسابك. سيتم إشعارك عند حذفه.
+    removed_identity: تمت إزالة حسابك على %{provider} بنجاح.
+    updated_config: تم تحديث تهيئتك. حدّث الصفحة لرؤية جميع التغييرات.
+    updated_profile: تم تحديث ملفك الشخصي بنجاح.
+    token_expired: انتهت صلاحية رمزك، يرجى طلب رمز جديد. تظل الرموز صالحة لمدة 12 ساعة فقط بعد بدء حذف الحساب.
+    notifications_settings_updated: تم تحديث إعدادات الإشعارات الخاصة بك.
+  video_states_controller:
+    related_article_not_found: لم يُعثر على المنشور ذي الصلة
+    video_state_updated: تم تحديث حالة الفيديو

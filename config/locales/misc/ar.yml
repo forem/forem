@@ -1,0 +1,42 @@
+---
+ar:
+  create_mascot:
+    name: التميمة
+    error: تم تعيين التميمة بالفعل
+  broadcast:
+    welcome:
+      ask_question: معك Sloan! 👋 لاحظت أنك لم <a href='https://dev.to/t/explainlikeimfive'>تطرح سؤالًا</a> بعد. طرح السؤال سهل؛ اضغط على «إنشاء منشور» في الشريط الجانبي لصفحة الوسم للبدء!
+      customize_experience: معك Sloan! 👋 هل تعلم أنه يمكنك تخصيص تجربتك على DEV؟ جرّب تغيير <a href='settings/customization'>الخط والسمة</a> واعثر على الأسلوب الأنسب لك!
+      customize_feed: مرحبًا، أنا مجددًا! 👋 بما أنك أصبحت جزءًا من مجتمع DEV، لنركّز على تخصيص المحتوى الخاص بك. يمكنك البدء بـ <a href='/tags'>متابعة بعض الوسوم</a> للمساعدة في تخصيص خلاصتك! 🎉
+      discuss_and_ask: معك Sloan! 👋 لاحظت أنك لم <a href='https://dev.to/t/explainlikeimfive'>تطرح سؤالًا</a> أو <a href='https://dev.to/t/discuss'>تبدأ نقاشًا</a> بعد. كلاهما سهل؛ اضغط على «إنشاء منشور» في الشريط الجانبي لصفحة الوسم للبدء!
+      download_app: معك Sloan مع نصيحة أخيرة! 👋 هل نزّلت تطبيق DEV للجوال؟ فكّر في <a href='https://dev.to/downloads'>تنزيله</a> لتصل إلى كل محتوى DEV المفضل لديك أينما كنت!
+      set_up_profile: مرحبًا بك في DEV! 👋 أنا Sloan، تميمة المجتمع، وأنا هنا لمساعدتك على البدء. لنبدأ بـ <a href='/settings'>إعداد ملفك الشخصي</a>!
+      start_discussion: معك Sloan! 👋 لاحظت أنك لم <a href='https://dev.to/t/discuss'>تبدأ نقاشًا</a> بعد. بدء النقاش سهل؛ اضغط على «إنشاء منشور» في الشريط الجانبي لصفحة الوسم للبدء!
+      welcome_thread: معك Sloan مجددًا! 👋 DEV مجتمع ودود. لماذا لا تقدّم نفسك بترك تعليق في <a href='/welcome'>سلسلة الترحيب</a>!
+    connect:
+      apple: أنت في تقدم مستمر! 🎉  هل لديك حساب Apple؟ فكّر في <a href='/settings'>ربطه</a>.
+      facebook: أنت في تقدم مستمر! 🎉  هل لديك حساب Facebook؟ فكّر في <a href='/settings'>ربطه</a>.
+      forem: أنت في تقدم مستمر! 🎉  هل لديك حساب Forem؟ فكّر في <a href='/settings'>ربطه</a>.
+      github: أنت في تقدم مستمر! 🎉  هل لديك حساب GitHub؟ فكّر في <a href='/settings'>ربطه</a> لتتمكن من تثبيت أي من مستودعاتك في ملفك الشخصي.
+      google: أنت في تقدم مستمر! 🎉  هل لديك حساب Google؟ فكّر في <a href='/settings'>ربطه</a>.
+      mlh: أنت في تقدم مستمر! 🎉  هل لديك حساب MLH؟ فكّر في <a href='/settings'>ربطه</a>.
+      twitter: أنت في تقدم مستمر! 🎉 هل لديك حساب Twitter؟ فكّر في <a href='/settings'>ربطه</a> حتى نتمكن من الإشارة إليك بـ @ إذا شاركنا منشورك عبر حسابنا على Twitter <a href='https://twitter.com/thePracticalDev'>@thePracticalDev</a>.
+  errors:
+    authentication:
+      errors:
+        suspended: يبدو أن حسابك السابق في %{community_name} قد عُلّق. لذلك اتخذنا إجراءات لمنعك من إنشاء حساب جديد في %{community_name} ومجتمعه. إذا كنت تعتقد أن هناك خطأ، يرجى مراسلتنا على %{community_email} وسنعيد النظر في الأمر.
+    fastly_config:
+      must_be_array: 'configs: يجب أن تكون مصفوفة (Array) من السلاسل النصية (Strings)'
+      invalid_config: 'تهيئة Fastly غير صالحة - %{invalid_config}. القيم الصالحة فقط: %{valid_configs_join}.'
+  policies:
+    application_policy:
+      must_be_logged_in: يجب تسجيل الدخول
+      you_must_be_logged_in: يجب عليك تسجيل الدخول
+      your_account_is_suspended: حسابك معلّق
+    liquid_tag_policy:
+      no_user_found: لم يُعثر على مستخدم
+      not_permitted: المستخدم غير مصرّح له باستخدام وسم Liquid هذا
+  uploaders:
+    base_uploader:
+      too_many_frames: يحتوي ملف GIF على عدد كبير جدًا من الإطارات. الحد الأقصى المسموح به هو %{frame_max} إطارًا.
+      timeout: انتهت مهلة معالجة الصورة.

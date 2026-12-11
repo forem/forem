@@ -1,0 +1,68 @@
+---
+ar:
+  views:
+    admin:
+      flag_appeals:
+        title: قائمة انتظار استئنافات الإبلاغ
+        tabs:
+          pending: قيد الانتظار
+          approved: المقبولة
+          rejected: المرفوضة
+        expand_all: توسيع الكل
+        collapse_all: طيّ الكل
+        empty: لم يُعثر على استئنافات إبلاغ تطابق هذه الحالة.
+        back_to_queue: → العودة إلى قائمة الاستئنافات
+        appeal_number: 'استئناف الإبلاغ #%{id}'
+        submitted_html: أُرسل منذ %{time} بواسطة %{user} (@%{username})
+        link_to_appeal: رابط الاستئناف
+        not_available: غير متاح
+        system: النظام
+        status:
+          open: مفتوح
+          ai_reviewed: تمت مراجعته بالذكاء الاصطناعي
+          approved: مقبول
+          rejected: مرفوض
+        recommendation:
+          auto_unflag: إلغاء الإبلاغ تلقائيًا
+          human_review: مراجعة بشرية
+          confirm_flag: تأكيد الإبلاغ
+        target:
+          comment: تعليق على «%{title}»
+          article: 'منشور: «%{title}»'
+          user: 'حساب: @%{username}'
+          other: '%{type} #%{id}'
+        types:
+          Article: منشور
+          Comment: تعليق
+          User: مستخدم
+        post_fallback: منشور
+        discussion_fallback: نقاش
+        appealing_user: المستخدم المستأنف
+        user_id: 'المعرّف: %{id}'
+        user_score: 'نقاط المستخدم: %{score}'
+        account_flagged: حساب معلّق / مُبلَّغ عنه كمحتوى مزعج
+        account_active: نشط
+        flagged_item: العنصر المُبلَّغ عنه (%{type})
+        comment_on: 'تعليق على:'
+        open_comment: فتح التعليق في الموقع ↗
+        comment_score_html: 'نقاط التعليق: <strong>%{score}</strong>'
+        article_score_html: 'نقاط المنشور: <strong>%{score}</strong>'
+        deleted: '%{type} #%{id} (محذوف من قاعدة البيانات)'
+        flagged_content_text: 'نص المحتوى المُبلَّغ عنه:'
+        empty_comment: (تعليق فارغ)
+        account_moderation: الإشراف على حساب @%{username}
+        user_statement: 'بيان الاستئناف المقدَّم من المستخدم:'
+        ai:
+          badge: 'الذكاء الاصطناعي: %{recommendation} (%{score})'
+          heading: نتيجة إعادة التقييم بالذكاء الاصطناعي
+          recommendation: 'التوصية: %{recommendation}'
+          confidence: درجة الثقة
+          summary: ملخص الذكاء الاصطناعي
+          pending: بانتظار تقييم الذكاء الاصطناعي في الخلفية...
+        approve_button: قبول وإلغاء الإبلاغ
+        reject_button: رفض الاستئناف
+        confirm_approve_article: 'سيؤدي هذا إلى قبول الاستئناف #%{id}، وإعادة تفعيل حساب @%{username} (مع إزالة حالة التعليق/المحتوى المزعج)، ومسح علامات الإشراف الآلي عن المنشور #%{target_id} (وإعادة نشره إن كان غير منشور)، وإزالة تفاعلات التميمة الخاصة بالمحتوى المزعج. هل تريد المتابعة؟'
+        confirm_approve_comment: 'سيؤدي هذا إلى قبول الاستئناف #%{id}، وإعادة تفعيل حساب @%{username}، وإزالة تفاعلات التميمة الخاصة بالمحتوى المزعج على التعليق #%{target_id}، وإعادة حساب نقاط التعليق. هل تريد المتابعة؟'
+        confirm_approve_user: 'سيؤدي هذا إلى قبول الاستئناف #%{id} وإعادة تفعيل حساب @%{username} (مع إزالة حالة التعليق/المحتوى المزعج وإعادة نشر المنشورات التي أُخفيت بسبب التعليق التلقائي). هل تريد المتابعة؟'
+        confirm_reject: 'سيؤدي هذا إلى رفض الاستئناف #%{id} والإبقاء على جميع القيود المفروضة حاليًا على حساب @%{username}. هل تريد المتابعة؟'
+        resolved_by_html: 'تمت المعالجة بواسطة: <strong>%{name}</strong> في %{date}'

@@ -1,0 +1,73 @@
+---
+ar:
+  views:
+    tags:
+      meta:
+        title: الوسوم
+        description: وسوم للمتابعة في %{community}
+        og:
+          description: '%{community} رائع!'
+      heading:
+        default: الوسوم
+        search_results: نتائج البحث عن %{q}
+      search:
+        aria_labels:
+          search_input: مصطلح البحث عن وسم
+          submit: بحث في الوسوم
+        placeholder: ابحث عن وسم
+      edit:
+        meta:
+          title: تعديل %{tag}
+        admin: الإدارة
+        help: مساعدة
+        view: عرض
+        form:
+          pretty_name:
+            label: الاسم المنسّق
+            placeholder: هذا هو الاسم الظاهر أعلى صفحة العرض.
+          bg_color_hex:
+            label: لون الوسم
+          short_summary:
+            label: ملخص قصير
+            placeholder: نظرة موجزة على موضوع هذا الوسم.
+          wiki_body_markdown:
+            label: نص الويكي (Markdown)
+            placeholder: هذا قسم «حول». يمكنك إضافة أسئلة شائعة وموارد إضافية وغيرها.
+          rules_markdown:
+            label: نص القواعد (Markdown)
+            placeholder: اختياري - يمكن استخدامه للتحديات، مثل إرشادات التقديم.
+          submit: حفظ
+      follow: متابعة
+      hide: إخفاء
+      aria_labels:
+        follow: 'متابعة الوسم: %{tag_name}'
+        hide: 'إخفاء الوسم: %{tag_name}'
+      following_tags: الوسوم المتابَعة
+      hidden_tags: الوسوم المخفية
+      moderator:
+        text_html: 'مفصولة بفواصل، والمسافة اختيارية. مثال: %{code}'
+        code: 123
+        placeholder: 'مفصولة بفواصل، والمسافة اختيارية. مثال: 1,2,3'
+      published:
+        zero: لا توجد منشورات
+        one: منشور واحد
+        two: منشوران
+        few: '%{count} منشورات'
+        many: '%{count} منشورًا'
+        other: '%{count} منشور'
+      sidebar:
+        about: 'حول #%{tag}'
+        admin: الإدارة
+        edit: تعديل
+        guidelines: إرشادات التقديم
+        moderate: إشراف
+        mods: مشرفو الوسم
+        new: إنشاء منشور
+        older: 'منشورات #%{tag} الأقدم'
+        published:
+          zero: لا توجد منشورات منشورة
+          one: تم نشر منشور واحد
+          two: تم نشر منشورين
+          few: تم نشر %{count} منشورات
+          many: تم نشر %{count} منشورًا
+          other: تم نشر %{count} منشور

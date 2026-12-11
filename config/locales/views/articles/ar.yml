@@ -1,0 +1,140 @@
+---
+ar:
+  views:
+    articles:
+      meta:
+        description: منشور من المجتمع
+      ai_disclosure:
+        no_ai_description: كُتب دون مساعدة الذكاء الاصطناعي.
+        some_ai_description: أفصح المؤلف عن استخدام أدوات الذكاء الاصطناعي للمساعدة في كتابة هذا المنشور.
+        fully_autonomous_description: أفصح المؤلف عن أن هذا المنشور أُنشئ بشكل مستقل بواسطة الذكاء الاصطناعي.
+      actions:
+        aria_label: إجراءات المنشور
+      comments:
+        aria_label: إضافة تعليق على المنشور - %{title}
+        sort:
+          heading: 'فرز النقاش: '
+          title:
+            top: الأعلى
+            latest: الأحدث
+            oldest: الأقدم
+          desc:
+            top: ستظهر التعليقات الأكثر تأييدًا وصلةً أولًا
+            latest: ستظهر أحدث التعليقات أولًا
+            oldest: ستظهر أقدم التعليقات أولًا
+        sort_button:
+          aria_label: فرز التعليقات
+        subtitle:
+          top_html: أبرز التعليقات %{num}
+          latest_html: أحدث التعليقات %{num}
+          oldest_html: أقدم التعليقات %{num}
+        num: (%{num})
+        subscribe: اشتراك
+      comment_cue:
+        zero: الأجواء هادئة هنا... هادئة أكثر من اللازم. كن صاحب المبادرة وابدأ النقاش!
+        few: بضعة أشخاص يتحاورون بالفعل. لا تتركهم ينتظرون، وأضف رأيك!
+        many: قسم التعليقات مشتعل. 🔥 انضم وأدلِ برأيك!
+        close: إغلاق
+      conduct:
+        aria_label: عناصر التحكم في السلوك
+        code: مدونة السلوك
+        report: الإبلاغ عن إساءة
+      delete:
+        heading: هل تريد حذف هذا المنشور؟
+        desc:
+          text_html: لا يمكن التراجع عن هذا الإجراء. ربما تريد %{action} بدلًا من ذلك؟
+          edit: تعديله
+          unpublish: إلغاء نشره
+        action:
+          button: حذف
+          cancel: إلغاء
+          edit: تعديل
+          unpublish: إلغاء النشر
+      jump_to_comments:
+        aria_label: الانتقال إلى التعليقات
+        label: الانتقال إلى التعليقات
+      boost:
+        label: تعزيز
+        aria_label: تعزيز
+      lock:
+        meta:
+          title: تأكيد قفل النقاش
+        heading: هل تريد قفل النقاش في هذا المنشور؟
+        desc_html: لن يتمكن المستخدمون من إضافة تعليقات جديدة. هذا الإجراء <em class="fw-bold">لن</em> يزيل التعليقات الحالية. يمكنك فتح النقاش في أي وقت للسماح للمستخدمين بالتعليق مجددًا.
+        cancel: إلغاء
+        notes:
+          label: ملاحظات (اختياري) - لا تظهر إلا لك وللمسؤولين
+          placeholder: مزيد من التفاصيل حول سبب قفل النقاش.
+        reason:
+          label: سبب قفل النقاش (اختياري) - سيُعرض للجميع
+          placeholder: سبب قفلك لهذا النقاش.
+        submit: قفل النقاش
+      preview_discuss_html:
+        zero: نقاش جديد!
+        one: '#discuss <img src="%{image}" />%{count}'
+        two: '#discuss <img src="%{image}" />%{count}'
+        few: '#discuss <img src="%{image}" />%{count}'
+        many: '#discuss <img src="%{image}" />%{count}'
+        other: '#discuss <img src="%{image}" />%{count}'
+      save:
+        title: حفظ المنشور %{title} في قائمة القراءة
+        aria_label: حفظ المنشور %{title} في قائمة القراءة
+        initial: حفظ
+        success: تم الحفظ
+      scheduled:
+        subtitle: منشور مجدول.
+        text: ' هذا الرابط عام لكنه سري، فشاركه بحسب تقديرك.'
+        edit: انقر للتعديل
+      series:
+        subtitle: '%{slug} (%{size})'
+        size:
+          zero: سلسلة عدد أجزائها %{count}
+          one: سلسلة عدد أجزائها %{count}
+          two: سلسلة عدد أجزائها %{count}
+          few: سلسلة عدد أجزائها %{count}
+          many: سلسلة عدد أجزائها %{count}
+          other: سلسلة عدد أجزائها %{count}
+        published: نُشرت في %{date}
+        inbetween:
+          num: '...'
+          text:
+            zero: لا أجزاء أخرى...
+            one: جزء آخر واحد...
+            two: جزءان آخران...
+            few: '%{count} أجزاء أخرى...'
+            many: '%{count} جزءًا آخر...'
+            other: '%{count} جزء آخر...'
+          title: عرض المزيد
+      unlock:
+        meta:
+          title: تأكيد فتح النقاش
+        heading: هل تريد فتح النقاش في هذا المنشور؟
+        desc: سيتمكن المستخدمون من إضافة تعليقات جديدة. يمكنك قفل النقاش في أي وقت لمنع المستخدمين من التعليق مجددًا.
+        cancel: إلغاء
+        notes: 'ملاحظات من وقت قفل هذا النقاش (لا تظهر إلا لك وللمسؤولين):'
+        reason: 'سبب قفل هذا النقاش (ظاهر للجميع):'
+        submit: فتح النقاش
+      unpublished:
+        subtitle: منشور ملغى النشر.
+        text: ' هذا الرابط عام لكنه سري، فشاركه بحسب تقديرك.'
+        edit: انقر للتعديل
+      co_authors_html: مع %{names}
+      crossposted:
+        text_html: نُشر في الأصل على %{url} %{on}
+        on_html: في %{date}
+      edited: عُدِّل في %{date}
+      edited_html: عُدِّل في %{date}
+      for_org_html: '%{start} في %{end}%{org}'
+      missing: المنشور لم يعد متاحًا
+      published_html: نُشر في %{date}
+      scheduled_html: مجدول في %{date}
+      sign_in_for_full_latest_html: بعض أحدث المنشورات مرئية للأعضاء فقط. <a href="%{link}">سجّل الدخول</a> لرؤية كل الأحدث.
+      read_next: اقرأ التالي
+      reading_time:
+        zero: أقل من دقيقة للقراءة
+        one: دقيقة واحدة للقراءة
+        two: دقيقتان للقراءة
+        few: '%{count} دقائق للقراءة'
+        many: '%{count} دقيقةً للقراءة'
+        other: '%{count} دقيقة للقراءة'
+      right_nav: تفاصيل المؤلف

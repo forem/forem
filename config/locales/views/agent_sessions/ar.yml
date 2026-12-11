@@ -1,0 +1,36 @@
+---
+ar:
+  views:
+    agent_sessions:
+      share_link: مشاركة الرابط
+      copy_link: نسخ
+      by_author: بواسطة %{name}
+      make_public: جعل الجلسة عامة
+      make_private: جعل الجلسة خاصة
+      public_label: عامة
+      private_label: خاصة
+      public_description: يمكن لأي شخص عرضها عبر الرابط المباشر وتضمينها في منشوراته
+      private_description: أنت وحدك من يمكنه تضمين هذه الجلسة في منشوراتك
+      security_warning: يرجى مراجعة جلستك بعناية قبل جعلها عامة للتأكد من أنك لا تشارك أي شيء لا ينبغي لك مشاركته.
+      switched_to_model: تم التبديل إلى %{model}
+      not_available_title: الجلسة غير متاحة
+      not_available_description: هذه الجلسة غير موجودة أو غير متاحة للعامة.
+      not_available_sign_in_hint: إذا كانت هذه جلستك، فجرّب تسجيل الدخول لعرضها.
+      parse_file: تحليل الملف
+      parsing_progress: جارٍ التحليل...
+      step_reading: جارٍ قراءة الملف
+      step_parsing: جارٍ تحليل الرسائل
+      scrubbing_secrets: جارٍ إزالة البيانات السرية
+      ready_to_curate: جاهز للانتقاء
+      save_and_upload: حفظ ورفع
+      saving: جارٍ الحفظ...
+      curate_before_upload: ارفع ملف جلسة وكيل برمجي. سيُحلَّل وتُزال منه البيانات السرية محليًا في متصفحك، ثم يمكنك انتقاء الأجزاء التي تريد تضمينها قبل الحفظ.
+      client_parse_error: تعذّر تحليل ملف الجلسة.
+      curated_data_too_large: البيانات المنتقاة كبيرة جدًا. يرجى إلغاء تحديد المزيد من الرسائل لتقليل الحجم.
+      unsupported_file_type: نوع الملف غير مدعوم. يرجى استخدام ملفات .jsonl أو .json فقط.
+      uploading_to_storage: جارٍ رفع الملف...
+      upload_complete: تم الرفع
+      loading_for_curation: جارٍ تحميل الجلسة للانتقاء...
+      re_curate: إعادة الانتقاء من الملف الأصلي
+      raw_file_retention_notice: 'الملف الأصلي متاح (الأيام المتبقية: %{days})'
+      raw_file_expired: الملف الأصلي لم يعد متاحًا (انتهت صلاحيته بعد 90 يومًا)

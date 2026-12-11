@@ -1,0 +1,270 @@
+---
+ar:
+  views:
+    subforems:
+      meta:
+        title: Subforems
+        description: Subforems لمتابعتها على %{community}
+        og:
+          description: '%{community} رائع!'
+      heading:
+        default: Subforems
+        search_results: نتائج البحث عن %{q}
+      search:
+        aria_labels:
+          search_input: عبارة البحث عن وسم
+          submit: البحث في Subforems
+        placeholder: بحث عن Subforem
+      edit:
+        meta:
+          title: تعديل %{subforem}
+        heading: إدارة %{subforem}
+        beta_badge: تجريبي
+        back_link: العودة إلى Subforems
+        admin: المسؤول
+        help: المساعدة
+        view: عرض
+        messages:
+          updated: تم تحديث Subforem.
+        sections:
+          basic_information: المعلومات الأساسية
+          discoverability: قابلية الاكتشاف
+          community_settings: إعدادات المجتمع
+          feed_settings: إعدادات الخلاصة والمحتوى
+          branding: الهوية البصرية
+        form:
+          community_name:
+            label: اسم المجتمع
+            placeholder: أدخل اسم المجتمع
+            description: اسم مجتمعك كما يظهر في أنحاء الموقع.
+          discoverable:
+            label: قابل للاكتشاف في الدليل
+            description: السماح بظهور هذا المجتمع في دليل Subforems.
+          community_description:
+            label: وصف المجتمع
+            placeholder: صف مجتمعك...
+            description: وصف موجز لموضوع مجتمعك.
+          tagline:
+            label: الشعار النصي
+            placeholder: شعار نصي قصير لمجتمعك...
+            description: جملة جذابة من سطر واحد تلخّص مجتمعك.
+          member_label:
+            label: تسمية الأعضاء
+            placeholder: مستخدم
+            description: ما تطلقه على أعضاء مجتمعك (مثل «مستخدم» أو «عضو» أو «مطوّر»).
+          feed_style:
+            label: نمط الخلاصة
+            description: اختر طريقة ظهور المنشورات في الخلاصة.
+            options:
+              basic: أساسي
+              rich: غني (مع صور الغلاف)
+              compact: مضغوط
+          feed_lookback_days:
+            label: عدد أيام الرجوع في الخلاصة
+            placeholder: '10'
+            description: عدد الأيام التي يُرجع إليها عند جلب محتوى الخلاصة (من 1 إلى 365).
+          internal_content_spec:
+            label: مواصفات وصف المحتوى الداخلي
+            placeholder: صف مواصفات وصف المحتوى الداخلي...
+            description: صف نوع المحتوى الذي ينبغي عرضه أو إعطاؤه الأولوية في الخلاصة. يساعد ذلك الذكاء الاصطناعي على تحديد ما ينبغي ظهوره في هذه الخلاصة وما لا ينبغي، للحد من المحتوى المزعج.
+          expanded_advisement_spec:
+            label: مواصفات الإرشاد الموسّع للمحتوى
+            placeholder: أدخل إرشادات ونصائح موسّعة لتزويد محرر الذكاء الاصطناعي بها...
+            description: قدّم إرشادات شاملة ومفصّلة حول كيفية كتابة المستخدمين لمنشوراتهم بنيويًا وثقافيًا، ليستعين بها الذكاء الاصطناعي عند طلب نصيحة أعمق حول كتابة منشور ناجح.
+          sidebar_tags:
+            label: وسوم الشريط الجانبي
+            placeholder: help,discuss,explainlikeimfive,meta
+            description: قائمة وسوم مفصولة بفواصل لعرضها في الشريط الجانبي للصفحة الرئيسية (بأحرف صغيرة ودون مسافات).
+          primary_color:
+            label: اللون الأساسي للهوية
+            placeholder: '#3b49df'
+            description: اللون الرئيسي لهوية مجتمعك (بصيغة hex).
+          cover_image_aesthetic:
+            label: تعليمات الطابع الجمالي لصورة الغلاف
+            placeholder: 'مثل: نابض بالحياة وعصري، أو بسيط ونظيف، أو دافئ ومرحّب...'
+            description: تعليمات اختيارية لصور الغلاف المولّدة بالذكاء الاصطناعي. ستُضاف إلى مطالبات المستخدمين للحفاظ على طابع جمالي متسق لمجتمعك.
+          main_logo:
+            label: الشعار المربع الرئيسي
+            description: ارفع شعارًا مربعًا (128x128px) للهوية الرئيسية. بصيغة PNG أو JPEG وبحد أقصى 8MB.
+          nav_logo:
+            label: شعار شريط التنقل
+            description: ارفع شعارًا أصغر (80x80px) لأشرطة التنقل. بصيغة PNG أو JPEG وبحد أقصى 8MB.
+          social_card:
+            label: صورة بطاقة المشاركة الاجتماعية
+            description: ارفع صورة بطاقة وسائل التواصل الاجتماعي (1200x630px) للمشاركة. بصيغة PNG أو JPEG وبحد أقصى 8MB.
+          submit_button: تحديث Subforem
+          pretty_name:
+            label: الاسم المعروض
+            placeholder: هذا هو الاسم الظاهر في أعلى صفحة العرض.
+          bg_color_hex:
+            label: لون الوسم
+          short_summary:
+            label: ملخص موجز
+            placeholder: نظرة عامة موجزة حول موضوع هذا Subforem.
+          wiki_body_markdown:
+            label: محتوى الويكي (Markdown)
+            placeholder: هذا قسم «حول». يمكنك إضافة الأسئلة الشائعة ومصادر إضافية وغيرها.
+          rules_markdown:
+            label: القواعد (Markdown)
+            placeholder: اختياري - يمكن استخدامه للتحديات، مثل إرشادات التقديم.
+          submit: حفظ
+        tags:
+          supported_heading: الوسوم المدعومة
+          unsupported_heading: أبرز الوسوم غير المدعومة
+          posts_count:
+            zero: لا توجد منشورات
+            one: '%{count} منشور'
+            two: منشوران
+            few: '%{count} منشورات'
+            many: '%{count} منشورًا'
+            other: '%{count} منشور'
+          remove_button: إزالة
+          add_button: إضافة
+          no_tags: لا توجد وسوم مدعومة بعد.
+          no_unsupported_tags: لم يُعثر على وسوم غير مدعومة.
+        pages:
+          heading: الصفحات المخصصة
+          subheading_html: يمكنك إنشاء صفحات Markdown أساسية لهذا Subforem. <strong>ملاحظة:</strong> قد تُضاف ميزات الصفحات المتقدمة (HTML والقوالب المخصصة) مستقبلًا.
+          create_button: إنشاء صفحة
+          view_button: عرض
+          edit_button: تعديل
+          delete_button: حذف
+          delete_confirm: هل تريد حذف هذه الصفحة؟
+          top_level_badge: المستوى الأعلى
+          slug_label: المعرّف النصي
+          path_label: المسار
+          no_pages: لم يُعثر على صفحات مخصصة لهذا Subforem.
+        navigation_links:
+          heading: روابط التنقل
+          add_button: إضافة رابط تنقل
+          section_label: القسم
+          display_label: العرض
+          position_label: الترتيب
+          edit_button: تعديل
+          delete_button: حذف
+          delete_confirm: هل تريد حذف رابط التنقل هذا؟
+          no_links: لم يُعثر على روابط تنقل لهذا Subforem. انقر «إضافة رابط تنقل» لإنشاء رابط.
+          messages:
+            created: تم إنشاء رابط التنقل.
+            updated: تم تحديث رابط التنقل.
+            deleted: تم حذف رابط التنقل.
+            not_found: رابط التنقل غير موجود
+          form:
+            name:
+              label: الاسم
+              placeholder: قائمة القراءة
+            url:
+              label: URL
+              placeholder: /readinglist
+            image:
+              label: صورة الأيقونة (PNG، JPG، JPEG)
+              description: ارفع ملف صورة لأيقونة رابط التنقل. ستُحسَّن الصورة تلقائيًا للعرض.
+              description_edit: ارفع صورة جديدة لاستبدال الأيقونة الحالية.
+              current: الصورة الحالية
+            icon:
+              label: أيقونة SVG
+              placeholder: <svg ...>
+              description: الصق كود SVG الكامل للأيقونة.
+              alternative: استخدام أيقونة SVG بدلًا من صورة
+            section:
+              label: القسم
+              options:
+                default: افتراضي
+                other: أخرى
+            display_to:
+              label: العرض لـ
+              options:
+                all: الجميع
+                logged_in: المستخدمون المسجّلون
+                logged_out: الزوار غير المسجّلين
+            position:
+              label: الترتيب
+            create_button: إنشاء رابط
+            update_button: تحديث الرابط
+            cancel_button: إلغاء
+        community_bots:
+          heading: بوتات المجتمع
+          manage_button: إدارة البوتات
+          moderator_notice_html: <strong>ملاحظة:</strong> إدارة بوتات المجتمع متاحة حاليًا لمسؤولي الموقع فقط. ستتوفر هذه الميزة قريبًا لقيّمي المجتمع.
+          created_label: تاريخ الإنشاء
+          api_secrets_label: أسرار API
+          view_button: عرض
+          no_bots: لم يُعثر على بوتات مجتمع لهذا Subforem.
+      pages:
+        created: تم إنشاء الصفحة.
+        updated: تم تحديث الصفحة.
+        deleted: تم حذف الصفحة.
+        not_found: الصفحة غير موجودة
+        cannot_delete: تعذّر حذف هذه الصفحة
+        back: العودة إلى إعدادات Subforem
+        new:
+          title: صفحة جديدة - %{subforem}
+          heading: إنشاء صفحة جديدة لـ %{subforem}
+          markdown_only_notice_html: <strong>ملاحظة:</strong> يمكنك إنشاء صفحات Markdown فقط. صيغ HTML وغيرها من الصيغ المتقدمة غير متاحة لمشرفي Subforem.
+        edit:
+          title: تعديل %{page_title}
+          heading: تعديل %{page_title}
+          top_level_notice_html: <strong>ملاحظة:</strong> هذه صفحة من المستوى الأعلى. يمكنك تعديل العنوان والوصف وصورة المشاركة الاجتماعية فقط.
+          markdown_only_notice_html: <strong>ملاحظة:</strong> يمكنك تعديل محتوى Markdown فقط. صيغ HTML وغيرها من الصيغ المتقدمة غير متاحة لمشرفي Subforem.
+        form:
+          title:
+            label: العنوان
+            placeholder: من نحن
+          slug:
+            label: المعرّف النصي
+            placeholder: about-us
+            description: معرّف صالح للاستخدام في الروابط (أحرف إنجليزية صغيرة وأرقام وشرطات فقط).
+            description_with_prefix_html: معرّف صالح للاستخدام في الروابط (أحرف إنجليزية صغيرة وأرقام وشرطات فقط). ستكون صفحتك متاحة على <code>/page/your-slug</code> (ستتوفر إمكانية إنشاء صفحات من المستوى الأعلى لاحقًا).
+          description:
+            label: الوصف
+            placeholder: وصف موجز لهذه الصفحة...
+            description: للاستخدام الداخلي ولأغراض تحسين محركات البحث.
+          body_markdown:
+            label: المحتوى (Markdown)
+            placeholder: '# مرحبًا
+
+
+              اكتب محتواك هنا باستخدام Markdown...'
+            description: استخدم صياغة Markdown لتنسيق محتواك.
+          social_image:
+            label: صورة المشاركة الاجتماعية
+            description: 'صورة اختيارية للمشاركة على وسائل التواصل الاجتماعي (الموصى به: 1200x630px).'
+            current_image: صورة المشاركة الاجتماعية الحالية
+            remove: إزالة صورة المشاركة الاجتماعية
+          create_button: إنشاء صفحة
+          update_button: تحديث الصفحة
+          cancel_button: إلغاء
+      follow: متابعة
+      hide: إخفاء
+      aria_labels:
+        follow: 'متابعة Subforem: %{subforem_name}'
+        hide: 'إخفاء Subforem: %{subforem_name}'
+      following_subforems: Subforems المتابَعة
+      hidden_subforems: Subforems المخفية
+      moderator:
+        text_html: 'مفصولة بفواصل، والمسافة اختيارية. مثال: %{code}'
+        code: 123
+        placeholder: 'مفصولة بفواصل، والمسافة اختيارية. مثال: 1,2,3'
+      published:
+        zero: لا توجد منشورات
+        one: منشور واحد
+        two: منشوران
+        few: '%{count} منشورات'
+        many: '%{count} منشورًا'
+        other: '%{count} منشور'
+      sidebar:
+        about: 'حول #%{subforem}'
+        admin: المسؤول
+        edit: تعديل
+        guidelines: إرشادات التقديم
+        moderate: إشراف
+        mods: مشرفو Subforem
+        new: إنشاء منشور
+        older: 'منشورات #%{subforem} الأقدم'
+        published:
+          zero: لم يتم نشر أي منشور
+          one: تم نشر منشور واحد
+          two: تم نشر منشورين
+          few: تم نشر %{count} منشورات
+          many: تم نشر %{count} منشورًا
+          other: تم نشر %{count} منشور

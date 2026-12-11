@@ -1,0 +1,526 @@
+---
+ar:
+  div: div
+  span: span
+  img: img
+  contact_prompts:
+    if_any_questions_html: <a href="/contact">تواصل معنا</a> إذا كانت لديك أي أسئلة.
+    if_continued_trouble_html: <a href="/contact">تواصل معنا</a> إذا استمرت لديك المشكلة.
+    if_we_can_help_html: <a href="/contact">تواصل معنا</a> إذا كان هناك ما يمكننا مساعدتك فيه.
+  favorites:
+    favorite: اختيار كجوهرة
+    favorited: تم الاختيار كجوهرة
+    favorited_by_you: تم الاختيار كجوهرة بواسطتك
+    confirm:
+      title_article: هل تريد منح هذا المنشور جوهرة؟
+      title_comment: هل تريد منح هذا التعليق جوهرة؟
+      body_article: هل أنت متأكد من منح هذا المنشور جوهرة؟
+      body_comment: هل أنت متأكد من منح هذا التعليق جوهرة؟
+      submit: منح جوهرة
+      cancel: إلغاء
+    modal:
+      title: تم اختيار الجوهرة!
+      body: لقد اخترت هذا جوهرةً للمجتمع!
+      remaining_zero: لم تتبقَّ لديك جواهر لمنحها اليوم.
+      remaining_one: لديك جوهرة واحدة متبقية لمنحها اليوم.
+      remaining_other: 'عدد الجواهر المتبقية لديك لمنحها اليوم: %{count}'
+      remaining_unlimited: لديك عدد غير محدود من الجواهر لمنحها.
+      remaining_earned_zero: لم تتبقَّ لديك جواهر لمنحها.
+      remaining_earned_one: لديك جوهرة واحدة إضافية لمنحها.
+      remaining_earned_other: 'عدد الجواهر الإضافية المتبقية لديك لمنحها: %{count}'
+      close: فهمت
+    modal_exhausted:
+      title: نفدت الجواهر
+      body: لم تتبقَّ لديك جواهر لمنحها اليوم. سيتجدد رصيدك قريبًا!
+      body_earned: لم تتبقَّ لديك جواهر لمنحها. كلما اختير أحد منشوراتك أو تعليقاتك جوهرةً، تحصل على جوهرة أخرى لتمنحها.
+      close: فهمت
+  core:
+    add_comment: إضافة تعليق
+    beta: بيتا
+    comment: تعليق
+    copy_link: نسخ الرابط
+    edit_profile: تعديل الملف الشخصي
+    follow: متابعة
+    follow_back: متابعة بالمثل
+    following: متابَع
+    image_upload_server_error: حدث خطأ في الخادم!
+    like: إعجاب
+    loading: جارٍ التحميل...
+    reaction: تفاعل
+    report_abuse: الإبلاغ عن إساءة
+    search: بحث
+    success_settings: تم تحديث الإعدادات.
+    search_placeholder: بحث...
+    search_find_related_posts: البحث عن منشورات ذات صلة...
+    search_powered_by: مدعوم من Algolia
+    search_submit_search: إرسال البحث لتطبيق تصفية متقدمة.
+    search_displaying_recommendations: عرض توصيات Algolia — ابدأ الكتابة للبحث
+    article_form_save_changes: حفظ التغييرات
+    article_form_schedule: جدولة
+    article_form_publish: نشر
+    article_form_loading_preview: جارٍ تحميل المعاينة
+    article_form_preview_loaded: تم تحميل المعاينة
+    article_form_co_authors: المؤلفون المشاركون
+    article_form_co_authors_description: أضف ما يصل إلى 4 مؤلفين مشاركين من %{org_name}.
+    article_form_co_authors_placeholder: أضف حتى 4...
+    article_form_co_author_invitations_description: ادعُ الأشخاص الذين يتابعونك. سيُنسب إليهم العمل بمجرد قبولهم الدعوة من إشعاراتهم.
+    article_form_co_author_invitations_placeholder: ابحث في متابعيك...
+    article_form_co_author_invitations_declined: 'المرفوضون: %{names}'
+    article_form_co_author_invitation_new: دعوة عند الحفظ
+    article_form_co_author_invitation_pending: قيد الانتظار
+    article_form_co_author_invitation_accepted: تم القبول
+    article_form_co_author_invitation_edit: تعديل %{name}
+    article_form_co_author_invitation_remove: إزالة %{name}
+    comments_preview: معاينة
+    comments_continue_editing: متابعة التعديل
+    survey_enter_response: أدخل ردك هنا...
+    survey_thank_you_response: شكرًا لك على ردك.
+    survey_thank_you_completing: شكرًا لك على إكمال الاستبيان!
+    dashboard_analytics_readers: القرّاء
+    dashboard_analytics_avg_read_time: متوسط وقت القراءة %{seconds} ث
+    dashboard_analytics_comments: التعليقات
+    dashboard_analytics_reactions: التفاعلات
+    dashboard_analytics_unique_reactors: من %{count} من المستخدمين الفريدين
+    dashboard_analytics_bookmarks: الإشارات المرجعية
+    dashboard_analytics_followers: متابعون جدد
+    top_contributors_empty: لم يُعثر على متفاعلين في هذه الفترة.
+    top_contributors_reactions: تفاعلات
+    top_contributors_comments: تعليقات
+    top_contributors_gems: جواهر
+    top_contributors_weight_note: للجواهر والتعليقات وزن أكبر
+    follower_engagement_ratio: '%{ratio}% من المتابعين تفاعلوا'
+    follower_engagement_detail: (%{engaged} من %{total})
+    dashboard_analytics_no_data: لا توجد بيانات متاحة لهذه الفترة
+    dashboard_analytics_no_referrers: لا توجد مصادر زيارات بعد
+    stats_by: حسب
+    editor_new_title: عنوان المنشور الجديد هنا...
+    editor_body_placeholder: اكتب محتوى منشورك هنا...
+    tags_field_label: أضف حتى 4 وسوم
+    tags_field_placeholder: أضف حتى 4 وسوم...
+    counted_organization:
+      zero: '%{count} مؤسسة'
+      one: '%{count} مؤسسة'
+      two: مؤسستين
+      few: '%{count} مؤسسات'
+      many: '%{count} مؤسسةً'
+      other: '%{count} مؤسسة'
+    counted_user:
+      zero: '%{count} شخص'
+      one: '%{count} شخص'
+      two: شخصين
+      few: '%{count} أشخاص'
+      many: '%{count} شخصًا'
+      other: '%{count} شخص'
+    not_following: أنت لا تتابع أحدًا
+    following_everyone: أنت تتابع %{details} (الجميع)
+    you_are_following: أنت تتابع
+    and: و
+    embed_sandbox:
+      deferred_message: تم تأجيل الأداة التفاعلية للحفاظ على سلاسة أداء الصفحة.
+      load_widget: تحميل الأداة
+      throttled_message: تم تقييد الأداة بواسطة حماية الأداء.
+      reload_widget: إعادة تحميل الأداة
+      dismiss: إغلاق
+      stopped_responding: توقفت هذه الأداة عن الاستجابة وتم إيقافها مؤقتًا للحفاظ على سلاسة متصفحك.
+      slow_responding: تستغرق هذه الأداة وقتًا طويلًا للاستجابة.
+      pause: إيقاف مؤقت
+      paused: تم إيقاف الأداة مؤقتًا.
+      resume_widget: استئناف الأداة
+      reload: إعادة تحميل
+      navigation_blocked: تم حظر التنقل داخل هذه الأداة المضمّنة حفاظًا على أمانك.
+      preview_error: تعذّر عرض المعاينة المعزولة حاليًا.
+  date:
+    abbr_day_names:
+    - أحد
+    - إثنين
+    - ثلاثاء
+    - أربعاء
+    - خميس
+    - جمعة
+    - سبت
+    day_names:
+    - الأحد
+    - الإثنين
+    - الثلاثاء
+    - الأربعاء
+    - الخميس
+    - الجمعة
+    - السبت
+    abbr_month_names:
+    -
+    - يناير
+    - فبراير
+    - مارس
+    - أبريل
+    - مايو
+    - يونيو
+    - يوليو
+    - أغسطس
+    - سبتمبر
+    - أكتوبر
+    - نوفمبر
+    - ديسمبر
+    month_names:
+    -
+    - يناير
+    - فبراير
+    - مارس
+    - أبريل
+    - مايو
+    - يونيو
+    - يوليو
+    - أغسطس
+    - سبتمبر
+    - أكتوبر
+    - نوفمبر
+    - ديسمبر
+  datetime:
+    distance_in_words_ago:
+      about_x_hours:
+        zero: منذ أقل من ساعة
+        one: منذ نحو ساعة واحدة
+        two: منذ نحو ساعتين
+        few: منذ نحو %{count} ساعات
+        many: منذ نحو %{count} ساعةً
+        other: منذ نحو %{count} ساعة
+      about_x_months:
+        zero: منذ أقل من شهر
+        one: منذ نحو شهر واحد
+        two: منذ نحو شهرين
+        few: منذ نحو %{count} أشهر
+        many: منذ نحو %{count} شهرًا
+        other: منذ نحو %{count} شهر
+      about_x_years:
+        zero: منذ أقل من سنة
+        one: منذ نحو سنة واحدة
+        two: منذ نحو سنتين
+        few: منذ نحو %{count} سنوات
+        many: منذ نحو %{count} سنةً
+        other: منذ نحو %{count} سنة
+      almost_x_years:
+        zero: منذ أقل من سنة
+        one: منذ ما يقارب سنة واحدة
+        two: منذ ما يقارب سنتين
+        few: منذ ما يقارب %{count} سنوات
+        many: منذ ما يقارب %{count} سنةً
+        other: منذ ما يقارب %{count} سنة
+      half_a_minute: منذ نصف دقيقة
+      less_than_x_seconds:
+        zero: منذ لحظات
+        one: منذ أقل من ثانية
+        two: منذ أقل من ثانيتين
+        few: منذ أقل من %{count} ثوانٍ
+        many: منذ أقل من %{count} ثانيةً
+        other: منذ أقل من %{count} ثانية
+      less_than_x_minutes:
+        zero: منذ أقل من دقيقة
+        one: منذ أقل من دقيقة
+        two: منذ أقل من دقيقتين
+        few: منذ أقل من %{count} دقائق
+        many: منذ أقل من %{count} دقيقةً
+        other: منذ أقل من %{count} دقيقة
+      over_x_years:
+        zero: منذ أقل من سنة
+        one: منذ أكثر من سنة واحدة
+        two: منذ أكثر من سنتين
+        few: منذ أكثر من %{count} سنوات
+        many: منذ أكثر من %{count} سنةً
+        other: منذ أكثر من %{count} سنة
+      x_seconds:
+        zero: منذ لحظات
+        one: منذ ثانية واحدة
+        two: منذ ثانيتين
+        few: منذ %{count} ثوانٍ
+        many: منذ %{count} ثانيةً
+        other: منذ %{count} ثانية
+      x_minutes:
+        zero: منذ أقل من دقيقة
+        one: منذ دقيقة واحدة
+        two: منذ دقيقتين
+        few: منذ %{count} دقائق
+        many: منذ %{count} دقيقةً
+        other: منذ %{count} دقيقة
+      x_days:
+        zero: منذ أقل من يوم
+        one: منذ يوم واحد
+        two: منذ يومين
+        few: منذ %{count} أيام
+        many: منذ %{count} يومًا
+        other: منذ %{count} يوم
+      x_months:
+        zero: منذ أقل من شهر
+        one: منذ شهر واحد
+        two: منذ شهرين
+        few: منذ %{count} أشهر
+        many: منذ %{count} شهرًا
+        other: منذ %{count} شهر
+      x_years:
+        zero: منذ أقل من سنة
+        one: منذ سنة واحدة
+        two: منذ سنتين
+        few: منذ %{count} سنوات
+        many: منذ %{count} سنةً
+        other: منذ %{count} سنة
+    expired_ago:
+      about_x_hours:
+        zero: انتهت الصلاحية منذ أقل من ساعة
+        one: انتهت الصلاحية منذ نحو ساعة واحدة
+        two: انتهت الصلاحية منذ نحو ساعتين
+        few: انتهت الصلاحية منذ نحو %{count} ساعات
+        many: انتهت الصلاحية منذ نحو %{count} ساعةً
+        other: انتهت الصلاحية منذ نحو %{count} ساعة
+      about_x_months:
+        zero: انتهت الصلاحية منذ أقل من شهر
+        one: انتهت الصلاحية منذ نحو شهر واحد
+        two: انتهت الصلاحية منذ نحو شهرين
+        few: انتهت الصلاحية منذ نحو %{count} أشهر
+        many: انتهت الصلاحية منذ نحو %{count} شهرًا
+        other: انتهت الصلاحية منذ نحو %{count} شهر
+      about_x_years:
+        zero: انتهت الصلاحية منذ أقل من سنة
+        one: انتهت الصلاحية منذ نحو سنة واحدة
+        two: انتهت الصلاحية منذ نحو سنتين
+        few: انتهت الصلاحية منذ نحو %{count} سنوات
+        many: انتهت الصلاحية منذ نحو %{count} سنةً
+        other: انتهت الصلاحية منذ نحو %{count} سنة
+      almost_x_years:
+        zero: انتهت الصلاحية منذ أقل من سنة
+        one: انتهت الصلاحية منذ ما يقارب سنة واحدة
+        two: انتهت الصلاحية منذ ما يقارب سنتين
+        few: انتهت الصلاحية منذ ما يقارب %{count} سنوات
+        many: انتهت الصلاحية منذ ما يقارب %{count} سنةً
+        other: انتهت الصلاحية منذ ما يقارب %{count} سنة
+      half_a_minute: انتهت الصلاحية منذ نصف دقيقة
+      less_than_x_seconds:
+        zero: انتهت الصلاحية منذ لحظات
+        one: انتهت الصلاحية منذ أقل من ثانية
+        two: انتهت الصلاحية منذ أقل من ثانيتين
+        few: انتهت الصلاحية منذ أقل من %{count} ثوانٍ
+        many: انتهت الصلاحية منذ أقل من %{count} ثانيةً
+        other: انتهت الصلاحية منذ أقل من %{count} ثانية
+      less_than_x_minutes:
+        zero: انتهت الصلاحية منذ أقل من دقيقة
+        one: انتهت الصلاحية منذ أقل من دقيقة
+        two: انتهت الصلاحية منذ أقل من دقيقتين
+        few: انتهت الصلاحية منذ أقل من %{count} دقائق
+        many: انتهت الصلاحية منذ أقل من %{count} دقيقةً
+        other: انتهت الصلاحية منذ أقل من %{count} دقيقة
+      over_x_years:
+        zero: انتهت الصلاحية منذ أقل من سنة
+        one: انتهت الصلاحية منذ أكثر من سنة واحدة
+        two: انتهت الصلاحية منذ أكثر من سنتين
+        few: انتهت الصلاحية منذ أكثر من %{count} سنوات
+        many: انتهت الصلاحية منذ أكثر من %{count} سنةً
+        other: انتهت الصلاحية منذ أكثر من %{count} سنة
+      x_seconds:
+        zero: انتهت الصلاحية منذ لحظات
+        one: انتهت الصلاحية منذ ثانية واحدة
+        two: انتهت الصلاحية منذ ثانيتين
+        few: انتهت الصلاحية منذ %{count} ثوانٍ
+        many: انتهت الصلاحية منذ %{count} ثانيةً
+        other: انتهت الصلاحية منذ %{count} ثانية
+      x_minutes:
+        zero: انتهت الصلاحية منذ أقل من دقيقة
+        one: انتهت الصلاحية منذ دقيقة واحدة
+        two: انتهت الصلاحية منذ دقيقتين
+        few: انتهت الصلاحية منذ %{count} دقائق
+        many: انتهت الصلاحية منذ %{count} دقيقةً
+        other: انتهت الصلاحية منذ %{count} دقيقة
+      x_days:
+        zero: انتهت الصلاحية منذ أقل من يوم
+        one: انتهت الصلاحية منذ يوم واحد
+        two: انتهت الصلاحية منذ يومين
+        few: انتهت الصلاحية منذ %{count} أيام
+        many: انتهت الصلاحية منذ %{count} يومًا
+        other: انتهت الصلاحية منذ %{count} يوم
+      x_months:
+        zero: انتهت الصلاحية منذ أقل من شهر
+        one: انتهت الصلاحية منذ شهر واحد
+        two: انتهت الصلاحية منذ شهرين
+        few: انتهت الصلاحية منذ %{count} أشهر
+        many: انتهت الصلاحية منذ %{count} شهرًا
+        other: انتهت الصلاحية منذ %{count} شهر
+      x_years:
+        zero: انتهت الصلاحية منذ أقل من سنة
+        one: انتهت الصلاحية منذ سنة واحدة
+        two: انتهت الصلاحية منذ سنتين
+        few: انتهت الصلاحية منذ %{count} سنوات
+        many: انتهت الصلاحية منذ %{count} سنةً
+        other: انتهت الصلاحية منذ %{count} سنة
+    expires_in:
+      about_x_hours:
+        zero: تنتهي الصلاحية خلال أقل من ساعة
+        one: تنتهي الصلاحية خلال نحو ساعة واحدة
+        two: تنتهي الصلاحية خلال نحو ساعتين
+        few: تنتهي الصلاحية خلال نحو %{count} ساعات
+        many: تنتهي الصلاحية خلال نحو %{count} ساعةً
+        other: تنتهي الصلاحية خلال نحو %{count} ساعة
+      about_x_months:
+        zero: تنتهي الصلاحية خلال أقل من شهر
+        one: تنتهي الصلاحية خلال نحو شهر واحد
+        two: تنتهي الصلاحية خلال نحو شهرين
+        few: تنتهي الصلاحية خلال نحو %{count} أشهر
+        many: تنتهي الصلاحية خلال نحو %{count} شهرًا
+        other: تنتهي الصلاحية خلال نحو %{count} شهر
+      about_x_years:
+        zero: تنتهي الصلاحية خلال أقل من سنة
+        one: تنتهي الصلاحية خلال نحو سنة واحدة
+        two: تنتهي الصلاحية خلال نحو سنتين
+        few: تنتهي الصلاحية خلال نحو %{count} سنوات
+        many: تنتهي الصلاحية خلال نحو %{count} سنةً
+        other: تنتهي الصلاحية خلال نحو %{count} سنة
+      almost_x_years:
+        zero: تنتهي الصلاحية خلال أقل من سنة
+        one: تنتهي الصلاحية خلال ما يقارب سنة واحدة
+        two: تنتهي الصلاحية خلال ما يقارب سنتين
+        few: تنتهي الصلاحية خلال ما يقارب %{count} سنوات
+        many: تنتهي الصلاحية خلال ما يقارب %{count} سنةً
+        other: تنتهي الصلاحية خلال ما يقارب %{count} سنة
+      half_a_minute: تنتهي الصلاحية خلال نصف دقيقة
+      less_than_x_seconds:
+        zero: تنتهي الصلاحية خلال لحظات
+        one: تنتهي الصلاحية خلال أقل من ثانية
+        two: تنتهي الصلاحية خلال أقل من ثانيتين
+        few: تنتهي الصلاحية خلال أقل من %{count} ثوانٍ
+        many: تنتهي الصلاحية خلال أقل من %{count} ثانيةً
+        other: تنتهي الصلاحية خلال أقل من %{count} ثانية
+      less_than_x_minutes:
+        zero: تنتهي الصلاحية خلال أقل من دقيقة
+        one: تنتهي الصلاحية خلال أقل من دقيقة
+        two: تنتهي الصلاحية خلال أقل من دقيقتين
+        few: تنتهي الصلاحية خلال أقل من %{count} دقائق
+        many: تنتهي الصلاحية خلال أقل من %{count} دقيقةً
+        other: تنتهي الصلاحية خلال أقل من %{count} دقيقة
+      over_x_years:
+        zero: تنتهي الصلاحية خلال أقل من سنة
+        one: تنتهي الصلاحية خلال أكثر من سنة واحدة
+        two: تنتهي الصلاحية خلال أكثر من سنتين
+        few: تنتهي الصلاحية خلال أكثر من %{count} سنوات
+        many: تنتهي الصلاحية خلال أكثر من %{count} سنةً
+        other: تنتهي الصلاحية خلال أكثر من %{count} سنة
+      x_seconds:
+        zero: تنتهي الصلاحية خلال لحظات
+        one: تنتهي الصلاحية خلال ثانية واحدة
+        two: تنتهي الصلاحية خلال ثانيتين
+        few: تنتهي الصلاحية خلال %{count} ثوانٍ
+        many: تنتهي الصلاحية خلال %{count} ثانيةً
+        other: تنتهي الصلاحية خلال %{count} ثانية
+      x_minutes:
+        zero: تنتهي الصلاحية خلال أقل من دقيقة
+        one: تنتهي الصلاحية خلال دقيقة واحدة
+        two: تنتهي الصلاحية خلال دقيقتين
+        few: تنتهي الصلاحية خلال %{count} دقائق
+        many: تنتهي الصلاحية خلال %{count} دقيقةً
+        other: تنتهي الصلاحية خلال %{count} دقيقة
+      x_days:
+        zero: تنتهي الصلاحية خلال أقل من يوم
+        one: تنتهي الصلاحية خلال يوم واحد
+        two: تنتهي الصلاحية خلال يومين
+        few: تنتهي الصلاحية خلال %{count} أيام
+        many: تنتهي الصلاحية خلال %{count} يومًا
+        other: تنتهي الصلاحية خلال %{count} يوم
+      x_months:
+        zero: تنتهي الصلاحية خلال أقل من شهر
+        one: تنتهي الصلاحية خلال شهر واحد
+        two: تنتهي الصلاحية خلال شهرين
+        few: تنتهي الصلاحية خلال %{count} أشهر
+        many: تنتهي الصلاحية خلال %{count} شهرًا
+        other: تنتهي الصلاحية خلال %{count} شهر
+      x_years:
+        zero: تنتهي الصلاحية خلال أقل من سنة
+        one: تنتهي الصلاحية خلال سنة واحدة
+        two: تنتهي الصلاحية خلال سنتين
+        few: تنتهي الصلاحية خلال %{count} سنوات
+        many: تنتهي الصلاحية خلال %{count} سنةً
+        other: تنتهي الصلاحية خلال %{count} سنة
+  billboard:
+    promoted: مُروَّج
+    menu:
+      aria_label: إظهار القائمة المنسدلة أو إخفاؤها
+      icon: القائمة المنسدلة
+      close: إغلاق
+      manage_preferences: إدارة التفضيلات
+      what_is_a_billboard: ما اللوحة الإعلانية؟
+      report_billboard: الإبلاغ عن اللوحة الإعلانية
+      edit_billboard: تعديل اللوحة الإعلانية
+  admin_api:
+    errors:
+      user_not_found: لم يُعثر على المستخدم
+      identity_not_found: لم يُعثر على هوية لهذا المستخدم
+      user_already_has_identity_for_provider: لدى المستخدم هوية بالفعل للمزوّد '%{provider}'
+      identity_uid_taken: معرّف الهوية (uid) %{uid} (%{provider}) مرتبط بالفعل بمستخدم آخر
+      invalid_notification_settings: يجب أن يتضمن notification_setting مفتاحًا واحدًا مدعومًا على الأقل (email_newsletter)
+      invalid_identities: يجب أن تكون identities مصفوفة يتراوح عدد عناصرها من 1 إلى %{limit}
+      cannot_merge_user_into_itself: لا يمكن دمج مستخدم في نفسه
+      merge_identity_conflict: 'تعذّر إكمال الدمج: %{reason}'
+      unknown_provider: المزوّد '%{provider}' غير مهيّأ
+      invalid_status: الحالة غير مسموح بها
+      email_taken: البريد الإلكتروني مستخدم بالفعل
+      email_invalid: البريد الإلكتروني غير صالح
+      validation_failed: تعذّر التحقق
+  errors:
+    messages:
+      accepted: يجب قبوله
+      bad_protocol: يجب أن يبدأ بـ %{protocols}
+      bad_uri: عنوان URL غير صالح
+      blank: لا يمكن أن يكون فارغًا
+      confirmation: لا يطابق %{attribute}
+      contains_prohibited_characters: يحتوي على أحرف غير أبجدية رقمية أو أحرف Unicode محظورة
+      empty: لا يمكن أن يكون فارغًا
+      equal_to: يجب أن يساوي %{count}
+      even: يجب أن يكون زوجيًا
+      exclusion: محجوز
+      general: 'خطأ: %{errors}'
+      greater_than: يجب أن يكون أكبر من %{count}
+      greater_than_or_equal_to: يجب أن يكون أكبر من %{count} أو مساويًا له
+      inclusion: غير مدرج في القائمة
+      integer_only: أعداد صحيحة فقط. لا يُسمح بإشارة.
+      invalid: غير صالح
+      less_than: يجب أن يكون أقل من %{count}
+      less_than_or_equal_to: يجب أن يكون أقل من %{count} أو مساويًا له
+      model_invalid: 'تعذّر التحقق: %{errors}'
+      not_a_number: ليس رقمًا
+      not_an_integer: يجب أن يكون عددًا صحيحًا
+      odd: يجب أن يكون فرديًا
+      other_than: يجب أن يكون مختلفًا عن %{count}
+      present: يجب أن يكون فارغًا
+      processing_error: تعذّرت المعالجة، فربما لا يكون الملف صورة؟
+      required: يجب أن يكون موجودًا
+      taken: مستخدم بالفعل
+      too_long:
+        zero: طويل جدًا (الحد الأقصى %{count} حرف)
+        one: طويل جدًا (الحد الأقصى حرف واحد)
+        two: طويل جدًا (الحد الأقصى حرفان)
+        few: طويل جدًا (الحد الأقصى %{count} أحرف)
+        many: طويل جدًا (الحد الأقصى %{count} حرفًا)
+        other: طويل جدًا (الحد الأقصى %{count} حرف)
+      too_short:
+        zero: قصير جدًا (الحد الأدنى %{count} حرف)
+        one: قصير جدًا (الحد الأدنى حرف واحد)
+        two: قصير جدًا (الحد الأدنى حرفان)
+        few: قصير جدًا (الحد الأدنى %{count} أحرف)
+        many: قصير جدًا (الحد الأدنى %{count} حرفًا)
+        other: قصير جدًا (الحد الأدنى %{count} حرف)
+      try_again_email: 'حدث خطأ. يرجى المحاولة مرة أخرى أو إرسال رسالة بريد إلكتروني إلى: %{email}'
+      wrong_length:
+        zero: طوله غير صحيح (يجب أن يكون %{count} حرف)
+        one: طوله غير صحيح (يجب أن يكون حرفًا واحدًا)
+        two: طوله غير صحيح (يجب أن يكون حرفين)
+        few: طوله غير صحيح (يجب أن يكون %{count} أحرف)
+        many: طوله غير صحيح (يجب أن يكون %{count} حرفًا)
+        other: طوله غير صحيح (يجب أن يكون %{count} حرف)
+  time:
+    formats:
+      admin_user: '%Y-%m-%d، %H:%M'
+      comment: '%B %d، %Y'
+      email_verified: '%b %e ''%y، %H:%M'
+      github: '%b %d، %Y'
+      json: '%b %e، %Y'
+      medium: '%b %-d، %Y'
+      members: '%d %b'
+      members_with_year: '%d %b، %Y'
+      reddit: '%b %e ''%y'
+      short: '%b %-e'
+      short_with_yy: '%b %-d ''%y'
+      short_with_year: '%b %-e، %Y'
+      stackexchange: '%b %e ''%y'

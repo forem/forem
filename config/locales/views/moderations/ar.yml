@@ -1,0 +1,237 @@
+---
+ar:
+  views:
+    moderations:
+      heading: مركز الإشراف
+      actions:
+        meta:
+          title: الإشراف على %{title}
+          title2: '[إشراف] %{title}'
+        heading: الإشراف على المنشور
+        subtitle: قيّم جودة هذا المنشور
+        abusive:
+          subtitle_html: الإبلاغ عن %{user} بوصفه مسيئًا
+          desc_html: هذا يعادل الإبلاغ عن <b>جميع</b> منشورات هذا المستخدم، وسيؤدي إلى خفض تقييمات منشوراته.
+        adjust:
+          heading: تعديل الوسوم
+          subtitle: إضافة وسوم أو إزالتها
+          aria_label: فتح قسم تعديل الوسوم
+          icon: تعديل الوسوم
+          add: إضافة وسم
+          add_placeholder: أضف وسمًا
+          previous: تعديلات الوسوم السابقة
+          history:
+            added_by: أُضيف بواسطة
+            removed_by: أُزيل بواسطة
+          reason:
+            remove_tag: سبب إزالة الوسم (اختياري)
+            add_tag: سبب إضافة الوسم (اختياري)
+          remove: إزالة الوسم
+          submit: إرسال
+          cancel: إلغاء
+          maximum_tags:
+            icon: معلومات
+            text: يمكن أن يحتوي المنشور على أربعة وسوم فقط.
+          add_tag:
+            header: إضافة وسم جديد
+            button_text: إضافة وسم جديد
+            icon: إضافة وسم
+          cannot_remove_admin_adjusted_tag_html: أضاف أحد المسؤولين هذا الوسم، ولا يمكنك إزالته الآن. إذا كنت ترى أن هذا خطأ، يرجى التواصل معنا عبر <a href="mailto:%{contact_email}">%{contact_email}</a>.
+          cannot_add_admin_adjusted_tag_html: أزال أحد المسؤولين هذا الوسم، ولا يمكنك إضافته الآن. إذا كنت ترى أن هذا خطأ، يرجى التواصل معنا عبر <a href="mailto:%{contact_email}">%{contact_email}</a>.
+        approve:
+          add: تحديد كمعتمد
+          remove: إزالة الاعتماد
+        checkmark: علامة الصح
+        close: إغلاق لوحة إجراءات المشرف
+        delete:
+          subtitle: حذف هذا التعليق
+          button: حذف التعليق
+        edit:
+          post: تعديل المنشور
+          article_admin: 'الإدارة: المنشور'
+          comment_admin: 'الإدارة: التعليق'
+          user_admin: 'الإدارة: المستخدم'
+          resource_admin: 'ResourceAdmin: المنشور'
+        errors:
+          zero: 'لا توجد أخطاء تمنع حفظ هذا العنصر:'
+          one: 'منع خطأ واحد حفظ هذا العنصر:'
+          two: 'منع خطآن حفظ هذا العنصر:'
+          few: 'منعت %{count} أخطاء حفظ هذا العنصر:'
+          many: 'منع %{count} خطأً حفظ هذا العنصر:'
+          other: 'منع %{count} خطأ حفظ هذا العنصر:'
+        experience:
+          heading: تحديد مستوى الخبرة
+          heading2: مستوى الخبرة للمنشور
+          subtitle: اختر الجمهور الأنسب لهذا المنشور
+          aria_label: فتح قسم مستوى الخبرة
+          icon: كتاب
+          desc_html: من <em>قد</em> يجد هذا المنشور أكثر فائدة بناءً على مستوى الخبرة العام؟
+          from: '%{lvl} - '
+          level:
+            Advanced: متقدم
+            Beginner: مبتدئ
+            Expert: خبير
+            Mid-level: متوسط المستوى
+            Novice: حديث العهد
+        admin:
+          heading: إجراءات الإشراف
+          heading2: إجراءات الإشراف على %{user}
+          subtitle: إجراءات الإشراف على %{user}
+          aria_label: فتح إجراءات المسؤول
+          icon: تاج
+        flag_user: الإبلاغ عن %{username}
+        unflag_user: إلغاء الإبلاغ عن %{username}
+        how: كيف يعمل هذا؟
+        hidden:
+          subtitle: التعليقات المخفية
+          by: تعليق من %{user}
+        hint:
+          subtitle: جميع التفاعلات السلبية خاصة.
+          desc_html: 'استخدم <b>جودة عالية</b> لرفع هذا المحتوى لأي سبب (الجودة، الفائدة، إلخ).
+
+            <br />
+
+            استخدم <b>جودة منخفضة</b> لخفض هذا المحتوى لأي سبب (الجودة، الفائدة، إلخ).
+
+            <br />
+
+            استخدم <b>إبلاغ المسؤولين</b> لمخالفات مدونة السلوك (التحرش، السلوك المسيء، المحتوى المزعج، إلخ).'
+        other: أمور أخرى يمكنك القيام بها
+        add_reaction: إضافة تفاعل
+        score: الدرجة
+        suspend:
+          suspend_title: تعليق حساب %{username}
+          suspend_user: تعليق حساب %{username}
+          suspend_modal_text: بعد تعليق الحساب، لن يتمكن %{username} من التعليق أو نشر المنشورات إلى أن يُرفع التعليق.
+          suspend_modal_button: إرسال وتعليق الحساب
+          unsuspend_title: إلغاء تعليق حساب %{username}
+          unsuspend_user: إلغاء تعليق حساب %{username}
+          unsuspend_modal_text: بعد إلغاء التعليق، سيتمكن %{username} من التعليق ونشر المنشورات مجددًا.
+          unsuspend_modal_button: إرسال وإلغاء التعليق
+        flag: إبلاغ
+        tag:
+          subtitle: تعديلات الوسوم
+          add: إضافة
+          added_html: <b>الوسم المضاف حاليًا:</b> %{tag}
+          live_html: <b>الوسوم المنشورة حاليًا:</b> %{tags}
+          reason: سبب التعديل (كن لطيفًا للغاية) - المطلوب هو السبب فقط، وسيتولى الإشعار الباقي.
+          remove: إزالة
+          removed_html: <b>الوسم المُزال حاليًا:</b> %{tag}
+          select: تحديد وسم
+          submit: إرسال تعديل الوسم
+          tag_name: اسم الوسم
+          undo:
+            button: ×
+            confirm: هل تريد التراجع عن %{type} الوسم %{tag}؟
+            type:
+              addition: إضافة
+              removal: إزالة
+        thumb_down: عدم إعجاب
+        thumb_up: إعجاب
+        toggle: إظهار القسم أو إخفاؤه
+        feature: تمييز المنشور
+        unfeature: إلغاء تمييز المنشور
+        unpublish: إلغاء نشر المنشور
+        unpublish_all:
+          title: إلغاء نشر جميع المنشورات
+          button: إلغاء نشر جميع منشورات %{username}
+          modal_text1: بعد إلغاء النشر، ستصبح جميع منشورات %{username} مخفية ولن يتمكن من الوصول إليها سوى صاحبها.
+          modal_text2: إذا لم يكن حساب %{username} معلّقًا، فيمكنه إعادة نشر منشوراته من لوحة التحكم الخاصة به.
+          modal_button: إلغاء نشر جميع المنشورات
+        unpublish_post:
+          modal_text1: بعد إلغاء النشر، سيصبح هذا المنشور غير مرئي للعامة ولن يتمكن من الوصول إليه سوى %{username}.
+          modal_text2: يمكنه إعادة نشر المنشور إذا لم يكن حسابه معلّقًا.
+        mark_as_spam: تصنيف المنشور كمحتوى مزعج
+        unmark_as_spam: إزالة تصنيف المحتوى المزعج
+        mark_spam_post:
+          title: تصنيف المنشور كمحتوى مزعج
+          modal_text1: يؤدي تصنيف هذا المنشور كمحتوى مزعج إلى إلغاء نشره وإزالته من محركات البحث ومن بحث الموقع.
+          modal_text2: لن يتمكن %{username} من إعادة نشره ما لم يُزل أحد المشرفين تصنيف المحتوى المزعج.
+        vomit: البلاغات الصحيحة والمفتوحة
+        vote_down: جودة منخفضة
+        flag_to_admins: إبلاغ المسؤولين
+        vote_up: جودة عالية
+        featured_past_day:
+          zero: لا توجد منشورات مميزة خلال اليوم الماضي.
+          one: 'المنشورات المميزة خلال اليوم الماضي: %{count}'
+          two: 'المنشورات المميزة خلال اليوم الماضي: %{count}'
+          few: 'المنشورات المميزة خلال اليوم الماضي: %{count}'
+          many: 'المنشورات المميزة خلال اليوم الماضي: %{count}'
+          other: 'المنشورات المميزة خلال اليوم الماضي: %{count}'
+      feed:
+        inbox_filter: الوارد
+        latest_filter: الأحدث
+        inbox_html: <strong>الوارد</strong> قائمة زمنية بالمنشورات التي لم يدقّقها عدة مشرفين أو أعضاء بعد.
+        latest_html: <strong>الأحدث</strong> يعرض جميع المنشورات بترتيب زمني بصرف النظر عمّا إذا دُقّقت أم لا.
+      article:
+        approved: معتمد
+        email_digest_eligible: مؤهل للملخص البريدي
+        hide_billboard_locations: إخفاء مواضع اللوحات الإعلانية
+        author_id: معرّف المؤلف
+        comments: تعليقات
+        contains_video: يحتوي على فيديو
+        co_author_ids: معرّفات المؤلفين المشاركين
+        max_score: الحد الأقصى للدرجة
+        no_max_if_zero: لا يوجد حد أقصى إذا كانت القيمة صفرًا
+        baseline_score: الدرجة الأساسية
+        no_baseline_if_zero: لا توجد درجة أساسية إذا كانت القيمة صفرًا
+        set_to_min_indexing: تعيين إلى الحد الأدنى للفهرسة
+        edit: تعديل
+        featured: مميز
+        favorited_by: اختير جوهرةً بواسطة
+        unfavorite: إزالة الجوهرة
+        likes: إعجابات
+        notes:
+          user_notes: ملاحظات المستخدم
+          view_all: عرض الكل
+        pinned: مثبّت
+        pin_post: تثبيت المنشور
+        published_at: تاريخ النشر
+        save: حفظ
+        unpin_post: إلغاء تثبيت المنشور
+        unplublished: غير منشور
+        user: المستخدم
+        user_warned: تم تحذير المستخدم
+        view_details: عرض التفاصيل
+      aside:
+        all: جميع الوسوم
+        code_of_conduct: مدونة السلوك
+        external: رابط خارجي
+        feedback:
+          subtitle: هل لديك ملاحظات لتحسين تجربة الإشراف؟
+          description: يرجى مراسلتنا عبر %{email}!
+        hello: مرحبًا! 👋
+        thanks: شكرًا لمساهمتك في الحفاظ على أمان %{community}! ❤️
+        inbox: الوارد
+        resources: الموارد
+        tag: دليل إشراف الوسوم
+        terms_and_conditions: الشروط والأحكام
+        trusted: دليل المستخدم الموثوق
+        following_tags: الوسوم المتابَعة
+        moderating_tags: الوسوم التي تشرف عليها
+      author: المؤلف
+      comments:
+        view_comment: عرض التعليق
+        view_details: عرض التفاصيل
+      date: التاريخ
+      notice:
+        subtitle: مشرفو %{community}
+        desc1_html: نمنح بين حين وآخر بعض أعضاء %{community} صلاحيات أوسع للمساعدة في الإشراف على المجتمع.
+        desc2_html: اطلع على %{code}، واقرأ %{trusted} و %{tag}.
+        desc3_html: إذا رغبت في مساعدتنا بصفة مستخدم موثوق أو مشرف وسوم، يرجى مراسلتنا عبر %{email} وإخبارنا بالدور الذي يهمك ولماذا. وإذا كان الإشراف على الوسوم، فيرجى إخبارنا بالوسوم التي ترغب في الإشراف عليها.
+        desc4: 'ملاحظة إضافية: لم تسجّل الدخول حاليًا.'
+        code_of_conduct: مدونة السلوك
+        tag: دليل إشراف الوسوم
+        trusted: دليل المستخدم الموثوق
+      post: المنشور
+      priviliged_actions:
+        description: تؤثر جميع إجراءات المشرفين على الدرجة. الدرجة الإجمالية هي مزيج من إجراءات المشرفين والتفاعلات العامة.
+        no_flags: لا توجد بلاغات على هذا المنشور.
+        no_quality_reactions: لا توجد تفاعلات جودة من المستخدمين الموثوقين على هذا المنشور.
+        title: إجراءات المشرفين
+      members:
+        all: الكل
+        new: الجدد
+        established: القدامى
+        filter: التصفية حسب الأعضاء
+        label: الأعضاء

@@ -1,0 +1,14 @@
+---
+ar:
+  xml:
+    opensearch:
+      short_name: بحث %{community}
+      description: ابحث عن منشورات من %{community}.
+    user:
+      image: الصورة الشخصية لـ %{user}
+  json:
+    author: مؤلف نشط في %{community}
+  mailer:
+    adjust: اضبط إعدادات بريدك الإلكتروني
+    adjust_only_html: لا تريد تلقي رسائل كهذه؟ اضبط إعدادات بريدك الإلكتروني في %{path}
+    unsubscribe: إلغاء الاشتراك
