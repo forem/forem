@@ -552,8 +552,43 @@ class ApplicationController < ActionController::Base
 
     main_app_domain = Settings::General.app_domain
     if main_app_domain.present? && request.host&.downcase != main_app_domain.downcase
+      if request.path == "/enter"
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Surrogate-Control"] = "no-store"
+
+        enter_redirect_url = custom_domain_enter_redirect_url(org, main_app_domain) ||
+          "#{request.protocol}#{main_app_domain}#{request.fullpath}"
+        return redirect_to enter_redirect_url, allow_other_host: true, status: :found
+      end
+
       redirect_to "#{request.protocol}#{main_app_domain}#{request.fullpath}", allow_other_host: true, status: :moved_permanently
     end
+  end
+
+  def custom_domain_enter_redirect_url(org, main_app_domain)
+    return nil if params[:redirect_uri].present? || request.referer.blank?
+
+    referer_uri = URI.parse(request.referer)
+    return nil unless referer_uri.host&.downcase == request.host&.downcase
+
+    referer_path = referer_uri.path.presence || "/"
+    first_segment = referer_path.split("/")[1]
+    return nil if OrgCustomDomainConstraint.platform_path?(first_segment, referer_path)
+
+    redirect_uri = OrgCustomDomainConstraint.main_app_path(
+      org,
+      path: referer_path,
+      query: OrgCustomDomainConstraint.allowed_redirect_query(referer_uri.query),
+    )
+    return nil if redirect_uri.blank?
+
+    target_uri = URI.parse("#{request.protocol}#{main_app_domain}#{request.fullpath}")
+    query_params = Rack::Utils.parse_nested_query(target_uri.query)
+    query_params["redirect_uri"] = redirect_uri
+    target_uri.query = query_params.to_query
+    target_uri.to_s
+  rescue URI::InvalidURIError
+    nil
   end
 
   def custom_domain_org

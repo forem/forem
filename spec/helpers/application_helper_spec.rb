@@ -808,6 +808,13 @@ RSpec.describe ApplicationHelper do
 
       expect(helper.custom_domain_main_app_url(organization)).to eq("http://forem.com/myorg/my-article")
     end
+
+    it "maps single-segment article slug equal to the org slug to /:org_slug/:org_slug" do
+      request_double = instance_double(ActionDispatch::Request, path: "/myorg", query_string: "")
+      allow(helper).to receive(:request).and_return(request_double)
+
+      expect(helper.custom_domain_main_app_url(organization)).to eq("http://forem.com/myorg/myorg")
+    end
   end
 
   describe "#subforem_aware_sign_up_url" do
