@@ -24,7 +24,8 @@ RSpec.describe User do
   def provider_username(service_name)
     auth_payload = OmniAuth.config.mock_auth[service_name]
     provider_class = Authentication::Providers.get!(auth_payload.provider)
-    provider_class.new(auth_payload).user_nickname
+    provider = provider_class.new(auth_payload)
+    %i[apple google_oauth2].include?(service_name) ? provider.new_user_data[:username] : provider.user_nickname
   end
 
   let(:user) { create(:user) }
@@ -1152,9 +1153,11 @@ RSpec.describe User do
 
         case provider_name
         when :apple
-          expect(new_user.username).to match(/valid_username_\w+/)
-        when :facebook, :google_oauth2
+          expect(new_user.username).to match(/\Avalid_username_[a-z]+\z/)
+        when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
         when :mlh
           expect(new_user.username).to eq("mlh")
         else
@@ -1176,6 +1179,8 @@ RSpec.describe User do
         new_user = user_from_authorization_service(provider_name)
 
         case provider_name
+        when :apple
+          expect(new_user.username).to match(/\Ainvalidusername_[a-z]+\z/)
         when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
         when :google_oauth2
