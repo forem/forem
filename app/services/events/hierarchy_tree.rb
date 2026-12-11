@@ -2,6 +2,10 @@ module Events
   class HierarchyTree
     DEFAULT_PER_PAGE = 25
     MAX_EXPANDED_NODES = 500
+    TREE_EVENT_COLUMNS = %i[
+      id title event_name_slug event_variation_slug start_time end_time
+      type_of published bg_color_hex priority_elevation created_at
+    ].freeze
 
     Node = Data.define(
       :event, :membership, :children, :depth, :parent_count, :pages_count, :collapsed_shared_children_count
@@ -39,7 +43,7 @@ module Events
     end
 
     def build_flat_nodes
-      ordered = @base_scope.order(created_at: :desc)
+      ordered = @base_scope.select(*TREE_EVENT_COLUMNS).order(created_at: :desc)
       @paginated_scope = ordered.page(@page).per(@per_page)
       @total_roots_count = @paginated_scope.total_count
       events = @paginated_scope.to_a
@@ -68,7 +72,7 @@ module Events
                         @base_scope.where.not(id: child_event_ids_subquery)
                       end
 
-      @paginated_scope = root_relation.order(created_at: :desc).page(@page).per(@per_page)
+      @paginated_scope = root_relation.select(*TREE_EVENT_COLUMNS).order(created_at: :desc).page(@page).per(@per_page)
       @total_roots_count = @paginated_scope.total_count
       root_events = @paginated_scope.to_a
 
@@ -123,7 +127,7 @@ module Events
         end
 
         if next_child_ids.any?
-          Event.where(id: next_child_ids.uniq).find_each do |child_event|
+          Event.select(*TREE_EVENT_COLUMNS).where(id: next_child_ids.uniq).find_each do |child_event|
             events_by_id[child_event.id] = child_event
           end
         end

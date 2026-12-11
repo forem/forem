@@ -15,6 +15,26 @@ RSpec.describe "Admin::Events" do
         expect(response.body).to include("admin-events-page")
         expect(response.body).to include("crayons-layout--admin")
       end
+
+      it "trims heavy event columns when rendering the hierarchy index" do
+        parent_event = create(:event, full_details: "Heavy parent details")
+        child_event = create(:event, full_details: "Heavy child details")
+        create(:event_membership, parent_event: parent_event, child_event: child_event)
+
+        event_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql].to_s
+          event_queries << sql if sql.include?('FROM "events"') && sql.exclude?("COUNT(")
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get admin_events_path
+        end
+
+        expect(response).to have_http_status(:success)
+        expect(event_queries).not_to be_empty
+        expect(event_queries).to all(satisfy { |sql| sql.exclude?('"events".*') && sql.exclude?('"full_details"') })
+      end
     end
 
     context "when logged in as a normal user" do
@@ -120,6 +140,51 @@ RSpec.describe "Admin::Events" do
         expect(edit_doc.at_css('label[for="event_name_slug_input"]')).to be_present
         expect(edit_doc.at_css('label[for="event_variation_slug_input"]')).to be_present
         expect(edit_doc.at_css('label[for="admin-event-color-hex"]')).to be_present
+      end
+
+      it "coalesces view queries and trims heavy columns on show" do
+        org = create(:organization, name: "Host Org")
+        event.update!(organization: org)
+        parent = create(:event, title: "Parent Summit")
+        child = create(:event, title: "Child Talk")
+        create(:event_membership, parent_event: parent, child_event: event)
+        create(:event_membership, parent_event: event, child_event: child)
+        create(:page, event: event, template: "contained", title: "Showcase Page",
+                      slug: "events/#{event.event_name_slug}/#{event.event_variation_slug}/showcase")
+        create(:page, event: event, template: "embed_html", title: "Embed Page",
+                      slug: "events/#{event.event_name_slug}/#{event.event_variation_slug}/embed/widget",
+                      body_html: "<div>embed</div>", body_markdown: nil)
+        create(:billboard, event: event, name: "Event Banner")
+        create(:event_signup, event: event, user: create(:user, name: "Signup Member", username: "signupmember"))
+        create(:event_signup, event: event, user: create(:user, name: "Second Member", username: "secondmember"))
+
+        queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA" || payload[:cached]
+
+          queries << payload[:sql].to_s
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get admin_event_path(event)
+        end
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("Host Org", "Parent Summit", "Child Talk",
+                                         "Showcase Page", "Embed Page", "Event Banner",
+                                         "Signup Member", "Second Member")
+
+        page_queries = queries.select { |sql| sql.include?('FROM "pages"') }
+        billboard_queries = queries.select { |sql| sql.include?('FROM "display_ads"') }
+        signup_queries = queries.select { |sql| sql.include?('FROM "event_signups"') }
+        signup_user_queries = queries.select { |sql| sql.include?('FROM "users"') && sql.include?("IN (") }
+
+        expect(page_queries.size).to eq(1)
+        expect(page_queries.first).not_to include('"pages".*')
+        expect(billboard_queries.size).to eq(1)
+        expect(billboard_queries.first).not_to include('"display_ads".*')
+        expect(signup_queries.size).to eq(1)
+        expect(signup_user_queries).to be_present.and(all(satisfy { |sql| sql.exclude?('"users".*') }))
       end
     end
 
