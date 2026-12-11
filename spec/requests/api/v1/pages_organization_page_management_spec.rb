@@ -66,6 +66,15 @@ RSpec.describe "Api::V1::Pages with Resource Admin: OrganizationPageManagement" 
       expect(response).to have_http_status(:unauthorized)
     end
 
+    it "denies page creation to a grant restricted to README and branding" do
+      SubPermissions.update_grant(user: manager, resource_type: "OrganizationPageManagement",
+                                  sub_permissions: SubPermissions.build(allow: %w[enable_readme update_branding]))
+      expect do
+        post api_pages_path, params: { organization_id: organization.id, title: "X" }.to_json, headers: headers
+      end.not_to change(Page, :count)
+      expect(response).to have_http_status(:unauthorized)
+    end
+
     it "refuses a site page" do
       expect do
         post api_pages_path,

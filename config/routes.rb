@@ -137,6 +137,7 @@ Rails.application.routes.draw do
         end
 
         resources :organizations, only: %i[index create update destroy]
+        patch "/organizations/:id/page_management", to: "organization_page_management#update"
         patch "/organizations/:id/directory", to: "organization_directory#update"
         get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
         get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"

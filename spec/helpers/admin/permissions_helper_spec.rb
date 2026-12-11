@@ -68,6 +68,7 @@ RSpec.describe Admin::PermissionsHelper do
   describe "#user_admin_roles" do
     it "only lets super admins configure protected resource grants", :aggregate_failures do
       user = create(:user)
+      user.add_role(:single_resource_admin, OrganizationPageManagement)
       user.add_role(:single_resource_admin, OrganizationDirectory)
       user.add_role(:single_resource_admin, SpamReport)
       user.add_role(:single_resource_admin, AudienceSegment)
@@ -75,6 +76,9 @@ RSpec.describe Admin::PermissionsHelper do
       [false, true].each do |is_super_admin|
         roles = helper.user_admin_roles(user, {}, is_super_admin: is_super_admin)
         expect(roles).to include(hash_including(resource_type: "OrganizationDirectory", configurable: is_super_admin))
+        expect(roles).to include(
+          hash_including(resource_type: "OrganizationPageManagement", configurable: is_super_admin),
+        )
         expect(roles).to include(hash_including(resource_type: "SpamReport", configurable: is_super_admin))
         expect(roles).to include(
           hash_including(resource_type: "AudienceSegment", configurable: is_super_admin, can_revoke: is_super_admin),

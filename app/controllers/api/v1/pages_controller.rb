@@ -250,7 +250,9 @@ module Api
         return unless organization.present? && FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[organization])
         return :org_admin if @user.org_admin?(organization)
 
-        :page_management if allow_page_management && @user.single_resource_admin_for?(OrganizationPageManagement)
+        return unless allow_page_management
+
+        :page_management if SubPermissions.unrestricted_grant?(user: @user, resource: OrganizationPageManagement)
       end
 
       def build_org_page

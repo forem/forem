@@ -344,6 +344,7 @@ fr:
         updated: Sous-permissions %{resource} mises à jour pour %{username}
       baseline_hints:
         audience_segment: Un rôle restreint sans sous-permission ne donne aucun accès aux segments d’audience.
+        organization_page_management: Sélectionnez les actions autorisées pour toute organisation. Un accès restreint ne permet pas de modifier les pages.
         organization_directory: Sélectionnez les champs que cet utilisateur peut modifier pour toute organisation.
         spam_report: Aucune action sans autorisation sélectionnée.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
@@ -351,6 +352,9 @@ fr:
       clause_descriptions:
         audience_segment:
           manage_own_drafts: Créez et modifiez vos propres brouillons manuels sans consulter la liste des membres ni approuver de segments.
+        organization_page_management:
+          enable_readme: Activer ou désactiver le README d’une organisation.
+          update_branding: Modifier les couleurs, l’image de couverture et l’appel à l’action de l’en-tête.
         organization_directory:
           update_categories: Choisir jusqu’à trois catégories dans l’annuaire.
           update_priority: Définir la priorité de tri dans l’annuaire.
@@ -367,6 +371,9 @@ fr:
       clauses:
         audience_segment:
           manage_own_drafts: gérer vos propres brouillons de segments d’audience
+        organization_page_management:
+          enable_readme: Modifier le statut du README
+          update_branding: Modifier l’identité visuelle
         organization_directory:
           update_categories: Modifier les catégories
           update_priority: Modifier la priorité
