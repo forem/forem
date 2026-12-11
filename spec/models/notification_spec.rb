@@ -9,76 +9,42 @@ RSpec.describe Notification do
   let(:user3)           { create(:user, :without_profile, profile_image: nil) }
   let(:organization)    { create(:organization) }
   let(:article) do
-    create(:article, :with_notification_subscription, user: user, with_tags: false, with_main_image: false,
-                                                      page_views_count: 4000, public_reactions_count: 70)
+    create(:article, user: user, with_tags: false, with_main_image: false,
+                     page_views_count: 4000, public_reactions_count: 70)
   end
   let(:user_follows_user2) { user.follow(user2) }
   let(:comment) { create(:comment, user: user2, commentable: article) }
   let(:badge_achievement) { build_stubbed(:badge_achievement) }
 
-  it "validates a unique user_id according to the correct scope" do
-    notification = create(:notification, user: user2, notifiable: article, organization: nil)
+  it "validates a unique user_id according to the correct scope and sets notified_at on create",
+     :aggregate_failures do
+    notification = create(:notification, user: user2, notifiable: build_stubbed(:article), organization: nil)
 
+    expect(notification.notified_at).to be_present
     scopes = %i[organization_id notifiable_id notifiable_type action]
     expect(notification).to validate_uniqueness_of(:user_id).scoped_to(scopes)
   end
 
   describe "when trying to create duplicate notifications" do
-    describe "when notifiable is an Article" do
-      it "doesn't allow to create duplicated article reaction notifications for a user" do
-        reaction = create(:reaction, reactable: article, user: user2)
+    it "doesn't allow duplicate reaction notifications for user or organization articles and comments",
+       :aggregate_failures do
+      article.update_column(:organization_id, organization.id)
+      article_reaction = create(:reaction, reactable: article, user: user2)
+      comment_reaction = create(:reaction, reactable: comment, user: user)
 
-        described_class.send_reaction_notification_without_delay(reaction, article.user)
-        expect(article.user.notifications.count).to eq(1)
-
-        expect do
-          described_class.send_reaction_notification_without_delay(reaction, article.user)
-        end.not_to change(article.user.notifications, :count)
-      end
-
-      it "doesn't allow to create duplicated article reaction notifications for an organization" do
-        article.update_column(:organization_id, organization.id)
-        reaction = create(:reaction, reactable: article, user: user2)
-
-        described_class.send_reaction_notification_without_delay(reaction, article.organization)
-        expect(article.organization.notifications.count).to eq(1)
+      [
+        [article_reaction, article.user],
+        [article_reaction, article.organization],
+        [comment_reaction, comment.user],
+        [comment_reaction, article.organization],
+      ].each do |reaction, receiver|
+        described_class.send_reaction_notification_without_delay(reaction, receiver)
+        expect(receiver.notifications.where(notifiable: reaction.reactable).count).to eq(1)
 
         expect do
-          described_class.send_reaction_notification_without_delay(reaction, article.organization)
-        end.not_to change(article.organization.notifications, :count)
+          described_class.send_reaction_notification_without_delay(reaction, receiver)
+        end.not_to change(receiver.notifications, :count)
       end
-    end
-
-    describe "when notifiable is a Comment" do
-      it "doesn't allow to create duplicated comment reaction notifications for a user" do
-        reaction = create(:reaction, reactable: comment, user: user)
-
-        described_class.send_reaction_notification_without_delay(reaction, comment.user)
-        expect(comment.user.notifications.count).to eq(1)
-
-        expect do
-          described_class.send_reaction_notification_without_delay(reaction, comment.user)
-        end.not_to change(comment.user.notifications, :count)
-      end
-
-      it "doesn't allow to create duplicated comment reaction notifications for an organization" do
-        article.update_column(:organization_id, organization.id)
-        reaction = create(:reaction, reactable: comment, user: user)
-
-        described_class.send_reaction_notification_without_delay(reaction, article.organization)
-        expect(article.organization.notifications.count).to eq(1)
-
-        expect do
-          described_class.send_reaction_notification_without_delay(reaction, article.organization)
-        end.not_to change(article.organization.notifications, :count)
-      end
-    end
-  end
-
-  context "when callbacks are triggered after create" do
-    it "sets the notified_at column" do
-      notification = create(:notification, notifiable: article, user: user2, organization: nil)
-      expect(notification.notified_at).to be_present
     end
   end
 
@@ -86,15 +52,14 @@ RSpec.describe Notification do
     context "when trying to a send notification after following a tag" do
       it "does not enqueue a notification job" do
         sidekiq_assert_no_enqueued_jobs(only: Notifications::NewFollowerWorker) do
-          tag_follow = user.follow(create(:tag))
+          tag_follow = build_stubbed(:follow, followable_type: "ActsAsTaggableOn::Tag")
           described_class.send_new_follower_notification(tag_follow)
         end
       end
     end
 
     context "when trying to send a notification after following a user" do
-      it "creates a notification belonging to the person being followed from the follow instance",
-         :aggregate_failures do
+      it "creates a notification on follow and destroys it on unfollow", :aggregate_failures do
         expect do
           sidekiq_perform_enqueued_jobs(only: Notifications::NewFollowerWorker) do
             described_class.send_new_follower_notification(user_follows_user2)
@@ -105,23 +70,26 @@ RSpec.describe Notification do
         notifiable_data = { notifiable_id: notification.notifiable_id, notifiable_type: notification.notifiable_type }
         follow_data = { notifiable_id: user_follows_user2.id, notifiable_type: user_follows_user2.class.name }
         expect(notifiable_data).to eq(follow_data)
+
+        expect do
+          sidekiq_perform_enqueued_jobs(only: Notifications::NewFollowerWorker) do
+            user_stops_following_user2 = user.stop_following(user2)
+            described_class.send_new_follower_notification(user_stops_following_user2)
+          end
+        end.to change(user2.notifications, :count).by(-1)
       end
 
-      it "sends as perform_in 60 minutes if follower is new" do
+      it "delays delivery for new followers and enqueues immediately for established followers", :aggregate_failures do
+        allow(Notifications::NewFollowerWorker).to receive(:perform_in).with(60.minutes, anything, anything)
+        allow(Notifications::NewFollowerWorker).to receive(:perform_async).with(anything, anything)
+
         user.update_column(:registered_at, 1.day.ago)
-        allow(Notifications::NewFollowerWorker).to receive(:perform_in)
-          .with(60.minutes, anything, anything)
         described_class.send_new_follower_notification(user_follows_user2)
-        expect(Notifications::NewFollowerWorker).to have_received(:perform_in)
-          .with(60.minutes, anything, anything)
-      end
+        expect(Notifications::NewFollowerWorker).to have_received(:perform_in).with(60.minutes, anything, anything)
 
-      it "sends as perform_async if follower is not new" do
         user.update_column(:registered_at, 7.days.ago)
-        allow(Notifications::NewFollowerWorker).to receive(:perform_async)
-          .with(anything, anything)
         described_class.send_new_follower_notification(user_follows_user2)
-        expect(Notifications::NewFollowerWorker).to have_received(:perform_async)
+        expect(Notifications::NewFollowerWorker).to have_received(:perform_async).with(anything, anything)
       end
     end
 
@@ -146,53 +114,34 @@ RSpec.describe Notification do
         expect(notifiable_data).to eq(follow_data)
       end
     end
-
-    context "when a user unfollows another user" do
-      it "destroys the follow notification" do
-        # first we follow the user
-        sidekiq_perform_enqueued_jobs(only: Notifications::NewFollowerWorker) do
-          described_class.send_new_follower_notification(user_follows_user2)
-        end
-
-        # then we stop following them
-        expect do
-          sidekiq_perform_enqueued_jobs(only: Notifications::NewFollowerWorker) do
-            user_stops_following_user2 = user.stop_following(user2)
-            described_class.send_new_follower_notification(user_stops_following_user2)
-          end
-        end.to change(user2.notifications, :count).by(-1)
-      end
-    end
   end
 
   describe "#send_new_comment_notifications_without_delay" do
+    let(:article) do
+      create(:article, :with_notification_subscription, user: user, with_tags: false, with_main_image: false,
+                                                        page_views_count: 4000, public_reactions_count: 70)
+    end
     let(:child_comment) { create(:comment, user: user3, commentable: article, parent: comment) }
 
     context "when all commenters are subscribed" do
-      it "notifies the article author and does not notify the comment author" do
+      it "notifies article author and organization for eligible comments and skips self-comments",
+         :aggregate_failures do
         expect do
           described_class.send_new_comment_notifications_without_delay(comment)
         end.to change(user.notifications, :count).by(1)
           .and not_change(user2.notifications, :count)
-      end
 
-      it "does not send a notification to the author of the article if the commenter is the author" do
         author_comment = create(:comment, user: user, commentable: article)
         expect do
           described_class.send_new_comment_notifications_without_delay(author_comment)
         end.not_to change(user.notifications, :count)
-      end
 
-      it "sends a notification to the author of the article about the child comment" do
         expect do
           described_class.send_new_comment_notifications_without_delay(child_comment)
         end.to change(user.notifications, :count).by(1)
-      end
 
-      it "sends a notification to the organization" do
         create(:organization_membership, user: user, organization: organization)
         article.update(organization: organization)
-
         expect do
           described_class.send_new_comment_notifications_without_delay(comment)
         end.to change(organization.notifications, :count).by(1)
@@ -205,13 +154,11 @@ RSpec.describe Notification do
         article.notification_subscriptions.delete_all
       end
 
-      it "does not send a notification to the author of the article" do
+      it "does not notify the article author for top-level or child comments", :aggregate_failures do
         expect do
           described_class.send_new_comment_notifications_without_delay(comment)
         end.not_to change(user.notifications, :count)
-      end
 
-      it "doesn't send a notification to the author of the article about the child comment" do
         expect do
           described_class.send_new_comment_notifications_without_delay(child_comment)
         end.not_to change(user.notifications, :count)
@@ -223,62 +170,53 @@ RSpec.describe Notification do
         comment.update(receive_notifications: false)
       end
 
-      it "does not send a notification to the author of the comment" do
-        expect do
-          described_class.send_new_comment_notifications_without_delay(child_comment)
-        end.not_to change(child_comment.user.notifications, :count)
-      end
-
-      it "sends a notification to the author of the article" do
+      it "notifies the article author without notifying the unsubscribed commenter or child author",
+         :aggregate_failures do
         expect do
           described_class.send_new_comment_notifications_without_delay(child_comment)
         end.to change(user.notifications, :count).by(1)
+          .and not_change(comment.user.notifications, :count)
+          .and not_change(child_comment.user.notifications, :count)
       end
     end
   end
 
   describe "#send_reaction_notification" do
     context "when reactable is receiving notifications" do
-      it "sends a notification to the author of a comment" do
+      it "notifies comment and article authors and skips deleted reaction owners", :aggregate_failures do
         reaction = create(:reaction, reactable: comment, user: user)
-
         expect do
           sidekiq_perform_enqueued_jobs(only: Notifications::NewReactionWorker) do
             described_class.send_reaction_notification(reaction, reaction.reactable.user)
           end
         end.to change(comment.user.notifications, :count).by(1)
-      end
 
-      it "sends a notification to the author of an article" do
+        user4 = create(:user, :without_profile, profile_image: nil)
+        reaction = create(:reaction, reactable: article, user: user4)
+        user4.destroy
+        expect do
+          sidekiq_perform_enqueued_jobs(only: Notifications::NewReactionWorker) do
+            described_class.send_reaction_notification(reaction, reaction.reactable.user)
+          end
+        end.not_to change(article.user.notifications, :count)
+
         reaction = create(:reaction, reactable: article, user: user2)
-
         expect do
           sidekiq_perform_enqueued_jobs(only: Notifications::NewReactionWorker) do
             described_class.send_reaction_notification(reaction, reaction.reactable.user)
           end
         end.to change(article.user.notifications, :count).by(1)
       end
-
-      it "does not send a notification to the author of an article if the reaction owner is deleted" do
-        user4 = create(:user)
-        reaction = create(:reaction, reactable: article, user: user4)
-        user4.destroy
-
-        expect do
-          sidekiq_perform_enqueued_jobs(only: Notifications::NewReactionWorker) do
-            described_class.send_reaction_notification(reaction, reaction.reactable.user)
-          end
-        end.not_to change(article.user.notifications, :count)
-      end
     end
 
     context "when a reaction is destroyed" do
-      let!(:notification) do
+      let(:notification) do
         create(:notification, user: user, organization: nil, notifiable: comment, action: "Reaction")
       end
       let(:sibling_reaction) { create(:reaction, reactable: comment, user: user3) }
 
       it "destroys the notification if it exists" do
+        notification
         reaction = create(:reaction, reactable: comment, user: user)
         reaction.destroy
         described_class.send_reaction_notification_without_delay(reaction, article.user)
@@ -286,6 +224,7 @@ RSpec.describe Notification do
       end
 
       it "keeps the notification and omits the destroyed reaction data if siblings exist", :aggregate_failures do
+        notification
         reaction = create(:reaction, reactable: comment, user: user)
         sibling_reaction # to create it
         reaction.destroy
@@ -317,23 +256,18 @@ RSpec.describe Notification do
     end
 
     context "when reactable is not receiving notifications" do
-      it "does not send a notification to the author of a comment" do
-        comment = create(:comment, user: user2, commentable: article)
+      it "still notifies both comment and article authors", :aggregate_failures do
         comment.update(receive_notifications: false)
-        reaction = create(:reaction, reactable: comment, user: user)
-
+        comment_reaction = create(:reaction, reactable: comment, user: user)
         expect do
-          described_class.send_reaction_notification_without_delay(reaction, reaction.reactable.user)
-        end.not_to change(user.notifications, :count)
-      end
+          described_class.send_reaction_notification_without_delay(comment_reaction, comment_reaction.reactable.user)
+        end.to change(comment.user.notifications, :count).by(1)
 
-      it "does send a notification to the author of an article" do
         article.update(receive_notifications: false)
-        reaction = create(:reaction, reactable: article, user: user2)
-
+        article_reaction = create(:reaction, reactable: article, user: user2)
         expect do
-          described_class.send_reaction_notification_without_delay(reaction, reaction.reactable.user)
-        end.to change(user.notifications, :count).by(1)
+          described_class.send_reaction_notification_without_delay(article_reaction, article_reaction.reactable.user)
+        end.to change(article.user.notifications, :count).by(1)
       end
     end
 
@@ -352,25 +286,21 @@ RSpec.describe Notification do
     end
 
     context "when dealing with positive and negative reactions" do
-      it "creates a notification for a positive reaction" do
-        reaction = create(:reaction, reactable: article, user: user2, category: "like")
-
-        expect do
-          sidekiq_perform_enqueued_jobs(only: Notifications::NewReactionWorker) do
-            described_class.send_reaction_notification(reaction, reaction.reactable.user)
-          end
-        end.to change(article.notifications, :count).by(1)
-      end
-
-      it "does not create a notification for a negative reaction" do
+      it "creates a notification for a positive reaction and ignores negative reactions", :aggregate_failures do
         user2.add_role(:trusted)
-        reaction = create(:reaction, reactable: article, user: user2, category: "vomit")
-
+        negative_reaction = create(:reaction, reactable: article, user: user2, category: "vomit")
         expect do
           sidekiq_perform_enqueued_jobs(only: Notifications::NewReactionWorker) do
-            described_class.send_reaction_notification(reaction, reaction.reactable.user)
+            described_class.send_reaction_notification(negative_reaction, negative_reaction.reactable.user)
           end
         end.not_to change(article.notifications, :count)
+
+        positive_reaction = create(:reaction, reactable: article, user: user2, category: "like")
+        expect do
+          sidekiq_perform_enqueued_jobs(only: Notifications::NewReactionWorker) do
+            described_class.send_reaction_notification(positive_reaction, positive_reaction.reactable.user)
+          end
+        end.to change(article.notifications, :count).by(1)
       end
     end
   end
@@ -439,7 +369,9 @@ RSpec.describe Notification do
     end
 
     context "when the notifiable is an article from an organization" do
-      let(:org_article) { create(:article, organization: organization, user: user, with_tags: false) }
+      let(:org_article) do
+        create(:article, organization: organization, user: user, with_tags: false, with_main_image: false)
+      end
 
       it "sends notifications to the author's and organization's followers if article is not status" do
         org_article.update!(type_of: "full_post") # ensure it's not a status
@@ -478,42 +410,25 @@ RSpec.describe Notification do
         end
       end
 
-      it "updates the notification with the new article title" do
-        new_title = "hehehe hohoho!"
-        new_body_markdown = article.body_markdown.gsub(article.title, new_title)
-        article.update(title: new_title, body_markdown: new_body_markdown)
-        described_class.update_notifications(article, "Published")
-
-        sidekiq_perform_enqueued_jobs(only: Notifications::UpdateWorker)
-
-        expected_notification_article_title = user2.notifications.last.json_data["article"]["title"]
-        expect(expected_notification_article_title).to eq(new_title)
-      end
-
-      it "adds organization data when the article now belongs to an org" do
+      it "updates Published and CoAuthor notifications with organization data and new article title",
+         :aggregate_failures do
         article.update(organization_id: organization.id)
         described_class.update_notifications(article, "Published")
-
         sidekiq_perform_enqueued_jobs(only: Notifications::UpdateWorker)
+        expect(user2.notifications.find_by(action: "Published").json_data["organization"]["id"]).to eq(organization.id)
 
-        expected_notification_organization_id = described_class.last.json_data["organization"]["id"]
-        expect(expected_notification_organization_id).to eq(organization.id)
-      end
-
-      it "updates CoAuthor notifications with the new article title" do
-        article.update(co_author_ids: [user3.id])
+        article.update(organization_id: nil, co_author_ids: [user3.id])
         sidekiq_perform_enqueued_jobs(only: Notifications::CoAuthorWorker) do
           described_class.send_to_co_authors(article)
         end
 
         new_title = "Brand New Co-Authored Title"
-        new_body_markdown = article.body_markdown.gsub(article.title, new_title)
-        article.update(title: new_title, body_markdown: new_body_markdown)
+        article.update(title: new_title, body_markdown: article.body_markdown.gsub(article.title, new_title))
         described_class.update_notifications(article, %w[Published CoAuthor])
         sidekiq_perform_enqueued_jobs(only: Notifications::UpdateWorker)
 
-        co_author_notification = user3.notifications.find_by(action: "CoAuthor")
-        expect(co_author_notification.json_data["article"]["title"]).to eq(new_title)
+        expect(user2.notifications.find_by(action: "Published").json_data["article"]["title"]).to eq(new_title)
+        expect(user3.notifications.find_by(action: "CoAuthor").json_data["article"]["title"]).to eq(new_title)
       end
     end
   end
@@ -580,7 +495,7 @@ RSpec.describe Notification do
   describe ".fast_cleanup_older_than_100_for" do
     it "bulk deletes comment and non-comment notifications older than 100 for a user" do
       allow(BulkSqlDelete).to receive(:delete_in_batches)
-      described_class.fast_cleanup_older_than_100_for(user.id)
+      described_class.fast_cleanup_older_than_100_for(1)
       expect(BulkSqlDelete).to have_received(:delete_in_batches).twice
     end
 
@@ -689,7 +604,7 @@ RSpec.describe Notification do
 
   describe ".for_published_articles" do
     it "includes both Published and CoAuthor notifications" do
-      attrs = { user: user, organization: nil, notifiable: article }
+      attrs = { user: user, organization: nil, notifiable: build_stubbed(:article) }
       published_notification = create(:notification, **attrs, action: "Published")
       co_author_notification = create(:notification, **attrs, action: "CoAuthor")
       _other_notification = create(:notification, **attrs, action: "Moderation")

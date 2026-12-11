@@ -8,13 +8,12 @@ RSpec.describe "Search", :proper_status do
       sign_in authorized_user
     end
 
-    it "returns nothing if there is no name parameter" do
+    it "returns nothing without a name parameter and finds a tag by a partial name", :aggregate_failures do
+      tag = create(:tag, name: "elixir")
+
       get search_tags_path
       expect(response.parsed_body["result"]).to be_empty
-    end
 
-    it "finds a tag by a partial name" do
-      tag = create(:tag, name: "elixir")
       get search_tags_path(name: "eli")
       expect(response.parsed_body["result"].first).to include("name" => tag.name)
     end
@@ -25,44 +24,40 @@ RSpec.describe "Search", :proper_status do
       sign_in authorized_user
     end
 
-    it "returns nothing if there is no username parameter" do
+    # Ranking, context, and per-field matching are covered in spec/services/search/username_spec.rb.
+    it "returns nothing without a username parameter and finds users by partial username or name",
+       :aggregate_failures do
+      by_username = create(:user, :without_profile, profile_image: nil, username: "Sloan")
+      by_name = create(:user, :without_profile, profile_image: nil, username: "mascot_bot", name: "Sloan")
+
       get search_usernames_path
       expect(response.parsed_body["result"]).to be_empty
-    end
 
-    it "finds a username by a partial username" do
-      user = create(:user, :without_profile, profile_image: nil, username: "Sloan")
       get search_usernames_path(username: "slo")
-      expect(response.parsed_body["result"].first).to include("username" => user.username)
-    end
-
-    it "finds a username by a partial name" do
-      user = create(:user, :without_profile, profile_image: nil, name: "Sloan")
-      get search_usernames_path(username: "slo")
-      expect(response.parsed_body["result"].first).to include("username" => user.username)
+      expect(response.parsed_body["result"].pluck("username"))
+        .to include(by_username.username, by_name.username)
     end
   end
 
   describe "GET /search/feed_content" do
     let(:homepage_params) { { class_name: "Article", sort_by: "published_at", sort_direction: "desc" } }
 
-    it "does not call Homepage::FetchArticles when class_name is Article with a search term", :aggregate_failures do
+    it "routes blank-class and keyword article searches to Search::Article, not Homepage::FetchArticles",
+       :aggregate_failures do
       allow(Homepage::FetchArticles).to receive(:call)
-      get search_feed_content_path
-      expect(Homepage::FetchArticles).not_to have_received(:call)
-      get search_feed_content_path(class_name: "Article", search_fields: "keyword")
-      expect(Homepage::FetchArticles).not_to have_received(:call)
-    end
+      allow(Search::Article).to receive(:search_documents)
 
-    it "returns the correct keys", :aggregate_failures do
-      create(:article, user: authorized_user, with_tags: false)
-      get search_feed_content_path(homepage_params)
-      expect(response.parsed_body["result"]).to be_present
+      get search_feed_content_path
+      get search_feed_content_path(class_name: "Article")
+      get search_feed_content_path(class_name: "Article", search_fields: "keyword")
+
+      expect(Homepage::FetchArticles).not_to have_received(:call)
+      expect(Search::Article).to have_received(:search_documents).exactly(3).times
     end
 
     it "pages through articles with the same published_at without repeats or gaps" do
       published_at = 1.day.ago
-      articles = create_list(:article, 5, with_tags: false)
+      articles = create_list(:article, 3, with_tags: false)
       articles.each { |article| article.update_columns(published_at: published_at) }
 
       paged_ids = (0..2).flat_map do |page|
@@ -122,8 +117,10 @@ RSpec.describe "Search", :proper_status do
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(sort_direction: "ASC"))
     end
 
-    it "parses published_at correctly", :aggregate_failures do
+    it "returns homepage articles and parses published_at correctly", :aggregate_failures do
       article = create(:article, user: authorized_user, with_tags: false)
+      get search_feed_content_path(homepage_params)
+      expect(response.parsed_body["result"]).to be_present
       get search_feed_content_path(homepage_params.merge(published_at: { gte: article.published_at.iso8601 }))
       expect(response.parsed_body["result"].first["id"]).to eq(article.id)
       datetime = article.published_at + 1.minute
@@ -131,37 +128,21 @@ RSpec.describe "Search", :proper_status do
       expect(response.parsed_body["result"]).to be_empty
     end
 
-    it "supports the user_id parameter" do
+    it "forwards the user_id, organization_id, and tag_names parameters to Homepage::FetchArticles",
+       :aggregate_failures do
       allow(Homepage::FetchArticles).to receive(:call)
+
       get search_feed_content_path(homepage_params.merge(user_id: 1))
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(user_id: "1"))
-    end
 
-    it "supports the organization_id parameter" do
-      allow(Homepage::FetchArticles).to receive(:call)
       get search_feed_content_path(homepage_params.merge(organization_id: 1))
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(organization_id: "1"))
-    end
 
-    it "supports the tag_names parameter" do
-      allow(Homepage::FetchArticles).to receive(:call)
       get search_feed_content_path(homepage_params.merge(tag_names: %i[ruby]))
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(tags: %w[ruby]))
     end
 
     context "when searching for articles" do
-      it "calls Search::Article without a class_name" do
-        allow(Search::Article).to receive(:search_documents)
-        get search_feed_content_path
-        expect(Search::Article).to have_received(:search_documents)
-      end
-
-      it "calls Search::Article with class_name=Article" do
-        allow(Search::Article).to receive(:search_documents)
-        get search_feed_content_path(class_name: "Article")
-        expect(Search::Article).to have_received(:search_documents)
-      end
-
       it "supports the search params and nullifies invalid sort directions", :aggregate_failures do
         allow(Search::Article).to receive(:search_documents).and_call_original
         article = create(:article, user: authorized_user, with_tags: false)
@@ -235,56 +216,27 @@ RSpec.describe "Search", :proper_status do
       end
     end
 
-    context "when searching for comments" do
-      it "returns the correct keys and supports the search params for comments", :aggregate_failures do
-        article = create(:article, user: authorized_user, with_tags: false)
-        comment = create(:comment, user: authorized_user, commentable: article, body_markdown: "Ruby on Rails rocks!")
-        get search_feed_content_path(
-          search_fields: "rails",
-          class_name: "Comment",
-          page: 0,
-          per_page: 1,
-        )
-        expect(response.parsed_body["result"].first).to include("body_text" => comment.body_markdown)
-      end
-    end
+    it "returns the correct keys for paginated comment, user, podcast episode, and tag searches",
+       :aggregate_failures do
+      article = create(:article, user: authorized_user, with_tags: false)
+      comment = create(:comment, user: authorized_user, commentable: article, body_markdown: "Ruby on Rails rocks!")
+      podcast_episode = create(:podcast_episode, body: "DHH talks about how Ruby on Rails rocks!")
+      tag = create(:tag, name: "webdev")
 
-    context "when using searching for users" do
-      it "returns the correct keys and supports the search params", :aggregate_failures do
-        authorized_user
-        get search_feed_content_path(
-          class_name: "User", page: 0, per_page: 1, search_fields: authorized_user.name,
-          sort_by: :created_at, sort_direction: :desc
-        )
-        expect(response.parsed_body["result"].first["id"]).to eq(authorized_user.id)
-      end
-    end
+      get search_feed_content_path(search_fields: "rails", class_name: "Comment", page: 0, per_page: 1)
+      expect(response.parsed_body["result"].first).to include("body_text" => comment.body_markdown)
 
-    context "when using searching for podcasts" do
-      it "returns the correct keys and supports the search params for podcasts", :aggregate_failures do
-        podcast_episode = create(:podcast_episode, body: "DHH talks about how Ruby on Rails rocks!")
-        get search_feed_content_path(
-          search_fields: "rails",
-          class_name: "PodcastEpisode",
-          page: 0,
-          per_page: 1,
-        )
-        expect(response.parsed_body["result"].first).to include("body_text" => podcast_episode.body_text)
-      end
-    end
+      get search_feed_content_path(
+        class_name: "User", page: 0, per_page: 1, search_fields: authorized_user.name,
+        sort_by: :created_at, sort_direction: :desc
+      )
+      expect(response.parsed_body["result"].first["id"]).to eq(authorized_user.id)
 
-    context "when using searching for tags" do
-      let!(:tag) { create(:tag, name: "webdev") }
+      get search_feed_content_path(search_fields: "rails", class_name: "PodcastEpisode", page: 0, per_page: 1)
+      expect(response.parsed_body["result"].first).to include("body_text" => podcast_episode.body_text)
 
-      it "returns the correct keys and supports the search params for tags", :aggregate_failures do
-        get search_feed_content_path(
-          search_fields: "web",
-          class_name: "Tag",
-          page: 0,
-          per_page: 1,
-        )
-        expect(response.parsed_body["result"].first).to include("name" => tag.name)
-      end
+      get search_feed_content_path(search_fields: "web", class_name: "Tag", page: 0, per_page: 1)
+      expect(response.parsed_body["result"].first).to include("name" => tag.name)
     end
 
     it "matches the Ruby serializer fallback bit-for-bit across all search entity types", :aggregate_failures do

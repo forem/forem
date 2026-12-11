@@ -55,14 +55,25 @@ RSpec.describe Sidekiq::MemoryKiller do
         expect(Process).not_to have_received(:kill)
       end
 
-      it "logs a warning and kills the process with SIGTERM when memory exceeds the limit" do
+      it "logs an error and kills the process with SIGTERM when memory exceeds the limit" do
         allow(middleware).to receive(:extract_memory_kb).and_return(1_536_000)
-        allow(Rails.logger).to receive(:warn)
+        allow(Rails.logger).to receive(:error)
 
         middleware.call(worker, job, queue, &yield_block)
 
-        expect(Rails.logger).to have_received(:warn).with(/Memory usage 1500\.0MB \(RSS \+ Swap\) exceeds max 1024MB/)
+        expect(Rails.logger).to have_received(:error).with(/Memory usage 1500\.0MB \(RSS \+ Swap\) exceeds max 1024MB/)
         expect(Process).to have_received(:kill).with("TERM", Process.pid).once
+      end
+
+      it "names the jobs in progress on this process in the kill log" do
+        allow(middleware).to receive(:extract_memory_kb).and_return(1_536_000)
+        allow(Rails.logger).to receive(:error)
+        described_class.in_flight[:other_thread] = "HeavyWorker"
+
+        middleware.call(worker, { "class" => "Wrapper", "wrapped" => "SomeJob" }, queue, &yield_block)
+
+        expect(Rails.logger).to have_received(:error).with(/Jobs in progress: HeavyWorker, SomeJob\./)
+        expect(described_class.in_flight.keys).to eq([:other_thread])
       end
 
       it "only sends SIGTERM once across multiple middleware instances and threads" do
@@ -70,7 +81,7 @@ RSpec.describe Sidekiq::MemoryKiller do
         second_instance = described_class.new
         allow(first_instance).to receive(:extract_memory_kb).and_return(1_536_000)
         allow(second_instance).to receive(:extract_memory_kb).and_return(1_536_000)
-        allow(Rails.logger).to receive(:warn)
+        allow(Rails.logger).to receive(:error)
 
         first_instance.call(worker, job, queue, &yield_block)
         second_instance.call(worker, job, queue, &yield_block)
@@ -116,13 +127,13 @@ RSpec.describe Sidekiq::MemoryKiller do
         allow(File).to receive(:exist?).with("/proc/self/status").and_return(true)
         allow(File).to receive(:read).and_call_original
         allow(File).to receive(:read).with("/proc/self/status").and_return(proc_status)
-        allow(Rails.logger).to receive(:warn)
+        allow(Rails.logger).to receive(:error)
 
         # VmRSS alone is 940,000 KB (~918 MB, below 950 MB),
         # but VmRSS + VmSwap is 1,560,000 KB (~1523.44 MB, well above 950 MB).
         middleware.call(worker, job, queue, &yield_block)
 
-        expect(Rails.logger).to have_received(:warn).with(/Memory usage 1523\.44MB \(RSS \+ Swap\) exceeds max 950MB/)
+        expect(Rails.logger).to have_received(:error).with(/Memory usage 1523\.44MB \(RSS \+ Swap\) exceeds max 950MB/)
         expect(Process).to have_received(:kill).with("TERM", Process.pid).once
       end
     end

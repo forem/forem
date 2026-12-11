@@ -2,6 +2,18 @@ module Admin
   class PagesController < Admin::ApplicationController
     layout "admin"
 
+    PER_PAGE = 50
+    MAX_PAGE = 1000
+    INDEX_COLUMNS = %i[
+      id title slug landing_page template is_top_level_path
+      page_template_id organization_id user_id event_id created_at
+    ].freeze
+    DEFAULT_OVERRIDE_SLUGS = [
+      Page::CODE_OF_CONDUCT_SLUG,
+      Page::PRIVACY_SLUG,
+      Page::TERMS_SLUG,
+    ].freeze
+
     PAGE_ALLOWED_PARAMS = %i[
       title slug body_markdown body_html body_json body_css description template
       is_top_level_path social_image remove_social_image landing_page page_template_id
@@ -9,11 +21,20 @@ module Admin
     ].freeze
 
     def index
-      @pages = Page.from_subforem.includes(:page_template, :organization, :user, :event).order(created_at: :desc)
-      @code_of_conduct = Page.find_by(slug: Page::CODE_OF_CONDUCT_SLUG)
-      @privacy = Page.find_by(slug: Page::PRIVACY_SLUG)
-      @terms = Page.find_by(slug: Page::TERMS_SLUG)
-      @page_templates = PageTemplate.order(:name)
+      @pages = Page.from_subforem
+        .select(*INDEX_COLUMNS)
+        .order(created_at: :desc, id: :desc)
+        .page(normalized_page)
+        .per(PER_PAGE)
+        .without_count
+        .load
+      preload_index_associations(@pages.to_a)
+
+      overridden_slugs = Page.where(slug: DEFAULT_OVERRIDE_SLUGS).pluck(:slug).to_set
+      @code_of_conduct = overridden_slugs.include?(Page::CODE_OF_CONDUCT_SLUG)
+      @privacy = overridden_slugs.include?(Page::PRIVACY_SLUG)
+      @terms = overridden_slugs.include?(Page::TERMS_SLUG)
+      @page_templates_count = PageTemplate.count
     end
 
     def new
@@ -89,6 +110,29 @@ module Admin
     end
 
     private
+
+    def normalized_page
+      raw_page = params[:page]
+      parsed_page = raw_page.is_a?(String) || raw_page.is_a?(Integer) ? raw_page.to_i : 1
+      parsed_page.clamp(1, MAX_PAGE)
+    end
+
+    def preload_index_associations(pages)
+      return if pages.empty?
+
+      preload_scoped(pages, :page_template, PageTemplate.select(:id, :name))
+      preload_scoped(pages, :organization, Organization.select(:id, :name))
+      preload_scoped(pages, :user, User.select(:id, :username))
+      preload_scoped(pages, :event, Event.select(:id, :title, :event_name_slug, :event_variation_slug))
+    end
+
+    def preload_scoped(records, association, scope)
+      ActiveRecord::Associations::Preloader.new(
+        records: records,
+        associations: association,
+        scope: scope,
+      ).call
+    end
 
     def page_params
       permitted = params.require(:page).permit(PAGE_ALLOWED_PARAMS)

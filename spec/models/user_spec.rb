@@ -355,6 +355,64 @@ RSpec.describe User do
       end
     end
 
+    describe "#request_customerio_profile" do
+      # The throttle needs a real cache; the suite default is :null_store.
+      before do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      end
+
+      it "asks Core once per interval" do
+        user = create(:user)
+        enable_sync(actor: user)
+        2.times { user.request_customerio_profile }
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "asks again once the interval has passed" do
+        user = create(:user)
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        Timecop.travel(described_class::CUSTOMERIO_PROFILE_REQUEST_INTERVAL.from_now + 1.minute) do
+          user.request_customerio_profile
+        end
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything).twice
+      end
+
+      it "keeps the slot free while the sync is off for the user" do
+        user = create(:user)
+        user.request_customerio_profile
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "reports a failed enqueue without raising and asks again on the next send" do
+        user = create(:user)
+        enable_sync(actor: user)
+        allow(Trackable::DispatchWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+        allow(Rails.error).to receive(:report)
+        expect { user.request_customerio_profile }.not_to raise_error
+        expect(Rails.error).to have_received(:report).with(an_instance_of(Redis::CannotConnectError))
+
+        allow(Trackable::DispatchWorker).to receive(:perform_async)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).twice
+      end
+
+      it "does not ask for spam or suspended users" do
+        user = create(:user)
+        enable_sync(actor: user)
+        described_class.skip_trackable_events { user.add_role(:spam) }
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything)
+      end
+    end
+
     it "does not emit any sync events for bot accounts" do
       enable_sync
       create(:user, type_of: :community_bot)
@@ -1219,6 +1277,43 @@ RSpec.describe User do
 
     it "returns empty array if no tags moderated" do
       expect(user.moderator_for_tags).to be_empty
+    end
+
+    it "skips the cache when loaded roles hold no Tag-scoped tag_moderator role" do
+      user.add_role(:trusted)
+      user.add_role(:tag_moderator) # global, not Tag-scoped: not counted by the uncached query
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_tags).to eq([]).and eq(loaded.moderator_for_tags_not_cached)
+      expect(Rails.cache).not_to have_received(:fetch).with("user-#{user.id}/moderator_for_tags", anything)
+    end
+
+    it "still lists moderated tags when roles are loaded" do
+      user.add_role(:tag_moderator, tags.first)
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_tags).to eq([tags.first.name])
+    end
+  end
+
+  describe "#moderator_for_subforems" do
+    it "skips the cache when loaded roles hold no Subforem-scoped subforem_moderator role" do
+      user.add_role(:trusted)
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_subforems).to eq([]).and eq(loaded.moderator_for_subforems_not_cached)
+      expect(Rails.cache).not_to have_received(:fetch).with("user-#{user.id}/moderator_for_subforems", anything)
+    end
+
+    it "still lists moderated subforems when roles are loaded" do
+      subforem = create(:subforem, domain: "mods.example.com")
+      user.add_role(:subforem_moderator, subforem)
+      allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_subforems).to eq(["mods.example.com"])
     end
   end
 
@@ -2124,6 +2219,31 @@ RSpec.describe User do
     end
   end
 
+  describe "#cancel_pending_email_change!" do
+    it "clears the pending address and confirmation token without changing the current email" do
+      user.update_columns(
+        unconfirmed_email: "pending@example.com",
+        confirmation_token: "pending-token",
+        confirmation_sent_at: Time.current,
+      )
+      original_email = user.email
+
+      expect(user.cancel_pending_email_change!).to eq("pending@example.com")
+
+      user.reload
+      expect(user.email).to eq(original_email)
+      expect(user.unconfirmed_email).to be_nil
+      expect(user.confirmation_token).to be_nil
+      expect(user.confirmation_sent_at).to be_nil
+      expect(user.confirmed_at).to be_present
+    end
+
+    it "returns nil when nothing is pending" do
+      expect(user.cancel_pending_email_change!).to be_nil
+      expect(user.reload.email).to be_present
+    end
+  end
+
   describe "#create_email_change_note" do
     it "creates a note when unconfirmed_email is set" do
       expect do
@@ -2312,6 +2432,15 @@ RSpec.describe User do
     it "returns false when the user belongs only to organizations with baseline_score 0" do
       create(:organization_membership, user: user, organization: default_org, type_of_user: "member")
       expect(user.member_of_minimum_indexed_organization?).to be(false)
+    end
+  end
+
+  describe "database indexes" do
+    it "has a partial index on unconfirmed_email for confirmation lookups" do
+      index = described_class.connection.indexes(:users)
+        .detect { |idx| idx.name == "index_users_on_unconfirmed_email" }
+
+      expect(index).to have_attributes(columns: %w[unconfirmed_email], where: "(unconfirmed_email IS NOT NULL)")
     end
   end
 end

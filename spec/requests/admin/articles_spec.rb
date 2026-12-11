@@ -103,6 +103,21 @@ RSpec.describe "/admin/content_manager/articles" do
     end
   end
 
+  describe "page view counts" do
+    before do
+      sign_in super_admin
+      article.update_column(:page_views_count, 12_345)
+    end
+
+    it "shows the exact total page views on the article list and the article page", :aggregate_failures do
+      get admin_articles_path, params: { state: "chronological" }
+      expect(response.body).to include("12,345 views")
+
+      get admin_article_path(article.id)
+      expect(response.body).to include("12,345 views")
+    end
+  end
+
   describe "GET /admin/content_manager/articles/:id" do
     before { sign_in super_admin }
 

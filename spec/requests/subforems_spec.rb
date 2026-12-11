@@ -11,6 +11,42 @@ RSpec.describe "Subforems" do
   let(:regular_user) { create(:user, :without_profile, profile_image: nil) }
   let(:subforem) { create(:subforem, domain: "test1.com", discoverable: true) }
 
+  describe "authentication and authorization" do
+    it "redirects unauthenticated requests and forbids unauthorized users across management actions",
+       :aggregate_failures do
+      host! subforem.domain
+      base_requests = [
+        -> { get edit_subforem_path(subforem) },
+        -> { get manage_subforem_path },
+        -> { patch subforem_path(subforem), params: { subforem: { discoverable: true } } },
+        -> { post add_tag_subforem_path(subforem), params: { tag_id: 1 } },
+        -> { get new_page_subforem_path(subforem) },
+      ]
+      base_requests.each do |req|
+        req.call
+        expect(response).to redirect_to(new_magic_link_path)
+      end
+
+      other_subforem = create(:subforem, domain: "test2.com")
+      regular_user.add_role(:subforem_moderator, other_subforem)
+      sign_in regular_user
+
+      (base_requests + [
+        -> { delete remove_tag_subforem_path(subforem), params: { tag_id: 1 } },
+        -> { post create_navigation_link_subforem_path(subforem), params: { navigation_link: { name: "Link" } } },
+        -> { patch update_navigation_link_subforem_path(subforem, 1), params: { navigation_link: { name: "Hacked" } } },
+        -> { delete destroy_navigation_link_subforem_path(subforem, navigation_link_id: 1) },
+        -> { post create_page_subforem_path(subforem), params: { page: { title: "Test Page" } } },
+        -> { get edit_page_subforem_path(subforem, page_id: 1) },
+        -> { patch update_page_subforem_path(subforem, page_id: 1), params: { page: { title: "Hacked" } } },
+        -> { delete destroy_page_subforem_path(subforem, page_id: 1) },
+      ]).each do |req|
+        req.call
+        expect(response).to have_http_status(:forbidden)
+      end
+    end
+  end
+
   describe "GET /subforems" do
     context "when user is subforem moderator" do
       before { sign_in moderator_user }
@@ -42,28 +78,6 @@ RSpec.describe "Subforems" do
         expect(response.body).to include("Edit #{subforem.domain}")
       end
     end
-
-    context "when user is not moderator for the subforem" do
-      let(:other_moderator) { create(:user, :without_profile, profile_image: nil) }
-      let(:other_subforem) { create(:subforem, domain: "test2.com") }
-
-      before do
-        other_moderator.add_role(:subforem_moderator, other_subforem)
-        sign_in other_moderator
-      end
-
-      it "returns forbidden" do
-        get edit_subforem_path(subforem)
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
-
-    context "when user is not signed in" do
-      it "redirects to sign in" do
-        get edit_subforem_path(subforem)
-        expect(response).to redirect_to(new_magic_link_path)
-      end
-    end
   end
 
   describe "GET /manage" do
@@ -81,28 +95,6 @@ RSpec.describe "Subforems" do
         expect(response.body).to include("Edit")
         expect(response.body).to include("Supported Tags")
         expect(response.body).to include("Top Unsupported Tags")
-      end
-    end
-
-    context "when user is not moderator for the current subforem" do
-      let(:other_moderator) { create(:user, :without_profile, profile_image: nil) }
-      let(:other_subforem) { create(:subforem, domain: "test2.com") }
-
-      before do
-        other_moderator.add_role(:subforem_moderator, other_subforem)
-        sign_in other_moderator
-      end
-
-      it "returns forbidden" do
-        get manage_subforem_path
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
-
-    context "when user is not signed in" do
-      it "redirects to sign in" do
-        get manage_subforem_path
-        expect(response).to redirect_to(new_magic_link_path)
       end
     end
   end
@@ -182,41 +174,14 @@ RSpec.describe "Subforems" do
         expect(Settings::RateLimit.internal_content_description_spec(subforem_id: subforem.id)).to eq("New spec for moderators")
         expect(Settings::RateLimit.expanded_content_advisement_spec(subforem_id: subforem.id)).to eq("New expanded advice guidelines")
         expect(Settings::General.sidebar_tags(subforem_id: subforem.id)).to eq(%w[ruby rails javascript])
-      end
 
-      it "allows clearing sidebar_tags to blank even when a global setting exists", :aggregate_failures do
         Settings::General.set_sidebar_tags(%w[discuss watercooler], subforem_id: nil)
-        Settings::General.set_sidebar_tags(%w[ruby rails], subforem_id: subforem.id)
-
         patch subforem_path(subforem), params: {
           subforem: { discoverable: true },
           sidebar_tags: ""
         }
-
         expect(response).to redirect_to(manage_subforem_path)
         expect(Settings::General.sidebar_tags(subforem_id: subforem.id)).to eq([])
-      end
-    end
-
-    context "when user is not moderator for the subforem" do
-      let(:other_moderator) { create(:user, :without_profile, profile_image: nil) }
-      let(:other_subforem) { create(:subforem, domain: "test3.com") }
-
-      before do
-        other_moderator.add_role(:subforem_moderator, other_subforem)
-        sign_in other_moderator
-      end
-
-      it "returns forbidden" do
-        patch subforem_path(subforem), params: { subforem: { discoverable: true } }
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
-
-    context "when user is not signed in" do
-      it "redirects to sign in" do
-        patch subforem_path(subforem), params: { subforem: { discoverable: true } }
-        expect(response).to redirect_to(new_magic_link_path)
       end
     end
 
@@ -271,7 +236,8 @@ RSpec.describe "Subforems" do
     context "when user is admin" do
       before { sign_in admin_user }
 
-      it "adds a tag, rejects already-supported tags, and returns 404 for non-existent tags", :aggregate_failures do
+      it "adds a tag, updates unsupported relationships, rejects duplicates, and returns 404 for missing tags",
+         :aggregate_failures do
         expect do
           post add_tag_subforem_path(subforem), params: { tag_id: tag.id }
         end.to change { subforem.tag_relationships.where(supported: true).count }.by(1)
@@ -286,37 +252,16 @@ RSpec.describe "Subforems" do
         post add_tag_subforem_path(subforem), params: { tag_id: 99_999 }
         expect(response).to have_http_status(:not_found)
         expect(JSON.parse(response.body)).to include("success" => false)
-      end
 
-      it "updates existing unsupported relationship to supported" do
-        # Create an unsupported relationship first
-        relationship = subforem.tag_relationships.create!(tag: tag, supported: false)
-
+        unsupported_tag = create(:tag)
+        relationship = subforem.tag_relationships.create!(tag: unsupported_tag, supported: false)
         expect do
-          post add_tag_subforem_path(subforem), params: { tag_id: tag.id }
+          post add_tag_subforem_path(subforem), params: { tag_id: unsupported_tag.id }
         end.not_to change { subforem.tag_relationships.count }
 
         expect(relationship.reload.supported).to be true
         expect(response).to have_http_status(:ok)
         expect(JSON.parse(response.body)).to include("success" => true)
-      end
-    end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        post add_tag_subforem_path(subforem), params: { tag_id: tag.id }
-
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
-
-    context "when user is not authenticated" do
-      it "redirects to sign in" do
-        post add_tag_subforem_path(subforem), params: { tag_id: tag.id }
-
-        expect(response).to redirect_to(new_magic_link_path)
       end
     end
   end
@@ -406,16 +351,6 @@ RSpec.describe "Subforems" do
         expect(JSON.parse(response.body)).to include("success" => false)
       end
     end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        delete remove_tag_subforem_path(subforem), params: { tag_id: tag.id }
-
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
   end
 
   describe "POST /subforems/:id/create_navigation_link" do
@@ -486,16 +421,6 @@ RSpec.describe "Subforems" do
 
         expect(response).to redirect_to(manage_subforem_path)
         expect(flash[:error]).to be_present
-      end
-    end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        post create_navigation_link_subforem_path(subforem), params: valid_params
-
-        expect(response).to have_http_status(:forbidden)
       end
     end
 
@@ -624,17 +549,6 @@ RSpec.describe "Subforems" do
       end
     end
 
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        patch update_navigation_link_subforem_path(subforem, navigation_link.id),
-              params: { navigation_link: { name: "Hacked" } }
-
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
-
     context "with image upload" do
       before do
         sign_in admin_user
@@ -715,16 +629,6 @@ RSpec.describe "Subforems" do
         expect(flash[:error]).to eq(I18n.t("views.subforems.edit.navigation_links.messages.not_found"))
       end
     end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        delete destroy_navigation_link_subforem_path(subforem, navigation_link_id: navigation_link.id)
-
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
   end
 
   describe "GET /subforems/:id/new_page" do
@@ -735,22 +639,6 @@ RSpec.describe "Subforems" do
         get new_page_subforem_path(subforem)
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("Create New Page")
-      end
-    end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        get new_page_subforem_path(subforem)
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
-
-    context "when user is not signed in" do
-      it "redirects to sign in" do
-        get new_page_subforem_path(subforem)
-        expect(response).to redirect_to(new_magic_link_path)
       end
     end
   end
@@ -809,15 +697,6 @@ RSpec.describe "Subforems" do
         expect(response.body).to include("Create New Page")
       end
     end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        post create_page_subforem_path(subforem), params: valid_page_params
-        expect(response).to have_http_status(:forbidden)
-      end
-    end
   end
 
   describe "GET /subforems/:id/edit_page/:page_id" do
@@ -866,15 +745,6 @@ RSpec.describe "Subforems" do
         get edit_page_subforem_path(subforem, page_id: other_top_level_page.id)
         expect(response).to redirect_to(manage_subforem_path)
         expect(flash[:error]).to eq(I18n.t("views.subforems.pages.not_found"))
-      end
-    end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
-        expect(response).to have_http_status(:forbidden)
       end
     end
   end
@@ -956,8 +826,14 @@ RSpec.describe "Subforems" do
 
       before { sign_in admin_user }
 
-      it "clears it on subforem and top-level pages while letting a replacement upload win", :aggregate_failures do
+      it "toggles the edit-form checkbox, lets a replacement upload win, and clears the image on subforem and top-level pages",
+         :aggregate_failures do
+        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
+        expect(response.body).not_to include("page[remove_social_image]")
+
         subforem_page.update!(social_image: image)
+        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
+        expect(response.body).to include("page[remove_social_image]")
         original_identifier = subforem_page.social_image_identifier
 
         patch update_page_subforem_path(subforem, page_id: subforem_page.id), params: {
@@ -978,15 +854,6 @@ RSpec.describe "Subforems" do
           page: { remove_social_image: "1" }
         }
         expect(top_level_page.reload.social_image).not_to be_present
-      end
-
-      it "shows the checkbox on the edit form only when an image is stored" do
-        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
-        expect(response.body).not_to include("page[remove_social_image]")
-
-        subforem_page.update!(social_image: image)
-        get edit_page_subforem_path(subforem, page_id: subforem_page.id)
-        expect(response.body).to include("page[remove_social_image]")
       end
     end
 
@@ -1019,18 +886,6 @@ RSpec.describe "Subforems" do
         expect(response).to redirect_to(manage_subforem_path)
         expect(flash[:error]).to eq(I18n.t("views.subforems.pages.not_found"))
         expect(other_top_level_page.reload.title).to eq("Other Top")
-      end
-    end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        patch update_page_subforem_path(subforem, page_id: subforem_page.id), params: {
-          page: { title: "Hacked" }
-        }
-
-        expect(response).to have_http_status(:forbidden)
       end
     end
   end
@@ -1098,15 +953,6 @@ RSpec.describe "Subforems" do
 
         expect(response).to redirect_to(manage_subforem_path)
         expect(flash[:error]).to eq(I18n.t("views.subforems.pages.cannot_delete"))
-      end
-    end
-
-    context "when user is not authorized" do
-      before { sign_in regular_user }
-
-      it "returns forbidden" do
-        delete destroy_page_subforem_path(subforem, page_id: subforem_page.id)
-        expect(response).to have_http_status(:forbidden)
       end
     end
   end

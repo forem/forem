@@ -1,6 +1,6 @@
 class UsersController < ApplicationController
   before_action :set_no_cache_header
-  before_action :check_suspended, only: %i[update update_password]
+  before_action :check_suspended, only: %i[update update_password cancel_email_change]
   before_action :set_user,
                 only: %i[update update_password request_destroy full_delete remove_identity]
   after_action :verify_authorized,
@@ -51,7 +51,12 @@ class UsersController < ApplicationController
       notice = I18n.t("users_controller.updated_profile")
       if @user.export_requested?
         notice += I18n.t("users_controller.send_export")
-        ExportContentWorker.perform_async(@user.id, @user.email)
+        include_images = ActiveModel::Type::Boolean.new.cast(params.dig(:user, :export_include_images)) || false
+        if include_images
+          ExportContentWorker.perform_async(@user.id, @user.email, true)
+        else
+          ExportContentWorker.perform_async(@user.id, @user.email)
+        end
       end
       if @user.setting.experience_level.present?
         cookies.permanent[:user_experience_level] = @user.setting.experience_level.to_s
@@ -228,6 +233,29 @@ class UsersController < ApplicationController
   end
 
   def signout_confirm; end
+
+  def cancel_email_change
+    unless current_user
+      skip_authorization
+      redirect_to sign_up_path
+      return
+    end
+
+    set_user
+    set_current_tab("profile")
+    cancelled_email = @user.cancel_pending_email_change!
+    if cancelled_email
+      Note.create(
+        noteable: @user,
+        reason: "email_change_cancelled",
+        content: "User cancelled pending email change to #{cancelled_email}",
+      )
+      flash[:settings_notice] = t("users_controller.email_change_cancelled")
+    else
+      flash[:settings_notice] = t("users_controller.no_pending_email_change")
+    end
+    redirect_to user_settings_path(@tab)
+  end
 
   def handle_settings_tab
     case @tab

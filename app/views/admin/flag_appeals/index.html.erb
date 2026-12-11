@@ -30,9 +30,12 @@
       <% end %>
     </div>
 
-    <div class="my-4 flex justify-center">
-      <%= paginate @flag_appeals %>
-    </div>
+    <nav class="admin-pagination my-4 flex justify-center gap-2 fs-s items-center" aria-label="Pagination">
+      <%= link_to_prev_page @flag_appeals, t("views.pagination.aria_previous"), class: "c-link c-link--block" %>
+      <% if @flag_appeals.current_page < Admin::FlagAppealsController::MAX_PAGE %>
+        <%= link_to_next_page @flag_appeals, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+      <% end %>
+    </nav>
   <% else %>
     <p class="color-base-60 p-4 align-center mb-0"><%= t("views.admin.flag_appeals.empty") %></p>
   <% end %>

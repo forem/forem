@@ -4,6 +4,21 @@ RSpec.describe "LiquidEmbeds", vcr: { cassette_name: "twitter_client_status_exte
   describe "get /embeds" do
     let(:path) { liquid_embed_path("tweet", args: 1_018_911_886_862_057_472) }
 
+    it "does not cache an unavailable survey embed before launch" do
+      FeatureFlag.enable(:survey_drafts)
+      draft = create(:survey, draft: true)
+      embed_path = liquid_embed_path("survey", args: draft.id)
+
+      get embed_path
+      expect(response).to have_http_status(:not_found)
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
+
+      draft.update!(active: true)
+      get embed_path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(draft.title)
+    end
+
     it "renders proper tweet" do
       get path
       expect(response.body).to include("ltag__twitter-tweet")

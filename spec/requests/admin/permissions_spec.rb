@@ -141,8 +141,8 @@ RSpec.describe "/admin/permissions" do
       sign_in super_admin
     end
 
-    it "grants global and single-resource roles, strips @, logs audit entries, and preserves return filters",
-       :aggregate_failures do
+    it "grants global and single-resource roles, strips @, logs audit entries, preserves return filters, " \
+       "and rejects invalid inputs", :aggregate_failures do
       allow(Audit::Logger).to receive(:log)
 
       post grant_admin_permissions_path, params: { username: target_user.username, role_name: "admin" }
@@ -170,9 +170,7 @@ RSpec.describe "/admin/permissions" do
       expect(response).to redirect_to(admin_permissions_path)
       expect(target_user.reload.roles.where(name: "single_resource_admin", resource_type: "Event")).to exist
       expect(flash[:success]).to be_present
-    end
 
-    it "fails gracefully with invalid username or invalid role", :aggregate_failures do
       post grant_admin_permissions_path, params: { username: "does_not_exist", role_name: "admin" }
       expect(response).to redirect_to(admin_permissions_path)
       expect(flash[:error]).to be_present
@@ -182,8 +180,22 @@ RSpec.describe "/admin/permissions" do
       expect(flash[:error]).to be_present
     end
 
-    it "atomically grants restricted Billboard roles and rejects unknown clauses", :aggregate_failures do
+    it "atomically grants restricted AudienceSegment, Billboard, and SpamReport roles and rejects unknown clauses",
+       :aggregate_failures do
       allow(Audit::Logger).to receive(:log)
+
+      post grant_admin_permissions_path, params: {
+        username: target_user.username,
+        role_name: "single_resource_admin|AudienceSegment",
+        restricted: "1",
+        allow: %w[manage_own_drafts]
+      }
+      expect(response).to redirect_to(admin_permissions_path)
+      policy = AudienceSegmentPolicy.new(target_user.reload, AudienceSegment)
+      expect(policy).to be_access
+      expect(policy).not_to be_full_access
+      expect(target_user.administrative_access_to?(resource: Billboard)).to be(false)
+      expect(target_user.administrative_access_to?(resource: Email)).to be(false)
 
       post grant_admin_permissions_path,
            params: {
@@ -209,7 +221,9 @@ RSpec.describe "/admin/permissions" do
       expect(target_user.sub_permission?(resource: Billboard, clause: "publish")).to be(true)
       expect(target_user.sub_permission?(resource: Billboard, clause: "approve")).to be(false)
       expect(Audit::Logger).to have_received(:log).with(
-        :internal, anything, hash_including("action" => "update_sub_permissions", "target_user_id" => target_user.id)
+        :internal, anything,
+        hash_including("action" => "update_sub_permissions", "target_user_id" => target_user.id,
+                       "resource_type" => "Billboard")
       )
 
       draft_only_user = create(:user)
@@ -224,6 +238,14 @@ RSpec.describe "/admin/permissions" do
       expect(draft_only_user.sub_permission?(resource: Billboard, clause: "publish")).to be(false)
       expect(draft_only_user.sub_permission?(resource: Billboard, clause: "approve")).to be(false)
       expect(draft_only_user.sub_permission?(resource: Billboard, clause: "modify_approved")).to be(false)
+
+      post grant_admin_permissions_path,
+           params: { username: target_user.username, role_name: "single_resource_admin|SpamReport",
+                     restricted: "1", allow: %w[submit] }
+      expect(flash[:success]).to be_present
+      expect(SpamReportPolicy.new(target_user.reload, SpamReport).create?).to be(true)
+      sign_in target_user
+      expect { get admin_reports_path }.to raise_error(Pundit::NotAuthorizedError)
     end
   end
 
@@ -273,6 +295,32 @@ RSpec.describe "/admin/permissions" do
     context "when signed in as an admin" do
       before { sign_in create(:user, :admin) }
 
+      it "hides protected resource editors and rejects updates to their grants", :aggregate_failures do
+        dir_role = target_user.add_role(:single_resource_admin, OrganizationDirectory)
+        seg_role = target_user.add_role(:single_resource_admin, AudienceSegment)
+
+        get admin_permissions_path, params: { search: target_user.username }
+        expect(response.body).to include('data-testid="sub-permissions-Billboard"')
+        expect(response.body).not_to include('data-testid="sub-permissions-OrganizationDirectory"')
+        expect(response.body).not_to include('data-testid="sub-permissions-AudienceSegment"')
+
+        patch sub_permissions_admin_permissions_path,
+              params: { user_id: target_user.id, role_name: "single_resource_admin|OrganizationDirectory",
+                        restricted: "1", allow: %w[update_intro] }
+
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(flash[:error]).to include("Only super admins")
+        expect(UserRole.find_by!(user_id: target_user.id, role_id: dir_role.id).sub_permissions).to be_nil
+
+        patch sub_permissions_admin_permissions_path,
+              params: { user_id: target_user.id, role_name: "single_resource_admin|AudienceSegment",
+                        restricted: "1", allow: %w[manage_own_drafts] }
+
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(flash[:error]).to include("Only super admins")
+        expect(UserRole.find_by!(user_id: target_user.id, role_id: seg_role.id).sub_permissions).to be_nil
+      end
+
       it "restricts to checked clauses with an audit log, restricts to empty, and restores full access",
          :aggregate_failures do
         allow(Audit::Logger).to receive(:log)
@@ -296,30 +344,18 @@ RSpec.describe "/admin/permissions" do
         expect(grant_config(target_user)).to be_nil
       end
 
-      it "refuses unknown clauses and leaves the grant unchanged", :aggregate_failures do
+      it "refuses invalid clauses, unsupported resources, bad roles or users, and invalid modes, " \
+         "and ignores malformed allow", :aggregate_failures do
         patch sub_permissions_admin_permissions_path,
               params: { user_id: target_user.id, role_name: role_name, restricted: "1", allow: %w[publish everything] }
-
         expect(flash[:error]).to include("everything")
         expect(grant_config(target_user)).to be_nil
-      end
 
-      it "ignores a malformed allow parameter instead of storing it" do
-        patch sub_permissions_admin_permissions_path,
-              params: { user_id: target_user.id, role_name: role_name, restricted: "1", allow: { "0" => "publish" } }
-
-        expect(grant_config(target_user)).to eq({ "version" => 1, "allow" => [] })
-      end
-
-      it "refuses resource types without sub-permissions" do
         target_user.add_role(:single_resource_admin, Article)
         patch sub_permissions_admin_permissions_path,
               params: { user_id: target_user.id, role_name: "single_resource_admin|Article", restricted: "1" }
-
         expect(flash[:error]).to be_present
-      end
 
-      it "refuses other roles and unknown users", :aggregate_failures do
         patch sub_permissions_admin_permissions_path,
               params: { user_id: target_user.id, role_name: "admin", restricted: "1" }
         expect(flash[:error]).to be_present
@@ -328,18 +364,14 @@ RSpec.describe "/admin/permissions" do
               params: { user_id: 0, role_name: role_name, restricted: "1" }
         expect(flash[:error]).to be_present
         expect(grant_config(target_user)).to be_nil
-      end
 
-      it "refuses a user who does not hold the grant" do
         patch sub_permissions_admin_permissions_path,
               params: { user_id: create(:user).id, role_name: role_name, restricted: "1" }
-
         expect(flash[:error]).to be_present
-      end
 
-      it "refuses a missing or unknown mode instead of restoring full access", :aggregate_failures do
-        SubPermissions.update_grant(user: target_user, resource_type: "Billboard",
-                                    sub_permissions: SubPermissions.build(allow: []))
+        patch sub_permissions_admin_permissions_path,
+              params: { user_id: target_user.id, role_name: role_name, restricted: "1", allow: { "0" => "publish" } }
+        expect(grant_config(target_user)).to eq({ "version" => 1, "allow" => [] })
 
         [nil, "", "true", "restricted"].each do |mode|
           params = { user_id: target_user.id, role_name: role_name, allow: %w[publish] }
@@ -421,54 +453,51 @@ RSpec.describe "/admin/permissions" do
     end
   end
 
-  describe "the OrganizationPageManagement resource admin role" do
+  describe "protected resource admin roles" do
     let(:target_user) { create(:user) }
-    let(:role_name) { "single_resource_admin|OrganizationPageManagement" }
-    let(:noncanonical_role_name) { "single_resource_admin|::OrganizationPageManagement" }
+    let(:protected_resources) { [OrganizationPageManagement, OrganizationDirectory, SpamReport, AudienceSegment] }
+    let(:representative_resource) { OrganizationPageManagement }
 
-    def page_management_role(user)
-      user.reload.roles.where(name: "single_resource_admin", resource_type: "OrganizationPageManagement")
+    def protected_role(user, resource)
+      user.reload.roles.where(name: "single_resource_admin", resource_type: resource.name)
     end
 
     context "when signed in as an admin who is not a super admin" do
       before { sign_in create(:user, :admin) }
 
-      it "refuses to grant it", :aggregate_failures do
-        post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
+      it "refuses to grant or revoke protected roles while still revoking unrelated roles", :aggregate_failures do
+        protected_resources.each do |resource|
+          role_name = "single_resource_admin|#{resource.name}"
+          post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
+          expect(response).to redirect_to(admin_permissions_path)
+          expect(protected_role(target_user, resource)).not_to exist
+          expect(flash[:error]).to be_present
 
-        expect(response).to redirect_to(admin_permissions_path)
-        expect(page_management_role(target_user)).not_to exist
+          target_user.add_role(:single_resource_admin, resource)
+          delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: role_name }
+          expect(protected_role(target_user, resource)).to exist
+          expect(flash[:error]).to be_present
+          target_user.remove_role(:single_resource_admin, resource)
+        end
+
+        noncanonical = "single_resource_admin|::#{representative_resource.name}"
+        post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical }
+        expect(protected_role(target_user, representative_resource)).not_to exist
         expect(flash[:error]).to be_present
 
-        post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical_role_name }
-
-        expect(response).to redirect_to(admin_permissions_path)
-        expect(page_management_role(target_user)).not_to exist
-        expect(flash[:error]).to be_present
-      end
-
-      it "refuses to revoke it, including via noncanonical or unscoped names", :aggregate_failures do
-        target_user.add_role(:single_resource_admin, OrganizationPageManagement)
-
-        [role_name, noncanonical_role_name, "single_resource_admin", "single_resource_admin|",
+        target_user.add_role(:single_resource_admin, representative_resource)
+        [noncanonical, "single_resource_admin", "single_resource_admin|",
          "single_resource_admin|NonExistentResource"].each do |attempt|
           delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: attempt }
-
-          expect(page_management_role(target_user)).to exist
+          expect(protected_role(target_user, representative_resource)).to exist
           expect(flash[:error]).to be_present
         end
-      end
 
-      it "still revokes unrelated resource admin roles without touching OrganizationPageManagement",
-         :aggregate_failures do
-        target_user.add_role(:single_resource_admin, OrganizationPageManagement)
         target_user.add_role(:single_resource_admin, Event)
-
         delete revoke_admin_permissions_path,
                params: { user_id: target_user.id, role_name: "single_resource_admin|Event" }
-
         expect(target_user.reload.roles.where(name: "single_resource_admin", resource_type: "Event")).not_to exist
-        expect(page_management_role(target_user)).to exist
+        expect(protected_role(target_user, representative_resource)).to exist
         expect(flash[:success]).to be_present
       end
     end
@@ -476,20 +505,28 @@ RSpec.describe "/admin/permissions" do
     context "when signed in as a Permission resource admin" do
       before { sign_in create(:user, :single_resource_admin, resource: Permission) }
 
-      it "refuses to grant it, including via noncanonical spelling", :aggregate_failures do
-        post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
-        expect(page_management_role(target_user)).not_to exist
+      it "refuses to grant or revoke protected roles, including via noncanonical or unscoped names",
+         :aggregate_failures do
+        protected_resources.each do |resource|
+          role_name = "single_resource_admin|#{resource.name}"
+          post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
+          expect(protected_role(target_user, resource)).not_to exist
 
-        post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical_role_name }
-        expect(page_management_role(target_user)).not_to exist
-      end
+          target_user.add_role(:single_resource_admin, resource)
+          delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: role_name }
+          expect(protected_role(target_user, resource)).to exist
+          expect(flash[:error]).to be_present
+          target_user.remove_role(:single_resource_admin, resource)
+        end
 
-      it "refuses to revoke it via unscoped or noncanonical names", :aggregate_failures do
-        target_user.add_role(:single_resource_admin, OrganizationPageManagement)
+        noncanonical = "single_resource_admin|::#{representative_resource.name}"
+        post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical }
+        expect(protected_role(target_user, representative_resource)).not_to exist
 
-        [role_name, noncanonical_role_name, "single_resource_admin"].each do |attempt|
+        target_user.add_role(:single_resource_admin, representative_resource)
+        [noncanonical, "single_resource_admin"].each do |attempt|
           delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: attempt }
-          expect(page_management_role(target_user)).to exist
+          expect(protected_role(target_user, representative_resource)).to exist
           expect(flash[:error]).to be_present
         end
       end
@@ -498,18 +535,22 @@ RSpec.describe "/admin/permissions" do
     context "when signed in as a super admin" do
       before { sign_in create(:user, :super_admin) }
 
-      it "grants and revokes it", :aggregate_failures do
-        post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
-        expect(page_management_role(target_user)).to exist
+      it "grants and revokes protected roles, including via noncanonical names", :aggregate_failures do
+        protected_resources.each do |resource|
+          role_name = "single_resource_admin|#{resource.name}"
+          post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
+          expect(protected_role(target_user, resource)).to exist
 
-        delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: role_name }
-        expect(page_management_role(target_user)).not_to exist
+          delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: role_name }
+          expect(protected_role(target_user, resource)).not_to exist
+        end
 
-        post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical_role_name }
-        expect(page_management_role(target_user)).to exist
+        noncanonical = "single_resource_admin|::#{representative_resource.name}"
+        post grant_admin_permissions_path, params: { username: target_user.username, role_name: noncanonical }
+        expect(protected_role(target_user, representative_resource)).to exist
 
-        delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: noncanonical_role_name }
-        expect(page_management_role(target_user)).not_to exist
+        delete revoke_admin_permissions_path, params: { user_id: target_user.id, role_name: noncanonical }
+        expect(protected_role(target_user, representative_resource)).not_to exist
       end
     end
   end
@@ -522,37 +563,10 @@ RSpec.describe "/admin/permissions" do
 
       before { sign_in regular_admin }
 
-      it "refuses to grant super_admin, admin, or tech_admin to self or another user", :aggregate_failures do
-        %w[super_admin admin tech_admin].each do |role_name|
-          post grant_admin_permissions_path, params: { username: regular_admin.username, role_name: role_name }
-          expect(response).to redirect_to(admin_permissions_path)
-          expect(flash[:error]).to include("Only super admins")
-
-          post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
-          expect(response).to redirect_to(admin_permissions_path)
-          expect(flash[:error]).to include("Only super admins")
-          expect(target_user.reload.roles.where(name: role_name)).not_to exist
-        end
-
-        expect(regular_admin.reload.super_admin?).to be(false)
-        expect(regular_admin.tech_admin?).to be(false)
-      end
-
-      it "refuses to revoke super_admin, admin, or tech_admin from another user", :aggregate_failures do
+      it "refuses to grant or revoke platform roles, hides them from the index, " \
+         "and still manages ordinary resource roles", :aggregate_failures do
         super_admin_target = create(:user, :super_admin)
         super_admin_target.add_role(:admin)
-        super_admin_target.add_role(:tech_admin)
-
-        %w[super_admin admin tech_admin].each do |role_name|
-          delete revoke_admin_permissions_path, params: { user_id: super_admin_target.id, role_name: role_name }
-          expect(response).to redirect_to(admin_permissions_path)
-          expect(flash[:error]).to include("Only super admins")
-          expect(super_admin_target.reload.roles.where(name: role_name)).to exist
-        end
-      end
-
-      it "hides platform roles from grant selects and locks revoke buttons on the index", :aggregate_failures do
-        super_admin_target = create(:user, :super_admin)
         super_admin_target.add_role(:tech_admin)
 
         get admin_permissions_path
@@ -566,9 +580,26 @@ RSpec.describe "/admin/permissions" do
         expect(revoke_actions.none? { |action| action.include?("role_name=super_admin") }).to be(true)
         expect(revoke_actions.none? { |action| action.include?("role_name=admin") }).to be(true)
         expect(revoke_actions.none? { |action| action.include?("role_name=tech_admin") }).to be(true)
-      end
 
-      it "still grants and revokes ordinary single resource admin roles", :aggregate_failures do
+        %w[super_admin admin tech_admin].each do |role_name|
+          post grant_admin_permissions_path, params: { username: regular_admin.username, role_name: role_name }
+          expect(response).to redirect_to(admin_permissions_path)
+          expect(flash[:error]).to include("Only super admins")
+
+          post grant_admin_permissions_path, params: { username: target_user.username, role_name: role_name }
+          expect(response).to redirect_to(admin_permissions_path)
+          expect(flash[:error]).to include("Only super admins")
+          expect(target_user.reload.roles.where(name: role_name)).not_to exist
+
+          delete revoke_admin_permissions_path, params: { user_id: super_admin_target.id, role_name: role_name }
+          expect(response).to redirect_to(admin_permissions_path)
+          expect(flash[:error]).to include("Only super admins")
+          expect(super_admin_target.reload.roles.where(name: role_name)).to exist
+        end
+
+        expect(regular_admin.reload.super_admin?).to be(false)
+        expect(regular_admin.tech_admin?).to be(false)
+
         post grant_admin_permissions_path,
              params: { username: target_user.username, role_name: "single_resource_admin|Event" }
         expect(target_user.reload.single_resource_admin_for?(Event)).to be(true)
@@ -584,7 +615,11 @@ RSpec.describe "/admin/permissions" do
 
       before { sign_in permission_admin }
 
-      it "refuses to grant super_admin, admin, or tech_admin to self or another user", :aggregate_failures do
+      it "refuses to grant or revoke super_admin, admin, or tech_admin", :aggregate_failures do
+        super_admin_target = create(:user, :super_admin)
+        super_admin_target.add_role(:admin)
+        super_admin_target.add_role(:tech_admin)
+
         %w[super_admin admin tech_admin].each do |role_name|
           post grant_admin_permissions_path, params: { username: permission_admin.username, role_name: role_name }
           expect(response).to redirect_to(admin_permissions_path)
@@ -595,15 +630,7 @@ RSpec.describe "/admin/permissions" do
           expect(response).to redirect_to(admin_permissions_path)
           expect(flash[:error]).to include("Only super admins")
           expect(target_user.reload.roles.where(name: role_name)).not_to exist
-        end
-      end
 
-      it "refuses to revoke super_admin, admin, or tech_admin", :aggregate_failures do
-        super_admin_target = create(:user, :super_admin)
-        super_admin_target.add_role(:admin)
-        super_admin_target.add_role(:tech_admin)
-
-        %w[super_admin admin tech_admin].each do |role_name|
           delete revoke_admin_permissions_path, params: { user_id: super_admin_target.id, role_name: role_name }
           expect(response).to redirect_to(admin_permissions_path)
           expect(flash[:error]).to include("Only super admins")

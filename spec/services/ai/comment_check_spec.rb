@@ -83,7 +83,7 @@ RSpec.describe Ai::CommentCheck, type: :service do
         raise Ai::Base::ProhibitedContentError, "prohibited_content" if state.key?(:post)
 
         Ai::TypeSafe::Result.new(
-          "model" => "gemini-decision-1",
+          "model" => "google/gemini-decision-1",
           "answers" => { "spam" => { "type" => "noul", "noul" => 0.1 } },
         )
       end

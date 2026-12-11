@@ -79,6 +79,7 @@
   #section-profile,
   #section-social,
   #section-pages-list,
+  #section-directory-listing,
   #section-header-cta,
   #section-sidebar-cta,
   #section-members,
@@ -125,6 +126,7 @@
         <a href="#section-social"><%= t("views.organization_settings.social_links.heading") %></a>
         <% if FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) %>
           <a href="#section-pages-list"><%= t("views.organization_settings.pages.heading") %></a>
+          <a href="#section-directory-listing"><%= t("directory.settings") %></a>
         <% end %>
         <a href="#section-header-cta"><%= t("views.organization_settings.header_cta.heading") %></a>
         <a href="#section-sidebar-cta"><%= t("views.settings.org.admin.cta") %></a>
@@ -338,6 +340,31 @@
             <% end %>
           </div>
         </div>
+      <% end %>
+
+      <% if FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) %>
+        <section id="section-directory-listing" class="crayons-card crayons-card--content-rows">
+          <h2><%= t("directory.settings") %></h2>
+          <div class="crayons-field">
+            <%= f.label :directory_intro, t("directory.intro"), class: "crayons-field__label" %>
+            <p class="color-base-70"><%= t("directory.intro_help") %></p>
+            <%= f.text_field :directory_intro, maxlength: 160, class: "crayons-textfield" %>
+          </div>
+          <fieldset class="crayons-field border-0 p-0 m-0">
+            <legend class="crayons-field__label mb-2"><%= t("directory.select_categories") %></legend>
+            <%= hidden_field_tag "organization[directory_categories][]", "" %>
+            <div class="org-dir-category-picker">
+              <% Organization::DIRECTORY_CATEGORIES.each do |key| %>
+                <% checked = @organization.directory_categories.include?(key) %>
+                <label class="org-dir-category-option org-dir-category" data-category="<%= key %>">
+                  <%= check_box_tag "organization[directory_categories][]", key, checked, id: "organization_directory_categories_#{key}" %>
+                  <span><%= t("directory.categories.#{key}") %></span>
+                </label>
+              <% end %>
+            </div>
+          </fieldset>
+          <%= link_to t("directory.title"), organization_directory_path %>
+        </section>
       <% end %>
 
       <%# ── Header CTA Button ── %>
@@ -730,7 +757,18 @@
             <div class="crayons-field mb-4">
               <%= label_tag "settings-org-secret", t("views.settings.org.admin.secret_code"), class: "crayons-field__label" %>
               <div class="flex gap-2">
-                <input type="text" class="crayons-textfield ff-monospace ff-s fw-medium" autocomplete="off" id="settings-org-secret" value="<%= @organization.secret %>" readonly aria-label="<%= t("views.settings.org.admin.copy.input.aria_label") %>">
+                <input type="password" class="crayons-textfield ff-monospace ff-s fw-medium" autocomplete="off" id="settings-org-secret" value="<%= @organization.secret %>" readonly aria-label="<%= t("views.settings.org.admin.copy.input.aria_label") %>">
+                <button
+                  id="settings-org-secret-visibility-btn"
+                  type="button"
+                  class="crayons-btn crayons-btn--secondary crayons-btn--icon"
+                  aria-label="<%= t("views.settings.org.admin.secret_visibility.show") %>"
+                  aria-pressed="false"
+                  data-show-label="<%= t("views.settings.org.admin.secret_visibility.show") %>"
+                  data-hide-label="<%= t("views.settings.org.admin.secret_visibility.hide") %>">
+                  <%= crayons_icon_tag(:eye, class: "js-org-secret-eye", aria_hidden: true, title: t("views.settings.org.admin.secret_visibility.show")) %>
+                  <%= crayons_icon_tag("eye-off", class: "hidden js-org-secret-eye-off", aria_hidden: true, title: t("views.settings.org.admin.secret_visibility.hide")) %>
+                </button>
                 <button id="settings-org-secret-copy-btn" aria-label="<%= t("views.settings.org.admin.copy.button.aria_label") %>" class="crayons-btn crayons-btn--secondary" type="button">
                   <%= crayons_icon_tag(:copy, title: t("views.settings.org.admin.copy.icon"), aria_hidden: true, class: "mr-1") %>
                   <span class="hidden s:inline-block"><%= t("views.settings.org.admin.copy.button.text") %></span>

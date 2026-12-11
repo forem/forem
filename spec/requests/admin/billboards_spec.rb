@@ -21,6 +21,14 @@ RSpec.describe "/admin/customization/billboards" do
 
     before { sign_in user }
 
+    it "blocks billboard previews" do
+      expect { post preview_admin_billboards_path }.to raise_error(Pundit::NotAuthorizedError)
+    end
+
+    it "blocks audience option searches" do
+      expect { get audience_options_admin_billboards_path }.to raise_error(Pundit::NotAuthorizedError)
+    end
+
     describe "GET /admin/customization/billboards" do
       it "blocks the request" do
         expect { get_resource }.to raise_error(Pundit::NotAuthorizedError)
@@ -38,6 +46,143 @@ RSpec.describe "/admin/customization/billboards" do
     let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
 
     before { sign_in super_admin }
+
+    describe "audience selection" do
+      let(:member) { create(:user, :without_profile, profile_image: nil) }
+      let(:approved) do
+        create(:audience_segment, name: "Workshop", review_state: :draft).tap do |segment|
+          segment.segmented_users.create!(user: member)
+          segment.approve!(review_token: segment.reload.review_token)
+        end
+      end
+
+      it "offers automatic and approved audiences without reading membership" do
+        automatic = create(:audience_segment, type_of: :trusted)
+        legacy = create(:audience_segment)
+        draft = create(:audience_segment, review_state: :draft)
+        approved
+        queries = []
+        subscriber = ->(*, payload) { queries << payload[:sql] }
+
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { get new_admin_billboard_path }
+
+        options = Nokogiri::HTML(response.body).css("#audience_segment_id option")
+        expect(options.map(&:text)).to include("Are trusted", "Workshop (1 member)")
+        expect(options.pluck("value")).to include(automatic.id.to_s, approved.id.to_s)
+        expect(options.pluck("value")).not_to include(legacy.id.to_s, draft.id.to_s)
+        expect(response.body).not_to include(member.username)
+        expect(queries.grep(/segmented_users/i)).to be_empty
+      end
+
+      it "limits the initial list and the search while keeping the current selection" do
+        stub_const("Admin::BillboardsController::AUDIENCE_OPTION_LIMIT", 1)
+        first = create(:audience_segment, name: "Alpha team", review_state: :approved)
+        first.update_column(:members_count, 1_250_000)
+        create(:audience_segment, name: "Workshop draft", review_state: :draft)
+        create(:audience_segment, name: "Workshop legacy")
+        billboard = create(:billboard, audience_segment: approved)
+
+        get new_admin_billboard_path
+        names = Nokogiri::HTML(response.body).css("#approved-audience-options option").map(&:text)
+        expect(names).to eq(["Alpha team (1,250,000 members)"])
+
+        get edit_admin_billboard_path(billboard)
+        option = Nokogiri::HTML(response.body).at_css("#approved-audience-options option[selected]")
+        expect(option["value"]).to eq(approved.id.to_s)
+
+        get audience_options_admin_billboards_path, params: { filter: "wORk" }
+        expect(response.headers["Cache-Control"]).to include("no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
+        expect(response.parsed_body).to eq([["Workshop (1 member)", approved.id]])
+
+        get audience_options_admin_billboards_path
+        expect(response.parsed_body).to eq([["Alpha team (1,250,000 members)", first.id]])
+      end
+
+      it "keeps an existing legacy assignment read-only when editing other fields" do
+        legacy = create(:audience_segment)
+        billboard = create(:billboard, audience_segment: legacy)
+
+        get edit_admin_billboard_path(billboard)
+        option = Nokogiri::HTML(response.body).at_css("#audience_segment_id[disabled] option[selected]")
+        expect(option["value"]).to eq(legacy.id.to_s)
+
+        put admin_billboard_path(billboard), params: { name: "Renamed" }
+        expect(billboard.reload).to have_attributes(name: "Renamed", audience_segment_id: legacy.id)
+      end
+
+      it "does not turn a deleted assignment on an inactive billboard into all users on edit" do
+        legacy = create(:audience_segment)
+        billboard = create(:billboard, audience_segment: legacy, published: false)
+        legacy.destroy!
+
+        get edit_admin_billboard_path(billboard)
+        option = Nokogiri::HTML(response.body).at_css("#audience_segment_id option[selected]")
+        expect(option["value"]).to eq(legacy.id.to_s)
+        expect(option.text).to eq(I18n.t("models.audience_segment.unavailable_for_targeting"))
+      end
+
+      it "keeps the billboard inactive until published and approved, then serves only members" do
+        post admin_billboards_path, params: params.merge(display_to: "logged_in", audience_segment_id: approved.id,
+                                                         approved: false, published: false, target_geolocations: "")
+        billboard = Billboard.last
+        expect(response).to redirect_to(edit_admin_billboard_path(billboard))
+        expect(billboard).to have_attributes(audience_segment_id: approved.id, approved: false, published: false)
+        eligible = lambda do |viewer|
+          Billboards::FilteredAdsQuery.call(area: billboard.placement_area, user_signed_in: viewer.present?,
+                                            user_id: viewer&.id).exists?(billboard.id)
+        end
+        expect(eligible.call(member)).to be(false)
+
+        put admin_billboard_path(billboard),
+            params: { approved: true, published: true, audience_segment_id: approved.id }
+        expect(eligible.call(member)).to be(true)
+        expect(eligible.call(super_admin)).to be(false)
+        expect(eligible.call(nil)).to be(false)
+      end
+
+      it "rejects unavailable or malformed selections without creating or broadening a billboard" do
+        billboard = create(:billboard, audience_segment: approved)
+        legacy = create(:audience_segment)
+        invalid_ids = [
+          legacy.id, AudienceSegment.maximum(:id) + 1, "#{approved.id}invalid", [approved.id], "-1", (2**63).to_s
+        ]
+        invalid_ids.each do |invalid|
+          expect do
+            post admin_billboards_path, params: params.merge(audience_segment_id: invalid)
+          end.not_to change(Billboard, :count)
+          expect(response).to have_http_status(:unprocessable_entity)
+
+          put admin_billboard_path(billboard), params: { audience_segment_id: invalid }
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(billboard.reload.audience_segment_id).to eq(approved.id)
+        end
+      end
+
+      it "lets a restricted Billboard admin pick approved audiences for drafts while blocking approved edits",
+         :aggregate_failures do
+        approved
+        restricted = create(:user, :single_resource_admin, resource: Billboard)
+        SubPermissions.update_grant(user: restricted, resource_type: "Billboard",
+                                    sub_permissions: SubPermissions.build(allow: []))
+        live_billboard = create(:billboard, approved: true, published: true)
+        sign_in restricted
+
+        get audience_options_admin_billboards_path, params: { filter: "Work" }
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq([["Workshop (1 member)", approved.id]])
+
+        post admin_billboards_path, params: params.merge(audience_segment_id: approved.id,
+                                                         approved: false, published: false, target_geolocations: "")
+        draft_billboard = Billboard.last
+        expect(response).to redirect_to(edit_admin_billboard_path(draft_billboard))
+        expect(draft_billboard.audience_segment_id).to eq(approved.id)
+
+        put admin_billboard_path(live_billboard), params: { audience_segment_id: approved.id }
+        expect(response).to have_http_status(:forbidden)
+        expect(live_billboard.reload.audience_segment_id).to be_nil
+      end
+    end
 
     describe "GET /admin/customization/billboards" do
       it "uses without_count pagination, selects summary columns, and supports numeric ID and page search",
@@ -210,6 +355,17 @@ RSpec.describe "/admin/customization/billboards" do
     describe "PUT /admin/customization/billboards" do
       let!(:billboard) { create(:billboard, approved: false, organization: nil) }
 
+      it "keeps the previous audience when a draft is submitted" do
+        segment = create(:audience_segment)
+        draft = create(:audience_segment, review_state: :draft)
+        billboard.update!(audience_segment: segment)
+
+        put admin_billboard_path(billboard), params: { audience_segment_id: draft.id }
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(billboard.reload.audience_segment_id).to eq(segment.id)
+        expect(response.body).not_to include("All users")
+      end
+
       it "updates campaign assignment, approval, priority, and special behavior", :aggregate_failures do
         campaign = BillboardCampaign.create!(name: "Launch")
         billboard.update!(billboard_campaign: campaign, max_clicks_count: 10)
@@ -276,6 +432,43 @@ RSpec.describe "/admin/customization/billboards" do
       SubPermissions.update_grant(user: restricted_admin, resource_type: "Billboard",
                                   sub_permissions: SubPermissions.build(allow: []))
       sign_in restricted_admin
+    end
+
+    it "renders the stored survey and its script on a draft member preview", :aggregate_failures do
+      survey = create(:survey)
+      create(:poll, survey: survey)
+      draft = create(:billboard, approved: false, published: false, creator: restricted_admin,
+                                 placement_area: "post_body_bottom", body_markdown: "{% survey #{survey.id} %}")
+
+      expect { get preview_admin_billboard_path(draft) }.not_to change(BillboardEvent, :count)
+
+      expect(response).to have_http_status(:ok)
+      html = Nokogiri::HTML.fragment(response.body)
+      expect(html.at_css(".body-billboard #survey_#{survey.id}")).to be_present
+      expect(html.css("script").map(&:text)).to include(SurveyTag.script)
+      expect(response.headers["Content-Security-Policy"]).to include("sandbox allow-scripts")
+      expect(html.at_css(".long-bb-body")).to be_nil
+      expect(response.headers["Cache-Control"]).to include("private", "no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+    end
+
+    it "renders an unsaved draft with a missing organization and placement", :aggregate_failures do
+      expect do
+        post preview_admin_billboards_path, params: { billboard: { organization_id: -1, type_of: "community",
+                                                                   color: "#abcdef", body_markdown: "**Draft**" } }
+      end.to not_change(Billboard, :count).and not_change(BillboardEvent, :count)
+
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML.fragment(response.body).at_css(".bb-placement strong").text).to eq("Draft")
+    end
+
+    it "rejects invalid Liquid and unknown render modes", :aggregate_failures do
+      post preview_admin_billboards_path, params: { body_markdown: "{% link invalid_link_that_does_not_exist %}" }
+      expect(response).to have_http_status(:unprocessable_entity)
+      post preview_admin_billboards_path, params: { body_markdown: "{% unknown_preview_tag %}" }
+      expect(response).to have_http_status(:unprocessable_entity)
+      post preview_admin_billboards_path, params: { render_mode: "unknown" }
+      expect(response).to have_http_status(:unprocessable_entity)
     end
 
     it "manages unapproved billboards while refusing live creation, approval, and joining a live campaign",

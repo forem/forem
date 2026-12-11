@@ -367,7 +367,8 @@ new_email = user_params[:email].to_s.strip.presence
 
     def export_data
       user = User.find(params[:id])
-      send_to_admin = params[:send_to_admin].to_boolean
+      send_to_admin = params[:send_to_admin].to_s.to_boolean
+      include_images = ActiveModel::Type::Boolean.new.cast(params[:include_images]) || false
       if send_to_admin
         email = ::ForemInstance.contact_email
         receiver = "admin"
@@ -375,7 +376,11 @@ new_email = user_params[:email].to_s.strip.presence
         email = user.email
         receiver = "user"
       end
-      ExportContentWorker.perform_async(user.id, email)
+      if include_images
+        ExportContentWorker.perform_async(user.id, email, true)
+      else
+        ExportContentWorker.perform_async(user.id, email)
+      end
       flash[:success] = I18n.t("admin.users_controller.exported", receiver: receiver)
       redirect_to admin_user_path(params[:id])
     end
@@ -439,13 +444,16 @@ new_email = user_params[:email].to_s.strip.presence
     end
 
     def remove_identity
-      identity = Identity.find(user_params[:identity_id])
-      @user = identity.user
+      @user = User.find(params[:id])
+      identity = @user.identities.find(user_params[:identity_id])
 
       begin
-        identity.destroy
+        identity.destroy!
 
-        @user.update("#{identity.provider}_username" => nil)
+        username_field = "#{identity.provider}_username"
+        if @user.respond_to?(:"#{username_field}=") && @user.public_send(username_field).present?
+          @user.update(username_field => nil)
+        end
 
         # GitHub repositories are tied with the existence of the GitHub identity
         # as we use the user's GitHub token to fetch them from the API.
@@ -460,7 +468,7 @@ new_email = user_params[:email].to_s.strip.presence
                           })
         flash[:success] =
           I18n.t("admin.users_controller.identity_removed",
-                 provider: identity.provider.capitalize)
+                 provider: Authentication::Providers.official_name(identity.provider))
       rescue StandardError => e
         flash[:danger] = e.message
       end
@@ -655,10 +663,19 @@ new_email = user_params[:email].to_s.strip.presence
 
     def confirm_pending_email
       @user = User.find(params[:id])
-      old_email = @user.email
-      new_email = @user.unconfirmed_email
+      old_email = nil
+      new_email = nil
+      # Same row lock as cancel, re-read inside it, so a cancel that won the
+      # race cannot have its address applied afterwards.
+      confirmed = @user.with_lock do
+        old_email = @user.email
+        new_email = @user.unconfirmed_email
+        next false if new_email.blank?
 
-      if new_email.present? && @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+        @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+      end
+
+      if confirmed
         # update_columns bypasses the Trackable after_commit, so tell the
         # DEV -> Core sync about the swapped address explicitly.
         @user.track!("user_updated")
@@ -689,6 +706,50 @@ new_email = user_params[:email].to_s.strip.presence
         end
       else
         message = I18n.t("admin.users_controller.pending_email_confirm_fail")
+
+        respond_to do |format|
+          format.html do
+            flash[:danger] = message
+            redirect_back(fallback_location: admin_user_path(params[:id]))
+          end
+
+          format.js { render json: { error: message }, content_type: "application/json", status: :service_unavailable }
+        end
+      end
+    end
+
+    def cancel_pending_email
+      @user = User.find(params[:id])
+      cancelled_email = @user.cancel_pending_email_change!
+
+      if cancelled_email
+        Note.create(
+          author_id: current_user.id,
+          noteable_id: @user.id,
+          noteable_type: "User",
+          reason: "pending_email_cancelled",
+          content: "Pending email change to #{cancelled_email} cancelled by #{current_user.username}. " \
+                   "Current email remains #{@user.email}",
+        )
+        Audit::Logger.log(:moderator, current_user, {
+                            "action" => params[:action],
+                            "controller" => params[:controller],
+                            "target_user_id" => @user.id,
+                            "cancelled_email" => cancelled_email
+                          })
+
+        respond_to do |format|
+          message = I18n.t("admin.users_controller.pending_email_cancelled")
+
+          format.html do
+            flash[:success] = message
+            redirect_back(fallback_location: admin_user_path(params[:id]))
+          end
+
+          format.js { render json: { result: message }, content_type: "application/json" }
+        end
+      else
+        message = I18n.t("admin.users_controller.pending_email_cancel_fail")
 
         respond_to do |format|
           format.html do
@@ -931,9 +992,8 @@ new_email = user_params[:email].to_s.strip.presence
       else
         attributes.delete(:remove_profile_image)
       end
-      if attributes.key?(:profile_image) || attributes.key?(:remove_profile_image)
-        authorize @user, :admin_update_profile_image?
-      end
+      authorize @user, :admin_update_profile_image? if attributes.key?(:profile_image)
+      authorize @user, :admin_remove_profile_image? if attributes.key?(:remove_profile_image)
       attributes
     end
 

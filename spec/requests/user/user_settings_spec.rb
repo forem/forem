@@ -287,9 +287,53 @@ RSpec.describe "UserSettings" do
       expect(flash[:error]).to include("Password doesn't match password confirmation")
     end
 
+    context "when changing the account email with Customer.io delivery on" do
+      let(:new_email) { "changed-#{SecureRandom.hex(4)}@example.com" }
+
+      let(:api_client) { instance_double(Customerio::APIClient, send_email: { "delivery_id" => "x" }) }
+
+      before do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
+        FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
+        stub_const("CUSTOMERIO_API", api_client)
+      end
+
+      after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
+
+      it "hands the verification mail to Customer.io for the new address instead of holding it", :aggregate_failures do
+        perform_enqueued_jobs do
+          put "/users/#{user.id}", params: { user: { tab: "account", email: new_email } }
+        end
+
+        expect(user.reload.unconfirmed_email).to eq(new_email)
+        expect(flash[:settings_notice]).to be_present
+        expect(api_client).to have_received(:send_email).once.with(
+          satisfy do |request|
+            request.message[:to] == new_email &&
+              request.message[:identifiers] == { email: new_email } &&
+              request.message[:disable_message_retention] == true
+          end,
+        )
+      end
+    end
+
     context "when requesting an export of the articles" do
-      def send_request(export_requested: true)
-        put user_path(user.id), params: { user: { tab: :account, export_requested: export_requested } }
+      def send_request(export_requested: true, export_include_images: nil)
+        user_params = { tab: :account, export_requested: export_requested }
+        user_params[:export_include_images] = export_include_images unless export_include_images.nil?
+        put user_path(user.id), params: { user: user_params }
+      end
+
+      it "renders an unchecked optional checkbox to include post images on the account settings page",
+         :aggregate_failures do
+        get user_settings_path(:account)
+
+        expect(response).to have_http_status(:ok)
+        checkbox = Nokogiri::HTML(response.body).at_css('input#user_export_include_images[type="checkbox"]')
+        expect(checkbox).to be_present
+        expect(checkbox["name"]).to eq("user[export_include_images]")
+        expect(checkbox["checked"]).to be_nil
       end
 
       it "updates export_requested, sets flash, updates the account page, and sends an email", :aggregate_failures do
@@ -308,9 +352,22 @@ RSpec.describe "UserSettings" do
         end.to change { ActionMailer::Base.deliveries.count }.by(1)
       end
 
+      it "enqueues ExportContentWorker without images by default and with images when opted in",
+         :aggregate_failures do
+        allow(ExportContentWorker).to receive(:perform_async)
+
+        send_request(export_requested: true)
+        expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email).once
+
+        user.update!(export_requested: false)
+        send_request(export_requested: true, export_include_images: "1")
+        expect(ExportContentWorker).to have_received(:perform_async).with(user.id, user.email, true).once
+      end
+
       it "does not send an email if there was no request" do
         sidekiq_perform_enqueued_jobs(only: ExportContentWorker) do
-          expect { send_request(export_requested: false) }.not_to(change { ActionMailer::Base.deliveries.count })
+          expect { send_request(export_requested: false, export_include_images: "1") }
+            .not_to(change { ActionMailer::Base.deliveries.count })
         end
       end
     end
@@ -416,6 +473,76 @@ RSpec.describe "UserSettings" do
           "An error occurred. Please try again or send an email to: #{ForemInstance.contact_email}"
         expect(flash[:error]).to eq(error)
         expect(response).to redirect_to(user_settings_path(:account))
+      end
+    end
+  end
+
+  describe "DELETE /users/email_change" do
+    let(:pending_email) { "pending-#{SecureRandom.hex(4)}@example.com" }
+    let(:confirmation_token) { Devise.friendly_token }
+
+    def request_pending_change
+      user.update_columns(
+        unconfirmed_email: pending_email,
+        confirmation_token: confirmation_token,
+        confirmation_sent_at: Time.current,
+      )
+    end
+
+    context "when signed out" do
+      it "redirects to sign in" do
+        delete cancel_email_change_path
+
+        expect(response).to redirect_to("/enter")
+      end
+    end
+
+    context "when signed in" do
+      before { sign_in user }
+
+      it "offers cancel on settings pages that show the pending-change notice" do
+        request_pending_change
+
+        get user_settings_path("notifications")
+
+        expect(response.body).to include(I18n.t("views.settings.cancel_email_change"))
+        expect(response.body).to include(pending_email)
+        expect(response.body).to include("return confirm(")
+      end
+
+      it "clears the pending address and invalidates the emailed link without changing the current email",
+         :aggregate_failures do
+        request_pending_change
+        original_email = user.email
+
+        expect do
+          delete cancel_email_change_path
+        end.to change(Note, :count).by(1)
+
+        user.reload
+        expect(user.email).to eq(original_email)
+        expect(user.unconfirmed_email).to be_nil
+        expect(user.confirmation_token).to be_nil
+        expect(user.confirmed_at).to be_present
+        expect(response).to redirect_to(user_settings_path("profile"))
+        expect(flash[:settings_notice]).to eq(I18n.t("users_controller.email_change_cancelled"))
+
+        expect(user.notes.last.reason).to eq("email_change_cancelled")
+        expect(user.notes.last.content).to include(pending_email)
+
+        expect(User.confirm_by_token(confirmation_token).errors[:confirmation_token]).to be_present
+        expect(user.reload.email).to eq(original_email)
+      end
+
+      it "does nothing when no email change is pending" do
+        original_email = user.email
+
+        expect do
+          delete cancel_email_change_path
+        end.not_to change(Note, :count)
+
+        expect(user.reload.email).to eq(original_email)
+        expect(flash[:settings_notice]).to eq(I18n.t("users_controller.no_pending_email_change"))
       end
     end
   end

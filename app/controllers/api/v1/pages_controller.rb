@@ -101,14 +101,14 @@ module Api
         body_markdown = params.key?(:body_markdown) ? params[:body_markdown] : page_hash[:body_markdown]
         body_html = params.key?(:body_html) ? params[:body_html] : page_hash[:body_html]
 
-        processed_html = if body_markdown.blank? && body_html.present? && page_admin? && @organization.nil?
-                           body_html
-                         else
-                           renderer = ContentRenderer.new(body_markdown.to_s, source: @organization, user: @user)
-                           renderer.process(link_attributes: link_attributes_for_org(@organization)).processed_html
-                         end
+        if body_markdown.blank? && body_html.present? && page_admin? && @organization.nil?
+          return render json: { processed_html: body_html }
+        end
 
-        render json: { processed_html: processed_html }, status: :ok
+        renderer = ContentRenderer.new(body_markdown.to_s, source: @organization, user: @user)
+        result = renderer.process(link_attributes: link_attributes_for_org(@organization), raise_liquid_errors: true)
+        stylesheet_urls = %w[minimal views crayons].map { |name| view_context.stylesheet_url(name) }
+        render json: { processed_html: result.processed_html, stylesheet_urls: stylesheet_urls }
       rescue ContentRenderer::ContentParsingError => e
         error_unprocessable_entity(ErrorMessages::Clean.call(e.message))
       end

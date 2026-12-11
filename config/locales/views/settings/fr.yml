@@ -29,6 +29,8 @@ fr:
           heading: Export content
           desc: You can request an export of all your content. Currently we only support the export of your posts and comments, if you have any. They will be emailed to your inbox.
           label: Request an export of your content
+          include_images_label: Inclure les images de vos articles
+          include_images_desc: Télécharger et inclure également les images intégrées dans vos articles et les images de couverture (jusqu'à %{limit_mb} Mo). Selon la configuration du stockage, votre exportation sera envoyée en pièce jointe ou via un lien de téléchargement temporaire.
           requested: You have recently requested an export of your content. Please check your email.
           submit: Submit Data Request
         remove:
@@ -159,6 +161,8 @@ fr:
           desc1: Pin your GitHub repositories to your profile.
           desc2: Repositories will disappear from your profile if you remove the OAuth association with GitHub.
       finalize_html: You have requested a change to %{email}. Check your inbox for the verification link to finalize the change.
+      cancel_email_change: Annuler le changement d'e-mail
+      cancel_email_change_confirm: "Annuler le changement en attente vers %{email} ? Votre adresse actuelle reste inchangée."
       for_html: Settings for %{name}
       group:
         user: User
@@ -271,6 +275,9 @@ fr:
             title: Revoke admin status
             text: Revoke admin status
           secret_code: 'Your secret code is:'
+          secret_visibility:
+            show: Afficher le code secret de l'organisation
+            hide: Masquer le code secret de l'organisation
           you: You
         list:
           heading: Vos organisations

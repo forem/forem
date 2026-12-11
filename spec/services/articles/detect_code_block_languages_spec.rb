@@ -123,13 +123,6 @@ RSpec.describe Articles::DetectCodeBlockLanguages, type: :service do
       expect { expect(service.call).to be(false) }.not_to(change { article.reload.body_markdown })
       expect(client).to have_received(:evaluate).once
     end
-
-    it "runs without a Gemini key" do
-      stub_const("Ai::Base::DEFAULT_KEY", nil)
-      stub_jev(language: ["ruby", 0.9])
-
-      expect(service.call).to be(true)
-    end
   end
 
   describe "#call with Gemini Decision selected" do

@@ -66,6 +66,7 @@ function fetchBaseData() {
           default_email_optin_allowed;
         const userJson = JSON.parse(user);
         browserStoreCache('set', user);
+        document.dispatchEvent(new CustomEvent('forem:userDataLoaded'));
         document.body.className = userJson.config_body_class;
         applyColorMode(userJson.config_body_class);
         watchColorModeChanges();
@@ -98,11 +99,8 @@ function fetchBaseData() {
         }
 
         setTimeout(() => {
-          if (typeof ga === 'function') {
-            ga('set', 'userId', userJson.id);
-          }
           if (typeof gtag === 'function') {
-            gtag('set', 'user_Id', userJson.id);
+            gtag('set', { user_id: String(userJson.id) });
           }
         }, 400);
       } else if (checkUserLoggedIn()){

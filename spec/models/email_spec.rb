@@ -313,6 +313,18 @@ RSpec.describe Email, type: :model do
       expect(email).to be_valid
     end
 
+    it "requires an audience draft to be approved before saving it as an email target" do
+      draft = create(:audience_segment, review_state: :draft)
+      draft.segmented_users.create!(user: create(:user))
+      email = build(:email, status: :draft, audience_segment_id: draft.id)
+
+      expect(email).not_to be_valid
+      expect(email.errors[:base]).to include(I18n.t("models.audience_segment.unavailable_for_targeting"))
+
+      draft.approve!(review_token: draft.reload.review_token)
+      expect(build(:email, status: :active, audience_segment_id: draft.id)).to be_valid
+    end
+
     it "is valid with only a user query" do
       email = build(:email, status: "draft", user_query: user_query)
       expect(email).to be_valid

@@ -181,8 +181,17 @@ class FeedEvent < ApplicationRecord
   private_class_method :legacy_article_freshness_multiplier
 
   def self.calculate_feed_config_counters(feed_config_id)
-    rows = FeedEvent
-      .where(feed_config_id: feed_config_id)
+    events = FeedEvent.where(feed_config_id: feed_config_id)
+    # Impressions dominate (millions on busy configs) and only feed two counts, so count them in
+    # Postgres. The NULL flag keeps parity with a Ruby Set, which counts a nil user_id once.
+    impressions_total, impression_users = events.where(category: :impression).pick(
+      Arel.sql("COUNT(*)"),
+      Arel.sql("COUNT(DISTINCT user_id) + MAX(CASE WHEN user_id IS NULL THEN 1 ELSE 0 END)"),
+    )
+    return [0, 0.0] if impressions_total.zero?
+
+    rows = events
+      .where.not(category: :impression)
       .left_joins(:article)
       .pluck(
         :category,
@@ -191,12 +200,15 @@ class FeedEvent < ApplicationRecord
         Arel.sql("EXTRACT(EPOCH FROM feed_events.created_at AT TIME ZONE 'UTC')::double precision"),
         Arel.sql("EXTRACT(EPOCH FROM articles.published_at AT TIME ZONE 'UTC')::double precision"),
       )
-
-    return [0, 0.0] if rows.empty?
+    # One stand-in impression makes the aggregator divide by 1, so it returns the raw engagement
+    # total; the real denominator is the distinct-user count from Postgres.
+    rows << ["impression", nil, nil, nil, nil]
 
     lookback_days = resolved_freshness_lookback_days
-    ForemNative.aggregate_feed_config_counters(rows, lookback_days) ||
-      legacy_calculate_feed_config_counters(rows, lookback_days)
+    engagement_score = (ForemNative.aggregate_feed_config_counters(rows, lookback_days) ||
+      legacy_calculate_feed_config_counters(rows, lookback_days))[1]
+
+    [impressions_total, engagement_score / impression_users, impression_users]
   end
   private_class_method :calculate_feed_config_counters
 

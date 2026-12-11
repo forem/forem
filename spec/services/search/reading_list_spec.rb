@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe Search::ReadingList, type: :service do
   let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:author) { create(:user, :without_profile) }
-  let(:article) { create(:article, user: author, with_main_image: false) }
+  let(:author) { create(:user, :without_profile, profile_image: nil) }
+  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:article_not_in_reading_list) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:article_1) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:article_2) { create(:article, user: author, with_tags: false, with_main_image: false) }
@@ -17,25 +17,23 @@ RSpec.describe Search::ReadingList, type: :service do
     Article.published.where(id: user.reactions.readinglist.map(&:reactable_id)).count
   end
 
-  def published_reading_list_item_for(user:)
-    user.reactions.readinglist.detect { |item| item.reactable.published? }
-  end
-
   describe "::search_documents" do
-    before do
-      create(:reaction, user: user, reactable: article, category: :readinglist, status: :valid)
-    end
-
     it "returns an empty result without a user" do
       expect(described_class.search_documents(nil)).to be_empty
     end
 
-    it "does not include an article not in the reading list" do
-      result = described_class.search_documents(user)
-      expect(extract_from_results(result, :path)).not_to include(article_not_in_reading_list.path)
-    end
+    it "returns only the user's published reading list articles and their total count", :aggregate_failures do
+      create(:reaction, user: user, reactable: article, category: :readinglist, status: :valid)
+      create(:reaction, user: user, reactable: article_1, category: :readinglist, status: :valid)
+      create(:reaction, user: user, reactable: unpublished_article, category: :readinglist, status: :valid)
+      unpublished_article.update_columns(published: false)
 
-    it "does not return an article belonging to another user's reading list" do
+      result = described_class.search_documents(user)
+      expect(extract_from_results(result, :path)).to include(article.path, article_1.path)
+      expect(extract_from_results(result, :path)).not_to include(article_not_in_reading_list.path)
+      expect(extract_from_results(result, :path)).not_to include(unpublished_article.path)
+      expect(result[:total]).to eq(count_of_published_readling_items_for(user: user))
+
       create(
         :reaction,
         reactable: article_not_in_reading_list,
@@ -47,33 +45,13 @@ RSpec.describe Search::ReadingList, type: :service do
       expect(extract_from_results(result, :path)).not_to include(article_not_in_reading_list.path)
     end
 
-    it "returns results of articles in the reading list" do
-      result = described_class.search_documents(user)
-      expect(extract_from_results(result, :path)).to include(article.path)
-    end
-
-    it "returns the total count of the articles in the reading list" do
-      articles = create_list(:article, 2, user: author, with_tags: false, with_main_image: false)
-      articles.each { |article| create(:reaction, category: :readinglist, reactable: article, user: user) }
-
-      result = described_class.search_documents(user)
-      expect(result[:total]).to eq(count_of_published_readling_items_for(user: user))
-    end
-
-    context "with an article added to a reading list then unpublished" do
-      before do
-        create(:reaction, user: user, reactable: unpublished_article, category: :readinglist, status: :valid)
-        unpublished_article.update_columns(published: false)
-      end
-
-      it "does not include the unpublished article" do
-        result = described_class.search_documents(user)
-        expect(extract_from_results(result, :path)).not_to include(unpublished_article.path)
-      end
-    end
-
     context "when describing the result format" do
+      let(:article) { create(:article, user: author, with_main_image: false) }
       let(:result) { described_class.search_documents(user) }
+
+      before do
+        create(:reaction, user: user, reactable: article, category: :readinglist, status: :valid)
+      end
 
       it "returns the correct attributes for the result, item, reactable, and user", :aggregate_failures do
         expect(result.keys).to match_array(%i[items total])
@@ -115,79 +93,41 @@ RSpec.describe Search::ReadingList, type: :service do
     end
 
     context "when filtering by statuses" do
-      it "returns confirmed items by default" do
-        item = published_reading_list_item_for(user: user)
+      it "returns valid and confirmed items by default and selects archived items upon request",
+         :aggregate_failures do
+        item = create(:reaction, user: user, reactable: article, category: :readinglist, status: :valid)
+        expect(described_class.search_documents(user)[:items].first[:id]).to eq(item.id)
+
         item.update_columns(status: :confirmed)
-
         expect(described_class.search_documents(user)[:items].first[:id]).to eq(item.id)
-      end
 
-      it "returns valid items by default" do
-        item = published_reading_list_item_for(user: user)
-        item.update_columns(status: :valid)
-
-        expect(described_class.search_documents(user)[:items].first[:id]).to eq(item.id)
-      end
-
-      it "selects archived items upon request", :aggregate_failures do
-        valid_item = user.reactions.readinglist.last
-        archived_item = create(:reaction, user: user, category: :readinglist, status: :archived)
+        archived_item = create(:reaction, user: user, reactable: article_1, category: :readinglist, status: :archived)
 
         # rubocop:disable Rails/PluckId
         ids = described_class.search_documents(user, statuses: :archived)[:items].pluck(:id)
         # rubocop:enable Rails/PluckId
 
         expect(ids).to include(archived_item.id)
-        expect(ids).not_to include(valid_item.id)
+        expect(ids).not_to include(item.id)
       end
     end
 
-    context "when filtering by tags" do
-      after do
-        user.reactions.readinglist.delete_all
-      end
-
-      it "filters out items belonging to an article without the requested tag" do
-        article_1.tag_list.add(:beginners)
-        article_1.save!
-
-        create(:reaction, reactable: article_1, user: user, category: :readinglist)
+    context "when filtering by tags and statuses" do
+      it "filters by exact tags, multiple tags, partial tags, and status combinations", :aggregate_failures do
+        article_1.update_columns(cached_tag_list: "beginners, ruby, javascript")
+        article_2.update_columns(cached_tag_list: "beginners")
+        valid_item = create(:reaction, reactable: article_1, user: user, category: :readinglist, status: :valid)
+        archived_item = create(:reaction, reactable: article_2, user: user, category: :readinglist, status: :valid)
 
         result = described_class.search_documents(user, tags: [:foobar])
         expect(extract_from_results(result, :path)).to be_empty
-      end
 
-      it "selects items belonging to an article with the requested tag" do
-        article_1.tag_list.add(:beginners)
-        article_1.save!
-
-        create(:reaction, reactable: article_1, user: user, category: :readinglist)
-
-        result = described_class.search_documents(user, tags: [:beginners])
+        result = described_class.search_documents(user, tags: [:ruby])
         expect(extract_from_results(result, :path)).to contain_exactly(article_1.path)
-      end
-
-      it "selects items belonging to an article with all the requested tags", :aggregate_failures do
-        article_1.tag_list.add(:beginners)
-        article_1.tag_list.add(:ruby)
-        article_1.save!
-
-        article_2.tag_list.add(:beginners)
-        article_2.save!
-
-        create(:reaction, reactable: article_1, user: user, category: :readinglist)
-        create(:reaction, reactable: article_2, user: user, category: :readinglist)
 
         result = described_class.search_documents(user, tags: %i[beginners ruby])
         expect(extract_from_results(result, :path)).to include(article_1.path)
         expect(extract_from_results(result, :path)).not_to include(article_2.path)
-      end
-
-      it "does not match on partial tags", :aggregate_failures do
-        article_1.tag_list.add(:javascript)
-        article_1.save!
-
-        create(:reaction, reactable: article_1, user: user, category: :readinglist)
 
         result = described_class.search_documents(user, tags: [:java])
         expect(extract_from_results(result, :path)).to be_empty
@@ -197,19 +137,8 @@ RSpec.describe Search::ReadingList, type: :service do
 
         result = described_class.search_documents(user, tags: [:script])
         expect(extract_from_results(result, :path)).to be_empty
-      end
-    end
 
-    context "when filtering by statuses and tags" do
-      it "selects items with the requested statuses and articles tags", :aggregate_failures do
-        article_1.tag_list.add(:beginners)
-        article_2.tag_list.add(:beginners)
-        article_1.save!
-        article_2.save!
-
-        valid_item = create(:reaction, category: :readinglist, user: user, reactable: article_1, status: :valid)
-        archived_item = create(:reaction, category: :readinglist, user: user, reactable: article_2, status: :archived)
-
+        archived_item.update_columns(status: :archived)
         result = described_class.search_documents(user, statuses: %i[valid], tags: %i[beginners])
 
         # rubocop:disable Rails/PluckId
@@ -221,7 +150,9 @@ RSpec.describe Search::ReadingList, type: :service do
     end
 
     context "when searching for a term" do
-      it "matches against the article's body_markdown", :aggregate_failures do
+      it "matches across article, organization, and author fields and combines with status and tag filters",
+         :aggregate_failures do
+        create(:reaction, user: user, reactable: article, category: :readinglist, status: :valid)
         article.update_columns(body_markdown: "Life of the party")
 
         result = described_class.search_documents(user, term: "part")
@@ -229,29 +160,23 @@ RSpec.describe Search::ReadingList, type: :service do
 
         result = described_class.search_documents(user, term: "fiesta")
         expect(extract_from_results(result, :path)).to be_empty
-      end
 
-      it "matches against the article's title", :aggregate_failures do
-        article.update_columns(title: "Life of the party")
+        article.update_columns(body_markdown: "unrelated", title: "Life of the party")
 
         result = described_class.search_documents(user, term: "part")
         expect(extract_from_results(result, :path)).to include(article.path)
 
         result = described_class.search_documents(user, term: "fiesta")
         expect(extract_from_results(result, :path)).to be_empty
-      end
 
-      it "matches against the article's tags", :aggregate_failures do
-        article.update_columns(cached_tag_list: "javascript, beginners, ruby")
+        article.update_columns(title: "unrelated", cached_tag_list: "javascript, beginners, ruby")
 
         result = described_class.search_documents(user, term: "beginner")
         expect(extract_from_results(result, :path)).to include(article.path)
 
         result = described_class.search_documents(user, term: "newbie")
         expect(extract_from_results(result, :path)).to be_empty
-      end
 
-      it "matches against the article's organization's name", :aggregate_failures do
         article.organization = create(:organization, name: "ACME corp")
         article.save!
 
@@ -260,27 +185,19 @@ RSpec.describe Search::ReadingList, type: :service do
 
         result = described_class.search_documents(user, term: "ECMA")
         expect(extract_from_results(result, :path)).to be_empty
-      end
 
-      it "matches against the article's user's name", :aggregate_failures do
         result = described_class.search_documents(user, term: article.user_name.first(3))
         expect(extract_from_results(result, :path)).to include(article.path)
 
         result = described_class.search_documents(user, term: "notaname")
         expect(extract_from_results(result, :path)).to be_empty
-      end
 
-      it "matches against the article's user's username", :aggregate_failures do
         result = described_class.search_documents(user, term: article.user_username.first(3))
         expect(extract_from_results(result, :path)).to include(article.path)
 
         result = described_class.search_documents(user, term: "notausername")
         expect(extract_from_results(result, :path)).to be_empty
-      end
-    end
 
-    context "when searching for a term and filtering by statuses" do
-      it "selects items with the requested status belonging to articles matching the term", :aggregate_failures do
         article.update_columns(body_markdown: "Life of the party")
 
         result = described_class.search_documents(user, term: "part", statuses: %i[valid])
@@ -291,11 +208,7 @@ RSpec.describe Search::ReadingList, type: :service do
 
         result = described_class.search_documents(user, term: "fiesta", statuses: %i[valid])
         expect(extract_from_results(result, :path)).to be_empty
-      end
-    end
 
-    context "when searching for a term and filtering by tags" do
-      it "selects items with the requested status belonging to articles matching the term", :aggregate_failures do
         article.update_columns(body_markdown: "Life of the party", cached_tag_list: "javascript, beginners, ruby")
 
         result = described_class.search_documents(user, term: "part", tags: %i[javascript])
@@ -306,12 +219,6 @@ RSpec.describe Search::ReadingList, type: :service do
 
         result = described_class.search_documents(user, term: "fiesta", tags: %i[javascript])
         expect(extract_from_results(result, :path)).to be_empty
-      end
-    end
-
-    context "when searching for a term and filtering by statuses and tags" do
-      it "selects items with the requested status belonging to articles matching the term", :aggregate_failures do
-        article.update_columns(body_markdown: "Life of the party", cached_tag_list: "javascript, beginners, ruby")
 
         result = described_class.search_documents(user, term: "part", statuses: %i[valid], tags: %i[javascript])
         expect(extract_from_results(result, :path)).to include(article.path)
@@ -325,7 +232,7 @@ RSpec.describe Search::ReadingList, type: :service do
     end
 
     context "when paginating" do
-      let(:articles) { create_list(:article, 2, user: author, with_tags: false, with_main_image: false) }
+      let(:articles) { [article, article_1, article_2] }
 
       before do
         articles.each { |article| create(:reaction, category: :readinglist, reactable: article, user: user) }
@@ -370,7 +277,8 @@ RSpec.describe Search::ReadingList, type: :service do
         RequestStore.store[:root_subforem_id] = nil
       end
 
-      it "filters articles and total count by subforem_id when provided", :aggregate_failures do
+      it "filters by subforem_id, returns all for root or nil, and combines with tags, term, and status filters",
+         :aggregate_failures do
         result = described_class.search_documents(user, subforem_id: subforem_a.id)
         paths = extract_from_results(result, :path)
 
@@ -378,9 +286,7 @@ RSpec.describe Search::ReadingList, type: :service do
         expect(paths).to include(article_in_subforem_a.path)
         expect(paths).not_to include(article_in_subforem_b.path)
         expect(paths).not_to include(article_with_no_subforem.path)
-      end
 
-      it "returns articles from all subforems when subforem_id is root or nil", :aggregate_failures do
         all_result = described_class.search_documents(user, subforem_id: nil)
         expect(extract_from_results(all_result, :path)).to include(
           article_in_subforem_a.path, article_in_subforem_b.path, article_with_no_subforem.path
@@ -394,9 +300,8 @@ RSpec.describe Search::ReadingList, type: :service do
         expect(paths).to include(article_in_subforem_a.path)
         expect(paths).to include(article_in_subforem_b.path)
         expect(paths).to include(article_with_no_subforem.path)
-      end
+        RequestStore.store[:root_subforem_id] = nil
 
-      it "works with other filters (tags) when filtering by subforem" do
         article_in_subforem_a.update_columns(cached_tag_list: "ruby")
         article_in_subforem_b.update_columns(cached_tag_list: "javascript")
 
@@ -405,9 +310,7 @@ RSpec.describe Search::ReadingList, type: :service do
 
         expect(paths).to include(article_in_subforem_a.path)
         expect(paths).not_to include(article_in_subforem_b.path)
-      end
 
-      it "works with search term when filtering by subforem" do
         article_in_subforem_a.update_columns(title: "Ruby on Rails Guide")
         article_in_subforem_b.update_columns(title: "JavaScript Tips")
 
@@ -416,9 +319,7 @@ RSpec.describe Search::ReadingList, type: :service do
 
         expect(paths).to include(article_in_subforem_a.path)
         expect(paths).not_to include(article_in_subforem_b.path)
-      end
 
-      it "works with status filter when filtering by subforem" do
         valid_reaction = user.reactions.readinglist.find_by(reactable: article_in_subforem_a)
         valid_reaction.update_columns(status: :valid)
 

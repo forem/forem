@@ -26,8 +26,8 @@ module Comments
       collection
     end
 
-    USER_PRELOAD_ASSOCIATIONS = %i[setting profile roles].freeze
-    ORG_USER_PRELOAD_ASSOCIATIONS = %i[setting profile organization_memberships roles].freeze
+    USER_PRELOAD_ASSOCIATIONS = %i[setting profile].freeze
+    ORG_USER_PRELOAD_ASSOCIATIONS = %i[setting profile organization_memberships].freeze
 
     def preload_for_tree(collection, commentable:)
       records = Comment.flatten_arranged_nodes(collection)
@@ -46,6 +46,7 @@ module Comments
       end
 
       ActiveRecord::Associations::Preloader.new(records: records, associations: includes).call
+      User.preload_cached_role_names(records.filter_map(&:user))
 
       collection
     end
@@ -76,6 +77,7 @@ module Comments
       # root_comment receives the preloaded user associations and, if its user is
       # already loaded, shares that user with nodes without re-querying.
       ActiveRecord::Associations::Preloader.new(records: records, associations: includes).call
+      User.preload_cached_role_names(records.filter_map(&:user))
 
       tree
     end
