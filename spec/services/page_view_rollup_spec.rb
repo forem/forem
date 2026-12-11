@@ -120,4 +120,24 @@ RSpec.describe PageViewRollup, type: :service do
 
     expect(Articles::UpdateArticleActivityWorker).not_to have_received(:perform_async)
   end
+
+  it "deletes compacted source rows in bounded batches" do
+    stub_const("PageViewRollup::DELETE_BATCH_SIZE", 2)
+    target_hour = 2.days.ago.change(hour: 6, min: 15)
+    3.times { create(:page_view, article: article1, user: nil, created_at: target_hour) }
+    2.times { create(:page_view, article: article2, user: nil, created_at: target_hour) }
+
+    delete_queries = []
+    callback = lambda do |*, payload|
+      delete_queries << payload[:sql] if payload[:sql].start_with?('DELETE FROM "page_views"')
+    end
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      described_class.rollup(target_hour)
+    end
+
+    expect(delete_queries.size).to eq(3)
+    expect(PageView.pluck(:article_id, :counts_for_number_of_views))
+      .to contain_exactly([article1.id, 3], [article2.id, 2])
+  end
 end
