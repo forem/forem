@@ -396,6 +396,9 @@ class Article < ApplicationRecord
   after_update_commit :remove_stale_organization_pin, if: proc { |article|
     article.saved_change_to_organization_id?
   }
+  after_commit :bust_billboard_targeting_cache, on: %i[update destroy], if: lambda {
+    destroyed? || saved_changes.keys.intersect?(%w[co_author_ids user_id organization_id cached_tag_list path slug])
+  }
 
   begin
     has_neighbors :semantic_embedding if column_names.include?("semantic_embedding")
@@ -633,6 +636,12 @@ class Article < ApplicationRecord
     ].join(":")
     Rails.cache.delete(cache_key)
   end
+
+  def self.billboard_targeting_cache_key(path, slug)
+    "billboard_article_targeting/v3/#{Digest::SHA256.hexdigest("#{path.downcase}\0#{slug}")}"
+  end
+
+  def self.billboard_targeting_invalidated_key(id) = "billboard_article_targeting/invalidated_at/#{id}"
 
   after_commit :bust_cached_admin_welcome_thread, on: %i[create update]
 
@@ -2576,6 +2585,11 @@ class Article < ApplicationRecord
     removed_user_ids = Array.wrap(before).map(&:to_i) - Array.wrap(after).map(&:to_i)
 
     Notification.send_to_co_authors(self, removed_user_ids)
+  end
+
+  # Billboard targeting cached before this (any path/slug key, any worker's L1) is refetched; outlives 5m+2m TTLs.
+  def bust_billboard_targeting_cache
+    Rails.cache.write(self.class.billboard_targeting_invalidated_key(id), Time.current.to_f, expires_in: 10.minutes)
   end
 
   # Keeps accepted invitations in step with co_author_ids when the credit list is edited directly
