@@ -35,6 +35,7 @@ For platform-wide guides, getting started tutorials, and API references, please 
 - **[Portuguese Internationalization Summary](portuguese_internationalization_summary.md)** - Complete overview and verification of Portuguese i18n implementation.
 - **[Locale Analysis](locale_analysis.md)** - Audit of locale file coverage, nesting structure, and missing keys across supported languages.
 - **[i18n Implementation Guide](i18n_implementation_guide.md)** - Comprehensive guidelines and best practices for future localization work.
+- **[Japanese Localization Style Guide](japanese_localization_style_guide.md)** - Tone, spacing and glossary conventions for the Japanese (`ja`) UI strings.
 
 ---
 

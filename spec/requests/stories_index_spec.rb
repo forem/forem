@@ -440,6 +440,10 @@ RSpec.describe "StoriesIndex" do
       expect(I18n.locale).to eq(:fr)
       expect(response.body).to include("Recherche")
 
+      get "/locale/ja"
+      expect(I18n.locale).to eq(:ja)
+      expect(response.body).to include("検索")
+
       get "/locale/fake"
       expect(I18n.locale).to eq(:en)
     end

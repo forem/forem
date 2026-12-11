@@ -17,6 +17,10 @@ RSpec.describe Constants::Settings::UserExperience do
       expect(described_class::SUPPORTED_LOCALES).to include("pt")
     end
 
+    it "includes Japanese" do
+      expect(described_class::SUPPORTED_LOCALES).to include("ja" => "日本語")
+    end
+
     it "is frozen" do
       expect(described_class::SUPPORTED_LOCALES).to be_frozen
     end
@@ -24,7 +28,7 @@ RSpec.describe Constants::Settings::UserExperience do
 
   describe ".locale_options" do
     it "returns label and code pairs usable by options_for_select" do
-      expect(described_class.locale_options).to include(["Português", "pt"])
+      expect(described_class.locale_options).to include(%w[Português pt])
     end
 
     it "returns a pair for every supported locale" do

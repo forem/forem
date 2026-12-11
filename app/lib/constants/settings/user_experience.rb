@@ -4,7 +4,8 @@ module Constants
       SUPPORTED_LOCALES = {
         "en" => "English",
         "fr" => "Français",
-        "pt" => "Português"
+        "pt" => "Português",
+        "ja" => "日本語"
       }.freeze
 
       def self.locale_options
