@@ -35,13 +35,17 @@ RSpec.describe Authentication::Providers::GoogleOauth2, type: :service do
       expect(user_data[:username]).to eq("adalovelace")
     end
 
-    it "falls back to the email local-part when name candidates are taken" do
-      create(:user, username: "ada_lovelace")
-      create(:user, username: "adalovelace")
+    context "when name candidates are already taken" do
+      let(:email) { "ada.math@example.com" }
 
-      user_data = provider.new_user_data
+      it "falls back to the email local-part" do
+        create(:user, username: "ada_lovelace")
+        create(:user, username: "adalovelace")
 
-      expect(user_data[:username]).to eq("adalovelace").or(match(/\Aada_lovelace_\d+\z/))
+        user_data = provider.new_user_data
+
+        expect(user_data[:username]).to eq("adamath")
+      end
     end
 
     context "when the name has no ASCII username characters" do
