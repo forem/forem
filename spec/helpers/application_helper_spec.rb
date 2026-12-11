@@ -21,6 +21,22 @@ RSpec.describe ApplicationHelper do
     end
   end
 
+  describe "#org_brand_style" do
+    it "gives links and accents readable contrast on white for a bright brand" do
+      org = build(:organization, bg_color_hex: "#d7ff64", text_color_hex: "#111111")
+      style = helper.org_brand_style(org)
+      %w[--accent-brand --link-branded-color --link-branded-color-hover].each do |property|
+        color = style.match(/#{property}: (#[0-9a-f]{6});/)[1]
+        expect(Color::Accessibility.new(color)).not_to be_low_contrast
+      end
+    end
+
+    it "preserves a readable shorthand brand in both hex and RGB properties" do
+      style = helper.org_brand_style(build(:organization, bg_color_hex: "#048"))
+      expect(style).to include("--link-branded-color: #004488;", "--accent-brand-rgb: 0, 68, 136;")
+    end
+  end
+
   describe "#community_name" do
     it "equals to the community name" do
       allow(Settings::Community).to receive(:community_name).and_return("SLOAN")

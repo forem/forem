@@ -17,7 +17,7 @@
       border-color: <%= custom_org.text_color_hex.presence || '#ffffff' %> !important;
     }
     #topbar .crayons-header--search .c-btn {
-      color: <%= custom_org.bg_color_hex %> !important;
+      color: <%= org_accent_on_white(custom_org.bg_color_hex) %> !important;
     }
     #topbar .c-link[aria-current='page'], #topbar .c-link.c-link--current {
       background-color: rgba(255,255,255,0.1) !important;
