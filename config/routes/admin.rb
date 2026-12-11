@@ -73,6 +73,7 @@ namespace :admin do
         post "send_email_confirmation"
         post "confirm_email"
         post "confirm_pending_email"
+        post "cancel_pending_email"
         patch "unlock_access"
         post "unpublish_all_articles"
       end
@@ -99,6 +100,9 @@ namespace :admin do
         delete :unpin
         post :pin
         delete :unfavorite
+        post :site_notices, action: :create_site_notice
+        patch "site_notices/:notice_id", action: :update_site_notice, as: :site_notice
+        delete "site_notices/:notice_id", action: :remove_site_notice
       end
     end
 
@@ -140,6 +144,8 @@ namespace :admin do
     end
     resources :audience_segments do
       member do
+        get :review
+        post :approve
         post :add_users
         delete :remove_user
         post :remove_users
@@ -166,7 +172,9 @@ namespace :admin do
         post :trigger_lookback
       end
     end
-    resources :surveys
+    resources :surveys do
+      get :preview, on: :member
+    end
     resources :events do
       member do
         patch :end_broadcast
@@ -197,7 +205,11 @@ namespace :admin do
         patch :update_cta
       end
     end
-    resources :billboards
+    resources :billboards do
+      get :audience_options, on: :collection
+      post :preview, on: :collection
+      get :preview, on: :member
+    end
     resources :billboard_campaigns, only: %i[index show new create edit update]
     resources :billboard_placement_area_configs, only: %i[index edit update]
     resources :html_variants, only: %i[index edit update new create show destroy]

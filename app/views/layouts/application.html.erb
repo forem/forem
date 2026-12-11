@@ -111,7 +111,6 @@
       <% end %>
       data-deployed-at="<%= j(ForemInstance.deployed_at) %>"
       data-latest-commit-id="<%= j(ForemInstance.latest_commit_id) %>"
-      data-ga-tracking="<%= j(Settings::General.ga_tracking_id) %>"
       data-cookie-banner-user-context="<%= j(Settings::General.cookie_banner_user_context) %>"
       data-cookie-banner-platform-context="<%= j(Settings::General.coolie_banner_platform_context) %>"
       data-algolia-id="<%= j(Settings::General.algolia_application_id) if feature_flag_enabled?(:algolia_frontend) %>"

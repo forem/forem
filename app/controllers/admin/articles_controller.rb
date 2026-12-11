@@ -11,7 +11,8 @@ module Admin
       published_at created_at updated_at crossposted_at featured approved
       email_digest_eligible video main_image main_image_background_hex_color
       score max_score baseline_score public_reactions_count comments_count
-      cached_tag_list co_author_ids hidden_billboard_locations marked_as_spam_at
+      page_views_count article_notices_count cached_tag_list co_author_ids
+      hidden_billboard_locations marked_as_spam_at
     ].freeze
     USER_NOTES_CACHE_EXPIRY = 4.hours
     USER_NOTES_PREVIEW_LIMIT = 3
@@ -62,12 +63,8 @@ module Admin
 
     def show
       @article = Article.select(*ADMIN_ARTICLE_COLUMNS).find(params[:id])
-      preload_article_item_associations([@article])
-      preload_user_notes_summaries([@article])
-      preload_privileged_reaction_counts([@article.id])
-
-      @current_tab = params[:tab] == "quality_reactions" ? "quality_reactions" : "flags"
-      load_show_tab_reactions
+      load_show_details
+      load_site_notices
     end
 
     def update
@@ -80,6 +77,69 @@ module Admin
       end
 
       redirect_to admin_article_path(article.id)
+    end
+
+    def create_site_notice
+      saved = with_locked_article_for_site_notice do
+        @new_site_notice = @article.article_notices.build(owner: nil)
+        authorize @new_site_notice, :create?
+        @new_site_notice.assign_attributes(site_notice_params)
+        next false unless @new_site_notice.save
+
+        log_site_notice("create_site_notice", @new_site_notice.id)
+        true
+      end
+
+      if saved
+        redirect_to admin_article_path(@article.id, anchor: "site-notice-admin"),
+                    status: :see_other, flash: { success: I18n.t("views.admin.site_notice_admin.saved") }
+      else
+        load_show_details
+        @can_manage_site_notices = true
+        @site_notices = @article.article_notices.site_owned.display_order.to_a
+        render :show, status: :unprocessable_entity
+      end
+    end
+
+    def update_site_notice
+      saved = with_locked_article_for_site_notice do
+        authorize @article, :manage_site_notice?
+        @site_notice = @article.article_notices.find(params[:notice_id])
+        authorize @site_notice, :update?
+        next false unless @site_notice.update(site_notice_params)
+
+        log_site_notice("update_site_notice", @site_notice.id) if @site_notice.saved_changes?
+        true
+      end
+
+      if saved
+        redirect_to admin_article_path(@article.id, anchor: "site-notice-admin"),
+                    status: :see_other, flash: { success: I18n.t("views.admin.site_notice_admin.saved") }
+      else
+        load_show_details
+        @can_manage_site_notices = true
+        @site_notices = @article.article_notices.site_owned.display_order.map do |notice|
+          notice.id == @site_notice.id ? @site_notice : notice
+        end
+        @new_site_notice = ArticleNotice.new(placement: "body")
+        render :show, status: :unprocessable_entity
+      end
+    end
+
+    def remove_site_notice
+      with_locked_article_for_site_notice do
+        notice = @article.article_notices.find_by(id: params[:notice_id])
+        if notice
+          authorize notice, :destroy?
+          notice.destroy!
+          log_site_notice("remove_site_notice", notice.id)
+        else
+          authorize @article.article_notices.build, :destroy?
+        end
+      end
+
+      redirect_to admin_article_path(@article.id, anchor: "site-notice-admin"),
+                  status: :see_other, flash: { success: I18n.t("views.admin.site_notice_admin.removed") }
     end
 
     def unpin
@@ -126,6 +186,46 @@ module Admin
     end
 
     private
+
+    def with_locked_article_for_site_notice
+      Article.transaction do
+        @article = Article.lock.find(params[:id])
+        yield
+      end
+    end
+
+    def site_notice_params
+      params.expect(article_notice: %i[body_markdown placement])
+    end
+
+    def log_site_notice(action, notice_id)
+      Audit::Logger.log(
+        :moderator,
+        current_user,
+        { "action" => action, "article_id" => @article.id, "article_notice_id" => notice_id },
+      )
+    end
+
+    def load_site_notices
+      @can_manage_site_notices = policy(@article).manage_site_notice?
+      return unless current_user&.any_admin? && !current_user.spam_or_suspended?
+
+      @site_notices = if @article.article_notices_count.positive?
+                        @article.article_notices.site_owned.display_order.to_a
+                      else
+                        []
+                      end
+      @new_site_notice = ArticleNotice.new(placement: "body") if @can_manage_site_notices
+    end
+
+    def load_show_details
+      preload_article_item_associations([@article])
+      preload_user_notes_summaries([@article])
+      preload_privileged_reaction_counts([@article.id])
+
+      @current_tab = params[:tab] == "quality_reactions" ? "quality_reactions" : "flags"
+      load_show_tab_reactions
+    end
 
     def articles_top(months_ago)
       Article.published.from_subforem

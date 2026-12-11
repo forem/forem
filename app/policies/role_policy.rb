@@ -12,6 +12,6 @@ class RolePolicy < ApplicationPolicy
 
   def super_admin_only_resource_admin?
     record.single_resource_admin? &&
-      Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(record.resource_type)
+      Constants::Role::SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES.include?(record.resource_type)
   end
 end

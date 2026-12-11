@@ -1,6 +1,11 @@
 fr:
   admin:
     surveys:
+      draft:
+        label: Brouillon
+        launch: Lancer le sondage
+        preview: Prévisualiser le brouillon
+        preview_hint: Cette prévisualisation n’enregistre aucune réponse.
       index:
         title: Gérer les sondages
         create: Créer un nouveau sondage

@@ -73,6 +73,7 @@ class PollTextResponsesController < ApplicationController
   end
 
   def set_poll
-    @poll = Poll.find(params[:poll_id])
+    @poll = Poll.find_by(id: params[:poll_id])
+    head :not_found if !@poll || @poll.survey&.draft?
   end
 end

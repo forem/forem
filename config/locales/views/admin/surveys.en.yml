@@ -1,6 +1,11 @@
 en:
   admin:
     surveys:
+      draft:
+        label: Draft
+        launch: Launch survey
+        preview: Preview draft
+        preview_hint: This preview does not record responses.
       index:
         title: Manage Surveys
         create: Create New Survey
