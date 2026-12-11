@@ -241,8 +241,16 @@ module ApplicationHelper
     org&.bg_color_hex ? org.bg_color_hex : "#ffffff"
   end
 
+  def org_accent_on_white(color)
+    color = color.gsub(/[[:xdigit:]]/) { |digit| digit * 2 } if color.length == 4
+    return color unless Color::Accessibility.new(color).low_contrast?
+
+    # Even white becomes #737373 at 45% brightness, which clears 4.5:1 on white.
+    Color::CompareHex.new([color]).brightness(0.45)
+  end
+
   def org_brand_style(user)
-    hex = Color::CompareHex.new([user_colors(user)[:bg]])
+    hex = Color::CompareHex.new([org_accent_on_white(user_colors(user)[:bg])])
     "--accent-brand: #{hex.brightness(1)}; " \
     "--accent-brand-darker: #{hex.brightness(0.8)}; " \
     "--accent-brand-lighter: #{hex.brightness(1.35)}; " \
