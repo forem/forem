@@ -48,11 +48,7 @@ module Users
     private
 
     def first_available_from(list)
-      list.detect do |username|
-        ReservedWords.all.exclude?(username) &&
-          !username_exists?(username) &&
-          !BanishedUser.exists?(username: username)
-      end
+      list.detect { |username| ReservedWords.all.exclude?(username) && !username_exists?(username) }
     end
 
     def username_exists?(username)

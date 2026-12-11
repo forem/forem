@@ -1176,10 +1176,10 @@ RSpec.describe User do
         new_user = user_from_authorization_service(provider_name)
 
         case provider_name
-        when :apple
-          expect(new_user.username).to match(/invalidusername_\w+/)
-        when :facebook, :google_oauth2
+        when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
         when :mlh
           expect(new_user.username).to eq("mlh")
         else

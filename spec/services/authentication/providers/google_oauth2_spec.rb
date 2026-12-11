@@ -36,15 +36,13 @@ RSpec.describe Authentication::Providers::GoogleOauth2, type: :service do
     end
 
     context "when name candidates are already taken" do
-      let(:email) { "ada.math@example.com" }
-
-      it "falls back to the email local-part" do
+      it "appends a short numeric suffix without leaking the email local-part" do
         create(:user, username: "ada_lovelace")
         create(:user, username: "adalovelace")
 
         user_data = provider.new_user_data
 
-        expect(user_data[:username]).to eq("adamath")
+        expect(user_data[:username]).to match(/\Aada_lovelace_\d+\z/)
       end
     end
 
@@ -52,10 +50,11 @@ RSpec.describe Authentication::Providers::GoogleOauth2, type: :service do
       let(:name) { "山田 太郎" }
       let(:email) { "taro.yamada@example.com" }
 
-      it "falls back to the email local-part" do
+      it "falls back to a random handle without leaking the email local-part" do
         user_data = provider.new_user_data
 
-        expect(user_data[:username]).to eq("taroyamada")
+        expect(user_data[:username]).to match(/\A[a-z]{12}\z/)
+        expect(user_data[:username]).not_to include("taro")
       end
     end
   end
