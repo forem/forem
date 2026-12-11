@@ -29,8 +29,8 @@ RSpec.describe BillboardEventRollup, type: :service do
     end.not_to raise_error
 
     expect(BillboardEvent.connection).to have_received(:execute)
-      .with("SET LOCAL statement_timeout = '#{BillboardEventRollup::STATEMENT_TIMEOUT}s'").twice
-    expect(BillboardEvent.connection).to have_received(:execute).with("RESET statement_timeout").thrice
+      .with("SET LOCAL statement_timeout = '#{BillboardEventRollup::STATEMENT_TIMEOUT}s'").once
+    expect(BillboardEvent.connection).to have_received(:execute).with("RESET statement_timeout").once
   end
 
   it "fails if new attributes would be lost" do
@@ -145,6 +145,43 @@ RSpec.describe BillboardEventRollup, type: :service do
     results = BillboardEvent.where(created_at: Date.current.all_day)
     expect(results.count).to eq(1)
     expect(results.first.seconds_visible).to eq(60)
+  end
+
+  it "compacts repeat signups by the same user without failing conversion validations" do
+    override_timestamps do
+      # Saved without validations: the second signup by a user would fail them, as the compacted row used to.
+      2.times do
+        build(:billboard_event, category: "signup", billboard: billboard1, user_id: user1.id,
+                                created_at: Date.current - 2, updated_at: Date.current).save!(validate: false)
+      end
+    end
+
+    expect(described_class.rollup(Date.current - 2)).to eq(1)
+    results = BillboardEvent.where(created_at: days_ago_as_range(2))
+    expect(results.pluck(:category, :user_id, :counts_for)).to eq([["signup", user1.id, 2]])
+  end
+
+  it "only compacts rows the given relation selects" do
+    create_list(:billboard_event, 2, category: "impression", billboard: billboard1, user_id: nil)
+    clicks = create_list(:billboard_event, 2, category: "click", billboard: billboard1, user_id: nil)
+
+    described_class.rollup(Date.current, relation: BillboardEvent.impressions)
+
+    expect(BillboardEvent.impressions.pluck(:counts_for)).to eq([2])
+    expect(BillboardEvent.clicks.ids).to match_array(clicks.map(&:id))
+  end
+
+  it "keeps the earliest created_at on the compacted row" do
+    override_timestamps do
+      create(:billboard_event, billboard: billboard1, user_id: nil, created_at: (Date.current - 2).noon,
+                               updated_at: Date.current)
+      create(:billboard_event, billboard: billboard1, user_id: nil, created_at: (Date.current - 2).midnight,
+                               updated_at: Date.current)
+    end
+
+    described_class.rollup(Date.current - 2)
+    expect(BillboardEvent.where(created_at: days_ago_as_range(2)).pluck(:created_at))
+      .to eq([(Date.current - 2).midnight.in_time_zone])
   end
 
   it "does not split compacted groups by user_agent and discards user_agent on rolled up record" do
