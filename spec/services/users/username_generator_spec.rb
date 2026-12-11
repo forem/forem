@@ -30,6 +30,11 @@ RSpec.describe Users::UsernameGenerator, type: :service do
     expect(result_from(["user.name"])).to eq("username")
   end
 
+  it "truncates usernames exceeding USERNAME_MAX_LENGTH" do
+    long_name = "a" * (User::USERNAME_MAX_LENGTH + 10)
+    expect(result_from([long_name]).length).to eq(User::USERNAME_MAX_LENGTH)
+  end
+
   it "ignores usernames that normalize to fewer than 2 characters" do
     expect(result_from(["a", "-", ".a.", " a "])).to match(%([a-z]+{12}))
   end

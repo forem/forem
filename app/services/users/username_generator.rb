@@ -28,8 +28,9 @@ module Users
 
     def normalized_usernames
       @normalized_usernames ||= filtered_usernames
-                                .map { |s| s.downcase.gsub(/[^0-9a-z_]/i, "").delete(" ") }
+                                .map { |s| s.downcase.gsub(/[^0-9a-z_]/i, "").delete(" ")[0, User::USERNAME_MAX_LENGTH] }
                                 .select { |s| s.length >= 2 }
+                                .uniq
     end
 
     def filtered_usernames
@@ -57,7 +58,11 @@ module Users
     def suffixed_usernames
       return [] unless filtered_usernames.any?
 
-      normalized_usernames.map { |stem| [stem, rand(100)].join("_") }
+      normalized_usernames.map do |stem|
+        suffix = rand(100).to_s
+        max_stem_length = User::USERNAME_MAX_LENGTH - suffix.length - 1
+        [stem[0, max_stem_length], suffix].join("_")
+      end
     end
   end
 end
