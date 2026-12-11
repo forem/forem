@@ -19,8 +19,17 @@ module SubPermissions
     "directory_featured" => "update_featured"
   }.freeze
 
+  PAGE_MANAGEMENT_FIELDS = {
+    "org_readme" => "enable_readme",
+    "bg_color_hex" => "update_branding",
+    "text_color_hex" => "update_branding",
+    "cover_image" => "update_branding",
+    "header_cta" => "update_branding"
+  }.freeze
+
   CLAUSES = {
     "AudienceSegment" => %w[manage_own_drafts].freeze,
+    "OrganizationPageManagement" => PAGE_MANAGEMENT_FIELDS.values.uniq.freeze,
     "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
     "Billboard" => %w[approve publish modify_approved].freeze,
     "Survey" => %w[manage_own_drafts].freeze,
