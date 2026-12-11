@@ -31,6 +31,7 @@ module Authentication
         {
           email: info.email,
           apple_username: user_nickname,
+          username: Users::UsernameGenerator.call(username_candidates, skip_banished: true),
           name: name,
           profile_image: Images::ProfileImageGenerator.call
         }
@@ -73,6 +74,11 @@ module Authentication
       end
 
       protected
+
+      def username_candidates
+        name_stem = [info.first_name, info.last_name].compact_blank.join("_")
+        [name_stem, name_stem.delete("_")].reject(&:blank?).uniq
+      end
 
       def cleanup_payload(auth_payload)
         auth_payload

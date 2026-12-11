@@ -24,6 +24,7 @@ module Authentication
         {
           name: info.name,
           email: info.email || "",
+          username: Users::UsernameGenerator.call(username_candidates, skip_banished: true),
           remote_profile_image_url: Images::SafeRemoteProfileImageUrl.call(@info.image),
           google_oauth2_username: user_nickname || (0...8).map { rand(65..90).chr }.join
         }
@@ -46,6 +47,11 @@ module Authentication
       end
 
       protected
+
+      def username_candidates
+        name_stem = info.name.to_s.strip.gsub(/\s+/, "_")
+        [name_stem, name_stem.delete("_")].reject(&:blank?).uniq
+      end
 
       def cleanup_payload(auth_payload)
         auth_payload

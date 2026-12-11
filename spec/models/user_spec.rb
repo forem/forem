@@ -1152,9 +1152,11 @@ RSpec.describe User do
 
         case provider_name
         when :apple
-          expect(new_user.username).to match(/valid_username_\w+/)
-        when :facebook, :google_oauth2
+          expect(new_user.username).to match(/\Avalid_username_[a-z]+\z/)
+        when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
         when :mlh
           expect(new_user.username).to eq("mlh")
         else
@@ -1177,9 +1179,11 @@ RSpec.describe User do
 
         case provider_name
         when :apple
-          expect(new_user.username).to match(/invalidusername_\w+/)
-        when :facebook, :google_oauth2
+          expect(new_user.username).to match(/\Ainvalidusername_[a-z]+\z/)
+        when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
         when :mlh
           expect(new_user.username).to eq("mlh")
         else

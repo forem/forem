@@ -905,7 +905,8 @@ class User < ApplicationRecord
   end
 
   def non_banished_username
-    errors.add(:username, I18n.t("models.user.has_been_banished")) if BanishedUser.exists?(username: username)
+    candidates = ([username] + auth_provider_usernames).compact_blank.map(&:downcase).uniq
+    errors.add(:username, I18n.t("models.user.has_been_banished")) if BanishedUser.exists?(username: candidates)
   end
 
   def subscribe_to_mailchimp_newsletter
