@@ -2,6 +2,20 @@ fr:
   views:
     admin:
       billboards:
+        audience:
+          label: "Utilisateurs du segment :"
+          all: "Aucun filtre d’audience"
+          explanation: "Une audience sélectionnée limite la diffusion à ses membres connectés, même avec « Tous les utilisateurs ». Les visiteurs déconnectés ne sont jamais inclus."
+          option:
+            one: "%{name} (%{size} membre)"
+            other: "%{name} (%{size} membres)"
+          automatic: "Segments automatiques"
+          approved: "Audiences manuelles approuvées"
+          filter: "Rechercher d’autres audiences approuvées par le début de leur nom"
+          search: "Rechercher"
+          results: "Choisissez une audience dans la liste ci-dessus ou affinez votre recherche."
+          empty: "Aucune audience approuvée ne correspond à votre recherche."
+          error: "Impossible de rechercher les audiences. Réessayez."
         title: Encarts promotionnels
         subtitle: Gérez les encarts, le ciblage, les limites de diffusion et les performances en direct.
         new: Nouvel encart

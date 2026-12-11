@@ -3,55 +3,10 @@ class BillboardEventRollup
   ATTRIBUTES_DESTROYED = %i[id counts_for updated_at article_id geolocation seconds_visible user_agent].freeze
   STATEMENT_TIMEOUT = ENV.fetch("STATEMENT_TIMEOUT_BULK_DELETE", 10_000).to_i.seconds / 1_000.to_f
 
-  class EventAggregator
-    Compact = Struct.new(:events, :user_id, :display_ad_id, :category, :context_type) do
-      def to_h
-        {
-          user_id: user_id,
-          display_ad_id: display_ad_id,
-          category: category,
-          context_type: context_type,
-          counts_for: events.sum(&:counts_for),
-          seconds_visible: events.sum(&:seconds_visible),
-          created_at: events.first.created_at
-        }
-      end
-    end
-
-    def initialize
-      @aggregator = Hash.new do |level1, user_id|
-        level1[user_id] = Hash.new do |level2, display_ad_id|
-          level2[display_ad_id] = Hash.new do |level3, category|
-            level3[category] = Hash.new do |level4, context_type|
-              level4[context_type] = []
-            end
-          end
-        end
-      end
-    end
-
-    def <<(event)
-      @aggregator[event.user_id][event.display_ad_id][event.category][event.context_type] << event
-    end
-
-    def each
-      @aggregator.each_pair do |user_id, grouped_by_user|
-        grouped_by_user.each_pair do |display_ad_id, grouped_by_display_ad|
-          grouped_by_display_ad.each_pair do |category, grouped_by_category|
-            grouped_by_category.each_pair do |context_type, events|
-              next unless events.size > 1
-
-              yield Compact.new(events, user_id, display_ad_id, category, context_type)
-            end
-          end
-        end
-      end
-    end
-
-    private
-
-    attr_reader :aggregator
-  end
+  # Merges each billboard's same-day events that share user, category and context into one row,
+  # entirely in Postgres: loading a busy billboard's day into Ruby exhausted worker memory.
+  # Events with no match keep their row. No model validations run: this compacts existing rows.
+  GROUP_COLUMNS = %i[user_id display_ad_id category context_type].freeze
 
   def self.rollup(date, relation: BillboardEvent)
     new(relation: relation).rollup(date)
@@ -63,52 +18,40 @@ class BillboardEventRollup
 
   attr_reader :relation
 
-  def rollup(date, batch_size: 1000)
-    created = []
+  # @return [Integer] the number of compacted rows created
+  def rollup(date)
+    day = date.all_day
     # Set statement_timeout for the initial query and then reset it
     relation.connection.execute("SET statement_timeout = '#{STATEMENT_TIMEOUT}s'")
-    display_ad_ids = relation.where(created_at: date.all_day).distinct.pluck(:display_ad_id)
+    display_ad_ids = relation.where(created_at: day).distinct.pluck(:display_ad_id)
     relation.connection.execute("RESET statement_timeout")
-  
-    display_ad_ids.each do |display_ad_id|
-      aggregator = EventAggregator.new
-  
+
+    display_ad_ids.sum do |display_ad_id|
       # Each billboard is processed in its own transaction
       relation.transaction(requires_new: true) do
+        # SET LOCAL ends with the transaction, so no RESET (which would fail in an aborted one).
         relation.connection.execute("SET LOCAL statement_timeout = '#{STATEMENT_TIMEOUT}s'")
-  
-        relation.where(display_ad_id: display_ad_id, created_at: date.all_day).in_batches(of: batch_size) do |batch|
-          batch.each do |event|
-            aggregator << event
-          end
-        end
-  
-        aggregator.each do |compacted_events|
-          created << compact_records(compacted_events)
-        end
-      ensure
-        relation.connection.execute("RESET statement_timeout")
+        relation.connection.exec_update(rollup_sql(display_ad_id, day), "#{self.class.name} Rollup")
       end
     end
-  
-    created
   end
 
   private
 
-  def compact_records(compacted)
-    result = nil
+  # Groups only rows the relation selects, and deletes only the rows it grouped.
+  def rollup_sql(display_ad_id, day)
+    grouped = relation.unscope(:order).where(display_ad_id: display_ad_id, created_at: day)
+      .group(*GROUP_COLUMNS).having("count(*) > 1")
+      .select(*GROUP_COLUMNS, "array_agg(id) AS ids", "sum(counts_for) AS counts_for",
+              "sum(seconds_visible) AS seconds_visible", "min(created_at) AS created_at")
+    table = relation.quoted_table_name
+    columns = [*GROUP_COLUMNS, :counts_for, :seconds_visible, :created_at].join(", ")
 
-    relation.transaction do
-      relation.connection.execute("SET LOCAL statement_timeout = '#{STATEMENT_TIMEOUT}s'")
-
-      result = relation.create!(compacted.to_h)
-
-      relation.where(id: compacted.events.map(&:id)).delete_all
-    ensure
-      relation.connection.execute("RESET statement_timeout")
-    end
-
-    result
+    <<~SQL.squish
+      WITH grouped AS (#{grouped.to_sql}),
+      deleted AS (DELETE FROM #{table} WHERE id IN (SELECT unnest(ids) FROM grouped))
+      INSERT INTO #{table} (#{columns}, updated_at)
+      SELECT #{columns}, #{relation.connection.quote(Time.current)} FROM grouped
+    SQL
   end
 end

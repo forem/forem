@@ -1,0 +1,36 @@
+fr:
+  views:
+    admin:
+      audience_segments:
+        own_drafts: Mes brouillons d’audience
+        no_drafts: Vous n’avez aucun brouillon d’audience.
+        editor_description: Préparez ce brouillon pour sa vérification par l’équipe. Vous pouvez modifier ses membres jusqu’à son approbation. La liste des membres ne s’affiche pas ici.
+        draft_name: Nom du brouillon
+        save_name: Enregistrer le nom
+        membership: Modifier les membres
+        batch_help: Saisissez jusqu’à %{count} noms d’utilisateur ou identifiants à la fois, séparés par des virgules ou des espaces. Utilisez l’API pour les lots plus importants.
+        add_members_label: Membres à ajouter
+        remove_members_label: Membres à retirer
+        add_members: Ajouter les membres
+        remove_members: Retirer les membres
+        new_draft: Nouveau brouillon d’audience
+        create_draft: Créer le brouillon
+        draft_author: "Auteur du brouillon : @%{username}"
+        draft_notice: Un brouillon ne peut servir au ciblage des e-mails ou des panneaux publicitaires qu’après approbation de la liste des membres.
+        initial_members: Créez d’abord le brouillon, puis ajoutez les membres par lots avec l’API des segments.
+        back: Tous les segments d’audience
+        review_description: Actualisez cette page après toute modification des membres via l’API afin d’obtenir un jeton d’approbation à jour. Gardez-la ouverte pendant que vous vérifiez les membres avec l’API et n’approuvez l’audience que lorsque son nom et la liste de ses membres sont définitifs.
+        approved_description: Cette audience est approuvée pour les e-mails et les panneaux publicitaires. Son nom et la liste de ses membres ne peuvent plus être modifiés.
+        read_api: "Consultez les membres page par page avec une clé autorisée pour l’API Forem v1 et l’en-tête Accept: application/vnd.forem.api-v1+json."
+        prepare: Ajouter ou retirer des membres avec l’API
+        write_api: Envoyez les identifiants user_ids par petits lots à l’endpoint approprié. Pour supprimer un brouillon, retirez d’abord tous ses membres.
+        approve: Approuver l’audience
+        edit_name: Modifier le nom
+        delete_empty: Supprimer le brouillon vide
+        compose_email: Rédiger un e-mail
+        states:
+          draft: Brouillon
+          approved: Approuvé
+        member_count:
+          one: "%{total} membre"
+          other: "%{total} membres"

@@ -13,7 +13,7 @@ module BillboardHelper
   end
 
   def automatic_audience_segments_options_array
-    AudienceSegment.not_manual.pluck(:id, :type_of)
+    AudienceSegment.targetable.not_manual.pluck(:id, :type_of)
       .map { |(id, type)| [AudienceSegment.human_readable_description_for(type), id] }
   end
 
@@ -21,8 +21,22 @@ module BillboardHelper
     segment = billboard.audience_segment
     # This should never happen
     raise ArgumentError, "Billboard must have a target audience segment to build option for" if segment.blank?
+    return [] if segment.draft?
 
     [[AudienceSegment.human_readable_description_for(segment.type_of), segment.id]]
+  end
+
+  def billboard_audience_options(billboard, approved_options)
+    selected = billboard.audience_segment_id
+    approved_list = Array(approved_options)
+    groups = [[t("views.admin.billboards.audience.automatic"), automatic_audience_segments_options_array]]
+    if approved_list.any?
+      groups << [t("views.admin.billboards.audience.approved"), approved_list, { id: "approved-audience-options" }]
+    end
+    options = grouped_options_for_select(groups, selected)
+    return options if billboard.targetable_audience?
+
+    options_for_select([[t("models.audience_segment.unavailable_for_targeting"), selected]], selected) + options
   end
 
   # Determines whether the area provided as a parameter is a targeted tag placement on the feed

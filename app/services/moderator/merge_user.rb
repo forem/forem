@@ -60,6 +60,8 @@ module Moderator
       @duplicate_comment_keys = []
       @duplicate_comment_paths = []
       @duplicate_comment_commentables = Set.new
+      @merged_article_notice_keys = []
+      @merged_article_notice_paths = []
     end
 
     # The merged-away account is deleted in the background, so it's locked
@@ -259,6 +261,7 @@ module Moderator
       merge_comments if @delete_user.comments.exists?
       merge_reactions if @delete_user.reactions.exists?
       merge_articles if @delete_user.articles.exists?
+      merge_article_notices if @delete_user.article_notices.exists?
     end
 
     def merge_reactions
@@ -537,9 +540,13 @@ module Moderator
         Reactions::UpdateRelevantScoresWorker.perform_async(reaction_id)
       end
 
+      delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
+      if @merged_article_notice_keys.any?
+        EdgeCache::PurgeByKeyWorker.perform_in(delay, @merged_article_notice_keys, @merged_article_notice_paths)
+      end
+
       return if @duplicate_comment_keys.empty?
 
-      delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
       EdgeCache::PurgeByKeyWorker.perform_in(delay, @duplicate_comment_keys, @duplicate_comment_paths)
       @duplicate_comment_commentables.each do |commentable_type, commentable_id|
         Comments::BustCommentableCacheWorker.perform_in(delay, commentable_type, commentable_id)
@@ -550,6 +557,16 @@ module Moderator
       resolve_conflicting_article_slugs
       @delete_user.articles.update_all(user_id: @keep_user.id)
       @keep_user.update_column(:articles_count, @keep_user.articles.count)
+    end
+
+    def merge_article_notices
+      affected_article_ids = @delete_user.article_notices.distinct.pluck(:article_id)
+      Article.where(id: affected_article_ids).select(:id, :path).find_each do |article|
+        @merged_article_notice_keys << article.record_key
+        @merged_article_notice_paths << article.path
+        @merged_article_notice_paths << "#{article.path}/comments"
+      end
+      @delete_user.article_notices.update_all(owner_id: @keep_user.id)
     end
 
     def resolve_conflicting_article_slugs

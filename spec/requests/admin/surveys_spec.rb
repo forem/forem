@@ -8,6 +8,51 @@ RSpec.describe "Admin::Surveys", type: :request do
     login_as admin
   end
 
+  describe "draft preview" do
+    let(:survey) { create(:survey, draft: true) }
+
+    before { FeatureFlag.enable(:survey_drafts) }
+
+    it "creates a draft regardless of the submitted draft or active value" do
+      post admin_surveys_path, params: { survey: { title: "New draft", draft: false, active: true } }
+
+      expect(response).to redirect_to(admin_surveys_path)
+      expect(Survey.find_by!(title: "New draft")).to have_attributes(draft: true, active: false)
+    end
+
+    it "renders draft questions without an interactive form or cacheable response" do
+      create(:poll, survey: survey, prompt_markdown: "How is this draft?")
+      get preview_admin_survey_path(survey)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
+      expect(response.headers.fetch("Surrogate-Control")).to eq("no-store")
+      expect(response.body).to include("How is this draft?", "<fieldset disabled")
+    end
+
+    it "renders drafts with the ghost badge on the index page" do
+      survey
+      get admin_surveys_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("crayons-badge--ghost")
+    end
+
+    it "does not preview a previously launched survey" do
+      survey.update!(active: true)
+      survey.update!(active: false)
+
+      expect { get preview_admin_survey_path(survey) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    it "does not let an admin of a different resource preview survey drafts" do
+      other_admin = create(:user, :single_resource_admin, resource: Article)
+      login_as(other_admin)
+
+      expect { get preview_admin_survey_path(survey) }.to raise_error(Pundit::NotAuthorizedError)
+    end
+  end
+
   describe "GET /admin/content_manager/surveys" do
     context "when logged in as a super admin" do
       it "renders the index page" do

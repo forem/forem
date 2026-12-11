@@ -183,7 +183,12 @@ module Middlewares
       throttle_minutes = (
         ApplicationConfig["BILLBOARD_EVENT_THROTTLE_TIME"] || BillboardEventsController::THROTTLE_TIME
       ).to_i
-      ThrottledCall.perform("billboards_data_update-#{raw_billboard_id}", throttle_for: throttle_minutes.minutes) do
+      throttle_for = throttle_minutes.minutes
+      ThrottledCall.perform(
+        "billboards_data_update-#{raw_billboard_id}",
+        throttle_for: throttle_for,
+        memory_expires_in: [throttle_for, 1.minute].min,
+      ) do
         Billboards::DataUpdateWorker.perform_async(raw_billboard_id)
       end
     end
@@ -272,16 +277,35 @@ module Middlewares
         user_id = resolve_user_id(env, GaEventsController)
         skip_session_commit!(env)
         base_app_url = resolve_app_url(env)
-        event_hash = parse_ga_event_payload(raw_post, base_app_url, user_id)
-        return head_response(400) if event_hash == :invalid
+        raw_fields = parse_ga_event_payload(raw_post, base_app_url, user_id)
+        return head_response(400) if raw_fields == :invalid
 
-        client_id = generate_anonymous_client_id(req)
-        Ga::TrackEventWorker.perform_async(client_id, event_hash)
+        enqueue_ga_fallback_event(req, env, raw_fields, base_app_url, user_id)
       else
         skip_session_commit!(env)
       end
 
       [200, { "Content-Type" => "text/plain; charset=utf-8" }, [""]]
+    end
+
+    def enqueue_ga_fallback_event(req, env, raw_fields, base_app_url, user_id)
+      request_ua = env["HTTP_USER_AGENT"]
+      return if Ga::FallbackPayload.bot_user_agent?(raw_fields["user_agent"].presence || request_ua)
+
+      cookies = req.cookie_jar
+      client_id = Ga::FallbackPayload.resolve_client_id(cookies)
+      session_id = Ga::FallbackPayload.resolve_session_id(cookies)
+      geo_header = env["HTTP_X_CLIENT_GEO"].presence || env["HTTP_X_CACHEABLE_CLIENT_GEO"].presence
+      event_hash, options = Ga::FallbackPayload.build(
+        raw_fields: raw_fields,
+        session_id: session_id,
+        base_app_url: base_app_url,
+        user_id: user_id,
+        request_user_agent: request_ua,
+        geo_header: geo_header,
+        subforem_id: RequestStore.store[:subforem_id],
+      )
+      Ga::TrackEventWorker.perform_async(client_id, event_hash, options)
     end
 
     def parse_ga_event_payload(raw_post, base_app_url, user_id)
@@ -300,10 +324,7 @@ module Middlewares
         "user_language" => json["user_language"],
         "referrer" => referrer.is_a?(String) && !referrer.start_with?(base_app_url) ? referrer : nil,
         "user_agent" => json["user_agent"],
-        "viewport_size" => json["viewport_size"],
-        "screen_resolution" => json["screen_resolution"],
-        "document_encoding" => json["document_encoding"],
-        "data_source" => "web"
+        "screen_resolution" => json["screen_resolution"]
       }
     rescue JSON::ParserError
       :invalid
@@ -315,19 +336,6 @@ module Middlewares
       URL.url(nil, domain)
     rescue StandardError
       URL.url(nil, RequestStore.store[:subforem_domain])
-    end
-
-    def generate_anonymous_client_id(req)
-      cookies = req.cookie_jar
-      client_id = cookies[:client_id] || "#{scrambled_ip(req)[0..12]}.#{SecureRandom.uuid}"
-      cookies[:client_id] = { value: client_id, expires: 1.year.from_now }
-      client_id
-    end
-
-    def scrambled_ip(req)
-      daily_key = Rails.cache.fetch("daily_random_key", expires_in: 48.hours) { SecureRandom.random_bytes(32) }
-      crypt = ActiveSupport::MessageEncryptor.new(daily_key)
-      crypt.encrypt_and_sign(req.env["HTTP_FASTLY_CLIENT_IP"] || req.remote_ip)
     end
 
     def handle_feed_events_create(env)

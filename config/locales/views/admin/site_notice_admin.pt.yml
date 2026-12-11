@@ -1,0 +1,22 @@
+pt:
+  views:
+    admin:
+      site_notice_admin:
+        title: Avisos do site
+        description: Adicione avisos do site sem alterar a publicação nem encerrar a discussão.
+        add_heading: Adicionar aviso do site
+        edit_heading: Editar aviso do site
+        created_at: "Adicionado em %{date}"
+        message: Aviso (Markdown, obrigatório)
+        message_help: Aceita Markdown (links, ênfase, código em linha, listas), com até 300 caracteres. Imagens e incorporações não são permitidas.
+        placement: Local de exibição (obrigatório)
+        placements:
+          body: Antes do corpo da publicação
+          discussion: Acima da caixa de comentários
+        add: Adicionar aviso do site
+        save: Salvar aviso do site
+        save_error: Corrija os erros abaixo para salvar o aviso do site.
+        saved: Aviso do site salvo.
+        remove: Remover aviso do site
+        remove_confirm: Remover este aviso do site da publicação?
+        removed: Aviso do site removido.

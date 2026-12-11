@@ -1,81 +1,26 @@
 require "rails_helper"
 
+# Role access to tag edit/update (super admin vs. tag moderator vs. others) and the
+# super admin color-prefill path are covered in spec/requests/tags_spec.rb. This
+# spec keeps one end-to-end pass through the real edit form as a tag moderator.
 RSpec.describe "User updates a tag" do
-  let(:super_admin) { create(:user, :super_admin) }
-  let(:tag_moderator) { create(:user) }
-  let(:bg_color_hex) { "#000000" }
+  let(:tag_moderator) { create(:user, :without_profile, profile_image: nil) }
+  let(:uncolored_tag) { create(:tag) }
+  let(:colored_tag) { create(:tag, bg_color_hex: "#0000ff") }
 
-  describe "Update tag as a super_admin" do
-    let(:tag) { create(:tag) }
-
-    context "when no colors have been chosen for the tag" do
-      before do
-        sign_in super_admin
-        visit edit_tag_path(tag.name)
-      end
-
-      it "defaults to black and white upon update", :aggregate_failures do
-        click_button(I18n.t("views.tags.edit.form.submit"))
-
-        tag.reload
-
-        expect(tag.bg_color_hex).to eq(bg_color_hex)
-      end
-    end
-
-    context "when colors have already been chosen for the tag" do
-      let(:tag) { create(:tag, bg_color_hex: "#0000ff") }
-
-      before do
-        sign_in super_admin
-        visit edit_tag_path(tag.name)
-      end
-
-      it "remains the same color it was unless otherwise updated via the color picker", :aggregate_failures do
-        old_bg_color_hex = tag.bg_color_hex
-
-        click_button(I18n.t("views.tags.edit.form.submit"))
-
-        expect(tag.reload.bg_color_hex).to eq(old_bg_color_hex)
-      end
-    end
+  before do
+    tag_moderator.add_role(:tag_moderator, uncolored_tag)
+    tag_moderator.add_role(:tag_moderator, colored_tag)
+    sign_in tag_moderator
   end
 
-  describe "Update tag as a tag_moderator" do
-    let(:tag) { create(:tag) }
+  it "defaults uncolored tags to black and keeps existing colors on update", :aggregate_failures do
+    visit edit_tag_path(uncolored_tag.name)
+    click_on(I18n.t("views.tags.edit.form.submit"))
+    expect(uncolored_tag.reload.bg_color_hex).to eq("#000000")
 
-    context "when no colors have been chosen for the tag" do
-      before do
-        tag_moderator.add_role(:tag_moderator, tag)
-        sign_in tag_moderator
-        visit edit_tag_path(tag.name)
-      end
-
-      it "defaults to black and white upon update", :aggregate_failures do
-        click_button(I18n.t("views.tags.edit.form.submit"))
-
-        tag.reload
-
-        expect(tag.bg_color_hex).to eq(bg_color_hex)
-      end
-    end
-
-    context "when colors have already been chosen for the tag" do
-      let(:tag) { create(:tag, bg_color_hex: "#0000ff") }
-
-      before do
-        tag_moderator.add_role(:tag_moderator, tag)
-        sign_in tag_moderator
-        visit edit_tag_path(tag.name)
-      end
-
-      it "remains the same color it was unless otherwise updated via the color picker", :aggregate_failures do
-        old_bg_color_hex = tag.bg_color_hex
-
-        click_button(I18n.t("views.tags.edit.form.submit"))
-
-        expect(tag.reload.bg_color_hex).to eq(old_bg_color_hex)
-      end
-    end
+    visit edit_tag_path(colored_tag.name)
+    click_on(I18n.t("views.tags.edit.form.submit"))
+    expect(colored_tag.reload.bg_color_hex).to eq("#0000ff")
   end
 end
