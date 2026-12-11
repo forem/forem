@@ -24,7 +24,7 @@ module Authentication
         {
           name: info.name,
           email: info.email || "",
-          username: Users::UsernameGenerator.call(username_candidates),
+          username: Users::UsernameGenerator.call(username_candidates, skip_banished: true),
           remote_profile_image_url: Images::SafeRemoteProfileImageUrl.call(@info.image),
           google_oauth2_username: user_nickname || (0...8).map { rand(65..90).chr }.join
         }

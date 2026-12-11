@@ -35,6 +35,29 @@ RSpec.describe Users::UsernameGenerator, type: :service do
     expect(result_from([long_name]).length).to eq(User::USERNAME_MAX_LENGTH)
   end
 
+  it "keeps suffixed usernames within USERNAME_MAX_LENGTH on collision" do
+    long_name = "a" * User::USERNAME_MAX_LENGTH
+    detector = Object.new
+    detector.define_singleton_method(:exists?) { |name| name == long_name }
+
+    result = described_class.call([long_name], detector: detector)
+
+    expect(result).to match(/\Aa+_\d+\z/)
+    expect(result.length).to be <= User::USERNAME_MAX_LENGTH
+  end
+
+  it "rejects underscore-only candidates from multi-word non-ASCII names" do
+    expect(result_from(["山田_太郎_花子", "___"])).to match(/\A[a-z]{12}\z/)
+  end
+
+  it "skips banished usernames when skip_banished is true" do
+    create(:banished_user, username: "taken_by_spammer")
+
+    result = described_class.call(%w[taken_by_spammer clean_fallback], detector: does_not_exist, skip_banished: true)
+
+    expect(result).to eq("clean_fallback")
+  end
+
   it "ignores usernames that normalize to fewer than 2 characters" do
     expect(result_from(["a", "-", ".a.", " a "])).to match(%([a-z]+{12}))
   end

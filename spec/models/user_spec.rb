@@ -24,8 +24,7 @@ RSpec.describe User do
   def provider_username(service_name)
     auth_payload = OmniAuth.config.mock_auth[service_name]
     provider_class = Authentication::Providers.get!(auth_payload.provider)
-    provider = provider_class.new(auth_payload)
-    %i[apple google_oauth2].include?(service_name) ? provider.new_user_data[:username] : provider.user_nickname
+    provider_class.new(auth_payload).user_nickname
   end
 
   let(:user) { create(:user) }

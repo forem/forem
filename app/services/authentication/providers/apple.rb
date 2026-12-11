@@ -31,7 +31,7 @@ module Authentication
         {
           email: info.email,
           apple_username: user_nickname,
-          username: Users::UsernameGenerator.call(username_candidates),
+          username: Users::UsernameGenerator.call(username_candidates, skip_banished: true),
           name: name,
           profile_image: Images::ProfileImageGenerator.call
         }
