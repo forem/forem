@@ -83,4 +83,61 @@ RSpec.describe PageViewRollup, type: :service do
     expect(PageView.pluck(:article_id,
                           :counts_for_number_of_views)).to contain_exactly([article1.id, 2], [article2.id, 2])
   end
+
+  it "returns newly compacted records, is idempotent on reruns, and returns [] for empty dates" do
+    target_date = 2.days.ago
+    create(:page_view, article: article1, user: nil, created_at: target_date.change(hour: 4, min: 10))
+    create(:page_view, article: article1, user: nil, created_at: target_date.change(hour: 4, min: 20))
+
+    compacted = described_class.rollup(target_date)
+    expect(compacted.size).to eq(1)
+    expect(compacted.first).to be_a(PageView)
+    expect(compacted.first.counts_for_number_of_views).to eq(2)
+
+    expect(described_class.rollup(target_date)).to eq([])
+    expect(described_class.rollup(5.days.ago)).to eq([])
+  end
+
+  it "acquires a per-hour pg_advisory_xact_lock during rollup" do
+    target_date = 2.days.ago
+    expected_hour = target_date.to_datetime.beginning_of_day.change(hour: 0)
+    expected_key = Zlib.crc32("page_view_rollup:#{expected_hour.to_i}")
+
+    allow(PageView.connection).to receive(:execute).and_call_original
+
+    described_class.rollup(target_date)
+
+    expect(PageView.connection).to have_received(:execute)
+      .with("SELECT pg_advisory_xact_lock(#{expected_key})")
+  end
+
+  it "does not enqueue UpdateArticleActivityWorker during compaction" do
+    create(:page_view, article: article1, user: nil, created_at: 2.days.ago)
+    create(:page_view, article: article1, user: nil, created_at: 2.days.ago)
+    allow(Articles::UpdateArticleActivityWorker).to receive(:perform_async)
+
+    described_class.rollup(2.days.ago)
+
+    expect(Articles::UpdateArticleActivityWorker).not_to have_received(:perform_async)
+  end
+
+  it "deletes compacted source rows in bounded batches" do
+    stub_const("PageViewRollup::DELETE_BATCH_SIZE", 2)
+    target_hour = 2.days.ago.change(hour: 6, min: 15)
+    3.times { create(:page_view, article: article1, user: nil, created_at: target_hour) }
+    2.times { create(:page_view, article: article2, user: nil, created_at: target_hour) }
+
+    delete_queries = []
+    callback = lambda do |*, payload|
+      delete_queries << payload[:sql] if payload[:sql].start_with?('DELETE FROM "page_views"')
+    end
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      described_class.rollup(target_hour)
+    end
+
+    expect(delete_queries.size).to eq(3)
+    expect(PageView.pluck(:article_id, :counts_for_number_of_views))
+      .to contain_exactly([article1.id, 3], [article2.id, 2])
+  end
 end
