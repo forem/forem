@@ -450,7 +450,7 @@ RSpec.describe FeedEvent do
         create_event("extended_pageview", user2)
       end
 
-      it "calculates and updates the feed config counters with the 1.5x freshness boost in a single query",
+      it "calculates and updates the feed config counters with the 1.5x freshness boost",
          :aggregate_failures do
         # Distinct impression users: 2.
         # All articles were just published (< 12h old), so each receives 1.5x freshness multiplier.
@@ -463,9 +463,33 @@ RSpec.describe FeedEvent do
         end
         feed_config.reload
 
-        expect(queries.grep(/FROM "feed_events"/).size).to eq(1)
+        # One aggregate over impressions, one row read of engagement events.
+        expect(queries.grep(/FROM "feed_events"/).size).to eq(2)
         expect(feed_config.feed_success_score).to be_within(0.0001).of(expected_score)
         expect(feed_config.feed_impressions_count).to eq(2)
+      end
+    end
+
+    context "when impressions far outnumber engagement" do
+      it "never loads impression rows into Ruby", :aggregate_failures do
+        create_event("impression", user1)
+        create_event("impression", user1)
+        create_event("impression", user2)
+        create_event("click", user1)
+
+        plucked = []
+        allow(ForemNative).to receive(:aggregate_feed_config_counters).and_wrap_original do |method, rows, days|
+          plucked.concat(rows)
+          method.call(rows, days)
+        end
+
+        described_class.update_single_feed_config_counters(feed_config.id)
+        feed_config.reload
+
+        expect(plucked.count { |row| row.first == "impression" }).to eq(1)
+        expect(feed_config.feed_impressions_count).to eq(3)
+        expect(feed_config.feed_impression_users_count).to eq(2)
+        expect(feed_config.feed_success_score).to be_within(0.0001).of(1.5 / 2.0)
       end
     end
 
