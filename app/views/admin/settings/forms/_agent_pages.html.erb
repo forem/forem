@@ -35,6 +35,11 @@
         <legend class="crayons-subtitle-3 mb-2">Rollout Controls</legend>
 
         <div class="crayons-field crayons-field--checkbox">
+          <%= f.check_box :public_markdown_enabled, checked: Settings::General.public_markdown_enabled, class: "crayons-checkbox" %>
+          <%= f.label :public_markdown_enabled, t("lib.constants.settings.general.public_markdown_enabled.label") %>
+        </div>
+
+        <div class="crayons-field crayons-field--checkbox">
           <%= f.check_box :agent_pages_enabled, checked: Settings::General.agent_pages_enabled, class: "crayons-checkbox" %>
           <div class="mt-0">
             <%= admin_config_label :agent_pages_enabled, "Enable Agent Pages for selected User-Agents" %>

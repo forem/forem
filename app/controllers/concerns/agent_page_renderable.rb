@@ -1,7 +1,14 @@
 module AgentPageRenderable
   extend ActiveSupport::Concern
 
+  PUBLIC_CONTENT_PARAMS = %w[
+    page mode type_of q sort_by sort_direction start end month status category continuation feed_type timeframe tag
+  ].freeze
+  private_constant :PUBLIC_CONTENT_PARAMS
+
   included do
+    before_action :prepare_public_markdown
+    helper_method :public_markdown_alternate
     after_action :render_fallback_agent_page
   end
 
@@ -22,7 +29,71 @@ module AgentPageRenderable
   end
 
   def canonical_agent_url
-    "#{request.base_url}#{request.path}"
+    @public_agent_url || "#{request.base_url}#{request.path}"
+  end
+
+  def prepare_public_markdown
+    explicit = request.path_parameters[:format] == "md"
+    return if explicit && (agent_page_context.preview? || agent_page_context.fetcher?)
+
+    path = public_content_path
+    allowed = Settings::General.public_markdown_enabled && AgentPages::Config.path_allowed?(path)
+    if allowed && public_markdown_candidate?
+      offer_public_markdown(path, explicit: explicit)
+    elsif explicit && !agent_page_request?
+      if allowed && user_signed_in? && request.query_parameters.empty?
+        redirect_to "#{request.base_url}#{path}"
+      else
+        head :not_found
+      end
+    end
+  end
+
+  def offer_public_markdown(path, explicit:)
+    filters = public_markdown_filters.to_query
+    query = "?#{filters}" if filters.present?
+    @public_agent_url = "#{request.base_url}#{path}#{query}"
+    alternate = { "/" => "/index", "/index" => "/index.content" }.fetch(path, path)
+    @markdown_alternate_url = "#{request.base_url}#{alternate}.md#{query}"
+    agent_page_context.request_public_markdown!(explicit_path: explicit)
+    return unless agent_page_context.mode == :reader
+
+    request.format = :html
+    self.formats = [:html]
+  end
+
+  def public_content_path
+    path = request.path.sub(%r{/+\z}, "")
+    return "/" if path.empty? || path == "/index.md"
+    return "/index" if path == "/index.content.md"
+
+    path.delete_suffix(".md")
+  end
+
+  def public_markdown_filters
+    request.query_parameters.slice(*PUBLIC_CONTENT_PARAMS)
+  end
+
+  def public_markdown_candidate?
+    return false unless request.get? || request.head?
+    return false if api_action? || devise_controller? || user_signed_in? || request.authorization.present?
+    return false unless Settings::UserExperience.public && request.path_parameters[:format].to_s.in?(["", "md"])
+    return false if params[:view].present? || (request.path_parameters.keys & %i[token secret]).any?
+
+    request.query_parameters.keys.all? { |key| PUBLIC_CONTENT_PARAMS.include?(key) || key.start_with?("utm_") }
+  end
+
+  def public_markdown_alternate
+    return unless @markdown_alternate_url && response.status == 200
+
+    @public_markdown_layout = true
+    @markdown_alternate_url
+  end
+
+  def link_markdown_alternate
+    response.headers["X-Forem-Public-Markdown"] = "1"
+    alternate = %(<#{@markdown_alternate_url}>; rel="alternate"; type="text/markdown")
+    response.headers["Link"] = [response.headers["Link"], alternate].compact_blank.join(", ")
   end
 
   def render_agent_page(document)
@@ -38,8 +109,13 @@ module AgentPageRenderable
 
   def render_fallback_agent_page
     return if @agent_page_rendered
-    return unless agent_page_request?
     return unless response.status == 200 && response.media_type == "text/html"
+
+    add_vary_header("Accept") if @public_markdown_layout
+    return link_markdown_alternate if @public_markdown_layout && !agent_page_request?
+    return if agent_page_context.mode == :reader && !@public_markdown_layout
+
+    return unless agent_page_request?
 
     html = response.body
     return if html.blank?
@@ -60,6 +136,8 @@ module AgentPageRenderable
   end
 
   def resolve_agent_ad_unit(document)
+    return if agent_page_context.mode == :reader
+
     preview = agent_page_context.preview?
     admin_viewer = preview && user_signed_in? && current_user&.any_admin? == true
     AgentPages::AdResolver.call(
@@ -105,6 +183,7 @@ module AgentPageRenderable
       response.headers["Link"] = %(<#{document.canonical_url}>; rel="canonical")
     end
 
+    add_vary_header("Accept") if @public_agent_url && !@public_markdown_layout
     add_vary_header("X-Forem-Agent-Variant")
 
     ad_unit&.headers&.each do |header_name, header_value|

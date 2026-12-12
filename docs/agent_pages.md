@@ -7,7 +7,7 @@ This guide documents Forem's vendor-agnostic **Agent Pages** architecture: servi
 ## Table of Contents
 
 1. [Architecture & Request Flow](#1-architecture--request-flow)
-2. [Zero-Impact Deployment Guarantees](#2-zero-impact-deployment-guarantees)
+2. [Deployment order and defaults](#2-deployment-order-and-defaults)
 3. [Previewing Any Page (`?agent_view=`)](#3-previewing-any-page-agent_view)
 4. [In-App Settings & Agent-by-Agent Rollout Playbook](#4-in-app-settings--agent-by-agent-rollout-playbook)
 5. [Fastly VCL, Cache Isolation & Edge Dictionary Sync](#5-fastly-vcl-cache-isolation--edge-dictionary-sync)
@@ -21,6 +21,14 @@ This guide documents Forem's vendor-agnostic **Agent Pages** architecture: servi
 ---
 
 ## 1. Architecture & Request Flow
+
+### Public Markdown and crawler policy
+
+When the public reader is enabled, public pages advertise a Markdown alternate in the HTML head and the HTTP `Link` header. Fetch `/index.md` for the homepage, append `.md` to a content URL, or send `Accept: text/markdown` to the HTML URL. Feeds, articles, profiles, podcasts and tags use their existing document builders. Other pages (including events, the calendar, tag directory and informational pages) use their server-rendered HTML; a new page using the public application layout needs no extra route or builder. This applies to signed-out GET and HEAD requests, not account pages, token links, fragments or API responses. The Markdown response links back to the HTML page. HTML wins when preferred; a wildcard alone does not opt a browser into Markdown. Responses vary on `Accept`.
+
+This explicit reader mode respects the configured path prefixes and does not require enabling automatic User-Agent routing. It does not request ads or record impressions for an unrecognized reader. Existing agent, fetcher and preview modes retain their own settings. Fastly isolates Markdown requests from cached browser HTML; ordinary browsers still use their normal cache key.
+
+DEV declares `search=yes, ai-input=yes` in the wildcard group of `/robots.txt` on its own hostname. It makes no declaration on training. Other communities have no default declaration. Operators can set `ROBOTS_CONTENT_SIGNAL_SEARCH`, `ROBOTS_CONTENT_SIGNAL_AI_INPUT`, and `ROBOTS_CONTENT_SIGNAL_AI_TRAIN` independently to `yes` or `no` to publish their own policy. These settings do not apply to organization-owned custom domains or private communities; existing crawl restrictions are unchanged.
 
 Forem owns the entire content pipeline, agent routing, cache isolation, and ad assembly directly—no third-party proxy sits in front of canonical URLs, and human visitors and standard search engines (`Googlebot`, `GoogleOther`, `Bingbot`, `Applebot`) are never touched.
 
@@ -55,9 +63,11 @@ flowchart TD
 
 ---
 
-## 2. Zero-Impact Deployment Guarantees
+## 2. Deployment order and defaults
 
-Deploying this feature changes **nothing** for live traffic until an admin explicitly turns it on:
+Upload the Fastly VCL **before serving the new Rails release**. The Heroku release phase runs `rake fastly:update_configs`; confirm that the service version containing the browser `Vary` rewrite is active before enabling readers. The VCL is compatible with the old Rails release, which does not send the public Markdown marker. Without the rewrite, `Vary: Accept` can fragment cached browser HTML.
+
+Once the VCL and Rails release are live, enable **Offer public Markdown links and Accept negotiation to signed-out readers** under Admin → Customization → Config → Agent Pages. To roll back just public Markdown, uncheck the same setting. Rails stops advertising and serving it, and the Fastly dictionary sync disables reader routing. Existing cached HTML may advertise a link until expiry or a content purge. Other agent modes keep their own settings.
 
 | Layer | Initial State on Deploy | Live Impact |
 | --- | --- | --- |
@@ -65,7 +75,7 @@ Deploying this feature changes **nothing** for live traffic until an admin expli
 | `Settings::General.agent_pages_enabled_user_agents` | `[]` | Zero agents selected. |
 | `Settings::General.agent_pages_custom_user_agents` | `[]` | Zero custom User-Agents selected. |
 | Fastly `forem_agent_routing` Edge Dictionary | Empty (`{}`) | `table.lookup(forem_agent_routing, "__enabled__", "")` returns `""` (O(1) short-circuit; the 61-agent regex never even runs). |
-| `vcl_hash` & `Vary` for normal traffic | Unchanged | `X-Forem-Agent-Variant` is unset for all normal visitors, so Fastly cache keys and `Vary` headers are byte-for-byte identical to pre-deploy. |
+| `Settings::General.public_markdown_enabled` | `false` | With readers enabled, browser HTML exposes `Vary: Accept` to clients. Fastly uses a single internal browser-navigation class for marked HTML, separate from negotiated JSON and uncached Markdown. |
 | `Settings::General.agent_pages_preview_enabled` | `true` | Allows immediate QA previewing with `?agent_view=1` / `?agent_view=html` on any public page (always `noindex`, never counted in reporting). |
 | `Settings::General.agent_pages_ad_mode` | `"billboards_only"` | Zero outbound external HTTP calls. No billboards appear on agent pages until `agent_post` or `agent_page` billboards are created, approved, and published. |
 

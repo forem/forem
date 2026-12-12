@@ -1,0 +1,4 @@
+shared:
+  dev.to:
+    search: "yes"
+    ai-input: "yes"

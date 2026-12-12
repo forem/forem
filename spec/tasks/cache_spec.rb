@@ -18,8 +18,8 @@ RSpec.describe "Cache tasks", type: :task do
       [240, 420, 600].each do |seconds|
         expect(configured_worker).to have_received(:perform_in).with(
           seconds.seconds,
-          %w[main_app_home_page onboarding-slideshow],
-          %w[/ /onboarding],
+          %w[main_app_home_page onboarding-slideshow robots_page],
+          %w[/ /onboarding /robots.txt],
         ).once
       end
     end
@@ -33,8 +33,8 @@ RSpec.describe "Cache tasks", type: :task do
       [300, 600].each do |seconds|
         expect(configured_worker).to have_received(:perform_in).with(
           seconds.seconds,
-          %w[main_app_home_page onboarding-slideshow],
-          %w[/ /onboarding],
+          %w[main_app_home_page onboarding-slideshow robots_page],
+          %w[/ /onboarding /robots.txt],
         ).once
       end
     end
