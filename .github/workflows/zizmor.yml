@@ -1,0 +1,35 @@
+name: Zizmor
+
+on:
+  pull_request:
+    paths: &audit-paths
+      - '.github/workflows/**'
+      - '**/action.yml'
+      - '**/action.yaml'
+      - '**/zizmor.yml'
+      - '**/zizmor.yaml'
+  push:
+    branches: [main]
+    paths: *audit-paths
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zizmor:
+    if: github.repository == 'forem/forem'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: v1.33.1
+          collect: workflows,actions
+          strict-collection: true
+          online-audits: false
+          advanced-security: false
+          annotations: true
