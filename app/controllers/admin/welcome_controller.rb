@@ -3,11 +3,12 @@ module Admin
     layout "admin"
 
     def index
-      @daily_threads = if User.staff_account
-                         Article.where("title LIKE 'Welcome Thread - %'").where(user_id: User.staff_account&.id)
-                       else
-                         []
-                       end
+      staff = User.staff_account
+      threads = staff ? Article.where(user_id: staff.id) : Article.none
+      @daily_threads = threads.where("title LIKE 'Welcome Thread - %'")
+        .select(:id, :title, :path)
+        .order(created_at: :desc, id: :desc)
+        .page(params[:page]).per(25).without_count
     end
 
     def create

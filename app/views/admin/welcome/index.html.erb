@@ -11,3 +11,13 @@
     <a class="crayons-card crayons-card--secondary p-3" href="<%= thread.path %>"><%= thread.title %></a>
   <% end %>
 </div>
+
+<% current_page = @daily_threads.current_page %>
+<% if current_page > 1 || @daily_threads.next_page %>
+  <nav class="admin-pagination my-4 flex gap-2 fs-s items-center">
+    <% if current_page > 1 %>
+      <%= link_to t("views.pagination.aria_previous"), admin_welcome_index_path(page: (current_page - 1 if current_page > 2)), rel: "prev", class: "c-link c-link--block" %>
+    <% end %>
+    <%= link_to_next_page @daily_threads, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+  </nav>
+<% end %>
