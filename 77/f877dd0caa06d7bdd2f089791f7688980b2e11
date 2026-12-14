@@ -1,0 +1,24 @@
+app/controllers/stories/tagged_articles_controller.rb
+  h_f968154a99632d 85
+app/models/article.rb
+  h_f968154a99632d 174-179,667
+app/models/billboard.rb
+  h_f968154a99632d 99-101,150,176-202,211,1075-1078
+app/models/billboard_campaign.rb
+  h_f968154a99632d 22,91-94
+spec/models/article_spec.rb
+  h_f968154a99632d 5242-5262
+spec/models/billboard_spec.rb
+  h_f968154a99632d 1824-1882
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "77f877dd0caa06d7bdd2f089791f7688980b2e11",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
