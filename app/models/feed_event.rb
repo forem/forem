@@ -130,7 +130,7 @@ class FeedEvent < ApplicationRecord
 
       FeedConfig.where(id: feed_config_id).update_all(
         feed_success_score: Arel.sql(
-          "#{score} + feed_repeat_visits_count * " \
+          "#{score} + (feed_repeat_visits_count - feed_repeat_visit_discount) * " \
           "(#{FeedConfig.repeat_visit_score_multiplier_sql}) / #{impression_users}",
         ),
         feed_impressions_count: impressions_total,
