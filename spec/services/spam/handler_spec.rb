@@ -594,6 +594,9 @@ RSpec.describe Spam::Handler, type: :service do
               expect(author.reload).to be_spam
               raise ActiveRecord::Rollback
             end
+          ensure
+            author.reload
+            article.reload
           end
 
           check_marked.call { author.update_column(:badge_achievements_count, 3) }
@@ -608,6 +611,7 @@ RSpec.describe Spam::Handler, type: :service do
         it "spares authors when badge, share, status, recency, label, quality, or ownership rules fail",
            :aggregate_failures do
           first_earlier = Article.where(id: earlier_ids.first)
+          other_user_id = other_user.id
           check_spared = lambda do |&block|
             ActiveRecord::Base.transaction(requires_new: true) do
               block.call
@@ -616,6 +620,9 @@ RSpec.describe Spam::Handler, type: :service do
               expect(auto_spam_notes).to be_empty
               raise ActiveRecord::Rollback
             end
+          ensure
+            author.reload
+            article.reload
           end
 
           check_spared.call { insert_articles(2, user_id: author.id) }
@@ -626,8 +633,8 @@ RSpec.describe Spam::Handler, type: :service do
           check_spared.call { first_earlier.update_all(published: false) }
           check_spared.call { first_earlier.update_all(automod_label: Article.automod_labels["okay_and_on_topic"]) }
           check_spared.call { insert_articles(1, user_id: author.id, automod_label: "very_good_and_on_topic") }
-          check_spared.call { earlier_flags.first.update_column(:user_id, other_user.id) }
-          check_spared.call { first_earlier.update_all(user_id: other_user.id) }
+          check_spared.call { earlier_flags.first.update_column(:user_id, other_user_id) }
+          check_spared.call { first_earlier.update_all(user_id: other_user_id) }
         end
       end
 
