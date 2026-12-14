@@ -1,0 +1,16 @@
+app/services/ai/trend_detector.rb
+  h_f968154a99632d 204-205,207-209,213,216
+spec/services/ai/trend_detector_spec.rb
+  h_f968154a99632d 285-317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "affa831f5bbf4b2fd6995b45ff9e1ae5f0ef31ea",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
