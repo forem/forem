@@ -61,16 +61,25 @@ retry exhaustion, or disabled JavaScript can lose an acknowledgement. An old
 rendered feed's proof stops earning credit when its assignment expires; another
 feed load is needed to receive a new assignment and proof.
 
-Each return adds 1.0 (one unboosted, first-position click) to the existing
-success-score numerator for standard configurations, and 1.5 for `feed_power_user`
-configurations. The denominator remains distinct impression users;
-return credit does not change article scores or impression totals. Return counts
-and immediate score increments use one atomic config update without new Sidekiq
-jobs. Engagement feedback refreshes persist `feed_impression_users_count` and
-recompute the combined score using the current return count inside SQL, so a
-concurrent return cannot be overwritten. Before a nonzero denominator is first
-measured, return counts are retained and enter the score on that feedback refresh.
-Both automated and admin clones reset the counters.
+The first two returns per assignment each earn one unboosted first-position
+click. Return `n` after that earns `2 / n` clicks: the fourth earns 0.5, the
+twentieth earns 0.1. The `feed_power_user` multiplier of 1.5 applies after this
+discount. At equal engagement and reach, four returns split evenly between two
+members now outweigh five returns from one member. A new assignment starts at
+full credit even if the member draws the same config again.
+
+The dashboard still counts every qualifying return. `feed_repeat_visit_discount`
+accumulates the uncredited fraction of each return before the bucket multiplier.
+Apply `20261214194200_add_repeat_visit_discount_to_feed_configs.rb` before
+deploying. Existing returns keep their credit: past assignment windows are not
+retained, so the discount starts at zero rather than estimating historical visits.
+
+The raw count, discount and immediate score increment share one atomic update.
+Engagement refreshes read both counters inside SQL so they preserve concurrent
+returns. The score is `(engagement + (returns - discount) * multiplier) / distinct
+impression users`. Returns before the first measured impression enter the score
+on the next refresh with a nonzero denominator. Neither article scores nor
+impression totals change. Automated and admin clones reset both counters.
 
 Automatic archival and new assignments coordinate through config row locks and
 recheck eligibility after waiting, preserving newly committed assignments.

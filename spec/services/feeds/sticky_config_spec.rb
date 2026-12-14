@@ -295,6 +295,29 @@ RSpec.describe Feeds::StickyConfig do
   end
 
   describe "repeat credit" do
+    it "tapers later returns within an assignment without discounting a fresh assignment" do
+      Timecop.freeze do
+        selector = sticky_selector
+        selector.select
+        record_visit(selector)
+        start = Time.current
+        1.upto(4) do |number|
+          Timecop.freeze(start + (30 * number).minutes) { record_visit(selector) }
+        end
+
+        expected_score = (2 + (2.0 / 3) + 0.5) / 2
+        expect(config.reload.feed_repeat_visits_count).to eq(4)
+        expect(config.feed_success_score).to be_within(0.000001).of(expected_score)
+
+        Timecop.freeze(start + 60.hours) do
+          selector.select
+          record_visit(selector)
+          Timecop.freeze(30.minutes.from_now) { record_visit(selector) }
+          expect(config.reload.feed_success_score).to be_within(0.000001).of(expected_score + 0.5)
+        end
+      end
+    end
+
     it "allows at most 20 repeat credits in a 60-hour assignment window" do
       Timecop.freeze do
         started_at = Time.current
