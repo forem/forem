@@ -1,0 +1,19 @@
+spec/requests/api/v1/organizations_spec.rb
+  s_8cbcec964ae064::t_91a4162952dfcf 428-453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7dbca1e91fa1bfd0d9349dbaecb0da02c1d02e4a",
+  "prompts": {},
+  "sessions": {
+    "s_8cbcec964ae064": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27595-c92a-75d1-add2-cfa7a85f2ce4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
