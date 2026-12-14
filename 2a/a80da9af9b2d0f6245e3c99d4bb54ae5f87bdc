@@ -1,0 +1,18 @@
+app/assets/javascripts/initializers/initScrolling.js
+  h_f968154a99632d 564-566
+app/assets/javascripts/initializers/initializeReadingListIcons.js
+  h_f968154a99632d 8-10,14-19,23-25,30-38,40,45-48,51-52,56,58
+app/javascript/utilities/__tests__/initScrollingReadingList.test.js
+  h_f968154a99632d 1-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2aa80da9af9b2d0f6245e3c99d4bb54ae5f87bdc",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
