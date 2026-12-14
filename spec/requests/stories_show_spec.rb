@@ -507,6 +507,23 @@ RSpec.describe "StoriesShow" do
         expect(response.headers["Surrogate-Control"]).to be_nil
         expect(response.headers["Cache-Control"]).to include("private")
       end
+
+      it "scopes darkened custom-domain search icon color to light theme and preserves dark theme color" do
+        custom_org.update!(bg_color_hex: "#d7ff64", text_color_hex: "#111111")
+        published_article = create(:article, user: user, organization: custom_org, published: true)
+
+        get "/#{published_article.slug}",
+            headers: { "Host" => "custom.example.com" },
+            env: { "forem.custom_domain_org" => custom_org }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to match(
+          /body:not\(\.dark-theme\)\s+#topbar\s+\.crayons-header--search\s+\.c-btn\s*\{\s*color:\s*#61732d/i,
+        )
+        expect(response.body).to match(
+          /body\.dark-theme\s+#topbar\s+\.crayons-header--search\s+\.c-btn\s*\{\s*color:\s*#d7ff64/i,
+        )
+      end
     end
   end
 

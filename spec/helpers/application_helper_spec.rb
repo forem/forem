@@ -21,6 +21,69 @@ RSpec.describe ApplicationHelper do
     end
   end
 
+  describe "#org_accent_on_white" do
+    it "darkens bright low-contrast colors so they clear WCAG AA on white" do
+      adjusted = helper.org_accent_on_white("#d7ff64")
+      expect(adjusted).to eq("#61732d")
+      expect(Color::Accessibility.new(adjusted)).not_to be_low_contrast
+    end
+
+    it "darkens white and shorthand white to a WCAG AA readable gray" do
+      expect(helper.org_accent_on_white("#ffffff")).to eq("#737373")
+      expect(helper.org_accent_on_white("#fff")).to eq("#737373")
+      expect(Color::Accessibility.new("#737373")).not_to be_low_contrast
+    end
+
+    it "preserves already readable colors and expands valid 3-digit shorthand" do
+      expect(helper.org_accent_on_white("#004488")).to eq("#004488")
+      expect(helper.org_accent_on_white("#048")).to eq("#004488")
+      expect(helper.org_accent_on_white(" #d7ff64 ")).to eq("#61732d")
+    end
+
+    it "returns nil, blank, and malformed values unchanged without raising" do
+      [nil, "", "   ", "abcd", "red", "#12345678", "#zzzzzz"].each do |value|
+        expect(helper.org_accent_on_white(value)).to eq(value)
+      end
+    end
+  end
+
+  describe "#org_brand_style" do
+    it "gives links and accents readable contrast on white for a bright brand" do
+      org = build(:organization, bg_color_hex: "#d7ff64", text_color_hex: "#111111")
+      style = helper.org_brand_style(org)
+      %w[--accent-brand --link-branded-color --link-branded-color-hover].each do |property|
+        color = style.match(/#{property}: (#[0-9a-f]{6});/)[1]
+        expect(Color::Accessibility.new(color)).not_to be_low_contrast
+      end
+      expect(style).to include(
+        "--org-dark-accent-brand: #d7ff64;",
+        "--org-dark-link-branded-color: #d7ff64;",
+        "--org-dark-accent-brand-lighter: #d7ff64;",
+        "--org-dark-accent-brand-lighter-rgb: 215, 255, 100;",
+      )
+    end
+
+    it "preserves un-darkened dark-theme accents for mid-tone colors without regressing light contrast" do
+      style = helper.org_brand_style(build(:organization, bg_color_hex: "#888888"))
+      expect(style).to include(
+        "--link-branded-color: #3d3d3d;",
+        "--org-dark-link-branded-color: #888888;",
+        "--org-dark-accent-brand-lighter: #b8b8b8;",
+      )
+    end
+
+    it "preserves a readable shorthand brand in both hex and RGB properties without dark overrides" do
+      style = helper.org_brand_style(build(:organization, bg_color_hex: "#048"))
+      expect(style).to include("--link-branded-color: #004488;", "--accent-brand-rgb: 0, 68, 136;")
+      expect(style).not_to include("--org-dark-accent-brand")
+    end
+
+    it "does not raise when an organization has a malformed bg_color_hex" do
+      org = build(:organization, bg_color_hex: "#12345678")
+      expect { helper.org_brand_style(org) }.not_to raise_error
+    end
+  end
+
   describe "#community_name" do
     it "equals to the community name" do
       allow(Settings::Community).to receive(:community_name).and_return("SLOAN")

@@ -3,6 +3,17 @@
 // ==========================================================================
 $exclude-embeds: ':not(.crayons-btn):not([class*="ltag"] *):not(.crayons-story *):not(.bluesky-embed *)';
 
+body.dark-theme #index-container[style*='--org-dark-accent-brand'] {
+  --accent-brand: var(--org-dark-accent-brand) !important;
+  --accent-brand-darker: var(--org-dark-accent-brand-darker) !important;
+  --accent-brand-lighter: var(--org-dark-accent-brand-lighter) !important;
+  --accent-brand-rgb: var(--org-dark-accent-brand-rgb) !important;
+  --accent-brand-darker-rgb: var(--org-dark-accent-brand-darker-rgb) !important;
+  --accent-brand-lighter-rgb: var(--org-dark-accent-brand-lighter-rgb) !important;
+  --link-branded-color: var(--org-dark-link-branded-color) !important;
+  --link-branded-color-hover: var(--org-dark-link-branded-color-hover) !important;
+}
+
 .org-header-cover ~ #index-container .crayons-article__body,
 .event-show-layout .event-page-body {
   font-family: var(--ff-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif);
