@@ -154,7 +154,28 @@ All image inspection, metadata stripping, CarrierWave resizing, SVG conversion, 
 
 ---
 
-## 8. Maintaining Embedded Static Datasets & Removed Gems
+## 8. Fifth Iteration Pattern: Unified Macro Rust SSR Engine (`forem_core::ssr`)
+
+Production tracing (Better Stack) showed ActionView ERB template rendering had become the single largest pure-Ruby CPU consumer across DEV.to (~51% in `articles/show` + sub-partials, ~13% in `users/show` + `_sidebar`, ~1M/day renders of `shared/_billboard`, plus `layouts/application` wrapping 100% of HTML responses).
+
+Rather than rewriting isolated leaf helpers, **`forem_core::ssr`** establishes a unified pure-Rust Server-Side Rendering (SSR) engine that composes existing `forem_core` primitives (`color::brightness`, `story_card::push_tag_link`, `text_html::sanitized_sidebar`, `emoji::parse_emojis`, `comment_tree` date/HTML helpers) inside single-buffer, zero-Ruby HTML renderers exposed via `app/helpers/forem_ssr_helper.rb`:
+
+- **Shared SSR Primitives (`forem_core::ssr::writer`)**: Zero-allocation HTML, JS (`escape_javascript` + ERB `j`), and `ERB::Util.url_encode` escaping, UTF-8 char-safe truncation, localized `<time>` formatting, follow buttons, and reusable `shared/_profile_card_content`.
+- **Billboard SSR (`forem_core::ssr::billboard`)**: Replaces `shared/_billboard.html.erb` + `shared/_billboard_header.html.erb` across all 6 placement layout branches (`plain`/embedded, `feed_*`, `home_hero`, `post_fixed_bottom`/`page_fixed_bottom` with persistent minimized `<template>`, `post_body_bottom` with `long_bb` Read More, and default sidebar).
+- **Application Layout SSR (`forem_core::ssr::layout`)**: Replaces `layouts/application.html.erb`, `_styles`, `_top_bar`, `_logo`, `shared/_hamburger`, `articles/_reaction_category_resources`, and `_bottom_scripts` for both full document loads and InstantClick (`?i=i`) transitions, while preserving all existing fragment caches (`main-side-bar`, `footer-and-signup-modal`) and process-caching `layouts/_user_config` (eliminating per-request `themes/dark.css.squish`).
+- **Article Show SSR (`forem_core::ssr::article_show`)**: Replaces `articles/show.html.erb` and its hot nested partial graph (`_actions`, `_multiple_reactions`, `_multireaction_button`, `_reaction_button`, `_multiple_engagements`, `_collection`, `_article_notice`, `_full_comment_area`, `comments/_sort_option`, `comments/_form`, `comments/_discussion_lock_reason`, `_comments_actions`, `_conduct_and_abuse_actions`, `_sticky_nav`, `_quickie_form`, and `:page_meta`). Combined with unwrapping `ArticleDecorator` in `CommentsHelper#native_nested_comments` (which previously caused `comment.commentable != commentable` to bypass `ForemNative.render_comment_tree` on `StoriesController#show`), the entire article page renders natively end-to-end.
+- **User Profile SSR (`forem_core::ssr::user_profile`)**: Replaces `users/show.html.erb`, `users/_meta.html.erb`, `users/_metadata.html.erb`, `users/_sidebar.html.erb`, `users/_badges_area.html.erb`, `badges/_badge_detail.html.erb`, and `users/_github_repositories_area.html.erb` while preserving all four fragment cache boundaries and transparently deferring out-of-domain HTML5 profile fields to Loofah.
+
+| SSR Workload (`bundle exec rake forem_native:benchmark_ssr`, 50 calls) | Legacy Ruby ERB (`i/s` / Objects / Bytes) | Rust `forem_core::ssr` (`i/s` / Objects / Bytes) | Speedup & Allocation Reduction |
+| :--- | :--- | :--- | :--- |
+| **`shared/_billboard` + `_billboard_header`** | `8,617 i/s` · `12,300 objs` (`2.08 MB`) | `387,884 i/s` · `50 objs` (`248 KB`) | **45.01x faster** · **246x fewer objects** |
+| **`layouts/application` shell** | `6,105 i/s` · `10,368 objs` (`1.58 MB`) | `159,911 i/s` · `50 objs` (`607 KB`) | **26.19x faster** · **207x fewer objects** |
+| **`articles/_actions` + reactions drawer** | `9,346 i/s` · `4,465 objs` (`767 KB`) | `128,208 i/s` · `50 objs` (`552 KB`) | **13.72x faster** · **89x fewer objects** |
+| **`users/show` header + metadata + 8 badges** | `4,731 i/s` · `7,671 objs` (`994 KB`) | `144,263 i/s` · `100 objs` (`584 KB`) | **30.50x faster** · **77x fewer objects** |
+
+---
+
+## 9. Maintaining Embedded Static Datasets & Removed Gems
 
 Several Ruby gems have been fully removed from `Gemfile` (or mirrored in `forem_core`) after porting their functionality into `gems/forem_native`. Because some of these libraries wrap static upstream standards or registries, contributors should be aware of which modules are pure math versus which embed static data tables that may occasionally be refreshed:
 

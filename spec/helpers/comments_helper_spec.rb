@@ -471,5 +471,30 @@ RSpec.describe CommentsHelper do
       actual = helper.nested_comments(tree: tree, commentable: plain_article, is_view_root: true, is_admin: false)
       expect(actual).to eq(expected)
     end
+
+    it "uses ForemNative.render_comment_tree when commentable is an ArticleDecorator with preloaded commentable" do
+      Profile.find_or_create_by!(user: author_user)
+      plain_article = create(:article, user: author_user)
+      comment = create(:comment, user: author_user, commentable: plain_article)
+      loaded_comment = Comment.includes(:commentable,
+                                        user: %i[setting profile organization_memberships]).find(comment.id)
+      decorated_article = plain_article.decorate
+      tree = { loaded_comment => {} }
+      helper.instance_variable_set(:@article, decorated_article)
+
+      allow(ForemNative).to receive(:render_comment_tree).and_call_original
+      actual = helper.nested_comments(tree: tree, commentable: decorated_article, is_view_root: true, is_admin: false)
+      expected = helper.__send__(
+        :legacy_nested_comments,
+        tree: tree,
+        commentable: decorated_article,
+        is_view_root: true,
+        is_admin: false,
+      )
+
+      expect(ForemNative).to have_received(:render_comment_tree).once
+      expect(actual).to eq(expected)
+      expect(actual).to be_html_safe
+    end
   end
 end
