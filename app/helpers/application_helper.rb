@@ -242,25 +242,24 @@ module ApplicationHelper
   end
 
   def org_accent_on_white(color)
-    color = color.gsub(/[[:xdigit:]]/) { |digit| digit * 2 } if color.length == 4
-    return color unless Color::Accessibility.new(color).low_contrast?
+    return color if color.blank?
+
+    expanded = expand_shorthand_hex(color)
+    return expanded unless Color::Accessibility.new(expanded).low_contrast?
 
     # Even white becomes #737373 at 45% brightness, which clears 4.5:1 on white.
-    Color::CompareHex.new([color]).brightness(0.45)
+    Color::CompareHex.new([expanded]).brightness(0.45)
+  rescue Color::Accessibility::InvalidColorError
+    color
   end
 
   def org_brand_style(user)
-    hex = Color::CompareHex.new([org_accent_on_white(user_colors(user)[:bg])])
-    "--accent-brand: #{hex.brightness(1)}; " \
-    "--accent-brand-darker: #{hex.brightness(0.8)}; " \
-    "--accent-brand-lighter: #{hex.brightness(1.35)}; " \
-    "--accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
-    "--accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
-    "--accent-brand-lighter-rgb: #{hex.brightness(1.35, only_values: true)}; " \
-    "--button-primary-bg: #{hex.brightness(1)}; " \
-    "--button-primary-bg-hover: #{hex.brightness(0.8)}; " \
-    "--link-branded-color: #{hex.brightness(1)}; " \
-    "--link-branded-color-hover: #{hex.brightness(0.8)};"
+    raw_bg = expand_shorthand_hex(user_colors(user)[:bg])
+    light_bg = org_accent_on_white(raw_bg)
+    style = org_brand_css_vars(Color::CompareHex.new([light_bg]))
+    return style if light_bg == raw_bg
+
+    "#{style} #{org_dark_brand_css_vars(Color::CompareHex.new([raw_bg]))}"
   end
 
   def sanitize_rendered_markdown(processed_html)
@@ -770,5 +769,40 @@ module ApplicationHelper
     found = Tag.where(name: tag_names).pluck(:name, :bg_color_hex, :text_color_hex)
       .to_h { |name, bg, text| [name, { background: bg, color: text }] }
     tag_names.index_with { |name| found[name] || DEFAULT_TAG_COLORS.dup }
+  end
+
+  def expand_shorthand_hex(color)
+    return color if color.blank?
+
+    stripped = color.to_s.strip
+    return stripped.gsub(/[[:xdigit:]]/) { |digit| digit * 2 } if stripped.match?(/\A#[[:xdigit:]]{3}\z/)
+    return stripped if stripped.match?(/\A#[[:xdigit:]]{6}\z/)
+
+    color
+  end
+
+  def org_brand_css_vars(hex)
+    "--accent-brand: #{hex.brightness(1)}; " \
+      "--accent-brand-darker: #{hex.brightness(0.8)}; " \
+      "--accent-brand-lighter: #{hex.brightness(1.35)}; " \
+      "--accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
+      "--accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
+      "--accent-brand-lighter-rgb: #{hex.brightness(1.35, only_values: true)}; " \
+      "--button-primary-bg: #{hex.brightness(1)}; " \
+      "--button-primary-bg-hover: #{hex.brightness(0.8)}; " \
+      "--link-branded-color: #{hex.brightness(1)}; " \
+      "--link-branded-color-hover: #{hex.brightness(0.8)};"
+  end
+
+  def org_dark_brand_css_vars(hex)
+    lighter_amount = hex.brightness(1.35).length == 7 ? 1.35 : 1
+    "--org-dark-accent-brand: #{hex.brightness(1)}; " \
+      "--org-dark-accent-brand-darker: #{hex.brightness(0.8)}; " \
+      "--org-dark-accent-brand-lighter: #{hex.brightness(lighter_amount)}; " \
+      "--org-dark-accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
+      "--org-dark-accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
+      "--org-dark-accent-brand-lighter-rgb: #{hex.brightness(lighter_amount, only_values: true)}; " \
+      "--org-dark-link-branded-color: #{hex.brightness(1)}; " \
+      "--org-dark-link-branded-color-hover: #{hex.brightness(0.8)};"
   end
 end
