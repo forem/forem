@@ -17,13 +17,13 @@ class CalendarController < ApplicationController
     @grid_start = @display_month.beginning_of_week(:sunday)
     @grid_end = @display_month.end_of_month.end_of_week(:sunday)
 
-    grid_event_spans = grid_event_time_spans(@grid_start, @grid_end)
+    agenda = published_events(@range_start, @range_end)
+    grid_event_spans = grid_event_time_spans(agenda)
     @event_day_set = event_days_from_spans(grid_event_spans, @grid_start, @grid_end)
 
-    if range_has_events?
-      agenda = published_events.where("end_time >= ? AND start_time <= ?",
-                                      @range_start.beginning_of_day, @range_end.end_of_day)
-      @events = agenda.order(start_time: :asc).page(params[:page]).per(EVENTS_PER_PAGE)
+    if range_has_events?(grid_event_spans)
+      @events = agenda.select(AGENDA_COLUMNS).includes(:organization, :user)
+        .order(start_time: :asc).page(params[:page]).per(EVENTS_PER_PAGE)
       @events_by_day = @events.group_by { |event| event.start_time.to_date }
       @events_total_pages = agenda_total_pages(grid_event_spans)
       preload_delegated_pages
@@ -39,8 +39,9 @@ class CalendarController < ApplicationController
 
   private
 
-  def published_events
-    events = Event.published.select(AGENDA_COLUMNS).includes(:organization, :user)
+  def published_events(range_start, range_end)
+    events = Event.published.where("end_time >= ? AND start_time <= ?",
+                                   range_start.beginning_of_day, range_end.end_of_day)
     events = events.where(type_of: params[:type_of]) if valid_type?
     events
   end
@@ -68,8 +69,17 @@ class CalendarController < ApplicationController
       end
   end
 
-  def range_has_events?
-    return true if @range_start < @grid_start || @range_end > @grid_end
+  def range_in_grid?
+    @range_start >= @grid_start && @range_end <= @grid_end
+  end
+
+  def range_has_events?(spans)
+    unless range_in_grid?
+      from = @range_start.beginning_of_day
+      to = @range_end.end_of_day
+      return spans.any? { |start_time, end_time| end_time >= from && start_time <= to }
+    end
+
     return false if @event_day_set.empty?
 
     (@range_start..@range_end).any? { |day| @event_day_set.include?(day) }
@@ -79,7 +89,7 @@ class CalendarController < ApplicationController
   # selected range fits inside the already-plucked grid window, or when page 1
   # already returned fewer rows than a full page.
   def agenda_total_pages(grid_event_spans)
-    if @range_start >= @grid_start && @range_end <= @grid_end
+    if range_in_grid?
       range_start_at = @range_start.beginning_of_day
       range_end_at = @range_end.end_of_day
       total_count = grid_event_spans.count do |start_time, end_time|
@@ -93,12 +103,12 @@ class CalendarController < ApplicationController
     end
   end
 
-  def grid_event_time_spans(range_start, range_end)
-    scope = Event.published
-    scope = scope.where(type_of: params[:type_of]) if valid_type?
-    scope.where("end_time >= ? AND start_time <= ?",
-                range_start.beginning_of_day, range_end.end_of_day)
-      .pluck(:start_time, :end_time)
+  def grid_event_time_spans(agenda)
+    grid = published_events(@grid_start, @grid_end).select(:start_time, :end_time)
+    # When browsing another month, check the selected range in the same round trip.
+    # One match suffices. Grid dots are clipped to the grid and deduplicated by date.
+    grid = grid.union_all(agenda.select(:start_time, :end_time).limit(1)) unless range_in_grid?
+    grid.pluck(:start_time, :end_time)
   end
 
   # Every day within the grid window that a published event covers (a multi-day
