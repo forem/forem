@@ -89,6 +89,40 @@ RSpec.describe "Trends" do
       expect(response.headers["Surrogate-Key"]).to include(article1.record_key)
       expect(response.headers["Surrogate-Key"]).to include(article2.record_key)
     end
+
+    it "projects feed columns without hydrating TOASTed article bodies or embeddings", :aggregate_failures do
+      trend = create(:trend, name: "Ruby 3.4 projection")
+      full_article = create(:article, published: true, title: "Deep dive on Ruby 3.4")
+      status_article = create(
+        :published_article,
+        type_of: "status",
+        title: "Status update",
+        body_markdown: "",
+        main_image: nil,
+      )
+      status_article.update_column(:processed_html, "<p>Quick Ruby 3.4 status update</p>")
+      create(:trend_membership, trend: trend, article: full_article, distance: 0.05)
+      create(:trend_membership, trend: trend, article: status_article, distance: 0.10)
+
+      article_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        sql = payload[:sql]
+        article_queries << sql if sql.include?('FROM "articles"') && sql.exclude?("COUNT(")
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get trending_path(trend.slug)
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Deep dive on Ruby 3.4", "Quick Ruby 3.4 status update")
+      expect(article_queries).not_to be_empty
+      expect(article_queries).to all(
+        exclude('"articles".*', "body_markdown", "body_html", "semantic_embedding", "reading_list_document"),
+      )
+    end
   end
 
   describe "Redirects from legacy /trends paths" do
