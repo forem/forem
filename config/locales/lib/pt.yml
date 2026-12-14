@@ -344,6 +344,7 @@ pt:
         updated: Subpermissões de %{resource} atualizadas para %{username}
       baseline_hints:
         audience_segment: Uma concessão restrita sem subpermissões não dá acesso a segmentos de público.
+        organization_page_management: Selecione as ações permitidas para qualquer organização. A concessão restrita não permite editar páginas.
         organization_directory: Selecione os campos que este usuário pode editar para qualquer organização.
         spam_report: Nenhuma ação está disponível sem uma permissão selecionada.
         billboard: Sempre permitido mesmo quando restrito — criar e editar rascunhos não aprovados, excluir rascunhos não aprovados e despublicar ou desaprovar billboards ativos.
@@ -351,6 +352,9 @@ pt:
       clause_descriptions:
         audience_segment:
           manage_own_drafts: Crie e edite seus próprios rascunhos manuais sem consultar listas de membros nem aprovar segmentos.
+        organization_page_management:
+          enable_readme: Ativar ou desativar o README de uma organização.
+          update_branding: Editar as cores, a imagem de capa e a chamada para ação do cabeçalho.
         organization_directory:
           update_categories: Escolher até três categorias no diretório.
           update_priority: Definir a prioridade de ordenação no diretório.
@@ -367,6 +371,9 @@ pt:
       clauses:
         audience_segment:
           manage_own_drafts: gerenciar seus próprios rascunhos de segmentos de público
+        organization_page_management:
+          enable_readme: Alterar o status do README
+          update_branding: Atualizar a identidade visual
         organization_directory:
           update_categories: Alterar categorias
           update_priority: Alterar prioridade

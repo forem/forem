@@ -344,6 +344,7 @@ en:
         updated: Updated %{resource} sub-permissions for %{username}
       baseline_hints:
         audience_segment: A restricted grant with no sub-permissions gives no audience segment access.
+        organization_page_management: Select the actions this user can perform for any organization. Restricted grants cannot edit pages.
         organization_directory: Select the directory fields this user can edit for any organization.
         spam_report: No report actions are available unless selected.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
@@ -351,6 +352,9 @@ en:
       clause_descriptions:
         audience_segment:
           manage_own_drafts: Create and edit your own manual drafts, without viewing member lists or approving segments.
+        organization_page_management:
+          enable_readme: Enable or disable the README for an organization.
+          update_branding: Edit organization colors, cover image, and header call to action.
         organization_directory:
           update_categories: Choose up to three directory categories.
           update_priority: Set the sort priority in the directory.
@@ -367,6 +371,9 @@ en:
       clauses:
         audience_segment:
           manage_own_drafts: manage your own audience drafts
+        organization_page_management:
+          enable_readme: Change README status
+          update_branding: Update branding
         organization_directory:
           update_categories: Update categories
           update_priority: Update priority

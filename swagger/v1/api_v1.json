@@ -4968,6 +4968,242 @@
         }
       }
     },
+    "/api/organizations/{id}/page_management": {
+      "patch": {
+        "summary": "Update organization page management fields",
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "updateOrganizationPageManagement",
+        "description": "Requires a super admin or an OrganizationPageManagement grant covering every submitted field. Branding fields require update_branding.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated page management fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "slug",
+                    "org_readme",
+                    "bg_color_hex",
+                    "text_color_hex",
+                    "header_cta",
+                    "cover_image"
+                  ],
+                  "properties": {
+                    "org_readme": {
+                      "type": "boolean",
+                      "description": "Requires enable_readme. Changes only the organization actor gate."
+                    },
+                    "bg_color_hex": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "text_color_hex": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "header_cta": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "links": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "text",
+                              "url"
+                            ],
+                            "properties": {
+                              "text": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              },
+                              "logo_url": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "cover_image": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Field or role denied"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid page management settings"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "org_readme": {
+                    "type": "boolean",
+                    "description": "Requires enable_readme. Changes only the organization actor gate."
+                  },
+                  "bg_color_hex": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "text_color_hex": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "header_cta": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "links": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "text",
+                            "url"
+                          ],
+                          "properties": {
+                            "text": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "logo_url": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "cover_image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "File upload via multipart/form-data only."
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "org_readme": {
+                    "type": "boolean",
+                    "description": "Requires enable_readme. Changes only the organization actor gate."
+                  },
+                  "bg_color_hex": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "text_color_hex": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "header_cta": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "links": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "text",
+                            "url"
+                          ],
+                          "properties": {
+                            "text": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "logo_url": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "cover_image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "File upload via multipart/form-data only."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/organizations/{id}/directory": {
       "patch": {
         "summary": "Update organization directory fields",
