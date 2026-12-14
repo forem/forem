@@ -1,0 +1,16 @@
+app/helpers/story_card_helper.rb
+  h_f968154a99632d 7-12,14-15,481,485-486,528-534
+spec/helpers/story_card_helper_spec.rb
+  h_f968154a99632d 78-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9b80531f8def516d11019fab399195f230cdafda",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
