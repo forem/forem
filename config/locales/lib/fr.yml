@@ -344,6 +344,7 @@ fr:
         updated: Sous-permissions %{resource} mises à jour pour %{username}
       baseline_hints:
         audience_segment: Un rôle restreint sans sous-permission ne donne aucun accès aux segments d’audience.
+        badge_achievement: Un accès restreint ne permet pas de lister ou consulter tous les badges attribués. Seules les actions cochées sont autorisées.
         organization_page_management: Sélectionnez les actions autorisées pour toute organisation. Un accès restreint ne permet pas de modifier les pages.
         organization_directory: Sélectionnez les champs que cet utilisateur peut modifier pour toute organisation.
         spam_report: Aucune action sans autorisation sélectionnée.
@@ -354,6 +355,9 @@ fr:
       clause_descriptions:
         audience_segment:
           manage_own_drafts: Créez et modifiez vos propres brouillons manuels sans consulter la liste des membres ni approuver de segments.
+        badge_achievement:
+          award: Attribuer des badges aux membres sans lister ni révoquer les badges existants.
+          revoke: Révoquer des badges existants sans lister tous les badges ni en attribuer de nouveaux.
         organization_page_management:
           enable_readme: Activer ou désactiver le README d’une organisation.
           update_branding: Modifier les couleurs, l’image de couverture et l’appel à l’action de l’en-tête.
@@ -378,6 +382,9 @@ fr:
       clauses:
         audience_segment:
           manage_own_drafts: gérer vos propres brouillons de segments d’audience
+        badge_achievement:
+          award: attribuer des badges
+          revoke: révoquer des badges attribués
         organization_page_management:
           enable_readme: Modifier le statut du README
           update_branding: Modifier l’identité visuelle

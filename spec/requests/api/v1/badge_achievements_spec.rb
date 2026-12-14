@@ -149,4 +149,116 @@ RSpec.describe "/api/badge_achievements", type: :request do
       expect(response).to have_http_status(:unauthorized)
     end
   end
+
+  describe "narrow BadgeAchievement sub-permissions (award / revoke)" do
+    let(:json_v1_headers) { v1_headers.merge("Content-Type" => "application/json") }
+    let(:recipient) { create(:user) }
+    let(:second_recipient) { create(:user) }
+    let(:third_recipient) { create(:user) }
+    let(:challenge_badge) { create(:badge, allow_multiple_awards: false, credits_awarded: 0) }
+
+    before { Audit::Subscribe.listen(:admin_api) }
+    after { Audit::Subscribe.forget(:admin_api) }
+
+    def grant_bot(*clauses)
+      create(:user).tap do |u|
+        u.add_role(:single_resource_admin, BadgeAchievement)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "BadgeAchievement",
+          sub_permissions: SubPermissions.build(allow: clauses),
+        )
+      end
+    end
+
+    def auth_headers_for(actor)
+      json_v1_headers.merge("api-key" => create(:api_secret, user: actor).secret)
+    end
+
+    it "isolates award-only bots from GET index, GET show, and DELETE revoke", :aggregate_failures do
+      award_bot = grant_bot("award")
+      bot_headers = auth_headers_for(award_bot)
+
+      get api_badge_achievements_path, headers: bot_headers
+      expect(response).to have_http_status(:unauthorized)
+
+      get api_badge_achievement_path(badge_achievement.id), headers: bot_headers
+      expect(response).to have_http_status(:unauthorized)
+
+      delete api_badge_achievement_path(badge_achievement.id), headers: bot_headers
+      expect(response).to have_http_status(:unauthorized)
+      expect(BadgeAchievement.exists?(badge_achievement.id)).to be(true)
+    end
+
+    it "isolates revoke-only bots from GET index, GET show, and POST award", :aggregate_failures do
+      revoke_bot = grant_bot("revoke")
+      bot_headers = auth_headers_for(revoke_bot)
+
+      get api_badge_achievements_path, headers: bot_headers
+      expect(response).to have_http_status(:unauthorized)
+
+      get api_badge_achievement_path(badge_achievement.id), headers: bot_headers
+      expect(response).to have_http_status(:unauthorized)
+
+      post api_badge_achievements_path,
+           params: { badge_achievement: { user_id: recipient.id, badge_id: challenge_badge.id } }.to_json,
+           headers: bot_headers
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "blocks suspended bots on V0 as well as V1", :aggregate_failures do
+      suspended_bot = grant_bot("award")
+      suspended_bot.add_role(:suspended)
+      v0_headers = { "Content-Type" => "application/json",
+                     "api-key" => create(:api_secret, user: suspended_bot).secret }
+
+      post api_badge_achievements_path,
+           params: { badge_achievement: { user_id: recipient.id, badge_id: challenge_badge.id } }.to_json,
+           headers: v0_headers
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    context "with the 6-tier sub-permission caller matrix for award" do
+      let(:matrix_resource_class) { BadgeAchievement }
+      let(:matrix_clause) { "award" }
+      let(:matrix_headers) { json_v1_headers }
+      let(:matrix_success_status) { :created }
+      let(:matrix_replay_status) { :conflict }
+      let(:matrix_replay_compare_body) { false }
+      let(:matrix_audit_slug) { "api_badge_achievement_create" }
+      let(:matrix_rate_limit_setting) { :api_badge_achievement_creation }
+      let(:matrix_valid_payload) do
+        { badge_achievement: { user_id: recipient.id, badge_id: challenge_badge.id } }
+      end
+      let(:matrix_second_valid_payload) do
+        { badge_achievement: { user_id: second_recipient.id, badge_id: challenge_badge.id } }
+      end
+      let(:matrix_tier6_super_admin_payload) do
+        { badge_achievement: { user_id: third_recipient.id, badge_id: challenge_badge.id } }
+      end
+      let(:perform_matrix_request) do
+        ->(payload:, headers:) { post api_badge_achievements_path, params: payload.to_json, headers: headers }
+      end
+
+      it_behaves_like "a 6-tier sub-permission caller matrix"
+    end
+
+    context "with the 6-tier sub-permission caller matrix for revoke" do
+      let(:matrix_resource_class) { BadgeAchievement }
+      let(:matrix_clause) { "revoke" }
+      let(:matrix_headers) { json_v1_headers }
+      let(:matrix_success_status) { :no_content }
+      let(:matrix_replay_status) { nil }
+      let(:matrix_audit_slug) { "api_badge_achievement_destroy" }
+      let!(:target_achievement) { create(:badge_achievement) }
+      let!(:super_admin_target_achievement) { create(:badge_achievement) }
+      let(:matrix_valid_payload) { { id: target_achievement.id } }
+      let(:matrix_tier6_super_admin_payload) { { id: super_admin_target_achievement.id } }
+      let(:perform_matrix_request) do
+        ->(payload:, headers:) { delete api_badge_achievement_path(payload.fetch(:id)), headers: headers }
+      end
+
+      it_behaves_like "a 6-tier sub-permission caller matrix"
+    end
+  end
 end
