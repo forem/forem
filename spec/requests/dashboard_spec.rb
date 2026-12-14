@@ -89,6 +89,42 @@ RSpec.describe "Dashboards" do
         get dashboard_path
         expect(response.body).not_to include("Upload a video")
       end
+
+      it "computes summary totals in a single aggregate query and omits heavy article columns", :aggregate_failures do
+        create(:article, user: user, public_reactions_count: 12, comments_count: 4, page_views_count: 300)
+        create(:article, user: user, archived: true, public_reactions_count: 8, comments_count: 3,
+                         page_views_count: 250)
+
+        article_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          article_queries << sql if sql.include?('FROM "articles"') && payload[:name] != "SCHEMA"
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/dashboard"
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(assigns(:reactions_count)).to eq(20)
+        expect(assigns(:comments_count)).to eq(7)
+        expect(assigns(:page_views_count)).to eq(550)
+
+        sum_queries = article_queries.grep(/SUM\(/i)
+        expect(sum_queries.size).to eq(1)
+
+        page_query = article_queries.detect { |sql| sql.include?("LIMIT") && sql.exclude?("SELECT 1 AS one") }
+        expect(page_query).to be_present
+        DashboardsController::UNRENDERED_ARTICLE_COLUMNS.each do |column|
+          expect(page_query).not_to include("\"articles\".\"#{column}\"")
+        end
+
+        get "/dashboard", params: { state: "status" }
+        expect(response).to have_http_status(:ok)
+        expect(assigns(:reactions_count)).to eq(0)
+        expect(assigns(:comments_count)).to eq(0)
+        expect(assigns(:page_views_count)).to eq(0)
+      end
     end
 
     context "when logged in with many archived posts" do
@@ -443,6 +479,38 @@ RSpec.describe "Dashboards" do
         get "/dashboard/organization/#{organization.id}"
         expect(response.body).not_to include("Delete")
         expect(response.body).to include(ERB::Util.html_escape(unpublished_article.title))
+      end
+
+      it "computes organization totals in a single aggregate query and omits heavy article columns",
+         :aggregate_failures do
+        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
+        create(:article, user: user, organization_id: organization.id,
+                         public_reactions_count: 15, comments_count: 5, page_views_count: 400)
+        create(:article, user: second_user, organization_id: organization.id,
+                         public_reactions_count: 7, comments_count: 2, page_views_count: 150)
+        sign_in user
+
+        article_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          article_queries << sql if sql.include?('FROM "articles"') && payload[:name] != "SCHEMA"
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/dashboard/organization/#{organization.id}"
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(assigns(:reactions_count)).to eq(22)
+        expect(assigns(:comments_count)).to eq(7)
+        expect(assigns(:page_views_count)).to eq(550)
+        expect(article_queries.grep(/SUM\(/i).size).to eq(1)
+
+        page_query = article_queries.detect { |sql| sql.include?("LIMIT") && sql.exclude?("SELECT 1 AS one") }
+        expect(page_query).to be_present
+        DashboardsController::UNRENDERED_ARTICLE_COLUMNS.each do |column|
+          expect(page_query).not_to include("\"articles\".\"#{column}\"")
+        end
       end
     end
 
