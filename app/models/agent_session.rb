@@ -24,12 +24,62 @@ class AgentSession < ApplicationRecord
   # tool output (e.g. `find -print0`, binary file reads) can contain it.
   def self.strip_null_bytes(value)
     case value
-    when String then value.delete("\u0000")
-    when Hash then value.to_h { |k, v| [strip_null_bytes(k), strip_null_bytes(v)] }
-    when Array then value.map { |v| strip_null_bytes(v) }
+    when String then value.include?("\u0000") ? value.delete("\u0000") : value
+    when Hash then strip_null_bytes_hash(value)
+    when Array then strip_null_bytes_array(value)
     else value
     end
   end
+
+  def self.strip_null_bytes_hash(hash)
+    result = nil
+    idx = 0
+    hash.each do |key, val|
+      new_key = strip_null_bytes(key)
+      new_val = strip_null_bytes(val)
+      if result
+        result[new_key] = new_val
+      elsif !new_key.equal?(key) || !new_val.equal?(val)
+        result = copy_hash_prefix(hash, idx)
+        result[new_key] = new_val
+      end
+      idx += 1
+    end
+    result || hash
+  end
+  private_class_method :strip_null_bytes_hash
+
+  def self.copy_hash_prefix(hash, count)
+    result = {}
+    i = 0
+    hash.each do |key, val|
+      break if i == count
+
+      result[key] = val
+      i += 1
+    end
+    result
+  end
+  private_class_method :copy_hash_prefix
+
+  def self.strip_null_bytes_array(array)
+    result = nil
+    i = 0
+    len = array.length
+    while i < len
+      el = array[i]
+      new_el = strip_null_bytes(el)
+      if result
+        result << new_el
+      elsif !new_el.equal?(el)
+        result = array[0, i]
+        result << new_el
+      end
+      i += 1
+    end
+    result || array
+  end
+  private_class_method :strip_null_bytes_array
 
   def messages
     curated_data.fetch("messages", [])
@@ -94,10 +144,16 @@ class AgentSession < ApplicationRecord
   private
 
   def strip_null_bytes
-    self.title = self.class.strip_null_bytes(title)
-    self.curated_data = self.class.strip_null_bytes(curated_data)
-    self.session_metadata = self.class.strip_null_bytes(session_metadata)
-    self.slices = self.class.strip_null_bytes(slices)
+    strip_attribute_null_bytes(:title, :title=)
+    strip_attribute_null_bytes(:curated_data, :curated_data=)
+    strip_attribute_null_bytes(:session_metadata, :session_metadata=)
+    strip_attribute_null_bytes(:slices, :slices=)
+  end
+
+  def strip_attribute_null_bytes(getter, setter)
+    current = public_send(getter)
+    cleaned = self.class.strip_null_bytes(current)
+    public_send(setter, cleaned) unless cleaned.equal?(current)
   end
 
   def generate_slug

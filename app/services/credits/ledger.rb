@@ -49,19 +49,14 @@ module Credits
 
       if credits_purchases_with_purchase.present?
         # to avoid N+1 on purchases, we load them by type separately
-        purchase_types = credits_purchases_with_purchase.filter_map(&:purchase_type).uniq
-        purchase_types.each do |purchase_type|
-          credits_purchases_by_type = credits_purchases_with_purchase.select do |row|
-            row.purchase_type == purchase_type
-          end
+        credits_purchases_with_purchase.group_by(&:purchase_type).each do |purchase_type, credits_purchases_by_type|
+          purchase_klass = purchase_type.constantize
+          next unless purchase_klass
 
-          next unless purchase_type.constantize
-
-          purchase_set = purchase_type.constantize.where(id: credits_purchases_by_type.map(&:purchase_id))
+          purchases_by_id = purchase_klass.where(id: credits_purchases_by_type.map(&:purchase_id)).index_by(&:id)
           credits_purchases_by_type.each do |credit_purchase|
-            purchase = purchase_set.detect { |set| set.id == credit_purchase.purchase_id }
             items << Item.new(
-              purchase: purchase,
+              purchase: purchases_by_id[credit_purchase.purchase_id],
               cost: credit_purchase.cost.to_i,
               purchased_at: credit_purchase.purchased_at,
             )
