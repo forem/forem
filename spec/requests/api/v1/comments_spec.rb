@@ -272,7 +272,8 @@ RSpec.describe "Api::V1::Comments" do
           next if payload[:name] == "SCHEMA"
           next unless payload[:sql].include?('FROM "comments"')
 
-          comment_queries << { sql: payload[:sql], binds: payload[:type_casted_binds] }
+          id_binds = payload[:binds].filter_map { |bind| bind.value if bind.name == "id" }
+          comment_queries << { sql: payload[:sql], id_binds: id_binds }
         end
 
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
@@ -288,11 +289,10 @@ RSpec.describe "Api::V1::Comments" do
         expect(skeleton_query[:sql]).not_to include("processed_html")
         expect(hydration_query[:sql]).to include("processed_html")
         expect(hydration_query[:sql]).to include('"comments"."id" IN')
-        expect(hydration_query[:binds]).to include(
+        expect(hydration_query[:id_binds]).to contain_exactly(
           root_comment.id, child_comment.id, grandchild_comment.id, great_grandchild_comment.id
         )
-        expect(hydration_query[:binds]).not_to include(off_page_root.id)
-        expect(hydration_query[:binds]).not_to include(off_page_reply.id)
+        expect(hydration_query[:id_binds]).not_to include(off_page_root.id, off_page_reply.id)
 
         comment_queries.clear
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
