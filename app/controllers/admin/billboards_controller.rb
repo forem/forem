@@ -51,17 +51,9 @@ module Admin
                            Billboards::AdminAnalytics.campaign_rollups([@campaign.id], now: @now)[@campaign.id] ||
                              Billboards::AdminAnalytics::EMPTY_ROLLUP
                          end
-      @events = @billboard.billboard_events
-        .select(*EVENT_COLUMNS)
-        .where("created_at >= ?", RECENT_EVENTS_WINDOW.ago)
-        .where.not(user_id: nil)
-        .where.not(category: "impression")
-        .order(created_at: :desc)
-        .limit(25)
-        .to_a
-      ActiveRecord::Associations::Preloader.new(
-        records: @events, associations: :user, scope: User.select(:id, :username),
-      ).call
+
+      # Even with LIMIT 25, PostgreSQL can scan a month's impressions before sorting.
+      load_recent_events if params[:mode] == "events"
     end
 
     def preview
@@ -165,6 +157,23 @@ module Admin
     end
 
     private
+
+    def load_recent_events
+      @events = @billboard.billboard_events
+        .select(*EVENT_COLUMNS)
+        .where("created_at >= ?", RECENT_EVENTS_WINDOW.ago)
+        .where.not(user_id: nil)
+        .where.not(category: "impression")
+        .order(created_at: :desc)
+        .limit(25)
+        .to_a
+      ActiveRecord::Associations::Preloader.new(
+        records: @events, associations: :user, scope: User.select(:id, :username),
+      ).call
+    rescue ActiveRecord::QueryCanceled
+      Rails.logger.warn("Admin::BillboardsController#show recent engagements query canceled")
+      @events_timed_out = true
+    end
 
     def apply_filters(scope, now:)
       scope = apply_search_filter(scope)
