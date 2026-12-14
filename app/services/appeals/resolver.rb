@@ -15,7 +15,7 @@ module Appeals
     AUTOMATIC_BLOCK_CATEGORY = "spam.automatic_block".freeze
     # Moderator::ManageActivityAndRoles records the role name as the note reason when a human
     # bans ("Suspended"/"Spam") or reinstates ("Good standing"/"Trusted") a user.
-    MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam].freeze
+    MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam Spammer].freeze
     MANUAL_CLEAR_NOTE_REASONS = ["Good standing", "Trusted"].freeze
 
     # Whether the appeal may be approved without a human. Only flags and restrictions the
@@ -113,7 +113,7 @@ module Appeals
     end
 
     # Automated approvals (no admin) are refused when a human moderator applied the ban or flag.
-    def approve
+    def approve(enqueue_jobs: true)
       return false if @admin.nil? && !self.class.auto_approvable?(@appeal)
 
       resolved = resolve!(:approved) do
@@ -127,12 +127,21 @@ module Appeals
       return false unless resolved
 
       # Follow-up work runs outside the transaction to avoid deadlocks with concurrent Sidekiq workers.
-      enqueue_follow_up_jobs
+      enqueue_follow_up_jobs if enqueue_jobs
       true
     end
 
     def reject
       resolve!(:rejected)
+    end
+
+    def enqueue_follow_up_jobs
+      enqueue_score_recalculation
+
+      # Label resets use update_all (no callbacks), so purge the edge cache for the profile and posts.
+      Users::BustCacheWorker.perform_async(@user.id)
+      busted_article_ids = @reset_article_ids | @republished_article_ids
+      Articles::BustMultipleCachesWorker.perform_async(busted_article_ids) if busted_article_ids.any?
     end
 
     private
@@ -221,15 +230,6 @@ module Appeals
         vomits.where(reactable: @target).destroy_all
       end
       vomits.where(reactable: @target).destroy_all if @target.is_a?(Comment)
-    end
-
-    def enqueue_follow_up_jobs
-      enqueue_score_recalculation
-
-      # Label resets use update_all (no callbacks), so purge the edge cache for the profile and posts.
-      Users::BustCacheWorker.perform_async(@user.id)
-      busted_article_ids = @reset_article_ids | @republished_article_ids
-      Articles::BustMultipleCachesWorker.perform_async(busted_article_ids) if busted_article_ids.any?
     end
 
     # Spam and suspended roles lower the scores of all the author's articles and comments, directly or

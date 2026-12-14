@@ -32,6 +32,8 @@ module SubPermissions
     "OrganizationPageManagement" => PAGE_MANAGEMENT_FIELDS.values.uniq.freeze,
     "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
     "Billboard" => %w[approve publish modify_approved].freeze,
+    "FeedbackMessage" => %w[resolve].freeze,
+    "FlagAppeal" => %w[reject approve].freeze,
     "Survey" => %w[manage_own_drafts].freeze,
     "SpamReport" => %w[submit].freeze
   }.freeze
