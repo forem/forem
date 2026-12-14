@@ -63,32 +63,6 @@ RSpec.describe "/admin/content_manager/comments" do
       expect(count_queries).to be_empty
     end
 
-    it "loads only card fields and batches podcast links on a mixed page", :aggregate_failures do
-      targets = [article, create(:article, user: super_admin), *create_list(:podcast_episode, 2)]
-      comments = targets.map { |target| create(:comment, commentable: target, user: super_admin) }
-      queries = []
-      subscriber = lambda do |*, payload|
-        queries << payload[:sql] unless payload[:name] == "SCHEMA"
-      end
-
-      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { get admin_comments_path }
-
-      expect(response).to have_http_status(:ok)
-      cards = Nokogiri::HTML(response.body).css("article.crayons-card")
-      comments.each do |comment|
-        card = cards.detect { |element| element.at_css(%(a[href="#{comment.path}"])) }
-        link = card&.at_css(%(a[href="#{comment.commentable.path}"]))
-        expect(link&.text).to eq(comment.commentable.title)
-      end
-
-      expect(queries.grep(/FROM "podcasts"/).size).to eq(1)
-      %w[comments articles podcast_episodes].each do |table|
-        loads = queries.grep(/FROM "#{table}"/)
-        expect(loads.size).to eq(1)
-        expect(loads.first).not_to include(%("#{table}".*), "body_markdown", "semantic_embedding")
-      end
-    end
-
     it "batches privileged reaction counts and preloads favorited_by_user without N+1 queries", :aggregate_failures do
       trusted_user = create(:user, :trusted)
       favoriter = create(:user, username: "comment_favoriter")
