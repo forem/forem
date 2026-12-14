@@ -593,6 +593,33 @@ pt:
         title: Janela de denúncias de spam da API (segundos)
         description: Duração da janela, em segundos, para o limite de denúncias de
           spam pela API (por exemplo, 3600 para uma hora).
+      api_badge_achievement_creation:
+        title: Limitar o número de badges atribuídos pela API
+        description: Quantos novos badges uma conta de API pode atribuir dentro da
+          janela de atribuição de badges da API? Conflitos duplicados (409) não contam
+          para esse limite. Defina como 0 para desativar.
+      api_badge_achievement_creation_window:
+        title: Janela de atribuição de badges da API (segundos)
+        description: Duração da janela, em segundos, para o limite de atribuição de
+          badges pela API (por exemplo, 3600 para uma hora).
+      api_feedback_message_resolution:
+        title: Limitar o número de denúncias de abuso resolvidas pela API
+        description: Quantas denúncias de abuso uma conta de API pode resolver dentro
+          da janela de resolução da API? Retentativas idempotentes não contam para esse
+          limite. Defina como 0 para desativar.
+      api_feedback_message_resolution_window:
+        title: Janela de resolução de denúncias de abuso da API (segundos)
+        description: Duração da janela, em segundos, para o limite de resolução de
+          denúncias de abuso pela API (por exemplo, 3600 para uma hora).
+      api_flag_appeal_resolution:
+        title: Limitar o número de recursos resolvidos pela API
+        description: Quantos recursos de sinalização uma conta de API pode resolver
+          dentro da janela de resolução de recursos da API? Retentativas idempotentes
+          não contam para esse limite. Defina como 0 para desativar.
+      api_flag_appeal_resolution_window:
+        title: Janela de resolução de recursos da API (segundos)
+        description: Duração da janela, em segundos, para o limite de resolução de
+          recursos pela API (por exemplo, 3600 para uma hora).
       api_generation:
         title: Limitar o número de imagens de IA geradas pela API
         description: Quantas imagens de IA alguém pode gerar pela API dentro da janela

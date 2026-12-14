@@ -29,7 +29,7 @@ module Settings
             type: :integer, default: 86_400,
             validates: { numericality: { only_integer: true, greater_than: 0 } }
     setting :api_badge_achievement_creation,
-            type: :integer, default: 60,
+            type: :integer, default: 1000,
             validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
     setting :api_badge_achievement_creation_window_seconds,
             type: :integer, default: 3600,
@@ -40,13 +40,13 @@ module Settings
             type: :integer, default: 3600,
             validates: { numericality: { only_integer: true, greater_than: 0 } }
     setting :api_feedback_message_resolution,
-            type: :integer, default: 120,
+            type: :integer, default: 2000,
             validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
     setting :api_feedback_message_resolution_window_seconds,
             type: :integer, default: 3600,
             validates: { numericality: CREATION_WINDOW_NUMERICALITY }
     setting :api_flag_appeal_resolution,
-            type: :integer, default: 60,
+            type: :integer, default: 1000,
             validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
     setting :api_flag_appeal_resolution_window_seconds,
             type: :integer, default: 3600,

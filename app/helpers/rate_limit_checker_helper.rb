@@ -81,6 +81,51 @@ module RateLimitCheckerHelper
         title: I18n.t("helpers.rate_limit_checker_helper.api_spam_report_creation_window.title"),
         description: I18n.t("helpers.rate_limit_checker_helper.api_spam_report_creation_window.description")
       },
+      api_badge_achievement_creation: {
+        enabled: true,
+        min: 0,
+        placeholder: 1000,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_badge_achievement_creation.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_badge_achievement_creation.description")
+      },
+      api_badge_achievement_creation_window_seconds: {
+        enabled: true,
+        min: 1,
+        max: Settings::RateLimit::MAX_CREATION_WINDOW_SECONDS,
+        placeholder: 3600,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_badge_achievement_creation_window.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_badge_achievement_creation_window.description")
+      },
+      api_feedback_message_resolution: {
+        enabled: true,
+        min: 0,
+        placeholder: 2000,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_feedback_message_resolution.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_feedback_message_resolution.description")
+      },
+      api_feedback_message_resolution_window_seconds: {
+        enabled: true,
+        min: 1,
+        max: Settings::RateLimit::MAX_CREATION_WINDOW_SECONDS,
+        placeholder: 3600,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_feedback_message_resolution_window.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_feedback_message_resolution_window.description")
+      },
+      api_flag_appeal_resolution: {
+        enabled: true,
+        min: 0,
+        placeholder: 1000,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_flag_appeal_resolution.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_flag_appeal_resolution.description")
+      },
+      api_flag_appeal_resolution_window_seconds: {
+        enabled: true,
+        min: 1,
+        max: Settings::RateLimit::MAX_CREATION_WINDOW_SECONDS,
+        placeholder: 3600,
+        title: I18n.t("helpers.rate_limit_checker_helper.api_flag_appeal_resolution_window.title"),
+        description: I18n.t("helpers.rate_limit_checker_helper.api_flag_appeal_resolution_window.description")
+      },
       api_ai_image_generation: {
         enabled: true,
         min: 0,
