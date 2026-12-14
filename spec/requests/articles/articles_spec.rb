@@ -8,7 +8,7 @@ RSpec.describe "Articles" do
     if name == :user
       traits = [:without_profile, *traits] unless traits.include?(:without_profile)
       options = { profile_image: nil }.merge(options)
-    elsif %i[article unpublished_article].include?(name)
+    elsif name == :article
       options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
       options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
     end
