@@ -113,10 +113,14 @@ RSpec.describe "Dashboards" do
         sum_queries = article_queries.grep(/SUM\(/i)
         expect(sum_queries.size).to eq(1)
 
-        page_query = article_queries.detect { |sql| sql.include?("LIMIT") && sql.exclude?("SELECT 1 AS one") }
+        page_query = article_queries.detect { |sql| sql.include?("ORDER BY") && sql.include?("LIMIT") }
         expect(page_query).to be_present
+        expect(page_query).not_to include('"articles".*')
+        expect(page_query).to include('"articles"."title"')
+        loaded_keys = assigns(:articles).first.attributes.keys
         DashboardsController::UNRENDERED_ARTICLE_COLUMNS.each do |column|
           expect(page_query).not_to include("\"articles\".\"#{column}\"")
+          expect(loaded_keys).not_to include(column)
         end
 
         get "/dashboard", params: { state: "status" }
@@ -506,10 +510,14 @@ RSpec.describe "Dashboards" do
         expect(assigns(:page_views_count)).to eq(550)
         expect(article_queries.grep(/SUM\(/i).size).to eq(1)
 
-        page_query = article_queries.detect { |sql| sql.include?("LIMIT") && sql.exclude?("SELECT 1 AS one") }
+        page_query = article_queries.detect { |sql| sql.include?("ORDER BY") && sql.include?("LIMIT") }
         expect(page_query).to be_present
+        expect(page_query).not_to include('"articles".*')
+        expect(page_query).to include('"articles"."title"')
+        loaded_keys = assigns(:articles).first.attributes.keys
         DashboardsController::UNRENDERED_ARTICLE_COLUMNS.each do |column|
           expect(page_query).not_to include("\"articles\".\"#{column}\"")
+          expect(loaded_keys).not_to include(column)
         end
       end
     end
