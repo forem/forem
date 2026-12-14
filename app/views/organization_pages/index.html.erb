@@ -91,7 +91,12 @@
           <h2><%= t("views.organization_settings.pages.embed_section_heading") %></h2>
           <p class="color-base-60 fs-s mt-1 mb-0"><%= t("views.organization_settings.pages.embed_section_description") %></p>
         </div>
-        <%= link_to t("views.organization_settings.pages.new_embed_page"), new_organization_page_path(@organization.slug, kind: "embed"), class: "crayons-btn crayons-btn--secondary shrink-0" %>
+        <div class="flex gap-2 flex-wrap">
+          <% if @embed_pages.any? %>
+            <%= link_to t("views.embed_editor.open"), edit_organization_page_path(@organization.slug, @embed_pages.first), data: { no_instant: true }, class: "crayons-btn" %>
+          <% end %>
+          <%= link_to t("views.organization_settings.pages.new_embed_page"), new_organization_page_path(@organization.slug, kind: "embed"), data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary shrink-0" %>
+        </div>
       </div>
 
       <% if @embed_pages.any? %>
@@ -121,7 +126,7 @@
                 </div>
               </div>
               <div class="flex gap-2 shrink-0">
-                <%= link_to t("views.organization_settings.pages.edit"), edit_organization_page_path(@organization.slug, embed_page), class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
+                <%= link_to t("views.organization_settings.pages.edit"), edit_organization_page_path(@organization.slug, embed_page), data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
                 <%= button_to t("views.organization_settings.lead_forms.delete"), organization_page_path(@organization.slug, embed_page), method: :delete, data: { confirm: t("views.organization_settings.pages.confirm_delete") }, class: "crayons-btn crayons-btn--danger crayons-btn--xs" %>
               </div>
             </div>

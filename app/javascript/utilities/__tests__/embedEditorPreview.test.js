@@ -1,4 +1,4 @@
-import { initializeEmbedEditorPreviews } from '@utilities/embedEditorPreview';
+import { createEmbedPreview, initializeEmbedEditorPreviews } from '@utilities/embedEditorPreview';
 import {
   destroyAllPageEmbedWrappers,
   getSandboxedEmbedState,
@@ -71,6 +71,26 @@ describe('embedEditorPreview', () => {
     expect(frame.srcdoc).toContain('data-forem-embed="1"');
     expect(frame.srcdoc).not.toContain('http-equiv="refresh"');
     expect(getSandboxedEmbedState(previewPane)?.isSrcdocPreview).toBe(true);
+  });
+
+  it('never replaces the current preview with an older response', async () => {
+    const preview = createEmbedPreview(document.querySelector('[data-embed-editor]'));
+    const input = document.querySelector('textarea');
+    let finish;
+    global.fetch = jest.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ wrapped_html: 'New' }) });
+
+    input.value = 'First';
+    const first = preview.load();
+    await flushMicrotasks();
+    input.value = 'Second';
+    await preview.load();
+    finish({ ok: true, json: async () => ({ wrapped_html: 'Old' }) });
+    await first;
+
+    expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(document.querySelector('iframe').srcdoc).toBe('New');
   });
 
   it('prefers synchronous meta[name="csrf-token"] without calling async getCsrfToken', async () => {

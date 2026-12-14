@@ -1,6 +1,42 @@
 ---
 fr:
   views:
+    embed_editor:
+      heading: "Éditeur de pages intégrées"
+      open: "Ouvrir l’éditeur"
+      untitled: "Page sans titre"
+      view: "Disposition de l’éditeur"
+      code: "Code"
+      split: "Partagé"
+      copy: "Copier la balise"
+      copied: "Copié !"
+      copy_failed: "Sélectionnez et copiez la balise dans le panneau latéral."
+      save: "Enregistrer"
+      unsaved: "Modifications en attente"
+      saving: "Enregistrement…"
+      saved: "Enregistré"
+      save_failed: "Échec de l’enregistrement. Vos modifications sont toujours dans l’éditeur."
+      pages: "Pages"
+      new_page: "Créer"
+      filter: "Filtrer les pages"
+      no_matches: "Aucune page trouvée"
+      details: "Détails de la page"
+      optional: "Facultatif"
+      blank: "Effacer le modèle"
+      find: "Rechercher dans le code"
+      previous: "Résultat précédent"
+      next: "Résultat suivant"
+      close: "Fermer la recherche"
+      keyboard: "Échap puis Tab pour quitter l’éditeur"
+      cursor: "Lig. %{line}, Col. %{column}"
+      live: "En direct"
+      width: "Largeur de l’aperçu"
+      fit: "Ajuster"
+      sandbox: "Isolé"
+      updating: "Actualisation…"
+      stale: "À actualiser"
+      palette: "Palette de couleurs"
+      shuffle: "Nouvelle palette"
     editor:
       meta:
         title: Éditer la publication

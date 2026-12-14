@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale %>">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <%= csrf_meta_tags %>
+    <title><%= @page.title.presence || t("views.embed_editor.untitled") %> · <%= t("views.embed_editor.heading") %></title>
+    <%= stylesheet_link_tag "embed_editor" %>
+    <%= javascript_include_tag "embedEditor", defer: true, onerror: "this.remove()" if user_signed_in? %>
+  </head>
+  <body data-user-status="<%= user_signed_in? ? "logged-in" : "logged-out" %>" data-locale="<%= I18n.locale %>">
+    <% messages = { core: { embed_sandbox: t("core.embed_sandbox") }, editor: t("views.embed_editor") } %>
+    <%= tag.div id: "i18n-translations", hidden: true, data: { translations: { I18n.locale => messages } } %>
+    <%= yield %>
+  </body>
+</html>
