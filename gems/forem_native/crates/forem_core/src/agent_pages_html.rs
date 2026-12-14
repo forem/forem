@@ -27,19 +27,29 @@ use crate::agent_pages::tidy_markdown;
 
 const MAX_NESTING_DEPTH: usize = 128;
 
-/// HTML4/HTML5 void elements that have no closing tag and cannot contain children.
+/// Exact HTML4 void elements in libxml2 2.13.9 (`Nokogiri::HTML`).
+/// HTML5-only void elements (`embed`, `source`, `track`, `wbr`) are NOT void in libxml2 HTML4,
+/// so leaving them non-void lets unclosed occurrences defer cleanly to Nokogiri.
 const VOID_ELEMENTS: &[&str] = &[
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
-    "track", "wbr",
+    "area", "base", "basefont", "br", "col", "frame", "hr", "img", "input", "isindex", "link",
+    "meta", "param",
 ];
 
-/// Block elements that implicitly close an open `<p>` in libxml2 HTML4 parsing.
+/// Elements allowed directly inside `<head>` without libxml2 implicitly closing `<head>`.
+const VALID_HEAD_TAGS: &[&str] = &[
+    "base", "link", "meta", "noscript", "script", "style", "template", "title",
+];
+
+/// Block/table/frameset elements that implicitly close an open `<p>` in libxml2 HTML4 parsing.
 const P_CLOSING_ELEMENTS: &[&str] = &[
     "address",
     "article",
     "aside",
     "blockquote",
+    "caption",
     "center",
+    "col",
+    "colgroup",
     "details",
     "dialog",
     "dd",
@@ -52,6 +62,7 @@ const P_CLOSING_ELEMENTS: &[&str] = &[
     "figure",
     "footer",
     "form",
+    "frameset",
     "h1",
     "h2",
     "h3",
@@ -71,9 +82,59 @@ const P_CLOSING_ELEMENTS: &[&str] = &[
     "pre",
     "section",
     "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "title",
+    "tr",
     "ul",
     "xmp",
 ];
+
+/// Returns true when opening `child_tag` directly inside `parent_tag` causes libxml2 2.13.9
+/// (`htmlStartClose`) to implicitly close `parent_tag`.
+fn libxml2_auto_closes(parent_tag: &str, child_tag: &str) -> bool {
+    match parent_tag {
+        "a" => matches!(child_tag, "a" | "fieldset" | "table" | "td" | "th"),
+        "address" => matches!(child_tag, "dd" | "dl" | "dt" | "form" | "li" | "ul"),
+        "b" | "i" => matches!(child_tag, "center" | "p" | "td" | "th"),
+        "big" | "s" | "small" | "strike" | "tt" => child_tag == "p",
+        "caption" => matches!(
+            child_tag,
+            "col" | "colgroup" | "tbody" | "tfoot" | "thead" | "tr"
+        ),
+        "colgroup" => matches!(child_tag, "colgroup" | "tbody" | "tfoot" | "thead" | "tr"),
+        "dd" => child_tag == "dt",
+        "dir" | "menu" => matches!(child_tag, "dd" | "dl" | "dt" | "form" | "ul"),
+        "dl" => matches!(child_tag, "form" | "li"),
+        "dt" => matches!(child_tag, "dd" | "dl"),
+        "font" => matches!(child_tag, "center" | "td" | "th"),
+        "form" => child_tag == "form",
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+            matches!(child_tag, "fieldset" | "form" | "li" | "p" | "table")
+        }
+        "legend" => child_tag == "fieldset",
+        "li" => child_tag == "li",
+        "listing" | "pre" | "xmp" => matches!(
+            child_tag,
+            "dd" | "dl" | "dt" | "fieldset" | "form" | "li" | "table" | "ul"
+        ),
+        "ol" => child_tag == "form",
+        "option" => matches!(child_tag, "optgroup" | "option"),
+        "p" => P_CLOSING_ELEMENTS.contains(&child_tag),
+        "span" => matches!(child_tag, "td" | "th"),
+        "tbody" | "thead" => matches!(child_tag, "tbody" | "tfoot"),
+        "td" | "th" => matches!(child_tag, "tbody" | "td" | "tfoot" | "th" | "tr"),
+        "tfoot" => child_tag == "tbody",
+        "title" => child_tag == "frameset",
+        "tr" => matches!(child_tag, "tbody" | "tfoot" | "tr"),
+        "u" => matches!(child_tag, "p" | "td" | "th"),
+        "ul" => matches!(child_tag, "address" | "form" | "menu" | "pre"),
+        _ => false,
+    }
+}
 
 /// Tags unconditionally stripped by `AgentPages::HtmlConverter::STRIP_SELECTORS`.
 const STRIP_TAGS: &[&str] = &[
@@ -110,6 +171,34 @@ pub struct HtmlFallbackResult {
     pub body_markdown: String,
 }
 
+/// Summary of the last text/CDATA node inside a skipped opaque element (`<script>`,
+/// `<style>`, `<svg>`, `<noscript>`, `<template>`, `<iframe>`), used to preserve exact
+/// XPath `preceding::text()[1]` semantics for links even when the opaque element lies
+/// outside the selected content root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum OpaqueTextTail {
+    #[default]
+    None,
+    NotBang,
+    Bang,
+    Ambiguous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PrecedingTextState {
+    #[default]
+    None,
+    NotBang,
+    Bang,
+    Ambiguous,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ParseOptions {
+    need_metadata: bool,
+    prefer_main_content: bool,
+}
+
 #[derive(Debug, Clone)]
 struct ElementData {
     tag: String,
@@ -124,6 +213,7 @@ struct ElementData {
     rel_attr: Option<String>,
     aria_hidden_true: bool,
     has_data_display_unit: bool,
+    opaque_text_tail: OpaqueTextTail,
 }
 
 #[derive(Debug, Clone)]
@@ -142,7 +232,8 @@ struct Node {
 
 struct Arena {
     nodes: Vec<Node>,
-    sibling_pos: Vec<usize>,
+    preceding_text_state: Vec<PrecedingTextState>,
+    ol_li_ordinal: Vec<usize>,
 }
 
 impl Arena {
@@ -153,17 +244,65 @@ impl Arena {
                 parent: None,
                 children: Vec::new(),
             }],
-            sibling_pos: Vec::new(),
+            preceding_text_state: Vec::new(),
+            ol_li_ordinal: Vec::new(),
         }
     }
 
-    fn rebuild_sibling_positions(&mut self) {
-        self.sibling_pos.clear();
-        self.sibling_pos.resize(self.nodes.len(), 0);
-        for node in &self.nodes {
-            for (pos, &child) in node.children.iter().enumerate() {
-                self.sibling_pos[child] = pos;
+    /// Computes both `preceding::text()[1]` state and direct `<ol> > <li>` ordinals
+    /// across the post-cleaned DOM in a single O(N) pre-order traversal.
+    fn compute_post_clean_metadata(&mut self) {
+        let n = self.nodes.len();
+        self.preceding_text_state.clear();
+        self.preceding_text_state
+            .resize(n, PrecedingTextState::None);
+        self.ol_li_ordinal.clear();
+        self.ol_li_ordinal.resize(n, 0);
+        let mut last_text = PrecedingTextState::None;
+        self.walk_post_clean(0, &mut last_text);
+    }
+
+    fn walk_post_clean(&mut self, idx: usize, last_text: &mut PrecedingTextState) {
+        self.preceding_text_state[idx] = *last_text;
+        match &self.nodes[idx].kind {
+            NodeKind::Text(t) => {
+                if !t.is_empty() {
+                    *last_text = if t.ends_with('!') {
+                        PrecedingTextState::Bang
+                    } else {
+                        PrecedingTextState::NotBang
+                    };
+                }
+                return;
             }
+            NodeKind::Element(el) => match el.opaque_text_tail {
+                OpaqueTextTail::None => {}
+                OpaqueTextTail::NotBang => {
+                    *last_text = PrecedingTextState::NotBang;
+                    return;
+                }
+                OpaqueTextTail::Bang => {
+                    *last_text = PrecedingTextState::Bang;
+                    return;
+                }
+                OpaqueTextTail::Ambiguous => {
+                    *last_text = PrecedingTextState::Ambiguous;
+                    return;
+                }
+            },
+            NodeKind::Root => {}
+        }
+
+        let is_ol = matches!(&self.nodes[idx].kind, NodeKind::Element(el) if el.tag == "ol");
+        let children_len = self.nodes[idx].children.len();
+        let mut li_ordinal = 0usize;
+        for pos in 0..children_len {
+            let child = self.nodes[idx].children[pos];
+            if is_ol && matches!(&self.nodes[child].kind, NodeKind::Element(el) if el.tag == "li") {
+                li_ordinal += 1;
+                self.ol_li_ordinal[child] = li_ordinal;
+            }
+            self.walk_post_clean(child, last_text);
         }
     }
 
@@ -218,7 +357,13 @@ pub fn extract_html_metadata(html: &str) -> Option<HtmlMetadata> {
             canonical: None,
         });
     }
-    let arena = parse_html_arena(html)?;
+    let arena = parse_html_arena(
+        html,
+        ParseOptions {
+            need_metadata: true,
+            prefer_main_content: false,
+        },
+    )?;
     Some(extract_metadata_from_arena(&arena))
 }
 
@@ -231,7 +376,13 @@ pub fn html_to_markdown(html: &str, prefer_main_content: bool) -> Option<String>
     if is_rails_blank(html) {
         return Some(String::new());
     }
-    let mut arena = parse_html_arena(html)?;
+    let mut arena = parse_html_arena(
+        html,
+        ParseOptions {
+            need_metadata: false,
+            prefer_main_content,
+        },
+    )?;
     convert_arena_to_markdown(&mut arena, prefer_main_content)
 }
 
@@ -248,7 +399,13 @@ pub fn extract_html_fallback(html: &str) -> Option<HtmlFallbackResult> {
             body_markdown: String::new(),
         });
     }
-    let mut arena = parse_html_arena(html)?;
+    let mut arena = parse_html_arena(
+        html,
+        ParseOptions {
+            need_metadata: true,
+            prefer_main_content: true,
+        },
+    )?;
     let meta = extract_metadata_from_arena(&arena);
     let body_markdown = convert_arena_to_markdown(&mut arena, true)?;
     Some(HtmlFallbackResult {
@@ -312,8 +469,7 @@ fn has_css_class(class_attr: Option<&str>, target: &str) -> bool {
     let Some(cls) = class_attr else {
         return false;
     };
-    cls.split([' ', '\t', '\n', '\r', '\x0C'])
-        .any(|tok| tok == target)
+    cls.split([' ', '\t', '\n', '\r']).any(|tok| tok == target)
 }
 
 #[inline]
@@ -525,9 +681,60 @@ fn may_contain_main_content_candidate(inner: &[u8]) -> bool {
         || has_entity_encoded_id(inner)
 }
 
-fn parse_html_arena(html: &str) -> Option<Arena> {
+/// Skips an HTML comment starting at `start` (`bytes[start..]` starts with `b"<!--"`).
+/// Defers (`None`) on abrupt HTML4/HTML5 short comments (`<!-->`, `<!--->`), malformed
+/// `--!>` terminators, or unterminated comments so Nokogiri handles them identically.
+fn skip_html_comment(bytes: &[u8], start: usize) -> Option<usize> {
+    let comment_start = start + 4;
+    if comment_start >= bytes.len() {
+        return None;
+    }
+    if bytes[comment_start] == b'>' || bytes[comment_start..].starts_with(b"->") {
+        return None;
+    }
+    let mut j = comment_start;
+    while j + 2 < bytes.len() {
+        if bytes[j] == b'-' && bytes[j + 1] == b'-' {
+            if bytes[j + 2] == b'>' {
+                return Some(j + 3);
+            }
+            if bytes[j + 2] == b'!' && j + 3 < bytes.len() && bytes[j + 3] == b'>' {
+                return None;
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+/// Returns true if `bytes` contains any literal byte/code point that libxml2 rejects
+/// (control bytes `< 0x20` other than `\t`, `\n`, `\r`, or UTF-8 `U+FFFE`/`U+FFFF`).
+fn contains_invalid_xml_literal(bytes: &[u8]) -> bool {
+    let mut idx = 0;
+    while idx < bytes.len() {
+        let b = bytes[idx];
+        if b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r') {
+            return true;
+        }
+        if b == 0xEF
+            && idx + 2 < bytes.len()
+            && bytes[idx + 1] == 0xBF
+            && matches!(bytes[idx + 2], 0xBE | 0xBF)
+        {
+            return true;
+        }
+        idx += 1;
+    }
+    false
+}
+
+fn parse_html_arena(html: &str, opts: ParseOptions) -> Option<Arena> {
+    // Defer on leading UTF-8 BOM (libxml2 strips a single BOM only when input length > 3).
+    if html.starts_with('\u{FEFF}') {
+        return None;
+    }
     let bytes = html.as_bytes();
-    if bytes.contains(&0) {
+    if contains_invalid_xml_literal(bytes) {
         return None;
     }
 
@@ -535,6 +742,14 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
     let mut stack: Vec<usize> = vec![0]; // 0 == Root
     let mut attr_names_seen: HashSet<String> = HashSet::new();
     let mut seen_any_element = false;
+    let mut seen_root_non_ws_text = false;
+    let mut seen_root_non_skeleton_element = false;
+    let mut seen_html = false;
+    let mut seen_head = false;
+    let mut seen_body = false;
+    let mut seen_title = false;
+    let mut seen_desc_meta = false;
+    let mut seen_canon_link = false;
     let mut i = 0;
 
     while i < bytes.len() {
@@ -545,6 +760,22 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
             }
             let decoded = decode_html_entities(&html[start..i])?;
             let parent = *stack.last()?;
+            let has_non_ws = !decoded.bytes().all(is_html_space);
+            if has_non_ws {
+                if parent == 0 {
+                    if seen_html || seen_head || seen_body {
+                        return None;
+                    }
+                    if !seen_any_element {
+                        seen_root_non_ws_text = true;
+                    }
+                } else {
+                    let parent_tag = arena.tag_name(parent);
+                    if matches!(parent_tag, "html" | "head") {
+                        return None;
+                    }
+                }
+            }
             // Preserve separate text nodes across skipped comments so CustomText
             // processes each text node's border newlines independently.
             arena.push_child(parent, NodeKind::Text(decoded));
@@ -560,22 +791,12 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
         // Comment or DOCTYPE
         if next == b'!' {
             if bytes[i..].starts_with(b"<!--") {
-                let comment_start = i + 4;
-                // Find closing "-->"
-                let mut j = comment_start;
-                let mut found = None;
-                while j + 2 < bytes.len() {
-                    if bytes[j] == b'-' && bytes[j + 1] == b'-' && bytes[j + 2] == b'>' {
-                        found = Some(j + 3);
-                        break;
-                    }
-                    j += 1;
-                }
-                i = found?;
+                i = skip_html_comment(bytes, i)?;
                 continue;
             }
-            // <!DOCTYPE ...> only at top level before elements
+            // <!DOCTYPE ...> only at top level before elements or non-whitespace text
             if !seen_any_element
+                && !seen_root_non_ws_text
                 && bytes.len() >= i + 9
                 && bytes[i..i + 9].eq_ignore_ascii_case(b"<!doctype")
             {
@@ -640,6 +861,11 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
             j += 1;
         }
         let tag = html[name_start..j].to_ascii_lowercase();
+        if seen_root_non_ws_text {
+            // Leading non-whitespace top-level fragment text followed by elements is wrapped
+            // in an implicit `<p>` by libxml2; defer for exact paragraph-boundary parity.
+            return None;
+        }
         seen_any_element = true;
 
         // Parse attributes
@@ -674,8 +900,9 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
                 j += 2;
                 break;
             }
-            if !had_ws && !attr_names_seen.is_empty() {
-                // Missing whitespace between attributes (e.g. a="1"b="2") - defer
+            if !had_ws {
+                // Missing whitespace after tag name (e.g. `<hr.note>`) or between attributes
+                // (e.g. `a="1"b="2"`) — defer.
                 return None;
             }
 
@@ -762,20 +989,59 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
         let parent = *stack.last()?;
         let parent_tag = arena.tag_name(parent);
 
-        // Enforce strict nesting domain (defer on HTML4 implicit auto-closing)
-        if parent_tag == "p" && P_CLOSING_ELEMENTS.contains(&tag.as_str()) {
+        if matches!(tag.as_str(), "frameset" | "noframes") {
             return None;
         }
-        if parent_tag == "li" && tag == "li" {
+
+        // Enforce clean HTML skeleton placement so libxml2 implicit <body>/<head> hoisting
+        // never diverges from our arena structure.
+        match tag.as_str() {
+            "html" => {
+                if parent != 0
+                    || seen_html
+                    || seen_head
+                    || seen_body
+                    || seen_root_non_skeleton_element
+                {
+                    return None;
+                }
+                seen_html = true;
+            }
+            "head" => {
+                let valid_parent = parent_tag == "html"
+                    || (parent == 0 && !seen_html && !seen_root_non_skeleton_element);
+                if !valid_parent || seen_head || seen_body {
+                    return None;
+                }
+                seen_head = true;
+            }
+            "body" => {
+                let valid_parent = parent_tag == "html"
+                    || (parent == 0 && !seen_html && !seen_root_non_skeleton_element);
+                if !valid_parent || seen_body {
+                    return None;
+                }
+                seen_body = true;
+            }
+            _ => {
+                if parent == 0 {
+                    if seen_html || seen_head || seen_body {
+                        return None;
+                    }
+                    seen_root_non_skeleton_element = true;
+                } else if parent_tag == "html"
+                    || (parent_tag == "head" && !VALID_HEAD_TAGS.contains(&tag.as_str()))
+                {
+                    return None;
+                }
+            }
+        }
+
+        // Enforce strict nesting domain (defer on any libxml2 HTML4 implicit auto-closing)
+        if libxml2_auto_closes(parent_tag, tag.as_str()) {
             return None;
         }
-        if matches!(parent_tag, "td" | "th") && matches!(tag.as_str(), "td" | "th") {
-            return None;
-        }
-        if parent_tag == "tr" && tag == "tr" {
-            return None;
-        }
-        // libxml2 HTML4 implicitly closes an open <form> or <a> when nested
+        // Defer nested <form> or <a> anywhere on stack
         if matches!(tag.as_str(), "form" | "a")
             && stack.iter().any(|&anc| arena.tag_name(anc) == tag.as_str())
         {
@@ -792,6 +1058,14 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
             return None;
         }
 
+        if tag == "title" {
+            seen_title = true;
+        } else if tag == "meta" && name_attr.as_deref() == Some("description") {
+            seen_desc_meta = true;
+        } else if tag == "link" && rel_attr.as_deref() == Some("canonical") {
+            seen_canon_link = true;
+        }
+
         // Special rawtext / opaque elements
         let make_elem = |tag,
                          id,
@@ -804,7 +1078,8 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
                          content_attr,
                          rel_attr,
                          aria_hidden_true,
-                         has_data_display_unit| {
+                         has_data_display_unit,
+                         opaque_text_tail| {
             NodeKind::Element(Box::new(ElementData {
                 tag,
                 id,
@@ -818,15 +1093,26 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
                 rel_attr,
                 aria_hidden_true,
                 has_data_display_unit,
+                opaque_text_tail,
             }))
         };
 
         if matches!(tag.as_str(), "script" | "style") {
+            if matches!(id.as_deref(), Some("main-content" | "page-content")) {
+                return None;
+            }
             let (close_start, close_end) = find_closing_tag_ci(bytes, i, tag.as_bytes())?;
             let inner = &bytes[i..close_start];
             if contains_bytes_ci(inner, b"<!--") {
                 return None;
             }
+            let opaque_text_tail = if inner.is_empty() {
+                OpaqueTextTail::None
+            } else if inner.ends_with(b"!") {
+                OpaqueTextTail::Bang
+            } else {
+                OpaqueTextTail::NotBang
+            };
             arena.push_child(
                 parent,
                 make_elem(
@@ -842,6 +1128,7 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
                     rel_attr,
                     aria_hidden_true,
                     has_data_display_unit,
+                    opaque_text_tail,
                 ),
             );
             i = close_end;
@@ -869,6 +1156,7 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
                     rel_attr,
                     aria_hidden_true,
                     has_data_display_unit,
+                    OpaqueTextTail::None,
                 ),
             );
             if !decoded.is_empty() {
@@ -878,45 +1166,35 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
             continue;
         }
 
-        if tag == "svg" {
-            // Skip entire balanced <svg>...</svg> subtree (it is always stripped by STRIP_SELECTORS)
-            let end_pos = skip_balanced_svg(bytes, i)?;
-            if may_contain_main_content_candidate(&bytes[i..end_pos]) {
+        if matches!(tag.as_str(), "svg" | "noscript" | "template" | "iframe") {
+            // Defer if the opaque element itself can be selected as the main-content root,
+            // since clean_dom! only strips descendants and ReverseMarkdown converts its children.
+            if matches!(id.as_deref(), Some("main-content" | "page-content")) {
                 return None;
             }
-            arena.push_child(
-                parent,
-                make_elem(
-                    tag,
-                    id,
-                    class,
-                    href,
-                    src,
-                    alt,
-                    title_attr,
-                    name_attr,
-                    content_attr,
-                    rel_attr,
-                    aria_hidden_true,
-                    has_data_display_unit,
-                ),
-            );
-            i = end_pos;
-            continue;
-        }
-
-        if matches!(tag.as_str(), "noscript" | "template") {
-            let (close_start, close_end) = find_closing_tag_ci(bytes, i, tag.as_bytes())?;
+            let allow_nested = tag == "svg";
+            let (close_start, close_end) =
+                skip_balanced_opaque(bytes, i, tag.as_bytes(), allow_nested)?;
             let inner = &bytes[i..close_start];
-            // Defer if nested same-tag or if it could contain a main content selector
-            let open_needle = if tag == "noscript" {
-                b"<noscript".as_slice()
+            if opts.prefer_main_content {
+                if may_contain_main_content_candidate(inner) {
+                    return None;
+                }
+            } else if contains_bytes_ci(inner, b"<body") {
+                return None;
+            }
+            if opts.need_metadata
+                && ((!seen_title && contains_bytes_ci(inner, b"<title"))
+                    || (!seen_desc_meta && contains_bytes_ci(inner, b"<meta"))
+                    || (!seen_canon_link && contains_bytes_ci(inner, b"<link")))
+            {
+                return None;
+            }
+            let opaque_text_tail = if inner.is_empty() {
+                OpaqueTextTail::None
             } else {
-                b"<template".as_slice()
+                OpaqueTextTail::Ambiguous
             };
-            if contains_bytes_ci(inner, open_needle) || may_contain_main_content_candidate(inner) {
-                return None;
-            }
             arena.push_child(
                 parent,
                 make_elem(
@@ -932,33 +1210,7 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
                     rel_attr,
                     aria_hidden_true,
                     has_data_display_unit,
-                ),
-            );
-            i = close_end;
-            continue;
-        }
-
-        if tag == "iframe" {
-            let (close_start, close_end) = find_closing_tag_ci(bytes, i, b"iframe")?;
-            let inner = &bytes[i..close_start];
-            if contains_bytes_ci(inner, b"<iframe") || may_contain_main_content_candidate(inner) {
-                return None;
-            }
-            arena.push_child(
-                parent,
-                make_elem(
-                    tag,
-                    id,
-                    class,
-                    href,
-                    src,
-                    alt,
-                    title_attr,
-                    name_attr,
-                    content_attr,
-                    rel_attr,
-                    aria_hidden_true,
-                    has_data_display_unit,
+                    opaque_text_tail,
                 ),
             );
             i = close_end;
@@ -980,6 +1232,7 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
                 rel_attr,
                 aria_hidden_true,
                 has_data_display_unit,
+                OpaqueTextTail::None,
             ),
         );
 
@@ -999,76 +1252,80 @@ fn parse_html_arena(html: &str) -> Option<Arena> {
     Some(arena)
 }
 
-/// Scans past a balanced `<svg>...</svg>` subtree, supporting nested `<svg>` tags
-/// and XML-style self-closing child elements (`<path .../>`). Returns the byte offset
-/// immediately after the matching `</svg>`.
-fn skip_balanced_svg(bytes: &[u8], mut i: usize) -> Option<usize> {
+/// Scans past an opaque subtree (`<svg>`, `<noscript>`, `<template>`, `<iframe>`) while
+/// respecting HTML comments and quoted attributes so closing tags inside comments or
+/// attribute values cannot terminate the element prematurely.
+///
+/// Returns `(close_tag_start, close_tag_end)` where `inner = &bytes[from..close_tag_start]`.
+fn skip_balanced_opaque(
+    bytes: &[u8],
+    mut i: usize,
+    tag: &[u8],
+    allow_nested: bool,
+) -> Option<(usize, usize)> {
     let mut depth: usize = 1;
     while i < bytes.len() {
         if bytes[i] != b'<' {
             i += 1;
             continue;
         }
+        if i + 1 >= bytes.len() {
+            return None;
+        }
         if bytes[i..].starts_with(b"<!--") {
-            let mut j = i + 4;
-            let mut found = None;
-            while j + 2 < bytes.len() {
-                if bytes[j] == b'-' && bytes[j + 1] == b'-' && bytes[j + 2] == b'>' {
-                    found = Some(j + 3);
-                    break;
-                }
-                j += 1;
-            }
-            i = found?;
+            i = skip_html_comment(bytes, i)?;
             continue;
         }
-        if i + 5 < bytes.len() && bytes[i..i + 5].eq_ignore_ascii_case(b"</svg") {
-            let mut j = i + 5;
+        let next = bytes[i + 1];
+        if next == b'!' || next == b'?' {
+            return None;
+        }
+        if next == b'/' {
+            let name_start = i + 2;
+            let mut j = name_start;
+            while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-') {
+                j += 1;
+            }
+            if j == name_start {
+                return None;
+            }
+            let is_match = bytes[name_start..j].eq_ignore_ascii_case(tag);
             while j < bytes.len() && is_html_space(bytes[j]) {
                 j += 1;
             }
-            if j < bytes.len() && bytes[j] == b'>' {
-                depth -= 1;
-                i = j + 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-                continue;
-            }
-        }
-        if i + 4 < bytes.len()
-            && bytes[i..i + 4].eq_ignore_ascii_case(b"<svg")
-            && (is_html_space(bytes[i + 4]) || matches!(bytes[i + 4], b'>' | b'/'))
-        {
-            // Advance to end of this opening tag, respecting quotes
-            let mut j = i + 4;
-            let mut quote: Option<u8> = None;
-            while j < bytes.len() {
-                let b = bytes[j];
-                if let Some(q) = quote {
-                    if b == q {
-                        quote = None;
-                    }
-                } else if b == b'"' || b == b'\'' {
-                    quote = Some(b);
-                } else if b == b'>' {
-                    let is_self_closing = j > i + 4 && bytes[j - 1] == b'/';
-                    if !is_self_closing {
-                        depth += 1;
-                    }
-                    i = j + 1;
-                    break;
-                }
-                j += 1;
-            }
-            if j >= bytes.len() {
+            if j >= bytes.len() || bytes[j] != b'>' {
                 return None;
             }
+            if is_match {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((i, j + 1));
+                }
+            }
+            i = j + 1;
             continue;
         }
-        // Advance past any other tag respecting quoted attribute values
-        let mut j = i + 1;
+        if !next.is_ascii_alphabetic() {
+            return None;
+        }
+        let name_start = i + 1;
+        let mut j = name_start;
+        while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-') {
+            j += 1;
+        }
+        let name = &bytes[name_start..j];
+        if name.eq_ignore_ascii_case(b"script") || name.eq_ignore_ascii_case(b"style") {
+            return None;
+        }
+        if j >= bytes.len() || !(is_html_space(bytes[j]) || matches!(bytes[j], b'>' | b'/')) {
+            return None;
+        }
+        let is_same_tag = name.eq_ignore_ascii_case(tag);
+        if is_same_tag && !allow_nested {
+            return None;
+        }
         let mut quote: Option<u8> = None;
+        let mut closed = false;
         while j < bytes.len() {
             let b = bytes[j];
             if let Some(q) = quote {
@@ -1078,12 +1335,17 @@ fn skip_balanced_svg(bytes: &[u8], mut i: usize) -> Option<usize> {
             } else if b == b'"' || b == b'\'' {
                 quote = Some(b);
             } else if b == b'>' {
+                let is_self_closing = j > name_start && bytes[j - 1] == b'/';
+                if is_same_tag && !is_self_closing {
+                    depth += 1;
+                }
                 i = j + 1;
+                closed = true;
                 break;
             }
             j += 1;
         }
-        if j >= bytes.len() {
+        if !closed {
             return None;
         }
     }
@@ -1214,7 +1476,7 @@ fn should_strip_element(node: &Node) -> bool {
         return true;
     }
     if let Some(cls) = el.class.as_deref() {
-        for token in cls.split([' ', '\t', '\n', '\r', '\x0C']) {
+        for token in cls.split([' ', '\t', '\n', '\r']) {
             if STRIP_CLASSES.contains(&token) {
                 return true;
             }
@@ -1256,6 +1518,7 @@ fn clean_dom_descendants(arena: &mut Arena, parent: usize) {
                         rel_attr: None,
                         aria_hidden_true: false,
                         has_data_display_unit: false,
+                        opaque_text_tail: OpaqueTextTail::None,
                     })),
                     parent: Some(parent),
                     children: Vec::new(),
@@ -1275,6 +1538,7 @@ fn clean_dom_descendants(arena: &mut Arena, parent: usize) {
                         rel_attr: None,
                         aria_hidden_true: false,
                         has_data_display_unit: false,
+                        opaque_text_tail: OpaqueTextTail::None,
                     })),
                 );
                 arena.push_child(a_idx, NodeKind::Text(src_str));
@@ -1308,7 +1572,7 @@ struct ConvState {
 fn convert_arena_to_markdown(arena: &mut Arena, prefer_main_content: bool) -> Option<String> {
     let root = select_content_root(arena, prefer_main_content);
     clean_dom_descendants(arena, root);
-    arena.rebuild_sibling_positions();
+    arena.compute_post_clean_metadata();
 
     let mut raw = String::new();
     convert_node(arena, root, ConvState::default(), &mut raw)?;
@@ -1503,8 +1767,10 @@ fn convert_node(arena: &Arena, idx: usize, state: ConvState, out: &mut String) -
                     if href_str.is_empty() || name.is_empty() {
                         out.push_str(&name);
                     } else {
-                        if preceding_text_ends_with_bang(arena, idx) {
-                            out.push(' ');
+                        match arena.preceding_text_state[idx] {
+                            PrecedingTextState::Bang => out.push(' '),
+                            PrecedingTextState::Ambiguous => return None,
+                            PrecedingTextState::None | PrecedingTextState::NotBang => {}
                         }
                         out.push('[');
                         out.push_str(&name);
@@ -1556,23 +1822,10 @@ fn convert_node(arena: &Arena, idx: usize, state: ConvState, out: &mut String) -
                     for _ in 0..indent_levels {
                         out.push_str("  ");
                     }
-                    let parent_idx = arena.nodes[idx].parent;
-                    if let Some(p) = parent_idx {
-                        if arena.tag_name(p) == "ol" {
-                            let mut li_index = 0usize;
-                            for &sib in &arena.nodes[p].children {
-                                if sib == idx {
-                                    break;
-                                }
-                                if arena.tag_name(sib) == "li" {
-                                    li_index += 1;
-                                }
-                            }
-                            out.push_str(&(li_index + 1).to_string());
-                            out.push_str(". ");
-                        } else {
-                            out.push_str("- ");
-                        }
+                    let li_ordinal = arena.ol_li_ordinal[idx];
+                    if li_ordinal > 0 {
+                        out.push_str(&li_ordinal.to_string());
+                        out.push_str(". ");
                     } else {
                         out.push_str("- ");
                     }
@@ -1619,15 +1872,20 @@ fn convert_node(arena: &Arena, idx: usize, state: ConvState, out: &mut String) -
                     out.push_str(trimmed);
                     out.push('\n');
 
-                    let elem_children: Vec<usize> = arena.nodes[idx]
-                        .children
-                        .iter()
-                        .copied()
-                        .filter(|&c| arena.is_element(c))
-                        .collect();
-                    if elem_children.iter().all(|&c| arena.tag_name(c) == "th") {
+                    let mut elem_count = 0usize;
+                    let mut all_th = true;
+                    for &c in &arena.nodes[idx].children {
+                        if arena.is_element(c) {
+                            elem_count += 1;
+                            if arena.tag_name(c) != "th" {
+                                all_th = false;
+                                break;
+                            }
+                        }
+                    }
+                    if all_th {
                         out.push_str("| ");
-                        for (k, _) in elem_children.iter().enumerate() {
+                        for k in 0..elem_count {
                             if k > 0 {
                                 out.push_str(" | ");
                             }
@@ -1646,39 +1904,6 @@ fn convert_node(arena: &Arena, idx: usize, state: ConvState, out: &mut String) -
                 // All other tags (html, body, span, main, section, thead, tbody, tfoot, unknown_tags: :bypass)
                 _ => convert_children(arena, idx, state, out),
             }
-        }
-    }
-}
-
-/// Finds `node.at_xpath("preceding::text()[1]")` in document order and checks
-/// whether its text ends with `'!'`.
-fn preceding_text_ends_with_bang(arena: &Arena, target: usize) -> bool {
-    let mut cur = target;
-    while let Some(parent) = arena.nodes[cur].parent {
-        let siblings = &arena.nodes[parent].children;
-        let pos = arena.sibling_pos[cur];
-        if let Some(prev_siblings) = siblings.get(..pos) {
-            for &prev_sib in prev_siblings.iter().rev() {
-                if let Some(last_text) = find_last_text_in_subtree(arena, prev_sib) {
-                    return last_text.ends_with('!');
-                }
-            }
-        }
-        cur = parent;
-    }
-    false
-}
-
-fn find_last_text_in_subtree(arena: &Arena, idx: usize) -> Option<&str> {
-    match &arena.nodes[idx].kind {
-        NodeKind::Text(t) => Some(t.as_str()),
-        NodeKind::Root | NodeKind::Element(_) => {
-            for &child in arena.nodes[idx].children.iter().rev() {
-                if let Some(t) = find_last_text_in_subtree(arena, child) {
-                    return Some(t);
-                }
-            }
-            None
         }
     }
 }
@@ -1855,26 +2080,25 @@ fn custom_pre_language<'a>(
         if let Some(lang) = extract_alnum_after_prefix(cls, "language-") {
             return Some(lang);
         }
-        if let Some(pos) = cls.find("brush:") {
-            let after_colon = &cls[pos + 6..];
-            // Matches Ruby's `class[/brush:\s?(.+);/, 1]` (greedy same-line capture)
+        let mut search = cls;
+        while let Some(pos) = search.find("brush:") {
+            let after_colon = &search[pos + 6..];
+            // Matches Ruby's `class[/brush:\s?(:?.*);/, 1]` (greedy same-line capture,
+            // including empty capture on `brush: ;` so later lines are not mistakenly scanned).
             if let Some(&first) = after_colon.as_bytes().first() {
                 if is_ascii_regex_ws(first) {
                     let rest = &after_colon[1..];
                     let line = rest.split('\n').next().unwrap_or(rest);
                     if let Some(semi) = line.rfind(';') {
-                        if semi > 0 {
-                            return Some(&line[..semi]);
-                        }
+                        return Some(&line[..semi]);
                     }
                 }
             }
             let line = after_colon.split('\n').next().unwrap_or(after_colon);
             if let Some(semi) = line.rfind(';') {
-                if semi > 0 {
-                    return Some(&line[..semi]);
-                }
+                return Some(&line[..semi]);
             }
+            search = after_colon;
         }
     }
     None
@@ -2361,5 +2585,193 @@ mod tests {
             html_to_markdown("<p>x~~~~y</p>", false).as_deref(),
             Some("x ~~~~ y")
         );
+        // Subsequent `brush:` line match and empty `brush: ;` stopping before later lines
+        assert_eq!(
+            html_to_markdown(
+                "<pre class=\"brush: none\nbrush: ruby;\">puts 1</pre>",
+                false
+            )
+            .as_deref(),
+            Some("```ruby\nputs 1\n```")
+        );
+        assert_eq!(
+            html_to_markdown("<pre class=\"brush: ;\nbrush: ruby;\">puts 1</pre>", false)
+                .as_deref(),
+            Some("```\nputs 1\n```")
+        );
+    }
+
+    #[test]
+    fn defers_literal_xml_invalid_chars_and_leading_bom() {
+        assert!(html_to_markdown("<p>A\x01B</p>", false).is_none());
+        assert!(html_to_markdown("<p>A\x0BB</p>", false).is_none());
+        assert!(html_to_markdown("<p>A\x0CB</p>", false).is_none());
+        assert!(html_to_markdown("<p>A\x1FB</p>", false).is_none());
+        assert!(html_to_markdown("<p>A\u{FFFE}B</p>", false).is_none());
+        assert!(html_to_markdown("<p>A\u{FFFF}B</p>", false).is_none());
+        assert!(html_to_markdown("\u{FEFF}<p>Help</p>", false).is_none());
+        assert!(html_to_markdown("\u{FEFF}", false).is_none());
+        // Interior U+FEFF stays on fast path
+        assert_eq!(
+            html_to_markdown("<p>A\u{FEFF}B</p>", false).as_deref(),
+            Some("A\u{FEFF}B")
+        );
+    }
+
+    #[test]
+    fn defers_malformed_skeletons_leading_fragment_text_and_auto_close_pairs() {
+        // Content preceding/following <body> or invalid <head> placement
+        assert!(html_to_markdown(
+            "<html><p>Intro</p><body><p>Details</p></body></html>",
+            false
+        )
+        .is_none());
+        assert!(html_to_markdown("<p>Intro</p><body><p>Details</p></body>", false).is_none());
+        assert!(html_to_markdown("<html><body><p>A</p></body><p>B</p></html>", false).is_none());
+        assert!(
+            html_to_markdown("<div><head><title>Bad</title></head><p>Ok</p></div>", false)
+                .is_none()
+        );
+        assert!(html_to_markdown(
+            "<html><head><p>Oops</p><title>T</title></head><body><p>B</p></body></html>",
+            false
+        )
+        .is_none());
+        assert!(html_to_markdown(
+            "<html><head>Loose<title>T</title></head><body><p>B</p></body></html>",
+            false
+        )
+        .is_none());
+
+        // Leading top-level fragment text followed by elements (implicit <p> in libxml2)
+        assert!(html_to_markdown("Overview<div>Details</div>", false).is_none());
+        assert!(html_to_markdown("Hello <strong>world</strong>!<div>Next</div>", false).is_none());
+        // Pure text / punctuation without elements stays on fast path
+        assert_eq!(html_to_markdown("...", false).as_deref(), Some("..."));
+
+        // Non-void HTML5 tags in libxml2 HTML4 (`source`, `wbr`) defer when unclosed
+        assert!(html_to_markdown(
+            r#"<video><source src="a.mp4" aria-hidden="true"><p>Fallback</p></video>"#,
+            false
+        )
+        .is_none());
+        assert!(html_to_markdown(r#"<p>Hello<wbr aria-hidden="true">World</p>"#, false).is_none());
+
+        // Additional libxml2 htmlStartClose auto-close pairs
+        assert!(html_to_markdown("<b><p>Hi</p></b>", false).is_none());
+        assert!(html_to_markdown("<h1>A<p>B</p></h1>", false).is_none());
+        assert!(html_to_markdown("<ol><form>X</form><li>A</li></ol>", false).is_none());
+        assert!(html_to_markdown("<dl><dt>A<dd>B</dd></dt></dl>", false).is_none());
+    }
+
+    #[test]
+    fn handles_comment_and_attribute_edge_cases_and_opaque_guards() {
+        // Malformed comment terminators and missing attribute separator
+        assert!(html_to_markdown("<p>A<!-- note --!>B<!-- end -->C</p>", false).is_none());
+        assert!(html_to_markdown("<p>a<!-->b<!--c-->d</p>", false).is_none());
+        assert!(html_to_markdown("<p>a<!--->b<!--c-->d</p>", false).is_none());
+        assert!(html_to_markdown("<body><hr.note><p>Text</p></body>", false).is_none());
+
+        // Opaque element closing tag inside comment does not end element prematurely
+        assert_eq!(
+            html_to_markdown(
+                "<body><template><!-- </template><p>Internal</p><template> --></template><p>Visible</p></body>",
+                false
+            )
+            .as_deref(),
+            Some("Visible")
+        );
+        assert_eq!(
+            html_to_markdown(
+                "<body><iframe><!-- </iframe><p>Leak</p><iframe> --></iframe><p>Ok</p></body>",
+                false
+            )
+            .as_deref(),
+            Some("Ok")
+        );
+
+        // Opaque element itself matching #main-content / #page-content defers
+        assert!(html_to_markdown(
+            r#"<iframe id="main-content" src="https://example.com">Fallback copy</iframe><article>Page</article>"#,
+            true
+        )
+        .is_none());
+        assert!(html_to_markdown(
+            r#"<template id="main-content"><p>Offline</p></template><article>Page</article>"#,
+            true
+        )
+        .is_none());
+        assert!(html_to_markdown(
+            r#"<svg id="main-content"><text>Diagram</text></svg><article>Page</article>"#,
+            true
+        )
+        .is_none());
+        assert!(html_to_markdown(
+            r#"<noscript id="page-content"><p>Enable JS</p></noscript><body><p>Body</p></body>"#,
+            true
+        )
+        .is_none());
+
+        // Metadata inside opaque subtree defers when not yet seen, stays fast when already seen in <head>
+        assert!(extract_html_fallback(
+            "<body><template><title>Embedded title</title></template><main>Body</main></body>"
+        )
+        .is_none());
+        assert!(extract_html_metadata(
+            "<html><body><svg><title>Icon</title></svg><p>Hi</p></body></html>"
+        )
+        .is_none());
+        let with_head_title = extract_html_fallback(
+            "<html><head><title>Real Title</title></head><body><svg><title>Icon</title></svg><main><p>Hi</p></main></body></html>",
+        )
+        .unwrap();
+        assert_eq!(with_head_title.title.as_deref(), Some("Real Title"));
+        assert_eq!(with_head_title.body_markdown, "Hi");
+
+        // Preceding text outside selected root (opaque elements & scripts)
+        assert!(html_to_markdown(
+            r#"<p>Watch!</p><template><span>Unused</span></template><main><img src="/logo"><a href="/docs">Docs</a></main>"#,
+            true
+        )
+        .is_none());
+        assert_eq!(
+            html_to_markdown(
+                r#"<script>x!</script><main><img src="/i"><a href="/x">X</a></main>"#,
+                true
+            )
+            .as_deref(),
+            Some("![](/i) [X](/x)")
+        );
+        assert_eq!(
+            html_to_markdown(
+                r#"<p>Hi!</p><script>x</script><main><img src="/i"><a href="/x">X</a></main>"#,
+                true
+            )
+            .as_deref(),
+            Some("![](/i)[X](/x)")
+        );
+    }
+
+    #[test]
+    fn handles_large_ordered_lists_and_linked_image_galleries_linearly() {
+        let mut ol_html = String::from("<ol>");
+        for idx in 1..=200 {
+            ol_html.push_str(&format!("<li>Item {idx}</li>"));
+        }
+        ol_html.push_str("</ol>");
+        let ol_md = html_to_markdown(&ol_html, false).unwrap();
+        assert!(ol_md.starts_with("1. Item 1\n2. Item 2\n"));
+        assert!(ol_md.ends_with("200. Item 200"));
+
+        let mut gallery = String::from("<p>Look!");
+        for idx in 1..=200 {
+            gallery.push_str(&format!(
+                r#"<a href="/img/{idx}"><img src="/{idx}.png"></a>"#
+            ));
+        }
+        gallery.push_str("</p>");
+        let gallery_md = html_to_markdown(&gallery, false).unwrap();
+        assert!(gallery_md.contains("[![](/1.png)](/img/1)"));
+        assert!(gallery_md.contains("[![](/200.png)](/img/200)"));
     }
 }

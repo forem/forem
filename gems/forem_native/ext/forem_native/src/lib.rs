@@ -10969,9 +10969,9 @@ fn agent_pages_extract_html_metadata(ruby: &Ruby, html: RString) -> Option<RArra
         Some(c) => ruby.str_new(&c).as_value(),
         None => ruby.qnil().as_value(),
     };
-    let _ = arr.push(title_val);
-    let _ = arr.push(desc_val);
-    let _ = arr.push(canon_val);
+    arr.push(title_val).ok()?;
+    arr.push(desc_val).ok()?;
+    arr.push(canon_val).ok()?;
     Some(arr)
 }
 
@@ -11014,10 +11014,10 @@ fn agent_pages_extract_html_fallback(ruby: &Ruby, html: RString) -> Option<RArra
         None => ruby.qnil().as_value(),
     };
     let body_val: Value = ruby.str_new(&res.body_markdown).as_value();
-    let _ = arr.push(title_val);
-    let _ = arr.push(desc_val);
-    let _ = arr.push(canon_val);
-    let _ = arr.push(body_val);
+    arr.push(title_val).ok()?;
+    arr.push(desc_val).ok()?;
+    arr.push(canon_val).ok()?;
+    arr.push(body_val).ok()?;
     Some(arr)
 }
 

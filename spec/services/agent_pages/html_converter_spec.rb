@@ -75,6 +75,32 @@ RSpec.describe AgentPages::HtmlConverter do
       expect(result).to include("Unclosed paragraph")
       expect(result).to include("block inside p")
     end
+
+    it "matches legacy Nokogiri output on tricky edge cases (BOM, control chars, comments, opaque roots, fragments)" do
+      tricky_cases = [
+        ["\uFEFF<p>Help</p>", false],
+        ["<p>A\x01B</p>", false],
+        ["<html><p>Intro</p><body><p>Details</p></body></html>", false],
+        ["Overview<div>Details</div>", false],
+        ["<p>A<!-- note --!>B<!-- end -->C</p>", false],
+        ["<body><hr.note><p>Text</p></body>", false],
+        ['<iframe id="main-content" src="https://example.com">Fallback copy</iframe><article>Page</article>', true],
+        ['<template id="main-content"><p>Offline</p></template><article>Page</article>', true],
+        [
+          '<p>Watch!</p><template><span>Unused</span></template>' \
+          '<main><img src="/logo"><a href="/docs">Docs</a></main>',
+          true,
+        ],
+        ["<body><template><!-- </template><p>Internal</p><template> --></template><p>Visible</p></body>", false],
+        ["<pre class=\"brush: none\nbrush: ruby;\">puts 1</pre>", false],
+      ]
+
+      tricky_cases.each do |html, prefer_main|
+        expect(described_class.from_html(html, prefer_main_content: prefer_main))
+          .to eq(described_class.__send__(:legacy_from_html, html, prefer_main_content: prefer_main)),
+              "end-to-end mismatch for #{html.inspect} (prefer_main=#{prefer_main})"
+      end
+    end
   end
 
   describe AgentPages::Builders::HtmlFallbackBuilder do

@@ -17677,18 +17677,30 @@ RSpec.describe ForemNative do
       end
     end
 
-    it "preserves parity on comments, valueless attributes, brush fences, and single-run delimiters" do
+    it "preserves parity on comments, valueless attributes, brush fences, scripts, and single-run delimiters" do
       cases = [
-        "<p>one<!--note-->\ntwo</p>",
-        '<details open id="faq"><summary>FAQ</summary></details>',
-        '<pre class="brush: ruby; gutter: false;">puts 1</pre>',
-        "<p>x~~~~y</p>",
-        "<p>A&#65;&#x42;C</p>",
+        ["<p>one<!--note-->\ntwo</p>", false],
+        ['<details open id="faq"><summary>FAQ</summary></details>', false],
+        ['<pre class="brush: ruby; gutter: false;">puts 1</pre>', false],
+        ["<pre class=\"brush: none\nbrush: ruby;\">puts 1</pre>", false],
+        ["<pre class=\"brush: ;\nbrush: ruby;\">puts 1</pre>", false],
+        ["<p>x~~~~y</p>", false],
+        ["<p>A&#65;&#x42;C</p>", false],
+        ["<p>A\uFEFFB</p>", false],
+        ["<body><template><!-- </template><p>Internal</p><template> --></template><p>Visible</p></body>", false],
+        ["<body><iframe><!-- </iframe><p>Leak</p><iframe> --></iframe><p>Ok</p></body>", false],
+        ['<script>x!</script><main><img src="/i"><a href="/x">X</a></main>', true],
+        ['<p>Hi!</p><script>x</script><main><img src="/i"><a href="/x">X</a></main>', true],
+        [
+          "<html><head><title>Real Title</title></head>" \
+          "<body><svg><title>Icon</title></svg><main><p>Hi</p></main></body></html>",
+          true,
+        ],
       ]
-      cases.each do |html|
-        actual = described_class.agent_pages_html_to_markdown(html, prefer_main_content: false)
+      cases.each do |html, prefer_main|
+        actual = described_class.agent_pages_html_to_markdown(html, prefer_main_content: prefer_main)
         expect(actual).not_to be_nil, "expected fast-path hit for #{html.inspect}"
-        expect(actual).to eq(legacy_from_html.call(html, prefer_main_content: false))
+        expect(actual).to eq(legacy_from_html.call(html, prefer_main_content: prefer_main))
       end
     end
 
@@ -17698,26 +17710,63 @@ RSpec.describe ForemNative do
         ["<p>Block <div>inside</div></p>", false],
         ["<p>Unknown &unknownentity; here</p>", false],
         ["<p>Invalid &#1; and &#xFFFF;</p>", false],
+        ["<p>Control\x01byte</p>", false],
+        ["<p>Vertical\x0Btab</p>", false],
+        ["<p>Form\x0Cfeed</p>", false],
+        ["<p>Nonchar\uFFFEB</p>", false],
+        ["\uFEFF<p>Help</p>", false],
+        ["\uFEFF", false],
+        ["<html><p>Intro</p><body><p>Details</p></body></html>", false],
+        ["<p>Intro</p><body><p>Details</p></body>", false],
+        ["<html><body><p>A</p></body><p>B</p></html>", false],
+        ["<div><head><title>Bad</title></head><p>Ok</p></div>", false],
+        ["<html><head><p>Oops</p><title>T</title></head><body><p>B</p></body></html>", false],
+        ["<html><head>Loose<title>T</title></head><body><p>B</p></body></html>", false],
+        ["Overview<div>Details</div>", false],
+        ["<p>A<!-- note --!>B<!-- end -->C</p>", false],
+        ["<p>a<!-->b<!--c-->d</p>", false],
+        ["<p>a<!--->b<!--c-->d</p>", false],
+        ["<body><hr.note><p>Text</p></body>", false],
         ["<main><form>Outer<form>Inner</form>Keep</form></main>", true],
         ['<p><a href="/1">One<a href="/2">Two</a></a></p>', false],
+        ["<b><p>Hi</p></b>", false],
+        ["<h1>A<p>B</p></h1>", false],
+        ["<ol><form>X</form><li>A</li></ol>", false],
+        ["<dl><dt>A<dd>B</dd></dt></dl>", false],
+        ['<video><source src="a.mp4" aria-hidden="true"><p>Fallback</p></video>', false],
+        ['<p>Hello<wbr aria-hidden="true">World</p>', false],
         ['<svg><g id="main-content"><text>Map</text></g></svg><article>Body</article>', true],
         ['<template><div id="main&#45;content">T</div></template><article>Body</article>', true],
         ['<iframe src="https://example.com"><main><p>F</p></main></iframe><article>Body</article>', true],
+        ['<iframe id="main-content" src="https://example.com">Fallback copy</iframe><article>Page</article>', true],
+        ['<template id="main-content"><p>Offline</p></template><article>Page</article>', true],
+        ['<svg id="main-content"><text>Diagram</text></svg><article>Page</article>', true],
+        ['<noscript id="page-content"><p>Enable JS</p></noscript><body><p>Body</p></body>', true],
+        [
+          '<p>Watch!</p><template><span>Unused</span></template><main><img src="/logo"><a href="/docs">Docs</a></main>',
+          true,
+        ],
         ["<div/>", false],
         ["<p>Null\x00byte</p>", false],
       ]
       md_defer_cases.each do |html, prefer_main|
-        expect(described_class.agent_pages_html_to_markdown(html, prefer_main_content: prefer_main)).to be_nil
+        expect(described_class.agent_pages_html_to_markdown(html, prefer_main_content: prefer_main))
+          .to be_nil, "expected deferral for #{html.inspect} (prefer_main=#{prefer_main})"
       end
 
       meta_defer_cases = [
         "<title>Outside head</title>",
         "<html><head><title>News<!--note--> Today</title></head><body></body></html>",
+        "<body><template><title>Embedded title</title></template><main>Body</main></body>",
+        "<html><body><svg><title>Icon</title></svg><p>Hi</p></body></html>",
       ]
       meta_defer_cases.each do |html|
-        expect(described_class.agent_pages_extract_html_metadata(html)).to be_nil
+        expect(described_class.agent_pages_extract_html_metadata(html))
+          .to be_nil, "expected metadata deferral for #{html.inspect}"
       end
 
+      template_meta_html = "<body><template><title>Embedded title</title></template><main>Body</main></body>"
+      expect(described_class.agent_pages_extract_html_fallback(template_meta_html)).to be_nil
       expect(described_class.agent_pages_extract_html_fallback("binary \xFF".b)).to be_nil
     end
 
