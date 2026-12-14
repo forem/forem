@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :embed_html_sanitize_and_wrap
+  LATEST_NATIVE_SYMBOL = :agent_pages_extract_html_fallback
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3125,6 +3125,37 @@ module ForemNative
       return unless payload.is_a?(Array) && payload.length == 14
 
       Native.agent_pages_render_slim_html_document(payload)
+    end
+
+    # Tier 1: Extracts `[title, description, canonical]` metadata from an HTML document
+    # without constructing a `Nokogiri::HTML` DOM tree. Returns `nil` for out-of-domain
+    # HTML so Ruby falls back cleanly.
+    def agent_pages_extract_html_metadata(html)
+      return unless Native.respond_to?(:agent_pages_extract_html_metadata)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_extract_html_metadata(html)
+    end
+
+    # Tier 1/2: Single-pass HTML-to-Markdown converter backing `AgentPages::HtmlConverter.from_html`.
+    # Eliminates `Nokogiri::HTML` DOM construction, CSS selector queries, and `ReverseMarkdown`
+    # Ruby object churn on well-formed HTML. Returns `nil` for out-of-domain HTML so Ruby
+    # transparently falls back to `legacy_from_html`.
+    def agent_pages_html_to_markdown(html, prefer_main_content: false)
+      return unless Native.respond_to?(:agent_pages_html_to_markdown)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_html_to_markdown(html, !!prefer_main_content)
+    end
+
+    # Tier 2: Fused single-pass HTML metadata extractor + main-content Markdown converter
+    # backing `AgentPages::Builders::HtmlFallbackBuilder#build`. Returns
+    # `[title, description, canonical, body_markdown]` or `nil` for out-of-domain HTML.
+    def agent_pages_extract_html_fallback(html)
+      return unless Native.respond_to?(:agent_pages_extract_html_fallback)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_extract_html_fallback(html)
     end
 
     # Tier 1: Strips `.highlight__panel` elements matching `Article#plain_html` without

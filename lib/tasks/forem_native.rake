@@ -121,6 +121,7 @@ namespace :forem_native do
     benchmark_svg_icon_sanitize
     benchmark_sidebar_email_sanitize
     benchmark_agent_pages_routing_and_slim_html
+    benchmark_agent_pages_html
     benchmark_redaction_metadata
   ] do
     require "benchmark/ips"
@@ -4922,6 +4923,83 @@ namespace :forem_native do
       ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
       puts "\n=== #{label} (50 calls) ==="
+      puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      Benchmark.ips do |x|
+        x.config(time: 2, warmup: 1)
+        x.report("Ruby (#{label})") { legacy_fn.call }
+        x.report("Rust Magnus (#{label})") { native_fn.call }
+        x.compare!
+      end
+    end
+  end
+
+  desc "Benchmark AgentPages HTML-to-Markdown conversion and fused HtmlFallbackBuilder extraction"
+  task benchmark_agent_pages_html: :environment do
+    require "benchmark/ips"
+    require "memory_profiler"
+
+    unless ForemNative.available?
+      puts "Compiling forem_native first..."
+      Rake::Task["forem_native:compile"].invoke
+    end
+
+    sample_html = <<~HTML
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>  Building Fast Native Extensions in Rust &amp; Ruby  </title>
+          <meta name="description" content="  A deep dive into zero-copy Magnus FFI patterns &mdash; benchmarks included. ">
+          <link rel="canonical" href=" https://dev.to/ada/fast-rust-ruby ">
+        </head>
+        <body>
+          <header class="crayons-header"><nav><a href="/">Home</a><a href="/events">Events</a></nav></header>
+          <div class="js-billboard-container"><div class="crayons-bb">Sponsored banner</div></div>
+          <main>
+            <h1><a class="anchor" href="#top">#</a>Building Fast Native Extensions</h1>
+            <p>Intro with <strong>bold</strong>, <em>italic</em>, <del>legacy</del>, and <code>inline_code</code>.</p>
+            <svg viewBox="0 0 24 24"><title>Icon</title><path d="M0 0h24v24H0z"/></svg>
+            <div class="highlight-ruby"><pre><code>def greet(name)\n  puts "Hello, \#{name}!"\nend</code></pre></div>
+            <blockquote><p>Measure first, then optimize hot CPU paths.</p></blockquote>
+            <ol>
+              <li><p>Parse once into a flat arena</p></li>
+              <li><p>Strip chrome &amp; rewrite embeds</p></li>
+              <li><p>Verify 100% differential parity</p></li>
+            </ol>
+            <table>
+              <thead><tr><th>Pipeline</th><th>Speedup</th></tr></thead>
+              <tbody><tr><td>HtmlConverter</td><td>25x+</td></tr></tbody>
+            </table>
+            <iframe src="https://example.com/embed_1">fallback</iframe>
+            <script>console.log("telemetry")</script>
+            <aside><p>Sidebar chrome</p></aside>
+          </main>
+          <footer class="crayons-footer"><p>Footer chrome</p></footer>
+        </body>
+      </html>
+    HTML
+
+    legacy_from_html = lambda do
+      AgentPages::HtmlConverter.__send__(:legacy_from_html, sample_html, prefer_main_content: true)
+    end
+    native_from_html = -> { ForemNative.agent_pages_html_to_markdown(sample_html, prefer_main_content: true) }
+
+    builder = AgentPages::Builders::HtmlFallbackBuilder.new(
+      html: sample_html,
+      canonical_url: "https://dev.to/fallback",
+    )
+    legacy_fallback = -> { builder.__send__(:legacy_extract) }
+    native_fallback = -> { ForemNative.agent_pages_extract_html_fallback(sample_html) }
+
+    [
+      ["AgentPages::HtmlConverter.from_html", legacy_from_html, native_from_html],
+      ["AgentPages::Builders::HtmlFallbackBuilder#extract", legacy_fallback, native_fallback],
+    ].each do |label, legacy_fn, native_fn|
+      raise "#{label} parity mismatch!" unless native_fn.call == legacy_fn.call
+
+      ruby_mem = MemoryProfiler.report { 20.times { legacy_fn.call } }
+      rust_mem = MemoryProfiler.report { 20.times { native_fn.call } }
+      puts "\n=== #{label} (20 calls) ==="
       puts "Ruby: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
            "vs Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|
