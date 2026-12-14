@@ -10,6 +10,15 @@ RSpec.describe Badges::AwardTag, type: :service do
   let(:badge) { create(:badge) }
   let(:tag) { create(:tag, badge_id: badge.id) }
   let(:first_tick) { Time.utc(2026, 12, 10, 11) }
+  let(:weekly_award_message) do
+    format(
+      Badges::AwardTag::MESSAGE_TEMPLATE,
+      tag_name: tag.name,
+      tag_url: URL.tag(tag),
+      article_title: article.title,
+      article_url: URL.article(article),
+    )
+  end
 
   it "awards badge if qualifying article by score and tagged appropriately" do
     article.update_columns(cached_tag_list: tag.name, score: 101)
@@ -98,9 +107,14 @@ RSpec.describe Badges::AwardTag, type: :service do
     expect(other_badge.badge_achievements.pluck(:user_id)).to eq([third_user.id])
   end
 
-  it "remembers an award made before rollout even after the eight-hour window closes" do
+  it "remembers a genuine pre-rollout weekly award even after the eight-hour window closes" do
     Timecop.freeze(first_tick) do
-      create(:badge_achievement, user: user, badge: badge)
+      create(
+        :badge_achievement,
+        user: user,
+        badge: badge,
+        rewarding_context_message_markdown: weekly_award_message,
+      )
       second_article.update_columns(cached_tag_list: tag.name, score: 150)
     end
 
@@ -111,9 +125,55 @@ RSpec.describe Badges::AwardTag, type: :service do
     expect(badge.reload.last_weekly_tag_award_on).to eq(first_tick.to_date)
   end
 
-  it "does not block awarding when prior achievements are older than the recent award window" do
+  it "does not treat a manual retroactive grant before the cycle as this week's award" do
+    Timecop.freeze(first_tick - 1.hour) do
+      create(
+        :badge_achievement,
+        user: user,
+        badge: badge,
+        rewarding_context_message_markdown: "Congrats from the DEV Community team!",
+      )
+    end
+
     Timecop.freeze(first_tick) do
-      create(:badge_achievement, user: user, badge: badge, created_at: first_tick - 1.day)
+      second_article.update_columns(cached_tag_list: tag.name, score: 150, published_at: first_tick - 1.day)
+      described_class.call
+
+      expect(badge.badge_achievements.pluck(:user_id)).to contain_exactly(user.id, second_user.id)
+      expect(badge.reload.last_weekly_tag_award_on).to eq(first_tick.to_date)
+    end
+  end
+
+  it "does not treat a manual grant during the catch-up window as this week's award" do
+    Timecop.freeze(first_tick + 30.minutes) do
+      create(
+        :badge_achievement,
+        user: user,
+        badge: badge,
+        rewarding_context_message_markdown: "Manual retroactive grant for last week",
+      )
+    end
+
+    Timecop.freeze(first_tick + 1.hour) do
+      second_article.update_columns(cached_tag_list: tag.name, score: 150, published_at: first_tick - 1.day)
+      described_class.call
+
+      expect(badge.badge_achievements.pluck(:user_id)).to contain_exactly(user.id, second_user.id)
+      expect(badge.reload.last_weekly_tag_award_on).to eq(first_tick.to_date)
+    end
+  end
+
+  it "does not block awarding when prior weekly achievements are before the current cycle" do
+    Timecop.freeze(first_tick - 30.minutes) do
+      create(
+        :badge_achievement,
+        user: user,
+        badge: badge,
+        rewarding_context_message_markdown: weekly_award_message,
+      )
+    end
+
+    Timecop.freeze(first_tick) do
       second_article.update_columns(cached_tag_list: tag.name, score: 150, published_at: first_tick - 1.day)
 
       described_class.call
@@ -122,20 +182,27 @@ RSpec.describe Badges::AwardTag, type: :service do
     end
   end
 
-  it "detects recently awarded badges across multiple reverse-ID scan batches" do
+  it "detects recently awarded weekly badges across multiple reverse-ID scan batches" do
     stub_const("Badges::AwardTag::RECENT_AWARD_BATCH_SIZE", 2)
     other_badge = create(:badge)
 
-    Timecop.freeze(first_tick) do
-      create(:badge_achievement, user: user, badge: badge, created_at: first_tick - 30.minutes)
-      create(:badge_achievement, user: second_user, badge: other_badge, created_at: first_tick - 10.minutes)
-      create(:badge_achievement, user: third_user, badge: other_badge, created_at: first_tick - 5.minutes)
+    Timecop.freeze(first_tick + 1.hour) do
+      create(
+        :badge_achievement,
+        user: user,
+        badge: badge,
+        created_at: first_tick + 5.minutes,
+        rewarding_context_message_markdown: weekly_award_message,
+      )
+      create(:badge_achievement, user: second_user, badge: other_badge, created_at: first_tick + 20.minutes)
+      create(:badge_achievement, user: third_user, badge: other_badge, created_at: first_tick + 40.minutes)
 
       second_article.update_columns(cached_tag_list: tag.name, score: 150, published_at: first_tick - 1.day)
 
       described_class.call
 
       expect(second_user.reload.badge_achievements.where(badge: badge)).to be_empty
+      expect(badge.reload.last_weekly_tag_award_on).to eq(first_tick.to_date)
     end
   end
 

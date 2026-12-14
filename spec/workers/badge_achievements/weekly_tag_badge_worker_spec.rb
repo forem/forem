@@ -22,4 +22,15 @@ RSpec.describe BadgeAchievements::WeeklyTagBadgeWorker, type: :worker do
       expect(badge.badge_achievements.count).to eq(2)
     end
   end
+
+  it "defaults to the current time when invoked without arguments" do
+    first_tick = Time.utc(2026, 12, 10, 11)
+    allow(Badges::AwardTag).to receive(:call)
+
+    Timecop.freeze(first_tick) do
+      described_class.new.perform
+    end
+
+    expect(Badges::AwardTag).to have_received(:call).with(enqueued_at: first_tick)
+  end
 end
