@@ -266,6 +266,70 @@ RSpec.describe "Reactions" do
           expect(response.body).to eq(native_body)
         end
       end
+
+      it "scopes comment reactions to the commentable's comment ids, supports multiple public categories, " \
+         "and skips account-wide cache and users lookups", :aggregate_failures do
+        second_comment = create(:comment, commentable: article, user: user)
+        other_article = create(:article, user: user, with_tags: false, with_main_image: false)
+        other_comment = create(:comment, commentable: other_article, user: user)
+
+        # Multi-category public reactions on the same comment + non-public category + another article's comment
+        create(:reaction, reactable: comment, user: user, category: "unicorn")
+        create(:reaction, reactable: second_comment, user: user, category: "thumbsup")
+        create(:reaction, reactable: other_comment, user: user, category: "like")
+
+        sign_in user
+        # Warm the session so subsequent request assertions exclude Devise session setup.
+        get reactions_path(commentable_id: article.id, commentable_type: "Article")
+
+        reaction_queries = []
+        user_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          next if payload[:name] == "SCHEMA"
+
+          reaction_queries << sql if sql.include?('FROM "reactions"')
+          user_queries << sql if sql.include?('FROM "users"')
+        end
+
+        allow(Rails.cache).to receive(:fetch).and_call_original
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get reactions_path(commentable_id: article.id, commentable_type: "Article")
+        end
+
+        expect(response).to have_http_status(:ok)
+        returned_reactions = response.parsed_body["reactions"]
+        expect(returned_reactions.pluck("reactable_id").uniq).to eq([comment.id])
+        expect(returned_reactions.pluck("category")).to contain_exactly("like", "unicorn")
+
+        expect(reaction_queries.size).to eq(1)
+        expect(reaction_queries.first).to include('"reactions"."reactable_id" IN')
+        expect(user_queries.grep(/public_reactions_count|SELECT "users"\.\*/)).to be_empty
+        expect(Rails.cache).not_to have_received(:fetch).with(a_string_including("public-comment-reactions"), anything)
+      end
+
+      it "skips querying reactions when the commentable has no comments", :aggregate_failures do
+        empty_article = create(:article, user: user, with_tags: false, with_main_image: false)
+        sign_in user
+
+        reaction_queries = []
+        callback = lambda do |*, payload|
+          reaction_queries << payload[:sql] if payload[:sql].include?('FROM "reactions"') && payload[:name] != "SCHEMA"
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get reactions_path(commentable_id: empty_article.id, commentable_type: "Article")
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq(
+          "current_user" => { "id" => user.id },
+          "public_reaction_counts" => [],
+          "reactions" => [],
+        )
+        expect(reaction_queries).to be_empty
+      end
     end
 
     context "when signed out" do
