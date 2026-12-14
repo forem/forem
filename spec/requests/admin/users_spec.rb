@@ -146,6 +146,41 @@ RSpec.describe "/admin/member_manager/users" do
         expect(queries.grep(/ORDER BY "organizations"\."name" DESC/)).to be_empty
         expect(queries.grep(/SELECT "users"\."registered_at" FROM "users" ORDER BY "users"\."id" ASC/)).to be_empty
       end
+
+      it "resolves role IDs and drives status and role index filters from users_roles without joining roles",
+         :aggregate_failures do
+        regular_user = user
+        spam_user = create(:user, :spam)
+        queries = []
+        subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
+          queries << payload[:sql] unless payload[:name] == "SCHEMA"
+        end
+
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+          get admin_users_path, params: { statuses: ["Spam"] }
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(CGI.escapeHTML(spam_user.username))
+        expect(response.body).not_to include(CGI.escapeHTML(regular_user.username))
+
+        users_queries = queries.select { |sql| sql.include?('FROM "users"') && sql.include?("matched_roles") }
+        expect(users_queries).not_to be_empty
+        expect(users_queries.join(" ")).to include('FROM "users_roles"', 'ORDER BY "users"."id" DESC')
+        expect(users_queries.join(" ")).not_to include('JOIN "roles"')
+        expect(users_queries.join(" ")).not_to include('SELECT DISTINCT "users"')
+
+        queries.clear
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+          get admin_users_path, params: { role: "super_admin" }
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(CGI.escapeHTML(admin.username))
+        role_users_queries = queries.select { |sql| sql.include?('FROM "users"') && sql.include?("matched_roles") }
+        expect(role_users_queries).not_to be_empty
+        expect(role_users_queries.join(" ")).not_to include('JOIN "roles"')
+      end
     end
   end
 

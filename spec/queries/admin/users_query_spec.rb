@@ -94,7 +94,40 @@ RSpec.describe Admin::UsersQuery, type: :query do
 
         create(:organization_membership, user: user4, organization: org2, type_of_user: "member")
 
-        expect(described_class.call(organizations: [org1.id, org2.id], roles: ["Admin"])).to eq([user4])
+        combined_relation = described_class.call(organizations: [org1.id, org2.id], roles: ["Admin"])
+        expect(combined_relation).to eq([user4])
+        expect(combined_relation.to_sql).to include('FROM "users_roles"')
+        expect(combined_relation.to_sql).not_to include('JOIN "roles"')
+        expect(combined_relation.to_sql).not_to include("matched_roles")
+        expect(combined_relation.to_sql).to include('ORDER BY "users"."created_at" DESC')
+      end
+    end
+
+    context "when optimizing role and status filters" do
+      it "drives role-only queries from users_roles ordered by user_id and short-circuits missing roles",
+         :aggregate_failures do
+        status_relation = described_class.call(statuses: ["Warned"])
+        status_sql = status_relation.to_sql
+        expect(status_relation).to eq([user10])
+        expect(status_sql).to include("INNER JOIN (SELECT DISTINCT", 'FROM "users_roles"',
+                                      'ORDER BY "users_roles"."user_id" DESC) matched_roles')
+        expect(status_sql).to include('ORDER BY "users"."id" DESC')
+        expect(status_sql).not_to include('JOIN "roles"')
+        expect(status_sql).not_to include('SELECT DISTINCT "users"')
+
+        role_relation = described_class.call(role: "trusted")
+        expect(role_relation).to eq([user5, user2, user])
+        expect(role_relation.to_sql).to include("matched_roles", 'ORDER BY "users"."id" DESC')
+        expect(role_relation.to_sql).not_to include('JOIN "roles"')
+
+        invited_relation = described_class.call(relation: User.invited, roles: ["Admin"])
+        expect(invited_relation.to_sql).to include('FROM "users_roles"', 'ORDER BY "users"."created_at" DESC')
+        expect(invited_relation.to_sql).not_to include("matched_roles")
+        expect(invited_relation.to_sql).not_to include('JOIN "roles"')
+
+        missing_role_relation = described_class.call(role: "nonexistent_role")
+        expect(missing_role_relation.null_relation?).to be(true)
+        expect(missing_role_relation.to_a).to eq([])
       end
     end
   end
