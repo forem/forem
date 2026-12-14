@@ -5,18 +5,23 @@ Thanks for your interest in contributing! 🎉
 ## Code of Conduct
 
 Be respectful and assume good intentions. All contributors must follow our
-[Code of Conduct](CODE_OF_CONDUCT.md). To report a violation, contact support@dev.to.
+[Code of Conduct](CODE_OF_CONDUCT.md). To report a violation, see the
+[reporting instructions](CODE_OF_CONDUCT.md#enforcement).
 
 ## Where to Contribute
 
-- **Bugs and features:** Issues labeled `bug` or `Ready for Dev` are open to anyone.
+- **Bugs and features:** Issues labeled `bug` are open to anyone, unless they
+  are also labeled `internal team only`. Those are reserved for the team, so
+  don't start work on them. Feature issues labeled `Ready for Dev` are open to
+  anyone.
 - **Beginners:** Look for the `good first issue` and `Ready for Dev` label.
 - **Documentation:** Docs are a great place to start.
 - **Refactoring:** Cleanup is welcome. Keep PRs small and rely on existing tests.
 - **Not sure?** Comment on the issue and ask a maintainer.
 
-> Please open an issue **before** starting a PR. PRs without an
-> associated issue may not be merged.
+> Please open an issue **before** starting a PR for bug fixes, features, and
+> other substantial changes. Small fixes, such as typos or minor doc edits,
+> don't need an issue. You can open a PR for them directly.
 
 ## How to Contribute
 
@@ -38,7 +43,7 @@ Be respectful and assume good intentions. All contributors must follow our
 ### Open a Pull Request
 1. Fork the repo and create a branch.
 2. Make your changes and run the tests.
-3. Open a PR and link the issue (for example, `Closes #123`).
+3. If there is a related issue, link it in your PR (for example, `Closes #123`).
 4. Fill out the PR template.
 
 ## Pull Request Reviews
