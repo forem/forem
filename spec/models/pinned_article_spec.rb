@@ -86,10 +86,14 @@ RSpec.describe PinnedArticle do
       expect(described_class.get).to be_nil
     end
 
-    it "returns the pinned article" do
+    it "returns the pinned article without hydrating TOASTed body or embedding columns", :aggregate_failures do
       Settings::General.feed_pinned_article_id = article.id
 
-      expect(described_class.get.id).to eq(article.id)
+      result = described_class.get
+      expect(result.id).to eq(article.id)
+      expect(result.has_attribute?(:body_markdown)).to be(false)
+      expect(result.has_attribute?(:body_html)).to be(false)
+      expect(result.has_attribute?(:semantic_embedding)).to be(false)
     end
   end
 
