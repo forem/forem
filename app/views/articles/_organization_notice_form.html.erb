@@ -1,0 +1,55 @@
+<% copy = "views.manager.organization_notice" %>
+<% heading_id = "section-organization-notice-heading" %>
+<% body_id = "organization-notice-body-markdown" %>
+<% placement_error_id = "organization-notice-placement-error" %>
+<section id="section-organization-notice" class="crayons-card p-6 flex flex-col gap-4" aria-labelledby="<%= heading_id %>">
+  <h2 id="<%= heading_id %>" class="crayons-title"><%= t("#{copy}.title") %></h2>
+  <p class="color-secondary"><%= t("#{copy}.description") %></p>
+
+  <%= form_with model: notice, url: notice_path, method: :patch, local: true,
+                class: "flex flex-col gap-4", html: { aria: { labelledby: heading_id } } do |form| %>
+    <% if notice.errors.any? %>
+      <p class="crayons-notice crayons-notice--danger" tabindex="-1" autofocus>
+        <%= t("#{copy}.save_error") %>
+      </p>
+    <% end %>
+
+    <div class="crayons-field">
+      <%= form.label :body_markdown, t("#{copy}.message"), for: body_id, class: "crayons-field__label" %>
+      <%= form.text_area :body_markdown, id: body_id, class: "crayons-textfield", rows: 3, required: true, maxlength: ArticleNotice::MAX_BODY_MARKDOWN_LENGTH,
+                                         aria: { describedby: "#{body_id}-description", invalid: (true if notice.errors[:body_markdown].any?) } %>
+      <div id="<%= body_id %>-description">
+        <p class="crayons-field__description"><%= t("#{copy}.message_help") %></p>
+        <% if notice.errors[:body_markdown].any? %>
+          <p class="color-accent-danger"><%= notice.errors[:body_markdown].to_sentence %></p>
+        <% end %>
+      </div>
+    </div>
+
+    <fieldset class="crayons-field">
+      <legend class="crayons-field__label pl-0"><%= t("#{copy}.placement") %></legend>
+      <% placement_error = notice.errors[:placement].any? %>
+      <% ArticleNotice::ALLOWED_PLACEMENTS.each do |placement| %>
+        <% field_id = "organization-notice-placement-#{placement}" %>
+        <div class="crayons-field crayons-field--checkbox">
+          <%= form.radio_button :placement, placement, id: field_id, class: "crayons-radio", required: true,
+                                                       aria: (placement_error ? { describedby: placement_error_id, invalid: true } : {}) %>
+          <%= form.label :placement, t("#{copy}.placements.#{placement}"), for: field_id, class: "crayons-field__label" %>
+        </div>
+      <% end %>
+      <% if placement_error %>
+        <p id="<%= placement_error_id %>" class="color-accent-danger"><%= notice.errors[:placement].to_sentence %></p>
+      <% end %>
+    </fieldset>
+
+    <div>
+      <button type="submit" class="c-btn c-btn--primary"><%= t("#{copy}.save") %></button>
+    </div>
+  <% end %>
+
+  <% if notice.persisted? %>
+    <% remove_label = t("#{copy}.remove") %>
+    <%= button_to remove_label, notice_path, method: :delete, class: "c-btn c-btn--destructive",
+                                             data: { confirm: t("#{copy}.remove_confirm") }, form: { aria: { label: remove_label } } %>
+  <% end %>
+</section>
