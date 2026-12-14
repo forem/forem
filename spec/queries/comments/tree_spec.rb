@@ -198,7 +198,8 @@ RSpec.describe Comments::Tree do
           next if payload[:name] == "SCHEMA"
           next unless payload[:sql].include?('FROM "comments"')
 
-          comment_queries << { sql: payload[:sql], binds: payload[:type_casted_binds] }
+          id_binds = payload[:binds].filter_map { |bind| bind.value if bind.name == "id" }
+          comment_queries << { sql: payload[:sql], id_binds: id_binds }
         end
 
         tree = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
@@ -213,10 +214,10 @@ RSpec.describe Comments::Tree do
         expect(skeleton_query[:sql]).not_to include("processed_html")
         expect(skeleton_query[:sql]).not_to include("has_youtube_markdown")
         expect(hydration_query[:sql]).to include('"comments"."id" IN')
-        expect(hydration_query[:binds]).to include(comment.id, child_comment.id)
-        expect(hydration_query[:binds]).not_to include(other_comment.id)
-        expect(hydration_query[:binds]).not_to include(off_page_negative_root.id)
-        expect(hydration_query[:binds]).not_to include(off_page_reply.id)
+        expect(hydration_query[:id_binds]).to contain_exactly(comment.id, child_comment.id)
+        expect(hydration_query[:id_binds]).not_to include(
+          other_comment.id, off_page_negative_root.id, off_page_reply.id
+        )
       end
 
       it "preserves orphan rootification and inconsistent ancestry parity with full arrange", :aggregate_failures do
