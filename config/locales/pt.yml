@@ -121,6 +121,15 @@ pt:
       reload: "Recarregar"
       navigation_blocked: "A navegação dentro deste widget incorporado foi bloqueada para sua segurança."
       preview_error: "Não foi possível renderizar a visualização isolada no momento."
+    reading_list:
+      filter_and_sort: "Filtrar e ordenar"
+      sort_aria_label: "Ordenar lista de leitura"
+      sort_newest: "Salvos recentemente"
+      sort_oldest: "Salvos há mais tempo"
+      sort_shortest: "Leitura mais curta"
+      sort_longest: "Leitura mais longa"
+      load_error: "Não foi possível carregar sua lista de leitura. Tente novamente."
+      retry: "Tentar novamente"
   date:
     abbr_day_names:
     - dom

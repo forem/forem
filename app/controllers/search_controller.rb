@@ -19,6 +19,7 @@ class SearchController < ApplicationController
     :per_page,
     :category,
     :search_fields,
+    :sort,
     :tag_boolean_mode,
     {
       tag_names: [],
@@ -196,6 +197,7 @@ class SearchController < ApplicationController
       statuses: reaction_params[:status],
       tags: reaction_params[:tag_names],
       term: reaction_params[:search_fields],
+      sort: reaction_params[:sort],
       subforem_id: RequestStore.store[:subforem_id],
       format: :json,
     )

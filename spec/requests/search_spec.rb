@@ -390,5 +390,48 @@ RSpec.describe "Search", :proper_status do
         expect(article_paths).to include(article_in_subforem_a.path, article_in_subforem_b.path)
       end
     end
+
+    context "when sorting reading list items" do
+      let(:short_older) { create(:article, user: authorized_user, with_tags: false) }
+      let(:long_middle) { create(:article, user: authorized_user, with_tags: false) }
+      let(:zero_min_newer) { create(:article, user: authorized_user, with_tags: false) }
+
+      before do
+        short_older.update_columns(reading_time: 1, title: "Ruby guide", body_markdown: "Ruby details")
+        long_middle.update_columns(reading_time: 12, title: "Web guide", body_markdown: "Mentions ruby once")
+        zero_min_newer.update_columns(reading_time: 0, title: "CSS guide", body_markdown: "Layout notes")
+        create(:reaction, category: :readinglist, reactable: short_older, user: authorized_user,
+                          created_at: 3.days.ago)
+        create(:reaction, category: :readinglist, reactable: long_middle, user: authorized_user,
+                          created_at: 2.days.ago)
+        create(:reaction, category: :readinglist, reactable: zero_min_newer, user: authorized_user,
+                          created_at: 1.day.ago)
+      end
+
+      def returned_paths(**params)
+        get search_reactions_path, params: params
+        expect(response).to have_http_status(:ok)
+        response.parsed_body["result"].map { |item| item.dig("reactable", "path") }
+      end
+
+      it "sorts by saved date and reading time, paginates consistently, and handles search terms and invalid sort",
+         :aggregate_failures do
+        expect(returned_paths).to eq([zero_min_newer.path, long_middle.path, short_older.path])
+        expect(returned_paths(sort: "oldest")).to eq([short_older.path, long_middle.path, zero_min_newer.path])
+        expect(returned_paths(sort: "shortest")).to eq([zero_min_newer.path, short_older.path, long_middle.path])
+        expect(returned_paths(sort: "longest")).to eq([long_middle.path, zero_min_newer.path, short_older.path])
+        expect(returned_paths(sort: "invalid_sort")).to eq([zero_min_newer.path, long_middle.path, short_older.path])
+
+        expect(returned_paths(search_fields: "ruby")).to eq([short_older.path, long_middle.path])
+        expect(returned_paths(search_fields: "ruby", sort: "newest")).to eq([long_middle.path, short_older.path])
+        expect(returned_paths(search_fields: "ruby", sort: "longest")).to eq([long_middle.path, short_older.path])
+
+        expect(returned_paths(sort: "longest", page: 0, per_page: 2)).to eq([long_middle.path, zero_min_newer.path])
+        expect(returned_paths(sort: "longest", page: 1, per_page: 2)).to eq([short_older.path])
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+        expect(returned_paths(sort: "shortest")).to eq([zero_min_newer.path, short_older.path, long_middle.path])
+      end
+    end
   end
 end

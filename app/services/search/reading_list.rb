@@ -11,7 +11,13 @@ module Search
       "reactions.id AS reaction_id",
       "reactions.user_id AS reaction_user_id",
     ].freeze
-    REACTION_ATTRIBUTES = %i[id reactable_id user_id].freeze
+    REACTION_ATTRIBUTES = %i[id reactable_id user_id created_at].freeze
+    SORT_ORDERS = {
+      "newest" => "reactions.created_at DESC, reactions.id DESC",
+      "oldest" => "reactions.created_at ASC, reactions.id ASC",
+      "shortest" => "GREATEST(COALESCE(articles.reading_time, 1), 1) ASC, reactions.created_at DESC, reactions.id DESC",
+      "longest" => "GREATEST(COALESCE(articles.reading_time, 1), 1) DESC, reactions.created_at DESC, reactions.id DESC"
+    }.freeze
     USER_ATTRIBUTES = %i[id name profile_image username].freeze
     NATIVE_PLUCK_COLUMNS = [
       Arel.sql("reactions.id"),
@@ -39,11 +45,12 @@ module Search
     # @param page [Integer] the page in the pagination
     # @param per_page [Integer] how many items do we return in our pagination result set
     # @param subforem_id [Integer] the subforem to filter articles by
+    # @param sort [String, nil] optional sort key ("newest", "oldest", "shortest", "longest")
     #
     # @return [Hash<Symbol,Object>] with keys :items and :total.
     #         :total is an Integer and :items is an Array of serialized data.
     def self.search_documents(user, term: nil, statuses: [], tags: [], page: 0, per_page: DEFAULT_PER_PAGE,
-                              subforem_id: nil, format: :hash)
+                              subforem_id: nil, sort: nil, format: :hash)
       return {} unless user
 
       statuses = statuses.presence || DEFAULT_STATUSES
@@ -62,6 +69,7 @@ module Search
         page: page,
         per_page: per_page,
         subforem_id: subforem_id,
+        sort: sort,
       )
 
       if format == :json && native_json_serializable?(result[:items])
@@ -81,7 +89,8 @@ module Search
       }
     end
 
-    def self.find_articles(user:, term:, statuses:, tags:, page:, per_page:, subforem_id: nil, only_published: true)
+    def self.find_articles(user:, term:, statuses:, tags:, page:, per_page:,
+                           subforem_id: nil, sort: nil, only_published: true)
       # [@jgaskins, @rhymes] as `reactions` is potentially a big table, adding pagination
       # to an INNER JOIN (eg. `joins(:reactions)`) exponentially decreases the performance,
       # incrementing query time as the database has to scan all the rows just to discard
@@ -90,7 +99,6 @@ module Search
       # enabled PostgreSQL query planner to drastically decrease the planned time (ca. 145x)
       reaction_query_sql = user.reactions.readinglist
         .where(status: statuses, reactable_type: "Article")
-        .order(created_at: :desc)
         .select(*REACTION_ATTRIBUTES)
         .to_sql
 
@@ -114,6 +122,8 @@ module Search
       # because we need to fetch the total number of articles, pre pagination
       total = relation.count
 
+      order_sql = SORT_ORDERS[sort.to_s] || (SORT_ORDERS["newest"] if term.blank?)
+      relation = relation.reorder(Arel.sql(order_sql)) if order_sql
       relation = relation.select(*ATTRIBUTES)
       relation = relation.page(page).per(per_page)
 

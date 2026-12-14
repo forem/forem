@@ -2,11 +2,18 @@ import { h, Component, Fragment } from 'preact';
 import PropTypes from 'prop-types';
 
 import {
+  READING_LIST_SORT_OPTIONS,
+  applyReadingListState,
+  buildReadingListUrl,
   loadNextPage,
   onSearchBoxType,
+  parseReadingListPath,
   performInitialSearch,
   search,
+  selectSort,
   selectTag,
+  tReadingList,
+  checkForPersistedSort,
   checkForPersistedTag,
   clearSelectedTags,
 } from '../searchableItemList/searchableItemList';
@@ -23,8 +30,25 @@ import { request } from '@utilities/http';
 const NO_RESULTS_WITH_FILTER_MESSAGE = 'Nothing with this filter 🤔';
 const STATUS_VIEW_VALID = 'valid,confirmed';
 const STATUS_VIEW_ARCHIVED = 'archived';
-const READING_LIST_ARCHIVE_PATH = '/readinglist/archive';
-const READING_LIST_PATH = '/readinglist';
+const READING_LIST_INSTANCES_KEY = '__foremReadingListInstances';
+const READING_LIST_POPSTATE_KEY = '__foremReadingListPopstateHandler';
+
+function getReadingListInstances() {
+  if (!window[READING_LIST_INSTANCES_KEY]) {
+    window[READING_LIST_INSTANCES_KEY] = new WeakMap();
+  }
+  return window[READING_LIST_INSTANCES_KEY];
+}
+
+function registerReadingListPopstate() {
+  if (window[READING_LIST_POPSTATE_KEY]) return;
+  window[READING_LIST_POPSTATE_KEY] = () => {
+    const mainEl = document.getElementById('main-content');
+    if (!mainEl?.isConnected) return;
+    getReadingListInstances().get(mainEl)?.syncStateFromUrl();
+  };
+  window.addEventListener('popstate', window[READING_LIST_POPSTATE_KEY]);
+}
 
 function ItemList({ items, archiveButtonLabel, toggleArchiveStatus }) {
   return items.map((item) => {
@@ -54,10 +78,17 @@ export class ReadingList extends Component {
       itemsLoaded: false,
       itemsTotal: 0,
       availableTags: [],
-      selectedTag: '',
+      selectedTag: checkForPersistedTag(),
+      selectedSort: checkForPersistedSort(),
       showLoadMoreButton: false,
+      searchPending: false,
+      loadError: false,
       statusView,
     };
+
+    this.isLoading = false;
+    this.searchPending = false;
+    this.retryFailedSearch = null;
 
     // bind and initialize all shared functions
     this.onSearchBoxType = debounceAction(onSearchBoxType.bind(this), {
@@ -66,53 +97,97 @@ export class ReadingList extends Component {
     this.loadNextPage = loadNextPage.bind(this);
     this.performInitialSearch = performInitialSearch.bind(this);
     this.search = search.bind(this);
+    this.selectSort = selectSort.bind(this);
     this.selectTag = selectTag.bind(this);
     this.clearSelectedTags = clearSelectedTags.bind(this);
   }
 
-  async componentDidMount() {
-    const { statusView } = this.state;
+  componentDidMount() {
+    registerReadingListPopstate();
+    if (this.mainEl) {
+      getReadingListInstances().set(this.mainEl, this);
+    }
+    this.loadInitialList();
+  }
 
-    await this.performInitialSearch({
-      searchOptions: { status: `${statusView}` },
+  componentWillUnmount() {
+    if (this.mainEl) {
+      getReadingListInstances().delete(this.mainEl);
+    }
+    this.onSearchBoxType?.cancel?.();
+    this.searchPending = false;
+    this.isLoading = false;
+    this.retryFailedSearch = null;
+    this.latestSearchRequestId = (this.latestSearchRequestId || 0) + 1;
+  }
+
+  setMainElRef = (el) => {
+    const instances = getReadingListInstances();
+    if (this.mainEl && this.mainEl !== el) {
+      instances.delete(this.mainEl);
+    }
+    this.mainEl = el;
+    if (el) {
+      instances.set(el, this);
+    }
+  };
+
+  loadInitialList = async () => {
+    const { statusView, selectedSort, selectedTag } = this.state;
+
+    const initialPayload = await this.performInitialSearch({
+      searchOptions: {
+        status: `${statusView}`,
+        sort: selectedSort,
+        deferItems: Boolean(selectedTag),
+        onRetry: this.loadInitialList,
+      },
     });
 
-    const persistedAvailableTag = checkForPersistedTag(this.state.availableTags);
-    if (persistedAvailableTag) {
-      this.selectTag({
-        target: {
-          value: persistedAvailableTag,
-          skipPushState: true,
-      },
-        preventDefault(){},
+    if (initialPayload && selectedTag) {
+      applyReadingListState(this, { selectedTag }, null, {
+        fallbackOnEmpty: initialPayload,
       });
     }
-  }
+  };
+
+  handleRetry = () => {
+    if (this.retryFailedSearch) {
+      this.retryFailedSearch();
+    } else {
+      this.loadInitialList();
+    }
+  };
+
+  handleSearchKeyUp = (event) => {
+    this.latestQuery = event.target.value;
+    this.searchPending = true;
+    this.onSearchBoxType(event);
+    if (this.searchPending && !this.state.searchPending) {
+      this.setState({ searchPending: true });
+    }
+  };
+
+  syncStateFromUrl = () => {
+    if (this.mainEl && !this.mainEl.isConnected) return;
+    const parsedPath = parseReadingListPath(window.location.pathname);
+    if (!parsedPath) return;
+    const statusView = parsedPath.isArchive ? STATUS_VIEW_ARCHIVED : STATUS_VIEW_VALID;
+    const selectedTag = checkForPersistedTag();
+    const selectedSort = checkForPersistedSort();
+    if (
+      !this.state.loadError &&
+      statusView === this.state.statusView &&
+      selectedTag === (this.state.selectedTag || '') &&
+      selectedSort === this.state.selectedSort
+    ) return;
+    applyReadingListState(this, { statusView, selectedTag, selectedSort });
+  };
 
   toggleStatusView = (event) => {
     event.preventDefault();
-
-    const { query, selectedTag } = this.state;
-
-    const isStatusViewValid = this.statusViewValid();
-    const newStatusView = isStatusViewValid
-      ? STATUS_VIEW_ARCHIVED
-      : STATUS_VIEW_VALID;
-    const newPath = isStatusViewValid
-      ? READING_LIST_ARCHIVE_PATH
-      : READING_LIST_PATH;
-
-    // empty items so that changing the view will start from scratch
-    this.setState({ statusView: newStatusView, items: [], selectedTag });
-
-    this.search(query, {
-      page: 0,
-      tags: selectedTag ? [selectedTag] : [],
-      statusView: newStatusView,
-    });
-
-    // change path in the address bar
-    window.history.replaceState(null, null, newPath);
+    const statusView = this.statusViewValid() ? STATUS_VIEW_ARCHIVED : STATUS_VIEW_VALID;
+    applyReadingListState(this, { statusView }, 'replaceState');
   };
 
   toggleArchiveStatus = (event, item) => {
@@ -185,22 +260,48 @@ export class ReadingList extends Component {
     );
   }
 
+  renderLoadError() {
+    return (
+      <section role="alert" className="align-center p-9 py-10 color-base-80">
+        <p className="fw-bold fs-l mb-4">
+          {tReadingList('load_error', 'Unable to load your reading list. Please try again.')}
+        </p>
+        <Button onClick={this.handleRetry}>
+          {tReadingList('retry', 'Try again')}
+        </Button>
+      </section>
+    );
+  }
+
   render() {
     const {
       items = [],
       itemsTotal,
       itemsLoaded,
-      availableTags,
+      availableTags = [],
       selectedTag = '',
+      selectedSort,
       showLoadMoreButton,
       loading = false,
+      searchPending = false,
+      loadError = false,
     } = this.state;
 
     const isStatusViewValid = this.statusViewValid();
     const archiveButtonLabel = isStatusViewValid ? 'Archive' : 'Unarchive';
+    const toggleStatusHref = buildReadingListUrl({
+      statusView: isStatusViewValid ? STATUS_VIEW_ARCHIVED : STATUS_VIEW_VALID,
+      selectedTag,
+      sort: selectedSort,
+    });
+    const visibleTags =
+      itemsLoaded && selectedTag && !availableTags.includes(selectedTag)
+        ? [...availableTags, selectedTag]
+        : availableTags;
 
     return (
       <main
+        ref={this.setMainElRef}
         id="main-content"
         className="crayons-layout crayons-layout--header-inside crayons-layout--2-cols"
       >
@@ -212,11 +313,7 @@ export class ReadingList extends Component {
             </h1>
             <Link
               onClick={(e) => this.toggleStatusView(e)}
-              href={
-                isStatusViewValid
-                  ? READING_LIST_ARCHIVE_PATH
-                  : READING_LIST_PATH
-              }
+              href={toggleStatusHref}
               className="whitespace-nowrap ml-auto s:w-auto"
               block
               data-no-instant
@@ -224,22 +321,36 @@ export class ReadingList extends Component {
               {isStatusViewValid ? 'View archive' : 'View reading list'}
             </Link>
           </div>
-          <fieldset className="m:flex justify-end s:pl-2 w-100 s:w-auto">
-            <legend className="hidden">Filter</legend>
+          <fieldset className="m:flex justify-end s:pl-2 w-100 s:w-auto gap-2">
+            <legend className="hidden">
+              {tReadingList('filter_and_sort', 'Filter and sort')}
+            </legend>
             <input
               aria-label="Filter reading list by text"
-              onKeyUp={this.onSearchBoxType}
+              onKeyUp={this.handleSearchKeyUp}
               type="text"
               placeholder="Search..."
-              className="crayons-textfield mb-2 s:mb-0"
+              className="crayons-textfield mb-2 m:mb-0"
             />
+            <select
+              aria-label={tReadingList('sort_aria_label', 'Sort reading list')}
+              className="crayons-select mb-2 m:mb-0 m:w-auto"
+              value={selectedSort}
+              onChange={this.selectSort}
+            >
+              {READING_LIST_SORT_OPTIONS.map(({ value, labelKey, fallbackLabel }) => (
+                <option key={value} value={value}>
+                  {tReadingList(labelKey, fallbackLabel)}
+                </option>
+              ))}
+            </select>
             <MediaQuery
               query={`(max-width: ${BREAKPOINTS.Medium - 1}px)`}
               render={(matches) => {
                 return (
                   matches && (
                     <TagList
-                      availableTags={availableTags}
+                      availableTags={visibleTags}
                       selectedTag={selectedTag}
                       onSelectTag={this.selectTag}
                       isMobile={true}
@@ -258,7 +369,7 @@ export class ReadingList extends Component {
                 {matches && (
                   <div className="crayons-layout__sidebar-left">
                     <TagList
-                      availableTags={availableTags}
+                      availableTags={visibleTags}
                       selectedTag={selectedTag}
                       onSelectTag={this.selectTag}
                     />
@@ -272,15 +383,26 @@ export class ReadingList extends Component {
                         archiveButtonLabel={archiveButtonLabel}
                         toggleArchiveStatus={this.toggleArchiveStatus}
                       />
+                      {loadError && (
+                        <p role="alert" className="align-center color-base-70 my-2">
+                          {tReadingList('load_error', 'Unable to load your reading list. Please try again.')}
+                        </p>
+                      )}
                       {showLoadMoreButton && (
                         <div className="flex justify-center my-2">
-                          <Button onClick={this.loadNextPage} className="w-max">
+                          <Button
+                            onClick={this.loadNextPage}
+                            disabled={loading || searchPending}
+                            className="w-max"
+                          >
                             Load more
                           </Button>
                         </div>
                       )}
                     </Fragment>
-                  ) : loading ? null : (
+                  ) : loading ? null : loadError ? (
+                    this.renderLoadError()
+                  ) : (
                     this.renderEmptyItems()
                   )}
                 </section>

@@ -17,6 +17,6 @@
   <meta name="twitter:description" content="<%= t("views.reading_list.meta.description") %>">
 <% end %>
 
-<div id="reading-list" data-view="<%= @view %>"></div>
+<div id="reading-list" data-view="<%= @view %>" style="min-height: calc(100vh - var(--header-height));"></div>
 
 <%= javascript_include_tag "readingList", defer: true %>

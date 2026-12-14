@@ -121,6 +121,15 @@ en:
       reload: "Reload"
       navigation_blocked: "Navigation inside this embedded widget was blocked for your security."
       preview_error: "Unable to render sandboxed preview right now."
+    reading_list:
+      filter_and_sort: "Filter and sort"
+      sort_aria_label: "Sort reading list"
+      sort_newest: "Recently saved"
+      sort_oldest: "Oldest saved"
+      sort_shortest: "Shortest read"
+      sort_longest: "Longest read"
+      load_error: "Unable to load your reading list. Please try again."
+      retry: "Try again"
   datetime:
     distance_in_words_ago: # https://github.com/openstreetmap/openstreetmap-website/issues/2255
       about_x_hours:

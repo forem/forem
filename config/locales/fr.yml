@@ -121,6 +121,15 @@ fr:
       reload: "Recharger"
       navigation_blocked: "La navigation dans ce widget intégré a été bloquée pour votre sécurité."
       preview_error: "Impossible d'afficher l'aperçu isolé pour le moment."
+    reading_list:
+      filter_and_sort: "Filtrer et trier"
+      sort_aria_label: "Trier la liste de lecture"
+      sort_newest: "Enregistrés récemment"
+      sort_oldest: "Enregistrés en premier"
+      sort_shortest: "Lecture la plus courte"
+      sort_longest: "Lecture la plus longue"
+      load_error: "Impossible de charger votre liste de lecture. Veuillez réessayer."
+      retry: "Réessayer"
   date:
     abbr_day_names:
     - dim.
