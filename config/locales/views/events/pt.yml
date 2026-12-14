@@ -129,6 +129,9 @@ pt:
           one: "1 sessão"
           other: "%{count} sessões"
         schedule_subtitle: Os horários são ajustados automaticamente para o seu fuso horário local.
+        session_calendar:
+          text: Baixar .ics
+          aria_label: "Baixar .ics para adicionar %{title} à agenda"
         live_count:
           one: "1 ao Vivo Agora"
           other: "%{count} ao Vivo Agora"

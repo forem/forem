@@ -129,6 +129,9 @@ en:
           one: "1 session"
           other: "%{count} sessions"
         schedule_subtitle: Times are automatically adjusted to your local time zone.
+        session_calendar:
+          text: Download .ics
+          aria_label: "Download .ics calendar file for %{title}"
         live_count:
           one: "1 Live Now"
           other: "%{count} Live Now"

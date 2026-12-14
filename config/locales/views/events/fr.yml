@@ -129,6 +129,9 @@ fr:
           one: "1 session"
           other: "%{count} sessions"
         schedule_subtitle: Les horaires sont automatiquement ajustés à votre fuseau horaire local.
+        session_calendar:
+          text: Télécharger (.ics)
+          aria_label: "Télécharger (.ics) pour ajouter %{title} au calendrier"
         live_count:
           one: "1 en direct"
           other: "%{count} en direct"

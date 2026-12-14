@@ -28,6 +28,17 @@
     <% if duration.present? %>
       <div class="event-session-card__duration"><%= duration %></div>
     <% end %>
+    <% if state != :past && child.published? %>
+      <a href="<%= Events::CalendarFile.new(child, url: app_url(event_link_target(child))).data_uri %>"
+         download="<%= child.event_name_slug %>-<%= child.event_variation_slug %>.ics"
+         data-no-instant
+         class="c-link c-link--branded inline-flex items-center gap-1 fs-s py-1"
+         title="<%= t("views.events.stream.add_to_calendar") %>"
+         aria-label="<%= t("views.events.hierarchy.session_calendar.aria_label", title: child.title) %>">
+        <%= crayons_icon_tag("calendar", width: 16, height: 16, aria_hidden: true) %>
+        <%= t("views.events.hierarchy.session_calendar.text") %>
+      </a>
+    <% end %>
     <% if state == :live %>
       <div class="mt-2">
         <span class="event-status-badge event-status-badge--live event-status-badge--xs">
