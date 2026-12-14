@@ -1,0 +1,14 @@
+spec/services/spam/handler_spec.rb
+  h_f968154a99632d 597-599,614,623-625,636-637
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "01434d1651b43ac5365757681dc97912ef2b5149",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
