@@ -56,6 +56,19 @@ RSpec.describe Exporter::Service, type: :service do
       expect(exports.keys).to eq(["articles.json", "comments.json"])
     end
 
+    it "writes a valid zip central directory readable via Zip::File", :aggregate_failures do
+      service = valid_instance(article.user)
+      zipped_exports = service.export(article.user.email)
+
+      Zip::File.open(zipped_exports.path) do |zip_file|
+        expect(zip_file.map(&:name)).to eq(["articles.json", "comments.json"])
+        exported_articles = JSON.parse(zip_file.read("articles.json"))
+        expect(exported_articles.pluck("slug")).to include(article.slug)
+      end
+    ensure
+      zipped_exports&.close!
+    end
+
     it "passes configuration to an exporter" do
       service = valid_instance(article.user)
       zipped_exports = service.export(article.user.email, config: { articles: { slug: article.slug } })
