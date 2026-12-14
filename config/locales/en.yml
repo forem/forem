@@ -95,6 +95,9 @@ en:
     stats_by: by
     editor_new_title: New post title here...
     editor_body_placeholder: Write your post content here...
+    editor_insert_table: "Insert table (tabs\u00a0separate\u00a0columns)"
+    editor_table_column: Column %{number}
+    editor_table_too_large: Table too large. Select fewer rows or columns.
     tags_field_label: Add up to 4 tags
     tags_field_placeholder: Add up to 4 tags...
     counted_organization:

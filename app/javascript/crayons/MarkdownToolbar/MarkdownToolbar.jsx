@@ -1,6 +1,7 @@
 import { h, cloneElement } from 'preact';
 import { useState, useLayoutEffect, useRef } from 'preact/hooks';
 import { ImageUploader } from '../../article-form/components/ImageUploader';
+import { addSnackbarItem } from '../../Snackbar';
 import {
   markdownSyntaxFormatters,
   getNewTextAreaValueWithEdits,
@@ -232,12 +233,18 @@ export const MarkdownToolbar = ({
 
     const { current: textArea } = textAreaRef;
     const {
+      error,
       newCursorStart,
       newCursorEnd,
       editSelectionStart,
       editSelectionEnd,
       replaceSelectionWith,
     } = markdownSyntaxFormatters[syntaxName].getFormatting(textArea);
+
+    if (error) {
+      textArea.focus({ preventScroll: true });
+      return addSnackbarItem({ message: error });
+    }
 
     // We try to update the textArea with document.execCommand, which requires the contentEditable attribute to be true.
     // The value is later toggled back to 'false'
@@ -452,7 +459,7 @@ export const MarkdownToolbar = ({
         <div
           id="overflow-menu"
           role="menu"
-          className={`crayons-dropdown grid grid-rows-${overflowMenuRows} grid-flow-col p-2 min-w-unset right-0 top-100`}
+          className={`crayons-dropdown grid grid-rows-${overflowMenuRows} grid-flow-col p-2 min-w-unset max-w-unset right-0 top-100`}
         >
           {secondaryFormatterButtons}
           {additionalSecondaryItems}

@@ -6,6 +6,7 @@ import {
   getNumberOfNewLinesPrecedingSelection,
   getSelectionData,
 } from '../../utilities/textAreaUtils';
+import { locale } from '@utilities/locale';
 import { getOSKeyboardModifierKeyString } from '@utilities/runtime';
 import BoldIcon from '@images/bold.svg';
 import ItalicIcon from '@images/italic.svg';
@@ -404,6 +405,35 @@ export const getNewTextAreaValueWithEdits = ({
     editSelectionStart,
   )}${replaceSelectionWith}${textAreaValue.substring(editSelectionEnd)}`;
 
+// Cached pages can predate the table translations in a newly loaded toolbar.
+const tableTranslation = (key, fallback, params) => {
+  const text = locale(key, params);
+  return text.startsWith('[missing "') ? fallback : text;
+};
+
+const trimBoundaryNewlines = (text) => {
+  let start = 0;
+  let end = text.length;
+  while (text[start] === '\n') start++;
+  while (end > start && text[end - 1] === '\n') end--;
+  return text.slice(start, end);
+};
+
+// Redcarpet splits on pipes even inside backticks, where it also escapes entities.
+const escapeTablePipes = (cell) =>
+  cell
+    .replace(/\\[\\`|]|(``?)(.+?)\1/g, (span, _ticks, code) => {
+      if (span === '\\|') return '|';
+      if (!span.includes('|')) return span;
+      // Keep Markdown punctuation and Liquid openers literal inside inline HTML.
+      const literal = code
+        .trim()
+        .replace(/[&<>\\`*_[~:@.]/g, (c) => `&#${c.charCodeAt(0)};`)
+        .replace(/{(?=[{%])/g, '<span>{</span>');
+      return `<code>${literal}</code>`;
+    })
+    .replace(/\|/g, '&#124;');
+
 export const markdownSyntaxFormatters = {
   bold: {
     icon: () => <Icon src={BoldIcon} />,
@@ -771,6 +801,82 @@ export const markdownSyntaxFormatters = {
         prefix: '~~',
         suffix: '~~',
       }),
+  },
+  table: {
+    icon: (props) => (
+      <svg {...props} width="24" height="24" viewBox="0 0 24 24">
+        <path
+          fillRule="evenodd"
+          d="M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 5v4h7V8H4zm9 0v4h7V8h-7zM4 14v5h7v-5H4zm9 0v5h7v-5h-7z"
+        />
+      </svg>
+    ),
+    get label() {
+      return tableTranslation(
+        'core.editor_insert_table',
+        'Insert table (tabs\u00a0separate\u00a0columns)',
+      );
+    },
+    getFormatting: (textArea) => {
+      const { selectionStart, selectionEnd } = textArea;
+      const { selectedText } = getSelectionData(textArea);
+      const hasTabs = selectedText.includes('\t');
+      const rows = trimBoundaryNewlines(selectedText)
+        .split('\n')
+        .map((line) => line.split('\t').map(escapeTablePipes));
+      const width = rows.reduce((max, row) => Math.max(max, row.length), 2);
+      const header = hasTabs
+        ? rows.shift()
+        : [1, 2].map((number) =>
+            tableTranslation('core.editor_table_column', `Column ${number}`, {
+              number,
+            }),
+          );
+      const needsEmptyRow = rows.length === 0;
+      if (needsEmptyRow) rows.push([]);
+
+      const tableRows = [header, Array(width).fill('---'), ...rows];
+      // Each padded row adds " | " per cell, an outer pipe and a newline.
+      let size = tableRows.length * (width * 3 + 2) - 1;
+      for (const row of tableRows) {
+        for (const cell of row) size += cell.length;
+      }
+      // Skip padding if even the character count exceeds the article byte limit.
+      if (size > 800 * 1024) {
+        return {
+          error: tableTranslation(
+            'core.editor_table_too_large',
+            'Table too large. Select fewer rows or columns.',
+          ),
+        };
+      }
+      const table = tableRows
+        .map((cells) => {
+          cells.length = width;
+          return `| ${cells.join(' | ')} |`;
+        })
+        .join('\n');
+      const { newLinesPrefix } = getNewLinePrefixSuffixes(textArea);
+      // A following paragraph with a pipe would otherwise become another row.
+      const suffix = '\n\n'.slice(
+        getNumberOfNewLinesFollowingSelection(textArea),
+      );
+      const tableStart = selectionStart + newLinesPrefix.length;
+      let newCursorStart = tableStart + table.length;
+      if (!hasTabs) {
+        newCursorStart = tableStart + '| '.length;
+      } else if (needsEmptyRow) {
+        newCursorStart = tableStart + table.lastIndexOf('\n') + '\n| '.length;
+      }
+
+      return {
+        editSelectionStart: selectionStart,
+        editSelectionEnd: selectionEnd,
+        replaceSelectionWith: `${newLinesPrefix}${table}${suffix}`,
+        newCursorStart,
+        newCursorEnd: newCursorStart + (hasTabs ? 0 : header[0].length),
+      };
+    },
   },
   divider: {
     icon: () => <Icon src={DividerIcon} />,

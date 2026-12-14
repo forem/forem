@@ -95,6 +95,9 @@ pt:
     stats_by: por
     editor_new_title: Novo título do post aqui...
     editor_body_placeholder: Escreva o conteúdo do seu post aqui...
+    editor_insert_table: "Inserir tabela (colunas\u00a0separadas por\u00a0tabulações)"
+    editor_table_column: Coluna %{number}
+    editor_table_too_large: Tabela muito grande. Selecione menos linhas ou colunas.
     tags_field_label: Adicionar até 4 tags
     tags_field_placeholder: Adicionar até 4 tags...
     counted_organization:
