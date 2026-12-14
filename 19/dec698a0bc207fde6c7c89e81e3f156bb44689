@@ -1,0 +1,32 @@
+app/controllers/admin/feedback_messages_controller.rb
+  h_f968154a99632d 4,75
+app/controllers/admin/flag_appeals_controller.rb
+  h_f968154a99632d 68-70,90
+app/services/appeals/resolver.rb
+  h_f968154a99632d 44-45,50,58-74
+app/services/feedback_messages/resolve.rb
+  h_f968154a99632d 27,33-46,60,77-80,84-101,120,125
+app/services/flag_appeals/resolve.rb
+  h_f968154a99632d 32,40-53,63-64,77,79-80,82-93,95,98-109,119-128
+spec/requests/admin/feedback_messages_spec.rb
+  h_f968154a99632d 340-341,344-377
+spec/requests/admin/flag_appeals_spec.rb
+  h_f968154a99632d 151-158
+spec/requests/api/v1/feedback_messages_spec.rb
+  h_f968154a99632d 270-292
+spec/requests/api/v1/flag_appeals_spec.rb
+  h_f968154a99632d 96-99,132,134,151-177,183-189
+spec/services/appeals/resolver_spec.rb
+  h_f968154a99632d 308,313-320,324-327
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "19dec698a0bc207fde6c7c89e81e3f156bb44689",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

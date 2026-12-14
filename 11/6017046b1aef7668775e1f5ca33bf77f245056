@@ -1,0 +1,48 @@
+Gemfile
+  h_f968154a99632d 105
+Gemfile.lock
+  h_f968154a99632d 948,1279
+app/controllers/admin/badge_achievements_controller.rb
+  h_f968154a99632d 4-6,22-32,50,60-69,71,74,79-106
+app/controllers/concerns/api/badge_achievements_controller.rb
+  h_f968154a99632d 5-15,29-49,55-62,85-92,100-105
+app/lib/sub_permissions.rb
+  h_f968154a99632d 34
+app/models/settings/rate_limit.rb
+  h_f968154a99632d 31-36
+app/policies/badge_achievement_policy.rb
+  h_f968154a99632d 3-39
+app/services/rate_limit_checker.rb
+  h_f968154a99632d 12
+config/locales/lib/en.yml
+  h_f968154a99632d 347,358-360,385-387
+config/locales/lib/fr.yml
+  h_f968154a99632d 347,358-360,385-387
+config/locales/lib/pt.yml
+  h_f968154a99632d 347,358-360,385-387
+spec/policies/badge_achievement_policy_spec.rb
+  h_f968154a99632d 33-80
+spec/requests/admin/badge_achievements_spec.rb
+  h_f968154a99632d 204-270
+spec/requests/api/v1/badge_achievements_spec.rb
+  h_f968154a99632d 152-263
+spec/requests/api/v1/docs/badge_achievements_spec.rb
+  h_f968154a99632d 38,100-119,149,161-166
+spec/services/exporter/service_spec.rb
+  h_f968154a99632d 59-71
+spec/services/search/username_spec.rb
+  h_f968154a99632d 14,16,18-22,71,79-80,82-86,89,91,114-115,117,119-120,133-148
+swagger/v1/api_v1.json
+  h_f968154a99632d 2102,2145-2150,2228,2243-2245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "116017046b1aef7668775e1f5ca33bf77f245056",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
