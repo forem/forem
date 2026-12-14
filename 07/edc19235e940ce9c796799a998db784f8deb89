@@ -1,0 +1,16 @@
+app/controllers/reactions_controller.rb
+  h_f968154a99632d 77,81-85,87-88,98-99,159-170
+spec/requests/reactions_spec.rb
+  h_f968154a99632d 269-332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "07edc19235e940ce9c796799a998db784f8deb89",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
