@@ -9,8 +9,8 @@ Be respectful and assume good intentions. All contributors must follow our
 
 ## Where to Contribute
 
-- **Bugs and features:** Issues labeled `bug` or `help wanted` are open to anyone.
-- **Beginners:** Look for the `good first issue` label.
+- **Bugs and features:** Issues labeled `bug` or `Ready for Dev` are open to anyone.
+- **Beginners:** Look for the `good first issue` and `Ready for Dev` label.
 - **Documentation:** Docs are a great place to start.
 - **Refactoring:** Cleanup is welcome. Keep PRs small and rely on existing tests.
 - **Not sure?** Comment on the issue and ask a maintainer.
