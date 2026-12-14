@@ -19,6 +19,17 @@ module Admin
       @badge_achievement = BadgeAchievement.find(params[:id])
 
       if @badge_achievement.destroy
+        Audit::Logger.log(
+          :moderator,
+          current_user,
+          {
+            "action" => "admin_badge_achievement_destroy",
+            "badge_achievement_id" => @badge_achievement.id,
+            "badge_id" => @badge_achievement.badge_id,
+            "user_id" => @badge_achievement.user_id,
+            "target_user_id" => @badge_achievement.user_id
+          },
+        )
         render json: { message: I18n.t("admin.badge_achievements_controller.deleted") }, status: :ok
       else
         render json: { error: "Something went wrong." }, status: :unprocessable_entity
@@ -45,6 +56,16 @@ module Admin
                        permitted_params[:badge],
                        message,
                        include_default_description)
+
+      Audit::Logger.log(
+        :moderator,
+        current_user,
+        {
+          "action" => "admin_badge_achievement_award_queued",
+          "badge_slug" => permitted_params[:badge],
+          "recipient_count" => usernames.compact_blank.size
+        },
+      )
 
       flash[:success] = I18n.t("admin.badge_achievements_controller.rewarded")
       redirect_to award_redirect_path

@@ -225,13 +225,22 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
       expect { get admin_badge_achievements_path }.to raise_error(Pundit::NotAuthorizedError)
       expect { delete admin_badge_achievement_path(existing_achievement.id) }.to raise_error(Pundit::NotAuthorizedError)
 
-      post admin_badge_achievements_award_badges_path, params: {
-        badge: badge.slug,
-        usernames: target_user.username,
-        message_markdown: "challenge winner"
-      }
-      expect(response).to redirect_to(admin_badge_achievements_award_badges_path)
-      expect(BadgeAchievements::BadgeAwardWorker).to have_received(:perform_async).once
+      Audit::Subscribe.listen(:moderator)
+      begin
+        post admin_badge_achievements_award_badges_path, params: {
+          badge: badge.slug,
+          usernames: target_user.username,
+          message_markdown: "challenge winner"
+        }
+        expect(response).to redirect_to(admin_badge_achievements_award_badges_path)
+        expect(BadgeAchievements::BadgeAwardWorker).to have_received(:perform_async).once
+        audit = AuditLog.find_by(user_id: award_bot.id, slug: "admin_badge_achievement_award_queued")
+        expect(audit).to be_present
+        expect(audit.data).to include("badge_slug" => badge.slug, "recipient_count" => 1)
+        expect(audit.data.keys).not_to include("message_markdown")
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
     end
 
     it "allows revoke-only grants to destroy achievements while blocking index and award", :aggregate_failures do
@@ -247,10 +256,16 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
         }
       end.to raise_error(Pundit::NotAuthorizedError)
 
-      expect do
-        delete admin_badge_achievement_path(existing_achievement.id)
-      end.to change(BadgeAchievement, :count).by(-1)
-      expect(response).to have_http_status(:ok)
+      Audit::Subscribe.listen(:moderator)
+      begin
+        expect do
+          delete admin_badge_achievement_path(existing_achievement.id)
+        end.to change(BadgeAchievement, :count).by(-1)
+        expect(response).to have_http_status(:ok)
+        expect(AuditLog.where(user_id: revoke_bot.id, slug: "admin_badge_achievement_destroy").count).to eq(1)
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
     end
   end
 end
