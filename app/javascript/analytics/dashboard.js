@@ -1,5 +1,6 @@
 import { callDashboardAPI } from './client';
 import { locale } from '@utilities/locale';
+import { loadApexCharts } from '@utilities/apexChartsLoader';
 
 // Window-level state survives esbuild IIFE re-execution during InstantClick
 // navigation. Without this, each script re-execution creates a new closure scope
@@ -184,7 +185,7 @@ function drawChart({ id, chartType = 'line', showPoints = true, labels, series, 
     options.dataLabels = dataLabels;
   }
 
-  import('apexcharts').then(({ default: ApexCharts }) => {
+  loadApexCharts().then((ApexCharts) => {
     // Destroy existing charts (brush first, then main — order matters for ApexCharts registry)
     if (activeCharts[brushId]) {
       activeCharts[brushId].destroy();
@@ -453,13 +454,14 @@ function drawReferrerChart(data) {
     },
   };
 
-  import('apexcharts').then(({ default: ApexCharts }) => {
+  loadApexCharts().then((ApexCharts) => {
     const currentChart = activeCharts['referrers-chart'];
     if (currentChart) {
       currentChart.destroy();
     }
 
     const el = document.getElementById('referrers-chart');
+    if (!el) return;
     el.innerHTML = '';
     const chart = new ApexCharts(el, options);
     chart.render();
