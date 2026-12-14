@@ -84,6 +84,17 @@ RSpec.describe "/admin/apps/welcome" do
       expect(page.at_css('a[rel="prev"]')["href"]).to eq(admin_welcome_index_path(page: 2))
       expect(page.at_css('a[rel="next"]')).to be_nil
     end
+
+    it "defaults non-scalar page parameters to the first page" do
+      allow(Settings::Community).to receive(:staff_user_id).and_return(super_admin.id)
+      thread = create(:article, user: super_admin, title: "Welcome Thread - Safe Page")
+
+      get "#{admin_welcome_index_path}?page[]=2"
+
+      expect(response).to have_http_status(:ok)
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css("a[href='#{thread.path}']").text).to eq(thread.title)
+    end
   end
 
   context "when the user is a single resource admin" do

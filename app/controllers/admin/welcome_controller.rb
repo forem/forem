@@ -8,7 +8,7 @@ module Admin
       @daily_threads = threads.where("title LIKE 'Welcome Thread - %'")
         .select(:id, :title, :path)
         .order(created_at: :desc, id: :desc)
-        .page(params[:page]).per(25).without_count
+        .page(page_number_param).per(25).without_count
     end
 
     def create
