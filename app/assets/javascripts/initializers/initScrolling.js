@@ -468,6 +468,7 @@ function insertArticles(articles) {
   if (el) {
     el.outerHTML = '';
   }
+  var replacedExisting = false;
   articles.forEach(function insertAnArticle(article) {
     var existingEl = document.getElementById('article-link-' + article.id);
     if (
@@ -488,6 +489,7 @@ function insertArticles(articles) {
         article,
         currentUserId,
       );
+      replacedExisting = true;
     } else if (!existingEl) {
       var newHTML = buildArticleHTML(article, currentUserId);
       newArticlesHTML += newHTML;
@@ -538,7 +540,7 @@ function insertArticles(articles) {
   }
 
   if (window.observeFeedElements && articles.length > 0) {
-    window.observeFeedElements();
+    window.observeFeedElements(replacedExisting ? null : newNode);
   }
   if (nextPage > 0) {
     fetching = false;
