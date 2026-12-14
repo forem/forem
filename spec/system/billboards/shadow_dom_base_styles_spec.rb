@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Billboard Shadow DOM base styles", :js do
-  def visit_billboards(*billboards)
+  def visit_billboards(**billboards)
     body = billboards.map do |id, html|
       Billboards::ShadowDomWrapper.call(html, billboard_id: id, template: "authorship_box")
     end.join
@@ -18,45 +18,39 @@ RSpec.describe "Billboard Shadow DOM base styles", :js do
     JS
   end
 
-  let(:markup) { '<p>Copy</p><a class="cta" href="/x">Go</a>' }
-
-  it "applies the layered defaults when the author does not override them", :aggregate_failures do
-    visit_billboards([1, markup])
-
-    expect(shadow_style(1, "p", "margin-bottom")).to eq("16px")
-    expect(shadow_style(1, ".cta", "text-decoration-line")).to eq("underline")
-  end
-
-  it "lets low-specificity unlayered author rules beat the base defaults", :aggregate_failures do
-    author_css = "<style>.cta { color: rgb(255, 0, 0); text-decoration: none; } p { margin: 0; }</style>"
-    visit_billboards([1, markup], [2, author_css + markup])
-
-    expect(shadow_style(1, ".cta", "color")).not_to eq("rgb(255, 0, 0)")
-    expect(shadow_style(2, ".cta", "color")).to eq("rgb(255, 0, 0)")
-    expect(shadow_style(2, ".cta", "text-decoration-line")).to eq("none")
-    expect(shadow_style(2, "p", "margin-bottom")).to eq("0px")
-  end
-
-  it "lets author cascade layers beat the base defaults" do
-    visit_billboards([1, "<style>@layer promo { p { margin: 0; } }</style>#{markup}"])
-
-    expect(shadow_style(1, "p", "margin-bottom")).to eq("0px")
-  end
-
-  it "keeps the :host isolation rules enforced against author overrides", :aggregate_failures do
-    author_css = <<~HTML
+  it "lets author CSS override defaults within each billboard while preserving host isolation", :aggregate_failures do
+    markup = '<p>Copy</p><a class="cta" href="/x">Go</a>'
+    unlayered_css = "<style>.cta { color: rgb(255, 0, 0); text-decoration: none; } p { margin: 0; }</style>"
+    layered_css = "<style>@layer promo { p { margin: 0; } }</style>"
+    host_css = <<~HTML
       <style>
         :host { display: inline !important; min-width: 900px !important; max-width: none !important; }
         @layer promo { :host { contain: none !important; } }
         @layer forem-billboard-base { :host { isolation: auto !important; } }
       </style>
     HTML
-    visit_billboards([1, author_css + markup])
 
-    expect(shadow_style(1, ":host", "display")).to eq("block")
-    expect(shadow_style(1, ":host", "min-width")).to eq("0px")
-    expect(shadow_style(1, ":host", "max-width")).to eq("100%")
-    expect(shadow_style(1, ":host", "contain")).to eq("layout style")
-    expect(shadow_style(1, ":host", "isolation")).to eq("isolate")
+    visit_billboards(
+      control: markup,
+      unlayered: unlayered_css + markup,
+      layered: layered_css + markup,
+      host_overrides: host_css + markup,
+    )
+
+    expect(shadow_style(:control, "p", "margin-bottom")).to eq("16px")
+    expect(shadow_style(:control, ".cta", "text-decoration-line")).to eq("underline")
+    expect(shadow_style(:control, ".cta", "color")).not_to eq("rgb(255, 0, 0)")
+
+    expect(shadow_style(:unlayered, ".cta", "color")).to eq("rgb(255, 0, 0)")
+    expect(shadow_style(:unlayered, ".cta", "text-decoration-line")).to eq("none")
+    expect(shadow_style(:unlayered, "p", "margin-bottom")).to eq("0px")
+
+    expect(shadow_style(:layered, "p", "margin-bottom")).to eq("0px")
+
+    expect(shadow_style(:host_overrides, ":host", "display")).to eq("block")
+    expect(shadow_style(:host_overrides, ":host", "min-width")).to eq("0px")
+    expect(shadow_style(:host_overrides, ":host", "max-width")).to eq("100%")
+    expect(shadow_style(:host_overrides, ":host", "contain")).to eq("layout style")
+    expect(shadow_style(:host_overrides, ":host", "isolation")).to eq("isolate")
   end
 end
