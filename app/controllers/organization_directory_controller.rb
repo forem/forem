@@ -1,5 +1,7 @@
 class OrganizationDirectoryController < ApplicationController
   BATCH_SIZE = 48
+  SHOWCASE_METADATA_CACHE_KEY = "organization_directory/showcase_metadata".freeze
+  SHOWCASE_METADATA_TTL = 2.minutes
 
   def index
     cursor = params[:continuation]
@@ -11,34 +13,27 @@ class OrganizationDirectoryController < ApplicationController
     end
 
     cards_only = cursor && params[:mode] == "cards"
-    @showcases = showcase_ids
-    @rich_previews = Page.joins(:organization).where(organization_id: @showcases.to_a, template: "embed_html")
-      .where("pages.slug = organizations.slug || '/embed/preview'")
-      .distinct.pluck(:organization_id).to_set
+    showcase_list, rich_preview_list = cached_showcase_metadata
+    @showcases = showcase_list.to_set
+    @rich_previews = rich_preview_list.to_set
     verified = Organization.where(verified: true)
-    auto_elevated = verified.or(Organization.where(id: @showcases.to_a))
+    auto_elevated = verified.or(Organization.where(id: showcase_list))
     elevated = Organization.where(directory_featured: true).or(auto_elevated.where(directory_featured: nil))
     @status = params[:status].presence_in(%w[verified showcase]) || "all"
-    scope = Organization.where(directory_priority: 0..)
+    base_scope = Organization.where(directory_priority: 0..)
     @query = params[:q].to_s.strip
     @category = params[:category].presence_in(Organization::DIRECTORY_CATEGORIES)
     if @query.present?
       term = "%#{Organization.sanitize_sql_like(@query)}%"
-      scope = scope.where("name ILIKE :term OR slug ILIKE :term OR directory_intro ILIKE :term " \
-                          "OR summary ILIKE :term OR tag_line ILIKE :term", term: term)
+      base_scope = base_scope.where("name ILIKE :term OR slug ILIKE :term OR directory_intro ILIKE :term " \
+                                    "OR summary ILIKE :term OR tag_line ILIKE :term", term: term)
     end
-    status_scopes = {
-      all: scope,
-      showcase: scope.where(id: @showcases.to_a),
-      verified: scope.where(verified: true)
-    }
-    scope = status_scopes.fetch(@status.to_sym)
+    scope = status_scope_for(base_scope, showcase_list)
     unless cards_only
       available = scope.where("cardinality(directory_categories) > 0").distinct.pluck(Arel.sql("unnest(directory_categories)"))
       @categories = Organization::DIRECTORY_CATEGORIES & (available + [@category])
-      @counts = status_scopes.transform_values do |matches|
-        (@category ? matches.where("directory_categories @> ARRAY[?]::varchar[]", @category) : matches).count
-      end
+      count_scope = @category ? base_scope.where("directory_categories @> ARRAY[?]::varchar[]", @category) : base_scope
+      @counts = directory_status_counts(count_scope, showcase_list)
     end
     scope = scope.where("directory_categories @> ARRAY[?]::varchar[]", @category) if @category
 
@@ -77,17 +72,70 @@ class OrganizationDirectoryController < ApplicationController
 
   private
 
+  def status_scope_for(base_scope, showcase_list)
+    case @status
+    when "showcase" then base_scope.where(id: showcase_list)
+    when "verified" then base_scope.where(verified: true)
+    else base_scope
+    end
+  end
+
+  def cached_showcase_metadata
+    Rails.cache.fetch(SHOWCASE_METADATA_CACHE_KEY, expires_in: SHOWCASE_METADATA_TTL) do
+      compute_showcase_metadata
+    end
+  end
+
+  def compute_showcase_metadata
+    showcases = showcase_ids
+    rich_previews = if showcases.empty?
+                      []
+                    else
+                      Page.joins(:organization)
+                        .where(organization_id: showcases, template: "embed_html")
+                        .where("pages.slug = organizations.slug || '/embed/preview'")
+                        .distinct
+                        .pluck(:organization_id)
+                    end
+    [showcases, rich_previews]
+  end
+
+  def directory_status_counts(base_scope, showcase_list)
+    count_all = Arel.sql("COUNT(*)")
+    count_showcase = if showcase_list.empty?
+                       Arel.sql("0")
+                     else
+                       Arel.sql(
+                         ActiveRecord::Base.sanitize_sql_array(
+                           ["COUNT(*) FILTER (WHERE organizations.id IN (?))", showcase_list],
+                         ),
+                       )
+                     end
+    count_verified = Arel.sql("COUNT(*) FILTER (WHERE organizations.verified = TRUE)")
+
+    all_count, showcase_count, verified_count = base_scope.pick(count_all, count_showcase, count_verified)
+    {
+      all: all_count.to_i,
+      showcase: showcase_count.to_i,
+      verified: verified_count.to_i
+    }
+  end
+
   def showcase_ids
     owners = Page.non_embed_html.where.not(organization_id: nil).distinct
     flag = Flipper[:org_readme]
     gates = flag.gate_values
     unless gates.boolean
       if gates.percentage_of_actors.positive? || gates.percentage_of_time.positive? || gates.groups.any? || gates.expression
-        return owners.pluck(:organization_id).select { |id| flag.enabled?(FeatureFlag::Actor[id]) }.to_set
+        return owners.pluck(:organization_id).select { |id| flag.enabled?(FeatureFlag::Actor[id]) }
       end
-      owners = owners.where(organization_id: gates.actors.grep(/\A[1-9]\d*\z/))
+
+      actor_ids = gates.actors.grep(/\A[1-9]\d*\z/)
+      return [] if actor_ids.empty?
+
+      owners = owners.where(organization_id: actor_ids)
     end
-    owners.pluck(:organization_id).to_set
+    owners.pluck(:organization_id)
   end
 
   def load_cards(scope)
