@@ -314,7 +314,7 @@ fr:
             description: Pourcentage des chargements du fil d’accueil utilisant la configuration attribuée. Les autres utilisent la sélection habituelle. Saisissez 0 pour désactiver cette attribution.
           feed_config_repeat_visit_minutes:
             label: Intervalle entre les retours au fil d’accueil (minutes)
-            description: Délai minimum entre les visites visibles du fil d’accueil attribué. La visite initiale ne rapporte aucun crédit. Les deux premiers retours valent chacun 1 clic (1,5 pour les configurations d’utilisateurs très actifs). Chaque retour suivant rapporte de moins en moins, dans la limite de 20 retours par attribution.
+            description: Délai minimum entre les visites créditées du fil d’accueil attribué. La visite initiale ne rapporte aucun crédit. Chaque retour vaut 1 clic (1,5 pour les configurations d’utilisateurs très actifs), dans la limite de 20 retours par attribution. Si la pondération dégressive est activée, chaque retour après le deuxième rapporte de moins en moins.
           feed_repeat_visits:
             label: Retours au fil d’accueil
           home_feed:

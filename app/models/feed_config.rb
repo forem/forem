@@ -201,7 +201,11 @@ class FeedConfig < ApplicationRecord
   end
 
   def self.record_repeat_visit(config_id, repeat_number: 1)
-    credit = FULL_CREDIT_REPEAT_VISITS.fdiv([repeat_number, FULL_CREDIT_REPEAT_VISITS].max)
+    credit = if repeat_number > FULL_CREDIT_REPEAT_VISITS && FeatureFlag.enabled?(:taper_feed_config_repeat_visits)
+               FULL_CREDIT_REPEAT_VISITS.fdiv(repeat_number)
+             else
+               1.0
+             end
 
     # Use the last measured impression-user denominator, just as the engagement
     # score does. Normal feedback refreshes reconcile it with any new viewers.

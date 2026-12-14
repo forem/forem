@@ -383,6 +383,7 @@ RSpec.describe FeedEvent do
     end
 
     it "prefers two returning members over one frequent visitor at equal engagement" do
+      FeatureFlag.enable(:taper_feed_config_repeat_visits)
       concentrated = create(:feed_config)
       [feed_config, concentrated].each do |config|
         [user1, user2].each do |user|
@@ -401,6 +402,7 @@ RSpec.describe FeedEvent do
     end
 
     it "keeps past credit and the power-user multiplier when reconciling discounted returns" do
+      FeatureFlag.enable(:taper_feed_config_repeat_visits)
       feed_config.update!(targeting_bucket: FeedConfig::BUCKET_FEED_POWER_USER, feed_repeat_visits_count: 2)
       FeedConfig.record_repeat_visit(feed_config.id, repeat_number: 3)
       expect(feed_config.reload.feed_success_score).to eq(0.0)
@@ -410,6 +412,7 @@ RSpec.describe FeedEvent do
       FeedConfig.record_repeat_visit(feed_config.id, repeat_number: 4)
       expect(feed_config.reload.feed_success_score).to be_within(0.000001).of(4.75)
 
+      FeatureFlag.disable(:taper_feed_config_repeat_visits)
       create_event(:impression, user2)
       expect(feed_config.reload.feed_success_score).to be_within(0.000001).of(4.75 / 2)
       expect(feed_config.feed_repeat_visits_count).to eq(4)

@@ -295,7 +295,27 @@ RSpec.describe Feeds::StickyConfig do
   end
 
   describe "repeat credit" do
+    it "keeps full credit until activation and then uses the current assignment's return number" do
+      Timecop.freeze do
+        selector = sticky_selector
+        selector.select
+        record_visit(selector)
+        start = Time.current
+        1.upto(3) do |number|
+          Timecop.freeze(start + (30 * number).minutes) { record_visit(selector) }
+        end
+        expect(config.reload).to have_attributes(feed_repeat_visits_count: 3, feed_repeat_visit_discount: 0.0,
+                                                 feed_success_score: 1.5)
+
+        FeatureFlag.enable(:taper_feed_config_repeat_visits)
+        Timecop.freeze(start + 2.hours) { record_visit(selector) }
+        expect(config.reload).to have_attributes(feed_repeat_visits_count: 4, feed_repeat_visit_discount: 0.5,
+                                                 feed_success_score: 1.75)
+      end
+    end
+
     it "tapers later returns within an assignment without discounting a fresh assignment" do
+      FeatureFlag.enable(:taper_feed_config_repeat_visits)
       Timecop.freeze do
         selector = sticky_selector
         selector.select

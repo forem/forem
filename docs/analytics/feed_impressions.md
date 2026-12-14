@@ -61,8 +61,9 @@ retry exhaustion, or disabled JavaScript can lose an acknowledgement. An old
 rendered feed's proof stops earning credit when its assignment expires; another
 feed load is needed to receive a new assignment and proof.
 
-The first two returns per assignment each earn one unboosted first-position
-click. Return `n` after that earns `2 / n` clicks: the fourth earns 0.5, the
+By default, each return earns one unboosted first-position click. With
+`taper_feed_config_repeat_visits` enabled, the first two returns per assignment
+still earn full credit. Return `n` after that earns `2 / n` clicks: the fourth earns 0.5, the
 twentieth earns 0.1. The `feed_power_user` multiplier of 1.5 applies after this
 discount. At equal engagement and reach, four returns split evenly between two
 members now outweigh five returns from one member. A new assignment starts at
@@ -70,9 +71,8 @@ full credit even if the member draws the same config again.
 
 The dashboard still counts every qualifying return. `feed_repeat_visit_discount`
 accumulates the uncredited fraction of each return before the bucket multiplier.
-Apply `20261214194200_add_repeat_visit_discount_to_feed_configs.rb` before
-deploying. Existing returns keep their credit: past assignment windows are not
-retained, so the discount starts at zero rather than estimating historical visits.
+Existing returns keep their credit: past assignment windows are not retained,
+so the discount starts at zero rather than estimating historical visits.
 
 The raw count, discount and immediate score increment share one atomic update.
 Engagement refreshes read both counters inside SQL so they preserve concurrent
@@ -80,6 +80,20 @@ returns. The score is `(engagement + (returns - discount) * multiplier) / distin
 impression users`. Returns before the first measured impression enter the score
 on the next refresh with a nonzero denominator. Neither article scores nor
 impression totals change. Automated and admin clones reset both counters.
+
+### Activating tapered returns
+
+1. Leave `taper_feed_config_repeat_visits` off. Apply
+   `20261214194200_add_repeat_visit_discount_to_feed_configs.rb` and deploy the
+   discount-aware code to all web and worker processes. Returns still earn full
+   credit and advance the assignment counter during the rollout.
+2. Drain all old processes before enabling the flag globally in Admin → Feature
+   Flags. Old refreshes ignore discounts and old clones can inherit them. The
+   first return after activation uses its actual number in the current assignment.
+3. To stop tapering, disable the flag but keep the discount-aware code deployed.
+   Refreshes must continue to honor past discounts. If activation happened early,
+   clear any inherited discount on affected fresh clones before they earn their
+   own discounts and refresh affected scores with the upgraded code.
 
 Automatic archival and new assignments coordinate through config row locks and
 recheck eligibility after waiting, preserving newly committed assignments.
