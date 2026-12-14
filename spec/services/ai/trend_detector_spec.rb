@@ -282,4 +282,37 @@ RSpec.describe Ai::TrendDetector do
       end
     end
   end
+
+  describe "#cosine_distance" do
+    def reference_cosine_distance(vec_a, vec_b)
+      dot_product = 0.0
+      mag_a = 0.0
+      mag_b = 0.0
+
+      vec_a.zip(vec_b).each do |a, b|
+        dot_product += a * b
+        mag_a += a * a
+        mag_b += b * b
+      end
+
+      return 1.0 if mag_a == 0.0 || mag_b == 0.0
+
+      1.0 - (dot_product / (Math.sqrt(mag_a) * Math.sqrt(mag_b)))
+    end
+
+    it "matches reference cosine distance across identical, orthogonal, opposite, zero, and 768-dim vectors",
+       :aggregate_failures do
+      expect(detector.__send__(:cosine_distance, [1.0, 2.0, 3.0], [1.0, 2.0, 3.0])).to be_within(1e-12).of(0.0)
+      expect(detector.__send__(:cosine_distance, [1.0, 0.0], [0.0, 1.0])).to be_within(1e-12).of(1.0)
+      expect(detector.__send__(:cosine_distance, [1.0, -2.0], [-1.0, 2.0])).to be_within(1e-12).of(2.0)
+      expect(detector.__send__(:cosine_distance, [0.0, 0.0], [1.0, 2.0])).to eq(1.0)
+      expect(detector.__send__(:cosine_distance, [1.0, 2.0], [0.0, 0.0])).to eq(1.0)
+      expect(detector.__send__(:cosine_distance, [], [])).to eq(1.0)
+
+      rng = Random.new(42)
+      vec_a = Array.new(768) { rng.rand(-1.0..1.0) }
+      vec_b = Array.new(768) { rng.rand(-1.0..1.0) }
+      expect(detector.__send__(:cosine_distance, vec_a, vec_b)).to eq(reference_cosine_distance(vec_a, vec_b))
+    end
+  end
 end
