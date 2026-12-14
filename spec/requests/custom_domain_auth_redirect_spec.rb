@@ -42,7 +42,7 @@ RSpec.describe "Custom Domain Iframe Auth Redirect", type: :request do
         expect(response.body).to include("window.location.replace(redirectUrl)")
       end
 
-      it "includes redirect_uri pointing to the main domain article on top nav and signup modal links",
+      it "includes redirect_uri on top nav links and keeps signup modal links relative for fragment caching",
          :aggregate_failures do
         get "http://blog.mlh.com/hackathon-guide?comments_sort=top&utm_source=newsletter&token=secret"
 
@@ -52,31 +52,63 @@ RSpec.describe "Custom Domain Iframe Auth Redirect", type: :request do
         modal_uris = doc.css("#global-signup-modal .authentication-modal__actions a").map { |a| URI.parse(a["href"]) }
 
         expect(top_nav_uris.size).to eq(2)
-        expect(modal_uris.size).to eq(2)
-        (top_nav_uris + modal_uris).each do |uri|
+        top_nav_uris.each do |uri|
           expect("#{uri.scheme}://#{uri.host}#{uri.path}").to eq("http://forem.com/enter")
           redirect_uri = Rack::Utils.parse_nested_query(uri.query)["redirect_uri"]
           expect(redirect_uri).to eq("/mlh/hackathon-guide?comments_sort=top")
         end
-      end
 
-      it "preserves redirect_uri on signup modal links when article belongs to a subforem", :aggregate_failures do
-        subforem = create(:subforem, domain: "sub.forem.com")
-        article.update!(subforem_id: subforem.id)
-        allow(Subforem).to receive(:disabled_by_env?).and_return(false)
-        allow(Subforem).to receive(:cached_root_domain).and_return("forem.com")
-
-        get "http://blog.mlh.com/hackathon-guide"
-
-        expect(response).to have_http_status(:ok)
-        doc = Nokogiri::HTML(response.body)
-        modal_uris = doc.css("#global-signup-modal .authentication-modal__actions a").map { |a| URI.parse(a["href"]) }
         expect(modal_uris.size).to eq(2)
         modal_uris.each do |uri|
-          expect("#{uri.scheme}://#{uri.host}#{uri.path}").to eq("http://forem.com/enter")
-          query = Rack::Utils.parse_nested_query(uri.query)
-          expect(query["redirect_uri"]).to eq("/mlh/hackathon-guide")
+          expect(uri.host).to be_nil
+          expect(uri.path).to eq("/enter")
+          expect(Rack::Utils.parse_nested_query(uri.query)).not_to have_key("redirect_uri")
+        end
+      end
+
+      it "routes signup modal links through custom-domain /enter without leaking paths across cached fragments",
+         :aggregate_failures do
+        subforem = create(:subforem, domain: "sub.forem.com")
+        article.update!(subforem_id: subforem.id)
+        second_article = create(
+          :article, organization: organization, user: user, subforem_id: subforem.id,
+                    slug: "second-guide", title: "Second Guide"
+        )
+        allow(Subforem).to receive_messages(disabled_by_env?: false, cached_root_domain: "forem.com")
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        MemoryFirstCache.clear
+        previous_caching = ActionController::Base.perform_caching
+        ActionController::Base.perform_caching = true
+
+        begin
+          get "http://blog.mlh.com/hackathon-guide"
+          expect(response).to have_http_status(:ok)
+
+          get "http://blog.mlh.com/second-guide"
+          expect(response).to have_http_status(:ok)
+          doc = Nokogiri::HTML(response.body)
+          modal_hrefs = doc.css("#global-signup-modal .authentication-modal__actions a").pluck("href")
+          expect(modal_hrefs.size).to eq(2)
+          modal_hrefs.each do |href|
+            uri = URI.parse(href)
+            expect(uri.host).to be_nil
+            expect(uri.path).to eq("/enter")
+            query = Rack::Utils.parse_nested_query(uri.query)
+            expect(query["signup_subforem"]).to eq(subforem.id.to_s)
+            expect(query).not_to have_key("redirect_uri")
+          end
+
+          get "http://blog.mlh.com#{modal_hrefs.first}",
+              headers: { "Referer" => "http://blog.mlh.com/#{second_article.slug}" }
+          expect(response).to have_http_status(:found)
+          redirect_uri = URI.parse(response.location)
+          expect("#{redirect_uri.scheme}://#{redirect_uri.host}#{redirect_uri.path}").to eq("http://forem.com/enter")
+          query = Rack::Utils.parse_nested_query(redirect_uri.query)
+          expect(query["redirect_uri"]).to eq("/mlh/#{second_article.slug}")
           expect(query["signup_subforem"]).to eq(subforem.id.to_s)
+        ensure
+          ActionController::Base.perform_caching = previous_caching
+          MemoryFirstCache.clear
         end
       end
 
@@ -87,8 +119,11 @@ RSpec.describe "Custom Domain Iframe Auth Redirect", type: :request do
 
         expect(response).to have_http_status(:ok)
         doc = Nokogiri::HTML(response.body)
-        modal_uri = URI.parse(doc.at_css("#global-signup-modal .authentication-modal__actions a")["href"])
-        expect(Rack::Utils.parse_nested_query(modal_uri.query)["redirect_uri"]).to eq("/mlh/mlh")
+        top_nav_uri = URI.parse(doc.at_css("#authentication-top-nav-actions a")["href"])
+        expect(Rack::Utils.parse_nested_query(top_nav_uri.query)["redirect_uri"]).to eq("/mlh/mlh")
+
+        get "http://blog.mlh.com/enter", headers: { "Referer" => "http://blog.mlh.com/mlh" }
+        expect(response).to redirect_to("http://forem.com/enter?redirect_uri=%2Fmlh%2Fmlh")
       end
     end
 
@@ -104,6 +139,15 @@ RSpec.describe "Custom Domain Iframe Auth Redirect", type: :request do
         )
         expect(response.headers["Cache-Control"]).to include("no-store")
         expect(response.headers["Surrogate-Control"]).to eq("no-store")
+      end
+
+      it "drops conflicting referrer query parameters instead of raising when redirecting /enter",
+         :aggregate_failures do
+        referer = "http://blog.mlh.com/hackathon-guide?sort=top&sort[]=latest"
+        get "http://blog.mlh.com/enter", headers: { "Referer" => referer }
+
+        expect(response).to have_http_status(:found)
+        expect(response).to redirect_to("http://forem.com/enter?redirect_uri=%2Fmlh%2Fhackathon-guide")
       end
 
       it "does not attach redirect_uri when referer is from another host and still returns 302", :aggregate_failures do
@@ -144,6 +188,23 @@ RSpec.describe "Custom Domain Iframe Auth Redirect", type: :request do
         expect(response.body).to include("http://forem.com/auth_pass/iframe")
         expect(response.body).to include("var redirectUrl = 'http://forem.com/mlh/p/about'")
         expect(response.body).to include("window.location.replace(redirectUrl)")
+      end
+
+      it "maps clean page aliases to /:org_slug/p/:slug while preserving article precedence", :aggregate_failures do
+        get "http://blog.mlh.com/about"
+
+        expect(response).to have_http_status(:ok)
+        doc = Nokogiri::HTML(response.body)
+        top_nav_uri = URI.parse(doc.at_css("#authentication-top-nav-actions a")["href"])
+        expect(Rack::Utils.parse_nested_query(top_nav_uri.query)["redirect_uri"]).to eq("/mlh/p/about")
+        expect(response.body).to include("var redirectUrl = 'http://forem.com/mlh/p/about'")
+
+        get "http://blog.mlh.com/enter", headers: { "Referer" => "http://blog.mlh.com/about" }
+        expect(response).to redirect_to("http://forem.com/enter?redirect_uri=%2Fmlh%2Fp%2Fabout")
+
+        create(:article, organization: organization, user: user, slug: "about", title: "About Article")
+        get "http://blog.mlh.com/enter", headers: { "Referer" => "http://blog.mlh.com/about" }
+        expect(response).to redirect_to("http://forem.com/enter?redirect_uri=%2Fmlh%2Fabout")
       end
     end
   end

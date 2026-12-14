@@ -10,14 +10,14 @@ class RegistrationsController < Devise::RegistrationsController
   ].freeze
 
   def new
-    safe_redirect = safe_redirect_uri_param
+    @safe_redirect_uri = safe_redirect_uri_param
 
     if user_signed_in?
-      return redirect_to(safe_redirect.presence || root_path(signin: "true"))
+      return redirect_to(@safe_redirect_uri.presence || root_path(signin: "true"))
     end
 
-    if safe_redirect.present?
-      store_location_for(:user, safe_redirect)
+    if @safe_redirect_uri.present?
+      store_location_for(:user, @safe_redirect_uri)
     else
       store_referer_location_if_safe
     end
@@ -31,7 +31,7 @@ class RegistrationsController < Devise::RegistrationsController
       return unless subforem
 
       query_params = { state: params[:state].is_a?(String) ? params[:state] : "" }
-      query_params[:redirect_uri] = safe_redirect if safe_redirect.present?
+      query_params[:redirect_uri] = @safe_redirect_uri if @safe_redirect_uri.present?
       enter_path = "/enter?#{query_params.to_query}"
       return redirect_to URL.url(enter_path, subforem), allow_other_host: true, status: :moved_permanently
     end
@@ -118,13 +118,13 @@ class RegistrationsController < Devise::RegistrationsController
 
   def safe_redirect_uri_param
     raw = params[:redirect_uri]
-    return nil unless raw.is_a?(String) && raw.start_with?("/")
-    return nil if raw.start_with?("//") || raw.include?("\\")
+    return unless raw.is_a?(String) && raw.start_with?("/")
+    return if raw.start_with?("//") || raw.include?("\\")
 
     uri = URI.parse(raw)
-    return nil if uri.scheme.present? || uri.host.present? || uri.path.blank?
-    return nil unless uri.path.start_with?("/") && !uri.path.start_with?("//")
-    return nil if disallowed_redirect_path?(uri.path)
+    return if uri.scheme.present? || uri.host.present? || uri.path.blank?
+    return unless uri.path.start_with?("/") && !uri.path.start_with?("//")
+    return if disallowed_redirect_path?(uri.path)
 
     uri.to_s
   rescue URI::InvalidURIError
@@ -145,6 +145,7 @@ class RegistrationsController < Devise::RegistrationsController
   end
 
   def disallowed_redirect_path?(path)
-    DISALLOWED_REDIRECT_PATHS.any? { |disallowed| path == disallowed || path.start_with?("#{disallowed}/") }
+    normalized = path.downcase
+    DISALLOWED_REDIRECT_PATHS.any? { |disallowed| normalized == disallowed || normalized.start_with?("#{disallowed}/") }
   end
 end

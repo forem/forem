@@ -108,6 +108,29 @@ RSpec.describe "Registrations" do
         expect(response).to have_http_status(:ok)
         expect(session["user_return_to"]).to be_nil
       end
+
+      it "preserves a safe redirect_uri on account-switch links and omits unsafe values", :aggregate_failures do
+        get sign_up_path, params: { state: "new-user", redirect_uri: "/mlh/hackathon-guide" }
+        doc = Nokogiri::HTML(response.body)
+        login_switch = doc.css(".registration__actions a[href*='/enter']").detect do |a|
+          a["href"].exclude?("state=email_signup")
+        end
+        expect(Rack::Utils.parse_nested_query(URI.parse(login_switch["href"]).query)["redirect_uri"])
+          .to eq("/mlh/hackathon-guide")
+
+        get sign_up_path, params: { redirect_uri: "/mlh/hackathon-guide" }
+        doc = Nokogiri::HTML(response.body)
+        signup_switch = doc.at_css("#sign-in-password-form a[href*='state=new-user']")
+        expect(Rack::Utils.parse_nested_query(URI.parse(signup_switch["href"]).query)["redirect_uri"])
+          .to eq("/mlh/hackathon-guide")
+
+        get sign_up_path, params: { state: "new-user", redirect_uri: "https://evil.example.com/phish" }
+        doc = Nokogiri::HTML(response.body)
+        login_switch = doc.css(".registration__actions a[href*='/enter']").detect do |a|
+          a["href"].exclude?("state=email_signup")
+        end
+        expect(Rack::Utils.parse_nested_query(URI.parse(login_switch["href"]).query)).not_to have_key("redirect_uri")
+      end
     end
 
     context "when subforem redirect conditions are met" do

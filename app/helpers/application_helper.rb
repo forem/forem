@@ -615,6 +615,7 @@ module ApplicationHelper
         custom_org,
         path: request.path,
         query: OrgCustomDomainConstraint.allowed_redirect_query(request.query_string),
+        page_suffix: request.env["forem.custom_domain_page_suffix"],
       )
       return URL.url(path) if main_app_path.blank?
 
@@ -626,15 +627,29 @@ module ApplicationHelper
     else
       subforem_aware_sign_up_url(path)
     end
+  rescue URI::InvalidURIError, Rack::Utils::ParameterTypeError, Rack::Utils::InvalidParameterError
+    URL.url(path)
   end
 
-  def custom_domain_main_app_url(custom_org)
+  # Rendered inside the shared 24h `footer-and-signup-modal` fragment cache
+  # (keyed by host and subforem, not request.path). On custom domains, keep the
+  # link relative so the cached fragment stays path-independent and clicks go
+  # through ApplicationController#redirect_custom_domain_non_profile_pages with
+  # the browser's same-origin Referer (which also stays fresh after InstantClick).
+  def signup_modal_sign_up_link(path)
+    return path if request.env["forem.custom_domain_org"].present?
+
+    subforem_aware_sign_up_url(path)
+  end
+
+  def custom_domain_main_app_url(custom_org, page_suffix: nil)
     return unless custom_org.present?
 
     main_path = OrgCustomDomainConstraint.main_app_path(
       custom_org,
       path: request.path,
       query: request.query_string,
+      page_suffix: page_suffix,
     )
     URL.url(main_path)
   end
