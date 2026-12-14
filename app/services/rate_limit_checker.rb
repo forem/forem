@@ -90,7 +90,8 @@ class RateLimitChecker
     return if ApplicationConfig["E2E"]
 
     count = track_limit_by_action(action).to_i
-    return if count <= action_rate_limit(action)
+    limit = action_rate_limit(action)
+    return if limit.positive? && count <= limit
 
     @action = action
     log_to_datadog

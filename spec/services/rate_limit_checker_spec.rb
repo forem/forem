@@ -305,6 +305,14 @@ RSpec.describe RateLimitChecker, type: :service do
         .to raise_error(described_class::LimitReached)
     end
 
+    it "still blocks every attempt when the limit is 0 and cache increment returns nil" do
+      allow(Settings::RateLimit).to receive(:api_feedback_message_resolution).and_return(0)
+      allow(cache).to receive(:increment).and_return(nil)
+
+      expect { rate_limit_checker.consume!(:api_feedback_message_resolution) }
+        .to raise_error(described_class::LimitReached)
+    end
+
     it "uses the configured window for the cache expiry and retry_after" do
       allow(Settings::RateLimit).to receive_messages(api_ai_image_generation: 0,
                                                      api_ai_image_generation_window_seconds: 7200)
