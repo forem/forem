@@ -82,7 +82,7 @@ module Stories
       stories = stories.full_posts.from_subforem
       # Full-post feed cards never read processed_html (only status previews do),
       # so skip hydrating that heavy column for every story on the page.
-      stories = stories.reselect(*(stories.select_values - [:processed_html]))
+      stories = stories.reselect(*(stories.select_values - [:processed_html, Article::STATUS_PROCESSED_HTML_SELECT]))
       # Signed-out and agent renders go through URL.article, which reads each org story's
       # organization (custom domain check); batch those into one query.
       stories = stories.preload(:organization) if !user_signed_in? || agent_page_request?
