@@ -198,6 +198,28 @@ RSpec.describe Middlewares::SetSubforem do
         )
       end
 
+      it "caches the compiled frame-ancestors CSP header and invalidates when domains change", :aggregate_failures do
+        allow(app).to receive(:call) { [200, {}, ["OK"]] }
+
+        _status, first_headers, _body = middleware.call(
+          Rack::MockRequest.env_for("https://example.com/articles"),
+        )
+        _status, second_headers, _body = middleware.call(
+          Rack::MockRequest.env_for("https://example.com/articles"),
+        )
+
+        expect(second_headers["Content-Security-Policy"]).to equal(first_headers["Content-Security-Policy"])
+
+        allow(Subforem).to receive(:cached_all_domains).and_return(["example.com", "new.example.com"])
+        _status, updated_headers, _body = middleware.call(
+          Rack::MockRequest.env_for("https://example.com/articles"),
+        )
+
+        expect(updated_headers["Content-Security-Policy"]).to eq(
+          "frame-ancestors https://example.com https://new.example.com",
+        )
+      end
+
       it "falls back to PublicSuffix.parse for hosts outside [A-Za-z0-9.-]" do
         allow(Subforem).to receive(:cached_id_by_domain).with("foo_bar.example.com").and_return(2)
         middleware.call(Rack::MockRequest.env_for("https://foo_bar.example.com/articles"))
