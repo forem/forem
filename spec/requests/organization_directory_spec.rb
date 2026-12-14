@@ -247,4 +247,57 @@ RSpec.describe "Organization directory" do
     expect(html.css("main [data-directory-card] a").pluck("href")).to eq([matching.last.path])
     expect(html.at_css("org-directory-more")).to be_nil
   end
+
+  it "aggregates status tab counts in a single FILTER query and caches showcase metadata across requests",
+     :aggregate_failures do
+    memory_store = ActiveSupport::Cache::MemoryStore.new
+    allow(Rails).to receive(:cache).and_return(memory_store)
+
+    stub_const("OrganizationDirectoryController::BATCH_SIZE", 1)
+    verified = create(:organization, verified: true, directory_categories: ["security"])
+    showcase = create(:organization, directory_categories: ["security"])
+    both = create(:organization, verified: true, directory_categories: ["security"])
+    create(:organization, directory_categories: ["security"])
+    create(:organization, directory_categories: ["security"])
+
+    [showcase, both].each do |org|
+      create(:page, organization: org, slug: "#{org.slug}/readme")
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
+    end
+    create(:page, organization: showcase, slug: "#{showcase.slug}/embed/preview",
+                  template: "embed_html", body_html: "<p>Preview</p>")
+
+    queries = []
+    callback = lambda do |*, payload|
+      next if payload[:name] == "SCHEMA"
+
+      queries << payload[:sql]
+    end
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      get organization_directory_path(category: "security")
+    end
+
+    expect(response).to have_http_status(:ok)
+    html = Nokogiri::HTML(response.body)
+    tab_text = html.css(".org-dir-tabs a").map { |tab| tab.text.squish }
+    expect(tab_text).to include("All 5", "Showcase 2", "Verified 2")
+
+    count_queries = queries.select { |sql| sql.include?('FROM "organizations"') && sql.include?("COUNT(*)") }
+    filter_count_queries = count_queries.select { |sql| sql.include?("FILTER (WHERE") }
+    expect(filter_count_queries.size).to eq(1)
+    # 1 FILTER status-count query + 1 ordinary_count query (instead of 3 status counts + 1 ordinary_count)
+    expect(count_queries.size).to eq(2)
+
+    more_src = html.at_css("org-directory-more")["data-src"]
+    queries.clear
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      get more_src
+    end
+
+    expect(response).to have_http_status(:ok)
+    expect(queries.select { |sql| sql.include?('FROM "pages"') }).to be_empty
+    expect(verified).to be_present
+  end
 end
