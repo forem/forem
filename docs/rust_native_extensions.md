@@ -173,6 +173,13 @@ Rather than rewriting isolated leaf helpers, **`forem_core::ssr`** establishes a
 | **`articles/_actions` + reactions drawer** | `9,346 i/s` · `4,465 objs` (`767 KB`) | `128,208 i/s` · `50 objs` (`552 KB`) | **13.72x faster** · **89x fewer objects** |
 | **`users/show` header + metadata + 8 badges** | `4,731 i/s` · `7,671 objs` (`994 KB`) | `144,263 i/s` · `100 objs` (`584 KB`) | **30.50x faster** · **77x fewer objects** |
 
+### SSR Security & Cache Isolation Invariants
+
+Because `ForemSsrHelper` passes structured inputs across Magnus into `forem_core::ssr` and marks the rendered HTML `html_safe`, every native SSR entrypoint enforces two strict invariants (pinned in `spec/requests/forem_ssr_invariants_spec.rb` and `spec/helpers/forem_ssr_helper_spec.rb`):
+
+1. **Contextual Escaping vs. Trusted Raw Slots**: All plain-text user/content/config fields are escaped in Rust for their exact output context (`push_html_escaped`, `push_js_then_html_escaped`, `push_url_encoded`, or read safely via HTML-escaped `data-*` attributes such as `#hero-html-wrapper[data-name]` rather than inline `<script>` string interpolation). Raw HTML slots accept **only** reviewed Rails-rendered fragments (`render(...)`, `crayons_icon_tag`, `javascript_include_tag`) or already-sanitized markup (e.g., `article.processed_html`, `billboard.processed_html`), while out-of-domain HTML5 user profile metadata returns `nil` from Rust and falls through to Rails' Loofah sanitizer (`legacy_user_profile_header_with_loofah_metadata` / `legacy_user_sidebar_profile_details`).
+2. **Viewer- and Site-Isolated Process Caches**: Process-wide memoization in `ForemSsrHelper` (`SVG_AND_I18N_CACHE`, `USER_CONFIG_CACHE`) stores **only** viewer-independent static assets, SVGs, i18n strings, and precompiled theme CSS — never `current_user`, `session_current_user_id`, or per-request secrets — and keys every entry by all site/locale inputs that affect it (`I18n.locale`, `InlineSvg::IdGenerator::Randomness`, `ActionController::Base.asset_host`, `ForemInstance.deployed_at`, `Rails.env`, and `Settings::UserExperience.primary_brand_color_hex`).
+
 ---
 
 ## 9. Maintaining Embedded Static Datasets & Removed Gems

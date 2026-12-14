@@ -839,10 +839,8 @@ pub fn render_application_layout(
             out.push_str("      <aside id=\"hero-html-wrapper\" aria-label=\"Campaign banner\" class=\"overflow-x-hidden\" data-name=\"");
             push_html_escaped(&mut out, hero_name);
             out.push_str(
-                "\">\n        <script>\n          if (localStorage.getItem('exited_hero') === '",
+                "\">\n        <script>\n          (function() {\n            var el = document.getElementById('hero-html-wrapper');\n            if (el && localStorage.getItem('exited_hero') === el.dataset.name) {\n              el.style.display = 'none';\n            }\n          })();\n        </script>\n        ",
             );
-            out.push_str(hero_name);
-            out.push_str("') {\n            document.getElementById('hero-html-wrapper').style.display = 'none';\n          }\n        </script>\n        ");
             out.push_str(hero_html);
             out.push_str("\n      </aside>\n");
         }
@@ -1067,5 +1065,41 @@ mod tests {
         assert!(!html.contains("<body"));
         assert!(!html.contains("<footer"));
         assert!(!html.contains("id=\"topbar\""));
+    }
+
+    #[test]
+    fn escapes_campaign_hero_name_via_dataset_without_script_interpolation() {
+        let mut req = base_req();
+        req.hero_area_name = Some("Builder's \"Weekend\" </script> & Co");
+        req.hero_html = Some("<div class=\"hero\">Banner</div>");
+        let html = render_application_layout(&sample_ctx(), &req);
+        assert!(html
+            .contains("data-name=\"Builder&#39;s &quot;Weekend&quot; &lt;/script&gt; &amp; Co\""));
+        assert!(html.contains("localStorage.getItem('exited_hero') === el.dataset.name"));
+        assert!(!html.contains("=== 'Builder"));
+    }
+
+    #[test]
+    fn gates_betterstack_and_honeybadger_mutually_exclusively() {
+        let mut both_ctx = sample_ctx();
+        both_ctx.betterstack_js_enabled = true;
+        both_ctx.betterstack_js_dsn = "https://dsn.example/both";
+        both_ctx.honeybadger_js_enabled = true;
+        both_ctx.honeybadger_js_key = "hb-secret";
+        let both_html = render_application_layout(&both_ctx, &base_req());
+        assert!(both_html.contains("meta name=\"betterstack-errors-script\""));
+        assert!(both_html.contains("data-betterstack-errors-dsn=\"https://dsn.example/both\""));
+        assert!(!both_html.contains("meta name=\"honeybadger-script\""));
+        assert!(!both_html.contains("data-honeybadger-key="));
+
+        let mut hb_only_ctx = sample_ctx();
+        hb_only_ctx.betterstack_js_enabled = false;
+        hb_only_ctx.honeybadger_js_enabled = true;
+        hb_only_ctx.honeybadger_js_key = "hb-only";
+        let hb_html = render_application_layout(&hb_only_ctx, &base_req());
+        assert!(!hb_html.contains("meta name=\"betterstack-errors-script\""));
+        assert!(!hb_html.contains("data-betterstack-errors-dsn="));
+        assert!(hb_html.contains("meta name=\"honeybadger-script\""));
+        assert!(hb_html.contains("data-honeybadger-key=\"hb-only\""));
     }
 }
