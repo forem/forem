@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_14_194200) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_14_195540) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -348,6 +348,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_194200) do
     t.datetime "created_at", precision: nil, null: false
     t.integer "credits_awarded", default: 0, null: false
     t.string "description", null: false
+    t.date "last_weekly_tag_award_on"
     t.string "slug", null: false
     t.string "title", null: false
     t.datetime "updated_at", precision: nil, null: false
