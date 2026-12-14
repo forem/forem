@@ -344,6 +344,7 @@ pt:
         updated: Subpermissões de %{resource} atualizadas para %{username}
       baseline_hints:
         audience_segment: Uma concessão restrita sem subpermissões não dá acesso a segmentos de público.
+        badge_achievement: Concessões restritas não permitem listar nem consultar todos os badges atribuídos. Apenas ações marcadas são permitidas.
         organization_page_management: Selecione as ações permitidas para qualquer organização. A concessão restrita não permite editar páginas.
         organization_directory: Selecione os campos que este usuário pode editar para qualquer organização.
         spam_report: Nenhuma ação está disponível sem uma permissão selecionada.
@@ -352,6 +353,9 @@ pt:
       clause_descriptions:
         audience_segment:
           manage_own_drafts: Crie e edite seus próprios rascunhos manuais sem consultar listas de membros nem aprovar segmentos.
+        badge_achievement:
+          award: Atribuir badges a membros sem listar nem revogar conquistas existentes.
+          revoke: Revogar conquistas de badges existentes sem listar todas as conquistas nem atribuir novos badges.
         organization_page_management:
           enable_readme: Ativar ou desativar o README de uma organização.
           update_branding: Editar as cores, a imagem de capa e a chamada para ação do cabeçalho.
@@ -371,6 +375,9 @@ pt:
       clauses:
         audience_segment:
           manage_own_drafts: gerenciar seus próprios rascunhos de segmentos de público
+        badge_achievement:
+          award: atribuir badges
+          revoke: revogar conquistas de badges
         organization_page_management:
           enable_readme: Alterar o status do README
           update_branding: Atualizar a identidade visual

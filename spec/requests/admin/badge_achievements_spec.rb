@@ -201,4 +201,56 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
       end.to change(BadgeAchievement, :count).by(-1)
     end
   end
+
+  describe "restricted BadgeAchievement sub-permission UI parity" do
+    let(:target_user) { create(:user) }
+    let!(:existing_achievement) { create(:badge_achievement, user: target_user, badge: badge) }
+
+    def grant_restricted(*clauses)
+      create(:user).tap do |u|
+        u.add_role(:single_resource_admin, BadgeAchievement)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "BadgeAchievement",
+          sub_permissions: SubPermissions.build(allow: clauses),
+        )
+      end
+    end
+
+    it "allows award-only grants to award badges while blocking index and destroy", :aggregate_failures do
+      award_bot = grant_restricted("award")
+      allow(BadgeAchievements::BadgeAwardWorker).to receive(:perform_async)
+      sign_in award_bot
+
+      expect { get admin_badge_achievements_path }.to raise_error(Pundit::NotAuthorizedError)
+      expect { delete admin_badge_achievement_path(existing_achievement.id) }.to raise_error(Pundit::NotAuthorizedError)
+
+      post admin_badge_achievements_award_badges_path, params: {
+        badge: badge.slug,
+        usernames: target_user.username,
+        message_markdown: "challenge winner"
+      }
+      expect(response).to redirect_to(admin_badge_achievements_award_badges_path)
+      expect(BadgeAchievements::BadgeAwardWorker).to have_received(:perform_async).once
+    end
+
+    it "allows revoke-only grants to destroy achievements while blocking index and award", :aggregate_failures do
+      revoke_bot = grant_restricted("revoke")
+      sign_in revoke_bot
+
+      expect { get admin_badge_achievements_path }.to raise_error(Pundit::NotAuthorizedError)
+      expect { get admin_badge_achievements_award_badges_path }.to raise_error(Pundit::NotAuthorizedError)
+      expect do
+        post admin_badge_achievements_award_badges_path, params: {
+          badge: badge.slug,
+          usernames: target_user.username
+        }
+      end.to raise_error(Pundit::NotAuthorizedError)
+
+      expect do
+        delete admin_badge_achievement_path(existing_achievement.id)
+      end.to change(BadgeAchievement, :count).by(-1)
+      expect(response).to have_http_status(:ok)
+    end
+  end
 end
