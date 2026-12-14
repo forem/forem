@@ -266,7 +266,7 @@ class CommentsController < ApplicationController
     if @comment.save
       @commentable = @comment&.commentable
       @commentable&.update_columns(
-        any_comments_hidden: @commentable.comments.pluck(:hidden_by_commentable_user).include?(true),
+        any_comments_hidden: @commentable.comments.exists?(hidden_by_commentable_user: true),
       )
       render json: { hidden: "false" }, status: :ok
     else
