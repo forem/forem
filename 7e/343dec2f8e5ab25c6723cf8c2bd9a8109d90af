@@ -1,0 +1,16 @@
+app/services/rate_limit_checker.rb
+  h_f968154a99632d 93-94
+spec/services/rate_limit_checker_spec.rb
+  h_f968154a99632d 308-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7e343dec2f8e5ab25c6723cf8c2bd9a8109d90af",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
