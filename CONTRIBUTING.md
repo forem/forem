@@ -5,8 +5,7 @@ Thanks for your interest in contributing! 🎉
 ## Code of Conduct
 
 Be respectful and assume good intentions. All contributors must follow our
-[Code of Conduct](CODE_OF_CONDUCT.md). To report a violation, contact
-[contact email/form].
+[Code of Conduct](CODE_OF_CONDUCT.md). To report a violation, contact support@dev.to.
 
 ## Where to Contribute
 
