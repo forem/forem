@@ -125,6 +125,25 @@ RSpec.describe Badges::AwardTag, type: :service do
     expect(badge.reload.last_weekly_tag_award_on).to eq(first_tick.to_date)
   end
 
+  it "still adopts a pre-rollout weekly award when a Thursday job first runs after a long delay" do
+    Timecop.freeze(first_tick) do
+      create(
+        :badge_achievement,
+        user: user,
+        badge: badge,
+        rewarding_context_message_markdown: weekly_award_message,
+      )
+      second_article.update_columns(cached_tag_list: tag.name, score: 150, published_at: first_tick - 1.day)
+    end
+
+    Timecop.freeze(first_tick + 17.hours) do
+      described_class.call(enqueued_at: first_tick + 1.hour)
+    end
+
+    expect(badge.badge_achievements.pluck(:user_id)).to eq([user.id])
+    expect(badge.reload.last_weekly_tag_award_on).to eq(first_tick.to_date)
+  end
+
   it "does not treat a manual retroactive grant before the cycle as this week's award" do
     Timecop.freeze(first_tick - 1.hour) do
       create(

@@ -88,7 +88,7 @@ module Badges
     def scan_recent_awards
       since = [@enqueued_at - RECENT_AWARD_WINDOW, @cycle_start].max
       window_end = @cycle_start + RECENT_AWARD_WINDOW
-      return Set.new if since > window_end || (Time.current.utc - since) > RECENT_AWARD_WINDOW * 2
+      return Set.new if since > window_end
 
       candidate_ids = collect_recent_tag_achievement_ids(since, window_end)
       filter_weekly_tag_award_badge_ids(candidate_ids)
