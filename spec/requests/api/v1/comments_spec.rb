@@ -260,6 +260,50 @@ RSpec.describe "Api::V1::Comments" do
         expect(response.parsed_body).to eq(native_body)
         expect(response.headers["surrogate-key"].split.to_set).to eq(native_keys)
       end
+
+      it "uses an (id, ancestry) skeleton pluck so off-page processed_html rows are not fetched",
+         :aggregate_failures do
+        build_comment_tree
+        off_page_root = create(:comment, commentable: article, user: user)
+        off_page_reply = create(:comment, commentable: article, parent: off_page_root, user: user)
+
+        comment_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+          next unless payload[:sql].include?('FROM "comments"')
+
+          comment_queries << { sql: payload[:sql], binds: payload[:type_casted_binds] }
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get api_comments_path(a_id: article.id, page: 1, per_page: 1), headers: headers
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.size).to eq(1)
+        expect(response.parsed_body.first["id_code"]).to eq(root_comment.id_code_generated)
+
+        expect(comment_queries.size).to eq(2)
+        skeleton_query, hydration_query = comment_queries
+        expect(skeleton_query[:sql]).not_to include("processed_html")
+        expect(hydration_query[:sql]).to include("processed_html")
+        expect(hydration_query[:sql]).to include('"comments"."id" IN')
+        expect(hydration_query[:binds]).to include(
+          root_comment.id, child_comment.id, grandchild_comment.id, great_grandchild_comment.id
+        )
+        expect(hydration_query[:binds]).not_to include(off_page_root.id)
+        expect(hydration_query[:binds]).not_to include(off_page_reply.id)
+
+        comment_queries.clear
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get api_comments_path(a_id: article.id, page: 99, per_page: 1), headers: headers
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq([])
+        expect(comment_queries.size).to eq(1)
+        expect(comment_queries.first[:sql]).not_to include("processed_html")
+      end
     end
   end
 
