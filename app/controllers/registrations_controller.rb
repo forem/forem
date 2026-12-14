@@ -1,10 +1,26 @@
 class RegistrationsController < Devise::RegistrationsController
   prepend_before_action :require_no_authentication, only: []
 
-  def new
-    return redirect_to root_path(signin: "true") if user_signed_in?
+  DISALLOWED_REDIRECT_PATHS = %w[
+    /users/password
+    /users/sign_in
+    /enter
+    /signout_confirm
+    /magic_links
+  ].freeze
 
-    store_referer_location_if_safe
+  def new
+    @safe_redirect_uri = safe_redirect_uri_param
+
+    if user_signed_in?
+      return redirect_to(@safe_redirect_uri.presence || root_path(signin: "true"))
+    end
+
+    if @safe_redirect_uri.present?
+      store_location_for(:user, @safe_redirect_uri)
+    else
+      store_referer_location_if_safe
+    end
 
     if !Subforem.disabled_by_env? &&
         RequestStore.store[:subforem_id] &&
@@ -14,7 +30,10 @@ class RegistrationsController < Devise::RegistrationsController
       subforem = Subforem.find_by(id: RequestStore.store[:root_subforem_id])
       return unless subforem
 
-      return redirect_to URL.url("/enter?state=#{params[:state]}", subforem), allow_other_host: true, status: :moved_permanently
+      query_params = { state: params[:state].is_a?(String) ? params[:state] : "" }
+      query_params[:redirect_uri] = @safe_redirect_uri if @safe_redirect_uri.present?
+      enter_path = "/enter?#{query_params.to_query}"
+      return redirect_to URL.url(enter_path, subforem), allow_other_host: true, status: :moved_permanently
     end
 
     super
@@ -97,18 +116,36 @@ class RegistrationsController < Devise::RegistrationsController
     false
   end
 
+  def safe_redirect_uri_param
+    raw = params[:redirect_uri]
+    return unless raw.is_a?(String) && raw.start_with?("/")
+    return if raw.start_with?("//") || raw.include?("\\")
+
+    uri = URI.parse(raw)
+    return if uri.scheme.present? || uri.host.present? || uri.path.blank?
+    return unless uri.path.start_with?("/") && !uri.path.start_with?("//")
+    return if disallowed_redirect_path?(uri.path)
+
+    uri.to_s
+  rescue URI::InvalidURIError
+    nil
+  end
+
   def store_referer_location_if_safe
     return if request.referer.blank?
 
     referer_uri = URI.parse(request.referer)
     return unless referer_uri.host == URI.parse(request.base_url).host
     return if referer_uri.path.blank?
-    return if referer_uri.path.start_with?(
-      "/users/password", "/users/sign_in", "/enter", "/signout_confirm", "/magic_links"
-    )
+    return if disallowed_redirect_path?(referer_uri.path)
 
     store_location_for(:user, request.referer)
   rescue URI::InvalidURIError
     nil
+  end
+
+  def disallowed_redirect_path?(path)
+    normalized = path.downcase
+    DISALLOWED_REDIRECT_PATHS.any? { |disallowed| normalized == disallowed || normalized.start_with?("#{disallowed}/") }
   end
 end
