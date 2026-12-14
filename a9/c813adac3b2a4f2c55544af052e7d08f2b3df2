@@ -1,0 +1,20 @@
+app/controllers/admin/users_controller.rb
+  h_f968154a99632d 42-46,808-810,815-821,828-829
+app/controllers/organizations_controller.rb
+  h_f968154a99632d 110-116
+spec/requests/admin/users_spec.rb
+  h_f968154a99632d 123-148
+spec/requests/organizations_members_spec.rb
+  h_f968154a99632d 26-36,41-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9c813adac3b2a4f2c55544af052e7d08f2b3df2",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
