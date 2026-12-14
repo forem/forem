@@ -2099,7 +2099,7 @@
         "tags": [
           "badge_achievements"
         ],
-        "description": "Award a badge to a user. Requires administrator privileges.  Successful writes log `api_badge_achievement_create` with the actor and target ids in the admin API audit log.\n\n### Integration Tips:\n- **user_id**: The numeric ID of the user receiving the badge.\n- **badge_id**: The numeric ID of the badge being awarded.\n- **rewarding_context_message_markdown**: Optional personalized message shown in the notification or profile feed to explain why the user was awarded the badge.\n- **metadata**: Optional key/value data stored with the achievement for context.\n- If the badge cannot be awarded more than once and the user already holds it, the request is rejected with `409 Conflict`, and the conflicting `achievement_id` is included in the response. A `422` is returned for other request errors.",
+        "description": "Award a badge to a user. Requires administrator privileges or a restricted BadgeAchievement `award` sub-permission. Restricted `award` grants cannot list or revoke achievements. Successful writes log `api_badge_achievement_create` with the actor and target ids in the admin API audit log.\n\n### Integration Tips:\n- **user_id**: The numeric ID of the user receiving the badge.\n- **badge_id**: The numeric ID of the badge being awarded.\n- **rewarding_context_message_markdown**: Optional personalized message shown in the notification or profile feed to explain why the user was awarded the badge.\n- **metadata**: Optional key/value data stored with the achievement for context.\n- If the badge cannot be awarded more than once and the user already holds it, the request is rejected with `409 Conflict`, and the conflicting `achievement_id` is included in the response. A `422` is returned for other request errors.",
         "parameters": [
 
         ],
@@ -2142,6 +2142,12 @@
           },
           "422": {
             "description": "unprocessable"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         },
         "requestBody": {
@@ -2219,7 +2225,7 @@
         "tags": [
           "badge_achievements"
         ],
-        "description": "Revoke a badge award by deleting the badge achievement. Requires administrator privileges.  Successful writes log `api_badge_achievement_destroy` with the actor and target ids in the admin API audit log.",
+        "description": "Revoke a badge award by deleting the badge achievement. Requires administrator privileges or a restricted BadgeAchievement `revoke` sub-permission. Successful writes log `api_badge_achievement_destroy` with the actor and target ids in the admin API audit log.",
         "parameters": [
           {
             "name": "id",
@@ -2234,6 +2240,9 @@
         "responses": {
           "204": {
             "description": "no content"
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         }
       }
@@ -4968,6 +4977,154 @@
         }
       }
     },
+    "/api/organizations/{id}/directory": {
+      "patch": {
+        "summary": "Update organization directory fields",
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "updateOrganizationDirectory",
+        "description": "Requires a super admin or an OrganizationDirectory grant covering every submitted field.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated directory fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "slug",
+                    "directory_categories",
+                    "directory_priority",
+                    "directory_intro",
+                    "directory_featured"
+                  ],
+                  "properties": {
+                    "directory_categories": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "ai_agents",
+                          "cloud_infrastructure",
+                          "data_databases",
+                          "web_frontend",
+                          "devops_platform",
+                          "backend_languages",
+                          "apis_integration",
+                          "security",
+                          "testing_quality",
+                          "mobile",
+                          "open_source",
+                          "education_community",
+                          "developer_tools",
+                          "publication"
+                        ]
+                      }
+                    },
+                    "directory_priority": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "directory_intro": {
+                      "type": "string",
+                      "maxLength": 160,
+                      "nullable": true
+                    },
+                    "directory_featured": {
+                      "type": "boolean",
+                      "nullable": true,
+                      "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Field or role denied"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid directory metadata"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "directory_categories": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ai_agents",
+                        "cloud_infrastructure",
+                        "data_databases",
+                        "web_frontend",
+                        "devops_platform",
+                        "backend_languages",
+                        "apis_integration",
+                        "security",
+                        "testing_quality",
+                        "mobile",
+                        "open_source",
+                        "education_community",
+                        "developer_tools",
+                        "publication"
+                      ]
+                    }
+                  },
+                  "directory_priority": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "directory_intro": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "nullable": true
+                  },
+                  "directory_featured": {
+                    "type": "boolean",
+                    "nullable": true,
+                    "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/organizations/{id}/page_management": {
       "patch": {
         "summary": "Update organization page management fields",
@@ -5195,154 +5352,6 @@
                     "type": "string",
                     "format": "binary",
                     "description": "File upload via multipart/form-data only."
-                  }
-                }
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/organizations/{id}/directory": {
-      "patch": {
-        "summary": "Update organization directory fields",
-        "tags": [
-          "organizations"
-        ],
-        "operationId": "updateOrganizationDirectory",
-        "description": "Requires a super admin or an OrganizationDirectory grant covering every submitted field.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Updated directory fields",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "id",
-                    "slug",
-                    "directory_categories",
-                    "directory_priority",
-                    "directory_intro",
-                    "directory_featured"
-                  ],
-                  "properties": {
-                    "directory_categories": {
-                      "type": "array",
-                      "maxItems": 3,
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "ai_agents",
-                          "cloud_infrastructure",
-                          "data_databases",
-                          "web_frontend",
-                          "devops_platform",
-                          "backend_languages",
-                          "apis_integration",
-                          "security",
-                          "testing_quality",
-                          "mobile",
-                          "open_source",
-                          "education_community",
-                          "developer_tools",
-                          "publication"
-                        ]
-                      }
-                    },
-                    "directory_priority": {
-                      "type": "integer",
-                      "format": "int32"
-                    },
-                    "directory_intro": {
-                      "type": "string",
-                      "maxLength": 160,
-                      "nullable": true
-                    },
-                    "directory_featured": {
-                      "type": "boolean",
-                      "nullable": true,
-                      "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
-                    },
-                    "id": {
-                      "type": "integer"
-                    },
-                    "slug": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Field or role denied"
-          },
-          "404": {
-            "description": "Organization not found"
-          },
-          "422": {
-            "description": "Invalid directory metadata"
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "minProperties": 1,
-                "properties": {
-                  "directory_categories": {
-                    "type": "array",
-                    "maxItems": 3,
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "ai_agents",
-                        "cloud_infrastructure",
-                        "data_databases",
-                        "web_frontend",
-                        "devops_platform",
-                        "backend_languages",
-                        "apis_integration",
-                        "security",
-                        "testing_quality",
-                        "mobile",
-                        "open_source",
-                        "education_community",
-                        "developer_tools",
-                        "publication"
-                      ]
-                    }
-                  },
-                  "directory_priority": {
-                    "type": "integer",
-                    "format": "int32"
-                  },
-                  "directory_intro": {
-                    "type": "string",
-                    "maxLength": 160,
-                    "nullable": true
-                  },
-                  "directory_featured": {
-                    "type": "boolean",
-                    "nullable": true,
-                    "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
                   }
                 }
               }
