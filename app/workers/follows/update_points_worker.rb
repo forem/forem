@@ -36,18 +36,25 @@ module Follows
     end
 
     def recent_tag_counts(user)
+      # Order by `id + 0 DESC` so PostgreSQL uses the user_id index instead of
+      # flipping to a backward primary-key scan on reactions_pkey / page_views_pkey
+      # for high-volume users.
       last_100_reactable_ids = user.reactions.where(reactable_type: "Article", points: 0..)
-        .order(id: :desc).limit(100).pluck(:reactable_id)
+        .order(Arel.sql("id + 0 DESC")).limit(100).pluck(:reactable_id)
       last_100_long_page_view_article_ids = user.page_views.where(time_tracked_in_seconds: 45..)
-        .order(id: :desc).limit(100).pluck(:article_id)
-      article_ids = (last_100_reactable_ids + last_100_long_page_view_article_ids).uniq
+        .order(Arel.sql("id + 0 DESC")).limit(100).pluck(:article_id)
+      article_ids = (last_100_reactable_ids + last_100_long_page_view_article_ids).compact.uniq
       return {} if article_ids.empty?
 
       counts = Hash.new(0)
+      # Read denormalized cached_tag_list directly instead of hydrating Article + :taggings.
       Article.where(id: article_ids).pluck(:cached_tag_list).each do |cached_list|
         next if cached_list.blank?
 
-        cached_list.split(",").each { |name| counts[name.strip] += 1 }
+        cached_list.split(",").each do |name|
+          tag_name = name.strip
+          counts[tag_name] += 1 unless tag_name.empty?
+        end
       end
       counts
     end

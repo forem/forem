@@ -63,19 +63,108 @@ RSpec.describe Follows::UpdatePointsWorker, type: :worker do
       expect(follow.implicit_points).to be > first_implicit_score
     end
 
-    it "avoids querying taggings by reading cached_tag_list" do
+    it "avoids querying taggings and bounds reaction and page_view queries with fenced SQL limits" do
       create(:reaction, reactable: second_article, user: user)
       create(:page_view, user: user, article: create(:article, tags: [second_tag.name]), time_tracked_in_seconds: 100)
 
-      taggings_queries = []
+      queries = []
       callback = lambda do |*, payload|
-        taggings_queries << payload[:sql] if payload[:sql].include?('FROM "taggings"')
+        queries << payload[:sql]
       end
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         worker.calculate_implicit_points(tag, user)
       end
 
-      expect(taggings_queries.size).to eq(0)
+      expect(queries.count { |sql| sql.include?('FROM "taggings"') }).to eq(0)
+      reaction_query = queries.detect { |sql| sql.include?('FROM "reactions"') }
+      page_view_query = queries.detect { |sql| sql.include?('FROM "page_views"') }
+      expect(reaction_query).to include("ORDER BY id + 0 DESC", "LIMIT")
+      expect(page_view_query).to include("ORDER BY id + 0 DESC", "LIMIT")
+    end
+
+    it "hoists recent_tag_counts once per job across multiple followed tags" do
+      multi_tag_article = create(:article, tags: [tag.name, second_tag.name])
+      queries = []
+      callback = lambda do |*, payload|
+        queries << payload[:sql]
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        worker.perform(multi_tag_article.id, user.id)
+      end
+
+      expect(queries.count { |sql| sql.include?('FROM "reactions"') }).to eq(1)
+      expect(queries.count { |sql| sql.include?('FROM "page_views"') }).to eq(1)
+    end
+
+    it "counts only the newest 100 qualifying reactions and page views per source", :aggregate_failures do
+      fresh_user = create(:user)
+      old_reaction_article = create(:article, tags: [third_tag.name])
+      newest_reaction_article = create(:article, tags: [second_tag.name])
+      old_view_article = create(:article, tags: [third_tag.name])
+      newest_view_article = create(:article, tags: [tag.name])
+      now = Time.current
+
+      reaction_rows = [
+        {
+          user_id: fresh_user.id,
+          reactable_id: old_reaction_article.id,
+          reactable_type: "Article",
+          category: "like",
+          points: 1.0,
+          status: "valid",
+          created_at: now,
+          updated_at: now
+        },
+      ] + (1..99).map do |offset|
+        {
+          user_id: fresh_user.id,
+          reactable_id: 900_000_000 + offset,
+          reactable_type: "Article",
+          category: "like",
+          points: 1.0,
+          status: "valid",
+          created_at: now,
+          updated_at: now
+        }
+      end + [
+        {
+          user_id: fresh_user.id,
+          reactable_id: newest_reaction_article.id,
+          reactable_type: "Article",
+          category: "like",
+          points: 1.0,
+          status: "valid",
+          created_at: now,
+          updated_at: now
+        },
+      ]
+      Reaction.insert_all!(reaction_rows)
+
+      page_view_rows = [
+        {
+          user_id: fresh_user.id,
+          article_id: old_view_article.id,
+          time_tracked_in_seconds: 60,
+          created_at: now,
+          updated_at: now
+        },
+      ] + Array.new(100) do
+        {
+          user_id: fresh_user.id,
+          article_id: newest_view_article.id,
+          time_tracked_in_seconds: 60,
+          created_at: now,
+          updated_at: now
+        }
+      end
+      PageView.insert_all!(page_view_rows)
+
+      counts = worker.recent_tag_counts(fresh_user)
+
+      expect(counts[second_tag.name]).to eq(1)
+      expect(counts[tag.name]).to eq(1)
+      expect(counts[third_tag.name]).to eq(0)
     end
 
     it "bumps down tag follow points not included in this calc" do
