@@ -425,6 +425,32 @@ RSpec.describe "Api::V1::Organizations" do
       get api_organization_articles_path(organization.id), params: { per_page: 10 }, headers: headers
       expect(response.parsed_body.count).to eq(2)
     end
+
+    it "eager-loads user profiles without N+1 queries across multiple authors", :aggregate_failures do
+      authors = create_list(:user, 3)
+      authors.each do |author|
+        create(:article, user: author, organization: organization, with_tags: false, with_main_image: false)
+      end
+
+      queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        queries << payload[:sql]
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get api_organization_articles_path(organization.id), headers: headers
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.length).to eq(3)
+      expect(queries.count { |sql| sql.include?('FROM "profiles"') }).to eq(1)
+      org_id_queries = queries.select do |sql|
+        sql.include?('FROM "organizations"') && sql.include?('"organizations"."id"')
+      end
+      expect(org_id_queries.size).to eq(1)
+    end
   end
 end
 
