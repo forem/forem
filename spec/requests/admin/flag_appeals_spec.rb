@@ -124,24 +124,33 @@ RSpec.describe "Admin::FlagAppeals" do
         patch admin_flag_appeal_path(appeal), params: { resolution: "approve" }
       end.to raise_error(Pundit::NotAuthorizedError)
 
-      patch admin_flag_appeal_path(appeal), params: { resolution: "reject" }
-      expect(response).to redirect_to(root_path)
-      expect(appeal.reload.rejected?).to be true
+      Audit::Subscribe.listen(:moderator)
+      begin
+        expect do
+          patch admin_flag_appeal_path(appeal), params: { resolution: "reject" }
+        end.to change { AuditLog.where(user_id: reject_bot.id, slug: "admin_flag_appeal_reject").count }.by(1)
+        expect(response).to redirect_to(root_path)
+        expect(appeal.reload.rejected?).to be true
 
-      approve_bot = create(:user)
-      approve_bot.add_role(:single_resource_admin, FlagAppeal)
-      SubPermissions.update_grant(
-        user: approve_bot,
-        resource_type: "FlagAppeal",
-        sub_permissions: SubPermissions.build(allow: %w[approve]),
-      )
-      sign_in approve_bot
+        approve_bot = create(:user)
+        approve_bot.add_role(:single_resource_admin, FlagAppeal)
+        SubPermissions.update_grant(
+          user: approve_bot,
+          resource_type: "FlagAppeal",
+          sub_permissions: SubPermissions.build(allow: %w[approve]),
+        )
+        sign_in approve_bot
 
-      human_banned = create(:user, :suspended)
-      human_ban_appeal = create(:flag_appeal, user: human_banned, appealable: human_banned)
-      patch admin_flag_appeal_path(human_ban_appeal), params: { resolution: "approve" }
-      expect(flash[:alert]).to eq(I18n.t("admin.flag_appeals_controller.restricted_refused"))
-      expect(human_ban_appeal.reload.open?).to be true
+        human_banned = create(:user, :suspended)
+        human_ban_appeal = create(:flag_appeal, user: human_banned, appealable: human_banned)
+        expect do
+          patch admin_flag_appeal_path(human_ban_appeal), params: { resolution: "approve" }
+        end.not_to change(AuditLog, :count)
+        expect(flash[:alert]).to eq(I18n.t("admin.flag_appeals_controller.restricted_refused"))
+        expect(human_ban_appeal.reload.open?).to be true
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
     end
   end
 

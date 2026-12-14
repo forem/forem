@@ -57,6 +57,7 @@ module FlagAppeals
     end
 
     def restricted_auto_approvable?(appeal)
+      lock_vomit_reactions(appeal)
       return false unless Appeals::Resolver.auto_approvable?(appeal)
 
       !Reaction.exists?(
@@ -65,6 +66,23 @@ module FlagAppeals
         category: "vomit",
         status: "confirmed",
       )
+    end
+
+    def lock_vomit_reactions(appeal)
+      ids = vomit_reaction_ids_for(appeal)
+      Reaction.where(id: ids).order(:id).lock.load if ids.any?
+    end
+
+    def vomit_reaction_ids_for(appeal)
+      user = appeal.user
+      ids = Reaction.where(reactable: user, category: "vomit").ids
+      if appeal.appealable && appeal.appealable != user
+        ids.concat(Reaction.where(reactable: appeal.appealable, category: "vomit").ids)
+      end
+      ids.concat(
+        Reaction.where(reactable_type: "Article", reactable_id: user.articles.select(:id), category: "vomit").ids,
+      )
+      ids.uniq.sort
     end
 
     def existing_state_outcome(appeal, restricted)
@@ -118,11 +136,12 @@ module FlagAppeals
     def log_audit(appeal)
       return unless @audit_channel
 
+      action_prefix = @audit_channel == :admin_api ? "api_flag_appeal" : "admin_flag_appeal"
       Audit::Logger.log(
         @audit_channel,
         @actor,
         {
-          "action" => "api_flag_appeal_#{@resolution}",
+          "action" => "#{action_prefix}_#{@resolution}",
           "flag_appeal_id" => appeal.id,
           "resolution" => @resolution,
           "appealable_type" => appeal.appealable_type,

@@ -140,7 +140,12 @@ RSpec.describe "Api::V1::FlagAppeals" do
       human_vomit_appeal = create_auto_flagged_appeal
       create(:reaction, category: "vomit", reactable: human_vomit_appeal.user, user: create(:user, :trusted))
 
-      [human_ban_appeal, spammer_noted_appeal, human_vomit_appeal].each do |blocked_appeal|
+      confirmed_article_vomit_appeal = create_auto_flagged_appeal
+      other_article = create(:article, user: confirmed_article_vomit_appeal.user)
+      create(:reaction, category: "vomit", status: "confirmed", reactable: other_article, user: mascot)
+
+      [human_ban_appeal, spammer_noted_appeal, human_vomit_appeal,
+       confirmed_article_vomit_appeal].each do |blocked_appeal|
         patch api_flag_appeal_path(blocked_appeal), params: { resolution: "approve" }.to_json, headers: headers
         expect(response).to have_http_status(:unprocessable_entity)
         expect(blocked_appeal.reload.open?).to be(true)

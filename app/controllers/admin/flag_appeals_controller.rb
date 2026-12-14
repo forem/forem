@@ -19,7 +19,7 @@ module Admin
       "PodcastEpisode" => -> { PodcastEpisode.select(:id, :title, :slug, :podcast_id).includes(:podcast) }
     }.freeze
 
-    after_action only: %i[update] do
+    after_action only: %i[update], if: :unrestricted_flag_appeal_admin? do
       Audit::Logger.log(:moderator, current_user, params.dup)
     end
 
@@ -41,7 +41,7 @@ module Admin
     def show; end
 
     def update
-      return update_restricted unless FlagAppealPolicy.new(current_user, :flag_appeal).unrestricted?
+      return update_restricted unless unrestricted_flag_appeal_admin?
 
       set_appeal
       return already_resolved_redirect if @appeal.approved? || @appeal.rejected?
@@ -63,6 +63,10 @@ module Admin
     end
 
     private
+
+    def unrestricted_flag_appeal_admin?
+      FlagAppealPolicy.new(current_user, :flag_appeal).unrestricted?
+    end
 
     def authorize_read
       authorize :flag_appeal, :"#{action_name}?"
@@ -91,7 +95,7 @@ module Admin
         actor: current_user,
         id: params[:id],
         resolution: resolution,
-        audit_channel: nil,
+        audit_channel: :moderator,
         enforce_rate_limit: true,
       )
 
