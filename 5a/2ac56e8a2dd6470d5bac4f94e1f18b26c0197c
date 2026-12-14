@@ -1,0 +1,16 @@
+app/controllers/dashboards_controller.rb
+  h_f968154a99632d 26-32,59,62,67-72,277-285
+spec/requests/dashboard_spec.rb
+  h_f968154a99632d 92-127,483-514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5a2ac56e8a2dd6470d5bac4f94e1f18b26c0197c",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
