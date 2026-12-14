@@ -11,7 +11,12 @@
             <h2 class="crayons-subtitle-1"><%= t("views.dashboard.embed_pages.section_heading") %></h2>
             <p class="color-base-60 fs-s mt-1 mb-0"><%= t("views.dashboard.embed_pages.section_description") %></p>
           </div>
-          <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, class: "crayons-btn shrink-0" %>
+          <div class="flex gap-2 flex-wrap">
+            <% if @embed_pages.any? %>
+              <%= link_to t("views.embed_editor.open"), edit_dashboard_embed_page_path(@embed_pages.first), data: { no_instant: true }, class: "crayons-btn" %>
+            <% end %>
+            <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary shrink-0" %>
+          </div>
         </div>
 
         <% if @embed_pages.any? %>
@@ -41,7 +46,7 @@
                   </div>
                 </div>
                 <div class="flex gap-2 shrink-0">
-                  <%= link_to t("views.organization_settings.pages.edit"), edit_dashboard_embed_page_path(embed_page), class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
+                  <%= link_to t("views.organization_settings.pages.edit"), edit_dashboard_embed_page_path(embed_page), data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
                   <%= button_to t("views.organization_settings.lead_forms.delete"), dashboard_embed_page_path(embed_page), method: :delete, data: { confirm: t("views.dashboard.embed_pages.confirm_delete") }, class: "crayons-btn crayons-btn--danger crayons-btn--xs" %>
                 </div>
               </div>
@@ -50,7 +55,7 @@
         <% else %>
           <div class="p-8 text-center color-base-60">
             <p class="mb-4"><%= t("views.dashboard.embed_pages.empty") %></p>
-            <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, class: "crayons-btn" %>
+            <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn" %>
           </div>
         <% end %>
       </div>

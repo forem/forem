@@ -1,6 +1,42 @@
 ---
 pt:
   views:
+    embed_editor:
+      heading: "Editor de páginas incorporadas"
+      open: "Abrir editor"
+      untitled: "Página sem título"
+      view: "Layout do editor"
+      code: "Código"
+      split: "Dividir"
+      copy: "Copiar tag"
+      copied: "Copiado!"
+      copy_failed: "Selecione e copie a tag na barra lateral."
+      save: "Salvar"
+      unsaved: "Não salvo"
+      saving: "Salvando…"
+      saved: "Salvo"
+      save_failed: "Não foi possível salvar esta página. Suas alterações continuam no editor."
+      pages: "Páginas"
+      new_page: "Nova"
+      filter: "Filtrar páginas"
+      no_matches: "Nenhuma página encontrada"
+      details: "Detalhes da página"
+      optional: "Opcional"
+      blank: "Começar em branco"
+      find: "Buscar no código"
+      previous: "Resultado anterior"
+      next: "Próximo resultado"
+      close: "Fechar busca"
+      keyboard: "Esc e Tab para sair do editor"
+      cursor: "Lin. %{line}, Col. %{column}"
+      live: "Ao vivo"
+      width: "Largura da prévia"
+      fit: "Ajustar"
+      sandbox: "Isolado"
+      updating: "Atualizando…"
+      stale: "Desatualizado"
+      palette: "Paleta de cores"
+      shuffle: "Nova paleta"
     editor:
       meta:
         title: Editar Post

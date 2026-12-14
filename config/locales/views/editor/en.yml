@@ -1,6 +1,42 @@
 ---
 en:
   views:
+    embed_editor:
+      heading: "Embed editor"
+      open: "Open editor"
+      untitled: "Untitled page"
+      view: "Editor layout"
+      code: "Code"
+      split: "Split"
+      copy: "Copy embed"
+      copied: "Copied!"
+      copy_failed: "Select and copy the embed tag in the sidebar."
+      save: "Save"
+      unsaved: "Unsaved"
+      saving: "Saving…"
+      saved: "Saved"
+      save_failed: "Couldn’t save this page. Your changes are still in the editor."
+      pages: "Pages"
+      new_page: "New"
+      filter: "Filter pages"
+      no_matches: "No matching pages"
+      details: "Page details"
+      optional: "Optional"
+      blank: "Start blank"
+      find: "Find in code"
+      previous: "Previous match"
+      next: "Next match"
+      close: "Close search"
+      keyboard: "Esc then Tab to leave the editor"
+      cursor: "Ln %{line}, Col %{column}"
+      live: "Live"
+      width: "Preview width"
+      fit: "Fit"
+      sandbox: "Sandboxed"
+      updating: "Updating…"
+      stale: "Out of date"
+      palette: "Color palette"
+      shuffle: "New palette"
     editor:
       meta:
         title: Edit Post

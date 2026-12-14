@@ -7,6 +7,7 @@
 //= link crayons.css
 //= link admin.css
 //= link ai_chat.css
+//= link embed_editor.css
 //= link tags.css
 //= link s3_direct_upload.css
 //= link setup-mode.css

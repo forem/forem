@@ -21,6 +21,7 @@ RSpec.describe "Embedded page isolation", :js do
   it "installs CSP before author code runs and isolates both preview and published responses across parser paths",
      :aggregate_failures do
     visit new_dashboard_embed_page_path
+    expect(page).to have_css("[data-embed-preview-frame][srcdoc]")
     observe_embeds
 
     [

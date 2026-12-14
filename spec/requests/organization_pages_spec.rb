@@ -257,6 +257,26 @@ RSpec.describe "Organization Pages Controller Backend Protection" do
       expect(wrapped).not_to include('srcdoc="bad"')
     end
 
+    it "keeps the editor scoped to organization embeds and uses the existing update path", :aggregate_failures do
+      create(:page, organization: organization, slug: "#{organization.slug}/readme")
+      post organization_pages_path(organization.slug), as: :json, params: {
+        page: { template: "embed_html", title: "Calculator", slug_suffix: "calc", body_html: "<p>Sum</p>" }
+      }
+      page = organization.ordered_embed_pages.last
+      expect(response.parsed_body["update_path"]).to eq(update_organization_page_path(organization.slug, page))
+
+      get edit_organization_page_path(organization.slug, page)
+      html = Nokogiri::HTML(response.body)
+      expect(html.css("#files a").pluck("href")).to eq([edit_organization_page_path(organization.slug, page)])
+      preview = html.at_css("#org-embed-html-editor")["data-preview-url"]
+      expect(preview).to eq(organization_pages_preview_path(organization.slug))
+
+      patch update_organization_page_path(organization.slug, page), as: :json, params: {
+        page: { slug_suffix: "calc", description: "" }
+      }
+      expect(response.parsed_body["description"]).to eq(organization.summary.presence || organization.name)
+    end
+
     it "creates an embed_html page without hijacking Showcase and renders it in a separate section",
        :aggregate_failures do
       expect do
