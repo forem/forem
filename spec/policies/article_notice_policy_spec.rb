@@ -58,4 +58,59 @@ RSpec.describe ArticleNoticePolicy do
       expect(policy.destroy?).to be(false)
     end
   end
+
+  describe "organization notices" do
+    let(:organization) { create(:organization) }
+    let(:org_admin) { create(:user, :without_profile, profile_image: nil) }
+    let(:org_article) do
+      create(:article, user: author, organization: organization, with_tags: false, with_main_image: false)
+    end
+    let(:org_notice) do
+      org_article.article_notices.build(owner: organization, body_markdown: "Org guidance.", placement: "body")
+    end
+
+    before { create(:organization_membership, organization: organization, user: org_admin, type_of_user: "admin") }
+
+    it "lets an admin of the publishing organization manage its notice but not site notices", :aggregate_failures do
+      policy = described_class.new(org_admin, org_notice)
+      expect(policy.manage_as_organization?).to be(true)
+      expect(policy.destroy_as_organization?).to be(true)
+      expect(policy.create?).to be(false)
+      expect(described_class.new(org_admin, site_notice).manage_as_organization?).to be(false)
+    end
+
+    it "blocks members, other organizations' admins, site admins, and suspended admins", :aggregate_failures do
+      member = create(:user, :without_profile, profile_image: nil)
+      create(:organization_membership, organization: organization, user: member, type_of_user: "member")
+      outsider = create(:user, :without_profile, profile_image: nil)
+      create(:organization_membership, organization: create(:organization), user: outsider, type_of_user: "admin")
+      suspended = create(:user, :without_profile, profile_image: nil)
+      create(:organization_membership, organization: organization, user: suspended, type_of_user: "admin")
+      suspended.add_role(:suspended)
+
+      [member, outsider, admin, suspended, nil].each do |actor|
+        policy = described_class.new(actor, org_notice)
+        expect(policy.manage_as_organization?).to be(false)
+        expect(policy.destroy_as_organization?).to be(false)
+      end
+    end
+
+    it "blocks a notice issued for an organization that does not publish the article", :aggregate_failures do
+      other_org = create(:organization)
+      create(:organization_membership, organization: other_org, user: org_admin, type_of_user: "admin")
+      foreign = org_article.article_notices.build(owner: other_org, body_markdown: "Hello.", placement: "body")
+
+      expect(described_class.new(org_admin, foreign).manage_as_organization?).to be(false)
+      expect(described_class.new(org_admin, foreign).destroy_as_organization?).to be(false)
+    end
+
+    it "allows removal but not edits once the article is unpublished", :aggregate_failures do
+      org_notice.save!
+      org_article.update_columns(published: false)
+      policy = described_class.new(org_admin, org_notice.reload)
+
+      expect(policy.manage_as_organization?).to be(false)
+      expect(policy.destroy_as_organization?).to be(true)
+    end
+  end
 end

@@ -1129,6 +1129,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_194200) do
     t.index ["followable_id", "followable_type"], name: "fk_followables"
     t.index ["followable_type", "followable_id", "blocked", "created_at"], name: "index_follows_on_followable_blocked_and_created_at"
     t.index ["follower_id", "follower_type"], name: "fk_follows"
+    t.index ["follower_id"], name: "index_follows_on_follower_id_for_tags", where: "((followable_type)::text = 'ActsAsTaggableOn::Tag'::text)"
   end
 
   create_table "github_issues", force: :cascade do |t|

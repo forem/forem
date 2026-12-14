@@ -1,0 +1,18 @@
+fr:
+  views:
+    manager:
+      organization_notice:
+        title: Note de l’organisation
+        description: Ajoutez une note de l’organisation sans modifier la publication ni fermer sa discussion.
+        message: Note (Markdown, obligatoire)
+        message_help: Prend en charge Markdown (liens, mise en forme, code en ligne, listes), jusqu’à 300 caractères. Les images et intégrations ne sont pas autorisées.
+        placement: Emplacement (obligatoire)
+        placements:
+          body: Avant le corps de la publication
+          discussion: Au-dessus du champ de commentaire
+        save: Enregistrer la note de l’organisation
+        save_error: Corrigez les erreurs ci-dessous pour enregistrer la note de l’organisation.
+        saved: La note de l’organisation a été enregistrée.
+        remove: Supprimer la note de l’organisation
+        remove_confirm: "Supprimer cette note de l’organisation de la publication ?"
+        removed: La note de l’organisation a été supprimée.

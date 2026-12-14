@@ -137,6 +137,7 @@ Rails.application.routes.draw do
         end
 
         resources :organizations, only: %i[index create update destroy]
+        patch "/organizations/:id/page_management", to: "organization_page_management#update"
         patch "/organizations/:id/directory", to: "organization_directory#update"
         get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
         get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"
@@ -704,6 +705,9 @@ Rails.application.routes.draw do
     get "/:username/:slug/mod", to: "moderations#article"
     get "/:username/:slug/actions_panel", to: "moderations#actions_panel"
     get "/:username/:slug/manage", to: "articles#manage", as: :article_manage
+    patch "/:username/:slug/manage/organization_notice",
+          to: "articles#save_organization_notice", as: :article_manage_organization_notice
+    delete "/:username/:slug/manage/organization_notice", to: "articles#remove_organization_notice"
     get "/:username/:slug/edit", to: "articles#edit"
     get "/:username/:slug/delete_confirm", to: "articles#delete_confirm"
     get "/:username/:slug/discussion_lock_confirm", to: "articles#discussion_lock_confirm"
