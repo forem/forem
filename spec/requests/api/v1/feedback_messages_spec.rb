@@ -267,6 +267,29 @@ RSpec.describe "Api::V1::FeedbackMessages" do
             headers: bot_headers
       expect(response).to have_http_status(:unprocessable_entity)
       expect(abuse_report.reload.status).to eq("Resolved")
+
+      patch api_feedback_message_path("99999999999999999999999999999"),
+            params: { feedback_message: { status: "Resolved" } }.to_json,
+            headers: bot_headers
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "refuses self-targeted abuse reports for restricted callers", :aggregate_failures do
+      self_offender_report = create(:feedback_message, :abuse_report, offender: resolver_bot, status: "Open")
+      self_user_report = create(:feedback_message, :abuse_report, reported: resolver_bot, offender: nil, status: "Open")
+      own_article = create(:article, user: resolver_bot)
+      self_article_report = create(:feedback_message, :abuse_report, reported: own_article, offender: nil,
+                                                                     status: "Open")
+
+      [self_offender_report, self_user_report, self_article_report].each do |report|
+        patch api_feedback_message_path(report),
+              params: { feedback_message: { status: "Invalid" } }.to_json,
+              headers: bot_headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(report.reload.status).to eq("Open")
+      end
+
+      expect(AuditLog.where(user_id: resolver_bot.id, slug: "api_feedback_message_resolve").count).to eq(0)
     end
 
     context "with the 6-tier sub-permission caller matrix" do

@@ -1,7 +1,7 @@
 module Admin
   class FeedbackMessagesController < Admin::ApplicationController
     layout "admin"
-    before_action :authorize_read, only: %i[index flag_reactions show send_email create_note]
+    before_action :authorize_read, except: :save_status
     before_action :authorize_resolve, only: :save_status
 
     SCORE_MIN = -125
@@ -67,13 +67,12 @@ module Admin
     end
 
     def save_status
-      restricted = !FeedbackMessagePolicy.new(current_user, :feedback_message).unrestricted?
       result = FeedbackMessages::Resolve.call(
         actor: current_user,
         id: params[:id],
         status: params[:status],
         audit_channel: :moderator,
-        enforce_rate_limit: restricted,
+        enforce_rate_limit: :restricted,
       )
       if result.status == :ok
         render json: { outcome: "Success" }

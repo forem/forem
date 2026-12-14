@@ -65,7 +65,9 @@ module Admin
     private
 
     def unrestricted_flag_appeal_admin?
-      FlagAppealPolicy.new(current_user, :flag_appeal).unrestricted?
+      return @unrestricted_flag_appeal_admin if defined?(@unrestricted_flag_appeal_admin)
+
+      @unrestricted_flag_appeal_admin = FlagAppealPolicy.new(current_user, :flag_appeal).unrestricted?
     end
 
     def authorize_read
@@ -85,7 +87,7 @@ module Admin
     end
 
     def update_restricted
-      resolution = params[:resolution].to_s
+      resolution = params[:resolution].is_a?(String) ? params[:resolution] : ""
       unless FlagAppeals::Resolve::VALID_RESOLUTIONS.include?(resolution)
         flash[:alert] = I18n.t("admin.flag_appeals_controller.invalid_action")
         return redirect_to root_path

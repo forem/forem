@@ -29,13 +29,27 @@ module FlagAppeals
         return Result.new(status: :unprocessable_entity, error: "Invalid resolution", changed?: false)
       end
 
-      appeal = FlagAppeal.find(@id)
+      appeal = find_flag_appeal
       outcome = appeal.with_lock { apply_locked_resolution(appeal) }
       outcome[:resolver]&.enqueue_follow_up_jobs
       outcome[:result]
     end
 
     private
+
+    def find_flag_appeal
+      raise ActiveRecord::RecordNotFound unless scalar_positive_id?(@id)
+
+      FlagAppeal.find(@id)
+    rescue ActiveModel::RangeError
+      raise ActiveRecord::RecordNotFound
+    end
+
+    def scalar_positive_id?(value)
+      return value.positive? if value.is_a?(Integer)
+
+      value.is_a?(String) && value.match?(/\A\d+\z/) && value.to_i.positive?
+    end
 
     def apply_locked_resolution(appeal)
       lock_user_ids = [@actor.id, appeal.user_id].compact.uniq.sort
@@ -46,6 +60,8 @@ module FlagAppeals
       raise Pundit::NotAuthorizedError unless policy.public_send(:"#{@resolution}?")
 
       restricted = !policy.unrestricted?
+      return { result: restricted_failure(:self_appeal) } if restricted && appeal.user_id == @actor.id
+
       existing_outcome = existing_state_outcome(appeal, restricted)
       return existing_outcome if existing_outcome
 
@@ -58,14 +74,39 @@ module FlagAppeals
 
     def restricted_auto_approvable?(appeal)
       lock_vomit_reactions(appeal)
+      lock_appealed_article(appeal)
       return false unless Appeals::Resolver.auto_approvable?(appeal)
+      return false if moderator_flagged_articles?(appeal.user)
+      return false if moderator_spam_marked_articles?(appeal)
 
-      !Reaction.exists?(
+      true
+    end
+
+    def lock_appealed_article(appeal)
+      return unless appeal.appealable_type == "Article" && appeal.appealable_id.present?
+
+      Article.where(id: appeal.appealable_id).lock.ids
+      appeal.association(:appealable).reset
+    end
+
+    def moderator_flagged_articles?(user)
+      vomits = Reaction.where(
         reactable_type: "Article",
-        reactable_id: appeal.user.articles.select(:id),
+        reactable_id: user.articles.select(:id),
         category: "vomit",
-        status: "confirmed",
       )
+      mascot_id = Settings::General.mascot_user_id
+      vomits = vomits.where("user_id != ? OR status = 'confirmed'", mascot_id) if mascot_id
+      vomits.exists?
+    end
+
+    def moderator_spam_marked_articles?(appeal)
+      return false unless appeal.user.spam_or_suspended? || appeal.appealable_type == "User"
+
+      since = Appeals::Resolver.restriction_started_after(appeal)
+      articles = appeal.user.articles.where.not(marked_as_spam_at: nil)
+      articles = articles.where("articles.marked_as_spam_at > ?", since) if since
+      articles.exists?
     end
 
     def lock_vomit_reactions(appeal)
@@ -75,9 +116,16 @@ module FlagAppeals
 
     def vomit_reaction_ids_for(appeal)
       user = appeal.user
-      ids = Reaction.where(reactable: user, category: "vomit").ids
-      if appeal.appealable && appeal.appealable != user
-        ids.concat(Reaction.where(reactable: appeal.appealable, category: "vomit").ids)
+      ids = Reaction.where(reactable_type: "User", reactable_id: user.id, category: "vomit").ids
+      if appeal.appealable_type.present? && appeal.appealable_id.present? &&
+          !(appeal.appealable_type == "User" && appeal.appealable_id == user.id)
+        ids.concat(
+          Reaction.where(
+            reactable_type: appeal.appealable_type,
+            reactable_id: appeal.appealable_id,
+            category: "vomit",
+          ).ids,
+        )
       end
       ids.concat(
         Reaction.where(reactable_type: "Article", reactable_id: user.articles.select(:id), category: "vomit").ids,

@@ -93,6 +93,10 @@ RSpec.describe "Api::V1::FlagAppeals" do
       patch api_flag_appeal_path(999_999_999), params: { resolution: "reject" }.to_json, headers: headers
       expect(response).to have_http_status(:not_found)
 
+      patch api_flag_appeal_path("99999999999999999999999999999"), params: { resolution: "reject" }.to_json,
+                                                                   headers: headers
+      expect(response).to have_http_status(:not_found)
+
       appeal.update!(status: :approved)
       patch api_flag_appeal_path(appeal), params: { resolution: "reject" }.to_json, headers: headers
       expect(response).to have_http_status(:conflict)
@@ -125,9 +129,9 @@ RSpec.describe "Api::V1::FlagAppeals" do
       it_behaves_like "a 6-tier sub-permission caller matrix"
     end
 
-    it "refuses restricted approval of human-banned, Spammer-noted, and human-vomited appeals",
+    it "refuses restricted approval of human-banned, Spammer-noted, human-vomited, spam-marked, and self appeals",
        :aggregate_failures do
-      bot = grant_bot(%w[approve])
+      bot = grant_bot(%w[approve reject])
       headers = v1_headers.merge("api-key" => create(:api_secret, user: bot).secret)
 
       human_banned = create(:user, :suspended)
@@ -144,14 +148,45 @@ RSpec.describe "Api::V1::FlagAppeals" do
       other_article = create(:article, user: confirmed_article_vomit_appeal.user)
       create(:reaction, category: "vomit", status: "confirmed", reactable: other_article, user: mascot)
 
-      [human_ban_appeal, spammer_noted_appeal, human_vomit_appeal,
-       confirmed_article_vomit_appeal].each do |blocked_appeal|
+      human_article_vomit_appeal = create_auto_flagged_appeal
+      human_flagged_article = create(:article, user: human_article_vomit_appeal.user)
+      create(:reaction, category: "vomit", status: "valid", reactable: human_flagged_article,
+                        user: create(:user, :trusted))
+
+      spam_marked_article_owner = create(:user)
+      spam_marked_article = create(:article, user: spam_marked_article_owner, published: false,
+                                             automod_label: "clear_and_obvious_spam", marked_as_spam_at: Time.current)
+      AuditLog.create!(
+        user_id: mascot.id,
+        category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY,
+        slug: "automatic_suspended",
+        data: { "target_user_id" => spam_marked_article_owner.id,
+                "unpublished_article_ids" => [spam_marked_article.id] },
+      )
+      spam_marked_article_appeal = create(:flag_appeal, user: spam_marked_article_owner,
+                                                        appealable: spam_marked_article)
+
+      spam_marked_user_appeal = create_auto_flagged_appeal
+      create(:article, user: spam_marked_user_appeal.user, published: false, marked_as_spam_at: Time.current)
+
+      own_flagged_article = create(:article, user: bot, automod_label: "clear_and_obvious_spam")
+      self_appeal = create(:flag_appeal, user: bot, appealable: own_flagged_article)
+
+      [human_ban_appeal, spammer_noted_appeal, human_vomit_appeal, confirmed_article_vomit_appeal,
+       human_article_vomit_appeal, spam_marked_article_appeal, spam_marked_user_appeal,
+       self_appeal].each do |blocked_appeal|
         patch api_flag_appeal_path(blocked_appeal), params: { resolution: "approve" }.to_json, headers: headers
         expect(response).to have_http_status(:unprocessable_entity)
         expect(blocked_appeal.reload.open?).to be(true)
       end
 
-      patch api_flag_appeal_path(auto_appeal), params: { resolution: "reject" }.to_json, headers: headers
+      patch api_flag_appeal_path(self_appeal), params: { resolution: "reject" }.to_json, headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(self_appeal.reload.open?).to be(true)
+
+      approve_only_bot = grant_bot(%w[approve])
+      approve_only_headers = v1_headers.merge("api-key" => create(:api_secret, user: approve_only_bot).secret)
+      patch api_flag_appeal_path(auto_appeal), params: { resolution: "reject" }.to_json, headers: approve_only_headers
       expect(response).to have_http_status(:unauthorized)
 
       admin = create(:user, :admin)

@@ -41,20 +41,35 @@ module Appeals
     end
 
     def self.target_auto_approvable?(appeal, target:, user:)
+      return false unless target_owned_by_user?(target, user)
+
       case target
       when User
         user.spam? || user.suspended? || mascot_flagged?(user)
       when Article
-        return false if !target.published? && automatically_unpublished_article_ids(appeal).exclude?(target.id)
-
-        user.spam? || user.suspended? ||
-          FLAGGED_AUTOMOD_LABELS.include?(target.automod_label) ||
-          mascot_flagged?(target)
+        article_auto_approvable?(appeal, target: target, user: user)
       when Comment
         user.spam? || user.suspended? || mascot_flagged?(target)
       else
         false
       end
+    end
+
+    def self.target_owned_by_user?(target, user)
+      case target
+      when User then target.id == user.id
+      when Article, Comment then target.user_id == user.id
+      else false
+      end
+    end
+
+    def self.article_auto_approvable?(appeal, target:, user:)
+      return false if target.marked_as_spam_at.present?
+      return false if !target.published? && automatically_unpublished_article_ids(appeal).exclude?(target.id)
+
+      user.spam? || user.suspended? ||
+        FLAGGED_AUTOMOD_LABELS.include?(target.automod_label) ||
+        mascot_flagged?(target)
     end
 
     def self.moderator_flagged?(reactable)

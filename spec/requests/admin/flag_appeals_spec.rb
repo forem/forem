@@ -148,6 +148,14 @@ RSpec.describe "Admin::FlagAppeals" do
         end.not_to change(AuditLog, :count)
         expect(flash[:alert]).to eq(I18n.t("admin.flag_appeals_controller.restricted_refused"))
         expect(human_ban_appeal.reload.open?).to be true
+
+        own_article = create(:article, user: approve_bot, automod_label: "clear_and_obvious_spam")
+        self_appeal = create(:flag_appeal, user: approve_bot, appealable: own_article)
+        expect do
+          patch admin_flag_appeal_path(self_appeal), params: { resolution: "approve" }
+        end.not_to change(AuditLog, :count)
+        expect(flash[:alert]).to eq(I18n.t("admin.flag_appeals_controller.restricted_refused"))
+        expect(self_appeal.reload.open?).to be true
       ensure
         Audit::Subscribe.forget(:moderator)
       end

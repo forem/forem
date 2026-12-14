@@ -337,18 +337,44 @@ RSpec.describe "/admin/moderation/reports" do
       expect { post create_note_admin_reports_path }.to raise_error(Pundit::NotAuthorizedError)
     end
 
-    it "allows save_status on abuse reports and refuses non-abuse reports", :aggregate_failures do
+    it "allows save_status on abuse reports, audits with admin slug, rate-limits, and refuses invalid/self targets",
+       :aggregate_failures do
       ordinary = create(:user)
       report = create(:feedback_message, :abuse_report, reported: ordinary, offender: ordinary, status: "Open")
-      post save_status_admin_reports_path, params: { id: report.id, status: "Resolved" }
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to eq("outcome" => "Success")
-      expect(report.reload.status).to eq("Resolved")
+      second_report = create(:feedback_message, :abuse_report, reported: ordinary, offender: ordinary, status: "Open")
+      self_report = create(:feedback_message, :abuse_report, reported: restricted_bot, offender: restricted_bot,
+                                                             status: "Open")
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      allow(Settings::RateLimit).to receive(:api_feedback_message_resolution).and_return(1)
 
-      bug_report = create(:feedback_message, feedback_type: "bug-reports", category: "bug", status: "Open")
-      post save_status_admin_reports_path, params: { id: bug_report.id, status: "Resolved" }
-      expect(response.parsed_body).not_to eq("outcome" => "Success")
-      expect(bug_report.reload.status).to eq("Open")
+      Audit::Subscribe.listen(:moderator)
+      begin
+        expect do
+          post save_status_admin_reports_path, params: { id: report.id, status: "Resolved" }
+        end.to change { AuditLog.where(user_id: restricted_bot.id, slug: "admin_feedback_message_resolve").count }.by(1)
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq("outcome" => "Success")
+        expect(report.reload.status).to eq("Resolved")
+
+        bug_report = create(:feedback_message, feedback_type: "bug-reports", category: "bug", status: "Open")
+        post save_status_admin_reports_path, params: { id: bug_report.id, status: "Resolved" }
+        expect(response.parsed_body).not_to eq("outcome" => "Success")
+        expect(bug_report.reload.status).to eq("Open")
+
+        post save_status_admin_reports_path, params: { id: self_report.id, status: "Invalid" }
+        expect(response.parsed_body).not_to eq("outcome" => "Success")
+        expect(self_report.reload.status).to eq("Open")
+
+        expect do
+          post save_status_admin_reports_path, params: { id: [report.id, second_report.id], status: "Resolved" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+
+        post save_status_admin_reports_path, params: { id: second_report.id, status: "Resolved" }
+        expect(response).to have_http_status(:too_many_requests)
+        expect(second_report.reload.status).to eq("Open")
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
     end
   end
 end
