@@ -171,6 +171,12 @@ class Article < ApplicationRecord
     fullscreen_embed: 2
   }
 
+  # Feed cards only render processed_html for status (quickie) posts; avoid detoasting
+  # full_post/fullscreen_embed HTML payloads on every feed query while preserving the attribute.
+  STATUS_PROCESSED_HTML_SELECT = Arel.sql(
+    "CASE WHEN articles.type_of = #{type_ofs[:status]} THEN articles.processed_html END AS processed_html",
+  )
+
   enum :automod_label, {
     no_moderation_label: 0,
     clear_and_obvious_spam: 1,
@@ -658,7 +664,7 @@ class Article < ApplicationRecord
            :video_thumbnail_url, :video_closed_caption_track_url,
            :experience_level_rating, :experience_level_rating_distribution, :cached_user, :cached_organization,
            :published_at, :crossposted_at, :description, :reading_time, :video_duration_in_seconds, :score,
-           :last_comment_at, :main_image_height, :type_of, :edited_at, :processed_html, :subforem_id,
+           :last_comment_at, :main_image_height, :type_of, :edited_at, STATUS_PROCESSED_HTML_SELECT, :subforem_id,
            :favorited_by_user_id, :ai_disclosure_level)
   }
 
