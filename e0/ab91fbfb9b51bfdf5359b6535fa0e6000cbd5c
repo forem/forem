@@ -1,0 +1,16 @@
+app/controllers/organization_directory_controller.rb
+  h_f968154a99632d 3-4,16-18,20,23,28-29,31,35-36,75-123,130,132-136,138
+spec/requests/organization_directory_spec.rb
+  h_f968154a99632d 250-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0ab91fbfb9b51bfdf5359b6535fa0e6000cbd5c",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
