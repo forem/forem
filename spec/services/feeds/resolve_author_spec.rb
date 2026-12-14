@@ -26,56 +26,26 @@ RSpec.describe Feeds::ResolveAuthor do
         build(:feed_source, user: feed_owner, organization: organization)
       end
 
-      it "returns the matched org member by email" do
-        org_member = create(:user, email: "alice@example.com")
-        create(:organization_membership, user: org_member, organization: organization)
-        item = item_with_author("alice@example.com")
+      it "resolves authors by email or name among active org members only", :aggregate_failures do
+        alice = create(:user, name: "Alice Johnson", email: "alice@example.com")
+        bob = create(:user, name: "Bob Smith", email: "bob@example.com")
+        create(:organization_membership, user: alice, organization: organization)
+        create(:organization_membership, user: bob, organization: organization)
+        create(:user, name: "Olivia Outsider", email: "outsider@example.com")
 
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(org_member)
-      end
+        resolve = ->(author) { described_class.call(item_with_author(author), feed_source) }
 
-      it "extracts email from 'Name <email>' format for org members" do
-        org_member = create(:user, email: "bob@example.com")
-        create(:organization_membership, user: org_member, organization: organization)
-        item = item_with_author("Bob Smith <bob@example.com>")
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(org_member)
-      end
-
-      it "returns the matched org member by name" do
-        org_member = create(:user, name: "Alice Johnson")
-        create(:organization_membership, user: org_member, organization: organization)
-        item = item_with_author("Alice Johnson")
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(org_member)
-      end
-
-      it "strips email and matches org member by name" do
-        org_member = create(:user, name: "Bob Smith")
-        create(:organization_membership, user: org_member, organization: organization)
-        item = item_with_author("Bob Smith <unknown@example.org>")
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(org_member)
-      end
-
-      it "does not match a user outside the organization by name" do
-        _outsider = create(:user, name: "Alice Johnson", email: "alice@example.com")
-        item = item_with_author("Alice Johnson")
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
-
-      it "does not match by email for non-org users" do
-        _outsider = create(:user, email: "outsider@example.com")
-        item = item_with_author("outsider@example.com")
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
+        # plain email
+        expect(resolve.call("alice@example.com")).to eq(alice)
+        # email extracted from "Name <email>" when the name matches nobody
+        expect(resolve.call("Robert S. <bob@example.com>")).to eq(bob)
+        # plain name
+        expect(resolve.call("Alice Johnson")).to eq(alice)
+        # unknown email stripped, then matched by name
+        expect(resolve.call("Bob Smith <unknown@example.org>")).to eq(bob)
+        # users outside the organization are never matched by name or email
+        expect(resolve.call("Olivia Outsider")).to eq(feed_owner)
+        expect(resolve.call("outsider@example.com")).to eq(feed_owner)
       end
 
       it "falls back to feed owner when configured default author is no longer an active org member" do
@@ -96,74 +66,36 @@ RSpec.describe Feeds::ResolveAuthor do
         build(:feed_source, user: feed_owner, organization: organization)
       end
 
-      it "does not resolve another organization member by email" do
-        other_member = create(:user, email: "admin@example.com")
+      it "never resolves other members and ignores a stale default author", :aggregate_failures do
+        other_member = create(:user, name: "Org Admin", email: "admin@example.com")
         create(:organization_membership, user: other_member, organization: organization, type_of_user: "admin")
-        item = item_with_author("admin@example.com")
+        stale_author = create(:user)
+        create(:organization_membership, user: stale_author, organization: organization, type_of_user: "member")
 
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
+        expect(described_class.call(item_with_author("admin@example.com"), feed_source)).to eq(feed_owner)
+        expect(described_class.call(item_with_author("Org Admin"), feed_source)).to eq(feed_owner)
 
-      it "does not resolve another organization member by name" do
-        other_member = create(:user, name: "Org Admin")
-        create(:organization_membership, user: other_member, organization: organization, type_of_user: "admin")
-        item = item_with_author("Org Admin")
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
-
-      it "falls back to feed owner when a stale default author is set" do
-        other_member = create(:user)
-        create(:organization_membership, user: other_member, organization: organization, type_of_user: "member")
-        feed_source.author = other_member
-
-        item = item_with_author("Unknown Person")
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
+        feed_source.author = stale_author
+        expect(described_class.call(item_with_author("Unknown Person"), feed_source)).to eq(feed_owner)
       end
     end
 
     context "when feed source has no organization" do
-      it "matches the feed owner by email" do
-        item = item_with_author(feed_owner.email)
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
-
-      it "matches the feed owner by name" do
-        item = item_with_author(feed_owner.name)
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
-
-      it "does not match a different user with the same name" do
-        _other_user = create(:user, name: "Same Name")
+      it "matches only the feed owner and ignores a legacy third-party author", :aggregate_failures do
         feed_owner.update!(name: "Different Name")
-        item = item_with_author("Same Name")
+        other_user = create(:user, name: "Same Name", email: "other@example.com")
 
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
+        resolve = ->(author) { described_class.call(item_with_author(author), feed_source) }
 
-      it "does not match a different user by email" do
-        _other_user = create(:user, email: "other@example.com")
-        item = item_with_author("other@example.com")
+        expect(resolve.call(feed_owner.email)).to eq(feed_owner)
+        expect(resolve.call("Different Name")).to eq(feed_owner)
+        # a different user with a matching name or email is never chosen
+        expect(resolve.call("Same Name")).to eq(feed_owner)
+        expect(resolve.call("other@example.com")).to eq(feed_owner)
 
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
-
-      it "falls back to feed owner even if a legacy source has a third-party author_user_id" do
-        other_user = create(:user)
+        # legacy sources with a third-party author_user_id still fall back to the owner
         feed_source.author = other_user
-        item = item_with_author("Unknown Person")
-
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
+        expect(resolve.call("Unknown Person")).to eq(feed_owner)
       end
 
       it "resolves against preloaded feed_source.user in memory without issuing User SQL queries" do
@@ -198,25 +130,15 @@ RSpec.describe Feeds::ResolveAuthor do
       end
     end
 
-    context "when RSS item has no author" do
-      it "returns feed source effective author" do
-        item = item_with_author(nil)
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
+    context "when RSS item has no usable author" do
+      # Blank authors short-circuit to the fallback without any User lookup,
+      # so no persisted records are needed.
+      let(:feed_owner) { build_stubbed(:user) }
 
-      it "returns feed source effective author for blank author" do
-        item = item_with_author("  ")
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
-      end
-    end
-
-    context "when item does not respond to author" do
-      it "returns feed source effective author" do
-        item = Object.new
-        result = described_class.call(item, feed_source)
-        expect(result).to eq(feed_owner)
+      it "returns feed source effective author for nil, blank, or missing author", :aggregate_failures do
+        expect(described_class.call(item_with_author(nil), feed_source)).to eq(feed_owner)
+        expect(described_class.call(item_with_author("  "), feed_source)).to eq(feed_owner)
+        expect(described_class.call(Object.new, feed_source)).to eq(feed_owner)
       end
     end
 

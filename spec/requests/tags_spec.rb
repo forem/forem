@@ -94,10 +94,16 @@ RSpec.describe "Tags", :proper_status do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "allows super admins" do
+    it "allows super admins and prefills black only for uncolored tags", :aggregate_failures do
+      colored_tag = create(:tag, bg_color_hex: "#0000ff")
       sign_in super_admin
+
       get "/t/#{tag}/edit"
       expect(response.body).to include(I18n.t("views.tags.edit.help"))
+      expect(response.body).to include('name="tag[bg_color_hex]" id="tag_bg_color_hex" value="#000000"')
+
+      get "/t/#{colored_tag}/edit"
+      expect(response.body).to include('name="tag[bg_color_hex]" id="tag_bg_color_hex" value="#0000ff"')
     end
 
     context "when user is a tag moderator" do
@@ -133,10 +139,14 @@ RSpec.describe "Tags", :proper_status do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "allows super admins" do
+    it "allows super admins to persist submitted colors", :aggregate_failures do
       sign_in super_admin
       patch "/tag/#{tag.id}", params: valid_params
       expect(response).to redirect_to("/t/#{tag}/edit")
+
+      patch "/tag/#{tag.id}", params: { tag: { text_color_hex: "", bg_color_hex: "#000000" } }
+      expect(response).to redirect_to("/t/#{tag}/edit")
+      expect(tag.reload.bg_color_hex).to eq("#000000")
     end
 
     context "when user is a tag moderator" do

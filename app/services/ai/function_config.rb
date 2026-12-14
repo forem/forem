@@ -112,7 +112,7 @@ module Ai
 
         case OPTIONS[option_key.to_s]&.provider
         when :gemini, :gemini_decision then Ai::Base::DEFAULT_KEY.present?
-        when :typesafe then Ai::TypeSafe::Client::DEFAULT_KEY.present?
+        when :typesafe then (Ai::Base::OPENROUTER ? Ai::Base::DEFAULT_KEY : Ai::TypeSafe::Client::DEFAULT_KEY).present?
         else false
         end
       end
@@ -128,10 +128,11 @@ module Ai
       end
 
       def missing_key_for(option_key)
-        case OPTIONS[option_key.to_s]&.provider
-        when :gemini, :gemini_decision then "GEMINI_API_KEY"
-        when :typesafe then "TYPESAFE_API_KEY"
-        end
+        provider = OPTIONS[option_key.to_s]&.provider
+        return if provider.nil?
+        return "OPENROUTER_API_KEY" if Ai::Base::OPENROUTER
+
+        provider == :typesafe ? "TYPESAFE_API_KEY" : "GEMINI_API_KEY"
       end
 
       # Keeps only known functions with options they support. "default" entries are

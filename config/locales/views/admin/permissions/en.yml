@@ -20,11 +20,11 @@ en:
           full_access_description: Unrestricted access to all current and future capabilities for this resource.
           restricted_description: Only allow explicitly selected actions below. Ideal for automated workflows and scoped collaborators.
           allowed_capabilities: Allowed capabilities
-          preset_none: Draft-only (clear all)
+          preset_none: Clear all
           preset_all: Select all
           summary_full: "Will grant: Full unrestricted access"
-          summary_restricted_none: "Will grant: Restricted — baseline access only (0 elevated capabilities)"
-          summary_restricted_count: "Will grant: Restricted — %{count} of %{total} elevated capabilities allowed"
+          summary_restricted_none: "Will grant: Restricted — 0 sub-permissions allowed"
+          summary_restricted_count: "Will grant: Restricted — %{count} of %{total} sub-permissions allowed"
         filters:
           all: All team
           super_admin: Super Admins
@@ -64,10 +64,10 @@ en:
           configure: Configure
           edit: Edit permissions
           cancel: Cancel
-          drafts_only: Baseline only (no elevated actions)
+          drafts_only: No sub-permissions selected
           allowed_label: "Allowed:"
-          summary_none: "0 of %{total} elevated capabilities selected (baseline only)"
-          summary_count: "%{count} of %{total} elevated capabilities selected"
+          summary_none: "0 of %{total} sub-permissions selected"
+          summary_count: "%{count} of %{total} sub-permissions selected"
           access_mode_legend: Access mode
           full_access_hint: Grants all current and future %{resource} capabilities.
           restricted_hint_short: Restricts this grant to only the capabilities checked below.

@@ -53,6 +53,9 @@ on:
       - '.gitpod.yml'
       - '.env_sample'
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -68,20 +71,23 @@ jobs:
         run: |
           curl https://cli-assets.heroku.com/install.sh | sh 
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       
-      - uses: akhileshns/heroku-deploy@v3.15.15
+      - uses: akhileshns/heroku-deploy@1b080913896a5d6d44a18e9e208f8eb1fee9b0f7 # v3.15.15
         with:
           heroku_api_key: ${{ secrets.HEROKU_API_KEY }}
           heroku_app_name: ${{ secrets.HEROKU_APP_NAME }}
           heroku_email: ${{ secrets.HEROKU_EMAIL }}
       
-      - uses: honeybadger-io/github-notify-deploy-action@v1
+      - uses: honeybadger-io/github-notify-deploy-action@6c1f2e7d10bad73c5925f5cd8524da1107f9882d # v1.1.0
         with:
           api_key: ${{ secrets.HONEYBADGER_API_KEY_RUBY }}
         if: matrix.environment == 'production'
       
-      - uses: honeybadger-io/github-notify-deploy-action@v1
+      - uses: honeybadger-io/github-notify-deploy-action@6c1f2e7d10bad73c5925f5cd8524da1107f9882d # v1.1.0
         with:
           api_key: ${{ secrets.HONEYBADGER_API_KEY_JAVASCRIPT }}
         if: matrix.environment == 'production'

@@ -120,6 +120,45 @@ RSpec.describe AgentSession do
       expect(session.redactions).to eq([{ "type" => "x", "count" => 1 }])
       expect(session.slices).to eq([{ "name" => "slice", "indices" => [0] }])
     end
+
+    it "returns clean inputs untouched without allocating replacement containers", :aggregate_failures do
+      clean_payload = {
+        "messages" => [
+          { "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Hello" }] },
+        ],
+        "metadata" => { "total_messages" => 1, "active" => true, "extra" => nil }
+      }
+
+      result = described_class.strip_null_bytes(clean_payload)
+
+      expect(result).to equal(clean_payload)
+      expect(result["messages"]).to equal(clean_payload["messages"])
+      expect(result["metadata"]).to equal(clean_payload["metadata"])
+    end
+
+    it "strips deeply nested null bytes without mutating clean sibling branches or original inputs",
+       :aggregate_failures do
+      clean_sibling = { "text" => "untouched" }
+      original = {
+        "first" => clean_sibling,
+        "items" => [clean_sibling, "bad\u0000value", { "k\u0000" => "v\u0000", "ok" => 42 }],
+        "dup" => "old",
+        "dup\u0000" => "new"
+      }
+
+      result = described_class.strip_null_bytes(original)
+
+      expect(result).not_to equal(original)
+      expect(result["first"]).to equal(clean_sibling)
+      expect(result["items"][0]).to equal(clean_sibling)
+      expect(result["items"][1]).to eq("badvalue")
+      expect(result["items"][2]).to eq("k" => "v", "ok" => 42)
+      expect(result["dup"]).to eq("new")
+      expect(result.keys).to eq(%w[first items dup])
+      # Original input remains unmutated
+      expect(original["items"][1]).to eq("bad\u0000value")
+      expect(original).to have_key("dup\u0000")
+    end
   end
 
   describe "associations" do

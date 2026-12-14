@@ -180,6 +180,7 @@ RSpec.describe "api/v1/billboards" do
 
         ### Integration Guidance:
         - Allows changing placement area, geolocations, target segments, or text copy.
+        - A draft audience segment ID is rejected; the previous audience is preserved.
         - Updating an active billboard takes effect instantly in the layout delivery cache.
 
         ### Restricted Billboard admins:
@@ -239,6 +240,15 @@ RSpec.describe "api/v1/billboards" do
         response(404, "not found") do
           let(:"api-key") { api_secret.secret }
           let(:id) { 10_000 }
+          add_examples
+
+          run_test!
+        end
+
+        response(422, "audience segment unavailable") do
+          let(:"api-key") { api_secret.secret }
+          let(:id) { create(:billboard).id }
+          let(:billboard) { { audience_segment_id: create(:audience_segment, review_state: :draft).id } }
           add_examples
 
           run_test!
@@ -311,7 +321,7 @@ RSpec.describe "api/v1/billboards" do
       post "Preview a billboard" do
         tags "billboards"
         description(<<-DESCRIBE.strip)
-        Render a billboard's Markdown/HTML copy into `processed_html` and `minimized_processed_html` without saving it.
+        Preview a draft or supply its id to override a stored billboard in memory. Returns the full billboard HTML along with stylesheet URLs. Preview links omit the persisted `?bb=<id>` query parameter, and `rendered_html` preserves draft scripts so consumers should render it inside a sandboxed iframe.
         DESCRIBE
         operationId "previewBillboard"
         produces "application/json"
@@ -322,6 +332,17 @@ RSpec.describe "api/v1/billboards" do
                   schema: {
                     type: :object,
                     properties: {
+                      id: { type: :integer },
+                      organization_id: { type: :integer },
+                      page_id: { type: :integer },
+                      template: { type: :string },
+                      type_of: { type: :string },
+                      custom_display_label: { type: :string },
+                      color: { type: :string },
+                      isolate_content: { type: :boolean },
+                      special_behavior: { type: :string },
+                      dismissal_sku: { type: :string },
+                      browser_context: { type: :string },
                       body_markdown: { type: :string, description: "The text (in markdown or raw HTML) of the ad" },
                       minimized_body_markdown: {
                         type: :string, nullable: true, description: "Optional minimized markdown copy"
@@ -341,9 +362,13 @@ RSpec.describe "api/v1/billboards" do
         response(200, "successful") do
           let(:"api-key") { api_secret.secret }
           schema type: :object,
+                 required: %w[processed_html minimized_processed_html rendered_html stylesheet_urls],
                  properties: {
-                   processed_html: { type: :string, nullable: true },
-                   minimized_processed_html: { type: :string, nullable: true }
+                   rendered_html: { type: :string },
+                   processed_html: { type: :string },
+                   minimized_processed_html: { type: :string, nullable: true },
+                   stylesheet_urls: { type: :array, items: { type: :string, format: :uri },
+                                      description: "Stylesheets for rendered billboard HTML" }
                  }
           add_examples
 
@@ -353,6 +378,13 @@ RSpec.describe "api/v1/billboards" do
         response "401", "unauthorized" do
           let(:"api-key") { "invalid" }
           add_examples
+
+          run_test!
+        end
+
+        response "404", "billboard not found" do
+          let(:"api-key") { api_secret.secret }
+          let(:billboard) { { id: -1 } }
 
           run_test!
         end

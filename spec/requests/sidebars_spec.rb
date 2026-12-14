@@ -499,6 +499,31 @@ RSpec.describe "Sidebars" do
         expect(more_link.text).to include(I18n.t("views.main.side.events.view_all"))
       end
 
+      it "drops event image previews when more than 5 elevated events exist", :aggregate_failures do
+        elevated_upcoming_event.update!(
+          cover_image: Rack::Test::UploadedFile.new(
+            Rails.root.join("spec/fixtures/files/800x600.png"),
+            "image/png",
+          ),
+        )
+        5.times do |i|
+          create(
+            :event,
+            title: "Elevated Event #{i + 2}",
+            elevated: true,
+            published: true,
+            start_time: (i + 2).hours.from_now,
+            end_time: (i + 3).hours.from_now,
+          )
+        end
+
+        get "/sidebars/home"
+
+        doc = Nokogiri::HTML.fragment(response.body)
+        expect(doc.css("#upcoming-events .sidebar-event-item").size).to eq(5)
+        expect(doc.at_css("#upcoming-events .sidebar-event-item__cover")).to be_nil
+      end
+
       it "lists selected events chronologically, soonest first, regardless of priority_elevation",
          :aggregate_failures do
         create(

@@ -1,0 +1,9 @@
+<%= render partial: "organization_directory/card", collection: @organizations, as: :org %>
+<% if @continuation %>
+  <% filters = { q: @query.presence, category: @category, status: (@status unless @status == "all") }.compact %>
+  <li class="org-dir-continuation">
+    <org-directory-more data-src="<%= organization_directory_path(**filters, continuation: @continuation, mode: "cards") %>">
+      <%= link_to t("directory.next_page"), organization_directory_path(**filters, continuation: @continuation), class: "crayons-link" %>
+    </org-directory-more>
+  </li>
+<% end %>

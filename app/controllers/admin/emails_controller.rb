@@ -1,5 +1,7 @@
 module Admin
   class EmailsController < Admin::ApplicationController
+    include AudienceSegmentSelection
+
     layout "admin"
 
     INDEX_COLUMNS = %i[
@@ -8,6 +10,8 @@ module Admin
     ].freeze
 
     before_action :ensure_no_customerio_cutover, only: %i[new edit create update]
+    before_action(only: :new) { check_requested_audience(params[:audience_segment_id]) }
+    before_action(only: %i[create update]) { check_requested_audience(email_params[:audience_segment_id]) }
 
     def index
       @emails = Email.select(*INDEX_COLUMNS).order(id: :desc)
@@ -74,7 +78,7 @@ module Admin
     private
 
     def load_form_dependencies
-      @audience_segments = AudienceSegment.with_cached_user_counts
+      @audience_segments = AudienceSegment.targetable.with_cached_user_counts
       @user_queries = UserQuery.active.select(:id, :name).order(:name).load
       @events = Event.select(:id, :title, :start_time).order(start_time: :desc).load
     end

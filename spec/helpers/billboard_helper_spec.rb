@@ -52,6 +52,35 @@ describe BillboardHelper do
     end
   end
 
+  describe "#billboard_audience_options" do
+    let!(:automatic) { create(:audience_segment, type_of: :trusted) }
+
+    it "groups automatic and approved options and tolerates nil approved_options", :aggregate_failures do
+      billboard = build(:billboard)
+      html = helper.billboard_audience_options(billboard, [["Workshop (3 members)", 99]])
+      doc = Nokogiri::HTML.fragment(html)
+
+      expect(doc.at_css("optgroup[label='Automatic segments'] option[value='#{automatic.id}']")).to be_present
+      expect(doc.at_css("optgroup#approved-audience-options option[value='99']")&.text).to eq("Workshop (3 members)")
+
+      without_approved = Nokogiri::HTML.fragment(helper.billboard_audience_options(billboard, nil))
+      expect(without_approved.at_css("optgroup#approved-audience-options")).to be_nil
+      expect(without_approved.at_css("option[value='#{automatic.id}']")).to be_present
+    end
+
+    it "prepends an unavailable selected option when the billboard references a deleted segment" do
+      deleted = create(:audience_segment)
+      billboard = create(:billboard, audience_segment: deleted, published: false)
+      deleted.destroy!
+      billboard.reload
+
+      doc = Nokogiri::HTML.fragment(helper.billboard_audience_options(billboard, []))
+      selected = doc.at_css("option[selected]")
+      expect(selected["value"]).to eq(deleted.id.to_s)
+      expect(selected.text).to eq(I18n.t("models.audience_segment.unavailable_for_targeting"))
+    end
+  end
+
   describe "#billboard_async_path" do
     let(:article) { create(:article) }
     let(:article_path) do

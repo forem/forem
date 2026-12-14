@@ -128,6 +128,7 @@ class StoriesController < ApplicationController
     elsif FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) &&
         (@org_page = @organization.pages.non_embed_html.find_by(slug: "#{@organization.slug}/#{params[:slug]}"))
       params[:page_suffix] = params[:slug]
+      request.env["forem.custom_domain_page_suffix"] = params[:slug]
       handle_organization_index
       return if performed?
       render "stories/index"
@@ -683,6 +684,7 @@ class StoriesController < ApplicationController
     set_article_json_ld unless internal_navigation? || user_signed_in?
     @comment = Comment.new(body_markdown: @article&.comment_template)
     @context_note = resolve_article_context_note(@article)
+    @article_notices = resolve_article_notices(@article)
   end
 
   def redirect_to_preview
@@ -1185,6 +1187,12 @@ class StoriesController < ApplicationController
     end
 
     article.context_notes.first
+  end
+
+  def resolve_article_notices(article)
+    return [] unless article.published? && !article.scheduled? && article.article_notices_count.positive?
+
+    article.article_notices.display_order.includes(:owner).to_a
   end
 
   def resolve_author_is_spam(article)

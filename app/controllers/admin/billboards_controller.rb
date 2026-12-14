@@ -1,6 +1,10 @@
 module Admin
   class BillboardsController < Admin::ApplicationController
+    include BillboardPreview
+
     layout "admin"
+
+    before_action :check_audience_selection, only: %i[create update]
 
     INDEX_COLUMNS = %i[
       id name placement_area display_to type_of published approved priority weight
@@ -12,6 +16,9 @@ module Admin
     EVENT_COLUMNS = %i[id display_ad_id user_id category created_at].freeze
     RECENT_EVENTS_WINDOW = 30.days
     CAMPAIGN_FILTER_LIMIT = 200
+    AUDIENCE_OPTION_LIMIT = 25
+    MAX_AUDIENCE_FILTER_LENGTH = 255
+    VALID_SEGMENT_ID_RANGE = (1...(2**63))
 
     SORT_CLAUSES = {
       "newest" => { id: :desc },
@@ -44,17 +51,19 @@ module Admin
                            Billboards::AdminAnalytics.campaign_rollups([@campaign.id], now: @now)[@campaign.id] ||
                              Billboards::AdminAnalytics::EMPTY_ROLLUP
                          end
-      @events = @billboard.billboard_events
-        .select(*EVENT_COLUMNS)
-        .where("created_at >= ?", RECENT_EVENTS_WINDOW.ago)
-        .where.not(user_id: nil)
-        .where.not(category: "impression")
-        .order(created_at: :desc)
-        .limit(25)
-        .to_a
-      ActiveRecord::Associations::Preloader.new(
-        records: @events, associations: :user, scope: User.select(:id, :username),
-      ).call
+
+      # Even with LIMIT 25, PostgreSQL can scan a month's impressions before sorting.
+      load_recent_events if params[:mode] == "events"
+    end
+
+    def preview
+      existing_csp = response.headers["Content-Security-Policy"].presence
+      directives = [existing_csp, "sandbox allow-scripts"]
+      directives << "frame-ancestors 'self'" unless existing_csp&.include?("frame-ancestors")
+      response.headers["Content-Security-Policy"] = directives.compact.join("; ")
+      render(**billboard_preview_partial(build_billboard_preview(current_user)))
+    rescue ContentRenderer::ContentParsingError, Billboards::BuildPreview::InvalidAttributesError => e
+      render plain: ErrorMessages::Clean.call(e.message), status: :unprocessable_entity
     end
 
     def new
@@ -62,12 +71,20 @@ module Admin
       if params[:billboard_campaign_id].to_s.match?(/\A[1-9]\d*\z/)
         @billboard.billboard_campaign_id = params[:billboard_campaign_id].to_i
       end
-      load_campaigns_for_select
+      load_form_options
     end
 
     def edit
       @billboard = Billboard.find(params[:id])
-      load_campaigns_for_select
+      load_form_options
+    end
+
+    def audience_options
+      prefix = ActiveRecord::Base.sanitize_sql_like(params[:filter].to_s.strip.first(MAX_AUDIENCE_FILTER_LENGTH))
+      choices = approved_audience_options.where("name ILIKE ?", "#{prefix}%").limit(AUDIENCE_OPTION_LIMIT)
+      response.headers["Cache-Control"] = "no-store"
+      response.headers["Surrogate-Control"] = "no-store"
+      render json: approved_audience_labels(choices.pluck(:name, :id, :members_count))
     end
 
     def create
@@ -80,7 +97,7 @@ module Admin
         @billboard.save if missing.empty?
       end
       if missing.any?
-        load_campaigns_for_select
+        load_form_options
         return render_missing_sub_permissions(:new, missing)
       end
 
@@ -88,7 +105,7 @@ module Admin
         flash[:success] = I18n.t("admin.billboards_controller.created")
         redirect_to edit_admin_billboard_path(@billboard.id)
       else
-        load_campaigns_for_select
+        load_form_options
         flash[:danger] = @billboard.errors_as_sentence
         render :new
       end
@@ -105,7 +122,7 @@ module Admin
         saved = @billboard.save if missing.empty?
       end
       if missing.any?
-        load_campaigns_for_select
+        load_form_options
         return render_missing_sub_permissions(:edit, missing)
       end
 
@@ -113,7 +130,7 @@ module Admin
         flash[:success] = I18n.t("admin.billboards_controller.updated")
         redirect_to edit_admin_billboard_path(params[:id])
       else
-        load_campaigns_for_select
+        load_form_options
         flash[:danger] = @billboard.errors_as_sentence
         render :edit
       end
@@ -140,6 +157,23 @@ module Admin
     end
 
     private
+
+    def load_recent_events
+      @events = @billboard.billboard_events
+        .select(*EVENT_COLUMNS)
+        .where("created_at >= ?", RECENT_EVENTS_WINDOW.ago)
+        .where.not(user_id: nil)
+        .where.not(category: "impression")
+        .order(created_at: :desc)
+        .limit(25)
+        .to_a
+      ActiveRecord::Associations::Preloader.new(
+        records: @events, associations: :user, scope: User.select(:id, :username),
+      ).call
+    rescue ActiveRecord::QueryCanceled
+      Rails.logger.warn("Admin::BillboardsController#show recent engagements query canceled")
+      @events_timed_out = true
+    end
 
     def apply_filters(scope, now:)
       scope = apply_search_filter(scope)
@@ -265,8 +299,45 @@ module Admin
       ).call
     end
 
-    def load_campaigns_for_select
+    def load_form_options
       @campaigns_for_select = load_campaigns_list(selected_id: @billboard&.billboard_campaign_id)
+      choices = approved_audience_options.limit(AUDIENCE_OPTION_LIMIT + 1).pluck(:name, :id, :members_count)
+      @more_approved_options = choices.size > AUDIENCE_OPTION_LIMIT
+      choices.pop if @more_approved_options
+      segment = @billboard.audience_segment
+      if segment&.approved? && choices.none? { |_name, id, _count| id == segment.id }
+        choices.unshift([segment.name, segment.id, segment.members_count])
+      end
+
+      @approved_options = approved_audience_labels(choices)
+    end
+
+    def approved_audience_labels(choices)
+      choices.map do |name, id, count|
+        size = helpers.number_with_delimiter(count)
+        [I18n.t("views.admin.billboards.audience.option", name: name, count: count, size: size), id]
+      end
+    end
+
+    def approved_audience_options
+      AudienceSegment.manual.approved.order(Arel.sql("LOWER(name)"), :id)
+    end
+
+    def check_audience_selection
+      return unless params.key?(:audience_segment_id)
+
+      id = params[:audience_segment_id]
+      return if id == ""
+
+      selectable = AudienceSegment.not_manual.or(AudienceSegment.manual.approved)
+      if (id.is_a?(String) || id.is_a?(Integer)) &&
+          id.to_s.match?(/\A[1-9]\d*\z/) &&
+          VALID_SEGMENT_ID_RANGE.cover?(id.to_i) &&
+          selectable.exists?(id.to_i)
+        return
+      end
+
+      render plain: I18n.t("models.audience_segment.unavailable_for_targeting"), status: :unprocessable_entity
     end
 
     def load_campaigns_list(selected_id: nil)

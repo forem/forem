@@ -70,6 +70,8 @@ class UserPolicy < ApplicationPolicy
     edit? && !user.spam_or_suspended?
   end
 
+  alias cancel_email_change? update?
+
   alias destroy? edit?
 
   alias confirm_destroy? edit?

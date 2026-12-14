@@ -134,6 +134,20 @@ RSpec.describe "Admin::EventPages" do
       expect(embed_page.body_html).to include("Updated Agenda")
     end
 
+    it "edits only this event's embeds and returns the full event embed URL", :aggregate_failures do
+      create(:page, event: event, slug: event.page_slug_for("schedule"))
+      page = create(:page, event: event, template: "embed_html", body_markdown: nil,
+                           slug: event.embed_page_slug_for("agenda"), body_html: "<p>Agenda</p>")
+      get edit_admin_event_page_path(event, page)
+      html = Nokogiri::HTML(response.body)
+      expect(html.css("#files a").pluck("href")).to eq([edit_admin_event_page_path(event, page)])
+      expect(html.at_css("#event-embed-html-editor")["data-preview-url"]).to eq(preview_admin_event_pages_path(event))
+
+      patch admin_event_page_path(event, page), as: :json, params: { page: { slug_suffix: "updated" } }
+      expect(response.parsed_body["embed_url"]).to eq(URL.url("/#{event.embed_page_slug_for('updated')}"))
+      expect(response.parsed_body["edit_path"]).to eq(edit_admin_event_page_path(event, page))
+    end
+
     it "rejects invalid slug suffixes on markdown and embed pages" do
       expect do
         post admin_event_pages_path(event), params: {

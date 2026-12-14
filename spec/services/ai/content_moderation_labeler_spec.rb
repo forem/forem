@@ -450,11 +450,6 @@ RSpec.describe Ai::ContentModerationLabeler, type: :service do
         allow(jev_client).to receive(:evaluate).and_raise(Ai::TypeSafe::Client::Error, "overloaded")
       end
 
-      it "falls back to the safe default when Gemini API key is not present" do
-        stub_const("Ai::Base::DEFAULT_KEY", nil)
-        expect(described_class.new(article).evaluate).to eq(label: "no_moderation_label", compellingness_score: 0.0)
-      end
-
       it "falls back to Gemini when Gemini API key is configured" do
         stub_const("Ai::Base::DEFAULT_KEY", "dummy_gemini_key")
         allow(ai_client).to receive(:call)

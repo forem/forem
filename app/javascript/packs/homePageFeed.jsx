@@ -8,37 +8,19 @@ import { createRootFragment } from '../shared/preact/preact-root-fragment';
 import { getUserDataAndCsrfTokenSafely } from '@utilities/getUserDataAndCsrfToken';
 import { NoResults } from '../shared/components/NoResults';
 
-/**
- * Sends analytics about the featured article.
- *
- * @param {number} articleId
- */
-function sendFeaturedArticleGoogleAnalytics(articleId) {
-  (function logFeaturedArticleImpressionGA() {
-    if (!window.ga || !ga.create) {
-      setTimeout(logFeaturedArticleImpressionGA, 20);
-      return;
-    }
-
-    ga(
-      'send',
-      'event',
-      'view',
-      'featured-feed-impression',
-      `articles-${articleId}`,
-      null,
-    );
-  })();
-}
-
 function sendFeaturedArticleAnalyticsGA4(articleId) {
+  let attempts = 0;
   (function logFeaturedArticleImpressionGA4() {
     if (!window.gtag) {
+      if (attempts >= 100) {
+        return;
+      }
+      attempts += 1;
       setTimeout(logFeaturedArticleImpressionGA4, 20);
       return;
     }
 
-    gtag('event', 'featured-feed-impression', {
+    window.gtag('event', 'featured-feed-impression', {
       event_category: 'view',
       event_label: `articles-${articleId}`,
     });
@@ -61,7 +43,6 @@ function feedConstruct(
   const isRoot = document.body.dataset.isRootSubforem === 'true';
 
   if (imageItem) {
-    sendFeaturedArticleGoogleAnalytics(imageItem.id);
     sendFeaturedArticleAnalyticsGA4(imageItem.id);
   }
 

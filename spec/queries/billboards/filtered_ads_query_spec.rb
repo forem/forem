@@ -141,6 +141,22 @@ RSpec.describe Billboards::FilteredAdsQuery, type: :query do
       filtered = filter_billboards user_signed_in: false
       expect(filtered).to contain_exactly(no_targets)
     end
+
+    it "only serves a reviewed manual audience to its members, on both query paths" do
+      segment = create(:audience_segment, review_state: :draft)
+      segment.segmented_users.create!(user: in_segment)
+      reviewed = create_billboard
+      reviewed.update_column(:audience_segment_id, segment.id)
+
+      query = ->(user) { filter_billboards(user_signed_in: true, user_id: user.id).to_a }
+      expect(query.call(in_segment)).not_to include(reviewed)
+      expect(filter_billboards(user_signed_in: true, user_id: in_segment)).not_to include(reviewed)
+
+      segment.approve!(review_token: segment.reload.review_token)
+      expect(query.call(in_segment)).to include(reviewed)
+      expect(query.call(not_in_segment)).not_to include(reviewed)
+      expect(filter_billboards(user_signed_in: true, user_id: in_segment)).to include(reviewed)
+    end
   end
 
   context "when the placement area is fully cached" do

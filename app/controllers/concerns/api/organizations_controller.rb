@@ -49,13 +49,15 @@ module Api
       num = [per_page, per_page_max].min
       page = params[:page] || 1
 
-      @articles = @organization.articles.published.from_subforem
+      articles = @organization.articles.published.from_subforem
         .select(ARTICLES_FOR_SERIALIZATION)
-        .includes(:user)
+        .includes(user: :profile)
         .order(published_at: :desc)
         .page(page)
         .per(num)
-        .decorate
+        .to_a
+      articles.each { |article| article.association(:organization).target = @organization }
+      @articles = ArticleDecorator.decorate_collection(articles)
 
       render "api/v0/articles/index", formats: :json
     end

@@ -22,6 +22,7 @@ class TrendsController < ApplicationController
     skip_authorization
     @trend = Trend.find_by!(slug: params[:slug])
     @articles = Article.published
+      .limited_column_select
       .joins(:trend_memberships)
       .where(trend_memberships: { trend_id: @trend.id })
       .order("trend_memberships.distance ASC, articles.score DESC")

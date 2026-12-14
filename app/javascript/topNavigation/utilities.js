@@ -1,6 +1,9 @@
 /* global isTouchDevice */
 
-function closeHeaderMenu(memberMenu, menuNavButton) {
+export function closeHeaderMenu(memberMenu, menuNavButton) {
+  if (!memberMenu || !menuNavButton) {
+    return;
+  }
   menuNavButton.setAttribute('aria-expanded', 'false');
   memberMenu.classList.remove('desktop', 'showing');
   delete memberMenu.dataset.clicked;
@@ -9,6 +12,7 @@ function closeHeaderMenu(memberMenu, menuNavButton) {
 const firstItem = document.getElementById('first-nav-link');
 
 function openHeaderMenu(memberMenu, menuNavButton) {
+  closeMobileMenu();
   menuNavButton.setAttribute('aria-expanded', 'true');
   memberMenu.classList.add('showing');
 
@@ -107,10 +111,26 @@ export function initializeMemberMenu(memberTopMenu, menuNavButton) {
     });
 }
 
+/**
+ * Closes the mobile hamburger menu if it is currently open.
+ */
+export function closeMobileMenu() {
+  if (document.body.dataset.leftNavState === 'open') {
+    document.body.dataset.leftNavState = 'closed';
+  }
+}
+
 function toggleBurgerMenu() {
   const { leftNavState = 'closed' } = document.body.dataset;
-  document.body.dataset.leftNavState =
-    leftNavState === 'open' ? 'closed' : 'open';
+  const nextState = leftNavState === 'open' ? 'closed' : 'open';
+  if (nextState === 'open') {
+    const memberMenu = document.getElementById('crayons-header__menu');
+    const menuNavButton = document.getElementById('member-menu-button');
+    if (memberMenu?.classList.contains('showing')) {
+      closeHeaderMenu(memberMenu, menuNavButton);
+    }
+  }
+  document.body.dataset.leftNavState = nextState;
 }
 
 /**

@@ -21,7 +21,7 @@ RSpec.describe "AiImageGenerations" do
 
       it "returns json" do
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
         
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -30,7 +30,7 @@ RSpec.describe "AiImageGenerations" do
 
       it "generates an image successfully with valid prompt" do
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -49,7 +49,7 @@ RSpec.describe "AiImageGenerations" do
         # Spy on Ai::ImageGenerator.new
         allow(Ai::ImageGenerator).to receive(:new).and_call_original
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -70,7 +70,7 @@ RSpec.describe "AiImageGenerations" do
         
         allow(Ai::ImageGenerator).to receive(:new).and_call_original
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -94,7 +94,7 @@ RSpec.describe "AiImageGenerations" do
         
         allow(Ai::ImageGenerator).to receive(:new).and_call_original
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -116,7 +116,7 @@ RSpec.describe "AiImageGenerations" do
         
         allow(Ai::ImageGenerator).to receive(:new).and_call_original
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -137,7 +137,7 @@ RSpec.describe "AiImageGenerations" do
         
         allow(Ai::ImageGenerator).to receive(:new).and_call_original
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -158,7 +158,7 @@ RSpec.describe "AiImageGenerations" do
         
         allow(Ai::ImageGenerator).to receive(:new).and_call_original
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -191,7 +191,7 @@ RSpec.describe "AiImageGenerations" do
         
         allow(Ai::ImageGenerator).to receive(:new).and_call_original
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
 
         post "/ai_image_generations", headers: headers, params: valid_params.to_json
@@ -265,7 +265,7 @@ RSpec.describe "AiImageGenerations" do
         sign_in user
         allow(Rails).to receive(:cache).and_return(cache_store)
         allow_any_instance_of(Ai::ImageGenerator).to receive(:generate).and_return(
-          Ai::ImageGenerator::GenerationResult.new(url: image_url, text_response: nil)
+          Ai::ImageGenerator::GenerationResult.new(url: image_url),
         )
       end
 

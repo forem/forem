@@ -181,6 +181,15 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
           # and it should *not* fire for the other_bb
           expect(BillboardEvent.where(billboard_id: other_bb.id).count).to eq(0)
         end
+
+        it "does not use a paired billboard for a draft audience" do
+          draft = create(:audience_segment, review_state: :draft)
+          draft.segmented_users.create!(user: user)
+          paired_bb.update_column(:audience_segment_id, draft.id)
+
+          worker.perform(user.id)
+          expect(DigestMailer).to have_received(:with).with(hash_including(billboards: [bb_1, other_bb]))
+        end
       end
 
       context "with AI summary experiment" do

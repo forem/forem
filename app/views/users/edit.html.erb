@@ -70,6 +70,11 @@
         <div class="crayons-notice crayons-notice--warning mb-6" role="alert">
           <h3 class="mb-2"><%= t("views.settings.email") %></h3>
           <p><%= t("views.settings.finalize_html", email: link_to(@user.unconfirmed_email, "mailto:#{@user.unconfirmed_email}")) %></p>
+          <%= button_to t("views.settings.cancel_email_change"),
+                        cancel_email_change_path,
+                        method: :delete,
+                        class: "c-btn c-btn--secondary mt-3",
+                        form: { onsubmit: "return confirm('#{j t('views.settings.cancel_email_change_confirm', email: @user.unconfirmed_email)}');" } %>
         </div>
       <% end %>
 

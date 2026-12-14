@@ -1,5 +1,34 @@
-import { initializeFiltersModal } from './filtersModal';
 import { INTERACTIVE_ELEMENTS_QUERY } from '@utilities/dropdownUtils';
+import { createAssetBundleLoader } from '@utilities/loadAssetBundle';
+
+const filtersModalBundleLoader = createAssetBundleLoader({
+  metaName: 'admin-users-filters-modal-script',
+  fallbackSrc: '/assets/admin/users/filtersModal.js',
+  dataAttribute: 'adminUsersFiltersModalBundle',
+  getReadyValue: () => window.Forem?.openAdminUsersFiltersModal,
+  errorMessage:
+    'admin/users/filtersModal bundle loaded without registering openAdminUsersFiltersModal',
+});
+
+export const loadFiltersModalBundle = () => filtersModalBundleLoader.load();
+
+export const resetFiltersModalLoaderForTests = () => {
+  filtersModalBundleLoader.reset();
+};
+
+export const initializeFiltersModalTrigger = () => {
+  document.querySelectorAll('.js-open-filter-modal-btn').forEach((button) => {
+    if (button.dataset.filtersModalInitialized === 'true') {
+      return;
+    }
+    button.dataset.filtersModalInitialized = 'true';
+    button.addEventListener('click', () => {
+      loadFiltersModalBundle()
+        .then((openFiltersModal) => openFiltersModal())
+        .catch(() => {});
+    });
+  });
+};
 
 const expandSearchButton = document.getElementById('expand-search-btn');
 const searchSection = document.getElementById('search-users');
@@ -76,4 +105,4 @@ const toggleIndicator = ({ value, indicator }) => {
 
 initializeExpandingSections();
 initializeSearchIndicator();
-initializeFiltersModal();
+initializeFiltersModalTrigger();

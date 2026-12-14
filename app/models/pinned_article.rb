@@ -20,10 +20,10 @@ class PinnedArticle
     end
 
     def get
-      return if pinned_article_id.nil?
-      return unless valid?
+      article_id = id
+      return if article_id.nil?
 
-      Article.published.from_subforem.find_by(id: pinned_article_id)
+      Article.published.from_subforem.limited_column_select.find_by(id: article_id)
     end
 
     def set(article)

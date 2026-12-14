@@ -1,6 +1,7 @@
 module Admin
   class EventPagesController < Admin::ApplicationController
     include OwnedPageManagement
+    include EmbedPageEditor
 
     layout "admin"
 
@@ -26,9 +27,12 @@ module Admin
               else
                 @event.pages.build(template: "full_within_layout")
               end
+      render_embed_editor if @page.embed_html?
     end
 
-    def edit; end
+    def edit
+      render_embed_editor if @page.embed_html?
+    end
 
     def create
       if creating_embed_page?
@@ -36,13 +40,15 @@ module Admin
       else
         build_markdown_page
       end
-      return render :new, status: :unprocessable_entity if @page.errors.any?
+      return render_page_errors if @page.errors.any?
 
       if save_event_page
+        return render_saved_embed if @page.embed_html? && request.format.json?
+
         flash[:success] = I18n.t("views.admin.event_pages.created")
         redirect_to admin_event_pages_path(@event)
       else
-        render :new, status: :unprocessable_entity
+        render_page_errors
       end
     end
 
@@ -52,14 +58,16 @@ module Admin
       else
         assign_markdown_page_updates
       end
-      return render :edit, status: :unprocessable_entity if @page.errors.any?
+      return render_page_errors if @page.errors.any?
 
       if save_event_page
         Pages::BustCacheWorker.perform_async(@page.slug, nil, nil, @event.id)
+        return render_saved_embed if @page.embed_html? && request.format.json?
+
         flash[:success] = I18n.t("views.admin.event_pages.updated")
         redirect_to admin_event_pages_path(@event)
       else
-        render :edit, status: :unprocessable_entity
+        render_page_errors
       end
     end
 
@@ -89,6 +97,18 @@ module Admin
     end
 
     private
+
+    def embed_editor_options
+      {
+        owner: @event, prefix: "event", owner_name: @event.title,
+        slug_prefix: @event.embed_page_slug_for(""),
+        index_path: admin_event_pages_path(@event),
+        new_path: new_admin_event_page_path(@event, kind: "embed"),
+        edit_path: ->(page) { edit_admin_event_page_path(@event, page) },
+        update_path: @page.persisted? && admin_event_page_path(@event, @page),
+        preview_path: preview_admin_event_pages_path(@event)
+      }
+    end
 
     def set_event
       @event = Event.find(params[:event_id])

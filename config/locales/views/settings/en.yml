@@ -161,6 +161,8 @@ en:
           desc1: Pin your GitHub repositories to your profile.
           desc2: Repositories will disappear from your profile if you remove the OAuth association with GitHub.
       finalize_html: You have requested a change to %{email}. Check your inbox for the verification link to finalize the change.
+      cancel_email_change: Cancel email change
+      cancel_email_change_confirm: "Cancel the pending change to %{email}? Your current email stays the same."
       for_html: Settings for %{name}
       group:
         user: User

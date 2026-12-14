@@ -10,6 +10,10 @@ class LiquidEmbedsController < ApplicationController
     set_surrogate_key_header params.to_s
 
     @rendered_node = render_liquid_embed(params[:embeddable], params[:args])
+  rescue ActiveRecord::RecordNotFound
+    unset_cache_control_headers
+    no_store
+    head :not_found
   rescue StandardError
     raise ActionController::RoutingError, "Not Found"
   end

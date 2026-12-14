@@ -182,6 +182,8 @@ pt:
     removed_identity: Sua conta %{provider} foi removida com sucesso.
     updated_config: Sua configuração foi atualizada. Atualize para ver todas as mudanças.
     updated_profile: Seu perfil foi atualizado com sucesso.
+    email_change_cancelled: Alteração de e-mail pendente cancelada. Seu e-mail atual não foi alterado.
+    no_pending_email_change: Não há alteração de e-mail pendente para cancelar.
     token_expired: Seu token expirou, por favor solicite um novo. Tokens duram apenas 12 horas após a exclusão da conta ser iniciada.
     notifications_settings_updated: Suas configurações de notificação foram atualizadas.
   video_states_controller:

@@ -1,9 +1,10 @@
 <%
-  event_markdown_pages = @event.ordered_pages.to_a
-  event_embed_pages = @event.ordered_embed_pages.to_a
+  event_markdown_pages = @event_markdown_pages || @event.ordered_pages.to_a
+  event_embed_pages = @event_embed_pages || @event.ordered_embed_pages.to_a
+  event_billboards = @event_billboards || @event.billboards.to_a
   total_pages_count = event_markdown_pages.size + event_embed_pages.size
   hierarchy_count = @parent_memberships.size + @child_memberships.size
-  billboards_count = @event.billboards.size
+  billboards_count = event_billboards.size
   signups_count = @event_signups.total_count
   uploaded_banner_url = @event.banner_image.present? ? safe_event_url(@event.banner_image.banner.url || @event.banner_image.url) : nil
   external_banner_url = safe_event_url(@event.data&.dig("banner_image_url") || @event.data&.dig(:banner_image_url))
@@ -132,7 +133,7 @@
               <% else %>
                 <span class="c-indicator"><%= t("views.admin.events.show.disabled") %></span>
               <% end %>
-              <span class="fs-xs opacity-75">(<%= t("views.admin.events.show.tagged_articles_count", count: @event.articles.count) %>)</span>
+              <span class="fs-xs opacity-75">(<%= t("views.admin.events.show.tagged_articles_count", count: @tagged_articles_count || @event.articles.count) %>)</span>
             </li>
             <li>
               <strong>Start Time:</strong>
@@ -453,9 +454,9 @@
         </div>
       </div>
 
-      <% if @event.billboards.any? %>
+      <% if event_billboards.any? %>
         <div class="admin-event-show-grid">
-          <% @event.billboards.each do |billboard| %>
+          <% event_billboards.each do |billboard| %>
             <div class="crayons-card p-4 border">
               <div class="flex justify-between items-start mb-2">
                 <h3 class="font-bold text-lg m-0">Display Area: <%= billboard.placement_area %></h3>

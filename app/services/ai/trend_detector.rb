@@ -201,14 +201,19 @@ module Ai
       dot_product = 0.0
       mag_a = 0.0
       mag_b = 0.0
+      idx = 0
+      len = vec_a.length
 
-      vec_a.zip(vec_b).each do |a, b|
+      while idx < len
+        a = vec_a[idx]
+        b = vec_b[idx]
         dot_product += a * b
         mag_a += a * a
         mag_b += b * b
+        idx += 1
       end
 
-      return 1.0 if mag_a == 0.0 || mag_b == 0.0
+      return 1.0 if mag_a.zero? || mag_b.zero?
 
       similarity = dot_product / (Math.sqrt(mag_a) * Math.sqrt(mag_b))
       1.0 - similarity

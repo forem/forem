@@ -8,6 +8,7 @@ module Exporter
     # Headroom reserved for ZIP framing and images/manifest.json when S3 is not
     # configured so image-inclusive email attachments stay under the attachment cap.
     EMAIL_ATTACHMENT_OVERHEAD_BYTES = 128.kilobytes
+    DEFAULT_EXPORT_DOMAIN_PREFIX = "forem".freeze
 
     attr_reader :user
 
@@ -16,9 +17,35 @@ module Exporter
       Exporter::Comments,
     ].freeze
 
-    def self.export_filename(date = Date.current)
-      "devto-export-#{date.iso8601}.zip"
+    def self.export_filename(date = Date.current, domain: nil)
+      resolved_domain = if domain.nil?
+                          Settings::General.app_domain.presence || ApplicationConfig["APP_DOMAIN"]
+                        else
+                          domain
+                        end
+      "#{condensed_domain(resolved_domain)}-export-#{date.iso8601}.zip"
     end
+
+    def self.condensed_domain(raw_domain)
+      host = extract_domain_host(raw_domain)
+      condensed = host.to_s.downcase.sub(/\.+\z/, "").sub(/\Awww\.(?=[^.]+\.)/, "").gsub(/[^a-z0-9]/, "")
+      condensed.presence || DEFAULT_EXPORT_DOMAIN_PREFIX
+    end
+    private_class_method :condensed_domain
+
+    def self.extract_domain_host(raw_domain)
+      value = raw_domain.to_s.strip
+      return if value.blank?
+
+      candidate = value.include?("://") ? value : "https://#{value.delete_prefix('//')}"
+      Addressable::URI.parse(candidate).host
+    rescue Addressable::URI::InvalidURIError
+      value.sub(%r{\A[a-z][a-z0-9+.-]*://}i, "")
+        .split(%r{[/?#]}, 2).first
+        &.split("@")&.last
+        &.split(":", 2)&.first
+    end
+    private_class_method :extract_domain_host
 
     def self.effective_image_limit_mb
       configured_mb = Settings::General.export_images_max_size_mb

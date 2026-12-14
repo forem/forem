@@ -87,12 +87,15 @@ class OrganizationSettingsController < ApplicationController
       :location, :company_size, :tech_stack, :email, :story,
       :bg_color_hex, :text_color_hex, :twitter_username, :github_username,
       :cta_button_text, :cta_button_url, :cta_body_markdown,
-      :cover_image, :remove_cover_image,
+      :cover_image, :remove_cover_image, :directory_intro,
+      directory_categories: [],
       social_links: Organization::SOCIAL_LINK_PLATFORMS,
       header_cta: [:text, :url, links: [:text, :url, :logo_url]],
     )
 
     unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization])
+      permitted.delete(:directory_intro)
+      permitted.delete(:directory_categories)
       permitted.delete(:cover_image)
       permitted.delete(:remove_cover_image)
     end

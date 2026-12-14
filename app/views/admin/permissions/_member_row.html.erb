@@ -1,6 +1,5 @@
 <% admin_roles = user_admin_roles(user, @sub_permissions, is_super_admin: @is_super_admin)
    configurable_roles = admin_roles.select { |role| role[:configurable] }
-   global_override = user_global_override_label(admin_roles)
    remaining_role_options = assignable_role_options_for_user(user, is_super_admin: @is_super_admin)
    return_params = {
      return_search: @search.presence,
@@ -74,7 +73,7 @@
         <%= render "sub_permissions_editor",
                    user: user,
                    role: role,
-                   global_override: global_override %>
+                   admin_roles: admin_roles %>
       <% end %>
     </div>
   </td>

@@ -13,7 +13,7 @@ class SubforemsController < ApplicationController
   end
 
   def new
-    @survey = Survey.find_by(id: ENV["SUBFOREM_SURVEY_ID"].to_i) if ENV["SUBFOREM_SURVEY_ID"].present?
+    @survey = Survey.find_by(id: ENV["SUBFOREM_SURVEY_ID"].to_i, draft: false) if ENV["SUBFOREM_SURVEY_ID"].present?
   end
 
   def edit

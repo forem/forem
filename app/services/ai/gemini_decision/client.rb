@@ -1,10 +1,12 @@
 module Ai
   module GeminiDecision
     ##
-    # Client for Google's Gemini Decisions API (https://aistudio.google.com/docs/decisions-api).
+    # Client for Google's Gemini Decision 1 through OpenRouter's Decisions API
+    # (https://openrouter.ai/docs/guides/features/decisions), which is in alpha, or Google's
+    # Decisions API (https://aistudio.google.com/docs/decisions-api) when Ai::Base::OPENROUTER is false.
     #
-    # Gemini Decision 1 (`gemini-decision-1`) evaluates typed questions (Noul, Choice, Score)
-    # over shared input in a single prefill forward pass and returns calibrated outcome
+    # Gemini Decision 1 (`google/gemini-decision-1`) evaluates typed questions (Noul, Choice,
+    # Score) over shared state in a single prefill forward pass and returns calibrated outcome
     # probabilities with zero output tokens.
     #
     # Accepts questions built with `Ai::TypeSafe::Questions` and returns an `Ai::TypeSafe::Result`
@@ -12,18 +14,22 @@ module Ai
     # without duplicating question definitions or threshold policies.
     #
     # Wire-format adaptations from Forem's structured System One representation:
-    # - Structured Hash/Array `state` is serialized to a JSON string `input`, while multimodal
-    #   content blocks (`text`, `image`, `audio`, `video`, `document`) pass through directly.
+    # - Structured Hash/Array `state` is serialized to a JSON string, as Gemini reads it best.
     # - Question keys outside `[A-Za-z0-9_-]{1,64}` (such as `"tag::javascript"` or `"tag::c#"`)
     #   are mapped to collision-free wire keys and restored on the returned `Result`.
-    # - Structured Hash/Array question instructions, choice descriptions, and score levels are
-    #   serialized to JSON strings, `nil` choice descriptions become `""`, and Noul `true`/`false`
-    #   criteria map to `true_description`/`false_description`.
+    # - Structured Hash/Array question instructions, criteria values and score levels are
+    #   serialized to JSON strings, and `nil` choice descriptions become `""`.
+    #
+    # A question Gemini declines comes back as a `refusal` answer, which `Result` reports as a
+    # missing answer. When every question is refused the call raises Error, so callers fail open.
     class Client
       include HTTParty
-      base_uri "https://generativelanguage.googleapis.com/v1beta"
 
-      DEFAULT_MODEL = (ENV["GEMINI_DECISION_API_MODEL"].presence || "gemini-decision-1").freeze
+      DEFAULT_MODEL = if Ai::Base::OPENROUTER
+                        (ENV["OPENROUTER_DECISION_MODEL"].presence || "google/gemini-decision-1").freeze
+                      else
+                        (ENV["GEMINI_DECISION_API_MODEL"].presence || "gemini-decision-1").freeze
+                      end
       TIMEOUT_SECONDS = 10
       MAX_RETRIES = 3
       FAIL_FAST = { timeout: 5, max_retries: 0 }.freeze
@@ -38,7 +44,6 @@ module Ai
       CIRCUIT_OPEN_KEY = "ai:gemini_decision:circuit:open".freeze
 
       VALID_QUESTION_KEY = /\A[A-Za-z0-9_-]{1,64}\z/
-      CONTENT_BLOCK_TYPES = %w[text image audio video document].freeze
 
       class Error < StandardError
         attr_reader :status_code
@@ -76,7 +81,7 @@ module Ai
 
       def initialize(api_key: Ai::Base::DEFAULT_KEY, model: DEFAULT_MODEL, wrapper: nil, affected_user: nil,
                      affected_content: nil, timeout: TIMEOUT_SECONDS, max_retries: MAX_RETRIES)
-        raise ArgumentError, "Gemini API key cannot be nil" if api_key.blank? && !Rails.env.test?
+        raise ArgumentError, "API key cannot be nil" if api_key.blank? && !Rails.env.test?
 
         @api_key = api_key
         @model = model
@@ -90,8 +95,7 @@ module Ai
       ##
       # Evaluates the questions against the shared input state.
       #
-      # @param state [String, Hash, Array] Structured application state (serialized as JSON text)
-      #   or Gemini Interactions-compatible multimodal Content block(s).
+      # @param state [String, Hash, Array] Application state; a Hash or Array is serialized as JSON.
       # @param questions [Hash{String,Symbol => Hash}] Question id => question built with
       #   Ai::TypeSafe::Questions.
       # @return [Ai::TypeSafe::Result]
@@ -104,7 +108,7 @@ module Ai
         wire_questions, wire_to_original = normalize_questions(questions)
         body = {
           model: @model,
-          input: format_input(state),
+          (Ai::Base::OPENROUTER ? :state : :input) => format_state(state),
           questions: wire_questions
         }.to_json
         attempt = 0
@@ -112,7 +116,7 @@ module Ai
         begin
           start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           @last_response = nil
-          @last_response = self.class.post("/decisions", body: body, headers: headers, timeout: @timeout)
+          @last_response = self.class.post(api_url, body: body, headers: headers, timeout: @timeout)
           result = handle_response(@last_response, wire_to_original)
           log_audit(body, retry_count: attempt, latency_ms: elapsed_ms(start_time))
           result
@@ -135,42 +139,23 @@ module Ai
 
       private
 
+      def api_url
+        Ai::Base::OPENROUTER ? "https://openrouter.ai/api/alpha/decisions" : "#{Ai::Base::GEMINI_URL}/decisions"
+      end
+
       def headers
+        return { "x-goog-api-key" => @api_key.to_s, "Content-Type" => "application/json" } unless Ai::Base::OPENROUTER
+
         {
-          "x-goog-api-key" => @api_key.to_s,
-          "Content-Type" => "application/json"
+          "Authorization" => "Bearer #{@api_key}",
+          "Content-Type" => "application/json",
+          "X-Title" => "Forem"
         }
       end
 
-      def format_input(state)
-        return state.empty? ? " " : state if state.is_a?(String)
-        return state if content_block?(state) || content_block_list?(state)
-
-        json = state.to_json
-        json.empty? ? " " : json
-      end
-
-      def content_block_list?(value)
-        value.is_a?(Array) && value.any? && value.all? { |item| content_block?(item) }
-      end
-
-      def content_block?(value)
-        return false unless value.is_a?(Hash)
-
-        block_type = (value[:type] || value["type"]).to_s
-        return false unless CONTENT_BLOCK_TYPES.include?(block_type)
-
-        if block_type == "text"
-          value.key?(:text) || value.key?("text")
-        else
-          value.key?(:data) || value.key?("data") || value.key?(:uri) || value.key?("uri")
-        end
-      end
-
-      def text_content_block?(value)
-        value.is_a?(Hash) &&
-          (value[:type] || value["type"]).to_s == "text" &&
-          (value.key?(:text) || value.key?("text"))
+      def format_state(state)
+        state = state.to_json unless state.is_a?(String)
+        state.empty? ? " " : state
       end
 
       def normalize_questions(questions)
@@ -227,26 +212,16 @@ module Ai
       end
 
       def format_instructions(instructions)
-        return instructions if instructions.is_a?(String)
-        return instructions if text_content_block?(instructions)
-        if instructions.is_a?(Array) && instructions.any? && instructions.all? { |item| text_content_block?(item) }
-          return instructions
-        end
-
-        instructions.to_json
+        stringify_value(instructions)
       end
 
       def format_noul_criteria(criteria)
-        return unless criteria.is_a?(Hash) && criteria.any?
+        return unless criteria.is_a?(Hash)
 
-        string_criteria = criteria.stringify_keys
-        true_desc = first_non_nil(string_criteria, "true_description", "true")
-        false_desc = first_non_nil(string_criteria, "false_description", "false")
-
-        mapped = {}
-        mapped["true_description"] = stringify_value(true_desc) unless true_desc.nil?
-        mapped["false_description"] = stringify_value(false_desc) unless false_desc.nil?
-        mapped
+        criteria = criteria.stringify_keys.slice("true", "false").compact
+          .transform_values { |value| stringify_value(value) }
+        # Google's API names them true_description and false_description.
+        Ai::Base::OPENROUTER ? criteria : criteria.transform_keys { |key| "#{key}_description" }
       end
 
       def format_choice_criteria(criteria)
@@ -265,13 +240,6 @@ module Ai
         value.is_a?(String) ? value : value.to_json
       end
 
-      def first_non_nil(hash, *keys)
-        keys.each do |key|
-          return hash[key] if hash.key?(key) && !hash[key].nil?
-        end
-        nil
-      end
-
       def handle_response(response, wire_to_original)
         unless response.success?
           raise_api_error(response)
@@ -282,6 +250,8 @@ module Ai
           raise Error, 'Malformed Gemini Decision response: "answers" key not found.'
         end
 
+        raise Error, "Gemini Decision refused every question" if all_refused?(parsed["answers"])
+
         remapped_answers = parsed["answers"].transform_keys { |wire_key| wire_to_original.fetch(wire_key, wire_key) }
         Ai::TypeSafe::Result.new(
           parsed.merge(
@@ -291,13 +261,17 @@ module Ai
         )
       end
 
+      def all_refused?(answers)
+        answers.any? && answers.values.all? { |answer| answer.is_a?(Hash) && answer["type"] == "refusal" }
+      end
+
       def raise_api_error(response)
         body = response.parsed_response
         error_obj = body.is_a?(Hash) ? body["error"] : nil
-        error_code = error_obj.is_a?(Hash) ? error_obj["code"] : nil
         message = extract_error_message(body, error_obj)
 
-        if error_code == "prohibited_content"
+        # Only Google's API reports prohibited input; OpenRouter's has no equivalent.
+        if error_obj.is_a?(Hash) && error_obj["code"] == "prohibited_content"
           raise Ai::Base::ProhibitedContentError,
                 "Gemini Decision blocked the input as prohibited_content: #{message || 'Prohibited content'}"
         end
@@ -338,10 +312,10 @@ module Ai
         parsed = @last_response&.parsed_response
         parsed = nil unless parsed.is_a?(Hash)
         usage = parsed&.dig("usage")
-        input_tokens = usage&.dig("total_input_tokens")
-        output_tokens = usage&.dig("total_output_tokens")
-        total_tokens = usage&.dig("total_tokens") ||
-          (input_tokens && output_tokens ? input_tokens + output_tokens : nil)
+        input_tokens = usage&.dig("input_tokens") || usage&.dig("total_input_tokens")
+        output_tokens = usage&.dig("output_tokens") || usage&.dig("total_output_tokens")
+        total_tokens = usage&.dig("total_tokens")
+        total_tokens ||= input_tokens + output_tokens if input_tokens && output_tokens
 
         AiAudit.create!(
           ai_model: parsed&.dig("model") || @model,

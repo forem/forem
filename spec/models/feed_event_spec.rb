@@ -382,6 +382,42 @@ RSpec.describe FeedEvent do
                           article_position: 1)
     end
 
+    it "prefers two returning members over one frequent visitor at equal engagement" do
+      FeatureFlag.enable(:taper_feed_config_repeat_visits)
+      concentrated = create(:feed_config)
+      [feed_config, concentrated].each do |config|
+        [user1, user2].each do |user|
+          create(:feed_event, feed_config: config, article: article, user: user, category: :impression)
+        end
+        create(:feed_event, feed_config: config, article: article, user: user1, category: :click, article_position: 1)
+      end
+
+      [1, 2, 1, 2].each { |n| FeedConfig.record_repeat_visit(feed_config.id, repeat_number: n) }
+      1.upto(5) { |n| FeedConfig.record_repeat_visit(concentrated.id, repeat_number: n) }
+      described_class.bulk_update_counters_by_feed_config_id([feed_config.id, concentrated.id])
+
+      expect(feed_config.reload.feed_success_score).to eq((1.5 + 4) / 2)
+      expect(concentrated.reload.feed_repeat_visits_count).to eq(5)
+      expect(concentrated.feed_success_score).to be < feed_config.feed_success_score
+    end
+
+    it "keeps past credit and the power-user multiplier when reconciling discounted returns" do
+      FeatureFlag.enable(:taper_feed_config_repeat_visits)
+      feed_config.update!(targeting_bucket: FeedConfig::BUCKET_FEED_POWER_USER, feed_repeat_visits_count: 2)
+      FeedConfig.record_repeat_visit(feed_config.id, repeat_number: 3)
+      expect(feed_config.reload.feed_success_score).to eq(0.0)
+
+      create_event(:impression, user1)
+      expect(feed_config.reload.feed_success_score).to be_within(0.000001).of(4.0)
+      FeedConfig.record_repeat_visit(feed_config.id, repeat_number: 4)
+      expect(feed_config.reload.feed_success_score).to be_within(0.000001).of(4.75)
+
+      FeatureFlag.disable(:taper_feed_config_repeat_visits)
+      create_event(:impression, user2)
+      expect(feed_config.reload.feed_success_score).to be_within(0.000001).of(4.75 / 2)
+      expect(feed_config.feed_repeat_visits_count).to eq(4)
+    end
+
     it "adds return credit to engagement and reconciles the denominator as new viewers arrive" do
       create_event(:impression, user1)
       create_event(:click, user1)
@@ -450,7 +486,7 @@ RSpec.describe FeedEvent do
         create_event("extended_pageview", user2)
       end
 
-      it "calculates and updates the feed config counters with the 1.5x freshness boost in a single query",
+      it "calculates and updates the feed config counters with the 1.5x freshness boost",
          :aggregate_failures do
         # Distinct impression users: 2.
         # All articles were just published (< 12h old), so each receives 1.5x freshness multiplier.
@@ -463,9 +499,33 @@ RSpec.describe FeedEvent do
         end
         feed_config.reload
 
-        expect(queries.grep(/FROM "feed_events"/).size).to eq(1)
+        # One aggregate over impressions, one row read of engagement events.
+        expect(queries.grep(/FROM "feed_events"/).size).to eq(2)
         expect(feed_config.feed_success_score).to be_within(0.0001).of(expected_score)
         expect(feed_config.feed_impressions_count).to eq(2)
+      end
+    end
+
+    context "when impressions far outnumber engagement" do
+      it "never loads impression rows into Ruby", :aggregate_failures do
+        create_event("impression", user1)
+        create_event("impression", user1)
+        create_event("impression", user2)
+        create_event("click", user1)
+
+        plucked = []
+        allow(ForemNative).to receive(:aggregate_feed_config_counters).and_wrap_original do |method, rows, days|
+          plucked.concat(rows)
+          method.call(rows, days)
+        end
+
+        described_class.update_single_feed_config_counters(feed_config.id)
+        feed_config.reload
+
+        expect(plucked.count { |row| row.first == "impression" }).to eq(1)
+        expect(feed_config.feed_impressions_count).to eq(3)
+        expect(feed_config.feed_impression_users_count).to eq(2)
+        expect(feed_config.feed_success_score).to be_within(0.0001).of(1.5 / 2.0)
       end
     end
 
@@ -672,6 +732,15 @@ RSpec.describe FeedEvent do
     end
 
     context "when feed_config is proven and category is reaction or comment" do
+      it "starts an offshoot without the parent's return counts or discount" do
+        feed_config.update!(feed_repeat_visits_count: 4, feed_repeat_visit_discount: 0.5)
+        expect do
+          create(:feed_event, feed_config: feed_config, article: article, user: user, category: "reaction")
+        end.to change(FeedConfig, :count).by(1)
+
+        expect(FeedConfig.last).to have_attributes(feed_repeat_visits_count: 0, feed_repeat_visit_discount: 0.0)
+      end
+
       it "calls create_slightly_modified_clone! on the feed_config", :aggregate_failures do
         allow(feed_config).to receive(:create_slightly_modified_clone!)
         create(:feed_event, feed_config: feed_config, article: article, user: user, category: "reaction")

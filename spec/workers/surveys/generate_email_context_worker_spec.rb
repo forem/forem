@@ -28,6 +28,12 @@ RSpec.describe Surveys::GenerateEmailContextWorker, type: :worker do
       described_class.new.perform(survey.id)
     end
 
+    it "bails if survey is a draft" do
+      survey.update_column(:draft, true)
+      expect(Ai::SurveyContextGenerator).not_to receive(:new)
+      described_class.new.perform(survey.id)
+    end
+
     it "calls the generator and updates the survey when conditions are met" do
       described_class.new.perform(survey.id)
       expect(generator_instance).to have_received(:call)

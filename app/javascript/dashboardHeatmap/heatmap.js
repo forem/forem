@@ -13,6 +13,8 @@
 // gradation. Detail breakdown (articles / comments / reactions) is shown
 // via a custom tooltip — replacing the older sidebar detail panel.
 
+import { loadApexCharts } from '@utilities/apexChartsLoader';
+
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -466,7 +468,7 @@ export function renderHeatmap(rootEl, payload, options = {}) {
 
   const opts = buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect);
 
-  import('apexcharts').then(({ default: ApexCharts }) => {
+  loadApexCharts().then((ApexCharts) => {
     // A second render may have superseded us while the dynamic import was
     // in flight; bail if the container has been torn down.
     if (!rootEl.isConnected) return;

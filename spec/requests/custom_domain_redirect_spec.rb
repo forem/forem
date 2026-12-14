@@ -76,12 +76,14 @@ RSpec.describe "Custom Domain Redirects", type: :request do
       expect(response.headers["Surrogate-Key"].to_s.split).to include(organization.record_key)
     end
 
-    it "redirects non-profile and non-article pages (like /enter) to the main app domain" do
+    it "redirects /enter to the main app domain with 302 and no-store headers", :aggregate_failures do
       host! "blog.example.com"
       get "/enter"
-      
+
       expect(response).to redirect_to("http://forem.com/enter")
-      expect(response).to have_http_status(:moved_permanently)
+      expect(response).to have_http_status(:found)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
     end
 
     it "redirects other valid global HTML pages (like /search) to the main app domain" do

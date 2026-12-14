@@ -618,6 +618,16 @@ fr:
         title: Fenêtre de téléchargement d'images de l'API (secondes)
         description: Durée de la fenêtre, en secondes, pour la limite de téléchargement
           d'images via l'API (par ex. 3600 pour une heure).
+      api_spam_report_creation:
+        title: Limiter le nombre de signalements de spam soumis via l'API
+        description: Combien de nouveaux signalements de spam un compte API peut-il
+          soumettre pendant la fenêtre de signalement de spam de l'API ? Les nouvelles
+          tentatives en double ne comptent pas dans cette limite. Mettre à 0 pour
+          désactiver les nouveaux signalements de spam via l'API.
+      api_spam_report_creation_window:
+        title: Fenêtre de signalement de spam de l'API (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite de signalement
+          de spam via l'API (par ex. 3600 pour une heure).
       api_generation:
         title: Limiter le nombre d'images IA générées via l'API
         description: Combien d'images IA peut-on générer via l'API pendant la fenêtre

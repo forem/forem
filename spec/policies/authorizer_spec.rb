@@ -197,6 +197,16 @@ RSpec.describe Authorizer, type: :policy do
       clauses.select { |clause| authorizer.sub_permission?(resource: Billboard, clause: clause) }
     end
 
+    it "only gives super admins a global override for protected resource roles", :aggregate_failures do
+      admin = create(:user, :admin)
+      super_admin = create(:user, :super_admin)
+
+      expect(admin.sub_permission?(resource: OrganizationDirectory, clause: "update_intro")).to be(false)
+      expect(super_admin.sub_permission?(resource: OrganizationDirectory, clause: "update_intro")).to be(true)
+      expect(admin.sub_permission?(resource: SpamReport, clause: "submit")).to be(false)
+      expect(super_admin.sub_permission?(resource: SpamReport, clause: "submit")).to be(true)
+    end
+
     it "raises on a clause that is not registered, even for admins", :aggregate_failures do
       admin = create(:user, :admin)
 

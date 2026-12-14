@@ -221,7 +221,7 @@ RSpec.describe "StoriesIndex" do
     end
 
     def renders_ga_tracking_fields
-      expect(response.body).to include("data-ga-tracking=\"#{Settings::General.ga_tracking_id}\"")
+      expect(response.body).not_to include("data-ga-tracking=")
       expect(response.body).to include("data-ga4-tracking-id=\"#{Settings::General.ga_analytics_4_id}\"")
     end
 

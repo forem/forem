@@ -519,7 +519,7 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                                      nullable: true,
                                      description: "Articles this ad should *not* appear on (blank means no articles are disallowed, and this ad can appear next to any/all articles). Comma-separated list of integer Article IDs" }, # rubocop:disable Layout/LineLength
               audience_segment_id: { type: :integer,
-                                     description: "Specifies a specific audience segment who will see this billboard" },
+                                     description: "ID of an existing segment available for targeting. Draft segments are not accepted." },
               audience_segment_type: { type: :string,
                                        enum: AudienceSegment.type_ofs.keys,
                                        description: "Specifies a group of users who will see this billboard (must match audience_segment_id if both provided)" },
@@ -572,6 +572,8 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
             properties: {
               id: { type: :integer, description: "The ID of the segment" },
               type_of: { type: :string, enum: ["manual"], default: "manual", description: "Marks the segment as manually managed (other types are internal)" },
+              name: { type: :string, nullable: true },
+              review_state: { type: :string, enum: %w[legacy draft approved], description: "Drafts cannot be used for targeting. Approved segments are read-only." },
               user_count: { type: :integer, description: "The current number of users in the segment" }
             }
           },
@@ -670,6 +672,7 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               slug: { type: :string },
               survey_type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category" },
               active: { type: :boolean, nullable: true, description: "Whether the survey is currently active" },
+              draft: { type: :boolean, description: "Whether this is a private, never-launched draft" },
               display_title: { type: :boolean, description: "Whether to show the title to respondents" },
               allow_resubmission: { type: :boolean, description: "Whether users can submit multiple times" },
               daily_email_distributions: { type: :integer, format: :int32, description: "Daily email distributions count" },
@@ -679,7 +682,7 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               created_at: { type: :string, format: "date-time" },
               updated_at: { type: :string, format: "date-time" }
             },
-            required: %w[type_of id title slug survey_type_of display_title allow_resubmission created_at updated_at]
+            required: %w[type_of id title slug survey_type_of draft display_title allow_resubmission created_at updated_at]
           },
           SurveyWithPolls: {
             description: "Representation of a survey including its polls and poll options",
@@ -708,7 +711,11 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   title: { type: :string, description: "Title of the survey" },
                   survey_type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category" },
                   type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category (alias of survey_type_of)" },
-                  active: { type: :boolean, description: "Whether the survey is active" },
+                  active: { type: :boolean, description: "Whether the survey is active. Updating a draft to active launches it." },
+                  draft: {
+                    type: :boolean,
+                    description: "Create only. Requires survey drafts to be enabled. Keeps the new survey private and inactive."
+                  },
                   display_title: { type: :boolean, description: "Whether to show the title to respondents" },
                   allow_resubmission: { type: :boolean, description: "Whether users can submit multiple times" },
                   daily_email_distributions: { type: :integer, format: :int32, description: "Daily email distributions count" },
@@ -1143,6 +1150,48 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               }
             },
             required: %w[event]
+          },
+          ArticleNotice: {
+            type: :object,
+            properties: {
+              type_of: { type: :string, enum: ["article_notice"] },
+              id: { type: :integer, format: :int64 },
+              article_id: { type: :integer, format: :int64 },
+              owner_type: { type: :string, enum: %w[site organization user] },
+              owner_id: { type: :integer, format: :int64, nullable: true },
+              owner_name: { type: :string },
+              placement: { type: :string, enum: %w[body discussion] },
+              body_markdown: { type: :string, maxLength: 300 },
+              processed_html: { type: :string },
+              created_at: { type: :string, format: "date-time" },
+              updated_at: { type: :string, format: "date-time" }
+            },
+            required: %w[
+              type_of id article_id owner_type owner_id owner_name
+              placement body_markdown processed_html created_at updated_at
+            ]
+          },
+          ArticleNoticeInput: {
+            type: :object,
+            properties: {
+              article_notice: {
+                type: :object,
+                properties: {
+                  body_markdown: {
+                    type: :string,
+                    maxLength: 300,
+                    description: "Notice content in Markdown (up to 300 characters; links, emphasis, inline code, and lists allowed; images and embeds are forbidden)."
+                  },
+                  placement: {
+                    type: :string,
+                    enum: %w[body discussion],
+                    description: "Where the notice renders: 'body' (before post body) or 'discussion' (above comment box)."
+                  }
+                },
+                required: %w[body_markdown placement]
+              }
+            },
+            required: %w[article_notice]
           }
         }
       }

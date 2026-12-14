@@ -2,6 +2,8 @@
 pt:
   views:
     settings:
+      cancel_email_change: Cancelar alteração de e-mail
+      cancel_email_change_confirm: "Cancelar a alteração pendente para %{email}? Seu e-mail atual permanece o mesmo."
       account:
         title: Configurações da Conta
         description: Gerencie suas configurações de conta

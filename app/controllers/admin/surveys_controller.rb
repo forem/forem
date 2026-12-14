@@ -1,15 +1,18 @@
 module Admin
   class SurveysController < Admin::ApplicationController
     layout "admin"
+    helper_method :survey_access
 
     def index
-      @surveys = Survey.order(created_at: :desc).page(params[:page]).per(25)
+      @surveys = survey_access.visible_surveys.order(created_at: :desc).page(params[:page]).per(25)
       survey_ids = @surveys.map(&:id)
       @polls_counts = survey_ids.any? ? Poll.where(survey_id: survey_ids).group(:survey_id).count : {}
     end
 
     def show
-      @survey = Survey.includes(polls: :poll_options).find(params[:id])
+      @survey = survey_access.visible_surveys.includes(polls: :poll_options).find(params[:id])
+      return redirect_to preview_admin_survey_path(@survey) unless survey_access.full_access?
+
       @start_date = parse_date_param(params[:start_date])&.beginning_of_day || @survey.created_at.beginning_of_day
       @end_date = parse_date_param(params[:end_date])&.end_of_day || Time.current.end_of_day
       date_range = @start_date..@end_date
@@ -37,18 +40,32 @@ module Admin
     end
 
     def new
-      @survey = Survey.new
+      return head :forbidden unless survey_access.create?
+
+      @survey = Survey.new(draft: FeatureFlag.enabled?(:survey_drafts))
+      @survey.active = false if @survey.draft?
       @survey.polls.build
     end
 
     def edit
-      @survey = Survey.includes(polls: :poll_options).find(params[:id])
+      @survey = survey_access.visible_surveys.includes(polls: :poll_options).find(params[:id])
+    end
+
+    def preview
+      @survey = survey_access.visible_surveys.where(draft: true).includes(polls: :poll_options).find(params[:id])
+      no_store
+      response.headers["Surrogate-Control"] = "no-store"
     end
 
     def create
-      @survey = Survey.new(survey_params)
+      attributes = survey_params.merge(draft: FeatureFlag.enabled?(:survey_drafts))
+      @survey = Survey.new
+      return head :forbidden unless survey_access.save?(@survey, attributes)
+
+      @survey.assign_attributes(survey_access.create_attributes(attributes))
 
       if @survey.save
+        log_survey_write("survey_create")
         flash[:success] = I18n.t("admin.surveys_controller.created")
         redirect_to admin_surveys_path
       else
@@ -58,9 +75,17 @@ module Admin
     end
 
     def update
-      @survey = Survey.find(params[:id])
+      @survey = survey_access.visible_surveys.find(params[:id])
+      attributes = survey_params
+      saved = @survey.with_lock do
+        next :forbidden unless survey_access.save?(@survey, attributes)
 
-      if @survey.update(survey_params)
+        @survey.update(attributes)
+      end
+      return head :forbidden if saved == :forbidden
+
+      if saved
+        log_survey_write("survey_update")
         flash[:success] = I18n.t("admin.surveys_controller.updated")
         redirect_to admin_surveys_path
       else
@@ -70,9 +95,12 @@ module Admin
     end
 
     def destroy
+      return head :forbidden unless survey_access.full_access?
+
       @survey = Survey.find(params[:id])
 
-      if @survey.destroy
+      if @survey.with_lock { @survey.destroy }
+        log_survey_write("survey_destroy")
         flash[:success] = I18n.t("admin.surveys_controller.deleted")
       else
         flash[:danger] = @survey.errors_as_sentence
@@ -81,6 +109,14 @@ module Admin
     end
 
     private
+
+    def survey_access
+      @survey_access ||= SurveyPolicy.new(current_user, Survey)
+    end
+
+    def log_survey_write(action)
+      Audit::Logger.log(:internal, current_user, { "action" => action, "survey_id" => @survey.id })
+    end
 
     def parse_date_param(value)
       Time.zone.parse(value) if value.present?

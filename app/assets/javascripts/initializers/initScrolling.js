@@ -468,6 +468,7 @@ function insertArticles(articles) {
   if (el) {
     el.outerHTML = '';
   }
+  var replacedExisting = false;
   articles.forEach(function insertAnArticle(article) {
     var existingEl = document.getElementById('article-link-' + article.id);
     if (
@@ -488,11 +489,10 @@ function insertArticles(articles) {
         article,
         currentUserId,
       );
+      replacedExisting = true;
     } else if (!existingEl) {
       var newHTML = buildArticleHTML(article, currentUserId);
       newArticlesHTML += newHTML;
-      initializeReadingListIcons();
-      initializeFavoritedMarkers();
     }
   });
   var distanceFromBottom =
@@ -540,7 +540,7 @@ function insertArticles(articles) {
   }
 
   if (window.observeFeedElements && articles.length > 0) {
-    window.observeFeedElements();
+    window.observeFeedElements(replacedExisting ? null : newNode);
   }
   if (nextPage > 0) {
     fetching = false;
@@ -563,8 +563,9 @@ function paginate(tag, params, requiresApproval) {
   if (homeEl.dataset.feed === 'base-feed') {
     searchHash.class_name = 'Article';
     const isHomePageFeed = window.location.pathname == '/';
-    if (isHomePageFeed && userData()) {
-      const hidden_tags = JSON.parse(userData().followed_tags).reduce(function (
+    const currentUser = isHomePageFeed ? userData() : null;
+    if (currentUser) {
+      const hidden_tags = JSON.parse(currentUser.followed_tags).reduce(function (
         array,
         tag,
       ) {

@@ -68,16 +68,37 @@ module Middlewares
       # Set Content-Security-Policy header to allow embedding in iframes for all subforems
       unless headers["Content-Security-Policy"]&.include?("frame-ancestors")
         headers.delete("X-Frame-Options")
-        allowed_domains = (Subforem.cached_all_domains + [Settings::General.app_domain]).compact.uniq
-        origins = allowed_domains.map { |d| "https://#{d}" }
-        origins.unshift("'self'") if Rails.env.development?
-        headers["Content-Security-Policy"] = "frame-ancestors #{origins.join(' ')}"
+        headers["Content-Security-Policy"] = frame_ancestors_csp_header
       end
 
       [status, headers, body]
     end
 
     private
+
+    def frame_ancestors_csp_header
+      subforem_domains = Subforem.cached_all_domains
+      app_domain = Settings::General.app_domain
+      include_self = Rails.env.development?
+
+      cached = @frame_ancestors_cache
+      if cached && cached[0] == subforem_domains && cached[1] == app_domain && cached[2] == include_self
+        return cached[3]
+      end
+
+      allowed_domains = (subforem_domains + [app_domain]).compact.uniq
+      origins = allowed_domains.map { |d| "https://#{d}" }
+      origins.unshift("'self'") if include_self
+      header = -"frame-ancestors #{origins.join(' ')}"
+
+      @frame_ancestors_cache = [
+        subforem_domains.dup.freeze,
+        app_domain&.dup.freeze,
+        include_self,
+        header,
+      ].freeze
+      header
+    end
 
     # A passed_domain with invalid UTF-8 can't name a subforem (and raises in String#blank?), so ignore it.
     def valid_passed_domain(request)

@@ -9,27 +9,24 @@ class GaEventsController < ApplicationMetalController
 
   # No authorization required for entirely public controller
 
-  # This controller is for tracking activity when GA script fails
-  # IP is scrambled as to not be persisted to limit fingerprinting abilities on our end.
+  # Fallback GA4 Measurement Protocol recorder when client-side gtag.js fails or is blocked.
 
   def create
     if Settings::General.ga_analytics_4_id.present? && Settings::General.ga_api_secret.present?
       raw_post = request.raw_post
       user_id = session_current_user_id
       base_app_url = app_url
-      event_hash = ForemNative.extract_ga_event_params(raw_post, base_app_url, user_id)
-      if event_hash == :invalid
+      raw_fields = ForemNative.extract_ga_event_params(raw_post, base_app_url, user_id)
+      if raw_fields == :invalid
         return head :bad_request
-      elsif event_hash.nil?
+      elsif raw_fields.nil?
         json = JSON.parse(raw_post)
         return head :bad_request unless json.is_a?(Hash)
 
-        event_hash = event_params(json, user_id).stringify_keys
+        raw_fields = event_params(json, user_id).stringify_keys
       end
 
-      client_id = generate_anonymous_client_id
-      # The Google Analytics round-trip doesn't affect the (empty) response, so send it from a job.
-      Ga::TrackEventWorker.perform_async(client_id, event_hash)
+      enqueue_ga_fallback_event(raw_fields, base_app_url, user_id)
     end
     self.status = 200
     self.content_type = "text/plain"
@@ -40,21 +37,24 @@ class GaEventsController < ApplicationMetalController
 
   private
 
-  def generate_anonymous_client_id
-    client_id = cookies[:client_id] || "#{scrambled_ip[0..12]}.#{SecureRandom.uuid}"
-    cookies[:client_id] = { value: client_id, expires: 1.year.from_now }
-    client_id
-  end
+  def enqueue_ga_fallback_event(raw_fields, base_app_url, user_id)
+    request_ua = request.env["HTTP_USER_AGENT"]
+    return if Ga::FallbackPayload.bot_user_agent?(raw_fields["user_agent"].presence || request_ua)
 
-  def scrambled_ip
-    crypt = ActiveSupport::MessageEncryptor.new(todays_key)
-    crypt.encrypt_and_sign(request.env["HTTP_FASTLY_CLIENT_IP"] || request.remote_ip)
-  end
-
-  def todays_key
-    Rails.cache.fetch("daily_random_key", expires_in: 48.hours) do
-      SecureRandom.random_bytes(32)
-    end
+    client_id = Ga::FallbackPayload.resolve_client_id(cookies)
+    session_id = Ga::FallbackPayload.resolve_session_id(cookies)
+    geo_header = request.env["HTTP_X_CLIENT_GEO"].presence || request.env["HTTP_X_CACHEABLE_CLIENT_GEO"].presence
+    event_hash, options = Ga::FallbackPayload.build(
+      raw_fields: raw_fields,
+      session_id: session_id,
+      base_app_url: base_app_url,
+      user_id: user_id,
+      request_user_agent: request_ua,
+      geo_header: geo_header,
+      subforem_id: RequestStore.store[:subforem_id],
+    )
+    # The Google Analytics round-trip doesn't affect the (empty) response, so send it from a job.
+    Ga::TrackEventWorker.perform_async(client_id, event_hash, options)
   end
 
   def event_params(json, user_id)
@@ -67,10 +67,7 @@ class GaEventsController < ApplicationMetalController
       user_language: json["user_language"],
       referrer: referrer.is_a?(String) && !referrer.start_with?(app_url) ? referrer : nil,
       user_agent: json["user_agent"],
-      viewport_size: json["viewport_size"],
-      screen_resolution: json["screen_resolution"],
-      document_encoding: json["document_encoding"],
-      data_source: "web"
+      screen_resolution: json["screen_resolution"]
     }
   end
 end

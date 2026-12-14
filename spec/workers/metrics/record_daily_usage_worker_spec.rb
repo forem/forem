@@ -67,4 +67,69 @@ RSpec.describe Metrics::RecordDailyUsageWorker, type: :worker do
       ).to have_received(:count).with("feedback_messages.reports_past_24_hours", 1, tags: Array).at_least(1)
     end
   end
+
+  describe "weekly active days aggregation" do
+    let(:established_user) { create(:user, registered_at: 30.days.ago) }
+    let(:second_established_user) { create(:user, registered_at: 20.days.ago) }
+    let(:new_cohort_user) { create(:user, registered_at: 7.days.ago - 12.hours) }
+    let(:too_recent_user) { create(:user, registered_at: 2.days.ago) }
+
+    before do
+      # established_user: 2 views on same day + 1 view 3 days ago => 2 distinct active days
+      create(:page_view, article: first_article, user: established_user, created_at: 2.hours.ago)
+      create(:page_view, article: first_article, user: established_user, created_at: 3.hours.ago)
+      create(:page_view, article: first_article, user: established_user, created_at: 3.days.ago + 1.hour)
+
+      # second_established_user: 1 active day
+      create(:page_view, article: first_article, user: second_established_user, created_at: 1.day.ago - 1.hour)
+
+      # new_cohort_user (registered 7-8 days ago): 2 distinct active days (counted in both established and new)
+      create(:page_view, article: first_article, user: new_cohort_user, created_at: 4.hours.ago)
+      create(:page_view, article: first_article, user: new_cohort_user, created_at: 5.days.ago + 2.hours)
+
+      # Excluded rows: too-recent user, anonymous view, and view older than 7 days
+      create(:page_view, article: first_article, user: too_recent_user, created_at: 2.hours.ago)
+      create(:page_view, article: first_article, user: nil, created_at: 2.hours.ago)
+      create(:page_view, article: first_article, user: second_established_user, created_at: 9.days.ago)
+
+      allow(ForemStatsClient).to receive(:count)
+    end
+
+    it "computes established and new active-day distributions in a single CTE query", :aggregate_failures do
+      page_view_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        page_view_queries << payload[:sql] if payload[:sql].include?("page_views")
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.new.perform
+      end
+
+      expect(page_view_queries.size).to eq(1)
+      expect(page_view_queries.first).to include("WITH active_days_per_user AS")
+
+      expect(ForemStatsClient).to have_received(:count).with(
+        "users.active_days_past_week",
+        1,
+        tags: ["resource:users", "group:established", "day_count:1"],
+      )
+      expect(ForemStatsClient).to have_received(:count).with(
+        "users.active_days_past_week",
+        2,
+        tags: ["resource:users", "group:established", "day_count:2"],
+      )
+      expect(ForemStatsClient).to have_received(:count).with(
+        "users.active_days_past_week",
+        1,
+        tags: ["resource:users", "group:new", "day_count:2"],
+      )
+      expect(ForemStatsClient).not_to have_received(:count).with(
+        "users.active_days_past_week",
+        anything,
+        tags: ["resource:users", "group:new", "day_count:1"],
+      )
+    end
+  end
 end

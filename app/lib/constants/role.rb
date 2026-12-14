@@ -21,6 +21,7 @@ module Constants
       "Community Leader Level 1" => { name: "community_leader_level_1", resource_type: nil },
       "Community Leader Level 2" => { name: "community_leader_level_2", resource_type: nil },
       "Resource Admin: Article" => { name: "single_resource_admin", resource_type: "Article" },
+      "Resource Admin: AudienceSegment" => { name: "single_resource_admin", resource_type: "AudienceSegment" },
       "Resource Admin: Badge" => { name: "single_resource_admin", resource_type: "Badge" },
       "Resource Admin: BadgeAchievement" => { name: "single_resource_admin", resource_type: "BadgeAchievement" },
       "Resource Admin: Broadcast" => { name: "single_resource_admin", resource_type: "Broadcast" },
@@ -29,6 +30,7 @@ module Constants
       "Resource Admin: Billboard" => { name: "single_resource_admin", resource_type: "Billboard" },
       "Resource Admin: DataUpdateScript" => { name: "single_resource_admin", resource_type: "DataUpdateScript" },
       "Resource Admin: FeedbackMessage" => { name: "single_resource_admin", resource_type: "FeedbackMessage" },
+      "Resource Admin: SpamReport" => { name: "single_resource_admin", resource_type: "SpamReport" },
       "Resource Admin: FlagAppeal" => { name: "single_resource_admin", resource_type: "FlagAppeal" },
       "Resource Admin: HtmlVariant" => { name: "single_resource_admin", resource_type: "HtmlVariant" },
       "Resource Admin: ListingCategory" => { name: "single_resource_admin", resource_type: "ListingCategory" },
@@ -37,6 +39,8 @@ module Constants
       "Resource Admin: Event" => { name: "single_resource_admin", resource_type: "Event" },
       "Resource Admin: Survey" => { name: "single_resource_admin", resource_type: "Survey" },
       "Resource Admin: Organization" => { name: "single_resource_admin", resource_type: "Organization" },
+      "Resource Admin: OrganizationDirectory" => { name: "single_resource_admin",
+                                                   resource_type: "OrganizationDirectory" },
       "Resource Admin: OrganizationPageManagement" => { name: "single_resource_admin",
                                                         resource_type: "OrganizationPageManagement" },
       "Resource Admin: Podcast" => { name: "single_resource_admin", resource_type: "Podcast" },
@@ -50,7 +54,15 @@ module Constants
 
     SPECIAL_ROLES = SPECIAL_ROLES_LABELS_TO_WHERE_CLAUSE.keys.freeze
 
-    SUPER_ADMIN_ONLY_RESOURCE_TYPES = %w[OrganizationPageManagement].freeze
+    SUPER_ADMIN_ONLY_RESOURCE_TYPES = %w[OrganizationPageManagement OrganizationDirectory SpamReport].freeze
+
+    # Resource Admin roles that only Super Admins can grant, revoke, or edit
+    # sub-permissions for. Includes SUPER_ADMIN_ONLY_RESOURCE_TYPES plus
+    # AudienceSegment (where regular Admins retain global access to segments
+    # themselves, but cannot mint or alter AudienceSegment Admin grants).
+    SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES = (
+      SUPER_ADMIN_ONLY_RESOURCE_TYPES + %w[AudienceSegment]
+    ).freeze
 
     ALL_ROLES_LABELS_TO_WHERE_CLAUSE =
       SPECIAL_ROLES_LABELS_TO_WHERE_CLAUSE.merge(BASE_ROLES_LABELS_TO_WHERE_CLAUSE).freeze

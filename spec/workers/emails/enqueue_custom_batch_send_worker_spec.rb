@@ -44,6 +44,21 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
       end
       let!(:email) { create(:email, subject: "Segmented", audience_segment: audience_segment) }
 
+      it "enqueues nothing for a draft and only its members after approval" do
+        draft = create(:audience_segment, review_state: :draft)
+        draft.segmented_users.create!(user: user_in_segment)
+        email.update_column(:audience_segment_id, draft.id)
+
+        described_class.new.perform(email.id)
+        expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async)
+
+        draft.approve!(review_token: draft.reload.review_token)
+        described_class.new.perform(email.id)
+        expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).once
+          .with([user_in_segment.id], email.subject, email.body, email.type_of, email.id,
+                email.default_from_name_based_on_type)
+      end
+
       it "uses the segment scope and enqueues BatchCustomSendWorker for those users" do
         described_class.new.perform(email.id)
         expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(

@@ -17,9 +17,8 @@ const MockApexCharts = jest.fn().mockImplementation(() => ({
   destroy: mockDestroy,
 }));
 
-jest.mock('apexcharts', () => ({
-  __esModule: true,
-  default: MockApexCharts,
+jest.mock('@utilities/apexChartsLoader', () => ({
+  loadApexCharts: jest.fn(() => Promise.resolve(MockApexCharts)),
 }));
 
 jest.mock('../client', () => ({

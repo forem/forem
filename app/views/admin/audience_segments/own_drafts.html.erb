@@ -1,0 +1,22 @@
+<% content_for :title, t("views.admin.audience_segments.own_drafts") %>
+<section class="crayons-card p-6">
+  <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+    <h1 class="crayons-title"><%= t("views.admin.audience_segments.own_drafts") %></h1>
+    <% if segment_access.create? %>
+      <%= link_to t("views.admin.audience_segments.new_draft"), new_admin_audience_segment_path, class: "crayons-btn" %>
+    <% end %>
+  </div>
+  <% if @audience_segments.any? %>
+    <ul class="list-none">
+      <% @audience_segments.each do |segment| %>
+        <li class="flex flex-wrap items-center gap-2 py-2">
+          <%= link_to segment.name, admin_audience_segment_path(segment), class: "crayons-link" %>
+          <span class="color-base-70"><%= t("views.admin.audience_segments.member_count", count: segment.user_count, total: number_with_delimiter(segment.user_count)) %></span>
+        </li>
+      <% end %>
+    </ul>
+    <%= paginate @audience_segments %>
+  <% else %>
+    <p><%= t("views.admin.audience_segments.no_drafts") %></p>
+  <% end %>
+</section>

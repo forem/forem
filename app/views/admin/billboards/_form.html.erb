@@ -118,19 +118,30 @@
       </fieldset>
     </div>
 
-    <div class="crayons-field <%= "hidden" unless @billboard.display_to_logged_in? %>">
-      <%= label_tag :audience_segment_id, "Users in segment:", class: "crayons-field__label" %>
-      <% if @billboard.audience_segment&.manual? %>
+    <div class="crayons-field <%= "hidden" unless @billboard.display_to_logged_in? || @billboard.audience_segment_id %>">
+      <%= label_tag :audience_segment_id, t("views.admin.billboards.audience.label"), class: "crayons-field__label" %>
+      <% if @billboard.audience_segment&.manual? && @billboard.audience_segment.legacy? %>
         <%= select_tag :audience_segment_id,
                        options_for_select(single_audience_segment_option(@billboard), selected: @billboard.audience_segment_id),
                        disabled: true,
-                       class: "crayons-select js-user-target" %>
+                       class: "crayons-select" %>
       <% else %>
         <%= select_tag :audience_segment_id,
-                       options_for_select(automatic_audience_segments_options_array, selected: @billboard.audience_segment_id),
-                       include_blank: "All users",
-                       class: "crayons-select js-user-target" %>
+                       billboard_audience_options(@billboard, @approved_options),
+                       include_blank: t("views.admin.billboards.audience.all"),
+                       class: "crayons-select" %>
+        <% if @more_approved_options %>
+          <%= label_tag :audience_filter, t("views.admin.billboards.audience.filter"), class: "crayons-field__label" %>
+          <div class="flex gap-2">
+            <%= search_field_tag :audience_filter, nil, class: "crayons-textfield", maxlength: 255 %>
+            <%= button_tag t("views.admin.billboards.audience.search"), type: "button", id: "search-audiences", class: "c-btn c-btn--secondary",
+                           data: { url: audience_options_admin_billboards_path, results: t("views.admin.billboards.audience.results"),
+                                   empty: t("views.admin.billboards.audience.empty"), error: t("views.admin.billboards.audience.error") } %>
+          </div>
+          <p id="audience-search-status" role="status" class="crayons-field__description"></p>
+        <% end %>
       <% end %>
+      <p class="crayons-field__description"><%= t("views.admin.billboards.audience.explanation") %></p>
     </div>
 
     <div class="crayons-field <%= "hidden" unless @billboard.display_to_logged_in? %>">

@@ -74,6 +74,8 @@ module Deliverable
     if deliver_via_customerio?
       return hold_until_linked if hold_for_link?
 
+      customerio_recipient&.request_customerio_profile if customerio_mlh_uid
+
       # Deliverable on a Customer.io-only instance (no SMTP creds) must still
       # send, so the per-message flag overrides the SMTP-based default above.
       message.perform_deliveries = true

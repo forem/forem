@@ -355,6 +355,64 @@ RSpec.describe User do
       end
     end
 
+    describe "#request_customerio_profile" do
+      # The throttle needs a real cache; the suite default is :null_store.
+      before do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      end
+
+      it "asks Core once per interval" do
+        user = create(:user)
+        enable_sync(actor: user)
+        2.times { user.request_customerio_profile }
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "asks again once the interval has passed" do
+        user = create(:user)
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        Timecop.travel(described_class::CUSTOMERIO_PROFILE_REQUEST_INTERVAL.from_now + 1.minute) do
+          user.request_customerio_profile
+        end
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything).twice
+      end
+
+      it "keeps the slot free while the sync is off for the user" do
+        user = create(:user)
+        user.request_customerio_profile
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "reports a failed enqueue without raising and asks again on the next send" do
+        user = create(:user)
+        enable_sync(actor: user)
+        allow(Trackable::DispatchWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+        allow(Rails.error).to receive(:report)
+        expect { user.request_customerio_profile }.not_to raise_error
+        expect(Rails.error).to have_received(:report).with(an_instance_of(Redis::CannotConnectError))
+
+        allow(Trackable::DispatchWorker).to receive(:perform_async)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).twice
+      end
+
+      it "does not ask for spam or suspended users" do
+        user = create(:user)
+        enable_sync(actor: user)
+        described_class.skip_trackable_events { user.add_role(:spam) }
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything)
+      end
+    end
+
     it "does not emit any sync events for bot accounts" do
       enable_sync
       create(:user, type_of: :community_bot)
@@ -2158,6 +2216,31 @@ RSpec.describe User do
       it "returns false for bot?" do
         expect(user.bot?).to be false
       end
+    end
+  end
+
+  describe "#cancel_pending_email_change!" do
+    it "clears the pending address and confirmation token without changing the current email" do
+      user.update_columns(
+        unconfirmed_email: "pending@example.com",
+        confirmation_token: "pending-token",
+        confirmation_sent_at: Time.current,
+      )
+      original_email = user.email
+
+      expect(user.cancel_pending_email_change!).to eq("pending@example.com")
+
+      user.reload
+      expect(user.email).to eq(original_email)
+      expect(user.unconfirmed_email).to be_nil
+      expect(user.confirmation_token).to be_nil
+      expect(user.confirmation_sent_at).to be_nil
+      expect(user.confirmed_at).to be_present
+    end
+
+    it "returns nil when nothing is pending" do
+      expect(user.cancel_pending_email_change!).to be_nil
+      expect(user.reload.email).to be_present
     end
   end
 

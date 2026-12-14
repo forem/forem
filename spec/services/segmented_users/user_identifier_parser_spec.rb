@@ -92,5 +92,32 @@ RSpec.describe SegmentedUsers::UserIdentifierParser do
       expect(result.unresolved_identifiers).to be_empty
       expect(result.success?).to be(false)
     end
+
+    it "skips email resolution when allow_email is false" do
+      result = described_class.call(
+        raw_input: "alice@example.com, @bob, #{user3.id}",
+        allow_email: false,
+      )
+      expect(result.valid_users).to contain_exactly(user2, user3)
+      expect(result.unresolved_identifiers).to contain_exactly("alice@example.com")
+    end
+
+    it "skips unregistered accounts when registered_only is true" do
+      unregistered = create(:user, username: "unreg_member", registered: false)
+      result = described_class.call(
+        raw_input: "alice, #{unregistered.username}, #{unregistered.id}",
+        allow_email: false,
+        registered_only: true,
+      )
+      expect(result.valid_users).to contain_exactly(user1)
+      expect(result.unresolved_identifiers).to contain_exactly(unregistered.username, unregistered.id.to_s)
+    end
+
+    it "treats zero and out-of-range numeric IDs as unresolved instead of raising" do
+      huge_id = (2**63).to_s
+      result = described_class.call(raw_input: "0, #{huge_id}, alice")
+      expect(result.valid_users).to contain_exactly(user1)
+      expect(result.unresolved_identifiers).to contain_exactly("0", huge_id)
+    end
   end
 end

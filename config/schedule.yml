@@ -67,13 +67,10 @@ award_sixteen_week_streak_badge:
     - award_sixteen_week_streak
     - ""
 award_weekly_tag_badges:
-  description: "Awards 'weekly beloved article for a tag' badges to users (runs at 11:00 UTC on Thursday)"
-  cron: "0 11 * * 4"
-  class: "BadgeAchievements::BadgeAwardWorker"
-  args:
-    - ""
-    - award_tag
-    - ""
+  description: "Awards weekly tag badges hourly on Thursdays from 11:00 through 17:00 UTC"
+  cron: "0 11-17 * * 4 UTC"
+  class: "BadgeAchievements::WeeklyTagBadgeWorker"
+  date_as_argument: true
 award_contributor_badges_from_github:
   description: "Awards 'GitHub contributor' badges to users (runs hourly on the 20th minute after the hour)"
   cron: "20 * * * *"

@@ -12,6 +12,34 @@ RSpec.describe "Api::V1::Surveys" do
     super
   end
 
+  it "creates a private draft and only clears draft status when explicitly launched" do
+    FeatureFlag.enable(:survey_drafts)
+    user.add_role(:admin)
+    post api_surveys_path,
+         params: { survey: { title: "Draft survey", draft: true, active: true } }, headers: auth_headers
+    expect(response).to have_http_status(:created)
+    expect(response.parsed_body).to include("draft" => true, "active" => false)
+    path = api_survey_path(response.parsed_body.fetch("id"))
+
+    patch path, params: { survey: { active: true } }, headers: auth_headers
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("draft" => false, "active" => true)
+
+    patch path, params: { survey: { active: false, draft: true } }, headers: auth_headers
+    expect(response.parsed_body).to include("draft" => false, "active" => false)
+  end
+
+  it "refuses drafts before rollout and rejects an explicit null draft value" do
+    user.add_role(:admin)
+    post api_surveys_path, params: { survey: { title: "Unavailable", draft: true } }, headers: auth_headers
+    expect(response).to have_http_status(:unprocessable_entity)
+
+    FeatureFlag.enable(:survey_drafts)
+    post api_surveys_path,
+         params: { survey: { title: "Invalid draft value", draft: nil } }, headers: auth_headers, as: :json
+    expect(response).to have_http_status(:unprocessable_entity)
+  end
+
   describe "GET /api/surveys" do
     context "when unauthenticated" do
       it "returns unauthorized" do

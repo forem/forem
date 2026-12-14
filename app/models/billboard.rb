@@ -1,11 +1,11 @@
 class Billboard < ApplicationRecord
+  include AudienceSegmentTargeting
   include LiquidEmbeddable
   include Taggable
   include ProcessedHtmlFinalizable
   acts_as_taggable_on :tags
   resourcify
   belongs_to :creator, class_name: "User", optional: true
-  belongs_to :audience_segment, optional: true
   belongs_to :page, optional: true
   belongs_to :event, optional: true
   belongs_to :billboard_campaign, optional: true
@@ -96,6 +96,9 @@ class Billboard < ApplicationRecord
   RANDOM_RANGE_MAX_FALLBACK = 5
   NEW_AND_PRIORITY_RANGE_MAX_FALLBACK = 35
   NEW_ONLY_RANGE_MAX_FALLBACK = 40
+  ACTIVE_PLACEMENT_AREAS_CACHE_KEY = "billboard_active_placement_areas".freeze
+  ACTIVE_PLACEMENT_AREAS_MEMORY_TTL = 30.seconds
+  ACTIVE_PLACEMENT_AREAS_REDIS_TTL = 1.minute
 
   attribute :target_geolocations, :geolocation_array
   enum :display_to, { all: 0, logged_in: 1, logged_out: 2 }, prefix: true
@@ -144,6 +147,7 @@ class Billboard < ApplicationRecord
   after_destroy :bust_billboard_cache, if: -> { approved && published }
   after_destroy :bust_home_page_cache, if: -> { approved && published && HOME_PAGE_PLACEMENTS.include?(placement_area) }
   after_commit :enforce_delivery_limits_if_changed, on: %i[create update]
+  after_commit :bust_active_placement_areas_cache, on: %i[create update destroy]
 
   ACTIVE_CAMPAIGN_SQL =
     "display_ads.billboard_campaign_id IS NULL OR NOT EXISTS (" \
@@ -169,6 +173,33 @@ class Billboard < ApplicationRecord
 
   self.table_name = "display_ads"
 
+  def self.active_placement_areas
+    return fetch_active_placement_areas if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    if RequestStore.store.key?(:billboard_active_placement_areas)
+      return RequestStore.store[:billboard_active_placement_areas]
+    end
+
+    areas = MemoryFirstCache.fetch(
+      ACTIVE_PLACEMENT_AREAS_CACHE_KEY,
+      memory_expires_in: ACTIVE_PLACEMENT_AREAS_MEMORY_TTL,
+      redis_expires_in: ACTIVE_PLACEMENT_AREAS_REDIS_TTL,
+    ) do
+      fetch_active_placement_areas
+    end
+    RequestStore.store[:billboard_active_placement_areas] = areas
+  end
+
+  def self.bust_active_placement_areas_cache
+    RequestStore.store.delete(:billboard_active_placement_areas)
+    MemoryFirstCache.delete(ACTIVE_PLACEMENT_AREAS_CACHE_KEY)
+  end
+
+  def self.fetch_active_placement_areas
+    approved_and_published.distinct.pluck(:placement_area).to_set
+  end
+  private_class_method :fetch_active_placement_areas
+
   def self.for_display(area:, user_signed_in:, user_id: nil, article: nil, user_tags: nil,
                        location: nil, cookies_allowed: false, page_id: nil, user_agent: nil,
                        role_names: nil, prefer_paired_with_billboard_id: nil, fully_cached: false)
@@ -177,6 +208,7 @@ class Billboard < ApplicationRecord
       placement_area: area,
       user_signed_in: user_signed_in,
     )
+    return unless active_placement_areas.include?(area.to_s)
 
     permit_adjacent = article ? article.permit_adjacent_sponsors? : true
 
@@ -397,7 +429,7 @@ class Billboard < ApplicationRecord
   end
 
   def type_of_display
-    type_of.gsub("external", "partner")
+    type_of.to_s.gsub("external", "partner")
   end
 
   def human_readable_placement_area
@@ -544,7 +576,7 @@ class Billboard < ApplicationRecord
   def style_string
     return "" if color.blank?
 
-    if placement_area.include?("fixed_")
+    if placement_area.to_s.include?("fixed_")
       "border: 1px solid #{color}; border-bottom: none;"
     else
       "border: 1px solid #{color};"
@@ -625,7 +657,8 @@ class Billboard < ApplicationRecord
 
     if render_mode == "forem_markdown"
       renderer = ContentRenderer.new(markdown, source: self, user: creator)
-      renderer.process(prefix_images_options: { width: prefix_width,
+      renderer.process(raise_liquid_errors: true,
+                       prefix_images_options: { width: prefix_width,
                                                 quality: 100,
                                                 synchronous_detail_detection: false }).processed_html.delete("\n")
     else
@@ -1038,5 +1071,9 @@ class Billboard < ApplicationRecord
     end
 
     check_and_handle_delivery_limits
+  end
+
+  def bust_active_placement_areas_cache
+    self.class.bust_active_placement_areas_cache
   end
 end

@@ -5,7 +5,6 @@ RSpec.describe "/admin/settings/ai_functions" do
 
   before do
     stub_const("Ai::Base::DEFAULT_KEY", "gemini-key")
-    stub_const("Ai::TypeSafe::Client::DEFAULT_KEY", "typesafe-key")
   end
 
   describe "POST /admin/settings/ai_functions" do

@@ -1,6 +1,11 @@
 pt:
   admin:
     surveys:
+      draft:
+        label: Rascunho
+        launch: Lançar pesquisa
+        preview: Visualizar rascunho
+        preview_hint: Esta prévia não registra respostas.
       index:
         title: Gerenciar Pesquisas
         create: Criar Nova Pesquisa

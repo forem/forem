@@ -14,6 +14,9 @@
         <% if org_pinnable %>
           <li><a href="#section-pin-org" class="manage-sidebar-link" data-section="section-pin-org">Pin to Organization</a></li>
         <% end %>
+        <% if @organization_notice %>
+          <li><a href="#section-organization-notice" class="manage-sidebar-link" data-section="section-organization-notice"><%= t("views.manager.organization_notice.title") %></a></li>
+        <% end %>
         <li><a href="#section-discussion" class="manage-sidebar-link" data-section="section-discussion">Discussion Lock</a></li>
         <li><a href="#section-delete" class="manage-sidebar-link" data-section="section-delete">Delete Post</a></li>
         <li><a href="#section-tips" class="manage-sidebar-link" data-section="section-tips">Tips</a></li>
@@ -183,6 +186,14 @@
             </button>
           <% end %>
         <% end %>
+      </div>
+    <% end %>
+
+    <% if @organization_notice %>
+      <div class="mb-4">
+        <%= render "articles/organization_notice_form",
+                   notice: @organization_notice,
+                   notice_path: article_manage_organization_notice_path(username: @article.organization.slug, slug: @article.slug) %>
       </div>
     <% end %>
 

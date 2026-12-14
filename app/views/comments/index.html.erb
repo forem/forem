@@ -137,6 +137,17 @@
     data-commentable-co-author-ids="<%= @commentable&.co_author_ids&.join(",") %>">
 
     <% unless @root_comment %>
+      <% discussion_notices = if defined?(@discussion_notices) && !@discussion_notices.nil?
+                                @discussion_notices
+                              elsif @article&.published? && !@article.scheduled? && @article.article_notices_count.positive?
+                                @article.article_notices.for_placement("discussion").display_order.includes(:owner).to_a
+                              else
+                                []
+                              end %>
+      <% discussion_notices.each do |notice| %>
+        <%= render "articles/article_notice", notice: notice, heading_level: :h2 %>
+      <% end %>
+
       <% if @discussion_lock %>
         <%= render "discussion_lock_reason" %>
       <% else %>

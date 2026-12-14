@@ -241,18 +241,25 @@ module ApplicationHelper
     org&.bg_color_hex ? org.bg_color_hex : "#ffffff"
   end
 
+  def org_accent_on_white(color)
+    return color if color.blank?
+
+    expanded = expand_shorthand_hex(color)
+    return expanded unless Color::Accessibility.new(expanded).low_contrast?
+
+    # Even white becomes #737373 at 45% brightness, which clears 4.5:1 on white.
+    Color::CompareHex.new([expanded]).brightness(0.45)
+  rescue Color::Accessibility::InvalidColorError
+    color
+  end
+
   def org_brand_style(user)
-    hex = Color::CompareHex.new([user_colors(user)[:bg]])
-    "--accent-brand: #{hex.brightness(1)}; " \
-    "--accent-brand-darker: #{hex.brightness(0.8)}; " \
-    "--accent-brand-lighter: #{hex.brightness(1.35)}; " \
-    "--accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
-    "--accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
-    "--accent-brand-lighter-rgb: #{hex.brightness(1.35, only_values: true)}; " \
-    "--button-primary-bg: #{hex.brightness(1)}; " \
-    "--button-primary-bg-hover: #{hex.brightness(0.8)}; " \
-    "--link-branded-color: #{hex.brightness(1)}; " \
-    "--link-branded-color-hover: #{hex.brightness(0.8)};"
+    raw_bg = expand_shorthand_hex(user_colors(user)[:bg])
+    light_bg = org_accent_on_white(raw_bg)
+    style = org_brand_css_vars(Color::CompareHex.new([light_bg]))
+    return style if light_bg == raw_bg
+
+    "#{style} #{org_dark_brand_css_vars(Color::CompareHex.new([raw_bg]))}"
   end
 
   def sanitize_rendered_markdown(processed_html)
@@ -603,29 +610,48 @@ module ApplicationHelper
   end
 
   def header_sign_up_link(path)
-    if request.env["forem.custom_domain_org"].present?
-      URL.url(path)
+    if (custom_org = request.env["forem.custom_domain_org"]).present?
+      main_app_path = OrgCustomDomainConstraint.main_app_path(
+        custom_org,
+        path: request.path,
+        query: OrgCustomDomainConstraint.allowed_redirect_query(request.query_string),
+        page_suffix: request.env["forem.custom_domain_page_suffix"],
+      )
+      return URL.url(path) if main_app_path.blank?
+
+      uri = URI.parse(URL.url(path))
+      query_params = Rack::Utils.parse_nested_query(uri.query)
+      query_params["redirect_uri"] ||= main_app_path
+      uri.query = query_params.to_query
+      uri.to_s
     else
       subforem_aware_sign_up_url(path)
     end
+  rescue URI::InvalidURIError, Rack::Utils::ParameterTypeError, Rack::Utils::InvalidParameterError
+    URL.url(path)
   end
 
-  def custom_domain_main_app_url(custom_org)
+  # Rendered inside the shared 24h `footer-and-signup-modal` fragment cache
+  # (keyed by host and subforem, not request.path). On custom domains, keep the
+  # link relative so the cached fragment stays path-independent and clicks go
+  # through ApplicationController#redirect_custom_domain_non_profile_pages with
+  # the browser's same-origin Referer (which also stays fresh after InstantClick).
+  def signup_modal_sign_up_link(path)
+    return path if request.env["forem.custom_domain_org"].present?
+
+    subforem_aware_sign_up_url(path)
+  end
+
+  def custom_domain_main_app_url(custom_org, page_suffix: nil)
     return unless custom_org.present?
 
-    path = request.path.to_s
-    query = request.query_string.present? ? "?#{request.query_string}" : ""
-    main_path = if path == "/" || path.blank?
-                  "/#{custom_org.slug}"
-                elsif path.start_with?("/p/")
-                  "/#{custom_org.slug}#{path}"
-                elsif path.start_with?("/#{custom_org.slug}/") || path == "/#{custom_org.slug}"
-                  path
-                else
-                  "/#{custom_org.slug}#{path.start_with?('/') ? path : "/#{path}"}"
-                end
-
-    URL.url("#{main_path}#{query}")
+    main_path = OrgCustomDomainConstraint.main_app_path(
+      custom_org,
+      path: request.path,
+      query: request.query_string,
+      page_suffix: page_suffix,
+    )
+    URL.url(main_path)
   end
 
   def main_stylesheets_fingerprint
@@ -762,5 +788,40 @@ module ApplicationHelper
     found = Tag.where(name: tag_names).pluck(:name, :bg_color_hex, :text_color_hex)
       .to_h { |name, bg, text| [name, { background: bg, color: text }] }
     tag_names.index_with { |name| found[name] || DEFAULT_TAG_COLORS.dup }
+  end
+
+  def expand_shorthand_hex(color)
+    return color if color.blank?
+
+    stripped = color.to_s.strip
+    return stripped.gsub(/[[:xdigit:]]/) { |digit| digit * 2 } if stripped.match?(/\A#[[:xdigit:]]{3}\z/)
+    return stripped if stripped.match?(/\A#[[:xdigit:]]{6}\z/)
+
+    color
+  end
+
+  def org_brand_css_vars(hex)
+    "--accent-brand: #{hex.brightness(1)}; " \
+      "--accent-brand-darker: #{hex.brightness(0.8)}; " \
+      "--accent-brand-lighter: #{hex.brightness(1.35)}; " \
+      "--accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
+      "--accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
+      "--accent-brand-lighter-rgb: #{hex.brightness(1.35, only_values: true)}; " \
+      "--button-primary-bg: #{hex.brightness(1)}; " \
+      "--button-primary-bg-hover: #{hex.brightness(0.8)}; " \
+      "--link-branded-color: #{hex.brightness(1)}; " \
+      "--link-branded-color-hover: #{hex.brightness(0.8)};"
+  end
+
+  def org_dark_brand_css_vars(hex)
+    lighter_amount = hex.brightness(1.35).length == 7 ? 1.35 : 1
+    "--org-dark-accent-brand: #{hex.brightness(1)}; " \
+      "--org-dark-accent-brand-darker: #{hex.brightness(0.8)}; " \
+      "--org-dark-accent-brand-lighter: #{hex.brightness(lighter_amount)}; " \
+      "--org-dark-accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
+      "--org-dark-accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
+      "--org-dark-accent-brand-lighter-rgb: #{hex.brightness(lighter_amount, only_values: true)}; " \
+      "--org-dark-link-branded-color: #{hex.brightness(1)}; " \
+      "--org-dark-link-branded-color-hover: #{hex.brightness(0.8)};"
   end
 end

@@ -4,13 +4,15 @@ module SegmentedUsers
   class BulkUpsert
     Result = Struct.new(:succeeded, :failed, keyword_init: true)
 
-    def self.call(audience_segment, user_ids:)
-      new(audience_segment).call(user_ids)
+    def self.call(audience_segment, user_ids:, registered_only: false)
+      new(audience_segment, registered_only: registered_only).call(user_ids)
     end
 
     # @param audience_segment [AudienceSegment] the segment to add users to
-    def initialize(audience_segment)
+    # @param registered_only [Boolean] restrict matching users to registered accounts
+    def initialize(audience_segment, registered_only: false)
       @audience_segment = audience_segment
+      @registered_only = registered_only
     end
 
     # Upserts the provided users into the AudienceSegment in batches.
@@ -25,19 +27,20 @@ module SegmentedUsers
     def call(user_ids)
       return unless audience_segment.persisted?
 
-      @upsert_time = Time.current
+      audience_segment.with_edit_lock do
+        @upsert_time = Time.current
+        user_scope = registered_only ? User.registered : User
+        valid_user_ids = user_scope.where(id: user_ids).ids
+        upserted_user_ids = upsert_in_batches(valid_user_ids)
+        audience_segment.touch unless upserted_user_ids.empty?
 
-      valid_user_ids = User.where(id: user_ids).ids
-      upserted_user_ids = upsert_in_batches(valid_user_ids)
-
-      audience_segment.touch unless upserted_user_ids.empty?
-
-      Result.new(succeeded: upserted_user_ids, failed: user_ids - upserted_user_ids)
+        Result.new(succeeded: upserted_user_ids, failed: user_ids - upserted_user_ids)
+      end
     end
 
     private
 
-    attr_reader :audience_segment, :upsert_time
+    attr_reader :audience_segment, :upsert_time, :registered_only
 
     def upsert_in_batches(user_ids)
       result = []

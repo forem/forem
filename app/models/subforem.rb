@@ -36,8 +36,9 @@ class Subforem < ApplicationRecord
   end
 
   def self.cached_id_by_domain(passed_domain)
-    # A domain containing a null byte can never match a subforem, and Postgres rejects it.
-    return if passed_domain.to_s.include?("\0")
+    # A domain with invalid encoding or a null byte can never match a subforem, and Postgres rejects it.
+    domain = passed_domain.to_s
+    return if !domain.valid_encoding? || domain.include?("\0")
     return if cached_default_id.nil?
 
     # Unknown domains cache "" (read back as nil by return_type: :integer) because

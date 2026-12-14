@@ -65,4 +65,53 @@ RSpec.describe "Sidekiq Initializer" do
       our_block.call
     end
   end
+
+  describe "Sidekiq::Cron Configuration" do
+    it "sets cron_poll_interval to 10 seconds in server mode" do
+      captured_options = {}
+      fake_config_class = Class.new do
+        define_method(:[]=) { |key, value| captured_options[key] = value }
+        define_method(:method_missing) { |_name, *_args, &_blk| self }
+        define_method(:respond_to_missing?) { |_name, _include_private = false| true }
+      end
+
+      allow(Sidekiq).to receive(:configure_server).and_wrap_original do |_original_method, &block|
+        block.call(fake_config_class.new)
+      end
+
+      load initializer_path
+
+      expect(captured_options[:cron_poll_interval]).to eq(10)
+    end
+
+    describe "the weekly tag badge schedule" do
+      let(:entry) { YAML.load_file(Rails.root.join("config/schedule.yml")).fetch("award_weekly_tag_badges") }
+      let(:job) { Sidekiq::Cron::Job.new(entry.merge(name: "award_weekly_tag_badges", fetch_missing_args: false)) }
+      let(:first_tick) { Time.utc(2026, 12, 10, 11) }
+
+      it "enqueues each Thursday tick with its timestamp in UTC" do
+        expect(job).to be_valid
+        expect(job.cron).to eq("0 11-17 * * 4 UTC")
+        expect(job.klass).to eq(BadgeAchievements::WeeklyTagBadgeWorker.name)
+        Timecop.freeze(first_tick) do
+          expect(job.enqueue_args).to eq([first_tick.to_f])
+        end
+      end
+
+      it "allows multi-minute restarts through the default 300-second lookback" do
+        Dotenv.modify("CRON_LOOKBACK_TIME" => nil) do
+          expect(job.not_past_scheduled_time?(first_tick + 130.seconds)).to be(true)
+          expect(job.not_past_scheduled_time?(first_tick + 300.seconds)).to be(true)
+          expect(job.not_past_scheduled_time?(first_tick + 301.seconds)).to be(false)
+        end
+      end
+
+      it "honors a custom CRON_LOOKBACK_TIME override" do
+        Dotenv.modify("CRON_LOOKBACK_TIME" => "90") do
+          expect(job.not_past_scheduled_time?(first_tick + 90.seconds)).to be(true)
+          expect(job.not_past_scheduled_time?(first_tick + 91.seconds)).to be(false)
+        end
+      end
+    end
+  end
 end

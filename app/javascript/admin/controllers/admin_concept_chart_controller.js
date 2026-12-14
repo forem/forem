@@ -1,5 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
-import ApexCharts from 'apexcharts';
+import { loadApexCharts } from '@utilities/apexChartsLoader';
 
 export default class extends Controller {
   static values = {
@@ -11,6 +11,13 @@ export default class extends Controller {
 
   connect() {
     this.renderChart();
+  }
+
+  disconnect() {
+    if (this.chart) {
+      this.chart.destroy();
+      this.chart = null;
+    }
   }
 
   renderChart() {
@@ -106,7 +113,15 @@ export default class extends Controller {
       colors: ['#3b49df', '#1cae65', '#f9c513']
     };
 
-    const chart = new ApexCharts(this.element, options);
-    chart.render();
+    loadApexCharts()
+      .then((ApexCharts) => {
+        if (!this.element.isConnected) return;
+        if (this.chart) {
+          this.chart.destroy();
+        }
+        this.chart = new ApexCharts(this.element, options);
+        this.chart.render();
+      })
+      .catch(() => {});
   }
 }

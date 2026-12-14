@@ -53,4 +53,32 @@ RSpec.describe CrayonsHelper do
       expect(File).not_to have_received(:read)
     end
   end
+
+  describe "checked gem icons" do
+    def svg_paths(markup)
+      Nokogiri::HTML.fragment(markup).css("path").map do |path|
+        path.attributes.transform_values(&:value)
+      end
+    end
+
+    # The gem is drawn in currentColor, which the themes set to a yellow
+    # (--reaction-favorite-color), so a white checkmark is hard to see on it.
+    %w[favorite-checked small-favorite-checked].each do |icon_name|
+      it "draws the checkmark of #{icon_name} in black" do
+        paths = svg_paths(helper.crayons_icon_tag(icon_name, native: true))
+        checkmark = paths.find { |attributes| attributes["fill"] == "none" }
+
+        expect(checkmark).to include("stroke" => "#000")
+      end
+    end
+
+    it "keeps the copy inlined in buildArticleHTML.js identical to small-favorite-checked.svg" do
+      asset = Rails.root.join("app/assets/images/small-favorite-checked.svg").read
+      script = Rails.root.join("app/assets/javascripts/utilities/buildArticleHTML.js").read
+      inlined_svg = script[%r{data-favorited-icon="self".*?(<svg.*?</svg>)}m, 1]
+
+      expect(inlined_svg).to be_present
+      expect(svg_paths(inlined_svg)).to eq(svg_paths(asset))
+    end
+  end
 end

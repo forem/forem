@@ -5,6 +5,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build-cache:
     runs-on: ubuntu-24.04
@@ -15,8 +18,9 @@ jobs:
       YARN_ENABLE_HARDENED_MODE: 0
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           filter: blob:none
           sparse-checkout: |
             /*
@@ -29,7 +33,7 @@ jobs:
           echo "lockfile_hash=$(sha256sum Gemfile.lock | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "os_version=$(. /etc/os-release && echo "$VERSION_ID")" >> "$GITHUB_OUTPUT"
       - name: Check pre-compiled assets cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: assetscache-lookup
         with:
           lookup-only: true
@@ -39,14 +43,14 @@ jobs:
             tmp/cache/assets
           key: ${{ runner.os }}-compiled-assets-v4-${{ hashFiles('app/assets/**', '!app/assets/builds/**', 'app/javascript/**', 'esbuild.config.mjs', '**/package.json', '**/yarn.lock') }}
       - name: Check Bundler cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: bundlercache-lookup
         with:
           lookup-only: true
           path: vendor/bundle
           key: setup-ruby-bundler-cache-v6-ubuntu-${{ steps.ruby-ver.outputs.os_version }}-x64-ruby-${{ steps.ruby-ver.outputs.ruby_version }}-wd-${{ github.workspace }}-with--without--only--Gemfile.lock-${{ steps.ruby-ver.outputs.lockfile_hash }}
       - name: Cache pre-compiled assets
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: assetscache
         if: steps.assetscache-lookup.outputs.cache-hit != 'true'
         with:
@@ -58,13 +62,15 @@ jobs:
           restore-keys: ${{ runner.os }}-compiled-assets-v4-
       - name: Populate vendor/cache on Bundler cache miss
         if: steps.bundlercache-lookup.outputs.cache-hit != 'true'
-        run: git sparse-checkout disable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git -c 'credential.https://github.com.helper=!gh auth git-credential' sparse-checkout disable
       - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: steps.assetscache-lookup.outputs.cache-hit != 'true' || steps.bundlercache-lookup.outputs.cache-hit != 'true'
         with:
           bundler-cache: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: yarn

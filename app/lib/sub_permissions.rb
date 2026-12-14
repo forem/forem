@@ -7,13 +7,34 @@
 # read (an unknown version, unknown keys, the wrong shape) allows nothing.
 #
 # Grants add up: a user is allowed a clause when any grant covering the resource allows it, and
-# admins and super admins are allowed every clause.
+# global admin overrides depend on the resource type.
 module SubPermissions
   VERSION = 1
   ROLE_NAME = "single_resource_admin".freeze
 
+  DIRECTORY_FIELDS = {
+    "directory_categories" => "update_categories",
+    "directory_priority" => "update_priority",
+    "directory_intro" => "update_intro",
+    "directory_featured" => "update_featured"
+  }.freeze
+
+  PAGE_MANAGEMENT_FIELDS = {
+    "org_readme" => "enable_readme",
+    "bg_color_hex" => "update_branding",
+    "text_color_hex" => "update_branding",
+    "cover_image" => "update_branding",
+    "header_cta" => "update_branding"
+  }.freeze
+
   CLAUSES = {
-    "Billboard" => %w[approve publish modify_approved].freeze
+    "AudienceSegment" => %w[manage_own_drafts].freeze,
+    "OrganizationPageManagement" => PAGE_MANAGEMENT_FIELDS.values.uniq.freeze,
+    "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
+    "BadgeAchievement" => %w[award revoke].freeze,
+    "Billboard" => %w[approve publish modify_approved].freeze,
+    "Survey" => %w[manage_own_drafts].freeze,
+    "SpamReport" => %w[submit].freeze
   }.freeze
 
   Result = Struct.new(:success?, :errors, keyword_init: true)
@@ -65,6 +86,21 @@ module SubPermissions
 
     UserRole.where(user_id: user.id, role_id: roles.select(:id))
       .pluck(Arel.sql("users_roles.sub_permissions IS NULL"), :sub_permissions)
+  end
+
+  def self.unrestricted_grant?(user:, resource:)
+    grants_for(user: user, resource: resource).any?(&:first)
+  end
+
+  def self.grants_allow?(user:, resource:, clauses:)
+    return false if clauses.empty?
+
+    grants = grants_for(user: user, resource: resource)
+    return false if grants.empty?
+    return true if grants.any?(&:first)
+
+    configs = grants.map { |_unrestricted, raw| Config.new(raw, resource_type: resource_type_for(resource)) }
+    clauses.all? { |clause| configs.any? { |config| config.allows?(clause) } }
   end
 
   def self.update_grant(user:, resource_type:, sub_permissions:)

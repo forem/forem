@@ -11,7 +11,7 @@ module Admin
         next unless config[:name] == SubPermissions::ROLE_NAME && config[:resource_type].present?
 
         resource_type = config[:resource_type]
-        next if !is_super_admin && Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
+        next if !is_super_admin && Constants::Role::SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES.include?(resource_type)
 
         display_label = "#{resource_type} Admin"
         if include_configurable_hint && SubPermissions.configurable?(resource_type)
@@ -77,8 +77,9 @@ module Admin
       roles
     end
 
-    def user_global_override_label(admin_roles)
+    def user_global_override_label(admin_roles, resource_type)
       return "Super Admin" if admin_roles.any? { |r| r[:tier] == :super_admin }
+      return if Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
       return "Admin" if admin_roles.any? { |r| r[:tier] == :admin }
 
       nil
@@ -142,7 +143,7 @@ module Admin
       stored_config = restricted ? sub_permissions[[user.id, resource_type]] : nil
       base_label = "#{resource_type} Admin"
       label = restricted ? "#{base_label} (#{t('lib.sub_permissions.admin.restricted')})" : base_label
-      super_admin_only = Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
+      super_admin_only = Constants::Role::SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES.include?(resource_type)
 
       {
         label: label,
@@ -150,7 +151,7 @@ module Admin
         value: "#{SubPermissions::ROLE_NAME}|#{resource_type}",
         tier: :resource,
         resource_type: resource_type,
-        configurable: class_wide && SubPermissions.configurable?(resource_type),
+        configurable: (is_super_admin || !super_admin_only) && class_wide && SubPermissions.configurable?(resource_type),
         stored_config: stored_config,
         restricted: restricted,
         can_revoke: is_super_admin || !super_admin_only
