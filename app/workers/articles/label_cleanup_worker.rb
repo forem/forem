@@ -10,17 +10,19 @@ module Articles
     def perform
       # Find and select articles published in the last 48 hours but not in the last 10 minutes
       # that have the automod_label of "no_moderation_label"
-      selected_articles = find_eligible_articles
+      selected_article_ids = find_eligible_articles.ids
 
-      if selected_articles.any?
-        Rails.logger.info("LabelCleanupWorker: Processing #{selected_articles.size} articles with no_moderation_label")
+      if selected_article_ids.any?
+        Rails.logger.info(
+          "LabelCleanupWorker: Processing #{selected_article_ids.size} articles with no_moderation_label",
+        )
 
         # Process each selected article
-        selected_articles.each do |article|
-          Articles::HandleSpamWorker.perform_async(article.id)
+        selected_article_ids.each do |article_id|
+          Articles::HandleSpamWorker.perform_async(article_id)
         end
 
-        Rails.logger.info("LabelCleanupWorker: Enqueued #{selected_articles.size} HandleSpamWorker jobs")
+        Rails.logger.info("LabelCleanupWorker: Enqueued #{selected_article_ids.size} HandleSpamWorker jobs")
       else
         Rails.logger.info("LabelCleanupWorker: No eligible articles found for processing")
       end
