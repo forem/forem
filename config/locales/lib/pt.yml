@@ -348,6 +348,8 @@ pt:
         organization_page_management: Selecione as ações permitidas para qualquer organização. A concessão restrita não permite editar páginas.
         organization_directory: Selecione os campos que este usuário pode editar para qualquer organização.
         spam_report: Nenhuma ação está disponível sem uma permissão selecionada.
+        feedback_message: Concessões restritas não permitem navegar nas filas de moderação, enviar e-mails ou adicionar notas. Apenas ações marcadas são permitidas.
+        flag_appeal: Concessões restritas não permitem navegar na fila de recursos. Apenas ações marcadas são permitidas e aprovações automatizadas nunca substituem bloqueios de moderadores humanos.
         billboard: Sempre permitido mesmo quando restrito — criar e editar rascunhos não aprovados, excluir rascunhos não aprovados e despublicar ou desaprovar billboards ativos.
         survey: O acesso restrito não permite lançar, distribuir ou excluir pesquisas, nem ler respostas.
       clause_descriptions:
@@ -366,6 +368,11 @@ pt:
           update_featured: Destacar uma organização ou remover o destaque.
         spam_report:
           submit: Denunciar um perfil ou artigo sem poder ler ou resolver denúncias.
+        feedback_message:
+          resolve: Marcar denúncias de abuso como Resolvidas ou Inválidas sem navegar nas filas nem enviar e-mails.
+        flag_appeal:
+          reject: Rejeitar recursos pendentes sem navegar na fila de recursos.
+          approve: Aprovar recursos de sinalizações automatizadas sem navegar na fila; recusa recursos onde um moderador humano aplicou bloqueio ou sinalização.
         survey:
           manage_own_drafts: Crie, edite e visualize seus próprios rascunhos sem lançar ou distribuir pesquisas.
         billboard:
@@ -388,6 +395,11 @@ pt:
           update_featured: Alterar destaque
         spam_report:
           submit: enviar denúncias de spam
+        feedback_message:
+          resolve: resolver denúncias de abuso
+        flag_appeal:
+          reject: rejeitar recursos de sinalização
+          approve: aprovar recursos de sinalização elegíveis
         survey:
           manage_own_drafts: gerenciar seus próprios rascunhos de pesquisa
         billboard:

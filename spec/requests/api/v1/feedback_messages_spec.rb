@@ -199,4 +199,120 @@ RSpec.describe "Api::V1::FeedbackMessages" do
       expect(response.body).to include("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;")
     end
   end
+
+  describe "PATCH /api/feedback_messages/:id with narrow FeedbackMessage:resolve sub-permission" do
+    let(:ordinary_offender) { create(:user) }
+    let(:abuse_report) do
+      create(:feedback_message, :abuse_report, reported: ordinary_offender, offender: ordinary_offender, status: "Open")
+    end
+    let(:second_abuse_report) do
+      other = create(:user)
+      create(:feedback_message, :abuse_report, reported: other, offender: other, status: "Open")
+    end
+    let(:resolver_bot) do
+      create(:user).tap do |u|
+        u.add_role(:single_resource_admin, FeedbackMessage)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "FeedbackMessage",
+          sub_permissions: SubPermissions.build(allow: %w[resolve]),
+        )
+      end
+    end
+    let(:bot_headers) { v1_headers.merge("api-key" => create(:api_secret, user: resolver_bot).secret) }
+
+    before { Audit::Subscribe.listen(:admin_api) }
+    after { Audit::Subscribe.forget(:admin_api) }
+
+    it "returns minimal PII-free JSON for restricted callers and full JSON for unrestricted admins",
+       :aggregate_failures do
+      patch api_feedback_message_path(abuse_report),
+            params: { feedback_message: { status: "Resolved" } }.to_json,
+            headers: bot_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.parsed_body).to eq("id" => abuse_report.id, "status" => "Resolved")
+      expect(abuse_report.reload.status).to eq("Resolved")
+
+      admin = create(:user, :admin)
+      admin_headers = v1_headers.merge("api-key" => create(:api_secret, user: admin).secret)
+      patch api_feedback_message_path(second_abuse_report),
+            params: { feedback_message: { status: "Invalid" } }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => second_abuse_report.id, "status" => "Invalid",
+                                              "feedback_type" => "abuse-reports")
+    end
+
+    it "refuses non-abuse-reports and non-closing statuses with 422 and missing reports with 404",
+       :aggregate_failures do
+      bug_report = create(:feedback_message, feedback_type: "bug-reports", category: "bug", status: "Open")
+
+      patch api_feedback_message_path(999_999_999),
+            params: { feedback_message: { status: "Resolved" } }.to_json,
+            headers: bot_headers
+      expect(response).to have_http_status(:not_found)
+
+      patch api_feedback_message_path(bug_report),
+            params: { feedback_message: { status: "Resolved" } }.to_json,
+            headers: bot_headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(bug_report.reload.status).to eq("Open")
+
+      abuse_report.update!(status: "Resolved")
+      patch api_feedback_message_path(abuse_report),
+            params: { feedback_message: { status: "Open" } }.to_json,
+            headers: bot_headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(abuse_report.reload.status).to eq("Resolved")
+
+      patch api_feedback_message_path("99999999999999999999999999999"),
+            params: { feedback_message: { status: "Resolved" } }.to_json,
+            headers: bot_headers
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "refuses self-targeted abuse reports for restricted callers", :aggregate_failures do
+      self_offender_report = create(:feedback_message, :abuse_report, offender: resolver_bot, status: "Open")
+      self_user_report = create(:feedback_message, :abuse_report, reported: resolver_bot, offender: nil, status: "Open")
+      own_article = create(:article, user: resolver_bot)
+      self_article_report = create(:feedback_message, :abuse_report, reported: own_article, offender: nil,
+                                                                     status: "Open")
+
+      [self_offender_report, self_user_report, self_article_report].each do |report|
+        patch api_feedback_message_path(report),
+              params: { feedback_message: { status: "Invalid" } }.to_json,
+              headers: bot_headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(report.reload.status).to eq("Open")
+      end
+
+      expect(AuditLog.where(user_id: resolver_bot.id, slug: "api_feedback_message_resolve").count).to eq(0)
+    end
+
+    context "with the 6-tier sub-permission caller matrix" do
+      let(:matrix_resource_class) { FeedbackMessage }
+      let(:matrix_clause) { "resolve" }
+      let(:matrix_headers) { v1_headers }
+      let(:matrix_success_status) { :ok }
+      let(:matrix_replay_status) { :ok }
+      let(:matrix_audit_slug) { "api_feedback_message_resolve" }
+      let(:matrix_rate_limit_setting) { :api_feedback_message_resolution }
+      let(:matrix_valid_payload) { { id: abuse_report.id, body: { feedback_message: { status: "Resolved" } } } }
+      let(:matrix_second_valid_payload) do
+        { id: second_abuse_report.id, body: { feedback_message: { status: "Invalid" } } }
+      end
+      let(:perform_matrix_request) do
+        lambda do |payload:, headers:|
+          patch api_feedback_message_path(payload.fetch(:id)),
+                params: payload.fetch(:body).to_json,
+                headers: headers
+        end
+      end
+
+      it_behaves_like "a 6-tier sub-permission caller matrix"
+    end
+  end
 end

@@ -107,6 +107,59 @@ RSpec.describe "Admin::FlagAppeals" do
       patch admin_flag_appeal_path(appeal), params: { resolution: "approve" }
       expect(appeal.reload.approved?).to be true
     end
+
+    it "enforces restricted FlagAppeal sub-permissions on admin UI endpoints", :aggregate_failures do
+      reject_bot = create(:user)
+      reject_bot.add_role(:single_resource_admin, FlagAppeal)
+      SubPermissions.update_grant(
+        user: reject_bot,
+        resource_type: "FlagAppeal",
+        sub_permissions: SubPermissions.build(allow: %w[reject]),
+      )
+      sign_in reject_bot
+
+      expect { get admin_flag_appeals_path }.to raise_error(Pundit::NotAuthorizedError)
+      expect { get admin_flag_appeal_path(appeal) }.to raise_error(Pundit::NotAuthorizedError)
+      expect do
+        patch admin_flag_appeal_path(appeal), params: { resolution: "approve" }
+      end.to raise_error(Pundit::NotAuthorizedError)
+
+      Audit::Subscribe.listen(:moderator)
+      begin
+        expect do
+          patch admin_flag_appeal_path(appeal), params: { resolution: "reject" }
+        end.to change { AuditLog.where(user_id: reject_bot.id, slug: "admin_flag_appeal_reject").count }.by(1)
+        expect(response).to redirect_to(root_path)
+        expect(appeal.reload.rejected?).to be true
+
+        approve_bot = create(:user)
+        approve_bot.add_role(:single_resource_admin, FlagAppeal)
+        SubPermissions.update_grant(
+          user: approve_bot,
+          resource_type: "FlagAppeal",
+          sub_permissions: SubPermissions.build(allow: %w[approve]),
+        )
+        sign_in approve_bot
+
+        human_banned = create(:user, :suspended)
+        human_ban_appeal = create(:flag_appeal, user: human_banned, appealable: human_banned)
+        expect do
+          patch admin_flag_appeal_path(human_ban_appeal), params: { resolution: "approve" }
+        end.not_to change(AuditLog, :count)
+        expect(flash[:alert]).to eq(I18n.t("admin.flag_appeals_controller.restricted_refused"))
+        expect(human_ban_appeal.reload.open?).to be true
+
+        own_article = create(:article, user: approve_bot, automod_label: "clear_and_obvious_spam")
+        self_appeal = create(:flag_appeal, user: approve_bot, appealable: own_article)
+        expect do
+          patch admin_flag_appeal_path(self_appeal), params: { resolution: "approve" }
+        end.not_to change(AuditLog, :count)
+        expect(flash[:alert]).to eq(I18n.t("admin.flag_appeals_controller.restricted_refused"))
+        expect(self_appeal.reload.open?).to be true
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
+    end
   end
 
   describe "when the appealed content was deleted" do

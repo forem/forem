@@ -305,15 +305,26 @@ RSpec.describe Appeals::Resolver do
       expect(user.reload.suspended?).to be false
     end
 
-    it "evaluates unrestricted users by auto-flag status, publish state, and moderator vomit reactions",
+    it "evaluates unrestricted users by auto-flag status, publish state, spam mark, ownership, and moderator vomits",
        :aggregate_failures do
       user.remove_role(:suspended)
       expect(described_class.auto_approvable?(appeal)).to be true
 
-      article.update_columns(published: false)
+      automatic_block!(at: 1.day.ago, unpublished_article_ids: [article.id])
+      article.update_columns(published: false, marked_as_spam_at: Time.current)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      article.update_columns(marked_as_spam_at: nil)
+      expect(described_class.auto_approvable?(appeal)).to be true
+
+      AuditLog.where(user_id: mascot.id).delete_all
       expect(described_class.auto_approvable?(appeal)).to be false
 
       article.update_columns(published: true)
+      other_article = insert_article(owner: insert_user("other_owner"))
+      mismatched_appeal = create(:flag_appeal, user: user, appealable: other_article)
+      expect(described_class.auto_approvable?(mismatched_appeal)).to be false
+
       insert_vomit_reaction(reactor: admin, reactable: article)
       expect(described_class.auto_approvable?(appeal)).to be false
     end

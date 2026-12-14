@@ -216,6 +216,7 @@ pt:
       rejected: "Recurso rejeitado."
       invalid_action: "Ação de resolução inválida."
       already_resolved: "Este recurso já foi resolvido."
+      restricted_refused: "Este recurso não pode ser resolvido com suas permissões atuais."
     users_controller:
       role_removed: 'Função: %{role} foi removida com sucesso do usuário!'
       updated: Usuário foi atualizado

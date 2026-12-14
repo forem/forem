@@ -348,6 +348,8 @@ en:
         organization_page_management: Select the actions this user can perform for any organization. Restricted grants cannot edit pages.
         organization_directory: Select the directory fields this user can edit for any organization.
         spam_report: No report actions are available unless selected.
+        feedback_message: Restricted grants cannot browse moderation queues, send emails, or add notes. Only checked actions are allowed.
+        flag_appeal: Restricted grants cannot browse the appeals queue. Only checked resolution actions are allowed, and automated approvals cannot override human moderator bans.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
         survey: Restricted access does not include launching, distributing, deleting, or reading responses.
       clause_descriptions:
@@ -366,6 +368,11 @@ en:
           update_featured: Feature an organization or remove its featured status.
         spam_report:
           submit: Submit a profile or article for review without reading or resolving reports.
+        feedback_message:
+          resolve: Mark abuse reports as Resolved or Invalid without browsing queues, reading report text, or sending emails.
+        flag_appeal:
+          reject: Reject pending flag appeals without browsing the appeals queue.
+          approve: Approve automated-flag appeals without browsing the queue; refuses appeals where a human moderator applied a ban or flag.
         survey:
           manage_own_drafts: Create, edit, and preview your own drafts without launching or distributing surveys.
         billboard:
@@ -388,6 +395,11 @@ en:
           update_featured: Change featured status
         spam_report:
           submit: submit spam reports
+        feedback_message:
+          resolve: resolve abuse reports
+        flag_appeal:
+          reject: reject flag appeals
+          approve: approve eligible flag appeals
         survey:
           manage_own_drafts: manage your own survey drafts
         billboard:

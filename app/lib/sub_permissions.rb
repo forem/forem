@@ -33,6 +33,8 @@ module SubPermissions
     "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
     "BadgeAchievement" => %w[award revoke].freeze,
     "Billboard" => %w[approve publish modify_approved].freeze,
+    "FeedbackMessage" => %w[resolve].freeze,
+    "FlagAppeal" => %w[reject approve].freeze,
     "Survey" => %w[manage_own_drafts].freeze,
     "SpamReport" => %w[submit].freeze
   }.freeze

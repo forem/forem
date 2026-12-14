@@ -348,6 +348,8 @@ fr:
         organization_page_management: Sélectionnez les actions autorisées pour toute organisation. Un accès restreint ne permet pas de modifier les pages.
         organization_directory: Sélectionnez les champs que cet utilisateur peut modifier pour toute organisation.
         spam_report: Aucune action sans autorisation sélectionnée.
+        feedback_message: Un accès restreint ne permet pas de parcourir les files de modération, d’envoyer des e-mails ou d’ajouter des notes. Seules les actions cochées sont autorisées.
+        flag_appeal: Un accès restreint ne permet pas de parcourir la file des recours. Seules les actions cochées sont autorisées et les approbations automatisées ne peuvent jamais annuler une sanction d’un modérateur humain.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
         survey: Un accès restreint ne permet pas de lancer, diffuser ou supprimer les sondages, ni de lire les réponses.
       clause_descriptions:
@@ -366,6 +368,11 @@ fr:
           update_featured: Mettre une organisation en avant ou retirer sa mise en avant.
         spam_report:
           submit: Signaler un profil ou un article sans pouvoir consulter ni traiter les signalements.
+        feedback_message:
+          resolve: Marquer les signalements d’abus comme Résolus ou Invalides sans parcourir les files ni envoyer d’e-mails.
+        flag_appeal:
+          reject: Rejeter les recours en attente sans parcourir la file des recours.
+          approve: Approuver les recours issus de signalements automatisés sans parcourir la file ; refuse tout recours lié à une sanction d’un modérateur humain.
         survey:
           manage_own_drafts: Créer, modifier et prévisualiser vos propres brouillons sans lancer ni diffuser de sondages.
         billboard:
@@ -388,6 +395,11 @@ fr:
           update_featured: Modifier la mise en avant
         spam_report:
           submit: soumettre des signalements de spam
+        feedback_message:
+          resolve: résoudre les signalements d’abus
+        flag_appeal:
+          reject: rejeter les recours de signalement
+          approve: approuver les recours de signalement éligibles
         survey:
           manage_own_drafts: gérer vos propres brouillons de sondage
         billboard:
