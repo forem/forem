@@ -1,0 +1,20 @@
+app/services/badges/award_tag.rb
+  h_f968154a99632d 3-4,6,9,22,38-39,56-57,89-99,103,107,111,119-138,142-147
+app/workers/badge_achievements/weekly_tag_badge_worker.rb
+  h_f968154a99632d 8-10
+spec/services/badges/award_tag_spec.rb
+  h_f968154a99632d 13-21,110,112-117,128-175,185,189-198,205
+spec/workers/badge_achievements/weekly_tag_badge_worker_spec.rb
+  h_f968154a99632d 25-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1f140311286a4ed498ed19da4164a6a13416fb71",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
