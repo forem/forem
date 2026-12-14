@@ -23,6 +23,13 @@ class DashboardsController < ApplicationController
   LIMIT_PER_PAGE_MAX = 1000
   ARTICLES_PER_PAGE = 25
   GEM_SECTIONS = %w[received given].freeze
+  # Dashboard article rows never render article bodies, vectors, or cached author blobs;
+  # omit TOASTed/heavy columns to avoid detoasting and transferring them over the wire.
+  UNRENDERED_ARTICLE_COLUMNS = %w[
+    body_markdown body_html processed_html reading_list_document
+    semantic_embedding ai_summary private_submission_data
+    cached_user cached_organization
+  ].freeze
 
   def show
     fetch_and_authorize_user
@@ -49,17 +56,20 @@ class DashboardsController < ApplicationController
       @articles = target.articles.from_subforem.includes(:organization)
       @articles = params[:state] == "status" ? @articles.statuses : @articles.full_posts
       @show_archived = params[:filter].to_s.casecmp("archived").zero?
-      @has_archived_articles = @articles.where(archived: true).exists?
+      @has_archived_articles = @articles.exists?(archived: true)
     end
 
-    @reactions_count = @articles.sum(:public_reactions_count)
-    @comments_count = @articles.sum(:comments_count)
-    @page_views_count = @articles.sum(:page_views_count)
+    @reactions_count, @comments_count, @page_views_count = sum_article_metrics(@articles)
 
     filtered_articles = @articles
     filtered_articles = filtered_articles.where(archived: @show_archived) if params[:which] != "organization"
 
-    @articles = filtered_articles.includes(:collection).sorting(params[:sort]).page(params[:page]).per(ARTICLES_PER_PAGE)
+    @articles = filtered_articles
+      .select(Article.column_names - UNRENDERED_ARTICLE_COLUMNS)
+      .includes(:collection)
+      .sorting(params[:sort])
+      .page(params[:page])
+      .per(ARTICLES_PER_PAGE)
     @collections_count = target.collections.non_empty.count
   end
 
@@ -263,5 +273,14 @@ class DashboardsController < ApplicationController
   # includes statuses and archived posts that never show up in that list.
   def posts_count_for(user)
     user.articles.from_subforem.full_posts.where(archived: false).count
+  end
+
+  def sum_article_metrics(articles)
+    reactions_sum, comments_sum, page_views_sum = articles.unscope(:includes).pick(
+      Arel.sql("COALESCE(SUM(articles.public_reactions_count), 0)"),
+      Arel.sql("COALESCE(SUM(articles.comments_count), 0)"),
+      Arel.sql("COALESCE(SUM(articles.page_views_count), 0)"),
+    )
+    [reactions_sum.to_i, comments_sum.to_i, page_views_sum.to_i]
   end
 end
