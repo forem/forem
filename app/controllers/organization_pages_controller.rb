@@ -1,6 +1,7 @@
 class OrganizationPagesController < ApplicationController
   include OrganizationAdminScoped
   include OwnedPageManagement
+  include EmbedPageEditor
   before_action :check_pages_feature
   before_action :set_page, only: %i[edit update destroy reorder]
   before_action :validate_reorder_direction, only: :reorder
@@ -14,9 +15,12 @@ class OrganizationPagesController < ApplicationController
   def new
     template = params[:kind] == "embed" ? Page::EMBED_HTML_TEMPLATE : "full_within_layout"
     @page = @organization.pages.build(template: template)
+    render_embed_editor if @page.embed_html?
   end
 
-  def edit; end
+  def edit
+    render_embed_editor if @page.embed_html?
+  end
 
   def create
     if creating_embed_page?
@@ -24,13 +28,15 @@ class OrganizationPagesController < ApplicationController
     else
       build_markdown_page
     end
-    return render :new, status: :unprocessable_entity if @page.errors.any?
+    return render_page_errors if @page.errors.any?
 
     if @page.save
+      return render_saved_embed if @page.embed_html? && request.format.json?
+
       flash[:settings_notice] = I18n.t("views.organization_settings.pages.created")
       redirect_to organization_pages_path(@organization.slug)
     else
-      render :new, status: :unprocessable_entity
+      render_page_errors
     end
   end
 
@@ -40,14 +46,16 @@ class OrganizationPagesController < ApplicationController
     else
       assign_markdown_page_updates
     end
-    return render :edit, status: :unprocessable_entity if @page.errors.any?
+    return render_page_errors if @page.errors.any?
 
     if @page.save
       Pages::BustCacheWorker.perform_async(@page.slug, @organization.id)
+      return render_saved_embed if @page.embed_html? && request.format.json?
+
       flash[:settings_notice] = I18n.t("views.organization_settings.pages.updated")
       redirect_to organization_pages_path(@organization.slug)
     else
-      render :edit, status: :unprocessable_entity
+      render_page_errors
     end
   end
 
@@ -71,6 +79,18 @@ class OrganizationPagesController < ApplicationController
   end
 
   private
+
+  def embed_editor_options
+    {
+      owner: @organization, prefix: "org", owner_name: @organization.name,
+      slug_prefix: "#{@organization.slug}/embed/",
+      index_path: organization_pages_path(@organization.slug),
+      new_path: new_organization_page_path(@organization.slug, kind: "embed"),
+      edit_path: ->(page) { edit_organization_page_path(@organization.slug, page) },
+      update_path: @page.persisted? && update_organization_page_path(@organization.slug, @page),
+      preview_path: organization_pages_preview_path(@organization.slug)
+    }
+  end
 
   def set_page
     @page = @organization.pages.find(params[:id])
@@ -117,6 +137,8 @@ class OrganizationPagesController < ApplicationController
 
   def assign_embed_page_updates
     @page.assign_attributes(embed_page_params)
+    @page.description = default_page_description if @page.description.blank?
+
     suffix = normalized_slug_suffix
     if suffix.blank?
       @page.errors.add(:slug, SLUG_REQUIRED_MESSAGE)
