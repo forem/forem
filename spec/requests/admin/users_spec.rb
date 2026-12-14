@@ -120,6 +120,32 @@ RSpec.describe "/admin/member_manager/users" do
         org_filter_queries = queries.select { |sql| sql.include?('ORDER BY "organizations"."name" DESC') }
         expect(org_filter_queries).to all(include('SELECT "organizations"."id", "organizations"."name"'))
       end
+
+      it "caches earliest_join_date and top filter organizations across Member Manager index loads",
+         :aggregate_failures do
+        memory_store = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_store)
+        create(:organization, name: "Cached Filter Org")
+
+        get admin_users_path
+        expect(response).to have_http_status(:ok)
+
+        queries = []
+        subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
+          next if payload[:name] == "SCHEMA"
+
+          queries << payload[:sql]
+        end
+
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+          get admin_users_path
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Cached Filter Org")
+        expect(queries.grep(/ORDER BY "organizations"\."name" DESC/)).to be_empty
+        expect(queries.grep(/SELECT "users"\."registered_at" FROM "users" ORDER BY "users"\."id" ASC/)).to be_empty
+      end
     end
   end
 

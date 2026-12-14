@@ -39,6 +39,11 @@ module Admin
     ).freeze
     USERS_PER_PAGE = 50
     ORGANIZATIONS_FILTER_LIMIT = 100
+    EARLIEST_JOIN_DATE_CACHE_KEY = "admin/users/earliest_join_date".freeze
+    EARLIEST_JOIN_DATE_TTL = 1.day
+    FILTER_ORGANIZATIONS_CACHE_KEY_PREFIX = "admin/users/filter_organizations".freeze
+    FILTER_ORGANIZATIONS_TTL = 5.minutes
+    FilterOrganization = Data.define(:id, :name)
     MAX_PAGINATED_USERS = 10_000
     TAB_PER_PAGE = 25
     TAB_RECORDS_LIMIT = 100
@@ -800,19 +805,28 @@ new_email = user_params[:email].to_s.strip.presence
       @organization_limit = 3
       @organizations = load_filter_organizations
       @organizations_by_id = @organizations.index_by { |org| org.id.to_s }
-      @earliest_join_date = User.order(:id).pick(:registered_at).to_s
+      @earliest_join_date = Rails.cache.fetch(EARLIEST_JOIN_DATE_CACHE_KEY, expires_in: EARLIEST_JOIN_DATE_TTL) do
+        User.order(:id).pick(:registered_at).to_s
+      end
     end
 
     # Returns up to ORGANIZATIONS_FILTER_LIMIT organizations plus any active organization filter selections.
     def load_filter_organizations
-      orgs = Organization.select(:id, :name).order(name: :desc).limit(ORGANIZATIONS_FILTER_LIMIT).to_a
+      cached_rows = Rails.cache.fetch(
+        "#{FILTER_ORGANIZATIONS_CACHE_KEY_PREFIX}/#{ORGANIZATIONS_FILTER_LIMIT}",
+        expires_in: FILTER_ORGANIZATIONS_TTL,
+      ) do
+        Organization.order(name: :desc).limit(ORGANIZATIONS_FILTER_LIMIT).pluck(:id, :name)
+      end
+      orgs = cached_rows.map { |id, name| FilterOrganization.new(id: id, name: name) }
       selected_ids = Array(params[:organizations]).map(&:to_s).compact_blank
       return orgs if selected_ids.empty?
 
       missing_ids = selected_ids - orgs.map { |org| org.id.to_s }
       return orgs if missing_ids.empty?
 
-      orgs.concat(Organization.select(:id, :name).where(id: missing_ids).order(name: :desc).to_a)
+      missing_rows = Organization.where(id: missing_ids).order(name: :desc).pluck(:id, :name)
+      orgs.concat(missing_rows.map { |id, name| FilterOrganization.new(id: id, name: name) })
     end
 
     def index_for_json

@@ -23,15 +23,30 @@ RSpec.describe "Organizations Members" do
       expect(members.pluck(:id)).not_to include(pending_user.id)
     end
 
-    it "returns JSON with only active members" do
-      get organization_members_path(slug: organization.slug), as: :json
+    it "returns JSON with only active members and selects only id, name, and username", :aggregate_failures do
+      user_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        user_queries << payload[:sql] if payload[:sql].include?('FROM "users"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get organization_members_path(slug: organization.slug), as: :json
+      end
       expect(response).to have_http_status(:success)
 
       json = response.parsed_body
       expect(json.count).to eq(2)
-      user_ids = json.map { |u| u["id"] }
-      expect(user_ids).to contain_exactly(active_user1.id, active_user2.id)
-      expect(user_ids).not_to include(pending_user.id)
+      expect(json).to contain_exactly(
+        { "id" => active_user1.id, "name" => active_user1.name, "username" => active_user1.username },
+        { "id" => active_user2.id, "name" => active_user2.name, "username" => active_user2.username },
+      )
+      expect(user_queries).not_to be_empty
+      expect(user_queries).to all(
+        include('"users"."id"', '"users"."name"', '"users"."username"')
+          .and(exclude('"users".*', "encrypted_password")),
+      )
     end
 
     it "returns 404 for non-existent organization slug" do
