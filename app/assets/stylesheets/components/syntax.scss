@@ -50,18 +50,73 @@ div.highlight {
   top: 0;
   right: 0;
   display: flex;
-  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--transition-props);
+
+  @media screen and (hover: none) {
+    opacity: 0.85;
+  }
 }
 
-.highlight:hover .highlight__panel {
-  visibility: visible;
+.highlight:hover .highlight__panel,
+.highlight:focus-within .highlight__panel,
+.highlight__panel.highlight__panel--copied,
+.highlight__panel.highlight__panel--failed {
+  opacity: 1;
+}
+
+@media screen and (hover: none) {
+  div.highlight.js-code-highlight:not(.is-fullscreen) {
+    display: flex;
+    flex-direction: column;
+
+    > pre,
+    > .highlight {
+      min-width: 0;
+    }
+
+    > .highlight__panel {
+      position: static;
+      order: -1;
+      align-self: flex-end;
+      justify-content: flex-end;
+      min-width: calc(var(--su-5) * 2 + var(--su-2) * 4 + 1px);
+      max-width: 100%;
+      margin-bottom: var(--su-2);
+
+      .highlight__panel-action {
+        border-bottom-left-radius: 0;
+
+        &:first-child {
+          border-top-left-radius: var(--radius);
+          border-bottom-left-radius: var(--radius);
+        }
+
+        &:last-child {
+          border-top-right-radius: var(--radius);
+          border-bottom-right-radius: var(--radius);
+        }
+      }
+    }
+  }
+}
+
+@media print {
+  .highlight__panel {
+    display: none;
+  }
 }
 
 .highlight__panel-action {
   display: flex;
+  align-items: center;
   padding: var(--su-2);
   overflow: hidden;
   background: var(--base-60);
+  color: var(--base-inverted);
+  border: 0;
+  font: inherit;
+  cursor: pointer;
   border-bottom-left-radius: var(--radius);
   opacity: 0.9;
 
@@ -69,9 +124,57 @@ div.highlight {
     opacity: 1;
   }
 
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    opacity: 1;
+  }
+
   & + & {
     margin-left: 1px;
     border-bottom-left-radius: 0;
+  }
+
+  &.is-copied,
+  &.is-copy-failed {
+    color: rgba(var(--white), 1);
+    opacity: 1;
+
+    .highlight-action {
+      color: currentColor;
+    }
+
+    .highlight-action__label {
+      display: inline;
+    }
+  }
+
+  &.is-copied {
+    background: var(--accent-success-darker);
+
+    .highlight-action--copy {
+      display: none;
+    }
+
+    .highlight-action--copied {
+      display: block;
+    }
+  }
+
+  &.is-copy-failed {
+    background: var(--accent-danger-darker);
+
+    .highlight-action__label {
+      white-space: normal;
+      text-align: left;
+    }
+  }
+}
+
+.js-copy-code-action {
+  .highlight-action,
+  .highlight-action__label {
+    pointer-events: none;
   }
 }
 
@@ -81,10 +184,21 @@ div.highlight {
   color: var(--base-inverted);
   width: var(--su-5);
   height: var(--su-5);
+  flex-shrink: 0;
 }
 
-.highlight-action--fullscreen-on {
+.highlight-action--fullscreen-on,
+.highlight-action--copy {
   display: block;
+}
+
+.highlight-action__label {
+  display: none;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.25;
+  margin-left: var(--su-1);
+  white-space: nowrap;
 }
 
 .fullscreen-code {
@@ -106,12 +220,14 @@ div.highlight {
   div.highlight {
     height: 100%;
     box-sizing: border-box;
+    padding-top: var(--su-8);
   }
 
   .highlight__panel {
     position: fixed;
     // exit affordance must stay visible without hover (touch/non-hover devices)
     visibility: visible;
+    opacity: 1;
   }
 
   .highlight-action--fullscreen-on {

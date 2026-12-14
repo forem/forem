@@ -1,3 +1,5 @@
+import { resetCodeBlockCopyState } from './codeBlockCopy';
+
 let screenScroll = 0;
 
 function getFullScreenWindow() {
@@ -81,6 +83,7 @@ function fullScreenModeControl(event) {
     removeFullScreenModeControl(codeBlockControls);
 
     fullScreenWindow.classList.remove('is-open');
+    resetCodeBlockCopyState(fullScreenWindow);
     // clears an already-emptied container and any stale leftovers alike
     fullScreenWindow.replaceChildren();
   } else {
@@ -98,6 +101,7 @@ function fullScreenModeControl(event) {
     listenToKeyboardForEscape(true);
     listenToWindowForPopstate(true);
 
+    resetCodeBlockCopyState(codeBlock);
     codeBlock.classList.add('is-fullscreen');
     fullScreenWindow.appendChild(codeBlock);
     fullScreenWindow.classList.add('is-open');

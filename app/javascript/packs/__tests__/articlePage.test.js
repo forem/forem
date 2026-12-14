@@ -28,6 +28,7 @@ describe('articlePage pack', () => {
     jest.resetModules();
     delete document.documentElement.dataset.pageEmbedFullscreenBound;
     delete document.documentElement.dataset.imageLightboxInit;
+    delete document.documentElement.dataset.codeBlockCopyBound;
     document.body.style.overflow = '';
     window.scrollTo = jest.fn();
     global.IntersectionObserver = jest.fn(() => ({
@@ -70,5 +71,45 @@ describe('articlePage pack', () => {
 
     buttons[0].click();
     expect(embeds[0].classList.contains('is-fullscreen')).toBe(true);
+  });
+
+  it('adds and wires copy buttons on syntax-highlighted code blocks', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(
+      navigator,
+      'clipboard',
+    );
+    const writeText = jest.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    document.body.innerHTML = `
+      <div class="highlight js-code-highlight">
+        <pre class="highlight js"><code>const answer = 42;\n</code></pre>
+        <div class="highlight__panel js-actions-panel">
+          <div class="highlight__panel-action js-fullscreen-code-action"></div>
+        </div>
+      </div>
+    `;
+
+    try {
+      jest.isolateModules(() => {
+        require('../articlePage');
+      });
+
+      const copyButton = document.querySelector('.js-copy-code-action');
+      expect(copyButton).not.toBeNull();
+
+      copyButton.click();
+      await Promise.resolve();
+
+      expect(writeText).toHaveBeenCalledWith('const answer = 42;');
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        delete navigator.clipboard;
+      }
+    }
   });
 });

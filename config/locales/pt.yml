@@ -39,6 +39,12 @@ pt:
     beta: beta
     comment: Comentário
     copy_link: Copiar link
+    copy_code: Copiar código
+    copied_code: Código copiado
+    copied_code_short: Copiado
+    code_copied_status: Código copiado para a área de transferência
+    copy_code_failed: Falha — copie manualmente
+    copy_code_failed_status: Não foi possível copiar o código. Selecione o código e copie manualmente.
     edit_profile: Editar perfil
     follow: Seguir
     follow_back: Seguir de volta

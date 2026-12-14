@@ -39,6 +39,12 @@ fr:
     beta: bêta
     comment: Commentaire
     copy_link: Copier le lien
+    copy_code: Copier le code
+    copied_code: Code copié
+    copied_code_short: Copié
+    code_copied_status: Code copié dans le presse-papiers
+    copy_code_failed: Échec — copiez manuellement
+    copy_code_failed_status: Impossible de copier le code. Sélectionnez le code et copiez-le manuellement.
     edit_profile: Editer le profil
     follow: Suivre
     follow_back: Suivre aussi

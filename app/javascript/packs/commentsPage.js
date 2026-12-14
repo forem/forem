@@ -3,6 +3,7 @@
   showLoginModal, getCsrfToken, sendFetch, showModalAfterError,
   addLocalizedDateTimeToElementsTitles
 */
+import { initializeCodeBlockCopy } from '../utilities/codeBlockCopy';
 
 function buildCommentFormHTML(commentableId, commentableType, parentId) {
   var authToken = document
@@ -491,10 +492,9 @@ function initializeCommentsPage() {
             clearInterval(waitingOnCSRF);
             var commentWrapper = event.target.closest('.comment__details');
             commentWrapper.classList.add('replying');
-            commentWrapper.innerHTML += buildCommentFormHTML(
-              commentableId,
-              commentableType,
-              parentId,
+            commentWrapper.insertAdjacentHTML(
+              'beforeend',
+              buildCommentFormHTML(commentableId, commentableType, parentId),
             );
             initializeCommentsPage();
 
@@ -639,6 +639,9 @@ function handleCommentSubmit(event) {
             form.replaceWith(newDiv);
           } else {
             window.location.replace(newComment.url);
+          }
+          if (newNode.isConnected) {
+            initializeCodeBlockCopy(newNode);
           }
           updateCommentsCount();
           initializeCommentsPage();

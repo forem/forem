@@ -1,4 +1,5 @@
 import { addFullScreenModeControl } from '../utilities/codeFullscreenModeSwitcher';
+import { initializeCodeBlockCopy } from '../utilities/codeBlockCopy';
 import { initializePageEmbedFullscreen } from '../utilities/pageEmbedFullscreen';
 import { initializeDropdown } from '../utilities/dropdownUtils';
 import { setupBillboardInteractivity } from '../utilities/billboardInteractivity';
@@ -44,6 +45,8 @@ const fullscreenActionElements = document.getElementsByClassName(
 if (fullscreenActionElements) {
   addFullScreenModeControl(fullscreenActionElements);
 }
+
+initializeCodeBlockCopy(document);
 
 const multiReactionDrawerTrigger = document.getElementById(
   'reaction-drawer-trigger',
