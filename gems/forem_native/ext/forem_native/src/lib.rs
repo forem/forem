@@ -15,6 +15,8 @@ use magnus::{
     Error, Fixnum, Float, Integer, RArray, RHash, RString, RStruct, Ruby, Symbol, Value,
 };
 
+mod ssr;
+
 static RNG_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 fn split_word_count(text: RString) -> usize {
@@ -5809,7 +5811,7 @@ const COMMENT_AUTHOR_STRIDE: usize = 19;
 const COMMENT_NODE_STRIDE: usize = 19;
 
 #[inline]
-unsafe fn borrow_utf8_rstr<'a>(val: Value) -> Option<&'a str> {
+pub(crate) unsafe fn borrow_utf8_rstr<'a>(val: Value) -> Option<&'a str> {
     let rstr = RString::from_value(val)?;
     if !rstr.is_utf8_compatible_encoding() {
         return None;
@@ -5822,7 +5824,7 @@ unsafe fn borrow_utf8_rstr<'a>(val: Value) -> Option<&'a str> {
 }
 
 #[inline]
-unsafe fn borrow_opt_utf8_rstr<'a>(val: Value) -> Option<Option<&'a str>> {
+pub(crate) unsafe fn borrow_opt_utf8_rstr<'a>(val: Value) -> Option<Option<&'a str>> {
     if val.is_nil() {
         return Some(None);
     }
@@ -5830,12 +5832,12 @@ unsafe fn borrow_opt_utf8_rstr<'a>(val: Value) -> Option<Option<&'a str>> {
 }
 
 #[inline]
-fn extract_i64_val(val: Value) -> Option<i64> {
+pub(crate) fn extract_i64_val(val: Value) -> Option<i64> {
     Integer::from_value(val)?.to_i64().ok()
 }
 
 #[inline]
-fn extract_opt_i64_val(val: Value) -> Option<Option<i64>> {
+pub(crate) fn extract_opt_i64_val(val: Value) -> Option<Option<i64>> {
     if val.is_nil() {
         return Some(None);
     }
@@ -5843,7 +5845,10 @@ fn extract_opt_i64_val(val: Value) -> Option<Option<i64>> {
 }
 
 #[inline]
-fn exact_stride_chunks<T>(slice: &[T], stride: usize) -> Option<std::slice::ChunksExact<'_, T>> {
+pub(crate) fn exact_stride_chunks<T>(
+    slice: &[T],
+    stride: usize,
+) -> Option<std::slice::ChunksExact<'_, T>> {
     let chunks = slice.chunks_exact(stride);
     if chunks.remainder().is_empty() {
         Some(chunks)
@@ -12296,5 +12301,6 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         "embed_html_sanitize_and_wrap",
         function!(embed_html_sanitize_and_wrap, 6),
     )?;
+    ssr::register(native_mod)?;
     Ok(())
 }
