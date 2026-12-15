@@ -1,13 +1,32 @@
 class SurveyCompletionService
-  def self.check_and_mark_completion(user:, poll:, billboard_id: nil)
+  def self.record_response(user:, poll:, billboard_id:)
     survey = poll.survey
-    return unless survey && user
+    return yield unless survey
+
+    SurveyCompletion.transaction do
+      # Serialize only this respondent's writes across the different polls of one survey.
+      key = Digest::SHA256.digest("survey_response:#{survey.id}:#{user.id}").unpack1("q>")
+      SurveyCompletion.connection.execute("SELECT pg_advisory_xact_lock(#{key})")
+      next unless survey.can_user_submit?(user)
+      next unless yield
+
+      check_and_mark_completion(user, survey, billboard_id)
+    end
+  end
+
+  def self.check_and_mark_completion(user, survey, billboard_id)
     return unless survey.completed_by_user?(user)
     return if survey.completion_recorded_for_user?(user)
 
-    source = Rails.error.handle { source_id(survey, billboard_id) } if billboard_id.present?
+    if billboard_id.present?
+      source = Rails.error.handle do
+        SurveyCompletion.transaction(requires_new: true) { source_id(survey, billboard_id) }
+      end
+    end
     SurveyCompletion.mark_completed!(user: user, survey: survey, billboard_id: source)
   end
+
+  private_class_method :check_and_mark_completion
 
   # The client supplies a hint, not proof of a click. Check the actual creative, not its exclusion list.
   def self.source_id(survey, id)
@@ -26,10 +45,12 @@ class SurveyCompletionService
 
   def self.survey_link?(href, paths)
     uri = URI.parse(href)
-    return false unless paths.include?(uri.path)
+    return false unless paths.include?(uri.path&.chomp("/"))
     return true if uri.host.nil? && uri.scheme.nil?
 
-    uri.is_a?(URI::HTTP) && [URI.parse(URL.url).host, *Subforem.cached_domains].include?(uri.host)
+    return false unless uri.is_a?(URI::HTTP) && uri.host
+
+    [URI.parse(URL.url).host, *Subforem.cached_domains].any? { |host| host&.casecmp?(uri.host) }
   rescue URI::InvalidURIError
     false
   end

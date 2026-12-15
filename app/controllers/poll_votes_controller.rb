@@ -26,21 +26,12 @@ class PollVotesController < ApplicationController
 
     session_start = poll_vote_params[:session_start]&.to_i || 0
 
-    # Check if this poll belongs to a survey and if submission is allowed
-    if poll.survey.present? && !poll.survey.can_user_submit?(current_user)
-      render json: { voting_data: poll.voting_data,
-                     poll_id: poll.id,
-                     user_vote_poll_option_id: poll_option.id,
-                     voted: true }
-      return
-    end
-
-    record_poll_vote!(poll: poll, poll_option: poll_option, session_start: session_start)
-
-    # Check if this vote completes a survey
-    SurveyCompletionService.check_and_mark_completion(
+    SurveyCompletionService.record_response(
       user: current_user, poll: poll, billboard_id: poll_vote_params[:billboard_id],
-    )
+    ) do
+      record_poll_vote!(poll: poll, poll_option: poll_option, session_start: session_start)
+      true
+    end
 
     render json: { voting_data: poll.reload.voting_data,
                    poll_id: poll.id,

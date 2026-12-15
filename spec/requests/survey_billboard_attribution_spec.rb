@@ -45,6 +45,19 @@ RSpec.describe "Survey billboard attribution" do
     expect(completion.reload.billboard_id).to be_nil
   end
 
+  it "credits a survey link with a trailing slash" do
+    source = billboard("[Survey](/survey/#{survey.slug}/)")
+    vote(create(:poll, survey: survey), source.id)
+    expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
+  end
+
+  it "matches internal hostnames regardless of case" do
+    allow(Subforem).to receive(:cached_domains).and_return(["Community.example.org"])
+    source = billboard("[Survey](https://COMMUNITY.example.org/survey/#{survey.slug})")
+    vote(create(:poll, survey: survey), source.id)
+    expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
+  end
+
   it "ignores a link to the same path on an unrelated site" do
     unrelated = billboard("[Take the survey](https://example.invalid/survey/#{survey.slug})")
     vote(create(:poll, survey: survey), unrelated.id)
@@ -81,6 +94,28 @@ RSpec.describe "Survey billboard attribution" do
     allow(Billboard).to receive(:approved_and_published).and_raise(Timeout::Error)
     vote(poll, 42)
     expect(survey.survey_completions.sole.billboard_id).to be_nil
+  end
+
+  it "shows the breakdown even when all completions are unattributed" do
+    user.add_role(:super_admin)
+    create(:survey_completion, survey: survey)
+    get admin_survey_path(survey)
+    expect(Nokogiri::HTML(response.body).css("dl").text.squish).to include("Unattributed 1")
+    expect(response.body).to include("Shared links")
+  end
+
+  it "keeps the breakdown out of draft previews for restricted editors" do
+    FeatureFlag.enable(:survey_drafts)
+    user.add_role(:single_resource_admin, Survey)
+    SubPermissions.update_grant(user: user, resource_type: "Survey",
+                                sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
+    draft = create(:survey, draft: true, draft_author: user)
+    create(:survey_completion, survey: draft, billboard_id: promo.id)
+    get admin_survey_path(draft)
+    expect(response).to redirect_to(preview_admin_survey_path(draft))
+    follow_redirect!
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("Completions by billboard", "Billboard ##{promo.id}")
   end
 
   it "counts attributed and unattributed completions within the admin date range", :aggregate_failures do
