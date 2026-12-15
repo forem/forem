@@ -545,8 +545,8 @@ RSpec.describe Appeals::Resolver do
       expect(user.reload.suspended?).to be(true)
     end
 
-    it "refuses auto-approval when an in-window manual status audit exists without a note" do
-      AuditLog.create!(
+    it "refuses auto-approval when an in-window manual status audit exists without a note", :aggregate_failures do
+      api_log = AuditLog.create!(
         category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
         slug: "update_user_status",
         data: { target_user_id: user.id, old_status: "Good standing", new_status: "Spam", note: "" },
@@ -555,6 +555,47 @@ RSpec.describe Appeals::Resolver do
       user_appeal = create(:flag_appeal, user: user, appealable: user)
 
       expect(described_class.auto_approvable?(user_appeal)).to be(false)
+
+      api_log.destroy!
+      AuditLog.create!(
+        category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY,
+        slug: "user_status",
+        data: {
+          controller: "admin/users",
+          action: "user_status",
+          id: user.id.to_s,
+          user: { user_status: "Spam", note_for_current_role: "" }
+        },
+        created_at: 1.minute.ago,
+      )
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(false)
+    end
+
+    it "advances the restriction window on a note-less API reinstatement audit", :aggregate_failures do
+      AuditLog.create!(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        slug: "update_user_status",
+        data: { target_user_id: user.id, old_status: "Good standing", new_status: "Spam", note: "" },
+        created_at: 10.minutes.ago,
+      )
+      AuditLog.create!(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        slug: "update_user_status",
+        data: { target_user_id: user.id, old_status: "Spam", new_status: "Good standing", note: "" },
+        created_at: 5.minutes.ago,
+      )
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(true)
+    end
+
+    it "ignores invalidated article vomit reactions when checking moderator article flags" do
+      invalid_vomit = insert_vomit_reaction(reactor: admin, reactable: article)
+      invalid_vomit.update_columns(status: "invalid")
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(true)
     end
 
     it "refuses automated approval and preserves role and reaction when an article has a confirmed mascot vomit",

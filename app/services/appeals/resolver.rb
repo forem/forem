@@ -51,9 +51,12 @@ module Appeals
 
     def self.manual_ban_audit?(user, since)
       within(
-        AuditLog.where(slug: "update_user_status")
-          .where("data ->> 'new_status' IN (?)", MANUAL_BAN_AUDIT_STATUSES)
-          .on_user(user),
+        AuditLog.where(
+          "(slug = 'update_user_status' AND data ->> 'new_status' IN (?)) OR " \
+          "(slug = 'user_status' AND data -> 'user' ->> 'user_status' IN (?))",
+          MANUAL_BAN_AUDIT_STATUSES,
+          MANUAL_BAN_AUDIT_STATUSES,
+        ).on_user(user),
         since,
       ).exists?
     end
@@ -108,7 +111,7 @@ module Appeals
     end
 
     def self.moderator_flagged_articles?(user)
-      vomits = Reaction.where(
+      vomits = Reaction.valid_or_confirmed.where(
         reactable_type: "Article",
         reactable_id: user.articles.select(:id),
         category: "vomit",
@@ -132,6 +135,10 @@ module Appeals
       [
         FlagAppeal.approved.where(user_id: user.id).where.not(id: appeal.id).maximum(:updated_at),
         Note.where(noteable: user, reason: MANUAL_CLEAR_NOTE_REASONS).maximum(:created_at),
+        AuditLog.where(slug: "update_user_status")
+          .where("data ->> 'new_status' IN (?)", MANUAL_CLEAR_NOTE_REASONS)
+          .on_user(user)
+          .maximum(:created_at),
       ].compact.max
     end
 
