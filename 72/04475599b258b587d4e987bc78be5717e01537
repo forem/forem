@@ -1,0 +1,26 @@
+app/controllers/admin/surveys_controller.rb
+  h_f968154a99632d 61-63,67-71,181,190-193
+app/views/admin/surveys/_form.html.erb
+  h_f968154a99632d 3,5-6
+app/views/admin/surveys/conflict.html.erb
+  h_f968154a99632d 2,6-12
+config/locales/views/admin/surveys.en.yml
+  h_f968154a99632d 6,9
+config/locales/views/admin/surveys.fr.yml
+  h_f968154a99632d 6,9
+config/locales/views/admin/surveys.pt.yml
+  h_f968154a99632d 6,9
+spec/requests/admin/surveys_spec.rb
+  h_f968154a99632d 79-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7204475599b258b587d4e987bc78be5717e01537",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
