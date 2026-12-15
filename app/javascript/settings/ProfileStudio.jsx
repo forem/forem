@@ -100,10 +100,7 @@ function Preview({
     article: post && <h4>{post[1]}</h4>,
   };
   return (
-    <section
-      aria-label={labels.preview}
-      className={`studio-preview studio-${theme}`}
-    >
+    <div className={`studio-preview studio-${theme}`}>
       <div className="studio-byline">
         {avatar && <img src={avatar} alt="" />}
         <div>
@@ -121,7 +118,7 @@ function Preview({
             </section>
           ),
       )}
-    </section>
+    </div>
   );
 }
 
@@ -326,7 +323,12 @@ export function ProfileStudio({
           </button>
         </div>
       </div>
-      <div className="studio-canvas" ref={preview} tabIndex={-1}>
+      <section
+        className="studio-canvas"
+        aria-label={labels.preview}
+        ref={preview}
+        tabIndex={0}
+      >
         <div className="studio-row">
           {labels.preview}
           <button
@@ -346,7 +348,7 @@ export function ProfileStudio({
             choices.find((item) => item.id === id),
           )}
         />
-      </div>
+      </section>
     </div>
   );
 }

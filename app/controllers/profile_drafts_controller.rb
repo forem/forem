@@ -2,12 +2,19 @@ class ProfileDraftsController < ApplicationController
   before_action :set_no_cache_header
   before_action :authenticate_user!
   before_action :check_suspended
-  before_action :load_draft
+  before_action :require_profile_studio
 
-  def edit; end
+  def edit
+    @draft = ProfileDraft.find_or_initialize_by(user: current_user)
+  end
 
   def update
-    if @draft.update(draft_params)
+    saved = current_user.with_lock do
+      @draft = ProfileDraft.find_or_initialize_by(user: current_user)
+      @draft.update(draft_params)
+    end
+
+    if saved
       redirect_to profile_draft_path, notice: I18n.t("views.profile_draft.saved"), status: :see_other
     else
       render :edit, status: :unprocessable_entity
@@ -16,10 +23,8 @@ class ProfileDraftsController < ApplicationController
 
   private
 
-  def load_draft
-    return head :not_found unless FeatureFlag.enabled_for_user?(:profile_studio, current_user)
-
-    @draft = ProfileDraft.find_or_initialize_by(user: current_user)
+  def require_profile_studio
+    head :not_found unless FeatureFlag.enabled_for_user?(:profile_studio, current_user)
   end
 
   def draft_params

@@ -86,7 +86,8 @@
   outline: 2px solid var(--accent-brand, #4744d7);
   outline-offset: 1px;
 }
-.studio-controls :focus-visible, .studio-themes input:focus-visible + span {
+.studio-controls :focus-visible, .studio-themes input:focus-visible + span,
+.studio-canvas:focus-visible, .studio-canvas .studio-jump:focus-visible {
   outline: 3px solid #db6e15;
   outline-offset: 3px;
 }

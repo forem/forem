@@ -46,6 +46,11 @@ function setup(draft = props.draft) {
 }
 
 describe('Profile studio', () => {
+  it('keeps the scrollable preview in the keyboard tab order', () => {
+    const { getByRole } = setup();
+    expect(getByRole('region', { name: 'Preview' }).tabIndex).toBe(0);
+  });
+
   it('submits the visible section order and keeps hidden content editable', () => {
     const { click, form, preview, getByRole } = setup();
     click('Move up: Featured post');
