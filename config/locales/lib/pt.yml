@@ -348,6 +348,7 @@ pt:
         organization_page_management: Selecione as ações permitidas para qualquer organização. A concessão restrita não permite editar páginas.
         organization_directory: Selecione os campos que este usuário pode editar para qualquer organização.
         spam_report: Nenhuma ação está disponível sem uma permissão selecionada.
+        user_moderation: Concessões restritas não permitem acessar o gerenciamento de membros, remover funções, suspender ou banir contas. Apenas ações marcadas são permitidas e contas da equipe ou confiáveis são protegidas.
         feedback_message: Concessões restritas não permitem navegar nas filas de moderação, enviar e-mails ou adicionar notas. Apenas ações marcadas são permitidas.
         flag_appeal: Concessões restritas não permitem navegar na fila de recursos. Apenas ações marcadas são permitidas e aprovações automatizadas nunca substituem bloqueios de moderadores humanos.
         billboard: Sempre permitido mesmo quando restrito — criar e editar rascunhos não aprovados, excluir rascunhos não aprovados e despublicar ou desaprovar billboards ativos.
@@ -368,6 +369,8 @@ pt:
           update_featured: Destacar uma organização ou remover o destaque.
         spam_report:
           submit: Denunciar um perfil ou artigo sem poder ler ou resolver denúncias.
+        user_moderation:
+          mark_spam: Atribuir a função reversível Spam a contas comuns sem acessar o gerenciamento de membros, remover funções, suspender ou banir contas.
         feedback_message:
           resolve: Marcar denúncias de abuso como Resolvidas ou Inválidas sem navegar nas filas nem enviar e-mails.
         flag_appeal:
@@ -395,6 +398,8 @@ pt:
           update_featured: Alterar destaque
         spam_report:
           submit: enviar denúncias de spam
+        user_moderation:
+          mark_spam: marcar usuários como spam
         feedback_message:
           resolve: resolver denúncias de abuso
         flag_appeal:

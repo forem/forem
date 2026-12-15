@@ -3,7 +3,10 @@ module Admin
     def role_options(logged_in_user)
       options = { "Statuses" => Constants::Role::BASE_ROLES + ["Community Leader Level 1"] }
       if logged_in_user.super_admin?
-        special_roles = Constants::Role::SPECIAL_ROLES - ["Community Leader Level 1"]
+        special_roles = Constants::Role::SPECIAL_ROLES - [
+          "Community Leader Level 1",
+          "Resource Admin: UserModeration",
+        ]
         if FeatureFlag.enabled?(:moderator_role)
           special_roles = special_roles.dup << "Super Moderator"
         end

@@ -264,4 +264,18 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
       expect(user.reload.community_leader_level_2?).to be(true)
     end
   end
+
+  context "when assigning an unknown resource admin role" do
+    it "fails closed before removing negative roles or granting global access", :aggregate_failures do
+      user.add_role(:suspended)
+
+      expect do
+        manage_roles_for(user, user_status: "Resource Admin: NonExistentResource")
+      end.to raise_error(ArgumentError, /Unknown resource admin role/)
+
+      user.reload
+      expect(user.suspended?).to be(true)
+      expect(user.roles.where(name: SubPermissions::ROLE_NAME)).to be_empty
+    end
+  end
 end

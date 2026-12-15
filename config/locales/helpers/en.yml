@@ -612,6 +612,15 @@ en:
         title: API flag appeal resolution window (seconds)
         description: Length of the window, in seconds, for the API flag appeal resolution
           limit (e.g. 3600 for one hour).
+      api_user_spam_marking:
+        title: Limit number of users marked as spam via the API
+        description: How many users can an API actor mark as spam within the API user
+          spam marking window? Idempotent retries do not count toward this limit.
+          Set to 0 to disable API user spam marking.
+      api_user_spam_marking_window:
+        title: API user spam marking window (seconds)
+        description: Length of the window, in seconds, for the API user spam marking
+          limit (e.g. 3600 for one hour).
       api_generation:
         title: Limit number of AI images generated via the API
         description: How many AI images can someone generate via the API within the

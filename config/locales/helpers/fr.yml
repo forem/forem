@@ -655,6 +655,15 @@ fr:
         title: Fenêtre de résolution des recours de l'API (secondes)
         description: Durée de la fenêtre, en secondes, pour la limite de résolution des
           recours via l'API (par ex. 3600 pour une heure).
+      api_user_spam_marking:
+        title: Limiter le nombre d'utilisateurs marqués comme spam via l'API
+        description: Combien d'utilisateurs un compte API peut-il marquer comme spam
+          pendant la fenêtre de marquage spam de l'API ? Les requêtes idempotentes ne
+          comptent pas dans cette limite. Mettre à 0 pour désactiver.
+      api_user_spam_marking_window:
+        title: Fenêtre de marquage spam des utilisateurs de l'API (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite de marquage spam
+          des utilisateurs via l'API (par ex. 3600 pour une heure).
       api_generation:
         title: Limiter le nombre d'images IA générées via l'API
         description: Combien d'images IA peut-on générer via l'API pendant la fenêtre

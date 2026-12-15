@@ -8017,7 +8017,7 @@
         "tags": [
           "users"
         ],
-        "description": "Flag a user as spammer.\n\n### Spam Role Details:\n- Requires `admin` or `moderator` privileges.\n- Stops the user from creating new posts or comments, acting as a shadowban or block on activity.\n- Existing content remains but is hidden from search/feeds.",
+        "description": "Flag a user as spammer.\n\n### Spam Role Details:\n- Requires `admin`, `super_moderator`, or a `UserModeration` single-resource admin grant with the `mark_spam` sub-permission.\n- Stops the user from creating new posts or comments, hides their profile and posts from non-admins, and hides their comments.\n- Idempotent when the user already has the `spam` role (does not create duplicate notes/audit logs or consume rate-limit quota).\n- Restricted `UserModeration` (`mark_spam`) grants cannot mark themselves, staff, moderators, trusted users, resource admins, or the mascot as spam.",
         "operationId": "spamUser",
         "parameters": [
           {
@@ -8042,7 +8042,30 @@
           },
           "404": {
             "description": "Unknown User ID"
+          },
+          "422": {
+            "description": "Target user is protected for restricted UserModeration grants"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Optional moderation note recorded on the user's account when marking them as spam changes their role (not recorded on idempotent 204 responses when the user already has the spam role).",
+                    "example": "Confirmed spam activity"
+                  }
+                }
+              }
+            }
+          },
+          "description": "Optional JSON payload containing a moderation note."
         }
       },
       "delete": {

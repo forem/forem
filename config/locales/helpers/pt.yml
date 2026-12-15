@@ -620,6 +620,15 @@ pt:
         title: Janela de resolução de recursos da API (segundos)
         description: Duração da janela, em segundos, para o limite de resolução de
           recursos pela API (por exemplo, 3600 para uma hora).
+      api_user_spam_marking:
+        title: Limitar o número de usuários marcados como spam pela API
+        description: Quantos usuários uma conta de API pode marcar como spam dentro
+          da janela de marcação de spam pela API? Retentativas idempotentes não contam
+          para esse limite. Defina como 0 para desativar.
+      api_user_spam_marking_window:
+        title: Janela de marcação de spam de usuários pela API (segundos)
+        description: Duração da janela, em segundos, para o limite de marcação de spam
+          de usuários pela API (por exemplo, 3600 para uma hora).
       api_generation:
         title: Limitar o número de imagens de IA geradas pela API
         description: Quantas imagens de IA alguém pode gerar pela API dentro da janela
