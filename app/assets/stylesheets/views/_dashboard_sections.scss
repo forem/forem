@@ -139,10 +139,19 @@
   border-radius: 10px;
   text-align: center;
 
-  > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+  > div {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    container-type: inline-size;
+  }
+
   dt { color: var(--base-70); font-size: var(--fs-s); }
   dd {
     font-size: var(--fs-xl);
+    font-size: clamp(0.875rem, 24cqw, var(--fs-xl));
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;

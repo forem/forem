@@ -1,4 +1,5 @@
 import { destroyHeatmap, renderHeatmap } from '../dashboardHeatmap/heatmap';
+import { dashboardNumber, setDashboardText } from '../dashboard/numbers';
 import { createLoader } from '../dashboard/loader';
 import { listenUntilAbort, mountDashboard } from '../dashboard/mount';
 
@@ -21,6 +22,7 @@ mountDashboard('.dashboard-heatmap', (wrapper, lifetime) => {
     setLoading(loading) {
       wrapper.setAttribute('aria-busy', loading);
       if (loading) {
+        subtitle.removeAttribute('title');
         subtitle.textContent = subtitle.dataset.loading;
         error.hidden = true;
         body.hidden = false;
@@ -54,12 +56,12 @@ mountDashboard('.dashboard-heatmap', (wrapper, lifetime) => {
       if (signal.aborted || !root.isConnected) return;
 
       const { templateYear, templateRolling } = subtitle.dataset;
-      const count = (payload.totals?.total || 0).toLocaleString(
-        document.documentElement.lang || undefined,
-      );
-      subtitle.textContent = (year ? templateYear : templateRolling)
-        .replace('__COUNT__', count)
-        .replace('__YEAR__', year);
+      const total = payload.totals?.total || 0;
+      const format = (threshold) =>
+        (year ? templateYear : templateRolling)
+          .replace('__COUNT__', dashboardNumber(total, threshold))
+          .replace('__YEAR__', year);
+      setDashboardText(subtitle, format(1_000_000), format());
       const viewport = root.parentElement;
       viewport.scrollLeft = year ? 0 : viewport.scrollWidth;
     },

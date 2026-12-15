@@ -6,7 +6,7 @@
       <% if article.archived %>
         <span class="dashboard-badge"><%= t("views.dashboard.article.archived") %></span>
       <% end %>
-      <a href="<%= title_href %>">
+      <a href="<%= title_href %>" title="<%= article.title %>">
         <% if article.organization %>
           <span class="crayons-logo crayons-logo--s">
             <img class="crayons-logo__image" src="<%= article.organization.profile_image_90 %>" alt="<%= article.organization.name %>" width="22" height="22" loading="lazy" />
@@ -54,7 +54,7 @@
       <% if article.user_subscriptions_count.positive? %>
         <a href="<%= dashboard_subscriptions_path(source_type: "Article", source_id: article.id) %>" title="<%= t("views.dashboard.article.subscriptions.title") %>">
           <%= crayons_icon_tag("small-data", title: t("views.dashboard.article.subscriptions.icon")) %>
-          <%= article.user_subscriptions_count %>
+          <%= dashboard_stat_count(article.user_subscriptions_count) %>
         </a>
       <% end %>
     </div>

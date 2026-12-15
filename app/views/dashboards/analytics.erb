@@ -1,7 +1,7 @@
 <% title t("views.dashboard.analytics.meta.title") %>
 
 <%= stylesheet_link_tag "dashboard_page" %>
-<main class="dashboard-analytics dashboard-container analytics-container crayons-layout pb-6" id="main-content">
+<main class="dashboard-analytics dashboard-container analytics-container crayons-layout pb-6" id="main-content" lang="<%= I18n.locale %>">
   <header class="analytics-header">
     <nav aria-label="<%= t("views.dashboard.navigation") %>" class="analytics-topbar">
       <a href="<%= dashboard_path %>" class="analytics-nav__back"><%= t("views.dashboard.analytics.back") %></a>
@@ -23,7 +23,7 @@
                   <% if @user_or_org.respond_to?(:profile_image_90) && @user_or_org.profile_image_90.present? %>
                     <img src="<%= @user_or_org.profile_image_90 %>" alt="" class="analytics-org-menu__trigger-avatar" width="20" height="20" />
                   <% end %>
-                  <span class="analytics-org-menu__trigger-label"><%= @user_or_org.name %></span>
+                  <span class="analytics-org-menu__trigger-label" title="<%= @user_or_org.name %>"><%= @user_or_org.name %></span>
                 <% else %>
                   <span class="analytics-org-menu__trigger-label"><%= t("views.dashboard.analytics.organizations_menu") %></span>
                   <span class="c-indicator"><%= @organizations.size %></span>
@@ -70,7 +70,7 @@
              width="40"
              height="40" />
       <% end %>
-      <h1 class="analytics-title-row__heading"><%= t("views.dashboard.analytics.heading", name: @user_or_org.name) %></h1>
+      <h1 class="analytics-title-row__heading" title="<%= @user_or_org.name %>"><%= t("views.dashboard.analytics.heading", name: @user_or_org.name) %></h1>
     </div>
   </header>
 

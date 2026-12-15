@@ -1,3 +1,5 @@
+import { dashboardNumber } from './numbers';
+
 // The totals are for the whole account. The bars compare published posts
 // on this page, in list order, using only numbers visible in the rows.
 export function initializeComparison(root) {
@@ -20,7 +22,7 @@ export function initializeComparison(root) {
       const percent = (Number(stat.dataset.value) / max) * 100;
       const bar = document.createElement('span');
       bar.style.height = `${percent}%`;
-      bar.title = `${story.querySelector('h3').textContent.trim()} · ${stat.lastElementChild.textContent}`;
+      bar.title = `${story.querySelector('h3').textContent.trim()} · ${dashboardNumber(Number(stat.dataset.value))}`;
       bars.appendChild(bar);
       stat.style.setProperty('--share', `${percent}%`);
       story.addEventListener('pointerenter', () =>

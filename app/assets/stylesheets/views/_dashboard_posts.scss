@@ -5,10 +5,25 @@
 }
 
 .dashboard-summary {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--su-2);
   margin-bottom: var(--layout-gap);
+
+  // Reuse the space occupied by the three totals during a failed fetch.
+  .dashboard-load-error {
+    position: absolute;
+    inset: 0;
+    padding: var(--su-3);
+    margin: 0;
+    border: 1px solid var(--dashboard-line);
+    border-radius: var(--dashboard-radius);
+    background: var(--card-bg);
+
+    .dashboard-action { color: var(--dashboard-accent); }
+    &:not([hidden]) ~ .dashboard-metric { visibility: hidden; }
+  }
 
   &[aria-busy='true'] strong {
     background: var(--dashboard-subtle);
@@ -61,7 +76,7 @@
   }
 
   strong {
-    // Retain exact totals, including separators, in the space left beside the bars.
+    // Count separators as well as digits when fitting totals beside the bars.
     --metric-size: clamp(1.125rem, 5.3vw, 1.5rem);
     --metric-space: 47cqw;
     display: flex;
@@ -73,7 +88,7 @@
     letter-spacing: -0.04em;
     font-variant-numeric: tabular-nums;
     max-width: 100%;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
     color: var(--base-100);
   }
 
@@ -216,6 +231,10 @@
     margin: 0;
 
     a {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
       color: var(--base-90);
       &:hover {
         color: var(--dashboard-accent);
@@ -252,6 +271,8 @@
     font-variant-numeric: tabular-nums;
     font-size: 0.8125rem;
     color: var(--base-70);
+
+    svg { flex-shrink: 0; }
 
     > span, a {
       display: inline-flex;
@@ -337,7 +358,7 @@
     font-size: 0.8125rem;
   }
 
-  .dashboard-story__metrics { gap: 6px; }
+  .dashboard-story__metrics { gap: 8px 6px; }
   .dashboard-action--edit svg, .dashboard-toolbar__link svg { display: none; }
   .dashboard-toolbar__views, .dashboard-toolbar__links { gap: 2px; }
   .dashboard-toolbar__link { font-size: 0.8125rem; }
@@ -371,7 +392,7 @@
     }
     &__icon { flex-shrink: 0; }
 
-    strong { --metric-size: 1.75rem; }
+    strong { --metric-size: 1.75rem; --metric-space: 42cqw; }
   }
 
   .dashboard-toolbar { padding: var(--su-4); }
@@ -414,13 +435,13 @@
   }
 
   .dashboard-story {
-    grid-template-columns: minmax(0, 1fr) minmax(min-content, 30%) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(15.75rem, 30%) auto;
     gap: var(--su-3);
     min-height: 88px;
     &__title { grid-column: auto; }
     &__metrics {
       display: grid;
-      grid-template-columns: 0.9fr 0.85fr 1.25fr;
+      grid-template-columns: repeat(3, minmax(min-content, 1fr));
       gap: var(--su-2);
       font-size: var(--fs-s);
       > span, a { gap: 5px; }
@@ -442,7 +463,7 @@
   .dashboard-toolbar { padding: var(--su-4) var(--su-5); }
   .dashboard-toolbar__link { padding-inline: var(--su-2); }
   .dashboard-story {
-    grid-template-columns: minmax(0, 1fr) minmax(min-content, 26%) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(15.75rem, 26%) auto;
     gap: var(--su-5);
     h3 { font-size: 1.0625rem; }
     &__actions { gap: var(--su-2); }

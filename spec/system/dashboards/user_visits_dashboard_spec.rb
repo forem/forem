@@ -22,11 +22,14 @@ RSpec.describe "Using the dashboard", :js do
 
   def fail_next_fetch(path)
     page.execute_script(<<~JS)
+      const failure = new Promise(resolve => {
+        window.failDashboardRequest = () => resolve(new Response('{}', { status: 503 }));
+      });
       const original = window.fetch;
       window.fetch = function(url, ...args) {
         if (new URL(url, location.href).pathname === "#{path}") {
           window.fetch = original;
-          return Promise.resolve(new Response('{}', { status: 503 }));
+          return failure;
         }
         return original.call(this, url, ...args);
       };
@@ -65,13 +68,19 @@ RSpec.describe "Using the dashboard", :js do
     expect(page).to have_css('.dashboard-summary[aria-busy="false"]')
     fail_next_fetch("/dashboard.json")
     find('.dashboard-toolbar__link[href*="state=status"]').click
-    expect(page).to have_css("[data-dashboard-error]")
     expect(page).to have_link(href: status.current_state_path)
+    expect(page).to have_css('.dashboard-summary[aria-busy="true"]')
+    story_position = "document.querySelector('.dashboard-story').getBoundingClientRect().top + window.scrollY"
+    original_top = page.evaluate_script(story_position)
     fill_in "dashboard-search", with: "still typing"
+    page.execute_script("window.failDashboardRequest()")
+    expect(page).to have_css("[data-dashboard-error]")
+    expect(page.evaluate_script(story_position)).to be_within(1).of(original_top)
     find("[data-dashboard-retry]").click
     expect(page).to have_css('[data-dashboard-total="comments"]', text: "7")
     expect(page).to have_no_css("[data-dashboard-error]")
     expect(page).to have_field("dashboard-search", with: "still typing")
+    expect(page.evaluate_script(story_position)).to be_within(1).of(original_top)
   end
 
   it "keeps the query and article scope while sorting, including after going back", :aggregate_failures do
@@ -142,6 +151,7 @@ RSpec.describe "Using the dashboard", :js do
     expect(page).to have_css('.dashboard-summary[aria-busy="false"]')
     fail_next_fetch(organization_members_path(org.username, format: "json"))
     find("#ellipsis-menu-trigger-#{post.id}").click
+    page.execute_script("window.failDashboardRequest()")
     within(".dashboard-byline") do
       expect(page).to have_button("Save", disabled: true)
       find("[data-coauthors-retry]").click
@@ -170,6 +180,40 @@ RSpec.describe "Using the dashboard", :js do
     expect(page).to have_css('.dashboard-nav [data-dashboard-count="hidden_tags"]', text: "0")
   end
 
+  it "fits long titles, large counts and complete icon paths at every layout breakpoint", :aggregate_failures do
+    article.update_columns(title: "Ruby" * 44, page_views_count: 2_111_111_111,
+                           comments_count: 1_777_777_777, public_reactions_count: 1_888_888_888,
+                           user_subscriptions_count: 2_222_222)
+    visit dashboard_path
+
+    expect(page).to have_css('[data-dashboard-total="views"][title="2,111,111,111"]')
+    expect(page).to have_css('[data-stat="views"] [aria-hidden="true"]', text: "2.11B")
+    expect(page).to have_css('[data-stat="views"] .screen-reader-only', text: "2,111,111,111", visible: :all)
+    expect(page).to have_css(".dashboard-story h3 a[title]", text: "Ruby" * 44)
+    expect(page).to have_css(".dashboard-story [data-stat] svg", count: 3)
+
+    [320, 390, 768, 1024, 1440].each do |width|
+      page.current_window.resize_to(width, 940)
+      expect(page.evaluate_script("document.body.scrollWidth")).to be <= width
+      expect(page.evaluate_script(<<~JS)).to be_empty
+        Array.from(document.querySelectorAll('.dashboard-story svg, .dashboard-metric svg')).filter(icon => {
+          if (!icon.clientWidth) return false;
+          const bounds = icon.getBBox();
+          const view = icon.viewBox.baseVal;
+          return bounds.x + bounds.width > (view.width || icon.clientWidth) + 0.1 ||
+            bounds.y + bounds.height > (view.height || icon.clientHeight) + 0.1;
+        }).map(icon => icon.parentElement.outerHTML)
+      JS
+      expect(page.evaluate_script(<<~JS)).to be_empty
+        Array.from(document.querySelectorAll('.dashboard-story, [data-stat], [data-dashboard-total]'))
+          .filter(el => el.scrollWidth > el.clientWidth + 1)
+          .map(el => el.outerHTML)
+      JS
+    end
+  ensure
+    page.current_window.resize_to(1440, 1000)
+  end
+
   it "keeps the controls reachable on small screens and switches sections using the mobile menu",
      :aggregate_failures do
     create_post(title: "A very long title " * 5, page_views_count: 10_000_000)
@@ -180,10 +224,20 @@ RSpec.describe "Using the dashboard", :js do
     expect(page).to have_css("#dashboard-search")
     expect(page).to have_css("#dashboard_sort")
     expect(page.evaluate_script("document.body.scrollWidth")).to be <= 320
+    fail_next_fetch("/dashboard/sidebar.json")
     find('#mobile_nav_dashboard option[value="/dashboard/following_users"]', visible: :all).select_option
     expect(page).to have_current_path(dashboard_following_users_path)
     expect(page).to have_css("[data-dashboard-empty]")
+    position = "document.querySelector('[data-dashboard-empty]').getBoundingClientRect().top + scrollY"
+    original_top = page.evaluate_script(position)
+    page.execute_script("window.failDashboardRequest()")
+    expect(page).to have_button("Retry counts")
+    expect(page.evaluate_script(position)).to be_within(1).of(original_top)
     expect(page.evaluate_script("document.body.scrollWidth")).to be <= 320
+    click_on "Retry counts"
+    expect(page).to have_no_css("[data-dashboard-error]")
+    expect(page).to have_css("#mobile_nav_dashboard option:checked", text: "Following users (0)", visible: :all)
+    expect(page.evaluate_script(position)).to be_within(1).of(original_top)
   ensure
     page.current_window.resize_to(1440, 1000)
   end

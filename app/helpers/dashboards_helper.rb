@@ -34,17 +34,29 @@ module DashboardsHelper
 
   # Every post shows the same three localized labels and icons.
   def dashboard_post_metrics
-    @dashboard_post_metrics ||= { reactions: "small-heart", comments: "small-comment", views: "small-eye" }
+    @dashboard_post_metrics ||= { reactions: "heart", comments: "comment", views: "eye" }
       .map do |key, icon|
         label = t("views.dashboard.article.#{key}.title")
         [key, label, crayons_icon_tag(icon, width: 18, height: 18, aria_hidden: true)]
       end
   end
 
+  def dashboard_count_label(count)
+    return count if count < 1_000
+
+    number_with_delimiter(count, delimiter: t("views.dashboard.number_format.delimiter"))
+  end
+
   def dashboard_stat_count(count)
     return t("views.dashboard.article.views.lt_25") if count.nil?
 
-    count < 1_000 ? count : number_with_delimiter(count)
+    exact = dashboard_count_label(count)
+    return exact if count < 100_000
+
+    # Keep the precise value for assistive technology and the hover tooltip.
+    short = number_to_human(count, units: t("views.dashboard.number_units"), format: "%n%u",
+                                   separator: t("views.dashboard.number_format.separator"))
+    safe_join([tag.span(short, title: exact, aria: { hidden: true }), tag.span(exact, class: "screen-reader-only")])
   end
 
   def dashboard_organizations

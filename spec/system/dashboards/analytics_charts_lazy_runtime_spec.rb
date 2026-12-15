@@ -11,11 +11,14 @@ RSpec.describe "Dashboard and post analytics", :js do
 
   def fail_next_request(endpoint)
     page.execute_script(<<~JS)
+      const failure = new Promise(resolve => {
+        window.failAnalyticsRequest = () => resolve(new Response('{}', { status: 503 }));
+      });
       const originalFetch = window.fetch;
       window.fetch = function(url, ...args) {
         if (String(url).startsWith('/api/analytics/#{endpoint}')) {
           window.fetch = originalFetch;
-          return Promise.resolve(new Response('{}', { status: 503 }));
+          return failure;
         }
         return originalFetch.call(this, url, ...args);
       };
@@ -33,18 +36,29 @@ RSpec.describe "Dashboard and post analytics", :js do
   end
 
   it "lets the activity period retry independently of the audience period", :aggregate_failures do
+    page.current_window.resize_to(390, 900)
     visit dashboard_analytics_path
-    expect(page).to have_css("#dashboard-heatmap .apexcharts-canvas")
+    expect(page).to have_css(".dashboard-heatmap[aria-busy='false'] #dashboard-heatmap .apexcharts-canvas")
+    audience_position = "document.querySelector('.analytics-audience-header').getBoundingClientRect().top + scrollY"
+    original_top = page.evaluate_script(audience_position)
     fail_next_request("heatmap")
     year = Date.current.prev_year.year.to_s
     find("[data-heatmap-year]").select(year)
+    expect(page).to have_css(".dashboard-heatmap[aria-busy='true']")
+    expect(page.evaluate_script(audience_position)).to be_within(1).of(original_top)
+    page.execute_script("window.failAnalyticsRequest()")
     expect(page).to have_css("[data-heatmap-error]")
+    expect(page.evaluate_script(audience_position)).to be_within(1).of(original_top)
     expect(page).to have_css("#readers-chart .apexcharts-canvas")
     find("[data-heatmap-retry]").click
 
     expect(page).to have_css(".dashboard-heatmap[aria-busy='false'] #dashboard-heatmap .apexcharts-canvas")
     expect(page).to have_css("[data-heatmap-subtitle]", text: year)
     expect(page).to have_no_css("[data-heatmap-error]")
+    expect(page.evaluate_script(audience_position)).to be_within(1).of(original_top)
+    expect(page.evaluate_script("document.body.scrollWidth")).to be <= 390
+  ensure
+    page.current_window.resize_to(1440, 1000)
   end
 
   it "keeps the organization scope and omits personal activity when retrying", :aggregate_failures do
@@ -71,6 +85,8 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_css("#readers-chart .apexcharts-canvas")
     fail_next_request("dashboard")
     find_by_id("month-button").click
+    expect(page).to have_css('.summary-stats[aria-busy="true"]')
+    page.execute_script("window.failAnalyticsRequest()")
     expect(page).to have_css("[data-analytics-retry]", count: 1)
     expect(page).to have_no_css(".analytics-loading")
     find("[data-analytics-retry]").click

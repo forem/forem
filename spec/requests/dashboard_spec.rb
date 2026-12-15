@@ -241,7 +241,7 @@ RSpec.describe "Dashboards" do
           html = Nokogiri::HTML(response.body)
           org_menu = html.at_css("details.dashboard-sidebar-orgs[data-sidebar-org-menu]")
           expect(org_menu).to be_present
-          expect(org_menu.at_css("summary").text).to include("Organization Analytics")
+          expect(org_menu.at_css("summary").text).to include("Org Analytics")
           expect(org_menu.css("a").map { |a| a.attr("href") }).to contain_exactly(
             "/dashboard/analytics/org/#{organization.id}",
             "/dashboard/analytics/org/#{org_two.id}",
@@ -274,7 +274,7 @@ RSpec.describe "Dashboards" do
           expect(response.body).to include('id="mobile_nav_dashboard"')
           expect(response.body).to include("Posts (1)")
           expect(response.body).to include("Series")
-          expect(response.body).to include("Following organizations (3)")
+          expect(response.body).to include("Following orgs (3)")
           expect(response.body).to include("Following users (2)")
           expect(response.body).to include("Agent Sessions (5)")
           expect(response.body).to include(CGI.escapeHTML(organization.name))

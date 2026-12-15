@@ -7,6 +7,15 @@ fr:
       retry: "Réessayer"
       load_more: "Afficher la suite"
       load_more_error: "Impossible de charger la suite."
+      retry_counts: "Recharger les totaux"
+      number_format:
+        separator: ","
+        delimiter: " "
+      number_units:
+        thousand: " k"
+        million: " M"
+        billion: " Md"
+        trillion: " Bn"
       compare:
         active: "Comparaison des %{metric} pour les articles affichés. Sélectionnez à nouveau le total pour arrêter."
         reactions: "Comparer les réactions aux publications de cette page"
@@ -260,7 +269,7 @@ fr:
         subhead:
           text_html: "%{for} %{source}"
           for: pour
-        empty: Aucun abonnement pour cet élément pour le moment.
+        empty: Aucun abonnement à ce contenu (%{kind}) pour le moment.
       feed_imports:
         view_post: "Voir"
         edit_draft: "Modifier le brouillon"

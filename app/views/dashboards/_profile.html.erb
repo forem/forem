@@ -7,7 +7,7 @@
       <img class="<%= person ? "crayons-avatar" : "crayons-logo" %>" alt="" width="48" height="48"
            src="<%= podcast ? profile.image_url : profile.profile_image_url_for(length: 60) %>" loading="lazy" />
       <div>
-        <h2><%= profile.name %></h2>
+        <h2 title="<%= profile.name %>"><%= profile.name %></h2>
         <span>@<%= podcast ? profile.name : profile.username %></span>
       </div>
       <%= crayons_icon_tag("chevron-right", width: 18, height: 18, aria_hidden: true) %>

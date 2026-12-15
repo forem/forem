@@ -1,0 +1,8 @@
+<% navigation_only = local_assigns[:navigation_only] %>
+<div class="dashboard-load-error" role="status" hidden data-dashboard-error>
+  <%= tag.span t("views.dashboard.load_error"), class: ("screen-reader-only" if navigation_only) %>
+  <button type="button" class="dashboard-action" data-dashboard-retry title="<%= t("views.dashboard.load_error") %>">
+    <%= crayons_icon_tag("refresh", width: 16, height: 16, aria_hidden: true) %>
+    <%= navigation_only ? t("views.dashboard.retry_counts") : t("views.dashboard.retry") %>
+  </button>
+</div>

@@ -13,6 +13,7 @@
 // gradation. The tooltip and keyboard-accessible date picker share the
 // same daily breakdown of articles, comments, and reactions.
 
+import { dashboardNumber, setDashboardNumber, setDashboardText } from '../dashboard/numbers';
 import { listenUntilAbort } from '../dashboard/mount';
 import { loadApexCharts } from '@utilities/apexChartsLoader';
 
@@ -86,11 +87,18 @@ function renderStats(statsEl, days, totals, labels) {
   const total = (totals && totals.total) || 0;
 
   statsEl.innerHTML = '';
+  const breakdown = (threshold) => [
+    [totals?.articles, labels.articlesLabel],
+    [totals?.comments, labels.commentsLabel],
+    [totals?.reactions, labels.reactionsLabel],
+  ].map(([value, label]) => `${dashboardNumber(value || 0, threshold)} ${label.toLowerCase()}`).join(' · ');
+
   const items = [
     {
       label: labels.totalLabel,
-      value: total.toLocaleString(),
-      sub: `${(totals && totals.articles) || 0} ${labels.articlesLabel.toLowerCase()} · ${(totals && totals.comments) || 0} ${labels.commentsLabel.toLowerCase()} · ${(totals && totals.reactions) || 0} ${labels.reactionsLabel.toLowerCase()}`,
+      value: total,
+      sub: breakdown(10_000),
+      exactSub: breakdown(),
     },
     {
       label: labels.currentStreakLabel,
@@ -112,13 +120,17 @@ function renderStats(statsEl, days, totals, labels) {
     card.className = 'heatmap-stat';
     const v = document.createElement('div');
     v.className = 'heatmap-stat__value';
-    v.textContent = item.value;
+    if (typeof item.value === 'number') {
+      setDashboardNumber(v, item.value, 1_000_000);
+    } else {
+      v.textContent = item.value;
+    }
     const l = document.createElement('div');
     l.className = 'heatmap-stat__label';
     l.textContent = item.label;
     const s = document.createElement('div');
     s.className = 'heatmap-stat__sub';
-    s.textContent = item.sub || '';
+    setDashboardText(s, item.sub || '', item.exactSub || item.sub || '');
     card.appendChild(v);
     card.appendChild(l);
     card.appendChild(s);
@@ -255,7 +267,8 @@ function renderDetail(panelEl, day, labels, pinned) {
   const totalCount = day.total || 0;
   const total = document.createElement('p');
   total.className = 'heatmap-detail__total';
-  total.textContent = `${totalCount} ${pluralize(totalCount, labels.contributionLabel, labels.contributionsLabel)}`;
+  const unit = pluralize(totalCount, labels.contributionLabel, labels.contributionsLabel);
+  setDashboardText(total, `${dashboardNumber(totalCount, 10_000)} ${unit}`, `${dashboardNumber(totalCount)} ${unit}`);
   panelEl.appendChild(total);
 
   const list = document.createElement('ul');
@@ -272,7 +285,7 @@ function renderDetail(panelEl, day, labels, pinned) {
     k.textContent = row.label;
     const v = document.createElement('span');
     v.className = 'heatmap-detail__value';
-    v.textContent = row.value;
+    setDashboardNumber(v, row.value, 1_000_000);
     li.appendChild(k);
     li.appendChild(v);
     list.appendChild(li);

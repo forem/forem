@@ -1,5 +1,6 @@
 <div class="dashboard-summary" aria-busy="true" aria-live="polite" data-dashboard-summary
      data-low-views="<%= t("views.dashboard.summary.lt_500") %>">
+  <%= render "counts_error" %>
   <% { reactions: "heart", comments: "comment", views: "eye" }.each do |key, icon| %>
     <button type="button" class="dashboard-panel dashboard-metric" data-metric="<%= key %>" disabled
             data-active-label="<%= t("views.dashboard.compare.active", metric: t("views.dashboard.article.#{key}.title").downcase) %>">

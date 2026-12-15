@@ -32,6 +32,25 @@
     max-width: calc(100vw - var(--su-6));
   }
 
+  .analytics-title-row__heading {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  // Anchor the open list to the full nav when the two links wrap.
+  @media (max-width: 639px) {
+    .analytics-nav { position: relative; width: 100%; }
+    .analytics-org-switcher, .analytics-org-menu { position: static; }
+    .analytics-org-menu__list {
+      inset-inline: 0 auto;
+      min-width: 0;
+      width: 100%;
+      max-width: 21.25rem;
+    }
+  }
+
   .crayons-card {
     border: 1px solid var(--dashboard-line);
     border-radius: var(--dashboard-radius);
@@ -95,17 +114,20 @@
     gap: var(--su-2);
     font-variant-numeric: tabular-nums;
 
+    // Reserve the caption lines while the period request is in flight.
     &__col {
-      min-height: 105px;
+      min-height: 7.5rem;
       justify-content: flex-start;
     }
 
-    &__col:last-child {
-      grid-column: 1 / -1;
-      min-height: 0;
+    @media (max-width: #{$breakpoint-m - 1px}) {
+      &__col:last-child { grid-column: 1 / -1; }
     }
 
     &__body {
+      container-type: inline-size;
+      min-width: 0;
+      overflow-wrap: anywhere;
       padding: var(--su-3);
 
       .summary-stats__label {
@@ -115,9 +137,10 @@
 
       .featured-stat {
         font-size: var(--fs-2xl);
+        font-size: clamp(0.875rem, calc(156cqw / var(--digits, 1)), var(--fs-2xl));
         color: var(--base-100);
         letter-spacing: -0.035em;
-        overflow-wrap: anywhere;
+        white-space: nowrap;
       }
 
       p {
@@ -128,20 +151,77 @@
 
     @media (min-width: $breakpoint-m) {
       gap: var(--su-3);
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      &__col:last-child { grid-column: auto; }
+      // Allow more space for the followers caption in a five-card row.
+      grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr);
+      &__col { min-height: 9.25rem; }
+    }
+
+    @media (min-width: 900px) {
       &__body { padding: var(--su-4); }
+    }
+
+    @media (min-width: 1160px) {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      &__col { min-height: 8rem; }
     }
   }
 
-  .charts-container { min-height: 320px; }
-  .charts-container .analytics-loading { height: 320px !important; }
+  // ApexCharts adds a 15px parent offset below the plot. Keep the same
+  // space for a freshly mounted chart and for a subsequent period change.
+  .charts-container {
+    min-width: 0;
+    overflow-x: clip;
+    .analytics-loading { height: 335px !important; }
+  }
+
+  &:has(#infinity-button[aria-current]) .charts-container {
+    min-height: calc(335px + 115px + var(--su-2));
+  }
+
+  #referrers-chart .analytics-loading { height: 315px !important; }
+
+  [data-analytics-error] {
+    min-height: 8rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--su-2);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--dashboard-radius);
+  }
   .crayons-table { overflow-wrap: anywhere; }
 }
 
 .dashboard-heatmap {
+  // The retry panel spans both data rows. Keep the audience controls
+  // in place even if the activity request fails or the year changes.
+  --stats-height: 13.25rem;
+  --detail-height: 11.5rem;
+  --plot-height: 211px;
+  --body-height: calc(var(--plot-height) + var(--su-4) + var(--detail-height));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(calc(var(--stats-height) + var(--su-4)), auto) minmax(var(--body-height), auto);
   padding: var(--su-4);
-  @media (min-width: $breakpoint-m) { padding: var(--su-5); }
+
+  @media (max-width: 439px) { --stats-height: 14.5rem; }
+
+  @media (min-width: $breakpoint-m) {
+    --stats-height: 8rem;
+    padding: var(--su-5);
+  }
+
+  @media (min-width: $breakpoint-l) { --body-height: var(--plot-height); }
+
+  [data-heatmap-error] {
+    grid-area: 2 / 1 / 4 / 2;
+    margin: 0;
+    padding: var(--su-4);
+    background: var(--dashboard-subtle);
+    border-radius: 10px;
+    flex-wrap: wrap;
+    align-content: center;
+  }
 
   &__header {
     display: flex;
@@ -150,9 +230,17 @@
     gap: var(--su-2);
     flex-wrap: wrap;
     margin-bottom: var(--su-4);
+    @media (max-width: 639px) {
+      flex-direction: column;
+      align-items: flex-start;
+    }
   }
 
   &__subtitle {
+    min-height: 1.5em;
+    @media (max-width: 379px) {
+      &:lang(fr) { min-height: 3em; }
+    }
     font-size: var(--fs-s);
     color: var(--base-70);
     margin-top: var(--su-1);
@@ -181,7 +269,7 @@
     margin-bottom: var(--su-4);
 
     @media (min-width: $breakpoint-m) {
-      grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
     }
   }
 
@@ -202,11 +290,14 @@
 
   &__chart {
     min-width: 680px;
-    min-height: 196px;
+    min-height: var(--plot-height);
     .apexcharts-heatmap-rect { cursor: pointer; }
   }
 
   &__detail {
+    min-height: var(--detail-height);
+    min-width: 0;
+    overflow-wrap: anywhere;
     background: var(--dashboard-subtle);
     padding: var(--su-3);
     border-radius: 10px;
@@ -238,13 +329,11 @@
       pointer-events: none;
       > * { visibility: hidden; }
     }
-    .dashboard-heatmap__stats {
-      min-height: 160px;
-      @media (min-width: $breakpoint-m) { min-height: 100px; }
-    }
   }
 
   .heatmap-stat {
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -268,6 +357,7 @@
     }
     &__value {
       font-weight: 700;
+      font-variant-numeric: tabular-nums;
       font-size: var(--fs-xl);
       letter-spacing: -0.03em;
     }

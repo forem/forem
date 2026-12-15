@@ -19,7 +19,7 @@
                     <% if org.profile_image_90.present? %>
                       <img src="<%= org.profile_image_90 %>" alt="" width="20" height="20" loading="lazy" />
                     <% end %>
-                    <span class="truncate"><%= org.name %></span>
+                    <span class="truncate" title="<%= org.name %>"><%= org.name %></span>
                   </a>
                 </li>
               <% end %>
@@ -29,7 +29,7 @@
           <%= link_to path, class: class_names("dashboard-nav__link", "js-#{key.to_s.dasherize}-link", "crayons-link--current" => active),
                             aria: { current: ("page" if active) }, data: { no_instant: (true if key == :upload) } do %>
             <%= crayons_icon_tag(icon, width: 19, height: 19, aria_hidden: true) %>
-            <span><%= t("views.dashboard.actions.#{key}") %></span>
+            <span title="<%= t("views.dashboard.actions.#{key}") %>"><%= t("views.dashboard.actions.#{key}") %></span>
             <% unless %i[analytics feed_imports upload].include?(key) %>
               <span data-dashboard-count="<%= key %>"><span class="c-indicator"><%= @counts&.[](key) %></span></span>
             <% end %>

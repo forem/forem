@@ -1,12 +1,16 @@
 import { listenUntilAbort } from './mount';
 import { createLoader } from './loader';
+import { dashboardNumber, setDashboardNumber } from './numbers';
 
 function writeCount(root, key, count) {
   root.querySelectorAll(`[data-dashboard-count="${key}"]`).forEach((node) => {
     if (node.tagName === 'OPTION') {
-      node.textContent = node.dataset.template.replace('__COUNT__', count);
+      node.textContent = node.dataset.template.replace(
+        '__COUNT__',
+        dashboardNumber(count),
+      );
     } else {
-      node.querySelector('.c-indicator').textContent = count;
+      setDashboardNumber(node.querySelector('.c-indicator'), count, 10000);
     }
   });
 }
@@ -14,8 +18,8 @@ function writeCount(root, key, count) {
 export function loadMetrics(root, lifetime) {
   const header = root.querySelector('[data-dashboard-url]');
   const summary = root.querySelector('[data-dashboard-summary]');
-  const error = header.querySelector('[data-dashboard-error]');
-  const retry = header.querySelector('[data-dashboard-retry]');
+  const error = root.querySelector('[data-dashboard-error]');
+  const retry = error.querySelector('[data-dashboard-retry]');
   let counts;
 
   const load = createLoader(lifetime, {
@@ -38,11 +42,13 @@ export function loadMetrics(root, lifetime) {
 
       summary?.querySelectorAll('[data-dashboard-total]').forEach((node) => {
         const value = data.summary[node.dataset.dashboardTotal];
-        node.textContent =
-          value === null
-            ? summary.dataset.lowViews
-            : value.toLocaleString(document.documentElement.lang || undefined);
-        node.style.setProperty('--digits', node.textContent.length);
+        if (value === null) {
+          node.textContent = summary.dataset.lowViews;
+          node.removeAttribute('title');
+          node.style.removeProperty('--digits');
+        } else {
+          setDashboardNumber(node, value);
+        }
       });
       ({ counts } = data);
       Object.entries(counts).forEach(([key, count]) =>

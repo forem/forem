@@ -2,7 +2,7 @@
   <div class="dashboard-panel dashboard__tag__container dashboard-tag" id="follows-<%= follow.id %>" data-tag-id="<%= item.id %>">
     <div class="dashboard-tag__header">
       <h2><%= render_tag_link(item) %></h2>
-      <span><%= t("views.tags.published", count: number_with_delimiter(item.taggings_count)) %></span>
+      <span><%= t("views.tags.published", count: dashboard_count_label(item.taggings_count)) %></span>
     </div>
     <% if item.short_summary.present? %>
       <p class="truncate-at-3"><%= CGI.unescapeHTML(item.short_summary) %></p>

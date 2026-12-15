@@ -71,6 +71,72 @@ describe('dashboard metrics', () => {
     expect(window.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('shows compact totals and navigation counts with accessible exact values', async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        summary: { views: 2_111_111_111 },
+        counts: { following_tags: 10_000 },
+      }),
+    });
+    await loadMetrics(root, page.signal);
+    const views = summary.querySelector('strong');
+    expect(views.querySelector('[aria-hidden="true"]').textContent).toBe(
+      '2.11B',
+    );
+    expect(views.querySelector('.screen-reader-only').textContent).toBe(
+      '2,111,111,111',
+    );
+    expect(views.title).toBe('2,111,111,111');
+    expect(views.style.getPropertyValue('--digits')).toBe('5');
+    const badge = root.querySelector('.c-indicator');
+    expect(badge.title).toBe('10,000');
+    expect(badge.querySelector('[aria-hidden]').textContent).toBe('10K');
+    expect(root.querySelector('option').textContent).toBe('Tags (10,000)');
+
+    remove();
+    expect(badge.title).toBe('');
+    expect(badge.textContent).toBe('9,999');
+    expect(badge.childElementCount).toBe(0);
+    expect(root.querySelector('option').textContent).toBe('Tags (9,999)');
+  });
+
+  it.each(['fr', 'pt'])(
+    'respects the server locale %s for short and full counts',
+    async (locale) => {
+      const countValue = 2_111_111_111;
+      document.body.dataset.locale = locale;
+      try {
+        window.fetch.mockResolvedValue(respond(countValue));
+        await loadMetrics(root, page.signal);
+        const views = summary.querySelector('strong');
+        expect(views.title).toBe(countValue.toLocaleString(locale));
+        expect(views.querySelector('[aria-hidden]').textContent).toBe(
+          countValue.toLocaleString(locale, {
+            notation: 'compact',
+            maximumSignificantDigits: 3,
+          }),
+        );
+      } finally {
+        delete document.body.dataset.locale;
+      }
+    },
+  );
+
+  it('clears the exact total when loading a different scope with a suppressed count', async () => {
+    window.fetch
+      .mockResolvedValueOnce(respond(987_654_321))
+      .mockResolvedValueOnce(respond(null));
+    await loadMetrics(root, page.signal);
+    page.abort();
+    page = new AbortController();
+    await loadMetrics(root, page.signal);
+    const views = summary.querySelector('strong');
+    expect(views.textContent).toBe('< 500');
+    expect(views.title).toBe('');
+    expect(views.style.getPropertyValue('--digits')).toBe('');
+  });
+
   it.each([{ ok: false }, { ok: true, redirected: true }])(
     'keeps the page usable after a failed request and recovers on demand',
     async (response) => {

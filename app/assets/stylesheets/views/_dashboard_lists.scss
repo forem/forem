@@ -47,6 +47,15 @@
     flex-shrink: 0;
   }
 
+  > div { min-width: 0; }
+
+  h2, div > span {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   &:hover h2, &:hover > svg { color: var(--dashboard-accent); }
 }
 

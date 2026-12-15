@@ -98,8 +98,29 @@
 }
 
 .dashboard-header {
+  display: grid;
   grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   min-width: 0;
+
+  > .crayons-notice { grid-column: 1 / -1; }
+
+  // Retry goes beside the section selector on phones and the heading
+  // elsewhere. A failed badge request must not move the content below it.
+  .dashboard-load-error {
+    margin: 0 0 0 var(--su-2);
+    border: 1px solid var(--dashboard-line);
+    border-radius: 9px;
+    background: var(--card-bg);
+
+    button { color: var(--dashboard-accent); height: 36px; }
+  }
+
+  @media (max-width: #{$breakpoint-m - 1px}) {
+    &__line { grid-column: 1 / -1; }
+    .dashboard-load-error { margin-top: var(--su-3); }
+  }
 
   &__section {
     display: flex;
@@ -129,23 +150,6 @@
     min-height: 2.5rem;
 
     h1 { margin-right: auto; }
-
-    .dashboard-load-error {
-      margin-top: 0;
-      padding-left: var(--su-3);
-      background: var(--card-bg);
-      border: 1px solid var(--dashboard-line);
-      border-radius: 9px;
-      color: var(--base-80);
-
-      button { color: var(--dashboard-accent); height: 36px; }
-
-      @media (max-width: #{$breakpoint-m - 1px}) {
-        order: 1;
-        width: 100%;
-        justify-content: space-between;
-      }
-    }
   }
 }
 
@@ -181,6 +185,7 @@
   .crayons-select {
     padding-left: var(--su-3);
     font-weight: 600;
+    text-overflow: ellipsis;
   }
 }
 
@@ -250,12 +255,21 @@
       font-weight: 650;
     }
 
+    > span:first-of-type {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     [data-dashboard-count],
     > .c-indicator {
+      flex-shrink: 0;
       margin-left: auto;
     }
 
     .c-indicator {
+      white-space: nowrap;
       color: inherit;
       font-size: var(--fs-xs);
       font-weight: 550;
@@ -313,6 +327,8 @@
   cursor: pointer;
   color: var(--base-70);
   transition: background-color 140ms, color 140ms;
+
+  > svg { flex-shrink: 0; }
 
   &--edit {
     border-color: var(--dashboard-line);

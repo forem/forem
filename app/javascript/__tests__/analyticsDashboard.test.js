@@ -29,7 +29,7 @@ function renderNav({ activeOrgId = null, personalActive = false, orgs = [] } = {
         <li><a href="/dashboard/analytics" ${personalAttrs}>Your Dashboard</a></li>
         <li class="analytics-org-switcher">
           <details class="analytics-org-menu" data-analytics-org-menu>
-            <summary class="analytics-org-menu__trigger">Organizations</summary>
+            <summary class="analytics-org-menu__trigger">Orgs</summary>
             <ul class="analytics-org-menu__list">
               ${orgItems}
             </ul>

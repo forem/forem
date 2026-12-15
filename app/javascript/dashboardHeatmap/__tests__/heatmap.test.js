@@ -160,6 +160,20 @@ describe('renderHeatmap', () => {
     wrapper.remove();
   });
 
+  it('keeps the precise activity breakdown available when totals are compact', async () => {
+    const wrapper = document.createElement('section');
+    wrapper.innerHTML = '<div data-heatmap-stats></div>';
+    wrapper.appendChild(root);
+    document.body.appendChild(wrapper);
+    const totals = { total: 2_111_111, articles: 1, comments: 2_111_110, reactions: 0 };
+    await renderHeatmap(root, { days: [], totals }, { wrapperEl: wrapper });
+    const total = wrapper.querySelector('.heatmap-stat__value');
+    expect(total.title).toBe('2,111,111');
+    expect(total.querySelector('[aria-hidden]').textContent).toBe('2.11M');
+    expect(wrapper.querySelector('.heatmap-stat__sub').title).toContain('2,111,110');
+    wrapper.remove();
+  });
+
   it('instantiates ApexCharts with a heatmap chart type and 7 series', async () => {
     const days = makeDays(7, (i) => i);
     renderHeatmap(root, { days, max: 6 });

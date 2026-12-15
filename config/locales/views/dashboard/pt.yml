@@ -7,6 +7,15 @@ pt:
       retry: "Tentar novamente"
       load_more: "Carregar mais"
       load_more_error: "Não foi possível carregar mais itens."
+      retry_counts: "Recarregar totais"
+      number_format:
+        separator: ","
+        delimiter: "."
+      number_units:
+        thousand: " mil"
+        million: " mi"
+        billion: " bi"
+        trillion: " tri"
       compare:
         active: "Comparando %{metric} nas publicações exibidas. Selecione o total novamente para limpar."
         reactions: "Comparar reações aos posts desta página"

@@ -86,6 +86,24 @@ RSpec.describe "Dashboard loading" do
       expect(response.parsed_body.dig("summary", "views")).to eq(501)
     end
 
+    {
+      "en" => ["76.5M", "76,543,210"],
+      "fr" => ["76,5 M", "76 543 210"],
+      "pt" => ["76,5 mi", "76.543.210"]
+    }.each do |locale, (short, exact)|
+      it "preserves the exact value of compact counts in #{locale}", :aggregate_failures do
+        article.update_columns(page_views_count: 76_543_210)
+        sign_in user
+
+        get dashboard_path(locale: locale)
+        views = document.at_css('[data-stat="views"]')
+        expect(views["data-value"]).to eq("76543210")
+        expect(views.at_css('span[aria-hidden="true"]').text).to eq(short)
+        expect(views.at_css("span[title]")["title"]).to eq(exact)
+        expect(views.css(".screen-reader-only").map(&:text)).to include(exact)
+      end
+    end
+
     it "keeps private count requests out of the HTML and global layout on InstantClick", :aggregate_failures do
       sign_in user
       get dashboard_path(i: "i")

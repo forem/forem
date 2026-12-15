@@ -64,7 +64,7 @@
           <% @feed_totals.each do |key, count| %>
             <div>
               <dt><%= t("views.dashboard.feed_imports.summary.total_#{key}") %></dt>
-              <dd class="<%= "color-accent-danger" if key == :failed && count.positive? %>"><%= number_with_delimiter(count) %></dd>
+              <dd class="<%= "color-accent-danger" if key == :failed && count.positive? %>"><%= dashboard_stat_count(count) %></dd>
             </div>
           <% end %>
         </dl>

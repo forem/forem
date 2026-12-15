@@ -86,6 +86,7 @@ describe('Analytics loading and recovery', () => {
 
   afterEach(() => {
     destroyCharts();
+    document.body.classList.remove('dashboard-analytics');
     document.body.innerHTML = '';
   });
 
@@ -116,6 +117,43 @@ describe('Analytics loading and recovery', () => {
       ).toBe('0');
     },
   );
+
+  it('abbreviates large dashboard figures while preserving the post stats layout', async () => {
+    const historical = {
+      '2026-02-23': {
+        page_views: { total: 2_111_111_111 },
+        follows: { total: 22 },
+        comments: { total: 42 },
+        reactions: { total: 50, readinglist: 5 },
+      },
+    };
+    callDashboardAPI.mockResolvedValue({ historical });
+    const summary = document.body;
+    summary.classList.add('dashboard-analytics');
+    initCharts({});
+    await flushMicrotasks();
+    const readers = () =>
+      document.querySelector('#readers-card .featured-stat');
+    expect(readers().querySelector('[aria-hidden]').textContent).toBe('2.11B');
+    expect(readers().title).toBe('2,111,111,111');
+    expect(readers().querySelector('.screen-reader-only').textContent).toBe(
+      '2,111,111,111',
+    );
+    const [, options] = MockApexCharts.mock.calls.find(
+      ([el]) => el.id === 'readers-chart',
+    );
+    expect(options.yaxis[0].labels.formatter(2_111_111_111)).toBe('2.11B');
+    expect(options.yaxis[1].labels.formatter(4)).toBe('4s');
+    expect(options.tooltip.y.formatter(2_111_111_111, { seriesIndex: 0 })).toBe(
+      '2,111,111,111',
+    );
+    expect(options.tooltip.y.formatter(16, { seriesIndex: 1 })).toBe('16s');
+    summary.classList.remove('dashboard-analytics');
+    initCharts({ articleId: 123 });
+    await flushMicrotasks();
+    expect(readers().textContent).toBe('2,111,111,111');
+    expect(readers().childElementCount).toBe(0);
+  });
 
   it('cancels superseded requests and ignores stale errors', async () => {
     let reject;

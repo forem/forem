@@ -14,13 +14,6 @@
         <%= t("views.dashboard.actions.#{section}") %>
       </h1>
     <% end %>
-    <div class="dashboard-load-error" role="status" hidden data-dashboard-error>
-      <span><%= t("views.dashboard.load_error") %></span>
-      <button type="button" class="dashboard-action" data-dashboard-retry>
-        <%= crayons_icon_tag("refresh", width: 16, height: 16, aria_hidden: true) %>
-        <%= t("views.dashboard.retry") %>
-      </button>
-    </div>
     <% organizations = @user == current_user ? dashboard_organizations : @user.admin_organizations if state == "show" %>
     <% if organizations.present? %>
       <label class="dashboard-account">
@@ -28,7 +21,7 @@
         <select id="dashboard_author" class="crayons-select" aria-label="<%= t("views.dashboard.posts.account") %>">
           <option value="<%= dashboard_path %>"><%= t("views.dashboard.posts.personal") %></option>
           <% organizations.each do |org| %>
-            <%= tag.option t("views.dashboard.posts.org", name: org.name, num: org.articles_count),
+            <%= tag.option t("views.dashboard.posts.org", name: org.name, num: dashboard_count_label(org.articles_count)),
                            value: "/dashboard/organization/#{org.id}", selected: @organization == org %>
           <% end %>
         </select>
@@ -36,6 +29,7 @@
     <% end %>
   </div>
   <%= render "dashboards/actions_mobile", section: section %>
+  <%= render "dashboards/counts_error", navigation_only: true unless section == :posts %>
 </header>
 <aside class="crayons-layout__sidebar-left hidden m:block">
   <%= render "dashboards/actions", section: section %>

@@ -1,5 +1,6 @@
 import { createLoader } from '../dashboard/loader';
 import { listenUntilAbort, mountDashboard } from '../dashboard/mount';
+import { dashboardNumber, setDashboardNumber, setDashboardText } from '../dashboard/numbers';
 import { callDashboardAPI } from './client';
 import { locale } from '@utilities/locale';
 import { loadApexCharts } from '@utilities/apexChartsLoader';
@@ -36,55 +37,51 @@ function sumBookmarks(data) {
   );
 }
 
-function cardHTML(stat, header) {
-  return `
-    <div class="summary-stats__label">${header}</div>
-    <div class="featured-stat">${stat.toLocaleString(document.documentElement.lang || undefined)}</div>
-  `;
-}
-
-function readerCardHTML(readers, avgReadTime, header) {
-  let html = `
-    <div class="summary-stats__label">${header}</div>
-    <div class="featured-stat">${readers.toLocaleString(document.documentElement.lang || undefined)}</div>
-  `;
-  if (avgReadTime > 0) {
-    html += `<p class="color-base-60 fs-s">${locale('core.dashboard_analytics_avg_read_time', { seconds: avgReadTime })}</p>`;
+function writeCard(id, header, value, caption) {
+  const card = document.getElementById(id);
+  const label = document.createElement('div');
+  label.className = 'summary-stats__label';
+  label.textContent = header;
+  const stat = document.createElement('div');
+  stat.className = 'featured-stat';
+  if (card.closest('.dashboard-analytics')) {
+    setDashboardNumber(stat, value, 1_000_000);
+  } else {
+    stat.textContent = dashboardNumber(value);
   }
-  return html;
-}
+  card.replaceChildren(label, stat);
 
-function reactionCardHTML(reactions, uniqueReactors, header) {
-  return `
-    <div class="summary-stats__label">${header}</div>
-    <div class="featured-stat">${reactions.toLocaleString(document.documentElement.lang || undefined)}</div>
-    <p class="color-base-60 fs-s">${locale('core.dashboard_analytics_unique_reactors', { count: uniqueReactors })}</p>
-  `;
+  if (caption) {
+    const note = document.createElement('p');
+    note.className = 'color-base-60 fs-s';
+    note.textContent = caption;
+    card.appendChild(note);
+  }
 }
 
 function writeCards(data, timeRangeLabel, totals) {
-  const readers = sumAnalytics(data, 'page_views');
-  const totalReactions = sumAnalytics(data, 'reactions');
+  const header = (key) => [locale(key), timeRangeLabel].filter(Boolean).join(' ');
   const bookmarks = sumBookmarks(data);
-  const reactions = totalReactions - bookmarks;
-  const comments = sumAnalytics(data, 'comments');
-  const uniqueReactors = totals ? (totals.reactions.unique_reactors || 0) : 0;
-  const avgReadTime = totals ? (totals.page_views.average_read_time_in_seconds || 0) : 0;
+  const reactions = sumAnalytics(data, 'reactions') - bookmarks;
+  const uniqueReactors = totals?.reactions?.unique_reactors || 0;
+  const avgReadTime = totals?.page_views?.average_read_time_in_seconds || 0;
 
-  const reactionCard = document.getElementById('reactions-card');
-  const commentCard = document.getElementById('comments-card');
-  const readerCard = document.getElementById('readers-card');
-  const bookmarkCard = document.getElementById('bookmarks-card');
-  const followersCard = document.getElementById('followers-card');
-
-  readerCard.innerHTML = readerCardHTML(readers, avgReadTime, `${locale('core.dashboard_analytics_readers')} ${timeRangeLabel}`);
-  reactionCard.innerHTML = reactionCardHTML(reactions, uniqueReactors, `${locale('core.dashboard_analytics_reactions')} ${timeRangeLabel}`);
-  commentCard.innerHTML = cardHTML(comments, `${locale('core.dashboard_analytics_comments')} ${timeRangeLabel}`);
-  bookmarkCard.innerHTML = cardHTML(bookmarks, `${locale('core.dashboard_analytics_bookmarks')} ${timeRangeLabel}`);
-  if (followersCard) {
-    const engagementEl = followersCard.querySelector('.follower-engagement');
-    followersCard.innerHTML = cardHTML(sumAnalytics(data, 'follows'), `${locale('core.dashboard_analytics_followers')} ${timeRangeLabel}`);
-    if (engagementEl) followersCard.appendChild(engagementEl);
+  writeCard(
+    'readers-card',
+    header('core.dashboard_analytics_readers'),
+    sumAnalytics(data, 'page_views'),
+    avgReadTime > 0 && locale('core.dashboard_analytics_avg_read_time', { seconds: avgReadTime }),
+  );
+  writeCard(
+    'reactions-card',
+    header('core.dashboard_analytics_reactions'),
+    reactions,
+    locale('core.dashboard_analytics_unique_reactors', { count: uniqueReactors }),
+  );
+  writeCard('comments-card', header('core.dashboard_analytics_comments'), sumAnalytics(data, 'comments'));
+  writeCard('bookmarks-card', header('core.dashboard_analytics_bookmarks'), bookmarks);
+  if (document.getElementById('followers-card')) {
+    writeCard('followers-card', header('core.dashboard_analytics_followers'), sumAnalytics(data, 'follows'));
   }
 }
 
@@ -182,6 +179,20 @@ async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoi
 
   const el = document.getElementById(id);
   if (!el) return;
+
+  // Keep room for the plot on narrow screens. The second readers axis
+  // measures time, and the tooltip still exposes each exact data point.
+  if (el.closest('.dashboard-analytics')) {
+    const counts = Array.isArray(options.yaxis) ? options.yaxis[0] : options.yaxis;
+    counts.labels.formatter = (value) => dashboardNumber(Math.round(value), 10_000);
+    options.tooltip.y = {
+      formatter(value, { seriesIndex }) {
+        if (value == null) return '';
+        const seconds = id === 'readers-chart' && seriesIndex === 1;
+        return seconds ? `${Math.round(value)}s` : dashboardNumber(value);
+      },
+    };
+  }
 
   el.replaceChildren();
   const chart = new ApexCharts(el, options);
@@ -356,8 +367,8 @@ function drawCharts(ApexCharts, signal, data, isInfinity) {
       enabled: true,
       formatter: (val, { dataPointIndex }) => {
         // Show label only when the cumulative total increased (new followers gained)
-        if (dataPointIndex === 0) return val > 0 ? val : '';
-        return cumulativeFollowers[dataPointIndex] !== cumulativeFollowers[dataPointIndex - 1] ? val : '';
+        const previous = cumulativeFollowers[dataPointIndex - 1] || 0;
+        return val !== previous ? dashboardNumber(val, 10_000) : '';
       },
       offsetY: -8,
       style: {
@@ -463,7 +474,8 @@ function renderReferrers(ApexCharts, data) {
     source.textContent = domain || 'Direct / Unknown';
     const views = row.insertCell();
     views.className = 'align-right';
-    views.textContent = count;
+    if (container.closest('.dashboard-analytics')) setDashboardNumber(views, count, 1_000_000);
+    else views.textContent = count;
   });
   return drawReferrerChart(ApexCharts, data);
 }
@@ -515,10 +527,12 @@ function renderTopContributors(data) {
     nameLink.href = `/${contributor.username}`;
     nameLink.className = 'fw-bold fs-base block truncate color-base-90';
     nameLink.textContent = contributor.name || contributor.username;
+    nameLink.title = nameLink.textContent;
     info.appendChild(nameLink);
 
     const counts = document.createElement('div');
     counts.className = 'flex items-center gap-3 mt-1';
+    if (container.closest('.dashboard-analytics')) counts.classList.add('flex-wrap');
 
     if (contributor.gems_count > 0) {
       const gSpan = document.createElement('span');
@@ -527,7 +541,7 @@ function renderTopContributors(data) {
       gIcon.style.color = '#ec4899';
       gIcon.textContent = '\uD83D\uDC8E';
       const gStrong = document.createElement('strong');
-      gStrong.textContent = contributor.gems_count;
+      setDashboardNumber(gStrong, contributor.gems_count, 100_000);
       gSpan.appendChild(gIcon);
       gSpan.append(' ', gStrong, ' ', locale('core.top_contributors_gems'));
       counts.appendChild(gSpan);
@@ -540,7 +554,7 @@ function renderTopContributors(data) {
       rIcon.style.color = '#4bc0c0';
       rIcon.textContent = '\u2764\uFE0F';
       const rStrong = document.createElement('strong');
-      rStrong.textContent = contributor.reactions_count;
+      setDashboardNumber(rStrong, contributor.reactions_count, 100_000);
       rSpan.appendChild(rIcon);
       rSpan.append(' ', rStrong, ' ', locale('core.top_contributors_reactions'));
       counts.appendChild(rSpan);
@@ -553,7 +567,7 @@ function renderTopContributors(data) {
       cIcon.style.color = '#9d39e9';
       cIcon.textContent = '\uD83D\uDCAC';
       const cStrong = document.createElement('strong');
-      cStrong.textContent = contributor.comments_count;
+      setDashboardNumber(cStrong, contributor.comments_count, 100_000);
       cSpan.appendChild(cIcon);
       cSpan.append(' ', cStrong, ' ', locale('core.top_contributors_comments'));
       counts.appendChild(cSpan);
@@ -579,7 +593,13 @@ function renderFollowerEngagement(data) {
   p.className = 'follower-engagement color-base-60 fs-s';
   p.appendChild(document.createTextNode(locale('core.follower_engagement_ratio', { ratio: data.ratio })));
   p.appendChild(document.createElement('br'));
-  p.appendChild(document.createTextNode(locale('core.follower_engagement_detail', { engaged: data.engaged_followers, total: data.total_followers })));
+  const detail = document.createElement('span');
+  const format = (threshold) => locale('core.follower_engagement_detail', {
+    engaged: dashboardNumber(data.engaged_followers, threshold),
+    total: dashboardNumber(data.total_followers, threshold),
+  });
+  setDashboardText(detail, format(10_000), format());
+  p.appendChild(detail);
   card.appendChild(p);
 }
 

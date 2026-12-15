@@ -10,10 +10,10 @@
     <% end %>
     <% if log.completed? %>
       <span class="dashboard-feed-log__counts">
-        <span><%= log.items_imported %> <%= t("views.dashboard.feed_imports.counts.imported").downcase %></span>
-        <span><%= log.items_skipped %> <%= t("views.dashboard.feed_imports.counts.skipped").downcase %></span>
+        <span><%= dashboard_stat_count(log.items_imported) %> <%= t("views.dashboard.feed_imports.counts.imported").downcase %></span>
+        <span><%= dashboard_stat_count(log.items_skipped) %> <%= t("views.dashboard.feed_imports.counts.skipped").downcase %></span>
         <% if log.items_failed.positive? %>
-          <span class="color-accent-danger"><%= log.items_failed %> <%= t("views.dashboard.feed_imports.counts.failed").downcase %></span>
+          <span class="color-accent-danger"><%= dashboard_stat_count(log.items_failed) %> <%= t("views.dashboard.feed_imports.counts.failed").downcase %></span>
         <% end %>
       </span>
     <% end %>
