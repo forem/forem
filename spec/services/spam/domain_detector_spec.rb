@@ -122,7 +122,7 @@ RSpec.describe Spam::DomainDetector, type: :service do
           .to change { Spam::BlockDomainAndSuspendUsersWorker.jobs.size }.by(1)
       end
 
-      it "batches confirmation lookups in constant queries across multiple delegated marks",
+      it "batches confirmation lookups in constant queries and only confirms newer automatic blocks",
          :aggregate_failures do
         extra_delegated = Array.new(4) do |idx|
           acct = create(:user, email: "delegated#{idx}@example.com")
@@ -137,22 +137,16 @@ RSpec.describe Spam::DomainDetector, type: :service do
           )
           acct
         end
-        # Older automatic block (before delegated mark) should not confirm; newer one should.
+        # Keep two independently confirmed spam users (spam_user1, spam_user2); remove the third.
+        spam_user3.remove_role(:spam)
+
+        # Older automatic block (before delegated mark) should not confirm, leaving only 2 confirmed users.
         AuditLog.create!(
           category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY,
           slug: "automatic_spam",
           data: { action: "automatic_spam", target_user_id: extra_delegated[0].id },
           created_at: 1.hour.ago,
         )
-        AuditLog.create!(
-          category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY,
-          slug: "automatic_spam",
-          data: { action: "automatic_spam", target_user_id: extra_delegated[1].id },
-          created_at: 1.minute.ago,
-        )
-        spam_user1.remove_role(:spam)
-        spam_user2.remove_role(:spam)
-        spam_user3.remove_role(:spam)
 
         audit_queries = []
         callback = lambda do |_name, _start, _finish, _id, payload|
@@ -163,6 +157,18 @@ RSpec.describe Spam::DomainDetector, type: :service do
           expect(detector.check_and_block_domain!).to be(false)
         end
         expect(audit_queries.size).to eq(2)
+        expect(Spam::BlockDomainAndSuspendUsersWorker.jobs).to be_empty
+
+        # Newer automatic block (after delegated mark) confirms a 3rd user and triggers the domain block.
+        AuditLog.create!(
+          category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY,
+          slug: "automatic_spam",
+          data: { action: "automatic_spam", target_user_id: extra_delegated[1].id },
+          created_at: 1.minute.ago,
+        )
+
+        expect { detector.check_and_block_domain! }
+          .to change { Spam::BlockDomainAndSuspendUsersWorker.jobs.size }.by(1)
       end
     end
 

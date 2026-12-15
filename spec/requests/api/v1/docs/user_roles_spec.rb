@@ -208,7 +208,9 @@ RSpec.describe "Api::V1::Docs::Users" do
                       properties: {
                         note: {
                           type: :string,
-                          description: "Optional moderation note recorded on the user's account.",
+                          description: "Optional moderation note recorded on the user's account when marking " \
+                                       "them as spam changes their role (not recorded on idempotent 204 " \
+                                       "responses when the user already has the spam role).",
                           example: "Confirmed spam activity"
                         }
                       }

@@ -319,7 +319,7 @@ class UsersController < ApplicationController
             "controller" => params[:controller],
             "target_user_id" => @target_user.id
           },
-          enforce_rate_limit: :restricted,
+          enforce_rate_limit: :delegated,
         )
         if result.status == :unprocessable_entity
           render json: { error: result.error, status: 422 }, status: :unprocessable_entity

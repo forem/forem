@@ -94,4 +94,22 @@ RSpec.describe "Spam Toggling for User", type: :request do
       expect(spam_user.reload).to be_spam
     end
   end
+
+  context "with unrestricted UserModeration grant" do
+    let!(:unrestricted_mod) { create(:user) }
+
+    before do
+      unrestricted_mod.add_role(:single_resource_admin, UserModeration)
+      sign_in unrestricted_mod
+    end
+
+    it "enforces the spam marking rate limit on PUT /users/:id/spam" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      allow(Settings::RateLimit).to receive(:api_user_spam_marking).and_return(0)
+
+      put spam_user_path(user)
+      expect(response).to have_http_status(:too_many_requests)
+      expect(user.reload).not_to be_spam
+    end
+  end
 end

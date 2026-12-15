@@ -40,14 +40,15 @@ module Users
       return protected_target_result if !elevated && protected_target?(@target_user)
       return idempotent_result(restricted, elevated) if @target_user.spam?
 
-      @actor.rate_limiter.consume!(:api_user_spam_marking) if rate_limit_required?(restricted)
+      @actor.rate_limiter.consume!(:api_user_spam_marking) if rate_limit_required?(restricted, elevated)
 
       apply_spam_standing!(elevated: elevated)
       Result.new(user: @target_user, status: :ok, changed?: true, restricted?: restricted, elevated?: elevated)
     end
 
-    def rate_limit_required?(restricted)
+    def rate_limit_required?(restricted, elevated)
       return true if @enforce_rate_limit == true
+      return !elevated if @enforce_rate_limit == :delegated
       return restricted if @enforce_rate_limit == :restricted
 
       false

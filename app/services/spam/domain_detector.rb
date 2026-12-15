@@ -87,7 +87,7 @@ module Spam
     end
 
     CONFIRMED_SPAM_NOTE_REASONS = %w[Spam Suspended Spammer automatic_spam automatic_suspend].freeze
-    AUDIT_LOOKUP_BATCH_SIZE = 200
+    AUDIT_LOOKUP_BATCH_SIZE = 50
     private_constant :CONFIRMED_SPAM_NOTE_REASONS, :AUDIT_LOOKUP_BATCH_SIZE
 
     def spam_pattern_detected?
@@ -151,8 +151,7 @@ module Spam
 
       # Audit logs survive actor account deletion even if authored Notes are removed.
       user_ids.each_slice(AUDIT_LOOKUP_BATCH_SIZE) do |slice|
-        audit_times = AuditLog.where("data @> ?", { delegated: true }.to_json)
-          .where("data->>'target_user_id' IN (?)", slice.map(&:to_s))
+        audit_times = audit_logs_for_target_users(slice, delegated: true)
           .group(Arel.sql("(data->>'target_user_id')::bigint"))
           .maximum(:created_at)
         audit_times.each do |uid, created_at|
@@ -166,9 +165,9 @@ module Spam
     def latest_automatic_block_timestamps(user_ids, since)
       timestamps = {}
       user_ids.each_slice(AUDIT_LOOKUP_BATCH_SIZE) do |slice|
-        audit_times = AuditLog.where(category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY)
+        audit_times = audit_logs_for_target_users(slice)
+          .where(category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY)
           .where("created_at >= ?", since)
-          .where("data->>'target_user_id' IN (?)", slice.map(&:to_s))
           .group(Arel.sql("(data->>'target_user_id')::bigint"))
           .maximum(:created_at)
         audit_times.each do |uid, created_at|
@@ -176,6 +175,17 @@ module Spam
         end
       end
       timestamps
+    end
+
+    def audit_logs_for_target_users(user_ids, extra_data = {})
+      clauses = []
+      binds = []
+      user_ids.each do |uid|
+        clauses << "data @> ? OR data @> ?"
+        binds << extra_data.merge(target_user_id: uid).to_json
+        binds << extra_data.merge(target_user_id: uid.to_s).to_json
+      end
+      AuditLog.where(clauses.join(" OR "), *binds)
     end
 
     # NOTE: Heavy work moved to Spam::BlockDomainAndSuspendUsersWorker
