@@ -12,14 +12,18 @@ RSpec.describe "Survey billboard attribution" do
     create(:billboard, body_markdown: markdown, approved: true, published: true)
   end
 
+  def create_survey_poll(*traits)
+    create(:poll, *traits, survey: survey, article: nil)
+  end
+
   def vote(poll, source, session: 1)
     post "/poll_votes", params: { poll_vote: { poll_option_id: poll.poll_options.first.id,
                                                billboard_id: source, session_start: session } }
   end
 
   it "credits the first session to finish even if a newer session has started" do
-    first = create(:poll, survey: survey)
-    last = create(:poll, survey: survey)
+    first = create_survey_poll
+    last = create_survey_poll
     vote(first, promo.id)
     vote(first, inline.id, session: 2)
     vote(last, promo.id)
@@ -46,7 +50,7 @@ RSpec.describe "Survey billboard attribution" do
   end
 
   context "with a vote" do
-    let(:poll) { create(:poll, survey: survey) }
+    let(:poll) { create_survey_poll }
     let(:answers) { poll.poll_votes }
     let(:submit) { -> { vote(poll, promo.id) } }
 
@@ -54,7 +58,7 @@ RSpec.describe "Survey billboard attribution" do
   end
 
   context "with a skip" do
-    let(:poll) { create(:poll, survey: survey) }
+    let(:poll) { create_survey_poll }
     let(:answers) { poll.poll_skips }
     let(:submit) { -> { post "/poll_skips", params: { poll_skip: { poll_id: poll.id, billboard_id: promo.id } } } }
 
@@ -62,7 +66,7 @@ RSpec.describe "Survey billboard attribution" do
   end
 
   context "with a text response" do
-    let(:poll) { create(:poll, :text_input, survey: survey) }
+    let(:poll) { create_survey_poll(:text_input) }
     let(:answers) { poll.poll_text_responses }
     let(:submit) do
       lambda do
@@ -76,15 +80,15 @@ RSpec.describe "Survey billboard attribution" do
   end
 
   it "credits the first completed session once, even if the user later returns elsewhere" do
-    poll = create(:poll, survey: survey)
+    poll = create_survey_poll
     vote(poll, promo.id)
     vote(poll, inline.id, session: 2)
     expect(survey.survey_completions.sole.billboard_id).to eq(promo.id)
   end
 
   it "credits the inline survey that completes a session with a text response", :aggregate_failures do
-    choice = create(:poll, survey: survey)
-    text = create(:poll, :text_input, survey: survey)
+    choice = create_survey_poll
+    text = create_survey_poll(:text_input)
     vote(choice, promo.id)
     expect(survey.survey_completions).to be_empty
 
@@ -95,7 +99,7 @@ RSpec.describe "Survey billboard attribution" do
   end
 
   it "keeps a completion after the source billboard is deleted", :aggregate_failures do
-    poll = create(:poll, survey: survey)
+    poll = create_survey_poll
     post "/poll_skips", params: { poll_skip: { poll_id: poll.id, billboard_id: promo.id } }
     completion = survey.survey_completions.sole
     expect(completion.billboard_id).to eq(promo.id)
@@ -105,14 +109,14 @@ RSpec.describe "Survey billboard attribution" do
 
   it "credits a survey link with a trailing slash" do
     source = billboard("[Survey](/survey/#{survey.slug}/)")
-    vote(create(:poll, survey: survey), source.id)
+    vote(create_survey_poll, source.id)
     expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
   end
 
   it "matches internal hostnames regardless of case" do
     allow(Subforem).to receive(:cached_domains).and_return(["Community.example.org"])
     source = billboard("[Survey](https://COMMUNITY.example.org/survey/#{survey.slug})")
-    vote(create(:poll, survey: survey), source.id)
+    vote(create_survey_poll, source.id)
     expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
   end
 
@@ -128,13 +132,13 @@ RSpec.describe "Survey billboard attribution" do
     let(:source) { billboard("[Survey](https://WWW.community.example.org/survey/#{survey.slug})") }
 
     it "credits a link that redirects to a configured host" do
-      vote(create(:poll, survey: survey), source.id)
+      vote(create_survey_poll, source.id)
       expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
     end
 
     it "rejects a link that redirects to an unrelated host" do
       unrelated = billboard("[Survey](https://www.community.example.org.invalid/survey/#{survey.slug})")
-      vote(create(:poll, survey: survey), unrelated.id)
+      vote(create_survey_poll, unrelated.id)
       expect(survey.survey_completions.sole.billboard_id).to be_nil
     end
 
@@ -142,7 +146,7 @@ RSpec.describe "Survey billboard attribution" do
       let(:redirect) { "false" }
 
       it "requires the exact configured hostname" do
-        vote(create(:poll, survey: survey), source.id)
+        vote(create_survey_poll, source.id)
         expect(survey.survey_completions.sole.billboard_id).to be_nil
       end
     end
@@ -152,37 +156,37 @@ RSpec.describe "Survey billboard attribution" do
     allow(Subforem).to receive(:cached_domains).and_return(["community.example.org"])
     html = %(<a href="//community.example.org/survey/#{survey.slug}">Survey</a>)
     source = create(:billboard, render_mode: :raw, body_markdown: html, approved: true, published: true)
-    vote(create(:poll, survey: survey), source.id)
+    vote(create_survey_poll, source.id)
     expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
   end
 
   it "ignores a scheme-relative link to another domain" do
     html = %(<a href="//example.invalid/survey/#{survey.slug}">Survey</a>)
     source = create(:billboard, render_mode: :raw, body_markdown: html, approved: true, published: true)
-    vote(create(:poll, survey: survey), source.id)
+    vote(create_survey_poll, source.id)
     expect(survey.survey_completions.sole.billboard_id).to be_nil
   end
 
   it "ignores a link to the same path on an unrelated site" do
     unrelated = billboard("[Take the survey](https://example.invalid/survey/#{survey.slug})")
-    vote(create(:poll, survey: survey), unrelated.id)
+    vote(create_survey_poll, unrelated.id)
     expect(survey.survey_completions.sole.billboard_id).to be_nil
   end
 
   it "ignores malformed IDs without losing the response" do
-    vote(create(:poll, survey: survey), "#{promo.id}invalid")
+    vote(create_survey_poll, "#{promo.id}invalid")
     expect(survey.survey_completions.sole.billboard_id).to be_nil
   end
 
   it "counts a multiple choice submission once for an absolute survey link" do
-    poll = create(:poll, :multiple_choice, survey: survey)
+    poll = create_survey_poll(:multiple_choice)
     source = billboard("[Take the survey](#{URL.url("/survey/#{survey.slug}")})")
     post "/poll_votes", params: { poll_vote: { poll_option_ids: poll.poll_options.ids, billboard_id: source.id } }
     expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
   end
 
   it "preserves an unattributed first completion when a later submission comes from a billboard" do
-    poll = create(:poll, survey: survey)
+    poll = create_survey_poll
     vote(poll, nil)
     vote(poll, promo.id, session: 2)
     expect(survey.survey_completions.sole.billboard_id).to be_nil
@@ -190,12 +194,12 @@ RSpec.describe "Survey billboard attribution" do
 
   it "ignores an unpublished billboard" do
     source = create(:billboard, body_markdown: "[Take the survey](/survey/#{survey.slug})", published: false)
-    vote(create(:poll, survey: survey), source.id)
+    vote(create_survey_poll, source.id)
     expect(survey.survey_completions.sole.billboard_id).to be_nil
   end
 
   it "preserves the completion when the lookup fails" do
-    poll = create(:poll, survey: survey)
+    poll = create_survey_poll
     allow(Billboard).to receive(:approved_and_published).and_raise(Timeout::Error)
     vote(poll, 42)
     expect(survey.survey_completions.sole.billboard_id).to be_nil
