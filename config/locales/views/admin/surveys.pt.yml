@@ -2,7 +2,9 @@ pt:
   admin:
     surveys:
       draft:
-        conflict: "Esta pesquisa já foi lançada. Recarregue a página antes de editá-la."
+        conflict: "Esta pesquisa já foi lançada. Suas alterações não foram salvas."
+        recover: "Copie as alterações abaixo antes de fechar esta aba."
+        open_live: "Editar a pesquisa publicada em uma nova aba"
         label: Rascunho
         launch: "Lançar pesquisa"
         save: "Salvar rascunho"

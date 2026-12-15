@@ -85,8 +85,10 @@ module Admin
         @survey.update(attributes)
       end
       return head :forbidden if saved == :forbidden
+
       if saved == :conflict
-        return render plain: I18n.t("admin.surveys.draft.conflict"), status: :conflict
+        no_store
+        return render :conflict, locals: { edits: attributes.to_h }, status: :conflict
       end
 
       if saved

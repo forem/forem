@@ -1,4 +1,4 @@
-<div data-controller="admin-surveys" data-action="input->admin-surveys#updateEmailSummary">
+<div data-controller="admin-surveys" data-action="input->admin-surveys#updateEmailSummary submit->admin-surveys#normalizeCounts">
   <%= form_for [:admin, @survey], html: { class: "flex flex-col gap-6" } do |f| %>
     <% if @survey.persisted? && @survey.draft? && survey_access.full_access? %>
       <%= hidden_field_tag :editing_draft, "1" %>
@@ -63,7 +63,7 @@
     <% if survey_access.full_access? %>
       <div class="crayons-field mb-4 mt-4">
         <%= f.label :daily_email_distributions, "Daily Email Distributions", class: "crayons-field__label" %>
-        <%= f.number_field :daily_email_distributions, class: "crayons-textfield w-100", min: 0, placeholder: "0" %>
+        <%= f.number_field :daily_email_distributions, class: "crayons-textfield w-100", min: 0, max: 2_147_483_647, placeholder: "0" %>
         <div class="color-base-60 fs-s mt-1">
           <%= t("admin.surveys.draft.email_hint") %>
         </div>
@@ -71,7 +71,7 @@
 
       <div class="crayons-field mb-4 mt-4">
         <%= f.label :target_response_count, "Target Response Count (Optional)", class: "crayons-field__label" %>
-        <%= f.number_field :target_response_count, class: "crayons-textfield w-100", min: 0, placeholder: "0" %>
+        <%= f.number_field :target_response_count, class: "crayons-textfield w-100", min: 0, max: 2_147_483_647, placeholder: "0" %>
         <div class="color-base-60 fs-s mt-1">
           Number of completed responses after which the survey will automatically stop gathering (deactivate). Set to 0 or leave blank to disable.
         </div>

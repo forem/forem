@@ -2,7 +2,9 @@ en:
   admin:
     surveys:
       draft:
-        conflict: "This survey has already launched. Reload the page before you edit it."
+        conflict: "This survey already launched. Your changes were not saved."
+        recover: "Copy your edits below before you close this tab."
+        open_live: "Edit the live survey in a new tab"
         label: Draft
         launch: "Launch Survey"
         save: "Save Draft"

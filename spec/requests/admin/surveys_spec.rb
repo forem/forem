@@ -34,6 +34,8 @@ RSpec.describe "Admin::Surveys", type: :request do
       get edit_admin_survey_path(survey)
       page = Nokogiri::HTML(response.body)
       form = page.at_css("#edit_survey_#{survey.id}")
+      expect(form.at_css("#survey_daily_email_distributions")["max"]).to eq("2147483647")
+      expect(form.at_css("#survey_target_response_count")["max"]).to eq("2147483647")
       expect(form.at_css('[type="submit"]')["value"]).to eq("Save Draft")
       expect(form.css('[name="survey[active]"]').map(&:text)).to eq(["Launch Survey"])
       expect(form.at_css('button[name="survey[active]"]')["value"]).to eq("1")
@@ -66,7 +68,11 @@ RSpec.describe "Admin::Surveys", type: :request do
       }
 
       expect(response).to have_http_status(:conflict)
-      expect(response.body).to include("Reload the page")
+      page = Nokogiri::HTML(response.body)
+      edits = JSON.parse(page.at_css("textarea#unsaved_edits[readonly]").text)
+      expect(edits).to include("title" => "Private", "daily_email_distributions" => "500")
+      expect(page.at_css("a[href='#{edit_admin_survey_path(survey)}'][target='_blank']")).to be_present
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
       expect(survey.reload).to have_attributes(active: true, title: "Live", daily_email_distributions: 0)
     end
 

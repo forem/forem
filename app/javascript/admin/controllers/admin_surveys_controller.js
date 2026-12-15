@@ -15,12 +15,6 @@ export default class extends Controller {
         const { elements } = this.launchTarget.form;
         const rateField = elements['survey[daily_email_distributions]'];
         const targetField = elements['survey[target_response_count]'];
-        // Rails casts "1000e-3" to 1000, while the browser displays a rate of 1.
-        [rateField, targetField].forEach((field) => {
-            if (/e/i.test(field.value) && Number.isSafeInteger(field.valueAsNumber)) {
-                field.value = String(field.valueAsNumber);
-            }
-        });
         const rate = rateField.valueAsNumber;
         const target = targetField.valueAsNumber;
         const deadline = elements['survey[target_completion_date]'].value;
@@ -33,7 +27,18 @@ export default class extends Controller {
         }
         summary.textContent = message;
         this.launchTarget.dataset.confirm = `${this.launchTarget.dataset.message}\n\n${message}`;
-        this.launchTarget.disabled = false;
+        this.launchTarget.disabled = !rateField.validity.valid || !targetField.validity.valid;
+    }
+
+    normalizeCounts(event) {
+        // Keep exponents intact while typing. Rails casts "1000e-3" to 1000.
+        const { elements } = event.target;
+        ['survey[daily_email_distributions]', 'survey[target_response_count]'].forEach((name) => {
+            const field = elements[name];
+            if (field?.value && field.validity.valid) {
+                field.value = String(field.valueAsNumber);
+            }
+        });
     }
 
     addPoll(event) {
