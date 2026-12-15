@@ -324,6 +324,9 @@ class UsersController < ApplicationController
         if result.status == :unprocessable_entity
           render json: { error: result.error, status: 422 }, status: :unprocessable_entity
           return
+        elsif result.status == :service_unavailable
+          render json: { error: result.error, status: 503 }, status: :service_unavailable
+          return
         end
       when :delete
         manager = Moderator::ManageActivityAndRoles.new(admin: @current_user, user: @target_user, user_params: {})

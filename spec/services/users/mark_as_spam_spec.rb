@@ -122,18 +122,55 @@ RSpec.describe Users::MarkAsSpam do
     expect(admin_target.reload.spam?).to be(false)
   end
 
-  it "still returns ok and runs remaining post-commit workers if one post-commit step raises",
+  it "returns service_unavailable on partial post-commit failure and replays only pending cleanup on retry",
      :aggregate_failures do
-    allow(Notifications::RemoveBySpammerWorker).to receive(:perform_async).and_raise(StandardError, "redis blip")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    allow(Settings::RateLimit).to receive(:api_user_spam_marking).and_return(1)
+
+    calls = 0
+    allow(Notifications::RemoveBySpammerWorker).to receive(:perform_async) do
+      calls += 1
+      raise StandardError, "redis blip" if calls == 1
+    end
     allow(Users::ResolveSpamReportsWorker).to receive(:perform_async)
     allow(Users::ConfirmFlagReactionsWorker).to receive(:perform_async)
 
-    result = described_class.call(actor: actor, target_user: target, audit_channel: :admin_api)
+    first_result = described_class.call(
+      actor: actor,
+      target_user: target,
+      audit_channel: :admin_api,
+      enforce_rate_limit: true,
+    )
 
-    expect(result.status).to eq(:ok)
-    expect(result.changed?).to be(true)
+    expect(first_result.status).to eq(:service_unavailable)
+    expect(first_result.changed?).to be(true)
+    expect(first_result.reason).to eq(:post_commit_cleanup_failed)
     expect(target.reload.spam?).to be(true)
-    expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(target.id)
-    expect(Users::ConfirmFlagReactionsWorker).to have_received(:perform_async).with(target.id)
+    expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(target.id).once
+    expect(Users::ConfirmFlagReactionsWorker).to have_received(:perform_async).with(target.id).once
+
+    expect do
+      retry_result = described_class.call(
+        actor: actor,
+        target_user: target,
+        audit_channel: :admin_api,
+        enforce_rate_limit: true,
+      )
+      expect(retry_result.status).to eq(:ok)
+      expect(retry_result.changed?).to be(false)
+    end.to not_change(Note, :count).and not_change(AuditLog, :count)
+
+    expect(Notifications::RemoveBySpammerWorker).to have_received(:perform_async).with(target.id).twice
+    expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(target.id).once
+    expect(Users::ConfirmFlagReactionsWorker).to have_received(:perform_async).with(target.id).once
+
+    third_result = described_class.call(
+      actor: actor,
+      target_user: target,
+      audit_channel: :admin_api,
+      enforce_rate_limit: true,
+    )
+    expect(third_result.status).to eq(:ok)
+    expect(Notifications::RemoveBySpammerWorker).to have_received(:perform_async).with(target.id).twice
   end
 end
