@@ -173,15 +173,7 @@ class Event < ApplicationRecord
   end
 
   def banner_image_url
-    if banner_image.present?
-      if banner_image.respond_to?(:banner) && banner_image.banner.present? && banner_image.banner.url.present?
-        banner_image.banner.url
-      else
-        banner_image.url
-      end
-    else
-      data&.dig("banner_image_url").presence
-    end
+    banner_image.presence&.url || data&.dig("banner_image_url").presence
   end
 
   # Keep the rendered page body out of the public events API responses.

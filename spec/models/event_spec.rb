@@ -659,4 +659,24 @@ RSpec.describe Event do
       expect(described_class.active_broadcast_events).to eq([])
     end
   end
+
+  describe "#banner_image_url" do
+    it "returns the full-resolution banner_image upload rather than the 1600x320 :banner derivative" do
+      image_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
+      event = create(
+        :event,
+        banner_image: image_file,
+        data: { "banner_image_url" => "https://example.com/fallback.png" },
+      )
+
+      expect(event.banner_image_url).to eq(event.banner_image.url)
+      expect(event.banner_image_url).not_to eq(event.banner_image.banner.url)
+    end
+
+    it "falls back to data banner_image_url when no banner_image is uploaded" do
+      event = build(:event, data: { "banner_image_url" => "https://example.com/fallback.png" })
+
+      expect(event.banner_image_url).to eq("https://example.com/fallback.png")
+    end
+  end
 end
