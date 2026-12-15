@@ -95,5 +95,30 @@ RSpec.describe Users::ResolveSpamReports, type: :service do
 
       expect(root_rep.reload.status).to eq("Open")
     end
+
+    it "does not resolve another user's linked report when a profile URL is reused", :aggregate_failures do
+      linked_other_rep = create(:feedback_message, category: "spam", status: "Open",
+                                                   offender: user2, reported: user2,
+                                                   reported_url: URL.url(user.path))
+      unlinked_url_rep = create(:feedback_message, category: "spam", status: "Open",
+                                                   reported_url: URL.url(user.path))
+      unlinked_url_rep.update_columns(offender_id: nil, reported_type: nil, reported_id: nil)
+
+      described_class.call(user)
+
+      expect(linked_other_rep.reload.status).to eq("Open")
+      expect(unlinked_url_rep.reload.status).to eq("Resolved")
+    end
+
+    it "leaves ambiguous copied comment-anchor reports open when resolving the article author" do
+      other_comment = create(:comment, user: user2, commentable: article)
+      anchor_url = URL.fragment_comment(other_comment, path: article.path)
+      anchor_rep = create(:feedback_message, category: "spam", status: "Open",
+                                             reported: article, offender: user, reported_url: anchor_url)
+
+      described_class.call(user)
+
+      expect(anchor_rep.reload.status).to eq("Open")
+    end
   end
 end
