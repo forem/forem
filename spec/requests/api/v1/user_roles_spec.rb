@@ -300,11 +300,11 @@ RSpec.describe "Api::V1::UserRoles" do
         )
       end
 
-      it "records a custom note and cache-control no-store when marking an ordinary user as spam",
+      it "records a custom note from the JSON body and cache-control no-store when marking an ordinary user as spam",
          :aggregate_failures do
         put api_user_add_role_path(target_user, "spam"),
-            params: { note: "Exam-dump comment spam" },
-            headers: auth_headers
+            params: { note: "Exam-dump comment spam" }.to_json,
+            headers: auth_headers.merge("Content-Type" => "application/json")
 
         expect(response).to have_http_status(:no_content)
         expect(response.headers["Cache-Control"]).to include("no-store")
@@ -312,6 +312,66 @@ RSpec.describe "Api::V1::UserRoles" do
         expect(Note.last.reason).to eq(Users::MarkAsSpam::DELEGATED_NOTE_REASON)
         expect(Note.last.content).to eq("Exam-dump comment spam")
         expect_admin_api_audit_log("api_user_spam")
+      end
+
+      it "persists the JSON body note verbatim on a Bearer-only delegated request", :aggregate_failures do
+        signing_key = OpenSSL::PKey::RSA.generate(2048)
+        key_id = "user-roles-key"
+        issuer_user_id = "issuer-bot-123"
+        jwks_client = instance_double(DelegatedAccess::JwksClient)
+        verifier = DelegatedAccess::Verifier.new(
+          issuer: "https://issuer.example.test",
+          audience: "https://community.example.test",
+          owner_claim: "https://issuer.example.test/claims/user_id",
+          jwks_client: jwks_client,
+          maximum_token_lifetime: 60,
+          jwks_cache_lifetime: 60,
+        )
+        delegated_config = ActiveSupport::OrderedOptions.new.tap do |config|
+          config.enabled = true
+          config.issuer = "https://issuer.example.test"
+          config.audience = "https://community.example.test"
+          config.identity_provider = Authentication::Providers.available.first.to_s
+          config.owner_claim = "https://issuer.example.test/claims/user_id"
+          config.jwks_uri = "https://issuer.example.test/.well-known/jwks.json"
+          config.verifier = verifier
+        end.freeze
+        jwk = JWT::JWK.new(signing_key.public_key, key_id).export.transform_keys(&:to_s).merge(
+          "use" => "sig",
+          "alg" => "RS256",
+        )
+        token = JWT.encode(
+          {
+            "iss" => delegated_config.issuer,
+            "aud" => delegated_config.audience,
+            "sub" => issuer_user_id,
+            "client_id" => "trusted-client",
+            "scope" => "moderation:write",
+            "iat" => Time.current.to_i,
+            "nbf" => Time.current.to_i,
+            "exp" => 30.seconds.from_now.to_i,
+            "jti" => SecureRandom.uuid,
+            delegated_config.owner_claim => api_secret.user.id.to_s
+          },
+          signing_key,
+          "RS256",
+          { kid: key_id, typ: "at+jwt" },
+        )
+        Identity.create!(user: api_secret.user, provider: delegated_config.identity_provider, uid: issuer_user_id)
+        allow(Rails.application.config.x).to receive(:delegated_access).and_return(delegated_config)
+        allow(jwks_client).to receive(:fetch).and_return({ "keys" => [jwk] }.to_json)
+
+        bearer_headers = headers.merge(
+          "Authorization" => "Bearer #{token}",
+          "Content-Type" => "application/json",
+        )
+        put api_user_add_role_path(target_user, "spam"),
+            params: { note: "Bearer body moderation note" }.to_json,
+            headers: bearer_headers
+
+        expect(response).to have_http_status(:no_content)
+        expect(target_user.reload.spam?).to be true
+        expect(Note.last.content).to eq("Bearer body moderation note")
       end
 
       it "refuses protected targets with 422 without changing roles or writing audit logs", :aggregate_failures do

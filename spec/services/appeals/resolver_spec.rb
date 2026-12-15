@@ -454,4 +454,28 @@ RSpec.describe Appeals::Resolver do
       expect(appeal.resolved_by).to eq(admin)
     end
   end
+
+  describe ".auto_approvable? with delegated spam marks" do
+    it "refuses auto-approval even after the delegated actor and its authored note are deleted",
+       :aggregate_failures do
+      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+      AuditLog.create!(
+        category: described_class::AUTOMATIC_BLOCK_CATEGORY,
+        slug: "automatic_spam",
+        data: { action: "automatic_spam", target_user_id: user.id },
+        created_at: 2.minutes.ago,
+      )
+      AuditLog.create!(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        slug: "api_user_spam",
+        data: { action: "api_user_spam", target_user_id: user.id, delegated: true },
+        created_at: 1.minute.ago,
+      )
+      user.add_role(:spam)
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(Note.where(noteable: user, reason: Users::MarkAsSpam::DELEGATED_NOTE_REASON)).to be_empty
+      expect(described_class.auto_approvable?(user_appeal)).to be(false)
+    end
+  end
 end

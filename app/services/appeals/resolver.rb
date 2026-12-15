@@ -30,6 +30,7 @@ module Appeals
       user = appeal.user
       since = restriction_started_after(appeal)
       return false if within(Note.where(noteable: user, reason: MANUAL_BAN_NOTE_REASONS), since).exists?
+      return false if within(AuditLog.where("data @> ?", { delegated: true }.to_json).on_user(user), since).exists?
       return false if moderator_flagged?(user) || moderator_flagged?(target)
 
       if (user.spam? || user.suspended?) &&

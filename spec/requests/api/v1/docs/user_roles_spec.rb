@@ -191,6 +191,7 @@ RSpec.describe "Api::V1::Docs::Users" do
 - Idempotent when the user already has the `spam` role (does not create duplicate notes/audit logs or consume rate-limit quota).
 - Restricted `UserModeration` (`mark_spam`) grants cannot mark themselves, staff, moderators, trusted users, resource admins, or the mascot as spam."
           operationId "spamUser"
+          consumes "application/json"
           produces "application/json"
           parameter name: :id, in: :path, required: true,
                     description: "The ID of the user to assign the spam role.",
@@ -200,16 +201,23 @@ RSpec.describe "Api::V1::Docs::Users" do
                       minimum: 1
                     },
                     example: 1
-          parameter name: :note, in: :query, required: false,
-                    description: "Optional moderation note recorded on the user's account.",
+          parameter name: :body, in: :body, required: false,
+                    description: "Optional JSON payload containing a moderation note.",
                     schema: {
-                      type: :string
-                    },
-                    example: "Confirmed spam activity"
+                      type: :object,
+                      properties: {
+                        note: {
+                          type: :string,
+                          description: "Optional moderation note recorded on the user's account.",
+                          example: "Confirmed spam activity"
+                        }
+                      }
+                    }
 
           response "204", "Spam role assigned to the user successfully" do
             let(:"api-key") { api_secret.secret }
             let(:id) { banned_user.id }
+            let(:body) { { note: "Confirmed spam activity" } }
             add_examples
 
             run_test!
@@ -220,6 +228,7 @@ RSpec.describe "Api::V1::Docs::Users" do
             let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
             let(:"api-key") { low_security_api_secret.secret }
             let(:id) { banned_user.id }
+            let(:body) { {} }
             add_examples
 
             run_test!
@@ -228,6 +237,7 @@ RSpec.describe "Api::V1::Docs::Users" do
           response "404", "Unknown User ID" do
             let(:"api-key") { api_secret.secret }
             let(:id) { 10_000 }
+            let(:body) { {} }
             add_examples
 
             run_test!
@@ -247,6 +257,7 @@ RSpec.describe "Api::V1::Docs::Users" do
             let(:restricted_api_secret) { create(:api_secret, user: restricted_bot) }
             let(:"api-key") { restricted_api_secret.secret }
             let(:id) { create(:user, :admin).id }
+            let(:body) { {} }
             add_examples
 
             run_test!
@@ -259,6 +270,7 @@ RSpec.describe "Api::V1::Docs::Users" do
               allow(Settings::RateLimit).to receive(:api_user_spam_marking).and_return(0)
               banned_user.id
             end
+            let(:body) { {} }
 
             add_examples
 

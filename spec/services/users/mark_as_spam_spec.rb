@@ -39,10 +39,40 @@ RSpec.describe Users::MarkAsSpam do
     expect(Note.last.content).to eq("Confirmed comment spam")
     expect(AuditLog.last.data["action"]).to eq("api_user_spam")
     expect(AuditLog.last.data["target_user_id"]).to eq(target.id)
+    expect(AuditLog.last.data["delegated"]).to be(true)
     expect(Notifications::RemoveBySpammerWorker).to have_received(:perform_async).with(target.id)
     expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(target.id)
     expect(Users::ConfirmFlagReactionsWorker).to have_received(:perform_async).with(target.id)
     expect(Spam::DomainDetectorWorker).not_to have_received(:perform_async)
+  end
+
+  it "skips remove_privileges for both restricted and unrestricted UserModeration grants, but runs it for admins",
+     :aggregate_failures do
+    unrestricted_mod = create(:user)
+    unrestricted_mod.add_role(:single_resource_admin, UserModeration)
+    admin_actor = create(:user, :admin)
+
+    [actor, unrestricted_mod].each do |delegated_actor|
+      ordinary_target = create(:user)
+      manager_double = instance_double(Moderator::ManageActivityAndRoles, create_note: true, remove_privileges: true)
+      allow(Moderator::ManageActivityAndRoles).to receive(:new).and_return(manager_double)
+
+      result = described_class.call(actor: delegated_actor, target_user: ordinary_target, audit_channel: :admin_api)
+      expect(result.status).to eq(:ok)
+      expect(result.elevated?).to be(false)
+      expect(manager_double).not_to have_received(:remove_privileges)
+      expect(AuditLog.last.data["delegated"]).to be(true)
+    end
+
+    elevated_target = create(:user)
+    elevated_manager = instance_double(Moderator::ManageActivityAndRoles, create_note: true, remove_privileges: true)
+    allow(Moderator::ManageActivityAndRoles).to receive(:new).and_return(elevated_manager)
+
+    result = described_class.call(actor: admin_actor, target_user: elevated_target, audit_channel: :admin_api)
+    expect(result.status).to eq(:ok)
+    expect(result.elevated?).to be(true)
+    expect(elevated_manager).to have_received(:remove_privileges).once
+    expect(AuditLog.last.data["delegated"]).to be_nil
   end
 
   it "is idempotent when the target already has the spam role and skips rate-limit consumption",

@@ -8031,16 +8031,6 @@
               "minimum": 1
             },
             "example": 1
-          },
-          {
-            "name": "note",
-            "in": "query",
-            "required": false,
-            "description": "Optional moderation note recorded on the user's account.",
-            "schema": {
-              "type": "string"
-            },
-            "example": "Confirmed spam activity"
           }
         ],
         "responses": {
@@ -8059,6 +8049,23 @@
           "429": {
             "description": "Rate limit exceeded"
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Optional moderation note recorded on the user's account.",
+                    "example": "Confirmed spam activity"
+                  }
+                }
+              }
+            }
+          },
+          "description": "Optional JSON payload containing a moderation note."
         }
       },
       "delete": {

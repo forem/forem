@@ -78,6 +78,92 @@ RSpec.describe Spam::DomainDetector, type: :service do
         expect { detector.check_and_block_domain! }
           .to change { Spam::BlockDomainAndSuspendUsersWorker.jobs.size }.by(1)
       end
+
+      it "preserves delegated exclusion even after the delegated actor and authored notes are deleted",
+         :aggregate_failures do
+        delegated_actor = create(:user)
+        delegated_actor.add_role(:single_resource_admin, UserModeration)
+        Audit::Subscribe.listen(:admin_api)
+
+        spam_user3.remove_role(:spam)
+        Users::MarkAsSpam.call(actor: delegated_actor, target_user: spam_user3, audit_channel: :admin_api)
+        delegated_actor.authored_notes.delete_all
+        delegated_actor.destroy!
+
+        expect(Note.where(noteable: spam_user3, reason: Users::MarkAsSpam::DELEGATED_NOTE_REASON)).to be_empty
+        expect { detector.check_and_block_domain! }.not_to change(Spam::BlockDomainAndSuspendUsersWorker.jobs, :size)
+
+        Note.create!(
+          noteable: spam_user3,
+          author: create(:user, :admin),
+          reason: "Spam",
+          content: "Independent admin confirmation",
+        )
+        expect { detector.check_and_block_domain! }
+          .to change { Spam::BlockDomainAndSuspendUsersWorker.jobs.size }.by(1)
+      ensure
+        Audit::Subscribe.forget(:admin_api)
+      end
+
+      it "still counts an account with an active suspension even if it later receives a delegated spam mark",
+         :aggregate_failures do
+        spam_user3.remove_role(:spam)
+        spam_user3.add_role(:suspended)
+        Note.create!(
+          noteable: spam_user3,
+          author: create(:user),
+          reason: Users::MarkAsSpam::DELEGATED_NOTE_REASON,
+          content: "Later delegated spam mark",
+          created_at: 1.minute.from_now,
+        )
+        spam_user3.add_role(:spam)
+
+        expect { detector.check_and_block_domain! }
+          .to change { Spam::BlockDomainAndSuspendUsersWorker.jobs.size }.by(1)
+      end
+
+      it "batches confirmation lookups in constant queries across multiple delegated marks",
+         :aggregate_failures do
+        extra_delegated = Array.new(4) do |idx|
+          acct = create(:user, email: "delegated#{idx}@example.com")
+          acct.add_role(:spam)
+          acct.update!(registered_at: 1.week.ago, created_at: 1.week.ago)
+          Note.create!(
+            noteable: acct,
+            author: create(:user),
+            reason: Users::MarkAsSpam::DELEGATED_NOTE_REASON,
+            content: "Delegated mark #{idx}",
+            created_at: 10.minutes.ago,
+          )
+          acct
+        end
+        # Older automatic block (before delegated mark) should not confirm; newer one should.
+        AuditLog.create!(
+          category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY,
+          slug: "automatic_spam",
+          data: { action: "automatic_spam", target_user_id: extra_delegated[0].id },
+          created_at: 1.hour.ago,
+        )
+        AuditLog.create!(
+          category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY,
+          slug: "automatic_spam",
+          data: { action: "automatic_spam", target_user_id: extra_delegated[1].id },
+          created_at: 1.minute.ago,
+        )
+        spam_user1.remove_role(:spam)
+        spam_user2.remove_role(:spam)
+        spam_user3.remove_role(:spam)
+
+        audit_queries = []
+        callback = lambda do |_name, _start, _finish, _id, payload|
+          audit_queries << payload[:sql] if payload[:sql].include?('"audit_logs"')
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          expect(detector.check_and_block_domain!).to be(false)
+        end
+        expect(audit_queries.size).to eq(2)
+      end
     end
 
     context "when there are legitimate users with the same email" do

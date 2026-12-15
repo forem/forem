@@ -3,7 +3,7 @@ module Users
     RESTRICTED_ERROR = "User cannot be marked as spam".freeze
     DELEGATED_NOTE_REASON = "delegated_spam".freeze
 
-    Result = Struct.new(:user, :status, :error, :changed?, :restricted?, :reason, keyword_init: true)
+    Result = Struct.new(:user, :status, :error, :changed?, :restricted?, :elevated?, :reason, keyword_init: true)
 
     def self.call(...)
       new(...).call
@@ -21,7 +21,7 @@ module Users
 
     def call
       result = ActiveRecord::Base.transaction { mark_within_transaction }
-      enqueue_follow_up_jobs!(remove_privileges: !result.restricted?) if result.changed?
+      enqueue_follow_up_jobs!(remove_privileges: result.elevated?) if result.changed?
       result
     end
 
@@ -38,12 +38,12 @@ module Users
       restricted = !policy.unrestricted?
       elevated = policy.elevated?
       return protected_target_result if !elevated && protected_target?(@target_user)
-      return idempotent_result(restricted) if @target_user.spam?
+      return idempotent_result(restricted, elevated) if @target_user.spam?
 
       @actor.rate_limiter.consume!(:api_user_spam_marking) if rate_limit_required?(restricted)
 
       apply_spam_standing!(elevated: elevated)
-      Result.new(user: @target_user, status: :ok, changed?: true, restricted?: restricted)
+      Result.new(user: @target_user, status: :ok, changed?: true, restricted?: restricted, elevated?: elevated)
     end
 
     def rate_limit_required?(restricted)
@@ -60,12 +60,13 @@ module Users
         error: RESTRICTED_ERROR,
         changed?: false,
         restricted?: true,
+        elevated?: false,
         reason: :protected_target,
       )
     end
 
-    def idempotent_result(restricted)
-      Result.new(user: @target_user, status: :ok, changed?: false, restricted?: restricted)
+    def idempotent_result(restricted, elevated)
+      Result.new(user: @target_user, status: :ok, changed?: false, restricted?: restricted, elevated?: elevated)
     end
 
     def lock_users_in_order!
@@ -98,7 +99,7 @@ module Users
       @target_user.add_role(:spam)
       @target_user.profile&.touch
       manager.create_note(elevated ? "Spam" : DELEGATED_NOTE_REASON, @note)
-      log_audit
+      log_audit(elevated: elevated)
     ensure
       @target_user.skip_domain_detector_on_spam_role = false
     end
@@ -115,10 +116,11 @@ module Users
       @manager ||= Moderator::ManageActivityAndRoles.new(admin: @actor, user: @target_user, user_params: {})
     end
 
-    def log_audit
+    def log_audit(elevated:)
       return unless @audit_channel
 
-      payload = @audit_payload || { "action" => "api_user_spam", "target_user_id" => @target_user.id }
+      base_payload = @audit_payload || { "action" => "api_user_spam", "target_user_id" => @target_user.id }
+      payload = elevated ? base_payload : base_payload.merge("delegated" => true)
       Audit::Logger.log(@audit_channel, @actor, payload)
     end
   end

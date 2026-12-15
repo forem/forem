@@ -87,7 +87,8 @@ module Spam
     end
 
     CONFIRMED_SPAM_NOTE_REASONS = %w[Spam Suspended Spammer automatic_spam automatic_suspend].freeze
-    private_constant :CONFIRMED_SPAM_NOTE_REASONS
+    AUDIT_LOOKUP_BATCH_SIZE = 200
+    private_constant :CONFIRMED_SPAM_NOTE_REASONS, :AUDIT_LOOKUP_BATCH_SIZE
 
     def spam_pattern_detected?
       # Users with this email domain
@@ -99,14 +100,12 @@ module Spam
       # by a sequential scan of the whole users table.
       # Requirement 2: at least 3 users registered in the last 2 weeks are spam or suspended
       recent_users = same_domain_users.where("registered_at >= ?", two_weeks_ago)
-      recent_flagged_ids = recent_users
-        .joins(:roles)
-        .where(roles: { name: %w[spam suspended] })
-        .distinct
-        .ids
-      return false if recent_flagged_ids.size < 3
+      recent_suspended_ids = recent_users.joins(:roles).where(roles: { name: "suspended" }).distinct.ids
+      recent_spam_ids = recent_users.joins(:roles).where(roles: { name: "spam" }).distinct.ids
+      return false if (recent_suspended_ids | recent_spam_ids).size < 3
 
-      confirmed_ids = recent_flagged_ids - delegated_only_spam_user_ids(recent_flagged_ids)
+      spam_only_ids = recent_spam_ids - recent_suspended_ids
+      confirmed_ids = recent_suspended_ids | (spam_only_ids - delegated_only_spam_user_ids(spam_only_ids))
       return false if confirmed_ids.size < 3
 
       # Requirement 1: we've never seen this domain before 2 weeks ago
@@ -116,9 +115,9 @@ module Spam
     # Delegated UserModeration marks do not independently authorize domain-wide
     # suspensions unless an elevated reviewer or automatic spam pipeline also confirmed them.
     def delegated_only_spam_user_ids(user_ids)
-      latest_delegated = Note.where(noteable_type: "User", noteable_id: user_ids, reason: "delegated_spam")
-        .group(:noteable_id)
-        .maximum(:created_at)
+      return [] if user_ids.empty?
+
+      latest_delegated = latest_delegated_timestamps(user_ids)
       return [] if latest_delegated.empty?
 
       delegated_ids = latest_delegated.keys
@@ -128,18 +127,55 @@ module Spam
         reason: CONFIRMED_SPAM_NOTE_REASONS,
       ).group(:noteable_id).maximum(:created_at)
 
-      delegated_ids.reject do |uid|
-        delegated_at = latest_delegated[uid]
+      unconfirmed_by_note_ids = delegated_ids.reject do |uid|
         confirmed_note_at = latest_confirmed_notes[uid]
-        (confirmed_note_at && confirmed_note_at >= delegated_at) ||
-          automatic_block_since?(uid, delegated_at)
+        confirmed_note_at && confirmed_note_at >= latest_delegated[uid]
+      end
+      return [] if unconfirmed_by_note_ids.empty?
+
+      earliest_delegated = unconfirmed_by_note_ids.map { |uid| latest_delegated[uid] }.min
+      latest_auto_blocks = latest_automatic_block_timestamps(unconfirmed_by_note_ids, earliest_delegated)
+
+      unconfirmed_by_note_ids.reject do |uid|
+        auto_block_at = latest_auto_blocks[uid]
+        auto_block_at && auto_block_at >= latest_delegated[uid]
       end
     end
 
-    def automatic_block_since?(user_id, since)
-      AuditLog.where(category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY)
-        .where("data @> ?", { target_user_id: user_id }.to_json)
-        .exists?(["created_at >= ?", since])
+    def latest_delegated_timestamps(user_ids)
+      timestamps = Note.where(
+        noteable_type: "User",
+        noteable_id: user_ids,
+        reason: Users::MarkAsSpam::DELEGATED_NOTE_REASON,
+      ).group(:noteable_id).maximum(:created_at)
+
+      # Audit logs survive actor account deletion even if authored Notes are removed.
+      user_ids.each_slice(AUDIT_LOOKUP_BATCH_SIZE) do |slice|
+        audit_times = AuditLog.where("data @> ?", { delegated: true }.to_json)
+          .where("data->>'target_user_id' IN (?)", slice.map(&:to_s))
+          .group(Arel.sql("(data->>'target_user_id')::bigint"))
+          .maximum(:created_at)
+        audit_times.each do |uid, created_at|
+          timestamps[uid] = [timestamps[uid], created_at].compact.max
+        end
+      end
+
+      timestamps
+    end
+
+    def latest_automatic_block_timestamps(user_ids, since)
+      timestamps = {}
+      user_ids.each_slice(AUDIT_LOOKUP_BATCH_SIZE) do |slice|
+        audit_times = AuditLog.where(category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY)
+          .where("created_at >= ?", since)
+          .where("data->>'target_user_id' IN (?)", slice.map(&:to_s))
+          .group(Arel.sql("(data->>'target_user_id')::bigint"))
+          .maximum(:created_at)
+        audit_times.each do |uid, created_at|
+          timestamps[uid] = [timestamps[uid], created_at].compact.max
+        end
+      end
+      timestamps
     end
 
     # NOTE: Heavy work moved to Spam::BlockDomainAndSuspendUsersWorker
