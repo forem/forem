@@ -1,0 +1,23 @@
+app/models/event.rb
+  s_e5f076a01122a1::t_1734aa3991a435 120-123,180,494,497
+app/views/events/_stream_player.html.erb
+  s_e5f076a01122a1::t_206bb86999db3b 8
+spec/models/event_spec.rb
+  s_e5f076a01122a1::t_7101a1b4295aef 663-682,720-725
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fe4f338272a16f4bc6b89e9b320889dd1938845d",
+  "prompts": {},
+  "sessions": {
+    "s_e5f076a01122a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27bc8-785e-7691-861f-a1b2e4ce5407",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
