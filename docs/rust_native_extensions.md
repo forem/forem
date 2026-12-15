@@ -154,7 +154,41 @@ All image inspection, metadata stripping, CarrierWave resizing, SVG conversion, 
 
 ---
 
-## 8. Maintaining Embedded Static Datasets & Removed Gems
+## 8. Fifth Iteration Pattern: Unified Macro Rust SSR Engine (`forem_core::ssr`)
+
+Production tracing (Better Stack) showed ActionView ERB template rendering had become the single largest pure-Ruby CPU consumer across DEV.to (~51% in `articles/show` + sub-partials, ~13% in `users/show` + `_sidebar`, ~1M/day renders of `shared/_billboard`, plus `layouts/application` wrapping 100% of HTML responses).
+
+Rather than rewriting isolated leaf helpers, **`forem_core::ssr`** establishes a unified pure-Rust Server-Side Rendering (SSR) engine that composes existing `forem_core` primitives (`color::brightness`, `story_card::push_tag_link`, `text_html::sanitized_sidebar`, `emoji::parse_emojis`, `comment_tree` date/HTML helpers) inside single-buffer, zero-Ruby HTML renderers exposed via `app/helpers/forem_ssr_helper.rb`:
+
+- **Shared SSR Primitives (`forem_core::ssr::writer`)**: Zero-allocation HTML, JS (`escape_javascript` + ERB `j`), and `ERB::Util.url_encode` escaping, UTF-8 char-safe truncation, localized `<time>` formatting, follow buttons, and reusable `shared/_profile_card_content`.
+- **Billboard SSR (`forem_core::ssr::billboard`)**: Replaces `shared/_billboard.html.erb` + `shared/_billboard_header.html.erb` across all 6 placement layout branches (`plain`/embedded, `feed_*`, `home_hero`, `post_fixed_bottom`/`page_fixed_bottom` with persistent minimized `<template>`, `post_body_bottom` with `long_bb` Read More, and default sidebar).
+- **Application Layout SSR (`forem_core::ssr::layout`)**: Replaces `layouts/application.html.erb`, `_styles`, `_top_bar`, `_logo`, `shared/_hamburger`, `articles/_reaction_category_resources`, and `_bottom_scripts` for both full document loads and InstantClick (`?i=i`) transitions, while preserving all existing fragment caches (`main-side-bar`, `footer-and-signup-modal`) and process-caching `layouts/_user_config` (eliminating per-request `themes/dark.css.squish`).
+- **Article Show SSR (`forem_core::ssr::article_show`)**: Replaces `articles/show.html.erb` and its hot nested partial graph (`_actions`, `_multiple_reactions`, `_multireaction_button`, `_reaction_button`, `_multiple_engagements`, `_collection`, `_article_notice`, `_full_comment_area`, `comments/_sort_option`, `comments/_form`, `comments/_discussion_lock_reason`, `_comments_actions`, `_conduct_and_abuse_actions`, `_sticky_nav`, `_quickie_form`, and `:page_meta`). Combined with unwrapping `ArticleDecorator` in `CommentsHelper#native_nested_comments` (which previously caused `comment.commentable != commentable` to bypass `ForemNative.render_comment_tree` on `StoriesController#show`), the entire article page renders natively end-to-end.
+- **User Profile SSR (`forem_core::ssr::user_profile`)**: Replaces `users/show.html.erb`, `users/_meta.html.erb`, `users/_metadata.html.erb`, `users/_sidebar.html.erb`, `users/_badges_area.html.erb`, `badges/_badge_detail.html.erb`, and `users/_github_repositories_area.html.erb` while preserving all four fragment cache boundaries and transparently deferring out-of-domain HTML5 profile fields to Loofah.
+
+Benchmarking the verbatim pre-SSR compiled `ActionView::Template` ERB templates against the complete `ForemSsrHelper` + `forem_core::ssr` calls (including all Ruby helper input packing, `MemoryStore` caching, `Flipper.memoize = true`, and a `Nokogiri::HTML.fragment` DOM-parity check before each run via `bundle exec rake forem_native:benchmark_ssr`):
+
+| SSR Workload (`bundle exec rake forem_native:benchmark_ssr`, 50 calls, `dom_match=true`) | Rendered HTML Size (Legacy / Native) | Compiled ActionView ERB (`i/s` / Objects / Bytes) | Complete `ForemSsrHelper` + Rust (`i/s` / Objects / Bytes) | Speedup & Allocation Reduction |
+| :--- | :--- | :--- | :--- | :--- |
+| **`shared/_billboard` + `_billboard_header`** | `8,194 B` / `8,191 B` | `6,011 i/s` · `15,265 objs` (`2.76 MB`) | `43,279 i/s` · `1,350 objs` (`497 KB`) | **7.20x faster** · **11.3x fewer objects** (`-82.0%` mem) |
+| **`layouts/application` shell** | `11,710 B` / `11,673 B` | `108 i/s` · `1,565,078 objs` (`93.8 MB`) | `475 i/s` · `341,740 objs` (`20.8 MB`) | **4.38x–7.13x faster** · **4.58x fewer objects** (`-77.8%` mem) |
+| **`articles/_actions` + reactions drawer** | `13,920 B` / `13,911 B` | `290 i/s` · `341,725 objs` (`22.9 MB`) | `5,144 i/s` · `15,958 objs` (`1.88 MB`) | **17.72x faster** · **21.4x fewer objects** (`-91.8%` mem) |
+| **Full `articles/show` (header, actions, comments shell, sticky nav)** | `29,201 B` / `29,057 B` | `32.6 i/s` · `947,210 objs` (`74.2 MB`) | `343.7 i/s` · `58,705 objs` (`6.76 MB`) | **10.55x faster** · **16.1x fewer objects** (`-90.9%` mem) |
+| **`users/show` header + metadata + 8 badges** | `16,802 B` / `16,496 B` | `50.3 i/s` · `847,737 objs` (`52.7 MB`) | `117.3 i/s` · `409,639 objs` (`24.5 MB`) | **2.33x faster** · **2.07x fewer objects** (`-53.6%` mem) |
+
+> **Scope note**: These figures measure template rendering + helper input packing in isolation (in-process `ActionView::Template` vs. `ForemSsrHelper`), excluding database queries, Redis/Fastly I/O, and middleware; `layouts/application` and `users/show` include identical development-mode Sprockets lookups inside `ApplicationHelper#optimized_image_url` on both sides.
+
+### SSR Security, Fail-Closed & Cache Isolation Invariants
+
+Because `ForemSsrHelper` passes structured inputs across Magnus into `forem_core::ssr` and marks the rendered HTML `html_safe`, every native SSR entrypoint enforces three strict invariants (pinned in `spec/requests/forem_ssr_invariants_spec.rb`, `spec/helpers/forem_ssr_helper_spec.rb`, and `spec/lib/forem_native_spec.rb`):
+
+1. **Contextual Escaping vs. Trusted Raw Slots**: All plain-text user/content/config fields are escaped in Rust for their exact output context (`push_html_escaped`, `push_js_then_html_escaped`, `push_url_encoded`, or read safely via HTML-escaped `data-*` attributes such as `#hero-html-wrapper[data-name]` rather than inline `<script>` string interpolation). Raw HTML slots accept **only** reviewed Rails-rendered fragments (`render(...)`, `crayons_icon_tag`, `javascript_include_tag`) or already-sanitized markup (e.g., `article.processed_html`, `billboard.processed_html`), while out-of-domain HTML5 user profile metadata returns `nil` from Rust and falls through to Rails' Loofah sanitizer via the explicit `metadata_override_html` slot (`legacy_user_profile_header_with_loofah_metadata` / `legacy_user_sidebar_profile_details`).
+2. **Fail-Closed Encoding Normalization (`ForemSsrHelper::RenderError`)**: All 12 `ForemSsrHelper` entrypoints normalize convertible non-UTF-8 inputs (e.g., ASCII-only `ASCII-8BIT` strings) on retry and raise `ForemSsrHelper::RenderError` if a required native renderer still returns `nil`, preventing rejected inputs from silently producing blank `200 OK` edge-cacheable pages.
+3. **Viewer-, Protocol-, Mount-, and Site-Isolated Process Caches**: Process-wide memoization in `ForemSsrHelper` (`SVG_AND_I18N_CACHE`, `USER_CONFIG_CACHE`) stores **only** viewer-independent static assets, SVGs, i18n strings, and precompiled theme CSS — never `current_user`, `session_current_user_id`, or per-request secrets — and keys every entry by all site/request inputs that affect it (`I18n.locale`, `InlineSvg::IdGenerator::Randomness`, `config.asset_host` / `ActionController::Base.asset_host`, `request.protocol`, `script_name` mount prefix, `ForemInstance.deployed_at`, `Rails.env`, and `Settings::UserExperience.primary_brand_color_hex`). On edge-cached paths (`RequestStore.store[:edge_caching_in_place]`), `render_native_application_layout` uses the site-level `Settings::UserExperience.primary_brand_color_hex` for `--profile-brand-color` instead of reading `current_user`.
+
+---
+
+## 9. Maintaining Embedded Static Datasets & Removed Gems
 
 Several Ruby gems have been fully removed from `Gemfile` (or mirrored in `forem_core`) after porting their functionality into `gems/forem_native`. Because some of these libraries wrap static upstream standards or registries, contributors should be aware of which modules are pure math versus which embed static data tables that may occasionally be refreshed:
 

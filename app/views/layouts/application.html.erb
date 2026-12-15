@@ -1,225 +1,39 @@
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <% if user_signed_in? && (current_page?(root_path) || @home_page) %>
-      <% if params[:feed_type] == "discover" || params[:feed_type].blank? %>
-        <link rel="preload" href="/stories/feed/?page=1&type_of=discover" as="fetch" crossorigin="same-origin">
-      <% elsif params[:feed_type] == "following" %>
-        <link rel="preload" href="/stories/feed/?page=1&type_of=following" as="fetch" crossorigin="same-origin">
-      <% elsif params[:feed_type] == "curated" %>
-        <link rel="preload" href="/stories/feed/?page=1&type_of=curated" as="fetch" crossorigin="same-origin">
-      <% end %>
-      <link rel="preload" href="/<%= ENV.fetch("BILLBOARD_URL_COMPONENT", "bb") %>/feed_first" as="fetch" crossorigin="same-origin">
-      <link rel="preload" href="/<%= ENV.fetch("BILLBOARD_URL_COMPONENT", "bb") %>/feed_second" as="fetch" crossorigin="same-origin">
-      <link rel="preload" href="/<%= ENV.fetch("BILLBOARD_URL_COMPONENT", "bb") %>/feed_third" as="fetch" crossorigin="same-origin">
-      <link rel="preload" href="/sidebars/home" as="fetch" crossorigin="same-origin">
-    <% end %>
-    <meta charset="utf-8">
-    <% title = yield(:title) %>
-    <title><%= title || community_name.to_s %></title>
-    <%= yield(:page_meta) %>
-    <% unless internal_navigation? %>
-      <meta name="last-updated" content="<%= Time.current %>">
-      <meta name="user-signed-in" content="<%= user_signed_in? %>">
-      <meta name="head-cached-at" content="<%= Time.current.to_i %>">
-      <meta name="environment" content="<%= Rails.env %>">
-      <%= render "layouts/styles", qualifier: "main" %>
-      <%= javascript_include_tag "base", "application", "baseInitializers", "baseTracking", "followButtons", defer: true %>
-      <% if controller_name == "events" %>
-        <%= javascript_include_tag "eventSignupButtons", defer: true, onerror: "this.remove()" %>
-      <% end %>
-      <% if @story_show || %w[comments podcast_episodes notifications].include?(controller_name) %>
-        <%= javascript_include_tag "commentsPage", defer: true, onerror: "this.remove()" %>
-      <% end %>
-
-      <%# This Rails.env.test? introduces some test-specific behavior, but that is much easier to verify without the specific loading code. We should ensure search still works as expected manually as well. %>
-      <% if controller_name == "articles_search" || Rails.env.test? %>
-        <%= javascript_include_tag "Search", defer: true, onerror: "this.remove()" %>
-      <% end %>
-      <meta name="search-script" content="<%= asset_path 'Search.js' %>">
-      <meta name="mermaid-script" content="<%= asset_path 'mermaidRenderer.js' %>">
-      <meta name="page-embed-sandbox-script" content="<%= asset_path 'pageEmbedSandbox.js' %>">
-      <meta name="comment-textarea-script" content="<%= asset_path 'CommentTextArea/CommentTextArea.js' %>">
-      <meta name="emoji-picker-script" content="<%= asset_path 'emojiPicker.js' %>">
-      <meta name="window-modal-script" content="<%= asset_path 'windowModal.js' %>">
-      <meta name="postscribe-script" content="<%= asset_path 'postscribeLoader.js' %>">
-      <meta name="media-playback-script" content="<%= asset_path 'mediaPlayback.js' %>">
-      <% if betterstack_js_errors_enabled? %>
-        <meta name="betterstack-errors-script" content="<%= asset_path "betterstackErrorsClient.js" %>">
-      <% elsif honeybadger_js_enabled? %>
-        <meta name="honeybadger-script" content="<%= asset_path "honeybadgerClient.js" %>">
-      <% end %>
-      <meta name="comments-page-script" content="<%= asset_path 'commentsPage.js' %>">
-      <meta name="event-signup-buttons-script" content="<%= asset_path 'eventSignupButtons.js' %>">
-      <meta name="preact-runtime-script" content="<%= asset_path 'preactRuntime.js' %>">
-      <meta name="apexcharts-runtime-script" content="<%= asset_path 'apexChartsRuntime.js' %>">
-      <% if Settings::UserExperience.show_mobile_app_banner %>
-        <%= javascript_include_tag "runtimeBanner", defer: true %>
-      <% end %>
-      <% if user_signed_in? %>
-        <%= javascript_include_tag "onboardingRedirectCheck", "contentDisplayPolicy", defer: true %>
-      <% end %>
-      <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-      <%= favicon_link_tag Images::Optimizer.call(Settings::General.favicon_url, width: 32) %>
-      <link rel="apple-touch-icon" href="<%= optimized_image_url(Settings::General.logo_png, width: 180, fetch_format: "png") %>">
-      <link rel="apple-touch-icon" sizes="152x152" href="<%= optimized_image_url(Settings::General.logo_png, width: 152, fetch_format: "png") %>">
-      <link rel="apple-touch-icon" sizes="180x180" href="<%= optimized_image_url(Settings::General.logo_png, width: 180, fetch_format: "png") %>">
-      <link rel="apple-touch-icon" sizes="167x167" href="<%= optimized_image_url(Settings::General.logo_png, width: 167, fetch_format: "png") %>">
-      <link href="<%= optimized_image_url(Settings::General.logo_png, width: 192, fetch_format: "png") %>" rel="icon" sizes="192x192" />
-      <link href="<%= optimized_image_url(Settings::General.logo_png, width: 128, fetch_format: "png") %>" rel="icon" sizes="128x128" />
-      <meta name="apple-mobile-web-app-title" content="<%= Settings::General.app_domain %>">
-      <meta name="application-name" content="<%= Settings::General.app_domain %>">
-      <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-      <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-      <link rel="search" href="<%= URL.url("open-search.xml") %>" type="application/opensearchdescription+xml" title="<%= community_name %>" />
-
-      <%# Machine-readable guidance for AI agents and other automated clients. %>
-      <link rel="describedby" href="<%= app_url("llms.txt") %>" type="text/plain" title="Guidance for AI agents" />
-
-      <meta property="forem:name" content="<%= community_name %>" />
-      <meta property="forem:logo" content="<%= optimized_image_url(Settings::General.logo_png, width: 512, fetch_format: "png") %>" />
-      <meta property="forem:domain" content="<%= Settings::General.app_domain %>" />
-    <% end %>
-    <%= Settings::UserExperience.head_content.html_safe %>
-  </head>
-  <% unless internal_navigation? %>
-    <%
-      @viewable_for_tracking = [@article, @podcast_episode, @episode, @page, @organization, @feed_config].find do |viewable_candidate|
-        viewable_record = viewable_candidate.respond_to?(:object) ? viewable_candidate.object : viewable_candidate
-        viewable_record.respond_to?(:persisted?) && viewable_record.persisted?
-      end
-      @viewable_for_tracking = @viewable_for_tracking.object if @viewable_for_tracking.respond_to?(:object)
-    %>
-    <body
-      class="<%= Settings::UserExperience.default_font.tr("_", "-") %>-article-body default-header<%= " hidden-shell" if embedded_view? %>"
-      data-user-status="<%= j(user_logged_in_status) %>"
-      data-is-root-subforem="<%= j(is_root_subforem?) %>"
-      <% if RequestStore.store[:subforem_id].present? %>
-        data-subforem-id="<%= j(RequestStore.store[:subforem_id]) %>"
-      <% end %>
-      data-side-nav-visible="<%= !embedded_view? && Subforem.cached_discoverable_ids.size > 1 %>"
-      data-community-name="<%= j(community_name) %>"
-      data-subscription-icon="<%= asset_path("subscription-icon.png") %>"
-      data-community-leader-icon="<%= asset_path("community-leader-icon.svg") %>"
-      data-locale="<%= j(I18n.locale) %>"
-      <% if betterstack_js_errors_enabled? %>
-        data-betterstack-errors-dsn="<%= j(betterstack_js_errors_dsn) %>"
-        <% if betterstack_js_errors_environment.present? %>
-          data-betterstack-errors-environment="<%= j(betterstack_js_errors_environment) %>"
-        <% end %>
-      <% elsif honeybadger_js_enabled? %>
-        data-honeybadger-key="<%= j(honeybadger_js_api_key) %>"
-      <% end %>
-      data-deployed-at="<%= j(ForemInstance.deployed_at) %>"
-      data-latest-commit-id="<%= j(ForemInstance.latest_commit_id) %>"
-      data-cookie-banner-user-context="<%= j(Settings::General.cookie_banner_user_context) %>"
-      data-cookie-banner-platform-context="<%= j(Settings::General.coolie_banner_platform_context) %>"
-      data-algolia-id="<%= j(Settings::General.algolia_application_id) if feature_flag_enabled?(:algolia_frontend) %>"
-      data-algolia-search-key="<%= j(Settings::General.algolia_search_only_api_key) if feature_flag_enabled?(:algolia_frontend) %>"
-      data-algolia-display="<%= j(Settings::General.display_algolia_branding) %>"
-      data-dynamic-url-component="<%= ENV.fetch("BILLBOARD_URL_COMPONENT", "bb") %>"
-      data-ga4-tracking-id="<%= j(Settings::General.ga_analytics_4_id) %>"
-      data-global-feature-flags-enabled="<%= j(enabled_global_feature_flags) %>"
-      data-style-fingerprint="<%= main_stylesheets_fingerprint %>">
-      <%# Repeat of stylesheets in <head> to fix rendering glitch: https://github.com/forem/forem/issues/12377 %>
-      
-      <%# First script to run no matter what %>
-      <script data-no-instant>
-        (function() {
-          const isEmbeddedFrame = window.frameElement || (function() { try { return window.self !== window.top; } catch (e) { return true; } })() || new URLSearchParams(window.location.search).get('mode') === 'embed';
-          if (navigator.userAgent === 'ForemWebView/1' || isEmbeddedFrame) {
-            document.body.classList.add("hidden-shell");
-          }
-          <%# Server-rendered billboard scripts run before the deferred application pack defines %>
-          <%# window.Forem, so queue their placement reveals for that pack to replay. %>
-          window.Forem = window.Forem || {};
-          window.Forem.revealBillboardPlacement = window.Forem.revealBillboardPlacement || function (placementArea) {
-            (window.Forem.queuedBillboardPlacementReveals = window.Forem.queuedBillboardPlacementReveals || []).push(placementArea);
-          };
-          <%# This is for rolling out or rolling back the app sidebar. %>
-          <%# Use this format to make JS compatible: YYYY-MM-DDTHH:MM:SS (e.g. 2023-12-31T23:59:59) %>
-          <% if ENV["MAKE_SIDEBAR_INVISIBLE_DATE"].present? %>
-            if (new Date() > new Date("<%= ENV["MAKE_SIDEBAR_INVISIBLE_DATE"] %>")) {
-              document.body.dataset.sideNavVisible = "false";
-            }
-          <% end %>
-          <% if ENV["MAKE_SIDEBAR_VISIBLE_DATE"].present? && !embedded_view? %>
-            if (new Date() > new Date("<%= ENV["MAKE_SIDEBAR_VISIBLE_DATE"] %>")) {
-              document.body.dataset.sideNavVisible = "true";
-            }
-          <% end %>
-        })();
-      </script>
-
-      <%= render "layouts/styles", qualifier: "secondary" %>
-      <div id="body-styles">
-        <style>
-          :root {
-            --accent-brand-lighter-rgb: <%= Color::CompareHex.new([Settings::UserExperience.primary_brand_color_hex]).brightness(1.35, only_values: true) %>;
-            --accent-brand-rgb: <%= Color::CompareHex.new([Settings::UserExperience.primary_brand_color_hex]).brightness(1, only_values: true) %>;
-            --accent-brand-darker-rgb: <%= Color::CompareHex.new([Settings::UserExperience.primary_brand_color_hex]).brightness(0.8, only_values: true) %>;
-          }
-        </style>
-      </div>
-      <% if user_signed_in? %>
-        <%= render "layouts/user_config" %>
-      <% end %>
-      <div id="audiocontent" data-podcast="">
-        <%= yield(:audio) %>
-      </div>
-      <% unless embedded_view? %>
-        <% if ENV["DISABLE_MAIN_SIDE_BAR"] != "yes" && !Subforem.disabled_by_env? && Subforem.cached_discoverable_ids.any? %>
-          <% cache("main-side-bar-#{user_signed_in?}-#{RequestStore.store[:subforem_id]}", expires_in: 10.minutes) do %>
-            <%= render "layouts/main_side_bar" %>
-          <% end %>
-        <% end %>
-        <%= render "layouts/top_bar" %>
-        <div id="active-broadcast" class="broadcast-wrapper"></div>
-      <% end %>
-  <% end %>
-<div id="page-content" class="wrapper <%= view_class %>" data-current-page="<%= current_page %>" data-preact-runtime-src="<%= asset_path("preactRuntime.js") %>" data-apexcharts-runtime-src="<%= asset_path("apexChartsRuntime.js") %>">
-  <% if flash[:global_notice] %>
-    <div class="crayons-banner" id="setup-banner" aria-live="polite">
-      <%= flash[:global_notice] %>
-    </div>
-  <% end %>
-  <div id="page-content-inner" data-internal-nav="<%= internal_navigation? %>" data-viewable-id="<%= @viewable_for_tracking&.id %>" data-viewable-type="<%= @viewable_for_tracking&.class&.name %>">
-    <div id="page-route-change" class="screen-reader-only" aria-live="polite" aria-atomic="true"></div>
-
-    <% if !embedded_view? && @hero_html && @hero_billboard.blank? %>
-      <aside id="hero-html-wrapper" aria-label="Campaign banner" class="overflow-x-hidden" data-name="<%= @hero_area.name %>">
-        <script>
-          // Make sure html variant element has id hero-html-wrapper and data-name as its name
-          if (localStorage.getItem('exited_hero') === '<%= @hero_area.name.html_safe %>') {
-            document.getElementById('hero-html-wrapper').style.display = 'none';
-          }
-        </script>
-        <%= @hero_html.html_safe %>
-      </aside>
-    <% end %>
-    <%= yield %>
-    <div id="runtime-banner-container"></div>
-    <div id="i18n-translations" data-locale="<%= I18n.locale %>" data-translations="<%= i18n_translations_data_attribute %>"></div>
-  </div>
-</div>
-<% unless internal_navigation? %>
-  <% unless embedded_view? %>
-    <% memory_first_fragment_cache("footer-and-signup-modal-#{user_signed_in?}-#{ForemInstance.deployed_at}-#{formatted_admin_action_taken_at}-#{request.host}-#{RequestStore.store[:subforem_id]}", redis_expires_in: 24.hours) do %>
-      <%= render "layouts/footer" %>
-      <%= render "layouts/signup_modal" unless user_signed_in? %>
-      <div id="cookie-consent"></div>
-    <% end %>
-  <% end %>
-  <%= render "articles/reaction_category_resources" %>
-  <% if RequestStore.store[:subforem_id].present? || request.env["forem.custom_domain_org"].present? %>
-    <%= render "layouts/bottom_scripts"  %>
-  <% end %>
-  <%= Settings::UserExperience.bottom_of_body_content.html_safe %>
-  
-  <% if !embedded_view? && user_signed_in? && ArticlePolicy.is_root_subforem? %>
-    <%= render "shared/subforem_selection_modal" %>
-  <% end %>
-  
-  </body>
-  </html>
-<% end %>
+<% internal_nav = internal_navigation? %>
+<% embedded = embedded_view? %>
+<% title = yield(:title) %>
+<% title_html = ERB::Util.h(title || community_name.to_s).to_s %>
+<% page_meta_html = yield(:page_meta) %>
+<% audio_html = internal_nav ? "" : yield(:audio) %>
+<% body_content_html = yield %>
+<% main_side_bar_html = if !internal_nav && !embedded && ENV["DISABLE_MAIN_SIDE_BAR"] != "yes" && !Subforem.disabled_by_env? && Subforem.cached_discoverable_ids.any?
+                          capture do
+                            cache("main-side-bar-#{user_signed_in?}-#{RequestStore.store[:subforem_id]}", expires_in: 10.minutes) do
+                              concat render("layouts/main_side_bar")
+                            end
+                          end
+                        else
+                          ""
+                        end %>
+<% nav_menu_html = !internal_nav && !embedded && user_signed_in? ? render("layouts/nav_menu") : "" %>
+<% footer_and_signup_modal_html = if !internal_nav && !embedded
+                                    capture do
+                                      memory_first_fragment_cache("footer-and-signup-modal-#{user_signed_in?}-#{ForemInstance.deployed_at}-#{formatted_admin_action_taken_at}-#{request.host}-#{RequestStore.store[:subforem_id]}", redis_expires_in: 24.hours) do
+                                        concat render("layouts/footer")
+                                        concat render("layouts/signup_modal") unless user_signed_in?
+                                        concat '<div id="cookie-consent"></div>'.html_safe
+                                      end
+                                    end
+                                  else
+                                    ""
+                                  end %>
+<% subforem_selection_modal_html = !internal_nav && !embedded && user_signed_in? && ArticlePolicy.is_root_subforem? ? render("shared/subforem_selection_modal") : "" %>
+<%= render_native_application_layout(
+      title_html: title_html,
+      page_meta_html: page_meta_html,
+      audio_html: audio_html,
+      body_content_html: body_content_html,
+      main_side_bar_html: main_side_bar_html,
+      nav_menu_html: nav_menu_html,
+      footer_and_signup_modal_html: footer_and_signup_modal_html,
+      subforem_selection_modal_html: subforem_selection_modal_html,
+    ) %>
