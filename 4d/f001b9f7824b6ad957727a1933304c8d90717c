@@ -1,0 +1,16 @@
+app/services/appeals/resolver.rb
+  h_f968154a99632d 54-59,114,138-141
+spec/services/appeals/resolver_spec.rb
+  h_f968154a99632d 548-549,558-598
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4df001b9f7824b6ad957727a1933304c8d90717c",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
