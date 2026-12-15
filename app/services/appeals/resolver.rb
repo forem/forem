@@ -18,6 +18,7 @@ module Appeals
     # Moderator::ManageActivityAndRoles records the role name as the note reason when a human
     # bans ("Suspended"/"Spam") or reinstates ("Good standing"/"Trusted") a user.
     MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam Spammer delegated_spam].freeze
+    MANUAL_BAN_AUDIT_STATUSES = %w[Suspended Spam Spammer].freeze
     MANUAL_CLEAR_NOTE_REASONS = ["Good standing", "Trusted"].freeze
 
     # Whether the appeal may be approved without a human. Only flags and restrictions the
@@ -31,19 +32,35 @@ module Appeals
 
       user = appeal.user
       since = restriction_started_after(appeal)
-      return false if within(Note.where(noteable: user, reason: MANUAL_BAN_NOTE_REASONS), since).exists?
-      return false if within(AuditLog.where("data @> ?", { delegated: true }.to_json).on_user(user), since).exists?
+      return false if manually_banned?(user, since)
       return false if moderator_flagged?(user) || moderator_flagged?(target)
+      return false if (user.spam_or_suspended? || target.is_a?(User)) && moderator_flagged_articles?(user)
 
-      if (user.spam? || user.suspended?) && !automatically_restricted?(user, since)
+      if user.spam_or_suspended? && !automatically_restricted?(user, since)
         return false
       end
 
       target_auto_approvable?(appeal, target: target, user: user)
     end
 
+    def self.manually_banned?(user, since)
+      within(Note.where(noteable: user, reason: MANUAL_BAN_NOTE_REASONS), since).exists? ||
+        within(AuditLog.where("data @> ?", { delegated: true }.to_json).on_user(user), since).exists? ||
+        manual_ban_audit?(user, since)
+    end
+
+    def self.manual_ban_audit?(user, since)
+      within(
+        AuditLog.where(slug: "update_user_status")
+          .where("data ->> 'new_status' IN (?)", MANUAL_BAN_AUDIT_STATUSES)
+          .on_user(user),
+        since,
+      ).exists?
+    end
+
     def self.automatically_restricted?(user, since)
       return true if within(AuditLog.where(category: AUTOMATIC_BLOCK_CATEGORY).on_user(user), since).exists?
+      return false unless user.spam? && !user.suspended?
 
       mascot_id = Settings::General.mascot_user_id
       return false unless mascot_id
@@ -85,6 +102,17 @@ module Appeals
 
     def self.moderator_flagged?(reactable)
       vomits = Reaction.where(reactable: reactable, category: "vomit")
+      mascot_id = Settings::General.mascot_user_id
+      vomits = vomits.where("user_id != ? OR status = 'confirmed'", mascot_id) if mascot_id
+      vomits.exists?
+    end
+
+    def self.moderator_flagged_articles?(user)
+      vomits = Reaction.where(
+        reactable_type: "Article",
+        reactable_id: user.articles.select(:id),
+        category: "vomit",
+      )
       mascot_id = Settings::General.mascot_user_id
       vomits = vomits.where("user_id != ? OR status = 'confirmed'", mascot_id) if mascot_id
       vomits.exists?
@@ -249,6 +277,7 @@ module Appeals
       return unless mascot_id
 
       vomits = Reaction.where(user_id: mascot_id, category: "vomit")
+      vomits = vomits.where.not(status: "confirmed") if @admin.nil?
       if @restriction_lifted || @target.is_a?(User)
         vomits.where(reactable_type: "Article", reactable_id: @user.articles.select(:id)).destroy_all
         vomits.where(reactable_type: "User", reactable_id: @user.id).destroy_all

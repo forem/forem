@@ -132,11 +132,14 @@ RSpec.describe Ai::AppealAssessor do
       end
 
       it "includes bounded canonical hosts, organization names, and GitHub status safely", :aggregate_failures do
-        user.update_columns(github_username: "octocat")
+        create(:identity, user: user, provider: :github, auth_data_dump: {})
+        user.update_columns(github_username: nil)
+        pending_org = create(:organization, name: "Pending Invite Org")
+        create(:organization_membership, user: user, organization: pending_org, type_of_user: "pending")
         6.times do |i|
           org = create(:organization, name: "Org #{i}")
           create(:organization_membership, user: user, organization: org, type_of_user: "member")
-          create(:article, user: user).update_columns(canonical_url: "https://host#{i}.example.com/post")
+          create(:article, user: user, published: true).update_columns(canonical_url: "https://host#{i}.example.com/post")
         end
         article.update_columns(canonical_url: "http://[::1:bad url")
 
@@ -148,10 +151,26 @@ RSpec.describe Ai::AppealAssessor do
         orgs_line = prompt.lines.detect { |line| line.include?("Organizations:") }
         expect(hosts_line.split(":").last.split(",").size).to eq(5)
         expect(orgs_line.split(":").last.split(",").size).to eq(5)
+        expect(orgs_line).not_to include("Pending Invite Org")
+        expect(orgs_line).to include("Org 0", "Org 4")
       end
 
-      it "renders neutral empty defaults when the user has no canonical URLs, orgs, or GitHub", :aggregate_failures do
-        user.update_columns(github_username: nil)
+      it "excludes private drafts and scheduled posts from canonical hosts", :aggregate_failures do
+        article.update_columns(canonical_url: "https://public.example.com/post")
+        create(:article, user: user, published: false).update_columns(canonical_url: "https://draft.example.com/post")
+        create(:article, user: user, published: true, published_at: 1.day.from_now)
+          .update_columns(canonical_url: "https://scheduled.example.com/post")
+
+        prompt = captured_prompt { assessor.evaluate }
+
+        expect(prompt).to include("Canonical URLs count: 1")
+        expect(prompt).to include("Canonical hosts (sample): public.example.com")
+        expect(prompt).not_to include("draft.example.com", "scheduled.example.com")
+      end
+
+      it "renders neutral empty defaults when the user has no canonical URLs, orgs, or GitHub identity",
+         :aggregate_failures do
+        user.update_columns(github_username: "unlinked-handle")
         article.update_columns(canonical_url: nil)
 
         prompt = captured_prompt { assessor.evaluate }

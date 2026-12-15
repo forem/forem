@@ -111,13 +111,13 @@ module Ai
         Canonical URLs count: #{canonical_count}
         Canonical hosts (sample): #{canonical_hosts.any? ? canonical_hosts.join(', ') : 'none'}
         Organizations: #{org_names.any? ? org_names.join(', ') : 'none'}
-        GitHub linked?: #{@user.github_username.present?}
+        GitHub linked?: #{@user.identities.github.exists?}
         Account Suspended/Spam Flagged?: #{@user.spam_or_suspended?}
       USER_CONTEXT
     end
 
     def canonical_url_signals
-      raw_urls = @user.articles
+      raw_urls = @user.articles.published
         .where.not(canonical_url: [nil, ""])
         .order(id: :desc)
         .limit(CANONICAL_URL_SCAN_LIMIT + 1)
@@ -136,7 +136,7 @@ module Ai
     end
 
     def organization_signals
-      @user.organizations.order(:id).limit(MAX_CONTEXT_ITEMS).pluck(:name).filter_map do |name|
+      @user.member_organizations.order(:id).limit(MAX_CONTEXT_ITEMS).pluck(:name).filter_map do |name|
         sanitize_label(name).presence
       end
     end

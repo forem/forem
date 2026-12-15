@@ -516,4 +516,57 @@ RSpec.describe Appeals::Resolver do
       expect(described_class.auto_approvable?(user_appeal)).to be(false)
     end
   end
+
+  describe ".auto_approvable? with legacy automatic_spam notes and confirmed article flags" do
+    before do
+      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+      Note.create!(
+        author_id: mascot.id,
+        noteable: user,
+        reason: described_class::AUTOMATIC_SPAM_NOTE_REASON,
+        content: "Marked as spam automatically",
+        created_at: 2.minutes.ago,
+      )
+      user.add_role(:spam)
+    end
+
+    it "allows auto-approval for a legacy spam-only account appeal" do
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(true)
+    end
+
+    it "refuses auto-approval when the user is also suspended without a surviving note" do
+      user.add_role(:suspended)
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(false)
+      expect(described_class.approve(appeal: user_appeal)).to be(false)
+      expect(user.reload.suspended?).to be(true)
+    end
+
+    it "refuses auto-approval when an in-window manual status audit exists without a note" do
+      AuditLog.create!(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        slug: "update_user_status",
+        data: { target_user_id: user.id, old_status: "Good standing", new_status: "Spam", note: "" },
+        created_at: 1.minute.ago,
+      )
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(false)
+    end
+
+    it "refuses automated approval and preserves role and reaction when an article has a confirmed mascot vomit",
+       :aggregate_failures do
+      confirmed_vomit = insert_vomit_reaction(reactor: mascot, reactable: article)
+      confirmed_vomit.update_columns(status: "confirmed")
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.approve(appeal: user_appeal)).to be(false)
+      expect(user_appeal.reload.status).to eq("open")
+      expect(user.reload.spam?).to be(true)
+      expect(Reaction.exists?(confirmed_vomit.id)).to be(true)
+    end
+  end
 end
