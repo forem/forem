@@ -186,6 +186,14 @@ describe('dashboard post menus', () => {
     window.fetch = originalFetch;
   });
 
+  it('marks a menu ready only once after attaching its archive handler', () => {
+    expect(trigger.dataset.initialized).toBe('true');
+    const bind = jest.spyOn(form, 'addEventListener');
+    initializePostMenus(document.body);
+    expect(bind).not.toHaveBeenCalled();
+    bind.mockRestore();
+  });
+
   it('copies author choices on first open and retains edits when reopened', () => {
     const author = document.querySelector('select');
     expect(author.options).toHaveLength(0);

@@ -26,7 +26,7 @@ async function archive(event) {
 
 function initializeMenu(trigger) {
   const menu = document.getElementById(trigger.getAttribute('aria-controls'));
-  if (!menu) return;
+  if (!menu || trigger.dataset.initialized) return;
   initializeDropdown({
     triggerElementId: trigger.id,
     dropdownContentId: menu.id,
@@ -42,6 +42,7 @@ function initializeMenu(trigger) {
     },
   });
   menu.querySelector('.js-archive-toggle').addEventListener('submit', archive);
+  trigger.dataset.initialized = 'true';
 }
 
 export function initializePostMenus(root) {

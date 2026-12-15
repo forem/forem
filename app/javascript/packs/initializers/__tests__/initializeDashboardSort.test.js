@@ -47,6 +47,42 @@ describe('initializeDashboardSort', () => {
     expect(window.InstantClick.display).toHaveBeenCalledWith(path);
   });
 
+  it.each([
+    'https://example.org/',
+    '//example.org/',
+    '/\\example.org/',
+    '/\t/example.org/',
+    'relative',
+  ])('ignores non-local or ambiguous options (%s)', (value) => {
+    const select = document.getElementById('mobile_nav_dashboard');
+    select.options[0].value = value;
+    initializeDashboardSort();
+    select.dispatchEvent(new Event('change'));
+    expect(window.InstantClick.preload).not.toHaveBeenCalled();
+    expect(window.InstantClick.display).not.toHaveBeenCalled();
+  });
+
+  it('keeps fallback navigation on the current origin when InstantClick is unavailable', () => {
+    const { location } = window;
+    const assign = jest.fn();
+    delete window.InstantClick;
+    delete window.location;
+    window.location = { origin: location.origin, assign };
+    try {
+      initializeDashboardSort();
+      const select = document.getElementById('dashboard_author');
+      select.dispatchEvent(new Event('change'));
+      expect(assign).toHaveBeenCalledWith(
+        `${location.origin}/dashboard/organization/37`,
+      );
+      select.options[0].value = '//example.org/';
+      select.dispatchEvent(new Event('change'));
+      expect(assign).toHaveBeenCalledTimes(1);
+    } finally {
+      window.location = location;
+    }
+  });
+
   it('still supports prefixed destinations for the shared listings selector', () => {
     document.body.innerHTML =
       '<select id="category"><option value="jobs">Jobs</option></select>';

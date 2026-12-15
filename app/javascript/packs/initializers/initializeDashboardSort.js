@@ -1,9 +1,14 @@
-function navigate(url) {
+function navigate(path) {
+  // All options here and in the shared listings selector are site paths.
+  // Reject network paths and characters a URL parser can turn into one.
+  if (!path.startsWith('/') || path.startsWith('//') || /[\\\t\r\n]/.test(path))
+    return;
+
   if (window.InstantClick?.display) {
-    window.InstantClick.preload(url);
-    window.InstantClick.display(url);
+    window.InstantClick.preload(path);
+    window.InstantClick.display(path);
   } else {
-    window.location.assign(url);
+    window.location.assign(window.location.origin + path);
   }
 }
 
