@@ -1,0 +1,39 @@
+config/locales/en.yml
+  s_fc49b824654e3f::t_3d9fa665a88b5a 89-97
+spec/system/dashboards/user_visits_dashboard_spec.rb
+  s_fc49b824654e3f::t_73eabca53dc9d2 67,76-77,87-89
+config/locales/fr.yml
+  s_fc49b824654e3f::t_3d9fa665a88b5a 89-97
+app/javascript/analytics/dashboard.js
+  s_fc49b824654e3f::t_3d9fa665a88b5a 262,537-553
+config/locales/pt.yml
+  s_fc49b824654e3f::t_3d9fa665a88b5a 89-97
+spec/system/dashboards/analytics_charts_lazy_runtime_spec.rb
+  s_fc49b824654e3f::t_749366a5b180f9 41
+  s_fc49b824654e3f::t_3d9fa665a88b5a 38-40,42-49
+app/assets/stylesheets/views/_dashboard_analytics.scss
+  s_fc49b824654e3f::t_3d9fa665a88b5a 175,178-182
+app/javascript/analytics/__tests__/dashboard.retry.test.js
+  s_fc49b824654e3f::t_40eca730ba8b10 35,37
+  s_fc49b824654e3f::t_8336c70289c921 38
+  s_fc49b824654e3f::t_3d9fa665a88b5a 158-188
+  s_fc49b824654e3f::t_e9855cdcc31349 189-190
+app/assets/stylesheets/views/_dashboard_posts.scss
+  s_fc49b824654e3f::t_1e1bf3ab1c9ced 28-29,31,34-42,92-93,406-410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "145a39e07371ccf4cfd48d666121dff360f4c200",
+  "prompts": {},
+  "sessions": {
+    "s_fc49b824654e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ac6-6fd7-79f1-b0fc-b15d942b02f3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
