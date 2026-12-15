@@ -20,15 +20,30 @@ RSpec.describe "Creating an article with the editor" do
     sign_in user
   end
 
-  it "creates a new article and hides active announcement broadcasts on /new", :aggregate_failures, :flaky, :js do
+  it "hides announcements on /new and publishes after a rate limit warning", :aggregate_failures, :flaky, :js do
     create(:announcement_broadcast)
     visit new_path
     expect(page).to have_css("body[data-loaded='true']")
     expect(page).to have_no_css(".broadcast-wrapper .broadcast-data")
 
     fill_in "article_body_markdown", with: template
+
+    # Exercise the regular creation limit, then retry with the original new-user checks.
+    limiter = user.rate_limiter
+    allow(user).to receive_messages(created_at: 1.week.ago, rate_limiter: limiter)
+    allow(limiter).to receive(:limit_by_action).with(:published_article_creation).and_return(true)
+
+    click_on "Save changes"
+    expect(page).to have_text("Rate limit reached")
+    expect(page).to have_field("article_body_markdown", with: template)
+    expect(user.articles.count).to eq(0)
+
+    allow(user).to receive(:created_at).and_call_original
+    allow(user).to receive(:rate_limiter).and_call_original
+
     click_on "Save changes"
     expect(page).to have_css("header h1", text: "Sample Article")
+    expect(user.articles.pluck(:title, :published)).to eq([["Sample Article", true]])
   end
 
   context "with legacy code tag", :js do
@@ -67,27 +82,6 @@ RSpec.describe "Creating an article with the editor" do
       click_on "Save changes"
 
       expect_legacy_code_tag_to_be_visible
-    end
-  end
-
-  context "when user creates too many articles" do
-    let(:rate_limit_checker) { RateLimitChecker.new(user) }
-
-    before do
-      # avoid hitting new user rate limit check
-      allow(user).to receive(:created_at).and_return(1.week.ago)
-      allow(RateLimitChecker).to receive(:new).and_return(rate_limit_checker)
-      allow(rate_limit_checker).to receive(:limit_by_action)
-        .with(:published_article_creation)
-        .and_return(true)
-    end
-
-    it "displays a rate limit warning", :flaky, :js do
-      visit new_path
-      expect(page).to have_css("body[data-loaded='true']")
-      fill_in "article_body_markdown", with: template
-      click_on "Save changes"
-      expect(page).to have_text("Rate limit reached")
     end
   end
 end
