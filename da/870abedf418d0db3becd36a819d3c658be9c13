@@ -1,0 +1,30 @@
+app/javascript/dashboard/__tests__/actions.test.js
+  s_fc49b824654e3f::t_4a0019c37141f2 189-196
+app/javascript/dashboard/menus.js
+  s_fc49b824654e3f::t_4a0019c37141f2 29,45
+app/views/articles/_single_story_legacy.html.erb
+  s_fc49b824654e3f::t_7cf39810ec15f7 102,156,244
+app/javascript/packs/initializers/__tests__/initializeDashboardSort.test.js
+  s_fc49b824654e3f::t_5405cec3aac37c 64-65,67-74,78-85
+  s_fc49b824654e3f::t_ef670b12348476 50-63,66,75,77
+  s_fc49b824654e3f::t_7cf39810ec15f7 76
+app/javascript/packs/initializers/initializeDashboardSort.js
+  s_fc49b824654e3f::t_5405cec3aac37c 1-3,6,8-9,11
+  s_fc49b824654e3f::t_ef670b12348476 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da870abedf418d0db3becd36a819d3c658be9c13",
+  "prompts": {},
+  "sessions": {
+    "s_fc49b824654e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ac6-6fd7-79f1-b0fc-b15d942b02f3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
