@@ -6,6 +6,11 @@ class CommentsController < ApplicationController
   # The permalink header only links to the parent comment and shows its title (Comment#path and
   # Comment#title), so skip its body_markdown and ~3KB TOASTed semantic_embedding vector.
   PARENT_HEADER_COMMENT_COLUMNS = %i[id user_id ancestry deleted hidden_by_commentable_user processed_html].freeze
+  HAS_DISCUSSION_LOCK = Arel.sql(
+    "EXISTS (SELECT 1 FROM discussion_locks WHERE discussion_locks.article_id = comments.commentable_id " \
+    "AND comments.commentable_type = 'Article')",
+    retryable: true,
+  ).as("has_discussion_lock")
 
   before_action :set_comment, only: %i[update destroy]
   before_action :set_cache_control_headers, only: [:index]
@@ -25,7 +30,7 @@ class CommentsController < ApplicationController
 
     # The permalink page never reads the root comment's ~3KB TOASTed semantic_embedding vector
     if params[:id_code].present?
-      @root_comment = Comment.select(Comment.column_names - Comments::Tree::UNRENDERED_COLUMNS)
+      @root_comment = Comment.select(*(Comment.column_names - Comments::Tree::UNRENDERED_COLUMNS), HAS_DISCUSSION_LOCK)
         .find(params[:id_code].to_i(26))
     end
     preload_root_article if @root_comment
@@ -44,7 +49,7 @@ class CommentsController < ApplicationController
       @commentable = @user.podcast_episodes.find_by(slug: params[:slug]) if @user.podcast_episodes
     else
       set_commentable
-      @discussion_lock = @commentable.discussion_lock if @commentable.is_a?(Article)
+      @discussion_lock = discussion_lock_for_index if @commentable.is_a?(Article)
       not_found unless comment_should_be_visible?
     end
 
@@ -370,6 +375,13 @@ class CommentsController < ApplicationController
     return unless @user.is_a?(Organization) && @article.organization_id == @user.id
 
     @article.association(:organization).target = @user
+  end
+
+  def discussion_lock_for_index
+    # Permalinks only need the reply-button flag. The full discussion also displays the lock reason.
+    return @root_comment[:has_discussion_lock] if @root_comment&.commentable == @commentable
+
+    @commentable.discussion_lock
   end
 
   def resolve_discussion_notices

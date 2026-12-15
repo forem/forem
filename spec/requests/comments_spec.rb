@@ -84,6 +84,29 @@ RSpec.describe "Comments" do
         .and(exclude("reading_list_document"))
     end
 
+    it "checks the lock in the permalink query and still renders the full discussion's reason", :aggregate_failures do
+      comment_path = comment.path
+      reply_button = %(data-testid="reply-button-#{comment.id}")
+      lock_queries = []
+      callback = lambda do |*, payload|
+        sql = payload[:sql]
+        lock_queries << sql if sql.include?("discussion_locks") && payload[:name] != "SCHEMA"
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get comment_path }
+      expect(response.body).to include(reply_button)
+
+      lock = create(:discussion_lock, article: article, locking_user: user)
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get comment_path }
+      expect(response.body).to include(comment.processed_html)
+      expect(response.body).not_to include(reply_button)
+      expect(lock_queries.size).to eq(2)
+      expect(lock_queries).to all(include('FROM "comments"'))
+
+      get "#{article.path}/comments"
+      expect(response.body).to include(lock.reason)
+    end
+
     it "loads the root comment and its replies without the semantic_embedding vector", :aggregate_failures do
       reply = create(:comment, commentable: article, parent: comment, user: user)
       comment_path = comment.path
