@@ -11,6 +11,10 @@
   font-size: 0.9rem;
 }
 .profile-studio [hidden] { display: none; }
+#profile-studio:empty {
+  min-block-size: 100vh;
+  min-block-size: 100svh;
+}
 .studio-layout {
   display: grid;
   grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr);

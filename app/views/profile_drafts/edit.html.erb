@@ -11,6 +11,7 @@
     <p role="status" class="crayons-notice crayons-notice--success"><%= flash[:notice] %></p>
   <% end %>
   <%= form_with url: profile_draft_path, method: :patch, local: true do %>
+    <noscript><%= t("views.profile_draft.javascript") %></noscript>
     <%= tag.div id: "profile-studio", data: { studio: {
           labels: t("views.profile_draft.editor"),
           name: current_user.name,
@@ -25,7 +26,6 @@
           badges: @draft.earned_badges.map { |badge| ["badge-#{badge.id}", badge.title, optimized_image_url(badge.badge_image_url, width: 160, random_fallback: false)] },
           draft: @draft.slice(:theme, :article_id, :milestone, :story, :stickers, :sections)
         } } %>
-    <noscript><%= t("views.profile_draft.javascript") %></noscript>
   <% end %>
 </div>
 <%= javascript_include_tag "profileStudio", defer: true %>
