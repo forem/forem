@@ -3,6 +3,7 @@ en:
   views:
     profile_draft:
       joined: "Joined %{community}"
+      joined_date: "%B %-d, %Y"
       conflict: "This draft changed in another tab. Review your edits and save again to replace it, or load the saved version."
       reload: "Load saved version"
       title: Profile studio

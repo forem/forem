@@ -11,14 +11,14 @@ class ProfileStudio
       posts = draft.eligible_posts
       recent = posts.order(published_at: :desc, id: :desc).limit(30).select(:id)
       posts.where(id: recent).or(posts.where(id: pinned_ids + [draft.article_id].compact))
-        .select(:id, :title, :path, :description, :reading_time, :cached_tag_list, :published_at)
+        .select(:id, :title, :path, :subforem_id, :description, :reading_time, :cached_tag_list, :published_at)
         .order(published_at: :desc, id: :desc).to_a
     end
   end
 
   def post_details
     articles.to_h do |post|
-      [post.id, { path: post.path, description: post.description.to_s.truncate(180),
+      [post.id, { path: post.url, description: post.description.to_s.truncate(180),
                   tags: post.cached_tag_list_array.first(4), minutes: post.reading_time }]
     end
   end
@@ -56,7 +56,8 @@ class ProfileStudio
       theme: starter_theme, cover: ProfileDraft::COVERS[user.id % ProfileDraft::COVERS.size],
       intro: user.profile&.summary.to_s.truncate(200), invitation: "",
       milestone: I18n.t("views.profile_draft.joined", community: Settings::Community.community_name),
-      story: I18n.l(user.created_at.to_date, format: :long), article_id: featured&.id,
+      story: I18n.l(user.created_at.to_date, format: I18n.t("views.profile_draft.joined_date")),
+      article_id: featured&.id,
       sections: sections, stickers: starter_stickers
     }
   end

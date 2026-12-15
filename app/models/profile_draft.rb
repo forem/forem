@@ -19,7 +19,7 @@ class ProfileDraft < ApplicationRecord
   validate :available_selections
 
   def eligible_posts
-    user.articles.published.full_posts.from_subforem.where(archived: false)
+    user.articles.published.full_posts.where(archived: false)
   end
 
   def revision

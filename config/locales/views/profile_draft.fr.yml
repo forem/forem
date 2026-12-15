@@ -3,6 +3,7 @@ fr:
   views:
     profile_draft:
       joined: "Inscription sur %{community}"
+      joined_date: "%-d %b %Y"
       conflict: "Ce brouillon a changé dans un autre onglet. Vérifiez vos modifications avant de remplacer la version enregistrée ou rechargez-la."
       reload: "Charger la version enregistrée"
       title: Atelier du profil

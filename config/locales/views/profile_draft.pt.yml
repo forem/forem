@@ -3,6 +3,7 @@ pt:
   views:
     profile_draft:
       joined: "Entrei em %{community}"
+      joined_date: "%-d de %b de %Y"
       conflict: "O rascunho mudou em outra aba. Confira suas edições antes de substituir a versão salva ou recarregue-a."
       reload: "Carregar a versão salva"
       title: Estúdio de perfil
