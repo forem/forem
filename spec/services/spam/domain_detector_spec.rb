@@ -54,6 +54,30 @@ RSpec.describe Spam::DomainDetector, type: :service do
         last_job = Spam::BlockDomainAndSuspendUsersWorker.jobs.last
         expect(last_job["args"]).to eq(["example.com"])
       end
+
+      it "does not count delegated UserModeration marks toward domain-wide suspension of bystanders",
+         :aggregate_failures do
+        bystander = create(:user, :trusted, email: "trusted@example.com")
+        bystander.update!(registered_at: 1.week.ago, created_at: 1.week.ago)
+        Note.create!(
+          noteable: spam_user3,
+          author: create(:user),
+          reason: Users::MarkAsSpam::DELEGATED_NOTE_REASON,
+          content: "Delegated mark",
+        )
+
+        expect { detector.check_and_block_domain! }.not_to change(Spam::BlockDomainAndSuspendUsersWorker.jobs, :size)
+        expect(bystander.reload.suspended?).to be(false)
+
+        Note.create!(
+          noteable: spam_user3,
+          author: create(:user, :admin),
+          reason: "Spam",
+          content: "Confirmed by admin",
+        )
+        expect { detector.check_and_block_domain! }
+          .to change { Spam::BlockDomainAndSuspendUsersWorker.jobs.size }.by(1)
+      end
     end
 
     context "when there are legitimate users with the same email" do

@@ -1,6 +1,7 @@
 module Users
   class MarkAsSpam
     RESTRICTED_ERROR = "User cannot be marked as spam".freeze
+    DELEGATED_NOTE_REASON = "delegated_spam".freeze
 
     Result = Struct.new(:user, :status, :error, :changed?, :restricted?, :reason, keyword_init: true)
 
@@ -35,12 +36,13 @@ module Users
       raise Pundit::NotAuthorizedError unless policy.mark_spam?
 
       restricted = !policy.unrestricted?
-      return protected_target_result if !policy.elevated? && protected_target?(@target_user)
+      elevated = policy.elevated?
+      return protected_target_result if !elevated && protected_target?(@target_user)
       return idempotent_result(restricted) if @target_user.spam?
 
       @actor.rate_limiter.consume!(:api_user_spam_marking) if rate_limit_required?(restricted)
 
-      apply_spam_standing!
+      apply_spam_standing!(elevated: elevated)
       Result.new(user: @target_user, status: :ok, changed?: true, restricted?: restricted)
     end
 
@@ -73,7 +75,7 @@ module Users
 
     def protected_target?(target)
       return true if target.id == @actor.id
-      return true if target.id == Settings::General.mascot_user_id
+      return true if configured_mascot_user_ids.include?(target.id)
       return true if target.any_admin? || target.super_moderator? || target.tech_admin? || target.creator?
       return true if target.support_admin? || target.has_trusted_role? || target.tag_moderator?
       return true if target.community_leader? || target.subforem_moderator?
@@ -82,11 +84,23 @@ module Users
       false
     end
 
-    def apply_spam_standing!
+    def configured_mascot_user_ids
+      ids = Settings::General.where(var: "mascot_user_id").filter_map do |setting|
+        setting.value.to_i if setting.value.present?
+      end
+      current_mascot = Settings::General.mascot_user_id
+      ids << current_mascot.to_i if current_mascot.present?
+      ids.uniq
+    end
+
+    def apply_spam_standing!(elevated:)
+      @target_user.skip_domain_detector_on_spam_role = !elevated
       @target_user.add_role(:spam)
       @target_user.profile&.touch
-      manager.create_note("Spam", @note)
+      manager.create_note(elevated ? "Spam" : DELEGATED_NOTE_REASON, @note)
       log_audit
+    ensure
+      @target_user.skip_domain_detector_on_spam_role = false
     end
 
     def enqueue_follow_up_jobs!(remove_privileges:)
@@ -94,7 +108,6 @@ module Users
       Notifications::RemoveBySpammerWorker.perform_async(@target_user.id)
       Users::ResolveSpamReportsWorker.perform_async(@target_user.id)
       Users::ConfirmFlagReactionsWorker.perform_async(@target_user.id)
-      @target_user.articles.published.find_each(&:async_score_calc)
       @target_user.comments.find_each(&:calculate_score)
     end
 

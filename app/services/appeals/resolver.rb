@@ -15,7 +15,7 @@ module Appeals
     AUTOMATIC_BLOCK_CATEGORY = "spam.automatic_block".freeze
     # Moderator::ManageActivityAndRoles records the role name as the note reason when a human
     # bans ("Suspended"/"Spam") or reinstates ("Good standing"/"Trusted") a user.
-    MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam Spammer].freeze
+    MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam Spammer delegated_spam].freeze
     MANUAL_CLEAR_NOTE_REASONS = ["Good standing", "Trusted"].freeze
 
     # Whether the appeal may be approved without a human. Only flags and restrictions the

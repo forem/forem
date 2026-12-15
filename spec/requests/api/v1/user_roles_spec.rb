@@ -309,7 +309,7 @@ RSpec.describe "Api::V1::UserRoles" do
         expect(response).to have_http_status(:no_content)
         expect(response.headers["Cache-Control"]).to include("no-store")
         expect(target_user.reload.spam?).to be true
-        expect(Note.last.reason).to eq("Spam")
+        expect(Note.last.reason).to eq(Users::MarkAsSpam::DELEGATED_NOTE_REASON)
         expect(Note.last.content).to eq("Exam-dump comment spam")
         expect_admin_api_audit_log("api_user_spam")
       end

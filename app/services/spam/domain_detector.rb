@@ -86,6 +86,9 @@ module Spam
       POPULAR_SHARED_DOMAINS.include?(@email_domain) || BlockedEmailDomain.exists?(domain: @email_domain)
     end
 
+    CONFIRMED_SPAM_NOTE_REASONS = %w[Spam Suspended Spammer automatic_spam automatic_suspend].freeze
+    private_constant :CONFIRMED_SPAM_NOTE_REASONS
+
     def spam_pattern_detected?
       # Users with this email domain
       same_domain_users = User.where("email LIKE ?", "%@#{@email_domain}")
@@ -96,15 +99,47 @@ module Spam
       # by a sequential scan of the whole users table.
       # Requirement 2: at least 3 users registered in the last 2 weeks are spam or suspended
       recent_users = same_domain_users.where("registered_at >= ?", two_weeks_ago)
-      recent_spam_or_suspended_count = recent_users
+      recent_flagged_ids = recent_users
         .joins(:roles)
         .where(roles: { name: %w[spam suspended] })
         .distinct
-        .count
-      return false if recent_spam_or_suspended_count < 3
+        .ids
+      return false if recent_flagged_ids.size < 3
+
+      confirmed_ids = recent_flagged_ids - delegated_only_spam_user_ids(recent_flagged_ids)
+      return false if confirmed_ids.size < 3
 
       # Requirement 1: we've never seen this domain before 2 weeks ago
       !same_domain_users.where("registered_at < ?", two_weeks_ago).exists?
+    end
+
+    # Delegated UserModeration marks do not independently authorize domain-wide
+    # suspensions unless an elevated reviewer or automatic spam pipeline also confirmed them.
+    def delegated_only_spam_user_ids(user_ids)
+      latest_delegated = Note.where(noteable_type: "User", noteable_id: user_ids, reason: "delegated_spam")
+        .group(:noteable_id)
+        .maximum(:created_at)
+      return [] if latest_delegated.empty?
+
+      delegated_ids = latest_delegated.keys
+      latest_confirmed_notes = Note.where(
+        noteable_type: "User",
+        noteable_id: delegated_ids,
+        reason: CONFIRMED_SPAM_NOTE_REASONS,
+      ).group(:noteable_id).maximum(:created_at)
+
+      delegated_ids.reject do |uid|
+        delegated_at = latest_delegated[uid]
+        confirmed_note_at = latest_confirmed_notes[uid]
+        (confirmed_note_at && confirmed_note_at >= delegated_at) ||
+          automatic_block_since?(uid, delegated_at)
+      end
+    end
+
+    def automatic_block_since?(user_id, since)
+      AuditLog.where(category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY)
+        .where("data @> ?", { target_user_id: user_id }.to_json)
+        .exists?(["created_at >= ?", since])
     end
 
     # NOTE: Heavy work moved to Spam::BlockDomainAndSuspendUsersWorker

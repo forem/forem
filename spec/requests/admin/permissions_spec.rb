@@ -468,7 +468,9 @@ RSpec.describe "/admin/permissions" do
 
   describe "protected resource admin roles" do
     let(:target_user) { create(:user) }
-    let(:protected_resources) { [OrganizationPageManagement, OrganizationDirectory, SpamReport, AudienceSegment] }
+    let(:protected_resources) do
+      [OrganizationPageManagement, OrganizationDirectory, SpamReport, AudienceSegment, UserModeration]
+    end
     let(:representative_resource) { OrganizationPageManagement }
 
     def protected_role(user, resource)
