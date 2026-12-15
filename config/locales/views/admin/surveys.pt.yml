@@ -3,8 +3,10 @@ pt:
     surveys:
       draft:
         conflict: "Esta pesquisa já foi lançada. Suas alterações não foram salvas."
+        create_conflict: "Os rascunhos de pesquisa estão desativados no momento. Sua pesquisa não foi criada."
         recover: "Copie as alterações abaixo antes de fechar esta aba."
         open_live: "Editar a pesquisa publicada em uma nova aba"
+        open_new: "Abrir um novo formulário de pesquisa em uma nova aba"
         label: Rascunho
         launch: "Lançar pesquisa"
         save: "Salvar rascunho"

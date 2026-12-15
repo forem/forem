@@ -1,7 +1,9 @@
 <div data-controller="admin-surveys" data-action="input->admin-surveys#updateEmailSummary submit->admin-surveys#normalizeCounts">
   <%= form_for [:admin, @survey], html: { class: "flex flex-col gap-6" } do |f| %>
-    <% if @survey.persisted? && @survey.draft? && survey_access.full_access? %>
+    <% if @survey.draft? && survey_access.full_access? %>
       <%= hidden_field_tag :editing_draft, "1" %>
+    <% end %>
+    <% if @survey.persisted? && @survey.draft? && survey_access.full_access? %>
       <div class="crayons-notice crayons-notice--info border-1 border-solid border-accent-brand flex flex-wrap items-center justify-between gap-4">
         <div>
           <strong class="fs-l"><%= t("admin.surveys.draft.status") %></strong>

@@ -3,8 +3,10 @@ fr:
     surveys:
       draft:
         conflict: "Ce sondage a déjà été lancé. Vos modifications n’ont pas été enregistrées."
+        create_conflict: "Les brouillons de sondage sont actuellement désactivés. Votre sondage n’a pas été créé."
         recover: "Copiez vos modifications ci-dessous avant de fermer cet onglet."
         open_live: "Modifier le sondage publié dans un nouvel onglet"
+        open_new: "Ouvrir un nouveau formulaire de sondage dans un nouvel onglet"
         label: Brouillon
         launch: "Lancer le sondage"
         save: "Enregistrer le brouillon"

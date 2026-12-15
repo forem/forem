@@ -3,8 +3,10 @@ en:
     surveys:
       draft:
         conflict: "This survey already launched. Your changes were not saved."
+        create_conflict: "Survey drafts are currently disabled. Your survey was not created."
         recover: "Copy your edits below before you close this tab."
         open_live: "Edit the live survey in a new tab"
+        open_new: "Open a new survey form in a new tab"
         label: Draft
         launch: "Launch Survey"
         save: "Save Draft"

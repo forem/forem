@@ -76,6 +76,38 @@ RSpec.describe "Admin::Surveys", type: :request do
       expect(survey.reload).to have_attributes(active: true, title: "Live", daily_email_distributions: 0)
     end
 
+    it "rejects a new draft submission if survey_drafts is disabled before POST", :aggregate_failures do
+      get new_admin_survey_path
+      marker = Nokogiri::HTML(response.body).at_css('input[name="editing_draft"]')["value"]
+      FeatureFlag.disable(:survey_drafts)
+
+      expect do
+        post admin_surveys_path, params: {
+          editing_draft: marker, survey: { title: "Draft Only", daily_email_distributions: 250 }
+        }
+      end.not_to change(Survey, :count)
+
+      expect(response).to have_http_status(:conflict)
+      page = Nokogiri::HTML(response.body)
+      edits = JSON.parse(page.at_css("textarea#unsaved_edits[readonly]").text)
+      expect(edits).to include("title" => "Draft Only", "daily_email_distributions" => "250")
+      expect(page.at_css("a[href='#{new_admin_survey_path}'][target='_blank']")).to be_present
+      expect(response.headers.fetch("Cache-Control")).to include("no-store")
+    end
+
+    it "maps a cleared target_response_count to zero so launch succeeds with email off" do
+      survey.update!(daily_email_distributions: 0, target_response_count: 100, target_completion_date: 30.days.from_now)
+
+      patch admin_survey_path(survey), params: {
+        survey: { daily_email_distributions: "0", target_response_count: "", active: "1" }
+      }
+
+      expect(response).to redirect_to(admin_surveys_path)
+      expect(survey.reload).to have_attributes(
+        draft: false, active: true, target_response_count: 0, daily_email_distributions: 0,
+      )
+    end
+
     it "links to launch from preview and results" do
       [preview_admin_survey_path(survey), admin_survey_path(survey)].each do |path|
         get path
