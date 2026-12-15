@@ -1,0 +1,24 @@
+app/javascript/utilities/__tests__/initScrolling.test.js
+  s_fc49b824654e3f::t_8b5dd657a64528 1
+  s_fc49b824654e3f::t_ce43510ae29c10 6-9,19-23,30-31,62-69,81-94,96-108,110-119,123-126,128,132-135,140-142,147-148,153-157,159-161,167-170,175-181
+  s_fc49b824654e3f::t_6f0c346910d23a 2-5,10-18,24-29,32-61,70-80,95,109,120-122,127,129-131,136-139,143-146,149-152,158,162-166,171-174,182-189
+app/assets/javascripts/initializers/initScrolling.js
+  s_fc49b824654e3f::t_37bad4f550c63f 1,6
+  s_fc49b824654e3f::t_506a8339bb7953 3,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4c3a9c0dcbfc01bd9c49a0d83c5339c58b4039e9",
+  "prompts": {},
+  "sessions": {
+    "s_fc49b824654e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ac6-6fd7-79f1-b0fc-b15d942b02f3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
