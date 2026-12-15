@@ -84,6 +84,7 @@ pt:
           "Resource Admin: OrganizationDirectory": "Administração do diretório de organizações"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
           "Resource Admin: SpamReport": "Administração de denúncias de spam"
+          "Resource Admin: UserModeration": "Administração de moderação de usuários"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"

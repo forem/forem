@@ -67,4 +67,31 @@ RSpec.describe "Spam Toggling for User", type: :request do
       end
     end
   end
+
+  context "with restricted UserModeration mark_spam grant" do
+    let!(:restricted_mod) { create(:user) }
+
+    before do
+      restricted_mod.add_role(:single_resource_admin, UserModeration)
+      SubPermissions.update_grant(
+        user: restricted_mod,
+        resource_type: "UserModeration",
+        sub_permissions: SubPermissions.build(allow: ["mark_spam"]),
+      )
+      sign_in restricted_mod
+    end
+
+    it "allows PUT /users/:id/spam for ordinary users, refuses admins, and denies DELETE", :aggregate_failures do
+      put spam_user_path(user)
+      expect(response).to have_http_status(:no_content)
+      expect(user.reload).to be_spam
+
+      put spam_user_path(admin)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(admin.reload).not_to be_spam
+
+      expect { delete spam_user_path(spam_user) }.to raise_error(Pundit::NotAuthorizedError)
+      expect(spam_user.reload).to be_spam
+    end
+  end
 end

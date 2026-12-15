@@ -518,6 +518,7 @@ fr:
           "Resource Admin: OrganizationDirectory": "Administration de l’annuaire des organisations"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
           "Resource Admin: SpamReport": "Administration des signalements de spam"
+          "Resource Admin: UserModeration": "Administration de la modération des utilisateurs"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"

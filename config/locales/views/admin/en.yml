@@ -527,6 +527,7 @@ en:
           "Resource Admin: OrganizationDirectory": "Organization Directory Admin"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
           "Resource Admin: SpamReport": "Spam Report Admin"
+          "Resource Admin: UserModeration": "User Moderation Admin"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"

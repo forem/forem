@@ -259,4 +259,99 @@ RSpec.describe "Api::V1::UserRoles" do
       expect(target_user.base_subscriber?).to be true
     end
   end
+
+  describe "UserModeration mark_spam sub-permission" do
+    before { Audit::Subscribe.listen listener }
+    after { Audit::Subscribe.forget listener }
+
+    context "with 6-tier caller matrix for PUT /api/users/:id/spam" do
+      let(:target_user) { create(:user, with_profile: true) }
+      let(:second_target_user) { create(:user, with_profile: true) }
+      let(:super_admin_target_user) { create(:user, with_profile: true) }
+      let(:matrix_resource_class) { UserModeration }
+      let(:matrix_clause) { "mark_spam" }
+      let(:matrix_headers) { headers }
+      let(:matrix_success_status) { :no_content }
+      let(:matrix_replay_status) { :no_content }
+      let(:matrix_replay_compare_body) { false }
+      let(:matrix_audit_slug) { "api_user_spam" }
+      let(:matrix_rate_limit_setting) { :api_user_spam_marking }
+      let(:matrix_valid_payload) { { id: target_user.id } }
+      let(:matrix_second_valid_payload) { { id: second_target_user.id } }
+      let(:matrix_tier6_super_admin_payload) { { id: super_admin_target_user.id } }
+      let(:perform_matrix_request) do
+        lambda do |payload:, headers:|
+          put api_user_add_role_path(payload[:id], "spam"), headers: headers
+        end
+      end
+
+      it_behaves_like "a 6-tier sub-permission caller matrix"
+    end
+
+    context "when caller has restricted UserModeration mark_spam grant" do
+      let(:target_user) { create(:user, with_profile: true) }
+
+      before do
+        api_secret.user.add_role(:single_resource_admin, UserModeration)
+        SubPermissions.update_grant(
+          user: api_secret.user,
+          resource_type: "UserModeration",
+          sub_permissions: SubPermissions.build(allow: ["mark_spam"]),
+        )
+      end
+
+      it "records a custom note and cache-control no-store when marking an ordinary user as spam",
+         :aggregate_failures do
+        put api_user_add_role_path(target_user, "spam"),
+            params: { note: "Exam-dump comment spam" },
+            headers: auth_headers
+
+        expect(response).to have_http_status(:no_content)
+        expect(response.headers["Cache-Control"]).to include("no-store")
+        expect(target_user.reload.spam?).to be true
+        expect(Note.last.reason).to eq("Spam")
+        expect(Note.last.content).to eq("Exam-dump comment spam")
+        expect_admin_api_audit_log("api_user_spam")
+      end
+
+      it "refuses protected targets with 422 without changing roles or writing audit logs", :aggregate_failures do
+        admin_target = create(:user, :admin, with_profile: true)
+        trusted_target = create(:user, :trusted, with_profile: true)
+
+        [api_secret.user, admin_target, trusted_target].each do |protected_target|
+          expect do
+            put api_user_add_role_path(protected_target, "spam"), headers: auth_headers
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(response.parsed_body).to eq(
+              "error" => Users::MarkAsSpam::RESTRICTED_ERROR,
+              "status" => 422,
+            )
+            expect(protected_target.reload.spam?).to be false
+          end.to not_change(AuditLog, :count).and not_change(Note, :count)
+        end
+      end
+
+      it "blocks DELETE /api/users/:id/spam and all other user role endpoints", :aggregate_failures do
+        target_user.add_role(:spam)
+        delete api_user_remove_role_path(target_user, "spam"), headers: auth_headers
+        expect(response).to have_http_status(:unauthorized)
+        expect(target_user.reload.spam?).to be true
+
+        %w[suspended limited trusted base_subscriber].each do |role|
+          put api_user_add_role_path(target_user, role), headers: auth_headers
+          expect(response).to have_http_status(:unauthorized)
+        end
+      end
+
+      it "does not grant access to admin member management" do
+        sign_in api_secret.user
+        expect { get admin_users_path }.to raise_error(Pundit::NotAuthorizedError)
+      end
+    end
+
+    it "returns 401 before looking up nonexistent user IDs for unauthorized callers" do
+      put api_user_add_role_path(999_999_999, "spam"), headers: auth_headers
+      expect(response).to have_http_status(:unauthorized)
+    end
+  end
 end

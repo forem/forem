@@ -348,6 +348,7 @@ fr:
         organization_page_management: Sélectionnez les actions autorisées pour toute organisation. Un accès restreint ne permet pas de modifier les pages.
         organization_directory: Sélectionnez les champs que cet utilisateur peut modifier pour toute organisation.
         spam_report: Aucune action sans autorisation sélectionnée.
+        user_moderation: Un accès restreint ne permet pas d’accéder à la gestion des membres, de retirer des rôles, de suspendre ou de bannir des comptes. Seules les actions cochées sont autorisées et les comptes du personnel ou de confiance sont protégés.
         feedback_message: Un accès restreint ne permet pas de parcourir les files de modération, d’envoyer des e-mails ou d’ajouter des notes. Seules les actions cochées sont autorisées.
         flag_appeal: Un accès restreint ne permet pas de parcourir la file des recours. Seules les actions cochées sont autorisées et les approbations automatisées ne peuvent jamais annuler une sanction d’un modérateur humain.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
@@ -368,6 +369,8 @@ fr:
           update_featured: Mettre une organisation en avant ou retirer sa mise en avant.
         spam_report:
           submit: Signaler un profil ou un article sans pouvoir consulter ni traiter les signalements.
+        user_moderation:
+          mark_spam: Attribuer le rôle réversible Spam aux comptes ordinaires sans accéder à la gestion des membres, retirer des rôles, suspendre ou bannir des comptes.
         feedback_message:
           resolve: Marquer les signalements d’abus comme Résolus ou Invalides sans parcourir les files ni envoyer d’e-mails.
         flag_appeal:
@@ -395,6 +398,8 @@ fr:
           update_featured: Modifier la mise en avant
         spam_report:
           submit: soumettre des signalements de spam
+        user_moderation:
+          mark_spam: marquer des utilisateurs comme spam
         feedback_message:
           resolve: résoudre les signalements d’abus
         flag_appeal:

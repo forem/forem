@@ -36,7 +36,8 @@ module SubPermissions
     "FeedbackMessage" => %w[resolve].freeze,
     "FlagAppeal" => %w[reject approve].freeze,
     "Survey" => %w[manage_own_drafts].freeze,
-    "SpamReport" => %w[submit].freeze
+    "SpamReport" => %w[submit].freeze,
+    "UserModeration" => %w[mark_spam].freeze
   }.freeze
 
   Result = Struct.new(:success?, :errors, keyword_init: true)

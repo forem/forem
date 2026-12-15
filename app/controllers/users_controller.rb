@@ -297,7 +297,11 @@ class UsersController < ApplicationController
   end
 
   def toggle_spam
-    authorize @current_user
+    if request.put?
+      authorize(:user_moderation, :mark_spam?)
+    else
+      authorize @current_user
+    end
 
     @target_user = User.find_by(id: params[:id])
     error_not_found and return unless @target_user
@@ -305,13 +309,22 @@ class UsersController < ApplicationController
     begin
       case request.method_symbol
       when :put
-        manager = Moderator::ManageActivityAndRoles.new(admin: @current_user, user: @target_user, user_params: {})
-        manager.handle_user_status("Spam", "Mark as Spam from user profile")
-        Audit::Logger.log(:moderator, @current_user, {
-                            "action" => "add_spam_role_to_user",
-                            "controller" => params[:controller],
-                            "target_user_id" => @target_user.id
-                          })
+        result = Users::MarkAsSpam.call(
+          actor: @current_user,
+          target_user: @target_user,
+          note: "Mark as Spam from user profile",
+          audit_channel: :moderator,
+          audit_payload: {
+            "action" => "add_spam_role_to_user",
+            "controller" => params[:controller],
+            "target_user_id" => @target_user.id
+          },
+          enforce_rate_limit: :restricted,
+        )
+        if result.status == :unprocessable_entity
+          render json: { error: result.error, status: 422 }, status: :unprocessable_entity
+          return
+        end
       when :delete
         manager = Moderator::ManageActivityAndRoles.new(admin: @current_user, user: @target_user, user_params: {})
         manager.handle_user_status("Good standing", "Set in good standing from user profile")
@@ -324,6 +337,8 @@ class UsersController < ApplicationController
         render json, status: :method_not_allowed
       end
       head :no_content
+    rescue Pundit::NotAuthorizedError, RateLimitChecker::LimitReached
+      raise
     rescue StandardError => e
       Rails.logger.error("Failed to toggle spam status for user #{params[:id]}: #{e.message}")
       respond_to do |format|
