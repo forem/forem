@@ -37,14 +37,14 @@ fr:
       profile_fields:
         bio:
           label: Bio
-          placeholder: A short bio...
-        display_email_on_profile: Display email on profile
+          placeholder: Une courte biographie…
+        display_email_on_profile: Afficher mon adresse e-mail sur mon profil
         location:
-          label: Location
-          placeholder: Halifax, Nova Scotia
+          label: Localisation
+          placeholder: Halifax, Nouvelle-Écosse
         website:
-          label: Website URL
-          placeholder: https://yoursite.com
+          label: URL du site web
+          placeholder: https://votresite.com
         education: Education
         currently learning: Currently learning
         currently hacking on: Currently hacking on

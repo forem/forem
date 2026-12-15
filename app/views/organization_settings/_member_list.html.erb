@@ -1,0 +1,43 @@
+<div data-member-list="<%= @organization.id %>">
+  <% pending, active = @memberships.partition(&:pending?) %>
+  <% { active_members: active, pending_members: pending }.each do |group, memberships| %>
+    <% next if memberships.empty? %>
+    <h3><%= t("views.settings.org.admin.#{group}") %></h3>
+    <% memberships.each do |membership| %>
+      <% member = membership.user %>
+      <div class="settings-row settings-member">
+        <div class="flex-1">
+          <%= link_to member.name, member.path, class: "fw-medium" %>
+          <% if member == current_user %>
+            <span class="c-indicator"><%= t("views.settings.org.admin.you") %></span>
+          <% end %>
+          <% if membership.type_of_user == "admin" || membership.pending? %>
+            <span class="c-indicator"><%= t("views.settings.org.admin.#{membership.type_of_user}") %></span>
+          <% end %>
+          <p class="fs-s color-base-60">@<%= member.username %></p>
+        </div>
+        <div class="settings-actions">
+          <% organization_member_actions(membership).each do |action, path| %>
+            <% message = t("views.settings.org.admin.#{action == :cancel_invite ? :remove : action}.confirm", user: member.name) %>
+            <%= form_tag path, onsubmit: "return confirm('#{j message}');" do %>
+              <%= hidden_field_tag "user_id", member.id, id: nil %>
+              <%= hidden_field_tag "organization_id", @organization.id, id: nil %>
+              <button class="crayons-btn crayons-btn--secondary crayons-btn--s" title="<%= t("views.settings.org.admin.#{action}.title") %>" type="submit">
+                <%= t("views.settings.org.admin.#{action}.text") %>
+              </button>
+            <% end %>
+          <% end %>
+        </div>
+      </div>
+    <% end %>
+  <% end %>
+  <% if @memberships.total_pages > 1 %>
+    <nav class="settings-actions" aria-label="<%= t("views.settings.org.admin.members") %>">
+      <% { previous: @memberships.prev_page, next: @memberships.next_page }.each do |direction, page| %>
+        <% next unless page %>
+        <%= link_to t("views.settings.navigation.#{direction}"), organization_settings_path(@organization.slug_in_database, page: page, anchor: "section-members"),
+                    class: "crayons-btn crayons-btn--secondary crayons-btn--s", data: { members_page: true, no_instant: true } %>
+      <% end %>
+    </nav>
+  <% end %>
+</div>

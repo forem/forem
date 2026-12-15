@@ -2,9 +2,28 @@
 en:
   views:
     settings:
+      navigation:
+        prompt: "Search settings"
+        search: "Search settings"
+        section: "Settings section"
+        empty: "No settings found"
+        unsaved: "Unsaved changes"
+        loading: "Loading members…"
+        load_error: "Couldn’t load members."
+        retry: "Try again"
+        previous: "Previous members"
+        next: "Next members"
+        sign_up: "Sign Up"
       meta:
         title: Settings
       account:
+        connections: "Connected accounts"
+        subscription: "Subscription"
+        manage: "Manage subscription and billing"
+        cancel_subscription: "Cancel subscription"
+        verify: "Enter “pleasecancelmyplusplus” to confirm"
+        placeholder: "Confirmation phrase"
+        delete_subscription: "Delete subscription"
         connect: Connect %{provider} Account
         reconnect: Reconnect %{provider} Account
         emails: Account emails
@@ -128,6 +147,14 @@ en:
           one: '1 error prohibited your profile from being saved:'
           other: "%{count} errors prohibited your profile from being saved:"
       extensions:
+        rss:
+          heading: "RSS feeds"
+          description: "Manage imports from your dashboard."
+          manage: "Manage my RSS feeds"
+        preferences:
+          heading: "Content preferences"
+          description: "What would you like to see more or less of on %{community}?"
+          label: "Content preferences (plain text)"
         rss_moved_html: 'RSS feed settings have moved! Manage your feeds on the <a href="%{link}" class="crayons-link">Feed Imports dashboard</a>.'
         api:
           heading: "%{community} API Keys"
@@ -144,6 +171,10 @@ en:
             submit: Generate API Key
           revoke: Revoke
         comment:
+          body: "Comment body (Markdown)"
+          type: "Template type"
+          personal: "Personal"
+          trusted_user: "Trusted User"
           heading: Comment templates
           desc_html: Create and save <strong>comment templates</strong> that you can reuse.
           add: Add new comment template
@@ -157,6 +188,15 @@ en:
           saved: Saved templates
           trusted: Trusted user templates
         github:
+          repositories:
+            loading: "Loading GitHub repositories"
+            empty: "No public repositories found."
+            error: "Couldn’t load GitHub repositories."
+            retry: "Try again"
+            select: "Select"
+            remove: "Remove"
+            fork: "fork"
+            save_error: "Couldn’t save this change. Try again."
           heading: GitHub
           desc1: Pin your GitHub repositories to your profile.
           desc2: Repositories will disappear from your profile if you remove the OAuth association with GitHub.
@@ -165,8 +205,8 @@ en:
       cancel_email_change_confirm: "Cancel the pending change to %{email}? Your current email stays the same."
       for_html: Settings for %{name}
       group:
-        user: User
-        Basic: Basic
+        user: User details
+        Basic: About you
         Branding: Branding
         Coding: Coding
         Work: Work
@@ -302,13 +342,7 @@ en:
         divider: OR
       password:
         heading: Set new password
-        desc_html: |-
-          If your account was created using social account authentication, you may prefer to add an email
-          log in. If you signed up with a social media account, <a href="%{path}">
-          please reset the password</a> for your primary email address (%{email}) in
-          order to enable this. Please note that email login is in addition to social login rather than
-          a replacement for it, so your authenticated social account will continue to be linked to your
-          account.
+        desc_html: 'If you signed up with a social account, <a href="%{path}">reset your password</a> to sign in with %{email} as well. Your social account will stay connected.'
         current: Current password
         confirm: Confirm new password
         new: Password

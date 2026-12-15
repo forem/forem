@@ -1,17 +1,5 @@
 <%= render "shared/webcomponents_loader_script" %>
-<% title "#{@organization.name} -#{t("views.organizations.settings_link")}" %>
-
-<% if flash[:settings_notice] %>
-  <div class="crayons-banner" aria-live="polite">
-    <%= flash[:settings_notice] %>
-  </div>
-<% end %>
-
-<% if flash[:error].present? %>
-  <div class="crayons-banner crayons-banner--error" role="alert">
-    <%= flash[:error] %>
-  </div>
-<% end %>
+<% title "#{@organization.name} · #{t('views.organizations.settings_link')}" %>
 
 <% if @organization.errors.any? %>
   <div class="crayons-banner crayons-banner--error" role="alert">
@@ -32,149 +20,31 @@
   </div>
 <% end %>
 
-<style>
-  .org-settings-layout {
-    display: grid;
-    grid-template-columns: 200px minmax(0, 1fr);
-    gap: var(--su-6);
-    align-items: start;
-    min-width: 0;
-  }
-  .org-settings-sidebar {
-    position: sticky;
-    top: calc(var(--header-height, 56px) + var(--su-4));
-  }
-  .org-settings-sidebar nav a {
-    display: block;
-    padding: var(--su-2) var(--su-3);
-    border-radius: var(--radius);
-    font-size: var(--fs-s);
-    color: var(--base-70);
-    text-decoration: none;
-    border-left: 2px solid transparent;
-    transition: color 0.15s, border-color 0.15s, background 0.15s;
-  }
-  .org-settings-sidebar nav a:hover {
-    color: var(--base-100);
-    background: var(--base-10);
-  }
-  .org-settings-sidebar nav a.active {
-    color: var(--accent-brand);
-    border-left-color: var(--accent-brand);
-    font-weight: var(--fw-medium);
-  }
-  .org-settings-layout .grid,
-  .org-settings-layout .grid > * {
-    min-width: 0;
-  }
-  
-  /* Allow liquid row tags to gracefully wrap inside the squeezed preview context */
-  .org-settings-layout .crayons-article-form__body .ltag-row {
-    flex-wrap: wrap;
-  }
-  .org-settings-layout .crayons-article-form__body .ltag-row > * {
-    min-width: min(100%, 200px);
-  }
-
-  #section-profile,
-  #section-social,
-  #section-pages-list,
-  #section-directory-listing,
-  #section-header-cta,
-  #section-sidebar-cta,
-  #section-members,
-  #section-verification,
-  #section-invitations,
-  #section-danger {
-    overflow-x: hidden;
-  }
-  @media (max-width: 768px) {
-    .org-settings-layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .org-settings-sidebar {
-      position: static;
-      border-bottom: 1px solid var(--base-20);
-      padding-bottom: var(--su-4);
-    }
-    .org-settings-sidebar nav {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--su-1);
-    }
-    .org-settings-sidebar nav a {
-      border-left: none;
-      border-bottom: 2px solid transparent;
-    }
-    .org-settings-sidebar nav a.active {
-      border-left-color: transparent;
-      border-bottom-color: var(--accent-brand);
-    }
-  }
-</style>
-
-<div class="crayons-layout crayons-layout--limited-l pt-7">
-  <div class="mb-4">
-    <h1 class="crayons-title"><%= @organization.name %></h1>
-  </div>
-
-  <div class="org-settings-layout">
-    <%# ── Sidebar Navigation ── %>
-    <aside class="org-settings-sidebar">
-      <nav id="org-settings-nav">
-        <a href="#section-profile"><%= t("views.settings.org.admin.details") %></a>
-        <a href="#section-social"><%= t("views.organization_settings.social_links.heading") %></a>
-        <% if FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) %>
-          <a href="#section-pages-list"><%= t("views.organization_settings.pages.heading") %></a>
-          <a href="#section-directory-listing"><%= t("directory.settings") %></a>
-        <% end %>
-        <a href="#section-header-cta"><%= t("views.organization_settings.header_cta.heading") %></a>
-        <a href="#section-sidebar-cta"><%= t("views.settings.org.admin.cta") %></a>
-        <a href="#section-members"><%= t("views.settings.org.admin.members") %></a>
-        <% if FeatureFlag.enabled?(:org_verification, FeatureFlag::Actor[@organization]) %>
-          <a href="#section-verification"><%= t("views.organization_settings.verification.heading") %></a>
-        <% end %>
-        <a href="#section-invitations"><%= t("views.organization_settings.sidebar.invitations") %></a>
-        <a href="#section-danger"><%= t("views.settings.danger") %></a>
-      </nav>
-      <% if FeatureFlag.enabled?(:org_lead_forms, FeatureFlag::Actor[@organization]) %>
-        <a href="<%= organization_lead_forms_path(@organization.slug) %>" class="mt-4 crayons-link fw-medium fs-s flex items-center gap-1">
-          <%= t("views.organization_settings.lead_forms.sidebar_link") %> &rarr;
-        </a>
-      <% end %>
-      <div class="grid gap-2 mt-4 pt-4" style="border-top: 1px solid var(--base-20); position: sticky; bottom: 1rem;">
-        <button type="submit" form="org-settings-form" class="crayons-btn"><%= t("views.organization_settings.page.save") %></button>
-        <a href="/<%= @organization.slug %>" class="crayons-btn crayons-btn--secondary">
-          <%= crayons_icon_tag("external-link", class: "mr-1 shrink-0") %> View page
-        </a>
-      </div>
-    </aside>
-
-    <%# ── Main Content ── %>
-    <div class="grid gap-6">
-
-      <%= form_for @organization, url: organization_settings_path(@organization.slug), method: :patch, html: { id: "org-settings-form", class: "grid gap-6", multipart: true } do |f| %>
+<%= render layout: "organization_settings/layout", locals: { heading: @organization.name, current: "profile" } do %>
+  <%# Invalid edits can change the in-memory slug. Keep actions on the saved organization. %>
+  <% slug = @organization.slug_in_database %>
+  <%= form_for @organization, url: organization_settings_path(slug), method: :patch, html: { id: "org-settings-form", class: "sticky-footer-form", multipart: true } do |f| %>
 
       <%# ── Profile details ── %>
-      <div id="section-profile" class="crayons-card crayons-card--content-rows">
+      <div id="section-profile" class="crayons-card crayons-card--content-rows settings-fields">
         <h2><%= t("views.settings.org.admin.details") %></h2>
 
-          <div class="crayons-field">
+          <div class="crayons-field settings-half">
             <%= f.label :name, class: "crayons-field__label" %>
             <%= f.text_field :name, maxlength: 50, class: "crayons-textfield", placeholder: "Acme Inc." %>
           </div>
-          <div class="crayons-field">
+          <div class="crayons-field settings-half">
             <%= f.label :slug, class: "crayons-field__label" %>
             <%= f.text_field :slug, maxlength: 30, minlength: 2, class: "crayons-textfield" %>
             <p class="crayons-field__description"><%= t("views.settings.org.admin.form.slug", slug: app_url(@organization.slug)) %></p>
           </div>
 
-          <div class="crayons-field">
-            <%= f.label :profile_image, "Profile image *", class: "crayons-field__label" %>
+          <div class="crayons-field<%= " settings-half" if FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) %>">
+            <%= f.label :profile_image, "#{t('helpers.label.user.profile_image')} *", class: "crayons-field__label" %>
             <div class="flex items-center">
               <span class="crayons-logo crayons-logo--xl mr-2">
                 <% if @organization.profile_image_url.present? %>
-                  <img alt="<%= @organization.name %> profile image" src="<%= optimized_image_url(@organization.profile_image_url, width: 50) %>" class="crayons-logo__image" />
+                  <img alt="" src="<%= optimized_image_url(@organization.profile_image_url, width: 50) %>" class="crayons-logo__image" />
                 <% end %>
               </span>
               <%= f.file_field :profile_image, accept: "image/*", class: "crayons-card crayons-card--secondary p-3 flex items-center flex-1 w-100" %>
@@ -182,7 +52,7 @@
           </div>
 
           <% if FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) %>
-            <div class="crayons-field">
+            <div class="crayons-field settings-half">
               <%= f.label :cover_image, t("views.organization_settings.page.cover_image"), class: "crayons-field__label" %>
               <% if @organization.cover_image_url.present? %>
                 <div class="mb-2">
@@ -198,11 +68,11 @@
             </div>
           <% end %>
 
-          <div class="crayons-field">
-            <%= f.label :url, "Website url", class: "crayons-field__label" %>
+          <div class="crayons-field settings-half">
+            <%= f.label :url, t("views.users.profile_fields.website.label"), class: "crayons-field__label" %>
             <%= f.url_field :url, maxlength: 128, placeholder: "https://yoursite.com", class: "crayons-textfield" %>
           </div>
-          <div class="crayons-field">
+          <div class="crayons-field settings-half">
             <%= f.label :tag_line, class: "crayons-field__label" %>
             <%= f.text_field :tag_line, maxlength: 60, class: "crayons-textfield" %>
             <p class="crayons-field__description"><%= t("views.settings.org.admin.form.tag_line") %></p>
@@ -215,17 +85,17 @@
 
           <%= render partial: "shared/logo_design", locals: { f: f, account: @organization } %>
 
-          <div class="crayons-field">
+          <div class="crayons-field settings-half">
             <%= f.label :location, class: "crayons-field__label" %>
             <%= f.text_field :location, maxlength: 64, class: "crayons-textfield" %>
             <p class="crayons-field__description"><%= t("views.settings.org.admin.form.location") %></p>
           </div>
-          <div class="crayons-field">
+          <div class="crayons-field settings-half">
             <%= f.label :email, class: "crayons-field__label" %>
             <%= f.text_field :email, maxlength: 64, class: "crayons-textfield" %>
             <p class="crayons-field__description"><%= t("views.settings.org.admin.form.email") %></p>
           </div>
-          <div class="crayons-field">
+          <div class="crayons-field settings-half">
             <%= f.label :company_size, class: "crayons-field__label" %>
             <%= f.text_field :company_size, maxlength: 7, class: "crayons-textfield" %>
             <p class="crayons-field__description"><%= t("views.settings.org.admin.form.company_size") %></p>
@@ -243,7 +113,6 @@
       </div>
 
       <%# ── Social Links ── %>
-      <style>.org-social-link--active { border-left: 3px solid var(--accent-brand); }</style>
       <div id="section-social" class="crayons-card crayons-card--content-rows">
         <header>
           <h2 class="mb-2"><%= t("views.organization_settings.social_links.heading") %></h2>
@@ -263,23 +132,23 @@
                { key: :mastodon, icon: "mastodon", placeholder: "https://mastodon.social/@yourhandle", label: "Mastodon" },
              ] %>
 
-          <div class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));">
+          <div class="settings-social grid gap-3">
             <% social_platforms.each do |platform| %>
-              <% has_value = platform[:field] ? @organization.send(platform[:field]).present? : @organization.social_link(platform[:key]).present? %>
-              <div class="crayons-card crayons-card--secondary p-3 flex items-center gap-3<%= ' org-social-link--active' if has_value %>">
-                <span class="shrink-0<%= has_value ? ' color-accent-brand' : ' color-base-60' %>" style="width: 24px; height: 24px;">
+              <% has_value = platform[:field] ? @organization.public_send(platform[:field]).present? : @organization.social_link(platform[:key]).present? %>
+              <div class="crayons-card crayons-card--secondary p-3 flex items-center gap-3<%= " org-social-link--active" if has_value %>">
+                <span class="shrink-0<%= has_value ? " color-accent-brand" : " color-base-60" %>" style="width: 24px; height: 24px;">
                   <%= crayons_icon_tag(platform[:icon], title: platform[:label]) %>
                 </span>
                 <div class="flex-1">
                   <% if platform[:field] %>
                     <%= f.text_field platform[:field],
-                        placeholder: platform[:placeholder],
-                        maxlength: 50,
-                        class: "crayons-textfield crayons-textfield--ghost fs-s p-1",
-                        title: platform[:label],
-                        "aria-label": platform[:label] %>
+                                     placeholder: platform[:placeholder],
+                                     maxlength: 50,
+                                     class: "crayons-textfield crayons-textfield--ghost fs-s p-1",
+                                     title: platform[:label],
+                                     "aria-label": platform[:label] %>
                   <% else %>
-                    <input type="url"
+                    <input type="url" autocomplete="off"
                       name="organization[social_links][<%= platform[:key] %>]"
                       value="<%= @organization.social_link(platform[:key]) %>"
                       placeholder="<%= platform[:placeholder] %>"
@@ -303,36 +172,23 @@
               <h2 class="mb-2"><%= t("views.organization_settings.pages.heading") %></h2>
               <p class="color-base-70"><%= t("views.organization_settings.pages.description_help") %></p>
             </div>
-            <div class="flex gap-2">
-              <%= link_to t("views.organization_settings.pages.new_page"), new_organization_page_path(@organization.slug), class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
-              <%= link_to t("views.organization_settings.pages.manage_pages"), organization_pages_path(@organization.slug), class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
+            <div class="settings-actions">
+              <%= link_to t("views.organization_settings.pages.new_page"), new_organization_page_path(slug), class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
+              <%= link_to t("views.organization_settings.pages.manage_pages"), organization_pages_path(slug), class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
             </div>
           </header>
 
           <div class="grid gap-3 mt-4">
-            <% if @organization.ordered_pages.any? %>
-              <% @organization.ordered_pages.each do |page| %>
-                <% 
-                  is_showcase = page == @organization.main_page
-                  suffix = page.slug.split("/").last
-                %>
-                <div class="crayons-card crayons-card--secondary p-3 flex items-center justify-between gap-3">
-                  <div class="flex items-center gap-2">
+            <% pages = @organization.ordered_pages.load %>
+            <% if pages.any? %>
+              <% pages.each do |page| %>
+                <% is_showcase = page == pages.first %>
+                <div class="settings-row">
+                  <div class="settings-actions">
                     <span class="fw-medium color-base-90"><%= page.title %></span>
-                    <%
-                      is_custom_domain = request.env["forem.custom_domain_org"].present?
-                      page_url = is_showcase ? (is_custom_domain ? "/" : "/#{@organization.slug}") : (is_custom_domain ? "/p/#{suffix}" : "/#{@organization.slug}/p/#{suffix}")
-                    %>
-                    <% if is_showcase %>
-                      <%= link_to t("views.organization_settings.pages.showcase"), page_url, target: "_blank", class: "crayons-tag crayons-tag--monochrome", style: "background: var(--accent-brand-a10); color: var(--accent-brand); text-decoration: none;" %>
-                    <% else %>
-                      <%= link_to "/#{suffix}", page_url, target: "_blank", class: "crayons-tag crayons-tag--monochrome", style: "font-family: var(--ff-monospace); text-decoration: none;" %>
-                    <% end %>
-                    <% unless is_showcase || page.show_in_navigation? %>
-                      <span class="c-indicator"><%= t("views.organization_settings.pages.hidden_from_tabs") %></span>
-                    <% end %>
+                    <%= render "organization_pages/page_link", organization: @organization, page: page, showcase: is_showcase %>
                   </div>
-                  <%= link_to t("views.organization_settings.pages.edit"), edit_organization_page_path(@organization.slug, page), class: "crayons-link fw-medium fs-s" %>
+                  <%= link_to t("views.organization_settings.pages.edit"), edit_organization_page_path(slug, page), class: "crayons-link fw-medium fs-s" %>
                 </div>
               <% end %>
             <% else %>
@@ -376,7 +232,7 @@
 
           <div class="crayons-field">
             <label for="header_cta_text" class="crayons-field__label"><%= t("views.organization_settings.header_cta.button_text") %></label>
-            <input type="text" name="organization[header_cta][text]" id="header_cta_text"
+            <input type="text" autocomplete="off" name="organization[header_cta][text]" id="header_cta_text"
                    value="<%= @organization.header_cta&.dig("text") %>"
                    maxlength="40" class="crayons-textfield"
                    placeholder="<%= t("views.organization_settings.header_cta.button_text_placeholder") %>" />
@@ -386,7 +242,7 @@
           <% has_dropdown_links = @organization.header_cta&.dig("links").present? %>
           <div class="crayons-field" id="header-cta-url-field">
             <label for="header_cta_url" class="crayons-field__label"><%= t("views.organization_settings.header_cta.button_url") %></label>
-            <input type="url" name="organization[header_cta][url]" id="header_cta_url"
+            <input type="url" autocomplete="off" name="organization[header_cta][url]" id="header_cta_url"
                    value="<%= @organization.header_cta&.dig("url") %>"
                    maxlength="200" class="crayons-textfield"
                    placeholder="https://example.com"
@@ -408,14 +264,14 @@
               <% links.each do |link| %>
                 <div class="header-cta-link-row crayons-card crayons-card--secondary p-3 flex items-center gap-3">
                   <div class="flex-1 grid gap-2">
-                    <input type="text" name="organization[header_cta][links][][text]"
+                    <input type="text" autocomplete="off" name="organization[header_cta][links][][text]"
                            value="<%= link["text"] %>" maxlength="40"
                            class="crayons-textfield crayons-textfield--s" placeholder="<%= t("views.organization_settings.header_cta.link_text_placeholder") %>" />
-                    <input type="url" name="organization[header_cta][links][][url]"
+                    <input type="url" autocomplete="off" name="organization[header_cta][links][][url]"
                            value="<%= link["url"] %>" maxlength="200"
                            class="crayons-textfield crayons-textfield--s" placeholder="https://..." />
                     <div class="flex items-center gap-2">
-                      <input type="url" name="organization[header_cta][links][][logo_url]"
+                      <input type="url" autocomplete="off" name="organization[header_cta][links][][logo_url]"
                              value="<%= link["logo_url"] %>" maxlength="200"
                              class="crayons-textfield crayons-textfield--s flex-1"
                              placeholder="<%= t("views.organization_settings.header_cta.link_image_placeholder") %>" />
@@ -432,7 +288,7 @@
             </div>
 
             <button type="button" id="header-cta-add-link" class="crayons-btn crayons-btn--secondary crayons-btn--s mt-3">
-              <%= crayons_icon_tag(:plus, class: "mr-1") %> <%= t("views.organization_settings.header_cta.add_link") %>
+              <%= crayons_icon_tag(:plus, class: "mr-1", aria_hidden: true) %> <%= t("views.organization_settings.header_cta.add_link") %>
             </button>
           </fieldset>
 
@@ -448,12 +304,12 @@
             row.className = 'header-cta-link-row crayons-card crayons-card--secondary p-3 flex items-center gap-3';
             row.innerHTML = `
               <div class="flex-1 grid gap-2">
-                <input type="text" name="organization[header_cta][links][][text]"
+                <input type="text" autocomplete="off" name="organization[header_cta][links][][text]"
                        maxlength="40" class="crayons-textfield crayons-textfield--s"
                        placeholder="<%= j t("views.organization_settings.header_cta.link_text_placeholder") %>" />
-                <input type="url" name="organization[header_cta][links][][url]"
+                <input type="url" autocomplete="off" name="organization[header_cta][links][][url]"
                        maxlength="200" class="crayons-textfield crayons-textfield--s" placeholder="https://..." />
-                <input type="url" name="organization[header_cta][links][][logo_url]"
+                <input type="url" autocomplete="off" name="organization[header_cta][links][][logo_url]"
                        maxlength="200" class="crayons-textfield crayons-textfield--s"
                        placeholder="<%= j t("views.organization_settings.header_cta.link_image_placeholder") %>" />
               </div>
@@ -491,6 +347,7 @@
               if (container.querySelectorAll('.header-cta-link-row').length >= 12) return;
               container.appendChild(createRow());
               updateUrlFieldState();
+              container.dispatchEvent(new Event('change', { bubbles: true }));
             });
           }
 
@@ -500,6 +357,7 @@
               if (removeBtn) {
                 removeBtn.closest('.header-cta-link-row').remove();
                 updateUrlFieldState();
+                container.dispatchEvent(new Event('change', { bubbles: true }));
               }
             });
           }
@@ -524,82 +382,22 @@
             <p class="crayons-field__description"><%= t("views.settings.org.admin.form.cta_button_text") %></p>
           </div>
           <div class="crayons-field">
-            <%= f.label :cta_button_url, "Link url", class: "crayons-field__label" %>
+            <%= f.label :cta_button_url, t("views.organization_settings.header_cta.button_url"), class: "crayons-field__label" %>
             <%= f.text_field :cta_button_url, maxlength: 150, placeholder: "https://example.com", class: "crayons-textfield" %>
           </div>
       </div>
-      <% end %>
+    <%= render "settings/save_footer", label: t("views.organization_settings.page.save") %>
+  <% end %>
 
-      <%# ── Members ── %>
-      <div id="section-members" class="crayons-card crayons-card--content-rows">
-        <h2><%= t("views.settings.org.admin.members") %></h2>
-
-        <% active_memberships = @org_organization_memberships.reject(&:pending?) %>
-        <% pending_memberships = @org_organization_memberships.select(&:pending?) %>
-
-        <% if active_memberships.any? %>
-          <h3 class="fs-base fw-bold mb-2"><%= t("views.settings.org.admin.active_members") %></h3>
-          <div class="grid gap-2 mb-6">
-            <% active_memberships.each do |org_membership| %>
-              <div class="crayons-card crayons-card--secondary p-4 flex items-center">
-                <p class="fw-medium flex-1">
-                  <a href="<%= org_membership.user.path %>"><%= org_membership.user.name %></a>
-                  <% if org_membership.user == current_user %>
-                    <span class="c-indicator"><%= t("views.settings.org.admin.you") %></span>
-                  <% end %>
-                  <% if org_membership.type_of_user == "admin" %>
-                    <span class="c-indicator c-indicator--danger"><%= t("views.settings.org.admin.admin") %></span>
-                  <% end %>
-                </p>
-
-                <div class="flex">
-                  <% if org_membership.user == current_user && org_membership.type_of_user == "admin" %>
-                    <%# Current admin user -no actions %>
-                  <% elsif org_membership.user != current_user && org_membership.type_of_user == "admin" %>
-                    <%= form_tag "/users/remove_org_admin", onsubmit: "return confirm('#{j t('views.settings.org.admin.revoke.confirm', user: org_membership.user.name)}');" do %>
-                      <%= hidden_field_tag "user_id", org_membership.user_id %>
-                      <%= hidden_field_tag "organization_id", @organization.id %>
-                      <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.revoke.title") %>" type="submit"><%= t("views.settings.org.admin.revoke.text") %></button>
-                    <% end %>
-                  <% else %>
-                    <%= form_tag "/users/add_org_admin", onsubmit: "return confirm('#{j t('views.settings.org.admin.make.confirm', user: org_membership.user.name)}');" do %>
-                      <%= hidden_field_tag "user_id", org_membership.user_id %>
-                      <%= hidden_field_tag "organization_id", @organization.id %>
-                      <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.make.title") %>" type="submit"><%= t("views.settings.org.admin.make.text") %></button>
-                    <% end %>
-                    <%= form_tag "/users/remove_from_org", onsubmit: "return confirm('#{j t('views.settings.org.admin.remove.confirm', user: org_membership.user.name)}');" do %>
-                      <%= hidden_field_tag "user_id", org_membership.user_id %>
-                      <%= hidden_field_tag "organization_id", @organization.id %>
-                      <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.remove.title") %>" type="submit"><%= t("views.settings.org.admin.remove.text") %></button>
-                    <% end %>
-                  <% end %>
-                </div>
-              </div>
-            <% end %>
-          </div>
-        <% end %>
-
-        <% if pending_memberships.any? %>
-          <h3 class="fs-base fw-bold mb-2"><%= t("views.settings.org.admin.pending_members") %></h3>
-          <div class="grid gap-2 mb-6">
-            <% pending_memberships.each do |org_membership| %>
-              <div class="crayons-card crayons-card--secondary p-4 flex items-center">
-                <p class="fw-medium flex-1">
-                  <a href="<%= org_membership.user.path %>"><%= org_membership.user.name %></a>
-                  <span class="c-indicator c-indicator--warning"><%= t("views.settings.org.admin.pending") %></span>
-                </p>
-                <div class="flex">
-                  <%= form_tag "/users/remove_from_org", onsubmit: "return confirm('#{j t('views.settings.org.admin.remove.confirm', user: org_membership.user.name)}');" do %>
-                    <%= hidden_field_tag "user_id", org_membership.user_id %>
-                    <%= hidden_field_tag "organization_id", @organization.id %>
-                    <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.cancel_invite.title") %>" type="submit"><%= t("views.settings.org.admin.cancel_invite.text") %></button>
-                  <% end %>
-                </div>
-              </div>
-            <% end %>
-          </div>
-        <% end %>
-      </div>
+      <section id="section-members" class="crayons-card crayons-card--content-rows">
+        <h2 tabindex="-1"><%= t("views.settings.org.admin.members") %></h2>
+        <%= render "member_list" %>
+        <p data-members-loading role="status" hidden><%= t("views.settings.navigation.loading") %></p>
+        <div data-members-error role="alert" hidden>
+          <%= t("views.settings.navigation.load_error") %>
+          <button type="button" class="crayons-btn crayons-btn--secondary crayons-btn--s"><%= t("views.settings.navigation.retry") %></button>
+        </div>
+      </section>
 
       <%# ── Verification ── %>
       <% if FeatureFlag.enabled?(:org_verification, FeatureFlag::Actor[@organization]) %>
@@ -624,7 +422,7 @@
           <div class="crayons-notice crayons-notice--success">
             <div class="flex items-center gap-2">
               <svg width="20" height="20" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
-                <path d="M20.396 11c0-.795-.477-1.47-1.15-1.768.15-.394.21-.826.14-1.27a2.612 2.612 0 00-1.59-1.99c-.1-.38-.3-.73-.58-1.01-.28-.28-.63-.48-1.01-.58a2.612 2.612 0 00-1.99-1.59c-.44-.07-.87-.01-1.27.14C12.47 1.477 11.795 1 11 1c-.795 0-1.47.477-1.768 1.15a2.59 2.59 0 00-1.27-.14 2.612 2.612 0 00-1.99 1.59c-.38.1-.73.3-1.01.58-.28.28-.48.63-.58 1.01a2.612 2.612 0 00-1.59 1.99c-.07.44-.01.876.14 1.27C1.477 9.53 1 10.205 1 11c0 .795.477 1.47 1.15 1.768a2.59 2.59 0 00-.14 1.27 2.612 2.612 0 001.59 1.99c.1.38.3.73.58 1.01.28.28.63.48 1.01.58a2.612 2.612 0 001.99 1.59c.44.07.876.01 1.27-.14.298.673.973 1.15 1.768 1.15.795 0 1.47-.477 1.768-1.15.394.15.826.21 1.27.14a2.612 2.612 0 001.99-1.59c.38-.1.73-.3 1.01-.58.28-.28.48-.63.58-1.01a2.612 2.612 0 001.59-1.99c.07-.44.01-.876-.14-1.27.673-.298 1.15-.973 1.15-1.768zM9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.181-4.568 1.356 1.234-5.473 5.992z" fill="#3b82f6"/>
+                <path d="M20.396 11c0-.795-.477-1.47-1.15-1.768.15-.394.21-.826.14-1.27a2.612 2.612 0 00-1.59-1.99c-.1-.38-.3-.73-.58-1.01-.28-.28-.63-.48-1.01-.58a2.612 2.612 0 00-1.99-1.59c-.44-.07-.87-.01-1.27.14C12.47 1.477 11.795 1 11 1c-.795 0-1.47.477-1.768 1.15a2.59 2.59 0 00-1.27-.14 2.612 2.612 0 00-1.99 1.59c-.38.1-.73.3-1.01.58-.28.28-.48.63-.58 1.01a2.612 2.612 0 00-1.59 1.99c-.07.44-.01.876.14 1.27C1.477 9.53 1 10.205 1 11c0 .795.477 1.47 1.15 1.768a2.59 2.59 0 00-.14 1.27 2.612 2.612 0 001.59 1.99c.1.38.3.73.58 1.01.28.28.63.48 1.01.58a2.612 2.612 0 001.99 1.59c.44.07.876.01 1.27-.14.298.673.973 1.15 1.768 1.15.795 0 1.47-.477 1.768-1.15.394.15.826.21 1.27.14a2.612 2.612 0 001.99-1.59c.38-.1.73-.3 1.01-.58.28-.28.48-.63.58-1.01a2.612 2.612 0 001.59-1.99c.07-.44.01-.876-.14-1.27.673-.298 1.15-.973 1.15-1.768zM9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.181-4.568 1.356 1.234-5.473 5.992z" fill="#3b82f6" />
               </svg>
               <span class="fw-bold"><%= t("views.organization_settings.verification.verified") %></span>
             </div>
@@ -663,16 +461,17 @@
               </ol>
             </div>
 
-            <%= form_tag organization_request_verification_path(@organization.slug), method: :post, class: "grid gap-4" do %>
+            <%= form_tag organization_request_verification_path(slug), method: :post, class: "grid gap-4" do %>
               <div class="crayons-field">
                 <label for="verification_url" class="crayons-field__label"><%= t("views.organization_settings.verification.url_label") %></label>
-                <input type="url" name="verification_url" id="verification_url"
+                <% domain = UrlDomainHelper.extract_host(@organization.url) %>
+                <input type="url" autocomplete="off" name="verification_url" id="verification_url"
                        required
                        value="<%= @organization.verification_url %>"
                        class="crayons-textfield"
-                       data-expected-domain="<%= URI.parse(@organization.url).host&.downcase&.sub(/\Awww\./, '') rescue '' %>"
+                       data-expected-domain="<%= domain %>"
                        data-domain-error="<%= t("views.organization_settings.verification.domain_mismatch") %>"
-                       placeholder="<%= t("views.organization_settings.verification.url_placeholder", domain: URI.parse(@organization.url).host) rescue @organization.url %>" />
+                       placeholder="<%= t("views.organization_settings.verification.url_placeholder", domain: domain || @organization.url) %>" />
                 <p class="crayons-field__description"><%= t("views.organization_settings.verification.url_help") %></p>
               </div>
               <button type="submit" class="crayons-btn w-max"><%= t("views.organization_settings.verification.submit") %></button>
@@ -727,7 +526,7 @@
             <p class="color-base-70 mb-4"><%= @organization.fully_trusted? ? t("views.settings.org.admin.invite_methods.username.fully_trusted.description") : t("views.settings.org.admin.invite_methods.username.description") %></p>
 
             <%= form_tag organization_invite_path(@organization.id), method: :post, class: "grid gap-4" do %>
-              <%= hidden_field_tag "organization[id]", @organization.id %>
+              <%= hidden_field_tag "organization[id]", @organization.id, id: nil %>
               <div class="crayons-field">
                 <%= label_tag "username", t("views.settings.org.admin.username_label"), class: "crayons-field__label" %>
                 <%= text_field_tag "username", nil, class: "crayons-textfield", placeholder: t("views.settings.org.admin.username_placeholder"), autocomplete: "off" %>
@@ -777,9 +576,9 @@
               <div class="crayons-notice crayons-notice--success mt-2 hidden" id="copy-text-announcer" role="alert"><%= t("views.settings.org.admin.copy.text") %></div>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="settings-actions">
               <%= form_tag "/organizations/generate_new_secret", onsubmit: "return confirm('#{j t('views.settings.org.admin.gen.confirm')}');" do %>
-                <%= hidden_field_tag "organization[id]", @organization.id %>
+                <%= hidden_field_tag "organization[id]", @organization.id, id: nil %>
                 <button type="submit" class="crayons-btn crayons-btn--secondary"><%= t("views.settings.org.admin.gen.submit") %></button>
               <% end %>
               <p class="fs-s color-base-60"><%= t("views.settings.org.admin.gen.text") %></p>
@@ -789,7 +588,7 @@
       </div>
 
       <%# ── Danger Zone ── %>
-      <div id="section-danger" class="crayons-card crayons-card--content-rows">
+      <div id="section-danger" class="settings-danger crayons-card crayons-card--content-rows">
         <header>
           <h2 class="color-accent-danger"><%= t("views.settings.danger") %></h2>
         </header>
@@ -799,7 +598,7 @@
               <h2><%= t("views.settings.org.admin.delete.heading") %></h2>
             </header>
             <p><%= t("views.settings.org.admin.delete.desc_html") %></p>
-            <% if @org_organization_memberships.size === 1 && @organization.articles_count.zero? %>
+            <% if @memberships.total_count == 1 && @organization.articles_count.zero? %>
               <% onsubmit = "return confirm('#{j t('views.settings.org.admin.delete.confirm', name: @organization.name)}');" %>
               <%= form_tag organization_path(@organization.id), method: :delete, onsubmit: onsubmit do %>
                 <button class="crayons-btn crayons-btn--danger crayons-btn--icon-left" type="submit">
@@ -820,50 +619,7 @@
         </div>
       </div>
 
-    </div>
-  </div>
-</div>
-
-<%# Sidebar scroll-spy %>
-<script>
-  (function() {
-    const nav = document.getElementById('org-settings-nav');
-    if (!nav) return;
-    const links = nav.querySelectorAll('a[href^="#"]');
-    const sections = [];
-
-    links.forEach(function(link) {
-      var target = document.querySelector(link.getAttribute('href'));
-      if (target) sections.push({ link: link, target: target });
-    });
-
-    function updateActive() {
-      var scrollY = window.scrollY + 80;
-      var current = null;
-      for (var i = 0; i < sections.length; i++) {
-        if (sections[i].target.offsetTop <= scrollY) {
-          current = sections[i];
-        }
-      }
-      links.forEach(function(l) { l.classList.remove('active'); });
-      if (current) current.link.classList.add('active');
-    }
-
-    window.addEventListener('scroll', updateActive, { passive: true });
-    updateActive();
-
-    links.forEach(function(link) {
-      link.addEventListener('click', function(e) {
-        e.preventDefault();
-        var target = document.querySelector(this.getAttribute('href'));
-        if (target) {
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          history.replaceState(null, '', this.getAttribute('href'));
-        }
-      });
-    });
-  })();
-</script>
+<% end %>
 
 <div id="editor-guide-sidecar" class="editor-sidecar hidden">
   <div class="editor-sidecar__header">
@@ -924,45 +680,6 @@
       window.__editorGuideInstantClickAttached = true;
       InstantClick.on('change', initializeEditorGuideSidecar);
     }
-  })();
-</script>
-
-<script>
-  (function() {
-    var form = document.getElementById('org-settings-form');
-    if (!form) return;
-
-    var initialState = null;
-    var isSubmitting = false;
-
-    function serializeForm() {
-      var data = new FormData(form);
-      var parts = [];
-      for (var pair of data.entries()) {
-        // Skip authenticity token
-        if (pair[0] === 'authenticity_token') continue;
-        parts.push(encodeURIComponent(pair[0]) + '=' + encodeURIComponent(pair[1]));
-      }
-      return parts.sort().join('&');
-    }
-
-    // Capture initial state after a short delay to let Preact editor mount
-    setTimeout(function() {
-      initialState = serializeForm();
-    }, 500);
-
-    form.addEventListener('submit', function() {
-      isSubmitting = true;
-    });
-
-    window.addEventListener('beforeunload', function(e) {
-      if (isSubmitting || initialState === null) return;
-      var currentState = serializeForm();
-      if (currentState !== initialState) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    });
   })();
 </script>
 

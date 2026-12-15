@@ -4,7 +4,7 @@
 
 <%= render "users/account_providers_emails" %>
 
-<div class="crayons-card crayons-card--content-rows">
+<div id="export" class="crayons-card crayons-card--content-rows">
   <h2 class="crayons-subtitle-1">
     <%= t("views.settings.account.export.heading") %>
   </h2>
@@ -36,42 +36,42 @@
   <% end %>
 </div>
 
-  <% if @user.base_subscriber? && @user.stripe_id_code.present? %>
-    <div class="crayons-card crayons-card--content-rows">
-      <h3 class="crayons-subtitle-2">
-        DEV++ Subscription
-      </h3>
-      <% if @user.free_subscription? %>
-        <p class="crayons-notice crayons-notice--info mb-4" role="alert">
-          <%= t("views.settings.account.free_billing_info") %>
-        </p>
-      <% end %>
-      <div>
-        <a href="<%= edit_stripe_subscription_path("me") %>" class="crayons-btn crayon-btn--secondary" data-no-instant>
-          Manage Subscription and Billing
-        </a>
-      </div>
+<% if @user.base_subscriber? && @user.stripe_id_code.present? %>
+  <div id="subscription" class="crayons-card crayons-card--content-rows">
+    <h2>
+      <%= t("views.settings.account.subscription") %>
+    </h2>
+    <% if @user.free_subscription? %>
+      <p class="crayons-notice crayons-notice--info mb-4" role="alert">
+        <%= t("views.settings.account.free_billing_info") %>
+      </p>
+    <% end %>
+    <div>
+      <a href="<%= edit_stripe_subscription_path("me") %>" class="crayons-btn crayons-btn--secondary" data-no-instant>
+        <%= t("views.settings.account.manage") %>
+      </a>
     </div>
-  <% elsif @user.base_subscriber? %>
-    <div class="crayons-card crayons-card--content-rows">
-      <h3 class="crayons-subtitle-2">
-        Cancel DEV++ Subscription
-      </h3>
+  </div>
+<% elsif @user.base_subscriber? %>
+  <div id="subscription" class="crayons-card crayons-card--content-rows">
+    <h2>
+      <%= t("views.settings.account.cancel_subscription") %>
+    </h2>
 
-      <%= form_with(url: stripe_subscription_path("me"), method: :delete) do |f| %>
-        <%= f.label :verification, 'Verify with phrase "pleasecancelmyplusplus"', class: "crayons-field__label" %>
-        <%= f.text_field :verification, class: "crayons-textfield mt-1", placeholder: "Put verification phrase here" %>
-        <%= f.submit "Delete Subscription", class: "crayons-btn crayon-btn--secondary mt-2" %>
-      <% end %>
-    </div>
-  <% end %>
+    <%= form_with(url: stripe_subscription_path("me"), method: :delete) do |f| %>
+      <%= f.label :verification, t("views.settings.account.verify"), class: "crayons-field__label" %>
+      <%= f.text_field :verification, class: "crayons-textfield mt-1", placeholder: t("views.settings.account.placeholder") %>
+      <%= f.submit t("views.settings.account.delete_subscription"), class: "crayons-btn crayons-btn--secondary mt-2" %>
+    <% end %>
+  </div>
+<% end %>
 
-<div class="crayons-card crayons-card--content-rows">
+<div id="danger" class="crayons-card crayons-card--content-rows settings-danger">
   <h2 class="crayons-subtitle-1 color-accent-danger">
     <%= t("views.settings.danger") %>
   </h2>
 
-  <% if @user.identities.enabled.size > 1 %>
+  <% if @user.identities_enabled.size > 1 %>
     <div class="grid gap-2">
       <h3><%= t("views.settings.account.remove.heading") %></h3>
       <p><%= t("views.settings.account.remove.desc1") %></p>
@@ -89,7 +89,7 @@
     <% authentication_enabled_providers_for_user.each do |provider| %>
       <% onsubmit = "return confirm('#{j t('views.settings.account.remove.confirm', provider: provider.official_name)}');" %>
       <%= form_tag users_remove_identity_path, method: :delete, onsubmit: onsubmit do %>
-        <%= hidden_field_tag :provider, provider.provider_name %>
+        <%= hidden_field_tag :provider, provider.provider_name, id: nil %>
 
         <button class="crayons-btn crayons-btn--danger crayons-btn--icon-left" type="submit">
           <%= crayons_icon_tag(provider.provider_name, title: provider.official_name) %>
@@ -97,7 +97,7 @@
         </button>
       <% end %>
     <% end %>
-  <% elsif @user.identities.enabled.size == 1 %>
+  <% elsif @user.identities_enabled.size == 1 %>
     <div class="grid gap-2">
       <h3><%= t("views.settings.account.remove.heading") %></h3>
       <p><%= t("views.settings.account.remove.unable_to_remove") %></p>

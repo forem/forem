@@ -1,0 +1,10 @@
+<% prefix = request.env["forem.custom_domain_org"].present? ? "" : "/#{organization.slug_in_database}" %>
+<% if showcase %>
+  <%= link_to t("views.organization_settings.pages.showcase"), prefix.presence || "/", target: "_blank", rel: "noopener", class: "crayons-tag settings-showcase" %>
+<% else %>
+  <% suffix = page.slug.split("/").last %>
+  <%= link_to "/#{suffix}", "#{prefix}/p/#{suffix}", target: "_blank", rel: "noopener", class: "crayons-tag crayons-tag--monochrome ff-monospace" %>
+  <% unless page.show_in_navigation? %>
+    <span class="c-indicator"><%= t("views.organization_settings.pages.hidden_from_tabs") %></span>
+  <% end %>
+<% end %>
