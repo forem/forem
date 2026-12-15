@@ -1,0 +1,31 @@
+<details class="dashboard-feed-source">
+  <summary>
+    <span class="dashboard-feed-source__info">
+      <strong><%= source.name.presence || source.feed_url %></strong>
+      <% if source.name.present? %>
+        <span><%= source.feed_url %></span>
+      <% end %>
+      <span>
+        <% if source.last_fetched_at %>
+          <%= t("views.dashboard.feed_imports.sources.last_fetched", time: time_ago_in_words(source.last_fetched_at, scope: :"datetime.distance_in_words_ago")) %>
+        <% else %>
+          <%= t("views.dashboard.feed_imports.sources.never_fetched") %>
+        <% end %>
+        <% if source.organization %>
+          &middot; <%= source.organization.name %>
+        <% end %>
+        <% if source.author.present? && source.author_user_id != source.user_id %>
+          &middot; <%= t("views.dashboard.feed_imports.sources.author_label") %> @<%= source.author.username %>
+        <% end %>
+      </span>
+    </span>
+    <span class="dashboard-badge dashboard-badge--<%= source.status %>">
+      <%= t("views.dashboard.feed_imports.sources.status.#{source.status}") %>
+    </span>
+    <span class="dashboard-action dashboard-action--edit">
+      <%= crayons_icon_tag("pencil", width: 15, height: 15, aria_hidden: true) %>
+      <%= t("views.dashboard.feed_imports.sources.edit") %>
+    </span>
+  </summary>
+  <%= render "feed_source_form", source: source %>
+</details>

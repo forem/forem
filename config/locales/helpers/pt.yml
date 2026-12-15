@@ -492,11 +492,11 @@ pt:
       title_text: "%{title} - %{timeframe}"
     articles_helper:
       logo: "%{service_name} logo"
-      most_comments: Most Comments
-      most_reactions: Most Reactions
-      most_views: Most Views
-      recently_created: Recently Created
-      recently_published: Recently Published
+      most_comments: Mais comentários
+      most_reactions: Mais reações
+      most_views: Mais vistos
+      recently_created: Criação recente
+      recently_published: Publicação recente
     authentication_helper:
       any_of_those: any of those
       email_password: Email & Password

@@ -1,0 +1,478 @@
+// The stats partial is shared with individual articles. Scope all visual
+// overrides to this page, including those for Crayons' spacing utilities.
+.dashboard-analytics {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-height: var(--retry-height, auto);
+  --layout-gap: var(--su-4);
+
+  > .mx-5 {
+    margin: 0 !important;
+    min-width: 0;
+  }
+
+  .analytics-topbar {
+    border: 0;
+    gap: var(--su-2);
+    padding: 0;
+  }
+
+  .analytics-nav__item,
+  .analytics-org-menu__trigger {
+    border-radius: 9px;
+    max-width: 100%;
+  }
+
+  .analytics-nav,
+  .analytics-org-switcher {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .analytics-org-menu__list {
+    z-index: 10;
+    max-width: calc(100vw - var(--su-6));
+  }
+
+  .analytics-title-row__heading {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  // Anchor the open list to the full nav when the two links wrap.
+  @media (max-width: 639px) {
+    .analytics-nav { position: relative; width: 100%; }
+    .analytics-org-switcher, .analytics-org-menu { position: static; }
+    .analytics-org-menu__list {
+      inset-inline: 0 auto;
+      min-width: 0;
+      width: 100%;
+      max-width: 21.25rem;
+    }
+  }
+
+  .crayons-card {
+    border: 1px solid var(--dashboard-line);
+    border-radius: var(--dashboard-radius);
+    box-shadow: var(--dashboard-shadow);
+    min-width: 0;
+  }
+
+  .analytics-audience-header {
+    padding-top: var(--su-2);
+    gap: var(--su-2);
+  }
+
+  h2 {
+    color: var(--base-100);
+    letter-spacing: -0.025em;
+    font-size: var(--fs-xl);
+    font-weight: 700;
+  }
+
+  .analytics-card-header__subtitle {
+    font-size: var(--fs-s);
+    color: var(--base-70);
+  }
+
+  .crayons-tabs--analytics {
+    width: auto;
+    max-width: 100%;
+
+    .crayons-tabs__list {
+      display: flex;
+      width: auto;
+      padding: 3px;
+      gap: 2px;
+      background: var(--card-bg);
+      border: 1px solid var(--dashboard-line);
+      border-radius: 11px;
+      box-shadow: var(--dashboard-shadow);
+    }
+
+    .crayons-tabs__item {
+      width: auto;
+      font-size: var(--fs-s);
+      font-weight: 550;
+      line-height: 1.4;
+      padding: var(--su-2) var(--su-3);
+      margin: 0;
+      border-radius: 8px;
+
+      &::after { display: none; }
+      &:hover { background: var(--dashboard-subtle); }
+      &[aria-current] {
+        color: var(--dashboard-accent);
+        background: var(--dashboard-selection);
+        font-weight: 650;
+      }
+    }
+  }
+
+  .summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--su-2);
+    font-variant-numeric: tabular-nums;
+
+    // Reserve the caption lines while the period request is in flight.
+    &__col {
+      min-height: 7.5rem;
+      justify-content: flex-start;
+    }
+
+    @media (max-width: #{$breakpoint-m - 1px}) {
+      &__col:last-child { grid-column: 1 / -1; }
+    }
+
+    &__body {
+      container-type: inline-size;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      padding: var(--su-3);
+
+      .summary-stats__label {
+        color: var(--base-70);
+        font-weight: 550;
+      }
+
+      .featured-stat {
+        font-size: var(--fs-2xl);
+        font-size: clamp(0.875rem, calc(156cqw / var(--digits, 1)), var(--fs-2xl));
+        color: var(--base-100);
+        letter-spacing: -0.035em;
+        white-space: nowrap;
+      }
+
+      p {
+        font-size: var(--fs-xs);
+        color: var(--base-70);
+      }
+    }
+
+    @media (min-width: $breakpoint-m) {
+      gap: var(--su-3);
+      // Allow more space for the followers caption in a five-card row.
+      grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr);
+      &__col { min-height: 9.25rem; }
+    }
+
+    @media (min-width: 900px) {
+      &__body { padding: var(--su-4); }
+    }
+
+    @media (min-width: 1160px) {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      &__col { min-height: 8rem; }
+    }
+  }
+
+  // ApexCharts adds a 15px parent offset below the plot. Keep the same
+  // space for a freshly mounted chart and for a subsequent period change.
+  .charts-container {
+    min-width: 0;
+    min-height: calc(335px + var(--su-2));
+    overflow-x: clip;
+    .analytics-loading { height: 335px !important; }
+
+    &:has(.analytics-empty) {
+      display: grid;
+      place-items: center;
+    }
+  }
+
+  &:has(#infinity-button[aria-current]) .charts-container {
+    min-height: calc(335px + 115px + var(--su-2));
+  }
+
+  // Both lists already scroll independently. Reserve the same space for a
+  // skeleton, an empty message and a full list, including when stacked.
+  .analytics-breakdowns {
+    > .crayons-card {
+      height: 30rem;
+      height: clamp(27rem, 60svh, 37.5rem);
+    }
+
+    .analytics-empty-icon { display: none; }
+
+    .crayons-card:has(.analytics-empty) {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+
+      header { align-self: stretch; }
+      thead { display: none; }
+      table { margin: 0 !important; }
+
+      .analytics-empty-icon {
+        display: block;
+        margin-top: auto;
+        color: var(--dashboard-accent);
+        background: var(--dashboard-selection);
+        border-radius: 50%;
+        padding: var(--su-3);
+        box-sizing: content-box;
+      }
+
+      .analytics-empty { text-align: center; }
+      &::after { content: ''; margin-bottom: auto; }
+    }
+  }
+
+  #referrers-chart {
+    .analytics-loading { height: 300px !important; }
+
+    // ApexCharts caps the legend at half the plot. Fit up to eight sources
+    // on four lines. The table below retains each complete domain.
+    .apexcharts-legend-series {
+      display: flex;
+      align-items: center;
+      max-width: calc(50% - 1rem);
+    }
+
+    .apexcharts-legend-marker { flex-shrink: 0; }
+    .apexcharts-legend-text {
+      min-width: 0;
+      max-width: 10rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .crayons-table :is(th, td):nth-child(2) {
+    width: 1%;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #top-contributors-container a {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  [data-analytics-error] {
+    position: sticky;
+    top: calc(var(--header-height) + var(--su-4));
+    min-height: 8rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--su-2);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--dashboard-radius);
+  }
+  .crayons-table { overflow-wrap: anywhere; }
+}
+
+.dashboard-heatmap {
+  // The retry panel spans both data rows. Keep the audience controls
+  // in place even if the activity request fails or the year changes.
+  --stats-height: 13.25rem;
+  --detail-height: 11.5rem;
+  --plot-height: clamp(10rem, 30vw, 12.25rem);
+  --body-height: calc(var(--plot-height) + var(--su-4) + var(--detail-height));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(calc(var(--stats-height) + var(--su-4)), auto) minmax(var(--body-height), auto);
+  padding: var(--su-4);
+
+  @media (max-width: 439px) { --stats-height: 14.5rem; }
+
+  @media (min-width: $breakpoint-m) {
+    --stats-height: 8rem;
+    padding: var(--su-5);
+  }
+
+  @media (min-width: $breakpoint-l) { --body-height: var(--plot-height); }
+
+  [data-heatmap-error] {
+    grid-area: 2 / 1 / 4 / 2;
+    margin: 0;
+    padding: var(--su-4);
+    background: var(--dashboard-subtle);
+    border-radius: 10px;
+    flex-wrap: wrap;
+    align-content: center;
+  }
+
+  &__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--su-2);
+    flex-wrap: wrap;
+    margin-bottom: var(--su-4);
+    @media (max-width: 639px) {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  &__subtitle {
+    min-height: 1.5em;
+    @media (max-width: 379px) {
+      &:lang(fr) { min-height: 3em; }
+    }
+    font-size: var(--fs-s);
+    color: var(--base-70);
+    margin-top: var(--su-1);
+  }
+
+  &__year-picker {
+    display: flex;
+    align-items: center;
+    gap: var(--su-2);
+    color: var(--base-70);
+    font-size: var(--fs-s);
+
+    select {
+      width: auto;
+      font: inherit;
+      padding-block: 7px;
+    }
+  }
+
+  &__stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--su-3);
+    padding: var(--su-4) 0;
+    border-block: 1px solid var(--dashboard-line);
+    margin-bottom: var(--su-4);
+
+    @media (min-width: $breakpoint-m) {
+      grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  &__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--su-4);
+    align-items: center;
+    @media (min-width: $breakpoint-l) {
+      grid-template-columns: minmax(0, 1fr) 210px;
+    }
+  }
+
+  &__plot {
+    min-width: 0;
+    height: var(--plot-height);
+    // Apex redraws after a resize. Don't let the previous SVG widen the page.
+    overflow: clip;
+  }
+
+  &__chart {
+    min-width: 0;
+    .apexcharts-heatmap-rect { cursor: pointer; }
+  }
+
+  &__detail {
+    min-height: var(--detail-height);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    background: var(--dashboard-subtle);
+    padding: var(--su-3);
+    border-radius: 10px;
+    font-variant-numeric: tabular-nums;
+
+    input {
+      width: 100%;
+      min-width: 0;
+      padding: 6px var(--su-2);
+      font: inherit;
+      font-size: var(--fs-s);
+      font-weight: 550;
+      background: var(--card-bg);
+      color: var(--base-90);
+      border-radius: 7px;
+      border: 1px solid var(--dashboard-line);
+      cursor: pointer;
+      margin-bottom: var(--su-2);
+    }
+
+    [data-pinned='true'] .heatmap-detail__total { color: var(--dashboard-accent); }
+  }
+
+  &[aria-busy='true'] {
+    .dashboard-heatmap__stats, .dashboard-heatmap__body {
+      border-radius: var(--radius);
+      background: var(--dashboard-subtle);
+      animation: dashboard-loading 1.6s ease-in-out infinite alternate;
+      pointer-events: none;
+      > * { visibility: hidden; }
+    }
+  }
+
+  .heatmap-stat {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-inline: var(--su-3);
+    border-left: 1px solid var(--dashboard-line);
+
+    &:first-child {
+      border: 0;
+      padding-left: 0;
+    }
+    @media (max-width: #{$breakpoint-m - 1px}) {
+      &:nth-child(3) { border: 0; padding-left: 0; }
+    }
+    @media (min-width: $breakpoint-l) { padding-inline: var(--su-5); }
+
+    &__label {
+      order: -1;
+      font-size: var(--fs-s);
+      font-weight: 550;
+      color: var(--base-70);
+    }
+    &__value {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      font-size: var(--fs-xl);
+      letter-spacing: -0.03em;
+    }
+    &__sub {
+      font-size: var(--fs-xs);
+      color: var(--base-70);
+    }
+  }
+
+  .heatmap-detail {
+    &__total { font-weight: 650; margin-bottom: var(--su-2); }
+    &__list { list-style: none; padding: 0; margin: 0; }
+    &__row {
+      display: flex;
+      justify-content: space-between;
+      font-size: var(--fs-s);
+      padding: 3px 0;
+    }
+    &__key, &__hint { color: var(--base-70); }
+    &__value { font-weight: 600; }
+  }
+
+  .heatmap-tooltip {
+    padding: var(--su-2) var(--su-3);
+    min-width: 165px;
+    font-size: var(--fs-s);
+
+    &__title { font-weight: 650; }
+    &__list {
+      list-style: none;
+      padding: 0;
+      margin: var(--su-1) 0 0;
+
+      li {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--su-2);
+        padding: 2px 0;
+      }
+    }
+  }
+}

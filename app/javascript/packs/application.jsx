@@ -137,14 +137,6 @@ function maybeInitializeMediaPlayback() {
 
 queuedBillboardPlacementReveals.forEach(revealBillboardPlacement);
 
-if (document.location.pathname.startsWith('/dashboard')) {
-  import('./initializers/initializeDashboardSort').then(
-    ({ initializeDashboardSort }) => {
-      initializeDashboardSort();
-    },
-  );
-}
-
 maybeInitializeMediaPlayback();
 mountBillboardShadowHosts(document);
 syncAndObserveStreamEmbeds(document);
@@ -168,14 +160,6 @@ function updateSearchPlaceholder() {
 }
 
 InstantClick.on('change', () => {
-  if (document.location.pathname.startsWith('/dashboard')) {
-    import('./initializers/initializeDashboardSort').then(
-      ({ initializeDashboardSort }) => {
-        initializeDashboardSort();
-      },
-    );
-  }
-
   maybeInitializeMediaPlayback();
   cleanupDisconnectedBillboardSandboxes();
   cleanupDisconnectedStreamEmbedObservers();

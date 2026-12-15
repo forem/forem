@@ -7,6 +7,12 @@ pt:
           pending: Pendentes
           approved: Aprovados
           rejected: Rejeitados
+        recommendation_filter:
+          label: "Recomendação da IA:"
+          all: Todos
+          human_review: Revisão humana
+          auto_unflag: Remover sinalização automaticamente
+          confirm_flag: Confirmar sinalização
         expand_all: Expandir tudo
         collapse_all: Recolher tudo
         empty: Nenhum recurso encontrado para este status.

@@ -74,9 +74,10 @@ module Moderator
         comment_suspended
       when "Limited"
         limited
-      when "Suspended" || "Spammer"
+      when "Suspended", "Spammer"
         user.add_role(:suspended)
         remove_privileges
+        resolve_spam_reports
       when "Spam"
         user.add_role(:spam)
         remove_privileges

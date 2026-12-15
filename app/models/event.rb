@@ -117,6 +117,10 @@ class Event < ApplicationRecord
     MemoryFirstCache.delete(ACTIVE_BROADCAST_EVENTS_CACHE_KEY)
   end
 
+  def self.youtube_live_chat_url?(url)
+    url.to_s.strip.match?(%r{\Ahttps?://(?:www\.)?youtube\.com/live_chat\b}i)
+  end
+
   def self.fetch_active_broadcast_events
     published
       .where.not(broadcast_config: "no_broadcast")
@@ -173,15 +177,7 @@ class Event < ApplicationRecord
   end
 
   def banner_image_url
-    if banner_image.present?
-      if banner_image.respond_to?(:banner) && banner_image.banner.present? && banner_image.banner.url.present?
-        banner_image.banner.url
-      else
-        banner_image.url
-      end
-    else
-      data&.dig("banner_image_url").presence
-    end
+    banner_image.presence&.url || data&.dig("banner_image_url").presence
   end
 
   # Keep the rendered page body out of the public events API responses.
@@ -495,10 +491,10 @@ class Event < ApplicationRecord
   def format_youtube_stream_urls(video_id, app_domain)
     if ended?
       self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=0"
-      data.delete("chat_url") if data["chat_url"].to_s.match?(%r{\Ahttps?://(?:www\.)?youtube\.com/live_chat\b}i)
+      data.delete("chat_url") if self.class.youtube_live_chat_url?(data["chat_url"])
     else
       self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=1"
-      self.data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
+      data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
     end
   end
 

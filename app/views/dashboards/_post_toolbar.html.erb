@@ -1,0 +1,43 @@
+<% filters = params.permit(:sort, :state, :filter, :q).to_h.symbolize_keys %>
+<% current_scope = request.path_parameters.merge(filters) %>
+<% statuses = params[:state] == "status" %>
+<% heading = statuses ? "status_heading" : "heading" %>
+<% heading = "archive_heading" if @show_archived %>
+<div class="dashboard-toolbar">
+  <div class="dashboard-toolbar__views">
+    <h2><%= t("views.dashboard.posts.#{heading}") %></h2>
+    <% unless @organization %>
+      <div class="dashboard-toolbar__links">
+        <%= link_to url_for(current_scope.merge(state: statuses ? nil : "status")), class: "dashboard-toolbar__link" do %>
+          <%= crayons_icon_tag(statuses ? "post" : "lightning", width: 16, height: 16, aria_hidden: true) %>
+          <%= t("views.dashboard.posts.#{statuses ? 'full' : 'statuses'}") %>
+        <% end %>
+        <% if @has_archived_articles %>
+          <%= link_to url_for(current_scope.merge(filter: @show_archived ? nil : "archived")), class: "dashboard-toolbar__link" do %>
+            <%= crayons_icon_tag("folder", width: 16, height: 16, aria_hidden: true) %>
+            <%= t("views.dashboard.posts.#{@show_archived ? 'hide_archived' : 'archived'}") %>
+          <% end %>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
+
+  <% if @articles.any? || @query %>
+    <%= form_with url: request.path, method: :get, local: true, class: "dashboard-toolbar__filters", role: "search" do %>
+      <% filters.slice(:state, :filter).each do |key, value| %>
+        <%= hidden_field_tag key, value, id: nil %>
+      <% end %>
+      <div class="dashboard-search">
+        <%= search_field_tag :q, @query, placeholder: t("views.dashboard.posts.search"), id: "dashboard-search", autocomplete: "off",
+                                         "aria-label": t("views.dashboard.posts.search"), class: "crayons-textfield" %>
+        <button type="submit" aria-label="<%= t("views.dashboard.posts.search") %>">
+          <%= crayons_icon_tag("search", width: 18, height: 18, aria_hidden: true) %>
+        </button>
+      </div>
+      <% unless @organization %>
+        <%= select_tag :sort, options_for_select(sort_options, params[:sort]), id: "dashboard_sort",
+                                                                               "aria-label": t("views.dashboard.posts.option.aria_label"), class: "crayons-select" %>
+      <% end %>
+    <% end %>
+  <% end %>
+</div>

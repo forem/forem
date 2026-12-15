@@ -240,5 +240,50 @@ RSpec.describe "Admin::FlagAppeals" do
       expect(response.body).to include(I18n.t("views.pagination.aria_previous"))
       expect(response.body).not_to include(I18n.t("views.pagination.aria_next"))
     end
+
+    it "filters by allowlisted ai_recommendation values and preserves the filter across pagination",
+       :aggregate_failures do
+      stub_const("Admin::FlagAppealsController::PER_PAGE", 2)
+      u_auto = create(:user)
+      u_confirm1 = create(:user)
+      u_confirm2 = create(:user)
+      u_confirm3 = create(:user)
+      auto_appeal = create(:flag_appeal, user: u_auto, appealable: u_auto, ai_recommendation: :auto_unflag)
+      confirm1 = create(:flag_appeal, user: u_confirm1, appealable: u_confirm1, ai_recommendation: :confirm_flag)
+      confirm2 = create(:flag_appeal, user: u_confirm2, appealable: u_confirm2, ai_recommendation: :confirm_flag)
+      confirm3 = create(:flag_appeal, user: u_confirm3, appealable: u_confirm3, ai_recommendation: :confirm_flag)
+
+      get admin_flag_appeals_path(ai_recommendation: "auto_unflag")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Flag Appeal ##{auto_appeal.id}")
+      expect(response.body).not_to include("Flag Appeal ##{confirm1.id}")
+
+      get admin_flag_appeals_path(ai_recommendation: "confirm_flag")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Flag Appeal ##{confirm3.id}", "Flag Appeal ##{confirm2.id}")
+      expect(response.body).not_to include("Flag Appeal ##{auto_appeal.id}")
+      next_href = Nokogiri::HTML(response.body).at_css('a[rel="next"]')&.[]("href")
+      expect(next_href).to include("ai_recommendation=confirm_flag", "page=2")
+
+      get admin_flag_appeals_path(ai_recommendation: "confirm_flag", page: 2)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Flag Appeal ##{confirm1.id}")
+      prev_href = Nokogiri::HTML(response.body).at_css('a[rel="prev"]')&.[]("href")
+      expect(prev_href).to include("ai_recommendation=confirm_flag")
+
+      get admin_flag_appeals_path(ai_recommendation: "invalid_value")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("invalid_value")
+      expect(response.body).to include("Flag Appeal ##{confirm3.id}")
+    end
+
+    it "normalizes invalid and nested status parameters without raising", :aggregate_failures do
+      get admin_flag_appeals_path, params: { status: { a: "b" } }
+      expect(response).to have_http_status(:ok)
+
+      get admin_flag_appeals_path(status: "invalid_status")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("invalid_status")
+    end
   end
 end

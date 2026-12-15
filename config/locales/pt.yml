@@ -86,13 +86,21 @@ pt:
     dashboard_analytics_avg_read_time: tempo médio de leitura %{seconds}s
     dashboard_analytics_comments: Comentários
     dashboard_analytics_reactions: Reações
-    dashboard_analytics_unique_reactors: de %{count} usuários únicos
+    dashboard_analytics_unique_reactors:
+      one: de %{count} usuário único
+      other: de %{count} usuários únicos
     dashboard_analytics_bookmarks: Favoritos
     dashboard_analytics_followers: Novos Seguidores
     top_contributors_empty: Nenhum contribuidor encontrado para este período.
-    top_contributors_reactions: reações
-    top_contributors_comments: comentários
-    top_contributors_gems: joias
+    top_contributors_reactions:
+      one: reação
+      other: reações
+    top_contributors_comments:
+      one: comentário
+      other: comentários
+    top_contributors_gems:
+      one: joia
+      other: joias
     top_contributors_weight_note: Joias e comentários têm mais peso
     follower_engagement_ratio: "%{ratio}% dos seguidores engajados"
     follower_engagement_detail: "(%{engaged} de %{total})"
