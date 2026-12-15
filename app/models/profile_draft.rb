@@ -5,6 +5,7 @@ class ProfileDraft < ApplicationRecord
   STARTER_STICKERS = %w[flower planet code lightning cherry ghost].freeze
   DECORATIONS = (STARTER_STICKERS + %w[duck disk sprout mug]).freeze
   MAX_STICKERS = 6
+  MAX_MILESTONE_LENGTH = 80
 
   belongs_to :user
   belongs_to :article, optional: true
@@ -13,7 +14,7 @@ class ProfileDraft < ApplicationRecord
   validates :cover, inclusion: { in: COVERS }
   validates :intro, length: { maximum: 200 }
   validates :invitation, length: { maximum: 160 }
-  validates :milestone, length: { maximum: 80 }
+  validates :milestone, length: { maximum: MAX_MILESTONE_LENGTH }
   validates :story, length: { maximum: 280 }
   validates :stickers, length: { maximum: MAX_STICKERS }
   validate :available_selections

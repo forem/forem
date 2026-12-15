@@ -55,7 +55,7 @@ class ProfileStudio
     {
       theme: starter_theme, cover: ProfileDraft::COVERS[user.id % ProfileDraft::COVERS.size],
       intro: user.profile&.summary.to_s.truncate(200), invitation: "",
-      milestone: I18n.t("views.profile_draft.joined", community: Settings::Community.community_name),
+      milestone: joined_milestone,
       story: I18n.l(user.created_at.to_date, format: I18n.t("views.profile_draft.joined_date")),
       article_id: featured&.id,
       sections: sections, stickers: starter_stickers
@@ -63,6 +63,11 @@ class ProfileStudio
   end
 
   private
+
+  def joined_milestone
+    I18n.t("views.profile_draft.joined", community: Settings::Community.community_name)
+      .truncate(ProfileDraft::MAX_MILESTONE_LENGTH)
+  end
 
   def pinned_ids
     @pinned_ids ||= user.profile_pins.where(pinnable_type: "Article").pluck(:pinnable_id)

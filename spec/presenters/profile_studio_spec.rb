@@ -5,6 +5,12 @@ RSpec.describe ProfileStudio do
   let(:draft) { ProfileDraft.new(user: user) }
   let(:studio) { described_class.new(draft) }
 
+  it "can save a suggestion even when the community name exceeds the milestone limit" do
+    allow(Settings::Community).to receive(:community_name).and_return("Long community name " * 6)
+    draft.assign_attributes(studio.starter)
+    expect(draft).to be_valid
+  end
+
   it "uses a localized join date without falling back to English month names", :aggregate_failures do
     expect(I18n.with_locale(:en) { studio.starter[:story] }).to eq("April 17, 2025")
     expect(I18n.with_locale(:fr) { studio.starter[:story] }).to eq("17 avril 2025")
