@@ -10,6 +10,21 @@ RSpec.describe "Designing a private homepage", :js do
 
   after { FeatureFlag.remove(:profile_studio) }
 
+  it "saves multiline text at each browser character limit", :aggregate_failures do
+    visit profile_draft_path
+    click_on "Customize"
+    check "Build with me"
+    intro = "A\n".ljust(200, "b")
+    invitation = "C\n".ljust(160, "d")
+    story = "E\n".ljust(280, "f")
+    fill_in "Bio", with: intro
+    fill_in "What would you like help with?", with: invitation
+    fill_in "What happened?", with: story
+    click_on "Save private draft"
+    expect(page).to have_text("Private draft saved.")
+    expect(ProfileDraft.sole).to have_attributes(intro: intro, invitation: invitation, story: story)
+  end
+
   it "lets a new member keep the complete suggestion with one click", :aggregate_failures do
     visit profile_draft_path
     expect(page).to have_css(".studio-pass", text: "@#{member.username}")

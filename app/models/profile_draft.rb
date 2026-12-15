@@ -10,6 +10,8 @@ class ProfileDraft < ApplicationRecord
   belongs_to :user
   belongs_to :article, optional: true
 
+  normalizes :intro, :invitation, :story, with: ->(value) { value.gsub(/\r\n?/, "\n") }
+
   validates :theme, inclusion: { in: THEMES }
   validates :cover, inclusion: { in: COVERS }
   validates :intro, length: { maximum: 200 }

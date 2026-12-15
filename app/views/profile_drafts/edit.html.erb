@@ -38,7 +38,7 @@
           about: studio.about,
           badges: studio.badges.map do |badge|
             image = optimized_image_url(badge.badge_image_url, width: 160, random_fallback: false)
-            ["badge-#{badge.id}", badge.title, image, strip_tags(badge.description).truncate(200)]
+            ["badge-#{badge.id}", badge.title, image, studio.plain_text(badge.description).truncate(200)]
           end,
           starter: studio.starter,
           fresh: @draft.new_record? && request.get?,

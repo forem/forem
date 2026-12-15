@@ -14,7 +14,7 @@
 }
 .profile-studio header p,
 .studio-controls p {
-  color: var(--body-color-secondary, #565968);
+  color: var(--card-color-secondary, #565968);
   font-size: 0.9rem;
 }
 .profile-studio [hidden] {
@@ -69,7 +69,7 @@
   min-height: 36px;
 }
 .studio-controls button:not(.crayons-btn):hover:not(:disabled) {
-  background: var(--card-bg-secondary, #f2f2fc);
+  background: var(--card-tertiary-bg, #f2f2fc);
 }
 .studio-controls button:disabled {
   opacity: 0.32;
@@ -105,7 +105,7 @@
   margin-top: 5px;
   resize: vertical;
   background: var(--form-bg, white);
-  color: var(--form-color, #23242c);
+  color: var(--body-color, #23242c);
 }
 .studio-themes,
 .studio-row,
@@ -281,7 +281,7 @@
 .studio-wide .studio-preview-bar .studio-shuffle {
   border: 0;
   background: transparent;
-  color: var(--accent-brand, #4132b2);
+  color: var(--link-branded-color, #4132b2);
 }
 .studio-scrapbook {
   --paper: #fff3d3;
@@ -650,7 +650,7 @@
 .studio-controls .studio-restore {
   font-size: 0.86rem;
   font-weight: 600;
-  color: var(--accent-brand, #4132b2);
+  color: var(--link-branded-color, #4132b2);
 }
 .studio-controls summary {
   cursor: pointer;

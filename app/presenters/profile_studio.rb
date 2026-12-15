@@ -27,12 +27,16 @@ class ProfileStudio
     @badges ||= user.badges.distinct.select(:id, :title, :badge_image, :description).order(:title).to_a
   end
 
+  def plain_text(value)
+    CGI.unescapeHTML(ActionView::Base.full_sanitizer.sanitize(value.to_s).to_s).strip
+  end
+
   def about
     @about ||= begin
       profile = user.profile&.decorate
       fields = %i[header left_sidebar].flat_map { |area| profile&.ui_attributes_for(area: area).to_a }
       fields.filter_map do |label, value|
-        text = ActionView::Base.full_sanitizer.sanitize(value.to_s).to_s.strip
+        text = plain_text(value)
         [label, text.truncate(240)] if text.present?
       end
     end

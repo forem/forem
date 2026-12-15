@@ -62,6 +62,16 @@ RSpec.describe "Suggested homepages" do
     expect(result["starter"]["intro"]).to eq("I draw maps.")
   end
 
+  it "returns plain text for display fields and badge captions", :aggregate_failures do
+    field = create(:profile_field, label: "Learning", display_area: :left_sidebar)
+    user.profile.update!(data: { field.attribute_name => "<em>HTML &amp; CSS</em>" })
+    badge = create(:badge, description: "<strong>R&D</strong> &lt;3")
+    create(:badge_achievement, user: user, badge: badge)
+    result = editor
+    expect(result["about"]).to eq([["Learning", "HTML & CSS"]])
+    expect(result["badges"].sole.last).to eq("R&D <3")
+  end
+
   it "stops suggesting a withdrawn post or badge without changing a saved draft", :aggregate_failures do
     article = create(:published_article, user: user)
     award = create(:badge_achievement, user: user)
