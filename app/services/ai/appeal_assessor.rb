@@ -5,8 +5,11 @@ module Ai
   class AppealAssessor
     include Ai::CommunityContext
 
-    VERSION = "1.1".freeze
+    VERSION = "1.2".freeze
     FUNCTION_KEY = :appeal_assessment
+    MAX_CONTEXT_ITEMS = 5
+    CANONICAL_URL_SCAN_LIMIT = 50
+    MAX_LABEL_LENGTH = 80
 
     VALID_RECOMMENDATIONS = %w[auto_unflag human_review confirm_flag].freeze
 
@@ -90,15 +93,52 @@ module Ai
       text.to_s.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
     end
 
+    def sanitize_label(text)
+      cleaned = text.to_s.gsub(/[\x00-\x1F\x7F]+/, " ").strip.truncate(MAX_LABEL_LENGTH)
+      escape(cleaned)
+    end
+
     def build_user_context
+      canonical_count, canonical_hosts = canonical_url_signals
+      org_names = organization_signals
+
       <<~USER_CONTEXT
         Name: #{escape(@user.name)} (@#{escape(@user.username)})
         Member since: #{@user.created_at.strftime('%B %Y')}
         Badges count: #{@user.badge_achievements_count}
         Articles published: #{@user.articles.published.count}
         Comments count: #{@user.comments.count}
+        Canonical URLs count: #{canonical_count}
+        Canonical hosts (sample): #{canonical_hosts.any? ? canonical_hosts.join(', ') : 'none'}
+        Organizations: #{org_names.any? ? org_names.join(', ') : 'none'}
+        GitHub linked?: #{@user.identities.github.exists?}
         Account Suspended/Spam Flagged?: #{@user.spam_or_suspended?}
       USER_CONTEXT
+    end
+
+    def canonical_url_signals
+      raw_urls = @user.articles.published
+        .where.not(canonical_url: [nil, ""])
+        .order(id: :desc)
+        .limit(CANONICAL_URL_SCAN_LIMIT + 1)
+        .pluck(:canonical_url)
+      return ["0", []] if raw_urls.empty?
+
+      count_label = raw_urls.size > CANONICAL_URL_SCAN_LIMIT ? "#{CANONICAL_URL_SCAN_LIMIT}+" : raw_urls.size.to_s
+      hosts = raw_urls.first(CANONICAL_URL_SCAN_LIMIT).filter_map do |raw_url|
+        host = URI.parse(raw_url.to_s.strip).host
+        sanitize_label(host.downcase) if host.present?
+      rescue URI::InvalidURIError
+        nil
+      end.uniq.first(MAX_CONTEXT_ITEMS)
+
+      [count_label, hosts]
+    end
+
+    def organization_signals
+      @user.member_organizations.order(:id).limit(MAX_CONTEXT_ITEMS).pluck(:name).filter_map do |name|
+        sanitize_label(name).presence
+      end
     end
 
     def build_community_context

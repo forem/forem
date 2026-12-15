@@ -305,6 +305,44 @@ RSpec.describe Appeals::Resolver do
       expect(user.reload.suspended?).to be false
     end
 
+    it "accepts legacy mascot automatic_spam notes when no human ban exists, and refuses human overrides",
+       :aggregate_failures do
+      user.remove_role(:suspended)
+      user.add_role(:spam)
+      Note.create!(noteable: user, author: mascot, reason: "automatic_spam",
+                   content: "Auto flagged", created_at: 2.days.ago)
+
+      expect(described_class.auto_approvable?(appeal)).to be true
+
+      # A later human confirmation must override the earlier mascot automatic_spam note.
+      human_note!("Suspended", at: 1.day.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # A later delegated_spam mark must also override an earlier mascot automatic_spam note.
+      Note.where(noteable: user, reason: "Suspended").delete_all
+      Note.create!(noteable: user, author: admin, reason: "delegated_spam",
+                   content: "Delegated mark", created_at: 1.day.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # A mascot automatic_spam note predating a prior reinstatement must not qualify a new restriction.
+      Note.where(noteable: user).delete_all
+      Note.create!(noteable: user, author: mascot, reason: "automatic_spam",
+                   content: "Old auto flag", created_at: 4.days.ago)
+      human_note!("Good standing", at: 2.days.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # A human-authored note with reason "automatic_spam" must never count as automated.
+      Note.where(noteable: user).delete_all
+      Note.create!(noteable: user, author: admin, reason: "automatic_spam",
+                   content: "Manual note", created_at: 1.day.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # Mascot vomit alone (with no audit log and no automatic_spam note) still fails closed.
+      Note.where(noteable: user).delete_all
+      insert_vomit_reaction(reactor: mascot, reactable: user)
+      expect(described_class.auto_approvable?(appeal)).to be false
+    end
+
     it "evaluates unrestricted users by auto-flag status, publish state, spam mark, ownership, and moderator vomits",
        :aggregate_failures do
       user.remove_role(:suspended)
@@ -476,6 +514,100 @@ RSpec.describe Appeals::Resolver do
 
       expect(Note.where(noteable: user, reason: Users::MarkAsSpam::DELEGATED_NOTE_REASON)).to be_empty
       expect(described_class.auto_approvable?(user_appeal)).to be(false)
+    end
+  end
+
+  describe ".auto_approvable? with legacy automatic_spam notes and confirmed article flags" do
+    before do
+      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+      Note.create!(
+        author_id: mascot.id,
+        noteable: user,
+        reason: described_class::AUTOMATIC_SPAM_NOTE_REASON,
+        content: "Marked as spam automatically",
+        created_at: 2.minutes.ago,
+      )
+      user.add_role(:spam)
+    end
+
+    it "allows auto-approval for a legacy spam-only account appeal" do
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(true)
+    end
+
+    it "refuses auto-approval when the user is also suspended without a surviving note" do
+      user.add_role(:suspended)
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(false)
+      expect(described_class.approve(appeal: user_appeal)).to be(false)
+      expect(user.reload.suspended?).to be(true)
+    end
+
+    it "refuses auto-approval when an in-window manual status audit exists without a note", :aggregate_failures do
+      api_log = AuditLog.create!(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        slug: "update_user_status",
+        data: { target_user_id: user.id, old_status: "Good standing", new_status: "Spam", note: "" },
+        created_at: 1.minute.ago,
+      )
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(false)
+
+      api_log.destroy!
+      AuditLog.create!(
+        category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY,
+        slug: "user_status",
+        data: {
+          controller: "admin/users",
+          action: "user_status",
+          id: user.id.to_s,
+          user: { user_status: "Spam", note_for_current_role: "" }
+        },
+        created_at: 1.minute.ago,
+      )
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(false)
+    end
+
+    it "advances the restriction window on a note-less API reinstatement audit", :aggregate_failures do
+      AuditLog.create!(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        slug: "update_user_status",
+        data: { target_user_id: user.id, old_status: "Good standing", new_status: "Spam", note: "" },
+        created_at: 10.minutes.ago,
+      )
+      AuditLog.create!(
+        category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY,
+        slug: "update_user_status",
+        data: { target_user_id: user.id, old_status: "Spam", new_status: "Good standing", note: "" },
+        created_at: 5.minutes.ago,
+      )
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(true)
+    end
+
+    it "ignores invalidated article vomit reactions when checking moderator article flags" do
+      invalid_vomit = insert_vomit_reaction(reactor: admin, reactable: article)
+      invalid_vomit.update_columns(status: "invalid")
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(user_appeal)).to be(true)
+    end
+
+    it "refuses automated approval and preserves role and reaction when an article has a confirmed mascot vomit",
+       :aggregate_failures do
+      confirmed_vomit = insert_vomit_reaction(reactor: mascot, reactable: article)
+      confirmed_vomit.update_columns(status: "confirmed")
+      user_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.approve(appeal: user_appeal)).to be(false)
+      expect(user_appeal.reload.status).to eq("open")
+      expect(user.reload.spam?).to be(true)
+      expect(Reaction.exists?(confirmed_vomit.id)).to be(true)
     end
   end
 end
