@@ -1,35 +1,36 @@
 class ProfileDraft < ApplicationRecord
   THEMES = %w[scrapbook journal terminal].freeze
-  SECTIONS = %w[lid first article].freeze
-  DECORATIONS = %w[flower planet code lightning].freeze
+  COVERS = %w[city coast hills].freeze
+  SECTIONS = %w[article lid first projects writing about invite].freeze
+  STARTER_STICKERS = %w[flower planet code lightning cherry ghost].freeze
+  DECORATIONS = (STARTER_STICKERS + %w[duck disk sprout mug]).freeze
   MAX_STICKERS = 6
 
   belongs_to :user
   belongs_to :article, optional: true
 
   validates :theme, inclusion: { in: THEMES }
+  validates :cover, inclusion: { in: COVERS }
+  validates :intro, length: { maximum: 200 }
+  validates :invitation, length: { maximum: 160 }
   validates :milestone, length: { maximum: 80 }
   validates :story, length: { maximum: 280 }
   validates :stickers, length: { maximum: MAX_STICKERS }
   validate :available_selections
 
-  def article_choices
-    posts = user.articles.published.full_posts
-    pinned = user.profile_pins.where(pinnable_type: "Article").select(:pinnable_id)
-    recent = posts.order(published_at: :desc).limit(30).select(:id)
-    posts.where(id: pinned).or(posts.where(id: recent)).or(posts.where(id: article_id))
-      .order(published_at: :desc).pluck(:id, :title)
+  def eligible_posts
+    user.articles.published.full_posts.from_subforem.where(archived: false)
   end
 
-  def earned_badges
-    user.badges.distinct.order(:title)
+  def revision
+    updated_at&.iso8601(6) || "new"
   end
 
   private
 
   def available_selections
     errors.add(:sections, :invalid) unless sections == (sections & SECTIONS)
-    errors.add(:article, :invalid) if article_id && !user.articles.published.full_posts.exists?(article_id)
+    errors.add(:article, :invalid) if article_id && !eligible_posts.exists?(article_id)
     return if stickers.empty?
 
     available = DECORATIONS + user.badge_achievements.distinct.pluck(:badge_id).map { |id| "badge-#{id}" }

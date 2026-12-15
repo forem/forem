@@ -2,12 +2,51 @@
 en:
   views:
     profile_draft:
+      joined: "Joined %{community}"
+      conflict: "This draft changed in another tab. Review your edits and save again to replace it, or load the saved version."
+      reload: "Load saved version"
       title: Profile studio
       private: Only you can see this draft. Your public profile won’t change.
       saved: Private draft saved.
       invalid: Couldn’t save this draft. Check the text lengths and choose available posts and stickers.
       javascript: Turn on JavaScript to edit your draft.
       editor:
+        about: "About me"
+        noAbout: "Add work, education or other details in profile settings to show them here."
+        pass: "Member pass"
+        art: "Decorative sticker"
+        appearance: "Style"
+        cover: "Cover art"
+        city: "City lights"
+        hills: "Wildflower valley"
+        coast: "Island sunset"
+        shuffle: "Surprise me"
+        intro: "Bio"
+        writeIntro: "A line about you"
+        cherry: "Cherries"
+        ghost: "Ghost"
+        duck: Rubber duck
+        disk: Floppy disk
+        sprout: Seedling
+        mug: Coffee
+        projects: "Featured projects"
+        writing: "More writing"
+        invite: "Build with me"
+        invitation: "What would you like help with?"
+        exampleAsk: "Looking for a teammate to build…"
+        starter: "Use suggested layout"
+        previewOnly: "View full profile"
+        edit: "Customize"
+        member: "Member since"
+        min: "min read"
+        draft: "Private draft"
+        personal: "Made for you"
+        changes: "Unsaved changes"
+        selected: "Selected stickers"
+        left: "Move left"
+        right: "Move right"
+        noProjects: "Feature a GitHub repository in your settings to add it here."
+        noWriting: "Other published posts appear here once you have them."
         theme: Theme
         scrapbook: Scrapbook
         journal: Journal
@@ -20,7 +59,7 @@ en:
         down: Move down
         decorations: Stickers
         earned: Earned badges
-        arrange: Select stickers in the order you want them to appear.
+        arrange: Select a sticker to add or remove it. Remove one to make room when the lid is full.
         flower: Daisy
         code: Code
         lightning: Lightning

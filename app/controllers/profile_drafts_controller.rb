@@ -11,11 +11,15 @@ class ProfileDraftsController < ApplicationController
   def update
     saved = current_user.with_lock do
       @draft = ProfileDraft.find_or_initialize_by(user: current_user)
-      @draft.update(draft_params)
+      @conflict = params.key?(:revision) && params[:revision] != @draft.revision
+      @draft.assign_attributes(draft_params)
+      !@conflict && @draft.save
     end
 
     if saved
       redirect_to profile_draft_path, notice: I18n.t("views.profile_draft.saved"), status: :see_other
+    elsif @conflict
+      render :edit, status: :conflict
     else
       render :edit, status: :unprocessable_entity
     end
@@ -28,8 +32,9 @@ class ProfileDraftsController < ApplicationController
   end
 
   def draft_params
-    permitted = params.require(:profile_draft).permit(:article_id, :theme, :milestone, :story,
-                                                      stickers: [], sections: [])
+    permitted = params.require(:profile_draft).permit(
+      :article_id, :theme, :cover, :intro, :invitation, :milestone, :story, stickers: [], sections: []
+    )
     permitted[:stickers]&.compact_blank!
     permitted[:sections]&.compact_blank!
     permitted

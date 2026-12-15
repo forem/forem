@@ -2,12 +2,51 @@
 fr:
   views:
     profile_draft:
+      joined: "Inscription sur %{community}"
+      conflict: "Ce brouillon a changé dans un autre onglet. Vérifiez vos modifications avant de remplacer la version enregistrée ou rechargez-la."
+      reload: "Charger la version enregistrée"
       title: Atelier du profil
       private: Vous seul pouvez voir ce brouillon. Votre profil public ne changera pas.
       saved: Brouillon privé enregistré.
       invalid: Impossible d’enregistrer. Vérifiez la longueur du texte et choisissez des articles et autocollants disponibles.
       javascript: Activez JavaScript pour modifier votre brouillon.
       editor:
+        about: "À propos"
+        noAbout: "Ajoutez votre travail ou vos études dans le profil pour les afficher ici."
+        pass: "Carte de membre"
+        art: "Autocollant décoratif"
+        duck: Canard en plastique
+        disk: Disquette
+        sprout: Jeune pousse
+        mug: Café
+        appearance: "Style"
+        cover: "Illustration"
+        city: "Lumières en ville"
+        hills: "Vallée fleurie"
+        coast: "Île au couchant"
+        shuffle: "Surprenez-moi"
+        intro: "Biographie"
+        writeIntro: "Quelques mots sur vous"
+        cherry: "Cerises"
+        ghost: "Fantôme"
+        projects: "Projets à la une"
+        writing: "Autres articles"
+        invite: "Créons ensemble"
+        invitation: "Quel coup de main cherchez-vous ?"
+        exampleAsk: "Je cherche quelqu’un pour créer…"
+        starter: "Reprendre la mise en page suggérée"
+        previewOnly: "Voir le profil complet"
+        edit: "Personnaliser"
+        member: "Membre depuis"
+        min: "min de lecture"
+        draft: "Brouillon privé"
+        personal: "Créé pour vous"
+        changes: "Modifications non enregistrées"
+        selected: "Autocollants choisis"
+        left: "Déplacer à gauche"
+        right: "Déplacer à droite"
+        noProjects: "Mettez un dépôt GitHub à la une dans vos paramètres."
+        noWriting: "Vos autres articles publiés apparaîtront ici."
         theme: Thème
         scrapbook: Album
         journal: Journal
@@ -20,7 +59,7 @@ fr:
         down: Descendre
         decorations: Autocollants
         earned: Badges obtenus
-        arrange: Sélectionnez les autocollants dans l’ordre souhaité.
+        arrange: Sélectionnez un autocollant pour l’ajouter ou le retirer. Retirez-en un pour faire de la place.
         flower: Marguerite
         code: Code
         lightning: Éclair

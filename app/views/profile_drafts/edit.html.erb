@@ -1,30 +1,48 @@
 <% title t("views.profile_draft.title") %>
+<% studio = ProfileStudio.new(@draft) %>
 <%= stylesheet_link_tag "profile_studio" %>
 <div class="profile-studio">
   <header>
     <h1><%= t("views.profile_draft.title") %></h1>
     <p><%= t("views.profile_draft.private") %></p>
   </header>
-  <% if @draft.errors.any? %>
+  <% if @conflict %>
+    <p role="alert" class="crayons-notice crayons-notice--danger">
+      <%= t("views.profile_draft.conflict") %>
+      <%= link_to t("views.profile_draft.reload"), profile_draft_path, data: { no_instant: true } %>
+    </p>
+  <% elsif @draft.errors.any? %>
     <p role="alert" class="crayons-notice crayons-notice--danger"><%= t("views.profile_draft.invalid") %></p>
   <% elsif flash[:notice] %>
     <p role="status" class="crayons-notice crayons-notice--success"><%= flash[:notice] %></p>
   <% end %>
   <%= form_with url: profile_draft_path, method: :patch, local: true do %>
+    <%= hidden_field_tag :revision, @draft.revision %>
     <noscript><%= t("views.profile_draft.javascript") %></noscript>
     <%= tag.div id: "profile-studio", data: { studio: {
           labels: t("views.profile_draft.editor"),
           name: current_user.name,
           username: current_user.username,
+          memberYear: current_user.created_at.year,
+          community: community_name,
           avatar: current_user.profile_image_url_for(length: 160),
           summary: current_user.profile&.summary,
           themes: ProfileDraft::THEMES,
+          covers: ProfileDraft::COVERS,
           sections: ProfileDraft::SECTIONS,
           decorations: ProfileDraft::DECORATIONS,
           limit: ProfileDraft::MAX_STICKERS,
-          articles: @draft.article_choices,
-          badges: @draft.earned_badges.map { |badge| ["badge-#{badge.id}", badge.title, optimized_image_url(badge.badge_image_url, width: 160, random_fallback: false)] },
-          draft: @draft.slice(:theme, :article_id, :milestone, :story, :stickers, :sections)
+          articles: studio.articles.map { |article| [article.id, article.title] },
+          details: studio.post_details,
+          projects: studio.projects,
+          about: studio.about,
+          badges: studio.badges.map do |badge|
+            image = optimized_image_url(badge.badge_image_url, width: 160, random_fallback: false)
+            ["badge-#{badge.id}", badge.title, image, strip_tags(badge.description).truncate(200)]
+          end,
+          starter: studio.starter,
+          fresh: @draft.new_record? && request.get?,
+          draft: @draft.slice(:theme, :cover, :intro, :invitation, :article_id, :milestone, :story, :stickers, :sections)
         } } %>
   <% end %>
 </div>

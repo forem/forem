@@ -46,6 +46,59 @@ function setup(draft = props.draft) {
 }
 
 describe('Profile studio', () => {
+  it('opens a complete suggestion and changes its style without changing the writing', () => {
+    const { container, getByText, getByRole, queryByRole } = render(
+      <form>
+        <ProfileStudio
+          {...props}
+          fresh
+          community="DEV"
+          username="jo"
+          covers={['city', 'hills']}
+          labels={{
+            ...props.labels,
+            shuffle: 'Surprise me',
+            pass: 'Member pass',
+          }}
+          starter={{
+            ...props.draft,
+            cover: 'city',
+            intro: 'Building a synthesizer',
+            milestone: 'Joined DEV',
+            story: 'April 17, 2026',
+          }}
+        />
+      </form>,
+    );
+    expect(queryByRole('textbox')).toBeNull();
+    expect(getByText('Member pass')).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: /Surprise me/ }));
+    const form = new FormData(container.querySelector('form'));
+    expect(form.get('profile_draft[theme]')).toBe('terminal');
+    expect(form.get('profile_draft[cover]')).toBe('hills');
+    expect(form.get('profile_draft[intro]')).toBe('Building a synthesizer');
+    expect(form.get('profile_draft[article_id]')).toBe('42');
+    expect(getByText('April 17, 2026')).toBeTruthy();
+  });
+
+  it('shows the earned badge description only when its sticker is selected', () => {
+    const { getByRole, queryByText } = render(
+      <ProfileStudio
+        {...props}
+        badges={[
+          ['badge-9', 'First post', '/badge.png', 'Published a tutorial.'],
+        ]}
+        draft={{ ...props.draft, stickers: ['badge-9'] }}
+      />,
+    );
+    const sticker = getByRole('button', { name: 'Laptop lid: First post' });
+    expect(queryByText(/Published a tutorial/)).toBeNull();
+    fireEvent.click(sticker);
+    expect(queryByText(/Published a tutorial/)).toBeTruthy();
+    fireEvent.click(sticker);
+    expect(queryByText(/Published a tutorial/)).toBeNull();
+  });
+
   it('keeps the scrollable preview in the keyboard tab order', () => {
     const { getByRole } = setup();
     expect(getByRole('region', { name: 'Preview' }).tabIndex).toBe(0);

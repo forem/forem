@@ -2,12 +2,51 @@
 pt:
   views:
     profile_draft:
+      joined: "Entrei em %{community}"
+      conflict: "O rascunho mudou em outra aba. Confira suas edições antes de substituir a versão salva ou recarregue-a."
+      reload: "Carregar a versão salva"
       title: Estúdio de perfil
       private: Só você pode ver este rascunho. Seu perfil público não vai mudar.
       saved: Rascunho privado salvo.
       invalid: Não foi possível salvar. Verifique o tamanho dos textos e selecione artigos e adesivos disponíveis.
       javascript: Ative o JavaScript para editar o rascunho.
       editor:
+        about: "Sobre mim"
+        noAbout: "Adicione seu trabalho ou estudos ao perfil para exibi-los aqui."
+        pass: "Cartão de membro"
+        art: "Adesivo decorativo"
+        duck: Pato de borracha
+        disk: Disquete
+        sprout: Broto
+        mug: Café
+        appearance: "Estilo"
+        cover: "Capa"
+        city: "Luzes da cidade"
+        hills: "Vale florido"
+        coast: "Pôr do sol na ilha"
+        shuffle: "Surpreenda-me"
+        intro: "Biografia"
+        writeIntro: "Uma frase sobre você"
+        cherry: "Cerejas"
+        ghost: "Fantasma"
+        projects: "Projetos em destaque"
+        writing: "Outros artigos"
+        invite: "Vamos criar juntos"
+        invitation: "Com o que você gostaria de ajuda?"
+        exampleAsk: "Procuro alguém para criar…"
+        starter: "Usar layout sugerido"
+        previewOnly: "Ver perfil completo"
+        edit: "Personalizar"
+        member: "Membro desde"
+        min: "min de leitura"
+        draft: "Rascunho privado"
+        personal: "Feito para você"
+        changes: "Alterações não salvas"
+        selected: "Adesivos selecionados"
+        left: "Mover para a esquerda"
+        right: "Mover para a direita"
+        noProjects: "Destaque um repositório do GitHub nas configurações para vê-lo aqui."
+        noWriting: "Outros artigos publicados aparecerão aqui."
         theme: Tema
         scrapbook: Álbum
         journal: Jornal
@@ -20,7 +59,7 @@ pt:
         down: Mover para baixo
         decorations: Adesivos
         earned: Medalhas conquistadas
-        arrange: Selecione os adesivos na ordem desejada.
+        arrange: Selecione um adesivo para adicionar ou remover. Remova um para abrir espaço.
         flower: Margarida
         code: Código
         lightning: Raio

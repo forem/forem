@@ -1669,7 +1669,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
 
   create_table "profile_drafts", force: :cascade do |t|
     t.bigint "article_id"
+    t.string "cover", default: "city", null: false
     t.datetime "created_at", null: false
+    t.text "intro"
+    t.string "invitation"
     t.string "milestone"
     t.string "sections", default: ["lid", "first", "article"], null: false, array: true
     t.string "stickers", default: [], null: false, array: true
