@@ -5,26 +5,28 @@ RSpec.describe "Finding settings", :js do
 
   before { sign_in user }
 
-  it "jumps to a setting on this page without discarding a draft and clears the sticky bar on revert" do
+  it "excludes field values from search and keeps the draft when jumping to Branding", :aggregate_failures do
     visit user_settings_path
+
+    expect(page).to have_field("user[email]", with: user.email)
+    fill_in "settings-search", with: user.email
+    expect(page).to have_css("#settings-results", text: "No settings found")
+    find_by_id("settings-search").send_keys(:escape)
+    expect(page).to have_field("settings-search", with: "")
+    expect(page).to have_no_css("#settings-results")
+    expect(page).to have_css(".settings-nav__link", text: "Customization")
+
     fill_in "user[name]", with: "Temporary name"
     expect(page).to have_css(".save-footer.sticky", text: "Unsaved changes")
+
     fill_in "settings-search", with: "branding"
     find("#settings-results a", text: "Branding").click
     expect(page).to have_css("#branding:target")
     expect(page).to have_field("user[name]", with: "Temporary name")
     expect(page).to have_field("settings-search", with: "")
+
     fill_in "user[name]", with: user.name
     expect(page).to have_no_css(".save-footer.sticky")
-  end
-
-  it "searches labels without matching the contents of fields" do
-    visit user_settings_path
-    fill_in "settings-search", with: user.email
-    expect(page).to have_css("#settings-results", text: "No settings found")
-    find_by_id("settings-search").send_keys(:escape)
-    expect(page).to have_no_css("#settings-results")
-    expect(page).to have_css(".settings-nav__link", text: "Customization")
   end
 
   it "finds another tab and saves notification changes on mobile", :aggregate_failures do
