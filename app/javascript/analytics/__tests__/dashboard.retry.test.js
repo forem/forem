@@ -32,8 +32,10 @@ jest.mock('../client', () => ({
   callDashboardAPI: jest.fn(),
 }));
 
-const { initCharts } = require('../dashboard');
+const { destroyCharts, initCharts, mountAnalytics } = require('../dashboard');
 const { callDashboardAPI } = require('../client');
+const { loadApexCharts } = require('@utilities/apexChartsLoader');
+const { locale } = require('@utilities/locale');
 
 function setupDOM() {
   document.body.innerHTML = `
@@ -71,8 +73,6 @@ function flushMicrotasks() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-const { destroyCharts, mountAnalytics } = require('../dashboard');
-const { loadApexCharts } = require('@utilities/apexChartsLoader');
 const emptyData = { historical: {}, referrers: { domains: [] } };
 const retry = () => document.querySelector('[data-analytics-retry]').click();
 const error = () => document.querySelector('[data-analytics-error]');
@@ -153,6 +153,39 @@ describe('Analytics loading and recovery', () => {
     await flushMicrotasks();
     expect(readers().textContent).toBe('2,111,111,111');
     expect(readers().childElementCount).toBe(0);
+  });
+
+  it('uses exact counts for contributor labels even when a number is abbreviated', async () => {
+    const contributor = {
+      username: 'robin',
+      comments_count: 1,
+      reactions_count: 1_234_567,
+      gems_count: 2,
+    };
+    callDashboardAPI.mockResolvedValueOnce({
+      ...emptyData,
+      top_contributors: [contributor],
+    });
+    initCharts({});
+    await flushMicrotasks();
+
+    const counts = document.querySelectorAll(
+      '#top-contributors-container strong',
+    );
+    expect(counts).toHaveLength(3);
+    expect(counts[0].textContent).toBe('2');
+    expect(counts[1].querySelector('[aria-hidden]').textContent).toBe('1.23M');
+    expect(counts[1].title).toBe('1,234,567');
+    expect(counts[2].textContent).toBe('1');
+    expect(locale).toHaveBeenCalledWith('core.top_contributors_comments', {
+      count: 1,
+    });
+    expect(locale).toHaveBeenCalledWith('core.top_contributors_reactions', {
+      count: 1_234_567,
+    });
+    expect(locale).toHaveBeenCalledWith('core.top_contributors_gems', {
+      count: 2,
+    });
   });
 
   it('keeps the visible height on failure and releases it on retry', async () => {

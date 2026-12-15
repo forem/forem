@@ -172,8 +172,14 @@
   // space for a freshly mounted chart and for a subsequent period change.
   .charts-container {
     min-width: 0;
+    min-height: calc(335px + var(--su-2));
     overflow-x: clip;
     .analytics-loading { height: 335px !important; }
+
+    &:has(.analytics-empty) {
+      display: grid;
+      place-items: center;
+    }
   }
 
   &:has(#infinity-button[aria-current]) .charts-container {

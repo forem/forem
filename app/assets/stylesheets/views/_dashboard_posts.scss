@@ -25,12 +25,21 @@
     &:not([hidden]) ~ .dashboard-metric { visibility: hidden; }
   }
 
+  // Draw the skeleton inside the final number slot so centering a longer
+  // value does not move the slot horizontally when the response arrives.
   &[aria-busy='true'] strong {
-    background: var(--dashboard-subtle);
-    border-radius: 6px;
+    position: relative;
     color: transparent;
-    width: 3ch;
     animation: dashboard-loading 1.6s ease-in-out infinite alternate;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block: 0;
+      width: 3ch;
+      background: var(--dashboard-subtle);
+      border-radius: 6px;
+    }
   }
 }
 
@@ -80,6 +89,8 @@
     --metric-size: clamp(1.125rem, 5.3vw, 1.5rem);
     --metric-space: 47cqw;
     display: flex;
+    align-self: stretch;
+    justify-content: center;
     align-items: center;
     min-height: calc(1.1 * var(--metric-size));
     font-size: clamp(0.75rem, calc(var(--metric-space) / var(--digits, 1)), var(--metric-size));
@@ -392,7 +403,11 @@
     }
     &__icon { flex-shrink: 0; }
 
-    strong { --metric-size: 1.75rem; --metric-space: 42cqw; }
+    strong {
+      --metric-size: 1.75rem;
+      --metric-space: 42cqw;
+      justify-content: flex-start;
+    }
   }
 
   .dashboard-toolbar { padding: var(--su-4); }

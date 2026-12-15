@@ -86,9 +86,15 @@ pt:
     dashboard_analytics_bookmarks: Favoritos
     dashboard_analytics_followers: Novos Seguidores
     top_contributors_empty: Nenhum contribuidor encontrado para este período.
-    top_contributors_reactions: reações
-    top_contributors_comments: comentários
-    top_contributors_gems: joias
+    top_contributors_reactions:
+      one: reação
+      other: reações
+    top_contributors_comments:
+      one: comentário
+      other: comentários
+    top_contributors_gems:
+      one: joia
+      other: joias
     top_contributors_weight_note: Joias e comentários têm mais peso
     follower_engagement_ratio: "%{ratio}% dos seguidores engajados"
     follower_engagement_detail: "(%{engaged} de %{total})"

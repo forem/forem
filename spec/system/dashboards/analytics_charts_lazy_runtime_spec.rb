@@ -35,6 +35,18 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page.evaluate_script("typeof window.Forem?.ApexCharts")).to eq("function")
   end
 
+  it "uses singular and plural labels for the contributor's exact counts", :aggregate_failures do
+    curator = create(:user, :without_profile, profile_image: nil)
+    article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.current)
+    create_list(:comment, 2, user: curator, commentable: article, score: 1)
+    visit dashboard_analytics_path
+
+    within("#top-contributors-container") do
+      expect(page).to have_text(/1 gem\b/)
+      expect(page).to have_text(/2 comments\b/)
+    end
+  end
+
   it "lets the activity period retry independently of the audience period", :aggregate_failures do
     page.current_window.resize_to(390, 900)
     visit dashboard_analytics_path

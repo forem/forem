@@ -64,6 +64,7 @@ RSpec.describe "Using the dashboard", :js do
   it "keeps the posts usable during a counts failure and recovers without replacing them", :aggregate_failures do
     article
     status = create_post(type_of: "status", body_markdown: "", main_image: nil, comments_count: 7)
+    page.current_window.resize_to(390, 844)
     visit dashboard_path
     expect(page).to have_css('.dashboard-summary[aria-busy="false"]')
     fail_next_fetch("/dashboard.json")
@@ -72,6 +73,8 @@ RSpec.describe "Using the dashboard", :js do
     expect(page).to have_css('.dashboard-summary[aria-busy="true"]')
     story_position = "document.querySelector('.dashboard-story').getBoundingClientRect().top + window.scrollY"
     original_top = page.evaluate_script(story_position)
+    totals = "Array.from(document.querySelectorAll('[data-dashboard-total]'), el => [el.offsetLeft, el.offsetWidth])"
+    reserved_space = page.evaluate_script(totals)
     fill_in "dashboard-search", with: "still typing"
     page.execute_script("window.failDashboardRequest()")
     expect(page).to have_css("[data-dashboard-error]")
@@ -81,6 +84,9 @@ RSpec.describe "Using the dashboard", :js do
     expect(page).to have_no_css("[data-dashboard-error]")
     expect(page).to have_field("dashboard-search", with: "still typing")
     expect(page.evaluate_script(story_position)).to be_within(1).of(original_top)
+    expect(page.evaluate_script(totals)).to eq(reserved_space)
+  ensure
+    page.current_window.resize_to(1440, 1000)
   end
 
   it "keeps the query and article scope while sorting, including after going back", :aggregate_failures do

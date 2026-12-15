@@ -259,7 +259,7 @@ function drawCharts(ApexCharts, signal, data, isInfinity) {
     ['reactions-chart', 'comments-chart', 'readers-chart', 'followers-chart'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
-        el.innerHTML = `<p class="color-base-60 fs-s m-5 text-center">${locale('core.dashboard_analytics_no_data')}</p>`;
+        el.innerHTML = `<p class="analytics-empty color-base-60 fs-s m-5 text-center">${locale('core.dashboard_analytics_no_data')}</p>`;
       }
     });
     return;
@@ -534,44 +534,23 @@ function renderTopContributors(data) {
     counts.className = 'flex items-center gap-3 mt-1';
     if (container.closest('.dashboard-analytics')) counts.classList.add('flex-wrap');
 
-    if (contributor.gems_count > 0) {
-      const gSpan = document.createElement('span');
-      gSpan.className = 'fs-s color-base-70';
-      const gIcon = document.createElement('span');
-      gIcon.style.color = '#ec4899';
-      gIcon.textContent = '\uD83D\uDC8E';
-      const gStrong = document.createElement('strong');
-      setDashboardNumber(gStrong, contributor.gems_count, 100_000);
-      gSpan.appendChild(gIcon);
-      gSpan.append(' ', gStrong, ' ', locale('core.top_contributors_gems'));
-      counts.appendChild(gSpan);
-    }
-
-    if (contributor.reactions_count > 0) {
-      const rSpan = document.createElement('span');
-      rSpan.className = 'fs-s color-base-70';
-      const rIcon = document.createElement('span');
-      rIcon.style.color = '#4bc0c0';
-      rIcon.textContent = '\u2764\uFE0F';
-      const rStrong = document.createElement('strong');
-      setDashboardNumber(rStrong, contributor.reactions_count, 100_000);
-      rSpan.appendChild(rIcon);
-      rSpan.append(' ', rStrong, ' ', locale('core.top_contributors_reactions'));
-      counts.appendChild(rSpan);
-    }
-
-    if (contributor.comments_count > 0) {
-      const cSpan = document.createElement('span');
-      cSpan.className = 'fs-s color-base-70';
-      const cIcon = document.createElement('span');
-      cIcon.style.color = '#9d39e9';
-      cIcon.textContent = '\uD83D\uDCAC';
-      const cStrong = document.createElement('strong');
-      setDashboardNumber(cStrong, contributor.comments_count, 100_000);
-      cSpan.appendChild(cIcon);
-      cSpan.append(' ', cStrong, ' ', locale('core.top_contributors_comments'));
-      counts.appendChild(cSpan);
-    }
+    const badges = [
+      [contributor.gems_count, '💎', 'core.top_contributors_gems'],
+      [contributor.reactions_count, '❤️', 'core.top_contributors_reactions'],
+      [contributor.comments_count, '💬', 'core.top_contributors_comments'],
+    ];
+    badges.forEach(([count, emoji, label]) => {
+      if (!count) return;
+      const badge = document.createElement('span');
+      badge.className = 'fs-s color-base-70';
+      const icon = document.createElement('span');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = emoji;
+      const value = document.createElement('strong');
+      setDashboardNumber(value, count, 100_000);
+      badge.append(icon, ' ', value, ' ', locale(label, { count }));
+      counts.appendChild(badge);
+    });
 
     info.appendChild(counts);
     row.appendChild(info);
