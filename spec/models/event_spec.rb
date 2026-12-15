@@ -659,4 +659,43 @@ RSpec.describe Event do
       expect(described_class.active_broadcast_events).to eq([])
     end
   end
+
+  describe "archived YouTube replay formatting" do
+    it "disables autoplay and drops YouTube live chat for ended events" do
+      event = create(
+        :event,
+        start_time: 2.days.ago,
+        end_time: 1.day.ago,
+        primary_stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        data: { "chat_url" => "https://www.youtube.com/live_chat?v=dQw4w9WgXcQ&embed_domain=example.com" },
+      )
+
+      expect(event.primary_stream_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
+      expect(event.data["chat_url"]).to be_nil
+    end
+
+    it "keeps autoplay and YouTube live chat for upcoming events" do
+      event = create(
+        :event,
+        start_time: 1.hour.from_now,
+        end_time: 2.hours.from_now,
+        primary_stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      )
+
+      expect(event.primary_stream_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1")
+      expect(event.data["chat_url"]).to include("youtube.com/live_chat?v=dQw4w9WgXcQ")
+    end
+
+    it "rewrites saved autoplay=1 to autoplay=0 when rendering ended replays unless forced_live" do
+      event = build(
+        :event,
+        start_time: 2.days.ago,
+        end_time: 1.day.ago,
+        primary_stream_url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1",
+      )
+
+      expect(event.stream_embed_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
+      expect(event.stream_embed_url(forced_live: true)).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1")
+    end
+  end
 end
