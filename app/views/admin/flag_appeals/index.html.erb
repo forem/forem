@@ -7,7 +7,7 @@
         <% %w[pending approved rejected].each do |status| %>
           <li>
             <%= link_to t("views.admin.flag_appeals.tabs.#{status}"),
-                        admin_flag_appeals_path(status: status),
+                        admin_flag_appeals_path(status: status, ai_recommendation: (@ai_recommendation == "all" ? nil : @ai_recommendation)),
                         class: "crayons-navigation__item #{@status == status ? 'crayons-navigation__item--current' : ''}",
                         aria: @status == status ? { current: "page" } : {} %>
           </li>
@@ -23,6 +23,16 @@
     </div>
   </div>
 
+  <div class="flex flex-wrap items-center gap-2 mb-4" role="group" aria-label="<%= t("views.admin.flag_appeals.recommendation_filter.label") %>">
+    <span class="fs-s fw-bold color-base-70"><%= t("views.admin.flag_appeals.recommendation_filter.label") %></span>
+    <% Admin::FlagAppealsController::RECOMMENDATION_FILTERS.each do |rec| %>
+      <%= link_to t("views.admin.flag_appeals.recommendation_filter.#{rec}"),
+                  admin_flag_appeals_path(status: @status, ai_recommendation: (rec == "all" ? nil : rec)),
+                  class: "crayons-btn crayons-btn--s #{@ai_recommendation == rec ? 'crayons-btn--primary' : 'crayons-btn--secondary'}",
+                  aria: @ai_recommendation == rec ? { current: "true" } : {} %>
+    <% end %>
+  </div>
+
   <% if @flag_appeals.any? %>
     <div class="grid gap-3">
       <% @flag_appeals.each do |appeal| %>
@@ -31,9 +41,10 @@
     </div>
 
     <nav class="admin-pagination my-4 flex justify-center gap-2 fs-s items-center" aria-label="Pagination">
-      <%= link_to_prev_page @flag_appeals, t("views.pagination.aria_previous"), class: "c-link c-link--block" %>
+      <% pagination_params = { status: @status, ai_recommendation: (@ai_recommendation == "all" ? nil : @ai_recommendation) } %>
+      <%= link_to_prev_page @flag_appeals, t("views.pagination.aria_previous"), params: pagination_params, class: "c-link c-link--block" %>
       <% if @flag_appeals.current_page < Admin::FlagAppealsController::MAX_PAGE %>
-        <%= link_to_next_page @flag_appeals, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+        <%= link_to_next_page @flag_appeals, t("views.pagination.aria_next"), params: pagination_params, class: "c-link c-link--block" %>
       <% end %>
     </nav>
   <% else %>

@@ -7,6 +7,12 @@ en:
           pending: Pending
           approved: Approved
           rejected: Rejected
+        recommendation_filter:
+          label: "AI Recommendation:"
+          all: All
+          human_review: Human review
+          auto_unflag: Auto unflag
+          confirm_flag: Confirm flag
         expand_all: Expand All
         collapse_all: Collapse All
         empty: No flag appeals found matching this status.

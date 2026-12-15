@@ -7,6 +7,7 @@ module Admin
 
     PER_PAGE = 25
     MAX_PAGE = 1000
+    RECOMMENDATION_FILTERS = %w[all human_review auto_unflag confirm_flag].freeze
     USER_COLUMNS = %i[id name username score].freeze
     RESOLVED_BY_COLUMNS = %i[id name].freeze
     APPEALABLE_SCOPES = {
@@ -25,6 +26,7 @@ module Admin
 
     def index
       @status = params[:status].presence || "pending"
+      @ai_recommendation = normalized_recommendation(params[:ai_recommendation])
       relation = case @status
                  when "approved"
                    FlagAppeal.approved
@@ -33,6 +35,7 @@ module Admin
                  else
                    FlagAppeal.pending_review
                  end
+      relation = relation.where(ai_recommendation: @ai_recommendation) unless @ai_recommendation == "all"
 
       @flag_appeals = relation.recent_first.page(normalized_page).per(PER_PAGE).without_count.load
       preload_flag_appeal_associations(@flag_appeals)
@@ -128,6 +131,10 @@ module Admin
 
     def set_appeal
       @appeal = FlagAppeal.find(params[:id])
+    end
+
+    def normalized_recommendation(value)
+      RECOMMENDATION_FILTERS.include?(value) ? value : "all"
     end
 
     def normalized_page
