@@ -15,10 +15,10 @@ end
 
 RSpec.describe "Api::V1::Docs::AudienceSegments" do
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin_api_secret) { create(:api_secret) }
-  let(:regular_api_secret) { create(:api_secret) }
+  let(:admin_api_secret) { create_api_secret(:admin) }
+  let(:regular_api_secret) { create_api_secret }
   let(:helper_api_secret) do
-    create(:api_secret).tap do |key|
+    create_api_secret.tap do |key|
       key.user.add_role(:single_resource_admin, AudienceSegment)
       SubPermissions.update_grant(user: key.user, resource_type: "AudienceSegment",
                                   sub_permissions: SubPermissions.build(allow: %w[manage_own_drafts]))
@@ -27,11 +27,14 @@ RSpec.describe "Api::V1::Docs::AudienceSegments" do
   let(:helper_draft) { create(:audience_segment, review_state: :draft, draft_author: helper_api_secret.user) }
   let(:segment) { AudienceSegment.create!(type_of: "manual") }
   let(:automatic_segment) { AudienceSegment.create!(type_of: "trusted") }
-  let(:users) { create_list(:user, 3) }
+  let(:users) { create_list(:user, 3, :without_profile, profile_image: nil) }
   let(:drafts_enabled) { true }
 
+  def create_api_secret(*user_traits)
+    create(:api_secret, user: create(:user, :without_profile, *user_traits, profile_image: nil))
+  end
+
   before do
-    admin_api_secret.user.add_role(:admin)
     FeatureFlag.enable(:audience_segment_drafts) if drafts_enabled
   end
 
@@ -61,7 +64,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
           before do
             segment.users << users
-            second_segment.users << create(:user)
+            second_segment.users << create(:user, :without_profile, profile_image: nil)
           end
 
           add_examples
@@ -372,6 +375,9 @@ The endpoint supports pagination, and each page will contain `30` segments by de
         response "200", "A List of users in the audience segment" do
           let(:"api-key") { admin_api_secret.secret }
           let(:id) { segment.id }
+          # Legacy rosters join profiles and serialize each member's profile and image.
+          let(:users) { create_list(:user, 3) }
+
           schema  type: :array,
                   items: { "$ref": "#/components/schemas/User" }
 
@@ -381,7 +387,9 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
           add_examples
 
-          run_test!
+          run_test! do |response|
+            expect(response.parsed_body.pluck("id")).to match_array(users.map(&:id))
+          end
         end
 
         response "401", "Unauthorized" do
