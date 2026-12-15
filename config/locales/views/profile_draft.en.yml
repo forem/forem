@@ -1,0 +1,37 @@
+---
+en:
+  views:
+    profile_draft:
+      title: Profile studio
+      private: Only you can see this draft. Your public profile won’t change.
+      saved: Private draft saved.
+      invalid: Couldn’t save this draft. Check the text lengths and choose available posts and stickers.
+      javascript: Turn on JavaScript to edit your draft.
+      editor:
+        theme: Theme
+        scrapbook: Scrapbook
+        journal: Journal
+        terminal: Terminal
+        content: Sections
+        lid: Laptop lid
+        first: My firsts
+        article: Featured post
+        up: Move up
+        down: Move down
+        decorations: Stickers
+        earned: Earned badges
+        arrange: Select stickers in the order you want them to appear.
+        flower: Daisy
+        code: Code
+        lightning: Lightning
+        planet: Planet
+        milestone: Milestone
+        example: My first hackathon
+        story: What happened?
+        choose: Choose a post
+        articles: Pinned and recent published posts
+        empty: No published posts yet.
+        preview: Live preview
+        save: Save private draft
+        reset: Undo changes
+        missing: A previous selection is no longer available. Saving will remove it.

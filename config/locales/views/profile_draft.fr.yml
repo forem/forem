@@ -1,0 +1,37 @@
+---
+fr:
+  views:
+    profile_draft:
+      title: Atelier du profil
+      private: Vous seul pouvez voir ce brouillon. Votre profil public ne changera pas.
+      saved: Brouillon privé enregistré.
+      invalid: Impossible d’enregistrer. Vérifiez la longueur du texte et choisissez des articles et autocollants disponibles.
+      javascript: Activez JavaScript pour modifier votre brouillon.
+      editor:
+        theme: Thème
+        scrapbook: Album
+        journal: Journal
+        terminal: Terminal
+        content: Sections
+        lid: Mon ordinateur
+        first: Mes premières fois
+        article: Article à la une
+        up: Monter
+        down: Descendre
+        decorations: Autocollants
+        earned: Badges obtenus
+        arrange: Sélectionnez les autocollants dans l’ordre souhaité.
+        flower: Marguerite
+        code: Code
+        lightning: Éclair
+        planet: Planète
+        milestone: Étape
+        example: Mon premier hackathon
+        story: Que s’est-il passé ?
+        choose: Choisir un article
+        articles: Articles épinglés et publications récentes
+        empty: Aucun article publié pour le moment.
+        preview: Aperçu en direct
+        save: Enregistrer le brouillon privé
+        reset: Annuler les modifications
+        missing: Un élément n’est plus disponible. Il sera retiré lors de l’enregistrement.

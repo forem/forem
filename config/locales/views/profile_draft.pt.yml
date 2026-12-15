@@ -1,0 +1,37 @@
+---
+pt:
+  views:
+    profile_draft:
+      title: Estúdio de perfil
+      private: Só você pode ver este rascunho. Seu perfil público não vai mudar.
+      saved: Rascunho privado salvo.
+      invalid: Não foi possível salvar. Verifique o tamanho dos textos e selecione artigos e adesivos disponíveis.
+      javascript: Ative o JavaScript para editar o rascunho.
+      editor:
+        theme: Tema
+        scrapbook: Álbum
+        journal: Jornal
+        terminal: Terminal
+        content: Seções
+        lid: Meu notebook
+        first: Minhas primeiras vezes
+        article: Artigo em destaque
+        up: Mover para cima
+        down: Mover para baixo
+        decorations: Adesivos
+        earned: Medalhas conquistadas
+        arrange: Selecione os adesivos na ordem desejada.
+        flower: Margarida
+        code: Código
+        lightning: Raio
+        planet: Planeta
+        milestone: Marco
+        example: Meu primeiro hackathon
+        story: O que aconteceu?
+        choose: Escolha um artigo
+        articles: Artigos fixados e publicações recentes
+        empty: Nenhum artigo publicado ainda.
+        preview: Prévia ao vivo
+        save: Salvar rascunho privado
+        reset: Desfazer alterações
+        missing: Uma seleção anterior não está mais disponível. Ela será removida ao salvar.

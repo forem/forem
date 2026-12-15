@@ -1,0 +1,31 @@
+<% title t("views.profile_draft.title") %>
+<%= stylesheet_link_tag "profile_studio" %>
+<div class="profile-studio">
+  <header>
+    <h1><%= t("views.profile_draft.title") %></h1>
+    <p><%= t("views.profile_draft.private") %></p>
+  </header>
+  <% if @draft.errors.any? %>
+    <p role="alert" class="crayons-notice crayons-notice--danger"><%= t("views.profile_draft.invalid") %></p>
+  <% elsif flash[:notice] %>
+    <p role="status" class="crayons-notice crayons-notice--success"><%= flash[:notice] %></p>
+  <% end %>
+  <%= form_with url: profile_draft_path, method: :patch, local: true do %>
+    <%= tag.div id: "profile-studio", data: { studio: {
+          labels: t("views.profile_draft.editor"),
+          name: current_user.name,
+          username: current_user.username,
+          avatar: current_user.profile_image_url_for(length: 160),
+          summary: current_user.profile&.summary,
+          themes: ProfileDraft::THEMES,
+          sections: ProfileDraft::SECTIONS,
+          decorations: ProfileDraft::DECORATIONS,
+          limit: ProfileDraft::MAX_STICKERS,
+          articles: @draft.article_choices,
+          badges: @draft.earned_badges.map { |badge| ["badge-#{badge.id}", badge.title, optimized_image_url(badge.badge_image_url, width: 160, random_fallback: false)] },
+          draft: @draft.slice(:theme, :article_id, :milestone, :story, :stickers, :sections)
+        } } %>
+    <noscript><%= t("views.profile_draft.javascript") %></noscript>
+  <% end %>
+</div>
+<%= javascript_include_tag "profileStudio", defer: true %>
