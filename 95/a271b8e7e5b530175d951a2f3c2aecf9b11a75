@@ -1,0 +1,66 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 43,45,48,54,61,537-542
+app/helpers/application_helper.rb
+  h_f968154a99632d 3
+app/helpers/comments_helper.rb
+  h_f968154a99632d 206,220,360-361
+app/helpers/forem_ssr_helper.rb
+  h_f968154a99632d 1-1525
+app/views/articles/_actions.html.erb
+  h_f968154a99632d 1
+app/views/articles/_sticky_nav.html.erb
+  h_f968154a99632d 9
+app/views/articles/show.html.erb
+  h_f968154a99632d 11,13,16-21,23-24,26-29,32-109
+app/views/layouts/application.html.erb
+  h_f968154a99632d 1-39
+app/views/shared/_billboard.html.erb
+  h_f968154a99632d 2-8
+app/views/users/_sidebar.html.erb
+  h_f968154a99632d 3,7,12
+app/views/users/show.html.erb
+  h_f968154a99632d 2,4,6-40
+docs/rust_native_extensions.md
+  h_f968154a99632d 157-178
+gems/forem_native/crates/forem_core/src/lib.rs
+  h_f968154a99632d 53
+gems/forem_native/crates/forem_core/src/ssr/article_show.rs
+  h_f968154a99632d 1-2085
+gems/forem_native/crates/forem_core/src/ssr/billboard.rs
+  h_f968154a99632d 1-630
+gems/forem_native/crates/forem_core/src/ssr/layout.rs
+  h_f968154a99632d 1-1071
+gems/forem_native/crates/forem_core/src/ssr/mod.rs
+  h_f968154a99632d 1-20
+gems/forem_native/crates/forem_core/src/ssr/user_profile.rs
+  h_f968154a99632d 1-799
+gems/forem_native/crates/forem_core/src/ssr/writer.rs
+  h_f968154a99632d 1-484
+gems/forem_native/ext/forem_native/src/lib.rs
+  h_f968154a99632d 18-19,5814,5827,5835,5840,5848-5851,12304
+gems/forem_native/ext/forem_native/src/ssr.rs
+  h_f968154a99632d 1-1098
+gems/forem_native/lib/forem_native.rb
+  h_f968154a99632d 13,3362-3451
+lib/tasks/forem_native.rake
+  h_f968154a99632d 126,5014-5291
+spec/helpers/comments_helper_spec.rb
+  h_f968154a99632d 474-498
+spec/helpers/forem_ssr_helper_spec.rb
+  h_f968154a99632d 1-80
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 17864-18121
+spec/requests/articles/series_navigation_spec.rb
+  h_f968154a99632d 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "95a271b8e7e5b530175d951a2f3c2aecf9b11a75",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+docs/rust_native_extensions.md
+  h_f968154a99632d 176-182
+gems/forem_native/crates/forem_core/src/ssr/layout.rs
+  h_f968154a99632d 842,1069-1104
+spec/initializers/assets_spec.rb
+  h_f968154a99632d 145-146,156-164
+spec/initializers/honeybadger_spec.rb
+  h_f968154a99632d 100-101,103-104,108-114
+spec/requests/forem_ssr_invariants_spec.rb
+  h_f968154a99632d 1-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "34ec1eb6667c6a667de4450eb9e1fea82c6f2ef3",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
