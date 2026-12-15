@@ -7,6 +7,7 @@ module Admin
 
     PER_PAGE = 25
     MAX_PAGE = 1000
+    STATUS_FILTERS = %w[pending approved rejected].freeze
     RECOMMENDATION_FILTERS = %w[all human_review auto_unflag confirm_flag].freeze
     USER_COLUMNS = %i[id name username score].freeze
     RESOLVED_BY_COLUMNS = %i[id name].freeze
@@ -25,7 +26,7 @@ module Admin
     end
 
     def index
-      @status = params[:status].presence || "pending"
+      @status = normalized_status(params[:status])
       @ai_recommendation = normalized_recommendation(params[:ai_recommendation])
       relation = case @status
                  when "approved"
@@ -131,6 +132,10 @@ module Admin
 
     def set_appeal
       @appeal = FlagAppeal.find(params[:id])
+    end
+
+    def normalized_status(value)
+      STATUS_FILTERS.include?(value) ? value : "pending"
     end
 
     def normalized_recommendation(value)

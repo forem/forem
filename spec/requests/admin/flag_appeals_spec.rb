@@ -262,13 +262,28 @@ RSpec.describe "Admin::FlagAppeals" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Flag Appeal ##{confirm3.id}", "Flag Appeal ##{confirm2.id}")
       expect(response.body).not_to include("Flag Appeal ##{auto_appeal.id}")
-      expect(response.body).to include("ai_recommendation=confirm_flag")
-      expect(response.body).to include("page=2")
+      next_href = Nokogiri::HTML(response.body).at_css('a[rel="next"]')&.[]("href")
+      expect(next_href).to include("ai_recommendation=confirm_flag", "page=2")
+
+      get admin_flag_appeals_path(ai_recommendation: "confirm_flag", page: 2)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Flag Appeal ##{confirm1.id}")
+      prev_href = Nokogiri::HTML(response.body).at_css('a[rel="prev"]')&.[]("href")
+      expect(prev_href).to include("ai_recommendation=confirm_flag")
 
       get admin_flag_appeals_path(ai_recommendation: "invalid_value")
       expect(response).to have_http_status(:ok)
       expect(response.body).not_to include("invalid_value")
       expect(response.body).to include("Flag Appeal ##{confirm3.id}")
+    end
+
+    it "normalizes invalid and nested status parameters without raising", :aggregate_failures do
+      get admin_flag_appeals_path, params: { status: { a: "b" } }
+      expect(response).to have_http_status(:ok)
+
+      get admin_flag_appeals_path(status: "invalid_status")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("invalid_status")
     end
   end
 end
