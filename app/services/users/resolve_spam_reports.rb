@@ -1,5 +1,7 @@
 module Users
   class ResolveSpamReports
+    BATCH_SIZE = 500
+
     def self.call(...)
       new(...).call
     end
@@ -11,21 +13,33 @@ module Users
     def call
       relation = FeedbackMessage.where(status: "Open", category: "spam")
 
-      # profile reports by url and by path
-      profile_reports = relation.where(reported_url: [URL.url(user.path), user.path])
-      profile_reports.update_all(status: "Resolved")
+      # Reports already linked to this offender (covers renamed users, query strings, trailing slashes)
+      relation.where(offender_id: user.id).update_all(status: "Resolved")
 
-      # articles can be reported by url or by path
-      article_paths = user.articles.map(&:path)
-      article_paths += article_paths.map { |p| URL.url(p) }
-      article_reports = relation.where(reported_url: article_paths)
-      article_reports.update_all(status: "Resolved")
+      # Profile reports by polymorphic target or legacy exact URL/path
+      relation.where(reported_type: "User", reported_id: user.id).update_all(status: "Resolved")
+      if user.path.present?
+        relation.where(reported_url: [URL.url(user.path), user.path]).update_all(status: "Resolved")
+      end
 
-      # comments can be reported by url or by path
-      comment_paths = user.comments.map(&:path)
-      comment_paths += comment_paths.map { |p| URL.url(p) }
-      comment_reports = relation.where(reported_url: comment_paths)
-      comment_reports.update_all(status: "Resolved")
+      # Article reports by polymorphic target or legacy exact URL/path (batched for prolific users)
+      user.articles.select(:id, :path).find_in_batches(batch_size: BATCH_SIZE) do |batch|
+        relation.where(reported_type: "Article", reported_id: batch.map(&:id)).update_all(status: "Resolved")
+        article_paths = batch.map(&:path).compact_blank.flat_map { |path| [path, URL.url(path)] }
+        relation.where(reported_url: article_paths).update_all(status: "Resolved") if article_paths.any?
+      end
+
+      # Comment reports by polymorphic target or legacy exact URL/path (batched for prolific users)
+      user.comments.select(:id).find_in_batches(batch_size: BATCH_SIZE) do |batch|
+        relation.where(reported_type: "Comment", reported_id: batch.map(&:id)).update_all(status: "Resolved")
+        next if user.username.blank?
+
+        comment_paths = batch.flat_map do |comment|
+          path = "/#{user.username}/comment/#{comment.id_code_generated}"
+          [path, URL.url(path)]
+        end
+        relation.where(reported_url: comment_paths).update_all(status: "Resolved")
+      end
     end
 
     private

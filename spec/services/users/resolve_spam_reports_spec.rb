@@ -51,5 +51,42 @@ RSpec.describe Users::ResolveSpamReports, type: :service do
       expect(u2_rep.reload.status).to eq("Open")
       expect(a3_rep.reload.status).to eq("Open")
     end
+
+    it "resolves spam reports matched by offender_id or polymorphic target even when URL differs",
+       :aggregate_failures do
+      offender_rep = create(:feedback_message, category: "spam", status: "Open",
+                                               offender: user, reported_url: "https://dev.to/old-handle?ref=1")
+      poly_article_rep = create(:feedback_message, category: "spam", status: "Open",
+                                                   reported: article, reported_url: "https://dev.to/renamed/slug")
+      poly_comment_rep = create(:feedback_message, category: "spam", status: "Open",
+                                                   reported: comment, reported_url: "https://dev.to/renamed/comment/x")
+      already_invalid = create(:feedback_message, category: "spam", status: "Invalid",
+                                                  offender: user, reported_url: "https://dev.to/other-invalid")
+
+      described_class.call(user)
+
+      expect(offender_rep.reload.status).to eq("Resolved")
+      expect(poly_article_rep.reload.status).to eq("Resolved")
+      expect(poly_comment_rep.reload.status).to eq("Resolved")
+      expect(already_invalid.reload.status).to eq("Invalid")
+    end
+
+    it "does not resolve prefix-matching usernames" do
+      similar_user = create(:user, username: "#{user.username}extra")
+      similar_rep = spam_report(URL.url(similar_user.path))
+
+      described_class.call(user)
+
+      expect(similar_rep.reload.status).to eq("Open")
+    end
+
+    it "skips blank article paths instead of resolving reports on the root URL" do
+      article.update_column(:path, nil)
+      root_rep = spam_report(URL.url)
+
+      described_class.call(user)
+
+      expect(root_rep.reload.status).to eq("Open")
+    end
   end
 end
