@@ -31,10 +31,10 @@
   </div>
 </header>
 
-<div class="grid gap-6">
+<div class="grid grid-cols-1 gap-6">
   <section class="crayons-card p-4">
     <h2 class="fs-2xl fw-bold mb-4">Results Filter</h2>
-    <%= form_with url: admin_survey_path(@survey), method: :get, class: "flex items-end gap-4", local: true do |f| %>
+    <%= form_with url: admin_survey_path(@survey), method: :get, class: "flex flex-wrap items-end gap-4", local: true do |f| %>
       <div class="crayons-field">
         <%= f.label :start_date, "Start Date", class: "crayons-field__label" %>
         <%= f.date_field :start_date, value: params[:start_date] || @start_date.to_date, class: "crayons-field__input" %>
