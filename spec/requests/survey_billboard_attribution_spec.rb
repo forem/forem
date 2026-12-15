@@ -116,6 +116,38 @@ RSpec.describe "Survey billboard attribution" do
     expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
   end
 
+  context "with a www alias" do
+    before do
+      host! "example.com"
+      allow(Subforem).to receive(:cached_domains).and_return(["community.example.org"])
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("REDIRECT_WWW_TO_ROOT").and_return(redirect)
+    end
+
+    let(:redirect) { "true" }
+    let(:source) { billboard("[Survey](https://WWW.community.example.org/survey/#{survey.slug})") }
+
+    it "credits a link that redirects to a configured host" do
+      vote(create(:poll, survey: survey), source.id)
+      expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
+    end
+
+    it "rejects a link that redirects to an unrelated host" do
+      unrelated = billboard("[Survey](https://www.community.example.org.invalid/survey/#{survey.slug})")
+      vote(create(:poll, survey: survey), unrelated.id)
+      expect(survey.survey_completions.sole.billboard_id).to be_nil
+    end
+
+    context "when redirects are disabled" do
+      let(:redirect) { "false" }
+
+      it "requires the exact configured hostname" do
+        vote(create(:poll, survey: survey), source.id)
+        expect(survey.survey_completions.sole.billboard_id).to be_nil
+      end
+    end
+  end
+
   it "credits a scheme-relative link to a configured domain" do
     allow(Subforem).to receive(:cached_domains).and_return(["community.example.org"])
     html = %(<a href="//community.example.org/survey/#{survey.slug}">Survey</a>)

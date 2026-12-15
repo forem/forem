@@ -51,9 +51,18 @@ class SurveyCompletionService
 
     return false unless uri.is_a?(URI::HTTP) && uri.host
 
-    [URI.parse(URL.url).host, *Subforem.cached_domains].any? { |host| host&.casecmp?(uri.host) }
+    internal_host?(uri.host)
   rescue URI::InvalidURIError
     false
   end
   private_class_method :survey_link?
+
+  def self.internal_host?(name)
+    hosts = [URI.parse(URL.url).host, *Subforem.cached_domains].compact
+    return true if hosts.any? { |host| host.casecmp?(name) }
+
+    ApplicationConfig["REDIRECT_WWW_TO_ROOT"] == "true" &&
+      hosts.any? { |host| name.casecmp?("www.#{host}") }
+  end
+  private_class_method :internal_host?
 end
