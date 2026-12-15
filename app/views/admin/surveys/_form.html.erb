@@ -8,7 +8,15 @@
           <p aria-live="polite" data-admin-surveys-target="emailSummary"
              data-off="<%= t("admin.surveys.draft.email_off") %>"
              data-auto="<%= t("admin.surveys.draft.email_auto") %>"
-             data-rate="<%= t("admin.surveys.draft.email_rate", count: "__count__") %>"></p>
+             data-rate="<%= t("admin.surveys.draft.email_rate", count: "__count__") %>">
+            <% if @survey.daily_email_distributions.to_i.positive? %>
+              <%= t("admin.surveys.draft.email_rate", count: @survey.daily_email_distributions) %>
+            <% elsif @survey.target_based? %>
+              <%= t("admin.surveys.draft.email_auto") %>
+            <% else %>
+              <%= t("admin.surveys.draft.email_off") %>
+            <% end %>
+          </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <%= f.submit t("admin.surveys.draft.save"), class: "crayons-btn crayons-btn--secondary" %>

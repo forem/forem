@@ -48,6 +48,14 @@ RSpec.describe "Admin::Surveys", type: :request do
       expect(response.body).not_to include("Launch Survey")
     end
 
+    it "renders the automatic email summary before JavaScript loads" do
+      survey.update!(daily_email_distributions: 0, target_response_count: 100, target_completion_date: 30.days.from_now)
+      get edit_admin_survey_path(survey)
+
+      summary = Nokogiri::HTML(response.body).at_css('[data-admin-surveys-target="emailSummary"]')
+      expect(summary.text.strip).to eq(I18n.t("admin.surveys.draft.email_auto"))
+    end
+
     it "rejects a draft save after another tab launches the survey" do
       get edit_admin_survey_path(survey)
       marker = Nokogiri::HTML(response.body).at_css('input[name="editing_draft"]')["value"]
