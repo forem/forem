@@ -10,20 +10,25 @@ RSpec.describe "Embed editor", :js do
 
   after { FeatureFlag.disable(:user_embed_pages, FeatureFlag::Actor[user]) }
 
-  it "previews the current source and saves twice without leaving the editor", :aggregate_failures do
+  it "saves edits in place, recovers from a duplicate slug and switches pages for a fixed-width preview",
+     :aggregate_failures do
     visit new_dashboard_embed_page_path
     click_on "clear-starter"
     expect(page).to have_field("user_embed_body_html", with: "")
+    fill_in "user_embed_body_html", with: "<h1>Example</h1>"
     fill_in "page_title", with: "My Demo"
     expect(page).to have_field("page_slug_suffix", with: "my-demo")
-    fill_in "user_embed_body_html", with: "<h1>Example</h1>"
-    within_frame(find("[data-embed-preview-frame]")) { expect(page).to have_css("h1", text: "Example") }
+
+    # Wait for the live preview to replace the starter document before entering the frame.
+    within_frame(find('[data-embed-preview-frame][srcdoc*="<h1>Example</h1>"]')) do
+      expect(page).to have_css("h1", text: "Example")
+    end
 
     click_on "save-page"
     expect(page).to have_css("#save-status", text: I18n.t("views.embed_editor.saved"))
-    embed = user.ordered_embed_pages.first
-    expect(page).to have_current_path(edit_dashboard_embed_page_path(embed))
-    expect(page).to have_css("#embed-tag code", text: "{% embed #{URL.url("/#{embed.slug}")} %}")
+    first = user.ordered_embed_pages.first
+    expect(page).to have_current_path(edit_dashboard_embed_page_path(first))
+    expect(page).to have_css("#embed-tag code", text: "{% embed #{URL.url("/#{first.slug}")} %}")
     expect(page).to have_button("copy-tag", disabled: false)
 
     fill_in "page_slug_suffix", with: "second-version"
@@ -32,38 +37,38 @@ RSpec.describe "Embed editor", :js do
     click_on "save-page"
     expect(page).to have_css("#embed-tag code", text: "/embed/second-version")
     expect(user.ordered_embed_pages.count).to eq(1)
-    expect(embed.reload.body_html).to eq("<p>Updated</p>")
-  end
+    expect(first.reload.body_html).to eq("<p>Updated</p>")
 
-  it "keeps the source when a save fails and lets the author fix the slug", :aggregate_failures do
-    create(:page, user: user, slug: "#{user.username}/embed/taken")
+    # The new title generates the slug just saved on the first page.
     visit new_dashboard_embed_page_path
-    fill_in "page_title", with: "Taken"
-    fill_in "user_embed_body_html", with: "<p>Keep this</p>"
+    fill_in "page_title", with: "Second Version"
+    expect(page).to have_field("page_slug_suffix", with: "second-version")
+    second_source = "<p>Keep this</p><b>Two</b>"
+    fill_in "user_embed_body_html", with: second_source
     click_on "save-page"
 
     expect(page).to have_css("#save-error", text: /taken/i)
-    expect(page).to have_field("user_embed_body_html", with: "<p>Keep this</p>")
+    expect(page).to have_field("user_embed_body_html", with: second_source)
     expect(page).to have_css("form[data-dirty=true]")
+    expect(user.ordered_embed_pages.count).to eq(1)
+
     fill_in "page_slug_suffix", with: "available"
     find_by_id("user_embed_body_html").send_keys([:control, "s"])
     expect(page).to have_css("#embed-tag code", text: "/embed/available")
     expect(page).to have_no_css("#save-error")
-  end
-
-  it "filters and switches pages, then previews at a fixed viewport width", :aggregate_failures do
-    first = create(:page, user: user, title: "First", slug: "#{user.username}/embed/first")
-    second = create(:page, user: user, title: "Second", slug: "#{user.username}/embed/second", body_html: "<b>Two</b>")
+    second = user.ordered_embed_pages.where.not(id: first.id).sole
+    expect(second.body_html).to eq(second_source)
 
     visit edit_dashboard_embed_page_path(first)
-    fill_in "filter", with: "second"
-    expect(page).to have_no_link("First")
-    click_on "Second"
+    expect(page).to have_link("My Demo")
+    fill_in "filter", with: "second version"
+    expect(page).to have_no_link("My Demo")
+    click_on "Second Version"
     expect(page).to have_current_path(edit_dashboard_embed_page_path(second))
     expect(page).to have_field("user_embed_body_html", with: second.body_html)
     select "768 px", from: "width"
     expect(page).to have_css("#dimensions", text: "768 ×")
-    within_frame(find("[data-embed-preview-frame]")) do
+    within_frame(find("[data-embed-preview-frame][srcdoc]")) do
       expect(page).to have_css("b", text: "Two")
       expect(page.evaluate_script("window.innerWidth")).to eq(768)
     end
