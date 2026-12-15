@@ -142,6 +142,152 @@ RSpec.describe "Search", :proper_status do
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(tags: %w[ruby]))
     end
 
+    context "when filtering low-score posts and spam authors" do
+      let(:spam_user) { create(:user, :spam, :without_profile, profile_image: nil) }
+      let(:org) { create(:organization) }
+
+      it "returns negative-score posts on profile scroll and excludes spam authors", :aggregate_failures do
+        low_score_article = create(:article, user: authorized_user, with_tags: false, score: -295)
+        normal_article = create(:article, user: authorized_user, with_tags: false, score: 5)
+        create(:article, user: spam_user, with_tags: false, score: -500)
+        create(:article, user: spam_user, with_tags: false, score: 10)
+
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          expect(ForemNative.available?).to be(true)
+          allow(ForemNative).to receive(:serialize_homepage_articles_json).and_call_original
+
+          get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
+          expect(response).to have_http_status(:ok)
+          native_body = response.body
+          expect(response.parsed_body["result"].pluck("id")).to contain_exactly(low_score_article.id, normal_article.id)
+          expect(ForemNative).to have_received(:serialize_homepage_articles_json).once
+
+          get search_feed_content_path(homepage_params.merge(user_id: spam_user.id))
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"]).to be_empty
+
+          allow(ForemNative).to receive(:available?).and_return(false)
+
+          get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
+          expect(response.body).to eq(native_body)
+
+          get search_feed_content_path(homepage_params.merge(user_id: spam_user.id))
+          expect(response.parsed_body["result"]).to be_empty
+        end
+      end
+
+      it "returns non-spam negative-score posts on organization scroll and excludes spam members",
+         :aggregate_failures do
+        member_low_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: -295)
+        member_normal_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: 5)
+        create(:article, user: spam_user, organization: org, with_tags: false, score: -500)
+        create(:article, user: spam_user, organization: org, with_tags: false, score: 10)
+
+        get search_feed_content_path(homepage_params.merge(organization_id: org.id))
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          member_low_article.id, member_normal_article.id
+        )
+      end
+
+      it "returns negative-score posts on My posts search while excluding spam authors and global low-score posts",
+         :aggregate_failures do
+        low_article = create(
+          :article, user: authorized_user, with_tags: false, title: "Personal Retrospective Notes", score: -295
+        )
+        normal_article = create(
+          :article, user: authorized_user, with_tags: false, title: "Personal Retrospective Guide", score: 5
+        )
+        create(:article, user: spam_user, with_tags: false, title: "Personal Retrospective Spam", score: 10)
+
+        get search_feed_content_path(
+          class_name: "Article", user_id: authorized_user.id, search_fields: "Retrospective",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(low_article.id, normal_article.id)
+
+        get search_feed_content_path(class_name: "Article", user_id: authorized_user.id)
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(low_article.id, normal_article.id)
+
+        get search_feed_content_path(class_name: "Article", user_id: spam_user.id, search_fields: "Retrospective")
+        expect(response.parsed_body["result"]).to be_empty
+
+        get search_feed_content_path(class_name: "Article", search_fields: "Retrospective")
+        expect(response.parsed_body["result"].pluck("id")).to include(normal_article.id)
+        expect(response.parsed_body["result"].pluck("id")).not_to include(low_article.id)
+      end
+
+      it "keeps score >= 0 on shared, tag, tagged-profile, and non-scalar or blank profile requests",
+         :aggregate_failures do
+        positive_article = create(
+          :article, user: authorized_user, organization: org, tags: "ruby", score: 0
+        )
+        negative_article = create(
+          :article, user: authorized_user, organization: org, tags: "ruby", score: -1
+        )
+
+        [
+          homepage_params,
+          homepage_params.merge(tag_names: ["ruby"]),
+          homepage_params.merge(user_id: authorized_user.id, tag_names: ["ruby"]),
+          homepage_params.merge(organization_id: org.id, tag_names: ["ruby"]),
+          homepage_params.merge(user_id: "   "),
+          homepage_params.merge(user_id: [authorized_user.id]),
+          homepage_params.merge(organization_id: [org.id]),
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          ids = response.parsed_body["result"].pluck("id")
+          expect(ids).to include(positive_article.id)
+          expect(ids).not_to include(negative_article.id)
+        end
+      end
+
+      it "keeps score >= 0 for tagged Search::Article requests while leaving global keyword matching unchanged",
+         :aggregate_failures do
+        positive_article = create(
+          :article, user: authorized_user, title: "Guide for Ruby", tags: "ruby", score: 0
+        )
+        negative_article = create(
+          :article, user: authorized_user, title: "Guide for Ruby Low Score", tags: "ruby", score: -1
+        )
+        untagged_global_match = create(
+          :article, user: authorized_user, title: "Guide for Ruby Untagged", with_tags: false, score: 5
+        )
+
+        # Tagged "My posts" keyword search (e.g. `guide #ruby`) and unsorted tagged user requests
+        [
+          { class_name: "Article", user_id: authorized_user.id, tag_names: ["ruby"], search_fields: "Guide ruby" },
+          { class_name: "Article", user_id: authorized_user.id, tag_names: ["ruby"] },
+          { user_id: authorized_user.id, tag_names: ["ruby"] },
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          ids = response.parsed_body["result"].pluck("id")
+          expect(ids).to include(positive_article.id)
+          expect(ids).not_to include(negative_article.id)
+        end
+
+        # Same keyword search without tags still returns negative-score posts for My posts
+        get search_feed_content_path(
+          class_name: "Article", user_id: authorized_user.id, search_fields: "Guide ruby",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          positive_article.id, negative_article.id, untagged_global_match.id
+        )
+
+        # Global keyword search with tag_names still matches untagged title/body hits and excludes negative scores
+        get search_feed_content_path(
+          class_name: "Article", tag_names: ["ruby"], search_fields: "Guide ruby",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          positive_article.id, untagged_global_match.id
+        )
+      end
+    end
+
     context "when searching for articles" do
       it "supports the search params and nullifies invalid sort directions", :aggregate_failures do
         allow(Search::Article).to receive(:search_documents).and_call_original
