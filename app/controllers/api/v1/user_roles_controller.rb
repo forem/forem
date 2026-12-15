@@ -89,11 +89,7 @@ module Api
         )
         return true if result.status == :ok
 
-        if result.status == :service_unavailable
-          render json: { error: result.error, status: 503 }, status: :service_unavailable
-        else
-          error_unprocessable_entity(result.error)
-        end
+        error_unprocessable_entity(result.error)
         false
       end
 
