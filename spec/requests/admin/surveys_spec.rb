@@ -48,6 +48,20 @@ RSpec.describe "Admin::Surveys", type: :request do
       expect(response.body).not_to include("Launch Survey")
     end
 
+    it "rejects a draft save after another tab launches the survey" do
+      get edit_admin_survey_path(survey)
+      marker = Nokogiri::HTML(response.body).at_css('input[name="editing_draft"]')["value"]
+      survey.update!(active: true, title: "Live", daily_email_distributions: 0)
+
+      patch admin_survey_path(survey), params: {
+        editing_draft: marker, survey: { title: "Private", daily_email_distributions: 500 }
+      }
+
+      expect(response).to have_http_status(:conflict)
+      expect(response.body).to include("Reload the page")
+      expect(survey.reload).to have_attributes(active: true, title: "Live", daily_email_distributions: 0)
+    end
+
     it "links to launch from preview and results" do
       [preview_admin_survey_path(survey), admin_survey_path(survey)].each do |path|
         get path

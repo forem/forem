@@ -13,8 +13,16 @@ export default class extends Controller {
         if (!this.hasLaunchTarget) return;
 
         const { elements } = this.launchTarget.form;
-        const rate = elements['survey[daily_email_distributions]'].valueAsNumber;
-        const target = elements['survey[target_response_count]'].valueAsNumber;
+        const rateField = elements['survey[daily_email_distributions]'];
+        const targetField = elements['survey[target_response_count]'];
+        // Rails casts "1000e-3" to 1000, while the browser displays a rate of 1.
+        [rateField, targetField].forEach((field) => {
+            if (/e/i.test(field.value) && Number.isSafeInteger(field.valueAsNumber)) {
+                field.value = String(field.valueAsNumber);
+            }
+        });
+        const rate = rateField.valueAsNumber;
+        const target = targetField.valueAsNumber;
         const deadline = elements['survey[target_completion_date]'].value;
         const summary = this.emailSummaryTarget;
         let message = summary.dataset.off;

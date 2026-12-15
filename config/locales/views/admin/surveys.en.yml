@@ -2,6 +2,7 @@ en:
   admin:
     surveys:
       draft:
+        conflict: "This survey has already launched. Reload the page before you edit it."
         label: Draft
         launch: "Launch Survey"
         save: "Save Draft"

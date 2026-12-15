@@ -80,9 +80,14 @@ module Admin
       saved = @survey.with_lock do
         next :forbidden unless survey_access.save?(@survey, attributes)
 
+        next :conflict if params[:editing_draft] == "1" && !@survey.draft?
+
         @survey.update(attributes)
       end
       return head :forbidden if saved == :forbidden
+      if saved == :conflict
+        return render plain: I18n.t("admin.surveys.draft.conflict"), status: :conflict
+      end
 
       if saved
         log_survey_write("survey_update")

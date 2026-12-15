@@ -2,6 +2,7 @@ fr:
   admin:
     surveys:
       draft:
+        conflict: "Ce sondage a déjà été lancé. Rechargez la page avant de le modifier."
         label: Brouillon
         launch: "Lancer le sondage"
         save: "Enregistrer le brouillon"

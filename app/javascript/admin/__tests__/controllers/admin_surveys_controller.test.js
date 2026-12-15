@@ -35,5 +35,9 @@ describe('Survey launch', () => {
     fireEvent.input(rate, { target: { value: '200' } });
     expect(summary.textContent).toBe('Rate 200');
     expect(button.dataset.confirm).toBe('Launch?\n\nRate 200');
+
+    fireEvent.input(rate, { target: { value: '1000e-3' } });
+    expect(button.dataset.confirm).toBe('Launch?\n\nRate 1');
+    expect(new FormData(button.form).get(rate.name)).toBe('1');
   });
 });

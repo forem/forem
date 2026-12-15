@@ -2,6 +2,7 @@ pt:
   admin:
     surveys:
       draft:
+        conflict: "Esta pesquisa já foi lançada. Recarregue a página antes de editá-la."
         label: Rascunho
         launch: "Lançar pesquisa"
         save: "Salvar rascunho"
