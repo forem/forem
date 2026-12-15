@@ -298,7 +298,7 @@ function buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect
   return {
     chart: {
       type: 'heatmap',
-      height: 196,
+      height: '100%',
       toolbar: { show: false },
       animations: { enabled: false },
       fontFamily: 'inherit',
@@ -347,8 +347,8 @@ function buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect
       width: 1,
       colors: [isDarkMode() ? '#0b0d10' : '#ffffff'],
     },
-    // Leave room on the left so the Sun..Sat row labels aren't clipped.
-    grid: { padding: { left: 8, right: 0, top: 0, bottom: 0 } },
+    // Leave room for the weekday names and the last centered month label.
+    grid: { padding: { left: 8, right: 12, top: 0, bottom: 0 } },
     legend: { show: false },
     theme: { mode: isDarkMode() ? 'dark' : 'light' },
     xaxis: {
@@ -357,14 +357,15 @@ function buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect
       labels: {
         rotate: 0,
         hideOverlappingLabels: true,
-        // Show a month label only on the column that contains the first of
-        // the month, so the axis reads like a calendar without overcrowding.
+        // Label the first Sunday of each month. On phones alternate the
+        // labels so the full calendar fits without overlapping month names.
         formatter: (val) => {
           if (!val || typeof val !== 'string') return '';
           const d = parseIso(val);
-          if (Number.isNaN(d.getTime())) return '';
-          if (d.getUTCDate() <= 7) return MONTH_LABELS[d.getUTCMonth()];
-          return '';
+          if (Number.isNaN(d.getTime()) || d.getUTCDate() > 7) return '';
+          const month = d.getUTCMonth();
+          if (window.innerWidth < 540 && month % 2 !== 0) return '';
+          return MONTH_LABELS[month];
         },
         style: { fontSize: '11px' },
       },

@@ -174,6 +174,26 @@ describe('renderHeatmap', () => {
     wrapper.remove();
   });
 
+  it('keeps the full year but thins out month labels on a phone', async () => {
+    const days = makeDays(365, () => 1);
+    await renderHeatmap(root, { days, max: 1 });
+    const { innerWidth } = window;
+    try {
+      const [, opts] = MockApexCharts.mock.calls[0];
+      const { formatter } = opts.xaxis.labels;
+      window.innerWidth = 320;
+      expect(opts.series[0].data).toHaveLength(53);
+      expect(formatter('2025-01-05')).toBe('Jan');
+      expect(formatter('2025-01-12')).toBe('');
+      expect(formatter('2025-02-02')).toBe('');
+      expect(formatter('2025-03-02')).toBe('Mar');
+      window.innerWidth = 1200;
+      expect(formatter('2025-02-02')).toBe('Feb');
+    } finally {
+      window.innerWidth = innerWidth;
+    }
+  });
+
   it('instantiates ApexCharts with a heatmap chart type and 7 series', async () => {
     const days = makeDays(7, (i) => i);
     renderHeatmap(root, { days, max: 6 });

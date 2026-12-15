@@ -197,7 +197,7 @@
   // in place even if the activity request fails or the year changes.
   --stats-height: 13.25rem;
   --detail-height: 11.5rem;
-  --plot-height: 211px;
+  --plot-height: clamp(10rem, 30vw, 12.25rem);
   --body-height: calc(var(--plot-height) + var(--su-4) + var(--detail-height));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -283,14 +283,15 @@
     }
   }
 
-  &__chart-scroll {
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
+  &__plot {
+    min-width: 0;
+    height: var(--plot-height);
+    // Apex redraws after a resize. Don't let the previous SVG widen the page.
+    overflow: clip;
   }
 
   &__chart {
-    min-width: 680px;
-    min-height: var(--plot-height);
+    min-width: 0;
     .apexcharts-heatmap-rect { cursor: pointer; }
   }
 

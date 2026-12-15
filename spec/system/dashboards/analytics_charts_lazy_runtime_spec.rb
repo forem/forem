@@ -41,6 +41,17 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_css(".dashboard-heatmap[aria-busy='false'] #dashboard-heatmap .apexcharts-canvas")
     audience_position = "document.querySelector('.analytics-audience-header').getBoundingClientRect().top + scrollY"
     original_top = page.evaluate_script(audience_position)
+    expect(page.evaluate_script(<<~JS)).to be(true)
+      (() => {
+        const plot = document.querySelector('.dashboard-heatmap__plot');
+        const bounds = plot.getBoundingClientRect();
+        const labels = Array.from(plot.querySelectorAll('.apexcharts-xaxis-label'));
+        return plot.scrollWidth <= plot.clientWidth + 1 && labels.length > 0 && labels.every(label => {
+          const rect = label.getBoundingClientRect();
+          return !rect.width || (rect.left >= bounds.left && rect.right <= bounds.right);
+        });
+      })()
+    JS
     fail_next_request("heatmap")
     year = Date.current.prev_year.year.to_s
     find("[data-heatmap-year]").select(year)

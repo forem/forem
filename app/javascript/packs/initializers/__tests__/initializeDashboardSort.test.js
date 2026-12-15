@@ -53,6 +53,7 @@ describe('initializeDashboardSort', () => {
     '/\\example.org/',
     '/\t/example.org/',
     'relative',
+    '/dashboard/..//example.org/',
   ])('ignores non-local or ambiguous options (%s)', (value) => {
     const select = document.getElementById('mobile_nav_dashboard');
     select.options[0].value = value;
@@ -75,12 +76,34 @@ describe('initializeDashboardSort', () => {
       expect(assign).toHaveBeenCalledWith(
         `${location.origin}/dashboard/organization/37`,
       );
+      select.options[0].value = '/dashboard/author name/<posts>';
+      select.dispatchEvent(new Event('change'));
+      expect(assign).toHaveBeenLastCalledWith(
+        `${location.origin}/dashboard/author%20name/%3Cposts%3E`,
+      );
       select.options[0].value = '//example.org/';
       select.dispatchEvent(new Event('change'));
-      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledTimes(2);
     } finally {
       window.location = location;
     }
+  });
+
+  it('preserves encoded listing slugs and encodes raw path characters', () => {
+    document.body.innerHTML =
+      '<select id="mobile_nav_listings"><option></option></select>';
+    const select = document.getElementById('mobile_nav_listings');
+    selectNavigation('mobile_nav_listings');
+    select.options[0].value = '/listings/one%20two';
+    select.dispatchEvent(new Event('change'));
+    expect(window.InstantClick.display).toHaveBeenLastCalledWith(
+      '/listings/one%20two',
+    );
+    select.options[0].value = '/listings/c#';
+    select.dispatchEvent(new Event('change'));
+    expect(window.InstantClick.display).toHaveBeenLastCalledWith(
+      '/listings/c%23',
+    );
   });
 
   it('still supports prefixed destinations for the shared listings selector', () => {
