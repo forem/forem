@@ -1,11 +1,31 @@
 import { Controller } from '@hotwired/stimulus';
 
 export default class extends Controller {
-    static targets = ['pollContainer', 'pollTemplate', 'poll', 'optionsContainer'];
+    static targets = ['pollContainer', 'pollTemplate', 'poll', 'optionsContainer', 'emailSummary', 'launch'];
 
     connect() {
         console.log('AdminSurveys connected!');
         this.updatePollsVisibility();
+        this.updateEmailSummary();
+    }
+
+    updateEmailSummary() {
+        if (!this.hasLaunchTarget) return;
+
+        const { elements } = this.launchTarget.form;
+        const rate = elements['survey[daily_email_distributions]'].valueAsNumber;
+        const target = elements['survey[target_response_count]'].valueAsNumber;
+        const deadline = elements['survey[target_completion_date]'].value;
+        const summary = this.emailSummaryTarget;
+        let message = summary.dataset.off;
+        if (rate > 0) {
+            message = summary.dataset.rate.replace('__count__', String(rate));
+        } else if (target > 0 && deadline) {
+            message = summary.dataset.auto;
+        }
+        summary.textContent = message;
+        this.launchTarget.dataset.confirm = `${this.launchTarget.dataset.message}\n\n${message}`;
+        this.launchTarget.disabled = false;
     }
 
     addPoll(event) {

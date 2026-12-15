@@ -3,7 +3,15 @@ fr:
     surveys:
       draft:
         label: Brouillon
-        launch: Lancer le sondage
+        launch: "Lancer le sondage"
+        save: "Enregistrer le brouillon"
+        edit_to_launch: "Modifier pour lancer"
+        status: "Brouillon · Non public"
+        email_off: "E-mails par jour : 0 (désactivés)"
+        email_rate: "E-mails par jour au lancement : %{count}"
+        email_auto: "E-mails par jour : 0 saisi. Au lancement, Forem calculera le nombre quotidien selon votre objectif et votre échéance."
+        confirm: "Enregistrer les modifications et publier ce sondage ? Vous ne pourrez plus le remettre en brouillon."
+        email_hint: "Saisissez 0 pour désactiver les e-mails quotidiens. Si vous indiquez un objectif de réponses et une échéance, Forem calcule le nombre quotidien."
         preview: Prévisualiser le brouillon
         preview_hint: Cette prévisualisation n’enregistre aucune réponse.
       index:

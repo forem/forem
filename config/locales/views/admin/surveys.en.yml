@@ -3,7 +3,15 @@ en:
     surveys:
       draft:
         label: Draft
-        launch: Launch survey
+        launch: "Launch Survey"
+        save: "Save Draft"
+        edit_to_launch: "Edit to Launch"
+        status: "Draft · Not public"
+        email_off: "Daily emails: 0 (off)"
+        email_rate: "Initial emails per day: %{count}"
+        email_auto: "Daily emails: 0 entered. Forem will calculate a daily rate at launch from your target and deadline."
+        confirm: "Save changes and make this survey public? You cannot return it to draft status."
+        email_hint: "Set to 0 to disable daily emails unless you set both a response target and a deadline. With both, Forem calculates the daily rate."
         preview: Preview draft
         preview_hint: This preview does not record responses.
       index:

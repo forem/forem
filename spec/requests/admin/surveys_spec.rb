@@ -30,6 +30,31 @@ RSpec.describe "Admin::Surveys", type: :request do
       expect(response.body).to include("How is this draft?", "<fieldset disabled")
     end
 
+    it "defaults to saving a draft and offers an explicit launch", :aggregate_failures do
+      get edit_admin_survey_path(survey)
+      page = Nokogiri::HTML(response.body)
+      form = page.at_css("#edit_survey_#{survey.id}")
+      expect(form.at_css('[type="submit"]')["value"]).to eq("Save Draft")
+      expect(form.css('[name="survey[active]"]').map(&:text)).to eq(["Launch Survey"])
+      expect(form.at_css('button[name="survey[active]"]')["value"]).to eq("1")
+
+      patch admin_survey_path(survey), params: { survey: { title: "Saved draft" } }
+      expect(survey.reload).to have_attributes(draft: true, active: false)
+
+      patch admin_survey_path(survey), params: { survey: { title: "Final title", active: "1" } }
+      expect(survey.reload).to have_attributes(draft: false, active: true, title: "Final title")
+      get edit_admin_survey_path(survey)
+      expect(response.body).to include("survey_active")
+      expect(response.body).not_to include("Launch Survey")
+    end
+
+    it "links to launch from preview and results" do
+      [preview_admin_survey_path(survey), admin_survey_path(survey)].each do |path|
+        get path
+        expect(response.body).to include("Edit to Launch")
+      end
+    end
+
     it "renders drafts with the ghost badge on the index page" do
       survey
       get admin_surveys_path

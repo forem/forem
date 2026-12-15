@@ -26,7 +26,7 @@
     </div>
   </div>
   <div>
-    <%= link_to "Edit", edit_admin_survey_path(@survey), class: "crayons-btn crayons-btn--branded mr-2" %>
+    <%= link_to @survey.draft? ? t("admin.surveys.draft.edit_to_launch") : "Edit", edit_admin_survey_path(@survey), class: "crayons-btn crayons-btn--branded mr-2" %>
     <%= link_to "Back", admin_surveys_path, class: "crayons-btn crayons-btn--ghost" %>
   </div>
 </header>
