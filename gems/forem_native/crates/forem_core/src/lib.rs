@@ -50,6 +50,7 @@ pub mod search_results;
 pub mod sitemap;
 pub mod social_image;
 pub mod spam;
+pub mod ssr;
 pub mod stories_feed;
 pub mod story_card;
 pub mod svg;

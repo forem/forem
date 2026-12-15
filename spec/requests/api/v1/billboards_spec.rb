@@ -274,6 +274,9 @@ RSpec.describe "Api::V1::Billboards" do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["processed_html"]).to include("Billboard Headline")
         expect(response.parsed_body["minimized_processed_html"]).to include("<strong>Minimized copy</strong>")
+        preview_fragment = Nokogiri::HTML.fragment(response.parsed_body.fetch("rendered_html"))
+        expect(preview_fragment.at_css("[data-display-unit]")["data-id"]).to eq("")
+        expect(response.parsed_body.fetch("rendered_html")).not_to include('data-id="0"')
         urls = response.parsed_body.fetch("stylesheet_urls")
         expect(urls).to match(%w[minimal views crayons].map do |name|
           %r{\Ahttps?://[^/]+/.*/#{name}(?:-[\da-f]+)?\.css}
