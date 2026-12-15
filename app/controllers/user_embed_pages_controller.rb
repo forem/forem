@@ -7,7 +7,7 @@ class UserEmbedPagesController < ApplicationController
   before_action :set_page, only: %i[edit update destroy]
 
   def index
-    @embed_pages = current_user.ordered_embed_pages
+    @embed_pages = current_user.ordered_embed_pages.select(:id, :title, :description, :slug).load
   end
 
   def new

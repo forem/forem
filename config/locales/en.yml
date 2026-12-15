@@ -80,13 +80,21 @@ en:
     dashboard_analytics_avg_read_time: avg. read time %{seconds}s
     dashboard_analytics_comments: Comments
     dashboard_analytics_reactions: Reactions
-    dashboard_analytics_unique_reactors: from %{count} unique users
+    dashboard_analytics_unique_reactors:
+      one: from %{count} unique user
+      other: from %{count} unique users
     dashboard_analytics_bookmarks: Bookmarks
     dashboard_analytics_followers: New Followers
     top_contributors_empty: No engagers found for this period.
-    top_contributors_reactions: reactions
-    top_contributors_comments: comments
-    top_contributors_gems: gems
+    top_contributors_reactions:
+      one: reaction
+      other: reactions
+    top_contributors_comments:
+      one: comment
+      other: comments
+    top_contributors_gems:
+      one: gem
+      other: gems
     top_contributors_weight_note: Gems and comments carry more weight
     follower_engagement_ratio: "%{ratio}% of followers engaged"
     follower_engagement_detail: "(%{engaged} of %{total})"

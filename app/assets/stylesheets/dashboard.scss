@@ -199,6 +199,12 @@
   }
 }
 
+// Shared by post stats and dashboard analytics. Utility display rules can
+// otherwise override the native hidden attribute after a request fails.
+.analytics-container :is([data-analytics-panel], [data-analytics-error])[hidden] {
+  display: none !important;
+}
+
 .analytics-container {
   max-width: 1400px;
   margin: 0 auto;
@@ -497,7 +503,7 @@ $column-flex: 1;
   &__body {
     padding: var(--su-4);
 
-    h4 {
+    .summary-stats__label {
       color: var(--base-60);
       font-size: var(--fs-s);
       font-weight: var(--fw-medium);
@@ -648,17 +654,6 @@ $column-flex: 1;
     padding: 10px 0px;
     font-size: 0.9em;
     font-weight: bold;
-  }
-}
-
-// dashboard pages
-.dashboard__tag__container {
-  height: 195px;
-  justify-content: space-between;
-
-  .crayons-tag {
-    padding-top: 0;
-    padding-bottom: 0;
   }
 }
 

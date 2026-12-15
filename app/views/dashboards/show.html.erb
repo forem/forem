@@ -1,75 +1,40 @@
 <% title t("views.dashboard.heading") %>
-<main id="main-content" class="crayons-layout crayons-layout--header-inside crayons-layout--2-cols mb-10">
-  <%= render("header_and_action", page_title: t("views.dashboard.heading")) %>
-  
+<main id="main-content" class="crayons-layout crayons-layout--2-cols dashboard">
+  <%= render "header_and_action", page_title: t("views.dashboard.heading") %>
   <div class="crayons-layout__content">
-    <div class="flex items-center justify-between mt-3">
-      <h2 class="hidden m:block crayons-subtitle-2"><%= t("views.dashboard.posts.heading") %></h2>
-
-      <div class="flex flex-wrap px-3 gap-2">
-        <% if params[:which] != "organization" %>
-          <% base_dashboard_params = { sort: params[:sort], filter: params[:filter] }.compact %>
-          <% if params[:state] == "status" %>
-            <%= link_to t("views.dashboard.posts.full"), dashboard_path(base_dashboard_params), class: "crayons-btn crayons-btn--outlined whitespace-nowrap" %>
-          <% else %>
-            <%= link_to t("views.dashboard.posts.statuses"), dashboard_path(base_dashboard_params.merge(state: "status")), class: "crayons-btn crayons-btn--outlined whitespace-nowrap" %>
-          <% end %>
-          <% if @show_archived || @has_archived_articles %>
-            <% if @show_archived %>
-              <%= link_to t("views.dashboard.posts.hide_archived"), dashboard_path(base_dashboard_params.except(:filter)), class: "crayons-btn crayons-btn--outlined whitespace-nowrap" %>
-            <% else %>
-              <%= link_to t("views.dashboard.posts.archived"), dashboard_path(base_dashboard_params.merge(filter: "archived")), class: "crayons-btn crayons-btn--outlined whitespace-nowrap" %>
-            <% end %>
-          <% end %>
-          <% if @articles.any? %>
-            <%= select_tag "dashboard_sort", options_for_select(sort_options, params[:sort]), "aria-label": t("views.dashboard.posts.option.aria_label"), class: "crayons-select w-auto" %>
-          <% end %>
+    <%= render "analytics" %>
+    <section class="dashboard-panel dashboard-posts">
+      <%= render "post_toolbar" %>
+      <% if @articles.any? %>
+        <% read_only = current_user.actively_spam_or_suspended? %>
+        <% org_users = @organization.users.pluck(:name, :id) if @organization && !read_only %>
+        <% if org_users %>
+          <template id="dashboard-authors"><%= options_for_select(org_users) %></template>
         <% end %>
-
-        <% if @organizations && @organizations.size > 0 && (params[:which].blank? || params[:which] == "organization") %>
-          <select id="dashboard_author" class="crayons-select w-auto">
-            <option value="/dashboard" <%= "selected" if params[:which].blank? %>><%= t("views.dashboard.posts.personal") %></option>
-            <% @organizations.each do |org| %>
-              <option value="/dashboard/organization/<%= org.id %>" <%= "selected" if params[:org_id].to_i == org.id %>><%= t("views.dashboard.posts.org", name: org.name, num: org.articles_count) %></option>
-            <% end %>
-          </select>
+        <%= render partial: "dashboard_article_row", collection: @articles, as: :article,
+                   locals: { read_only: read_only } %>
+        <%= javascript_include_tag "dashboards/convertCoauthorIdsToUsernameInputs", defer: true if org_users %>
+        <% if @articles.size == DashboardsController::ARTICLES_PER_PAGE || !@articles.first_page? %>
+          <%= paginate @articles, params: { i: nil } %>
         <% end %>
-      </div>
-    </div>
-
-    <% if @articles.any? %>
-      <%= javascript_include_tag "dashboardDropdowns", defer: true %>
-      <div class="crayons-card mb-6 mt-3">
-        <% org_users_cache = {} %>
-        <% @articles.each do |article| %>
-          <% if params[:which] == "organization" %>
-            <% org_users = (org_users_cache[article.organization_id] ||= article.organization.users.pluck(:name, :id)) %>
-            <%= render "dashboard_article_row", article: article, organization: article.organization, org_admin: true, manage_view: false, article_series: article.collection.present?, org_users: org_users %>
+      <% else %>
+        <div class="dashboard-empty">
+          <%= crayons_icon_tag(@query ? "search" : "post", width: 36, height: 36, aria_hidden: true) %>
+          <% if @query %>
+            <p><%= t("views.dashboard.posts.no_results", query: @query) %></p>
+            <%= link_to t("views.dashboard.posts.clear_search"), url_for(request.path_parameters.merge(params.permit(:filter, :state, :sort).to_h)), class: "crayons-btn crayons-btn--secondary" %>
+          <% elsif @show_archived %>
+            <p><%= t("views.dashboard.posts.empty_archive") %></p>
+          <% elsif params[:state] == "status" %>
+            <p><%= t("views.dashboard.posts.empty.status_desc") %></p>
           <% else %>
-            <%= render "dashboard_article_row", article: article, organization: nil, org_admin: false, manage_view: false %>
-          <% end %>
-        <% end %>
-      </div>
-
-      <div class="mb-4 pl-3">
-        <%= paginate @articles, params: { i: nil } %>
-      </div>
-
-    <% else %>
-      <div class="p-6 m:p-9 crayons-card crayons-card--secondary align-center fs-l h-100 flex items-center justify-center flex-1 mt-4">
-        <div>
-          <% if params[:state] == "status" %>
-            <p class="mb-6"><%= t("views.dashboard.posts.empty.status_desc") %></p>
-          <% else %>
-            <p class="mb-6"><%= t("views.dashboard.posts.empty.desc") %></p>
+            <p><%= t("views.dashboard.posts.empty.desc") %></p>
             <% if !current_user.actively_spam_or_suspended? && policy(Article).create? %>
-              <p><a href="/new" class="crayons-btn crayons-btn--l"><%= t("views.dashboard.posts.empty.new") %></a></p>
+              <a href="/new" class="crayons-btn"><%= t("views.dashboard.posts.empty.new") %></a>
             <% end %>
           <% end %>
         </div>
-      </div>
-    <% end %>
+      <% end %>
+    </section>
   </div>
 </main>
-
-<%= javascript_include_tag "dashboards/convertCoauthorIdsToUsernameInputs", defer: true %>
