@@ -72,6 +72,38 @@ RSpec.describe "Dashboard and post analytics", :js do
     page.current_window.resize_to(1440, 1000)
   end
 
+  it "keeps retry in view without jumping up from the lower charts", :aggregate_failures do
+    page.current_window.resize_to(390, 844)
+    visit dashboard_analytics_path
+    expect(page).to have_css('.summary-stats[aria-busy="false"]')
+    expect(page).to have_css("#reactions-chart .apexcharts-canvas")
+    fail_next_request("dashboard")
+    find_by_id("month-button").click
+    expect(page).to have_css('.summary-stats[aria-busy="true"]')
+    page.execute_script("document.querySelector('#reactions-chart').scrollIntoView({block: 'center'})")
+    scroll_position = page.evaluate_script("window.scrollY")
+    breakdown_height = "document.querySelector('.analytics-breakdowns').offsetHeight"
+    reserved_height = page.evaluate_script(breakdown_height)
+
+    page.execute_script("window.failAnalyticsRequest()")
+    expect(page).to have_css("[data-analytics-error]")
+    expect(page.evaluate_script("window.scrollY")).to be_within(1).of(scroll_position)
+    expect(page.evaluate_script(<<~JS)).to be(true)
+      (() => {
+        const retry = document.querySelector('[data-analytics-retry]').getBoundingClientRect();
+        return retry.top > 0 && retry.bottom <= window.innerHeight;
+      })()
+    JS
+
+    find("[data-analytics-retry]").click
+    expect(page).to have_css('.summary-stats[aria-busy="false"]')
+    expect(page).to have_css("#reactions-chart .apexcharts-canvas")
+    expect(page.evaluate_script("window.scrollY")).to be_within(1).of(scroll_position)
+    expect(page.evaluate_script(breakdown_height)).to eq(reserved_height)
+  ensure
+    page.current_window.resize_to(1440, 1000)
+  end
+
   it "keeps the organization scope and omits personal activity when retrying", :aggregate_failures do
     org = create(:organization)
     create(:organization_membership, user: user, organization: org, type_of_user: :admin)

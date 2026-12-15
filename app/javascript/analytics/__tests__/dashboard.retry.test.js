@@ -127,7 +127,7 @@ describe('Analytics loading and recovery', () => {
         reactions: { total: 50, readinglist: 5 },
       },
     };
-    callDashboardAPI.mockResolvedValue({ historical });
+    callDashboardAPI.mockResolvedValue({ ...emptyData, historical });
     const summary = document.body;
     summary.classList.add('dashboard-analytics');
     initCharts({});
@@ -153,6 +153,29 @@ describe('Analytics loading and recovery', () => {
     await flushMicrotasks();
     expect(readers().textContent).toBe('2,111,111,111');
     expect(readers().childElementCount).toBe(0);
+  });
+
+  it('keeps the visible height on failure and releases it on retry', async () => {
+    const dashboard = document.createElement('main');
+    dashboard.className = 'dashboard-analytics';
+    dashboard.append(...document.body.children);
+    document.body.append(dashboard);
+    jest.spyOn(dashboard, 'getBoundingClientRect').mockReturnValue({
+      top: -800,
+      height: window.innerHeight + 2500,
+    });
+    callDashboardAPI.mockRejectedValueOnce(new Error('offline'));
+
+    initCharts({});
+    await flushMicrotasks();
+    expect(error().hidden).toBe(false);
+    expect(dashboard.style.getPropertyValue('--retry-height')).toBe(
+      `${window.innerHeight + 800}px`,
+    );
+    retry();
+    expect(dashboard.style.getPropertyValue('--retry-height')).toBe('');
+    await flushMicrotasks();
+    expect(error().hidden).toBe(true);
   });
 
   it('cancels superseded requests and ignores stale errors', async () => {

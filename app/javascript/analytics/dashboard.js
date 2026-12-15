@@ -457,7 +457,7 @@ function renderReferrers(ApexCharts, data) {
   const container = document.getElementById('referrers-container');
 
   if (!data.domains || data.domains.length === 0) {
-    container.innerHTML = `<tr><td colspan="2" class="color-base-60 fs-s p-4 text-center">${locale('core.dashboard_analytics_no_referrers')}</td></tr>`;
+    container.innerHTML = `<tr><td colspan="2" class="analytics-empty color-base-60 fs-s p-4 text-center">${locale('core.dashboard_analytics_no_referrers')}</td></tr>`;
     const chartEl = document.getElementById('referrers-chart');
     if (chartEl) chartEl.innerHTML = '';
     return;
@@ -488,7 +488,7 @@ function renderTopContributors(data) {
 
   if (!data || data.length === 0) {
     const emptyMsg = document.createElement('p');
-    emptyMsg.className = 'color-base-60 fs-s p-4';
+    emptyMsg.className = 'analytics-empty color-base-60 fs-s p-4';
     emptyMsg.textContent = locale('core.top_contributors_empty');
     container.appendChild(emptyMsg);
     return;
@@ -656,6 +656,7 @@ export function initCharts(context) {
   if (!buttons.length) return;
   const error = document.querySelector('[data-analytics-error]');
   const panels = document.querySelectorAll('[data-analytics-panel]');
+  const dashboard = error.closest('.dashboard-analytics');
   let selected;
   let floor;
   controls = new AbortController();
@@ -669,12 +670,21 @@ export function initCharts(context) {
         if (loading) panel.hidden = false;
       });
       if (loading) {
+        dashboard?.style.removeProperty('--retry-height');
         error.hidden = true;
         clearCharts();
         showLoadingPlaceholders();
       }
     },
     onError() {
+      // Removing all charts at once can scroll a reader back several screens.
+      // Retain only the portion above the bottom of the viewport. The sticky
+      // notice keeps retry within reach, even at the end of a long dashboard.
+      if (dashboard) {
+        const { top, height } = dashboard.getBoundingClientRect();
+        const visible = Math.min(height, Math.max(0, window.innerHeight - top));
+        dashboard.style.setProperty('--retry-height', `${visible}px`);
+      }
       clearCharts();
       panels.forEach((panel) => { panel.hidden = true; });
       error.hidden = false;
@@ -709,7 +719,7 @@ export function initCharts(context) {
     listenUntilAbort(lifetime, button, 'click', () => select(button));
   });
   listenUntilAbort(lifetime, error.querySelector('[data-analytics-retry]'), 'click', () => {
-    selected.focus();
+    selected.focus({ preventScroll: true });
     load(selected);
   });
   select(buttons.find((button) => button.hasAttribute('aria-current')) || buttons[0]);

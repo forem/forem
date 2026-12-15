@@ -71,7 +71,7 @@ mountDashboard('.dashboard-heatmap', (wrapper, lifetime) => {
     error.querySelector('[data-heatmap-retry]'),
     'click',
     () => {
-      picker?.focus();
+      picker?.focus({ preventScroll: true });
       load();
     },
   );

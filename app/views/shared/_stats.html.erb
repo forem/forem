@@ -98,11 +98,12 @@
   </div>
 <% end %>
 
-<div class="grid xl:grid-cols-2 gap-4 mx-5 mb-6">
+<div class="analytics-breakdowns grid xl:grid-cols-2 gap-4 mx-5 mb-6">
   <div class="crayons-card p-4 m:p-5 overflow-auto" style="max-height:600px" data-analytics-panel>
     <header class="analytics-card-header">
       <h2 class="analytics-card-header__title"><%= t("views.stats.traffic.text") %></h2>
     </header>
+    <%= crayons_icon_tag("analytics", width: 36, height: 36, class: "analytics-empty-icon", aria_hidden: true) unless @article %>
     <div id="referrers-chart"><div class="analytics-loading crayons-scaffold-loading w-100 mx-auto" style="height:150px"></div></div>
     <table class="w-100 m-auto crayons-table">
       <thead>
@@ -154,6 +155,7 @@
       <header class="analytics-card-header">
         <h2 class="analytics-card-header__title"><%= t("views.stats.top_contributors.heading") %></h2>
       </header>
+      <%= crayons_icon_tag("group-2-line", width: 36, height: 36, class: "analytics-empty-icon", aria_hidden: true) %>
       <div id="top-contributors-container">
         <div class="analytics-loading crayons-scaffold-loading w-100 mx-auto" style="height:150px"></div>
       </div>

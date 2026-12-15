@@ -2,6 +2,8 @@
 // overrides to this page, including those for Crayons' spacing utilities.
 .dashboard-analytics {
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-height: var(--retry-height, auto);
   --layout-gap: var(--su-4);
 
   > .mx-5 {
@@ -178,9 +180,76 @@
     min-height: calc(335px + 115px + var(--su-2));
   }
 
-  #referrers-chart .analytics-loading { height: 315px !important; }
+  // Both lists already scroll independently. Reserve the same space for a
+  // skeleton, an empty message and a full list, including when stacked.
+  .analytics-breakdowns {
+    > .crayons-card {
+      height: 30rem;
+      height: clamp(27rem, 60svh, 37.5rem);
+    }
+
+    .analytics-empty-icon { display: none; }
+
+    .crayons-card:has(.analytics-empty) {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+
+      header { align-self: stretch; }
+      thead { display: none; }
+      table { margin: 0 !important; }
+
+      .analytics-empty-icon {
+        display: block;
+        margin-top: auto;
+        color: var(--dashboard-accent);
+        background: var(--dashboard-selection);
+        border-radius: 50%;
+        padding: var(--su-3);
+        box-sizing: content-box;
+      }
+
+      .analytics-empty { text-align: center; }
+      &::after { content: ''; margin-bottom: auto; }
+    }
+  }
+
+  #referrers-chart {
+    .analytics-loading { height: 300px !important; }
+
+    // ApexCharts caps the legend at half the plot. Fit up to eight sources
+    // on four lines. The table below retains each complete domain.
+    .apexcharts-legend-series {
+      display: flex;
+      align-items: center;
+      max-width: calc(50% - 1rem);
+    }
+
+    .apexcharts-legend-marker { flex-shrink: 0; }
+    .apexcharts-legend-text {
+      min-width: 0;
+      max-width: 10rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .crayons-table :is(th, td):nth-child(2) {
+    width: 1%;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #top-contributors-container a {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 
   [data-analytics-error] {
+    position: sticky;
+    top: calc(var(--header-height) + var(--su-4));
     min-height: 8rem;
     display: flex;
     flex-wrap: wrap;
