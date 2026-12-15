@@ -117,6 +117,10 @@ class Event < ApplicationRecord
     MemoryFirstCache.delete(ACTIVE_BROADCAST_EVENTS_CACHE_KEY)
   end
 
+  def self.youtube_live_chat_url?(url)
+    url.to_s.strip.match?(%r{\Ahttps?://(?:www\.)?youtube\.com/live_chat\b}i)
+  end
+
   def self.fetch_active_broadcast_events
     published
       .where.not(broadcast_config: "no_broadcast")
@@ -210,6 +214,12 @@ class Event < ApplicationRecord
 
   def ended?(at = Time.current)
     end_time.present? && end_time < at
+  end
+
+  def stream_embed_url(at: Time.current, forced_live: false)
+    return primary_stream_url if primary_stream_url.blank? || forced_live || !ended?(at)
+
+    primary_stream_url.gsub(/([?&])autoplay=1\b/, '\1autoplay=0')
   end
 
   def articles_visible?(at = Time.current)
@@ -478,6 +488,16 @@ class Event < ApplicationRecord
     errors.add(:end_time, "must be after the start time")
   end
 
+  def format_youtube_stream_urls(video_id, app_domain)
+    if ended?
+      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=0"
+      data.delete("chat_url") if self.class.youtube_live_chat_url?(data["chat_url"])
+    else
+      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=1"
+      data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
+    end
+  end
+
   def format_stream_urls
     return if primary_stream_url.blank?
 
@@ -489,9 +509,7 @@ class Event < ApplicationRecord
       primary_stream_url.match(/\A([a-zA-Z0-9_-]{11})\z/)
 
     if youtube_match
-      video_id = youtube_match[1]
-      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=1"
-      self.data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
+      format_youtube_stream_urls(youtube_match[1], app_domain)
     elsif primary_stream_url.match?(/twitch\.tv/i)
       channel_name = nil
       match = if primary_stream_url.include?("channel=")

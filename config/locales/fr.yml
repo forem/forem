@@ -1,5 +1,11 @@
 ---
 fr:
+  events:
+    pagination: "Pagination des archives"
+    previous: "Précédent"
+    next: "Suivant"
+    page_of: "Page %{page} sur %{pages} · %{total} événements"
+    back_to_upcoming: "Retour aux événements à venir"
   div: div
   span: span
   img: img
