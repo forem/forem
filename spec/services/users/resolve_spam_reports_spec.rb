@@ -44,6 +44,13 @@ RSpec.describe Users::ResolveSpamReports, type: :service do
       expect(harassment_rep.reload.status).to eq("Open")
     end
 
+    it "doesn't update non-abuse feedback messages" do
+      non_abuse_rep = create(:feedback_message, feedback_type: "bug-reports", category: "spam", status: "Open",
+                                                reported_url: user.path)
+      described_class.call(user)
+      expect(non_abuse_rep.reload.status).to eq("Open")
+    end
+
     it "doesn't update other users reports" do
       u2_rep = spam_report(URL.url(user2.path))
       a3_rep = spam_report(article3.path)

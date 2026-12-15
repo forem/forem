@@ -11,7 +11,7 @@ module Users
     end
 
     def call
-      relation = FeedbackMessage.where(status: "Open", category: "spam")
+      relation = FeedbackMessage.open_abuse_reports.where(category: "spam")
 
       # Reports already linked to this offender (covers renamed users, query strings, trailing slashes)
       relation.where(offender_id: user.id).update_all(status: "Resolved")
