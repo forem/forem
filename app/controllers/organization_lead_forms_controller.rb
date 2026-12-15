@@ -1,10 +1,16 @@
 class OrganizationLeadFormsController < ApplicationController
   include OrganizationAdminScoped
+  before_action :set_no_cache_header, only: %i[index edit]
   before_action :set_lead_form, only: %i[edit update destroy toggle submissions]
   before_action :check_lead_forms_feature
 
   def index
-    @lead_forms = @organization.lead_forms.order(created_at: :desc)
+    load_lead_forms
+  end
+
+  def edit
+    load_lead_forms
+    render :index
   end
 
   def create
@@ -13,14 +19,9 @@ class OrganizationLeadFormsController < ApplicationController
       flash[:settings_notice] = I18n.t("views.organization_settings.lead_forms.created")
       redirect_to organization_lead_forms_path(@organization.slug)
     else
-      @lead_forms = @organization.lead_forms.order(created_at: :desc)
+      load_lead_forms
       render :index
     end
-  end
-
-  def edit
-    @lead_forms = @organization.lead_forms.order(created_at: :desc)
-    render :index
   end
 
   def update
@@ -28,7 +29,7 @@ class OrganizationLeadFormsController < ApplicationController
       flash[:settings_notice] = I18n.t("views.organization_settings.lead_forms.updated")
       redirect_to organization_lead_forms_path(@organization.slug)
     else
-      @lead_forms = @organization.lead_forms.order(created_at: :desc)
+      load_lead_forms
       render :index
     end
   end
@@ -61,6 +62,12 @@ class OrganizationLeadFormsController < ApplicationController
   end
 
   private
+
+  def load_lead_forms
+    @lead_forms = @organization.lead_forms.order(created_at: :desc)
+    @submission_counts = LeadSubmission.where(organization_lead_form_id: @lead_forms.map(&:id))
+      .group(:organization_lead_form_id).count
+  end
 
   def check_lead_forms_feature
     not_found unless FeatureFlag.enabled?(:org_lead_forms, FeatureFlag::Actor[@organization])

@@ -4,7 +4,6 @@
       <%= t("views.settings.extensions.comment.heading") %>
     </h2>
     <p class="color-base-70"><%= t("views.settings.extensions.comment.desc_html") %></p>
-    </p>
   </header>
 
   <% if @personal_response_templates.present? %>
@@ -51,22 +50,22 @@
         <%= f.text_field :title, placeholder: "...", value: title, class: "crayons-textfield" %>
       </div>
       <div class="crayons-field">
-        <%= f.label :content, "Comment body (Markdown)", class: "crayons-field__label" %>
-        <%= f.text_area :content, value: content, class: "crayons-textfield" %>
+        <%= f.label :content, t("views.settings.extensions.comment.body"), class: "crayons-field__label" %>
+        <%= f.text_area :content, value: content, class: "crayons-textfield", rows: 5 %>
       </div>
 
       <% if policy(ResponseTemplate).admin_create? && @response_template.new_record? %>
         <div class="crayons-field">
           <fieldset>
-            <legend class="screen-reader-only">Template type</legend>
+            <legend class="screen-reader-only"><%= t("views.settings.extensions.comment.type") %></legend>
             <%= f.radio_button :type_of, "personal_comment",
                                checked: @response_template.type_of != "mod_comment",
                                class: "crayons-radio", role: "radio" %>
-            <%= label_tag "response_template_type_of_personal_comment", "Personal" %>
+            <%= label_tag "response_template_type_of_personal_comment", t("views.settings.extensions.comment.personal") %>
 
             <%= f.radio_button :type_of, "mod_comment",
                                class: "crayons-radio", role: "radio" %>
-            <%= label_tag "response_template_type_of_mod_comment", "Trusted User" %>
+            <%= label_tag "response_template_type_of_mod_comment", t("views.settings.extensions.comment.trusted_user") %>
           </fieldset>
         </div>
       <% end %>
@@ -76,4 +75,4 @@
       </div>
     </section>
   <% end %>
-  </div>
+</div>

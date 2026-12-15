@@ -2,14 +2,16 @@ class OrganizationPagesController < ApplicationController
   include OrganizationAdminScoped
   include OwnedPageManagement
   include EmbedPageEditor
+
+  before_action :set_no_cache_header, only: %i[index new edit]
   before_action :check_pages_feature
   before_action :set_page, only: %i[edit update destroy reorder]
   before_action :validate_reorder_direction, only: :reorder
 
   def index
-    @pages = @organization.ordered_pages
+    @pages = @organization.ordered_pages.load
     @showcase_page = @pages.first
-    @embed_pages = @organization.ordered_embed_pages
+    @embed_pages = @organization.ordered_embed_pages.load
   end
 
   def new

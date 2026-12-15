@@ -2,6 +2,17 @@
 pt:
   views:
     users:
+      profile_fields:
+        bio:
+          label: Biografia
+          placeholder: Uma breve biografia…
+        display_email_on_profile: Exibir e-mail no perfil
+        location:
+          label: Localização
+          placeholder: São Paulo, SP
+        website:
+          label: URL do site
+          placeholder: https://seusite.com
       view_admin_profile: Ver perfil de administrador
       profile:
         title: Perfil do Usuário

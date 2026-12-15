@@ -17,18 +17,21 @@
      nil
    end %>
 <% if connectable_providers.any? %>
-  <div class="crayons-card crayons-card--content-rows block">
-    <% connectable_providers.each do |provider, relink| %>
-      <%= form_with url: provider.sign_in_path(state: "profile", origin: URL.url("/settings")), class: "flex w-100", local: true do |f| %>
-        <%= f.button type: :submit, class: "crayons-btn crayons-btn--icon-left crayons-btn--brand-#{provider.provider_name} m-1 w-100" do %>
-          <%= crayons_icon_tag(provider.provider_name, title: provider.official_name) %>
-          <% if relink %>
-            <%= t("views.settings.account.reconnect", provider: provider.official_name) %>
-          <% else %>
-            <%= t("views.settings.account.connect", provider: provider.official_name) %>
+  <div id="connections" class="crayons-card crayons-card--content-rows">
+    <h2><%= t("views.settings.account.connections") %></h2>
+    <div class="settings-connections">
+      <% connectable_providers.each do |provider, relink| %>
+        <%= form_with url: provider.sign_in_path(state: "profile", origin: URL.url("/settings")), class: "flex w-100", local: true do |f| %>
+          <%= f.button type: :submit, class: "crayons-btn crayons-btn--icon-left crayons-btn--brand-#{provider.provider_name} w-100" do %>
+            <%= crayons_icon_tag(provider.provider_name, aria_hidden: true) %>
+            <% if relink %>
+              <%= t("views.settings.account.reconnect", provider: provider.official_name) %>
+            <% else %>
+              <%= t("views.settings.account.connect", provider: provider.official_name) %>
+            <% end %>
           <% end %>
         <% end %>
       <% end %>
-    <% end %>
+    </div>
   </div>
 <% end %>

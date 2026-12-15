@@ -5,7 +5,6 @@ class UsersController < ApplicationController
                 only: %i[update update_password request_destroy full_delete remove_identity]
   after_action :verify_authorized,
                except: %i[index signout_confirm add_org_admin remove_org_admin remove_from_org confirm_destroy]
-  before_action :initialize_stripe, only: %i[edit]
 
   def index
     @users = sidebar_suggestions || User.none
@@ -33,7 +32,6 @@ class UsersController < ApplicationController
       return redirect_to sign_up_path
     end
     set_user
-    set_users_setting_and_notification_setting
     set_current_tab(params["tab"] || "profile")
     handle_settings_tab
   end
@@ -259,8 +257,10 @@ class UsersController < ApplicationController
 
   def handle_settings_tab
     case @tab
-    when "profile"
-      handle_integrations_tab
+    when "customization"
+      @users_setting = @user.setting
+    when "notifications"
+      @users_notification_setting = @user.notification_setting
     when "organization"
       handle_organization_tab
     when "billing"
@@ -268,7 +268,7 @@ class UsersController < ApplicationController
     when "response-templates"
       handle_response_templates_tab
     when "extensions"
-      handle_integrations_tab
+      @github_repositories_show = @user.authenticated_through?(:github)
       handle_response_templates_tab
     else
       not_found unless @tab.in?(Constants::Settings::TAB_LIST.map { |t| t.downcase.tr(" ", "-") })
@@ -355,22 +355,20 @@ class UsersController < ApplicationController
     @organization = Organization.new
   end
 
-  def handle_integrations_tab
-    @github_repositories_show = current_user.authenticated_through?(:github)
-  end
-
   def handle_billing_tab
     stripe_code = current_user.stripe_id_code
-    return if stripe_code == "special"
+    return if stripe_code.blank? || stripe_code == "special"
 
-    @customer = Payments::Customer.get(stripe_code) if stripe_code.present?
+    initialize_stripe
+    @customer = Payments::Customer.get(stripe_code)
   end
 
   def handle_response_templates_tab
     @personal_response_templates = current_user.response_templates
-    @trusted_response_templates = policy_scope(ResponseTemplate).where(type_of: "mod_comment")
-    @response_template = policy_scope(ResponseTemplate).find_by(id: params[:id]) ||
-      ResponseTemplate.new
+    templates = policy_scope(ResponseTemplate)
+    @trusted_response_templates = templates.where(type_of: "mod_comment")
+    selected = templates.find_by(id: params[:id]) if params[:id].present?
+    @response_template = selected || ResponseTemplate.new
   end
 
   def set_user
