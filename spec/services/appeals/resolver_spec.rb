@@ -305,6 +305,44 @@ RSpec.describe Appeals::Resolver do
       expect(user.reload.suspended?).to be false
     end
 
+    it "accepts legacy mascot automatic_spam notes when no human ban exists, and refuses human overrides",
+       :aggregate_failures do
+      user.remove_role(:suspended)
+      user.add_role(:spam)
+      Note.create!(noteable: user, author: mascot, reason: "automatic_spam",
+                   content: "Auto flagged", created_at: 2.days.ago)
+
+      expect(described_class.auto_approvable?(appeal)).to be true
+
+      # A later human confirmation must override the earlier mascot automatic_spam note.
+      human_note!("Suspended", at: 1.day.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # A later delegated_spam mark must also override an earlier mascot automatic_spam note.
+      Note.where(noteable: user, reason: "Suspended").delete_all
+      Note.create!(noteable: user, author: admin, reason: "delegated_spam",
+                   content: "Delegated mark", created_at: 1.day.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # A mascot automatic_spam note predating a prior reinstatement must not qualify a new restriction.
+      Note.where(noteable: user).delete_all
+      Note.create!(noteable: user, author: mascot, reason: "automatic_spam",
+                   content: "Old auto flag", created_at: 4.days.ago)
+      human_note!("Good standing", at: 2.days.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # A human-authored note with reason "automatic_spam" must never count as automated.
+      Note.where(noteable: user).delete_all
+      Note.create!(noteable: user, author: admin, reason: "automatic_spam",
+                   content: "Manual note", created_at: 1.day.ago)
+      expect(described_class.auto_approvable?(appeal)).to be false
+
+      # Mascot vomit alone (with no audit log and no automatic_spam note) still fails closed.
+      Note.where(noteable: user).delete_all
+      insert_vomit_reaction(reactor: mascot, reactable: user)
+      expect(described_class.auto_approvable?(appeal)).to be false
+    end
+
     it "evaluates unrestricted users by auto-flag status, publish state, spam mark, ownership, and moderator vomits",
        :aggregate_failures do
       user.remove_role(:suspended)

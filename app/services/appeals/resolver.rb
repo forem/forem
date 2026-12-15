@@ -13,6 +13,8 @@ module Appeals
 
     # Written by Spam::Handler.audit_automatic_block! for every role the automation applies.
     AUTOMATIC_BLOCK_CATEGORY = "spam.automatic_block".freeze
+    # Written by Spam::Handler.mark_as_spam! (including blocks predating audit_automatic_block!).
+    AUTOMATIC_SPAM_NOTE_REASON = "automatic_spam".freeze
     # Moderator::ManageActivityAndRoles records the role name as the note reason when a human
     # bans ("Suspended"/"Spam") or reinstates ("Good standing"/"Trusted") a user.
     MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam Spammer delegated_spam].freeze
@@ -33,12 +35,20 @@ module Appeals
       return false if within(AuditLog.where("data @> ?", { delegated: true }.to_json).on_user(user), since).exists?
       return false if moderator_flagged?(user) || moderator_flagged?(target)
 
-      if (user.spam? || user.suspended?) &&
-          !within(AuditLog.where(category: AUTOMATIC_BLOCK_CATEGORY).on_user(user), since).exists?
+      if (user.spam? || user.suspended?) && !automatically_restricted?(user, since)
         return false
       end
 
       target_auto_approvable?(appeal, target: target, user: user)
+    end
+
+    def self.automatically_restricted?(user, since)
+      return true if within(AuditLog.where(category: AUTOMATIC_BLOCK_CATEGORY).on_user(user), since).exists?
+
+      mascot_id = Settings::General.mascot_user_id
+      return false unless mascot_id
+
+      within(Note.where(noteable: user, author_id: mascot_id, reason: AUTOMATIC_SPAM_NOTE_REASON), since).exists?
     end
 
     def self.target_auto_approvable?(appeal, target:, user:)
