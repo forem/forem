@@ -53,6 +53,26 @@ RSpec.describe "SurveysController", type: :request do
   end
 
   describe "GET /survey/:slug" do
+    it "keeps the public URL private at the edge before launch and after closing", :aggregate_failures do
+      FeatureFlag.enable(:survey_drafts)
+      draft = create(:survey, draft: true)
+      sign_out user
+      path = survey_path(draft.slug)
+
+      get path
+      expect(response).to have_http_status(:not_found)
+      expect(response.headers.fetch("Cache-Control")).to include("private", "no-store")
+
+      draft.update!(active: true)
+      get path
+      expect(response).to have_http_status(:ok)
+
+      draft.update!(active: false)
+      get path, params: { i: "i" }
+      expect(response).to have_http_status(:not_found)
+      expect(response.headers.fetch("Cache-Control")).to include("private", "no-store")
+    end
+
     it "renders the show page for an active survey" do
       get "/survey/#{survey.slug}"
       expect(response).to have_http_status(:ok)
@@ -80,6 +100,7 @@ RSpec.describe "SurveysController", type: :request do
     it "returns 404 for non-existent survey" do
       get "/survey/non-existent-slug"
       expect(response).to have_http_status(:not_found)
+      expect(response.headers.fetch("Cache-Control")).to include("private", "no-store")
     end
 
     it "returns 404 for inactive survey" do
