@@ -27,6 +27,19 @@ module Homepage
     SORT_PARAMS = %i[hotness_score public_reactions_count published_at].freeze
     DEFAULT_SORT_DIRECTION = :desc
 
+    # Joining on `roles.id = (users_roles.role_id + 0)` prevents PostgreSQL from
+    # driving the anti-join through `index_users_roles_on_role_id` and forces
+    # per-author lookups on `index_users_roles_on_user_id_and_role_id` + `roles_pkey`.
+    NON_SPAM_AUTHOR_SQL = <<~SQL.squish.freeze
+      NOT EXISTS (SELECT 1
+        FROM users_roles
+        INNER JOIN roles ON roles.id = (users_roles.role_id + 0)
+        WHERE users_roles.user_id = articles.user_id
+          AND roles.name = 'spam'
+          AND roles.resource_type IS NULL
+          AND roles.resource_id IS NULL)
+    SQL
+
     def self.call(...)
       new(...).call
     end
@@ -79,9 +92,21 @@ module Homepage
       @relation = @relation.where(organization_id: organization_id) if organization_id.present?
       @relation = @relation.cached_tagged_with_any(tags) if tags.any?
       @relation = @relation.not_cached_tagged_with_any(hidden_tags) if hidden_tags.any?
-      @relation = @relation.where("score >= 0") # Never return negative score articles
+      @relation = apply_visibility_filter(@relation)
 
       relation
+    end
+
+    def apply_visibility_filter(scope)
+      if profile_scoped?
+        scope.where(NON_SPAM_AUTHOR_SQL)
+      else
+        scope.where("score >= 0") # Never return negative score articles
+      end
+    end
+
+    def profile_scoped?
+      (user_id.present? || organization_id.present?) && tags.empty?
     end
 
     def sort

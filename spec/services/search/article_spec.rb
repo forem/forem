@@ -20,6 +20,18 @@ RSpec.describe Search::Article, type: :service do
       expect(described_class.search_documents.pluck(:id)).to include(article.id)
     end
 
+    it "excludes negative-score articles on global search with and without a search term", :aggregate_failures do
+      positive_article = create(:article, title: "Global Visibility Post", score: 0)
+      negative_article = create(:article, title: "Global Visibility Low Score", score: -1)
+
+      expect(described_class.search_documents.pluck(:id)).to include(positive_article.id)
+      expect(described_class.search_documents.pluck(:id)).not_to include(negative_article.id)
+
+      term_ids = described_class.search_documents(term: "Visibility").pluck(:id)
+      expect(term_ids).to include(positive_article.id)
+      expect(term_ids).not_to include(negative_article.id)
+    end
+
     context "when describing the result format" do
       it "does not include a highlight attribute" do
         create(:article)
@@ -37,6 +49,27 @@ RSpec.describe Search::Article, type: :service do
         results = described_class.search_documents(user_id: user.id).pluck(:id)
         expect(results).not_to include(article.id)
         expect(results).to match_array(articles.pluck(:id))
+      end
+
+      it "returns negative-score posts for a non-spam user with and without a search term", :aggregate_failures do
+        user = create(:user)
+        negative_article = create(:article, user: user, title: "Deep Debugging Notes", score: -295)
+        positive_article = create(:article, user: user, title: "Deep Debugging Guide", score: 5)
+
+        unfiltered_ids = described_class.search_documents(user_id: user.id).pluck(:id)
+        expect(unfiltered_ids).to contain_exactly(negative_article.id, positive_article.id)
+
+        term_ids = described_class.search_documents(user_id: user.id, term: "Debugging").pluck(:id)
+        expect(term_ids).to contain_exactly(negative_article.id, positive_article.id)
+      end
+
+      it "excludes spam-role author posts with and without a search term", :aggregate_failures do
+        spam_user = create(:user, :spam)
+        create(:article, user: spam_user, title: "Spammy Promo Negative", score: -500)
+        create(:article, user: spam_user, title: "Spammy Promo Positive", score: 10)
+
+        expect(described_class.search_documents(user_id: spam_user.id)).to be_empty
+        expect(described_class.search_documents(user_id: spam_user.id, term: "Spammy")).to be_empty
       end
     end
 

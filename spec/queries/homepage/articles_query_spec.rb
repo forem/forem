@@ -153,6 +153,86 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
       end
     end
 
+    describe "score and spam author filtering" do
+      it "returns negative-score posts for non-spam users and excludes spam-role authors", :aggregate_failures do
+        author = create(:user)
+        trusted_author = create(:user, :trusted)
+        suspended_author = create(:user, :suspended)
+        spam_author = create(:user, :spam)
+        trusted_spam_author = create(:user, :trusted, :spam)
+
+        very_low_post = create(:article, user: author, score: -295)
+        slightly_low_post = create(:article, user: author, score: -1)
+        normal_post = create(:article, user: author, score: 5)
+        trusted_low_post = create(:article, user: trusted_author, score: -50)
+        suspended_low_post = create(:article, user: suspended_author, score: -50)
+        create(:article, user: spam_author, score: -500)
+        create(:article, user: spam_author, score: 10)
+        create(:article, user: trusted_spam_author, score: 10)
+
+        expect(described_class.call(user_id: author.id).ids).to contain_exactly(
+          very_low_post.id, slightly_low_post.id, normal_post.id
+        )
+        expect(described_class.call(user_id: trusted_author.id).ids).to eq([trusted_low_post.id])
+        expect(described_class.call(user_id: suspended_author.id).ids).to eq([suspended_low_post.id])
+        expect(described_class.call(user_id: spam_author.id).ids).to be_empty
+        expect(described_class.call(user_id: trusted_spam_author.id).ids).to be_empty
+      end
+
+      it "returns negative-score org posts from non-spam members and excludes spam-role members",
+         :aggregate_failures do
+        org = create(:organization)
+        member = create(:user)
+        spam_member = create(:user, :spam)
+
+        member_negative_post = create(:article, user: member, organization: org, score: -295)
+        member_positive_post = create(:article, user: member, organization: org, score: 5)
+        create(:article, user: spam_member, organization: org, score: -500)
+        create(:article, user: spam_member, organization: org, score: 10)
+
+        expect(described_class.call(organization_id: org.id).ids).to contain_exactly(
+          member_negative_post.id, member_positive_post.id
+        )
+      end
+
+      it "keeps score >= 0 on unscoped feeds, tag feeds, blank profile params, and tagged profile queries",
+         :aggregate_failures do
+        org = create(:organization)
+        author = create(:user)
+        positive_post = create(:article, user: author, organization: org, score: 0, tag_list: "ruby")
+        negative_post = create(:article, user: author, organization: org, score: -1, tag_list: "ruby")
+
+        expect(described_class.call.ids).to contain_exactly(positive_post.id)
+        expect(described_class.call(tags: [:ruby]).ids).to contain_exactly(positive_post.id)
+        expect(described_class.call(user_id: author.id, tags: [:ruby]).ids).to contain_exactly(positive_post.id)
+        expect(described_class.call(organization_id: org.id, tags: [:ruby]).ids).to contain_exactly(positive_post.id)
+        expect(described_class.call(user_id: "   ").ids).to contain_exactly(positive_post.id)
+        expect(described_class.call(organization_id: "").ids).to contain_exactly(positive_post.id)
+        expect(described_class.call.ids).not_to include(negative_post.id)
+      end
+
+      it "uses a NOT EXISTS anti-join with role_id expression guard when profile-scoped", :aggregate_failures do
+        user_sql = described_class.call(user_id: default_author.id).to_sql
+        org_sql = described_class.call(organization_id: 1).to_sql
+        unscoped_sql = described_class.call.to_sql
+        tagged_user_sql = described_class.call(user_id: default_author.id, tags: [:ruby]).to_sql
+
+        [user_sql, org_sql].each do |sql|
+          expect(sql).to include("NOT EXISTS")
+          expect(sql).to include("INNER JOIN roles ON roles.id = (users_roles.role_id + 0)")
+          expect(sql).not_to include("score >= 0")
+          expect(sql).not_to include("LEFT JOIN")
+          expect(sql).not_to include("DISTINCT")
+          expect(sql.scan("NOT EXISTS").size).to eq(1)
+        end
+
+        [unscoped_sql, tagged_user_sql].each do |sql|
+          expect(sql).to include("score >= 0")
+          expect(sql).not_to include("NOT EXISTS")
+        end
+      end
+    end
+
     describe "tags" do
       it "filters by exact tag matches without returning partial matches", :aggregate_failures do
         beginners_article = create(:article, tag_list: "beginners")
