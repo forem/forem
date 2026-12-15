@@ -2,6 +2,21 @@
 en:
   views:
     dashboard:
+      navigation: "Dashboards"
+      load_error: "Couldn’t load dashboard counts."
+      retry: "Retry"
+      load_more: "Load more"
+      load_more_error: "Couldn’t load more items."
+      compare:
+        active: "Comparing %{metric} across the posts shown here. Select the total again to clear."
+        reactions: "Compare reactions for posts on this page"
+        comments: "Compare comments for posts on this page"
+        views: "Compare views for posts on this page"
+      tag_actions:
+        error: "Couldn’t update this tag. Please try again."
+        following: "Following tag: %{tag}"
+        hide: "Hide tag: %{tag}"
+        unhide: "Unhide tag: %{tag}"
       gems:
         heading: "Dashboard » Gems"
         icon: "Gem"
@@ -59,6 +74,8 @@ en:
         for_org: Analytics for %{org}
         upload: Upload a video
       embed_pages:
+        copied: "Copied"
+        copy_error: "Copy the selected code manually."
         heading: Embedded Pages
         section_heading: Sandboxed Embedded HTML Pages
         section_description: "Create standalone HTML widgets and interactive demos that can only be rendered inside isolated, cookie-free iframes via {% embed %} or {% page %}."
@@ -72,6 +89,10 @@ en:
         updated: Embedded page updated.
         deleted: Embedded page deleted.
       analytics:
+        load_error: "Couldn’t load analytics for this period."
+        this_week: "this week"
+        this_month: "this month"
+        bookmarks_note: "The total excludes bookmarks."
         meta:
           title: Analytics
         heading: Analytics for %{name}
@@ -84,6 +105,7 @@ en:
         comments: Comments
         reactions: Reactions
         heatmap:
+          inspect_date: "Inspect activity on a date"
           title: Your Daily Activity
           subtitle: "%{count} contributions in the last year"
           subtitle_year: "%{count} contributions in %{year}"
@@ -107,6 +129,9 @@ en:
             longest_streak: Longest streak
             best_day: Best day
       article:
+        archive_error: "Couldn’t update this post. Please try again."
+        coauthors_error: "Couldn’t load co-authors."
+        add_coauthors: "Add up to 4"
         heading:
           text_html: "%{archived}%{title}"
           archived: "[Archived] "
@@ -200,6 +225,13 @@ en:
         meta:
           title: Listings Dashboard
       posts:
+        account: "Post author"
+        search: "Search titles"
+        clear_search: "Clear search"
+        no_results: "No posts match “%{query}”."
+        archive_heading: "Archived posts"
+        status_heading: "Quickie posts"
+        empty_archive: "No archived posts here."
         heading: Posts
         archived: Show archived
         hide_archived: Hide archived
@@ -219,6 +251,9 @@ en:
           new: Write your first post now
           status_desc: You don't have any quickie posts here yet...
       subscriptions:
+        subscriber: "Subscriber"
+        email: "Email"
+        date: "Subscribed"
         meta:
           title: Subscriptions %{title}
         heading: Subscriptions
@@ -227,6 +262,8 @@ en:
           for: for
         empty: You don't have any subscribers for this %{kind} yet...
       feed_imports:
+        view_post: "View"
+        edit_draft: "Edit draft"
         heading: Dashboard » RSS Import Feeds
         empty: Add an RSS feed source below to start importing posts as drafts.
         no_history: No import history yet. Your feed will be checked automatically.

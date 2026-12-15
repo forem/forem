@@ -80,7 +80,9 @@ en:
     dashboard_analytics_avg_read_time: avg. read time %{seconds}s
     dashboard_analytics_comments: Comments
     dashboard_analytics_reactions: Reactions
-    dashboard_analytics_unique_reactors: from %{count} unique users
+    dashboard_analytics_unique_reactors:
+      one: from %{count} unique user
+      other: from %{count} unique users
     dashboard_analytics_bookmarks: Bookmarks
     dashboard_analytics_followers: New Followers
     top_contributors_empty: No engagers found for this period.

@@ -1,0 +1,20 @@
+<% title t("views.dashboard.meta.title", site: community_name) %>
+<% section = dashboard_section(action_name) %>
+<main id="main-content" class="crayons-layout crayons-layout--2-cols dashboard">
+  <%= render "header_and_action", page_title: t("views.dashboard.#{section}.heading") %>
+  <div class="crayons-layout__content" id="user-dashboard">
+    <%= render "follow_list" %>
+    <div class="dashboard-panel dashboard-empty" data-dashboard-empty <%= "hidden" if @follows.any? %>>
+      <% if %i[following_tags hidden_tags].include?(section) %>
+        <%= crayons_icon_tag("tag", width: 36, height: 36, aria_hidden: true) %>
+        <p><%= t("views.dashboard.#{section}.empty_html", link: tags_path) %></p>
+      <% else %>
+        <%= crayons_icon_tag("group-2-line", width: 36, height: 36, aria_hidden: true) %>
+        <p><%= t("views.dashboard.#{section}.empty") %></p>
+      <% end %>
+    </div>
+    <% if %i[following_tags hidden_tags].include?(section) %>
+      <%= javascript_include_tag "dashboardTags", defer: true %>
+    <% end %>
+  </div>
+</main>

@@ -9,8 +9,10 @@
 
 jest.mock('@utilities/locale', () => ({
   locale: jest.fn((key, opts = {}) => {
-    if (key === 'core.dashboard_analytics_avg_read_time') return `avg. read time ${opts.seconds}s`;
-    if (key === 'core.dashboard_analytics_unique_reactors') return `${opts.count} unique reactors`;
+    if (key === 'core.dashboard_analytics_avg_read_time')
+      return `avg. read time ${opts.seconds}s`;
+    if (key === 'core.dashboard_analytics_unique_reactors')
+      return `${opts.count} unique reactors`;
     return key.split('.').pop();
   }),
 }));
@@ -35,24 +37,28 @@ const { callDashboardAPI } = require('../client');
 
 function setupDOM() {
   document.body.innerHTML = `
-    <div class="crayons-tabs crayons-tabs--analytics">
+    <div class="crayons-tabs crayons-tabs--analytics" data-analytics-controls>
       <ul class="crayons-tabs__list">
         <li><button class="crayons-tabs__item crayons-tabs__item--current" id="week-button" aria-current="page">Week</button></li>
         <li><button class="crayons-tabs__item" id="month-button">Month</button></li>
         <li><button class="crayons-tabs__item" id="infinity-button">Infinity</button></li>
       </ul>
     </div>
-    <div class="summary-stats">
+    <div hidden data-analytics-error role="status">
+      Couldn’t load analytics.
+      <button data-analytics-retry>Retry</button>
+    </div>
+    <div class="summary-stats" data-analytics-panel>
       <div><div id="readers-card"></div></div>
       <div><div id="reactions-card"></div></div>
       <div><div id="comments-card"></div></div>
       <div><div id="bookmarks-card"></div></div>
       <div><div id="followers-card"></div></div>
     </div>
-    <div class="charts-container"><div id="readers-chart"></div></div>
-    <div class="charts-container"><div id="reactions-chart"></div></div>
-    <div class="charts-container"><div id="comments-chart"></div></div>
-    <div class="charts-container"><div id="followers-chart"></div></div>
+    <div class="charts-container" data-analytics-panel><div id="readers-chart"></div></div>
+    <div class="charts-container" data-analytics-panel><div id="reactions-chart"></div></div>
+    <div class="charts-container" data-analytics-panel><div id="comments-chart"></div></div>
+    <div class="charts-container" data-analytics-panel><div id="followers-chart"></div></div>
     <div id="referrers-chart"></div>
     <table><tbody id="referrers-container"></tbody></table>
     <div id="top-contributors-container"></div>
@@ -65,114 +71,149 @@ function flushMicrotasks() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-describe('Analytics Dashboard – error UI Retry button', () => {
+const { destroyCharts, mountAnalytics } = require('../dashboard');
+const { loadApexCharts } = require('@utilities/apexChartsLoader');
+const emptyData = { historical: {}, referrers: { domains: [] } };
+const retry = () => document.querySelector('[data-analytics-retry]').click();
+const error = () => document.querySelector('[data-analytics-error]');
+
+describe('Analytics loading and recovery', () => {
   beforeEach(() => {
-    window._analyticsState = { activeCharts: {}, apiGeneration: 0 };
     setupDOM();
     jest.clearAllMocks();
+    callDashboardAPI.mockResolvedValue(emptyData);
   });
 
-  describe('when callDashboardAPI fails', () => {
-    beforeEach(() => {
-      callDashboardAPI.mockRejectedValue(new Error('boom'));
-    });
-
-    it('renders a Retry button in each chart container and the referrers container', async () => {
-      initCharts({ organizationId: null, articleId: null });
-      await flushMicrotasks();
-
-      ['reactions-chart', 'comments-chart', 'readers-chart', 'followers-chart'].forEach((id) => {
-        const container = document.getElementById(id);
-        expect(container).not.toBeNull();
-        expect(container.textContent).toContain('Failed to fetch chart data');
-        expect(container.querySelector('[data-analytics-retry]')).not.toBeNull();
-      });
-
-      const referrers = document.getElementById('referrers-container');
-      expect(referrers.textContent).toContain('Failed to fetch referrer data');
-      expect(referrers.querySelector('[data-analytics-retry]')).not.toBeNull();
-    });
-
-    it('clicking Retry re-invokes the active range (week by default)', async () => {
-      initCharts({ organizationId: null, articleId: null });
-      await flushMicrotasks();
-
-      expect(callDashboardAPI).toHaveBeenCalledTimes(1);
-
-      const retryBtn = document
-        .getElementById('reactions-chart')
-        .querySelector('[data-analytics-retry]');
-      expect(retryBtn).not.toBeNull();
-      retryBtn.click();
-      await flushMicrotasks();
-
-      expect(callDashboardAPI).toHaveBeenCalledTimes(2);
-    });
-
-    it('clicking Retry from the referrers container re-invokes the active range', async () => {
-      initCharts({ organizationId: null, articleId: null });
-      await flushMicrotasks();
-
-      expect(callDashboardAPI).toHaveBeenCalledTimes(1);
-
-      const retryBtn = document
-        .getElementById('referrers-container')
-        .querySelector('[data-analytics-retry]');
-      expect(retryBtn).not.toBeNull();
-      retryBtn.click();
-      await flushMicrotasks();
-
-      expect(callDashboardAPI).toHaveBeenCalledTimes(2);
-    });
-
-    it('clicking Retry after switching to Infinity re-invokes Infinity range', async () => {
-      initCharts({ organizationId: 42, articleId: null });
-      await flushMicrotasks();
-
-      // Switch to Infinity
-      document.getElementById('infinity-button').click();
-      await flushMicrotasks();
-
-      // Most recent call should use the 2019-04-01 "beginning of time" date.
-      const infinityCall = callDashboardAPI.mock.calls[callDashboardAPI.mock.calls.length - 1];
-      expect(infinityCall[0].toISOString().split('T')[0]).toBe('2019-04-01');
-      expect(infinityCall[1]).toEqual({ organizationId: 42, articleId: null });
-
-      const callsBeforeRetry = callDashboardAPI.mock.calls.length;
-      const retryBtn = document
-        .getElementById('reactions-chart')
-        .querySelector('[data-analytics-retry]');
-      retryBtn.click();
-      await flushMicrotasks();
-
-      const retryCall = callDashboardAPI.mock.calls[callDashboardAPI.mock.calls.length - 1];
-      expect(callDashboardAPI.mock.calls.length).toBe(callsBeforeRetry + 1);
-      expect(retryCall[0].toISOString().split('T')[0]).toBe('2019-04-01');
-    });
+  afterEach(() => {
+    destroyCharts();
+    document.body.innerHTML = '';
   });
 
-  it('binds each Retry button exactly once even if showErrors runs multiple times', async () => {
-    callDashboardAPI.mockRejectedValue(new Error('boom'));
+  it.each([{ organizationId: 42 }, { articleId: 9, organizationId: 42 }])(
+    'retries the same period and scope for %o, then restores focus and data',
+    async (context) => {
+      callDashboardAPI
+        .mockResolvedValueOnce({ ...emptyData, start_date_floor: '2021-08-09' })
+        .mockRejectedValueOnce(new Error('boom'));
+      initCharts(context);
+      await flushMicrotasks();
+      const button = document.getElementById('infinity-button');
+      button.click();
+      await flushMicrotasks();
+      expect(error().hidden).toBe(false);
+      retry();
+      expect(error().hidden).toBe(true);
+      expect(document.activeElement).toBe(button);
+      await flushMicrotasks();
+      expect(callDashboardAPI).toHaveBeenCalledTimes(3);
+      expect(callDashboardAPI.mock.calls[2][0].toISOString().slice(0, 10)).toBe(
+        '2021-08-09',
+      );
+      expect(callDashboardAPI.mock.calls[2][1]).toEqual(context);
+      expect(document.querySelector('.summary-stats').hidden).toBe(false);
+      expect(
+        document.querySelector('#readers-card .featured-stat').textContent,
+      ).toBe('0');
+    },
+  );
 
-    initCharts({ organizationId: null, articleId: null });
+  it('cancels superseded requests and ignores stale errors', async () => {
+    let reject;
+    callDashboardAPI.mockReturnValueOnce(
+      new Promise((_, r) => {
+        reject = r;
+      }),
+    );
+    initCharts({});
+    const signal = callDashboardAPI.mock.calls[0][2];
+    document.getElementById('week-button').click();
+    expect(callDashboardAPI).toHaveBeenCalledTimes(1);
+    document.getElementById('month-button').click();
+    expect(signal.aborted).toBe(true);
+    reject(new Error('late failure'));
     await flushMicrotasks();
+    expect(error().hidden).toBe(true);
+    expect(
+      document.getElementById('month-button').getAttribute('aria-current'),
+    ).toBe('page');
+  });
 
-    const retryBtn = document
-      .getElementById('reactions-chart')
-      .querySelector('[data-analytics-retry]');
-
-    retryBtn.click();
+  it('recovers from a runtime failure and repeated HTTP errors with one request per retry', async () => {
+    loadApexCharts.mockRejectedValueOnce(new Error('runtime load failed'));
+    initCharts({ articleId: 6 });
     await flushMicrotasks();
-
-    // After click → second call → that call also fails → error UI re-renders.
-    // The original button is replaced; the new one should be clickable.
-    const newRetryBtn = document
-      .getElementById('reactions-chart')
-      .querySelector('[data-analytics-retry]');
-    expect(newRetryBtn).not.toBeNull();
-    const callsBefore = callDashboardAPI.mock.calls.length;
-    newRetryBtn.click();
+    expect(error().hidden).toBe(false);
+    callDashboardAPI.mockRejectedValueOnce(new Error('server error'));
+    retry();
     await flushMicrotasks();
-    expect(callDashboardAPI.mock.calls.length).toBe(callsBefore + 1);
+    expect(error().hidden).toBe(false);
+    retry();
+    await flushMicrotasks();
+    expect(error().hidden).toBe(true);
+    expect(callDashboardAPI).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not attach brushes after the user switches periods while chart.render is pending', async () => {
+    const day = {
+      comments: { total: 1 },
+      reactions: { total: 1, readinglist: 0 },
+      page_views: { total: 2 },
+      follows: { total: 1 },
+    };
+    initCharts({});
+    await flushMicrotasks();
+    callDashboardAPI.mockResolvedValueOnce({
+      ...emptyData,
+      historical: { '2024-01-01': day },
+    });
+    let finish;
+    const render = new Promise((resolve) => {
+      finish = resolve;
+    });
+    mockRender
+      .mockReturnValueOnce(render)
+      .mockReturnValueOnce(render)
+      .mockReturnValueOnce(render)
+      .mockReturnValueOnce(render);
+    document.getElementById('infinity-button').click();
+    await flushMicrotasks();
+    expect(mockRender).toHaveBeenCalledTimes(4);
+    document.getElementById('week-button').click();
+    finish();
+    await flushMicrotasks();
+    expect(document.querySelector('[id^="brush-"]')).toBeNull();
+    expect(mockDestroy).toHaveBeenCalledTimes(4);
+  });
+
+  it('reads the correct owner after a swap, deduplicates mounts, and resets the date floor', async () => {
+    document.body.dataset.userStatus = 'logged-in';
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      '<a id="article" data-article-id="7" data-organization-id="32"></a>',
+    );
+    callDashboardAPI.mockResolvedValueOnce({
+      ...emptyData,
+      start_date_floor: '2022-07-01',
+    });
+    mountAnalytics();
+    mountAnalytics();
+    await flushMicrotasks();
+    expect(callDashboardAPI).toHaveBeenCalledTimes(1);
+    expect(callDashboardAPI.mock.calls[0][1]).toEqual({
+      articleId: '7',
+      organizationId: '32',
+    });
+    setupDOM();
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      '<nav class="analytics-nav"><a aria-current="page" data-organization-id="99"></a></nav>',
+    );
+    mountAnalytics();
+    document.getElementById('infinity-button').click();
+    await flushMicrotasks();
+    expect(callDashboardAPI.mock.calls[2][1]).toEqual({ organizationId: '99' });
+    expect(callDashboardAPI.mock.calls[2][0].toISOString().slice(0, 10)).toBe(
+      '2019-04-01',
+    );
   });
 });

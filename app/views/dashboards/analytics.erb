@@ -1,8 +1,9 @@
 <% title t("views.dashboard.analytics.meta.title") %>
 
-<main class="dashboard-container analytics-container crayons-layout pb-6" id="main-content">
-  <header class="analytics-header mx-5 mt-4 mb-4">
-    <nav aria-label="Dashboards" class="analytics-topbar">
+<%= stylesheet_link_tag "dashboard_page" %>
+<main class="dashboard-analytics dashboard-container analytics-container crayons-layout pb-6" id="main-content">
+  <header class="analytics-header">
+    <nav aria-label="<%= t("views.dashboard.navigation") %>" class="analytics-topbar">
       <a href="<%= dashboard_path %>" class="analytics-nav__back"><%= t("views.dashboard.analytics.back") %></a>
 
       <ul class="analytics-nav">
@@ -73,10 +74,10 @@
     </div>
   </header>
 
-  <%= render "heatmap" %>
+  <%= render "heatmap" unless params[:org_id] %>
 
   <%= render "shared/stats", section_heading: t("views.dashboard.analytics.audience_heading") %>
 </main>
 
 <%= javascript_include_tag "analyticsDashboard", defer: true %>
-<%= javascript_include_tag "dashboardHeatmap", defer: true %>
+<%= javascript_include_tag "dashboardHeatmap", defer: true unless params[:org_id] %>

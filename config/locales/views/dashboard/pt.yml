@@ -2,6 +2,21 @@
 pt:
   views:
     dashboard:
+      navigation: "Painéis"
+      load_error: "Não foi possível carregar os totais do painel."
+      retry: "Tentar novamente"
+      load_more: "Carregar mais"
+      load_more_error: "Não foi possível carregar mais itens."
+      compare:
+        active: "Comparando %{metric} nas publicações exibidas. Selecione o total novamente para limpar."
+        reactions: "Comparar reações aos posts desta página"
+        comments: "Comparar comentários nos posts desta página"
+        views: "Comparar visualizações dos posts desta página"
+      tag_actions:
+        error: "Não foi possível atualizar a tag. Tente novamente."
+        following: "Seguindo a tag: %{tag}"
+        hide: "Ocultar tag: %{tag}"
+        unhide: "Mostrar tag: %{tag}"
       gems:
         heading: "Dashboard » Joias"
         icon: "Joia"
@@ -59,6 +74,8 @@ pt:
         for_org: Analytics para %{org}
         upload: Fazer upload de um vídeo
       embed_pages:
+        copied: "Copiado"
+        copy_error: "Copie o código selecionado manualmente."
         heading: Páginas incorporadas
         section_heading: Páginas HTML incorporadas em sandbox
         section_description: "Crie widgets HTML independentes e demonstrações interativas exibidas apenas em iframes isolados e sem cookies via {% embed %} ou {% page %}."
@@ -72,12 +89,76 @@ pt:
         updated: Página incorporada atualizada.
         deleted: Página incorporada excluída.
       posts:
+        account: "Autor dos posts"
+        search: "Por título"
+        clear_search: "Limpar busca"
+        no_results: "Nenhum post corresponde a “%{query}”."
+        archive_heading: "Posts arquivados"
+        status_heading: "Posts rápidos"
+        empty_archive: "Nenhum post arquivado aqui."
         heading: Posts
         archived: Mostrar arquivados
         hide_archived: Ocultar arquivados
         statuses: Mostrar posts rápidos
         full: Mostrar posts completos
+        option:
+          aria_label: Ordenar por
+          creation-desc: Criados recentemente
+          published-desc: Publicados recentemente
+          views-desc: Mais vistos
+          reactions-desc: Mais reações
+          comments-desc: Mais comentários
+        org: "%{name} (%{num})"
+        personal: Pessoal
+        empty:
+          desc: Você ainda não escreveu nenhum post. Seus posts aparecerão aqui.
+          new: Escreva seu primeiro post
+          status_desc: Você ainda não tem posts rápidos aqui.
+      followers:
+        heading: Painel » Seguidores
+        empty: Você ainda não tem seguidores.
+      following_orgs:
+        heading: Painel » Organizações seguidas
+        empty: Você ainda não segue nenhuma organização.
+      following_pods:
+        heading: Painel » Podcasts seguidos
+        empty: Você ainda não segue nenhum podcast.
+      following_tags:
+        heading: Painel » Tags seguidas
+        empty_html: "Siga tags para personalizar seu feed. Explore as tags populares <a href='%{link}'>aqui</a>."
+      following_users:
+        heading: Painel » Usuários seguidos
+        empty: Você ainda não segue ninguém.
+      hidden_tags:
+        heading: Painel » Tags ocultas
+        empty_html: Você ainda não tem tags ocultas.
+      tags:
+        following_button: Seguindo
+        options:
+          icon: Opções
+          hide: Ocultar tag
+        unhide_button: Mostrar
+      subscriptions:
+        subscriber: "Assinante"
+        email: "E-mail"
+        date: "Inscrição"
+        meta:
+          title: Inscrições em %{title}
+        heading: Inscrições
+        subhead:
+          text_html: "%{for} %{source}"
+          for: em
+        empty: Ainda não há inscrições neste conteúdo (%{kind}).
+      summary:
+        reactions: Total de reações
+        comments: Total de comentários
+        views: Total de visualizações
+        lt_500: "< 500"
       analytics:
+        load_error: "Não foi possível carregar as estatísticas deste período."
+        this_week: "nesta semana"
+        this_month: "neste mês"
+        bookmarks_note: "O total exclui os favoritos."
         meta:
           title: Analytics
         heading: Analytics para %{name}
@@ -90,6 +171,7 @@ pt:
         comments: Comentários
         reactions: Reações
         heatmap:
+          inspect_date: "Ver atividade em uma data"
           title: Sua atividade diária
           subtitle: "%{count} contribuições no último ano"
           subtitle_year: "%{count} contribuições em %{year}"
@@ -113,6 +195,9 @@ pt:
             longest_streak: Maior sequência
             best_day: Melhor dia
       article:
+        archive_error: "Não foi possível atualizar este post. Tente novamente."
+        coauthors_error: "Não foi possível carregar os coautores."
+        add_coauthors: "Adicionar até 4 pessoas"
         heading:
           text_html: "%{archived}%{title}"
           archived: "[Arquivado] "
@@ -177,7 +262,10 @@ pt:
         icon: Detalhes
         author_is: 'AUTOR: '
         save: Salvar
+        submit: Alterar autor
       feed_imports:
+        view_post: "Ver"
+        edit_draft: "Editar rascunho"
         heading: Painel » Importações de Feeds RSS
         empty: Adicione uma fonte de feed RSS abaixo para começar a importar posts como rascunhos.
         no_history: Nenhum histórico de importação ainda. Seu feed será verificado automaticamente.

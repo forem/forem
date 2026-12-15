@@ -1,20 +1,31 @@
-function selectNavigation(select, urlPrefix) {
-  const trigger = document.getElementById(select);
-  if (trigger) {
-    trigger.addEventListener('change', (event) => {
-      let url = event.target.value;
-      if (urlPrefix) {
-        url = urlPrefix + url;
-      }
-
-      InstantClick.preload(url);
-      InstantClick.display(url);
-    });
+function navigate(url) {
+  if (window.InstantClick?.display) {
+    window.InstantClick.preload(url);
+    window.InstantClick.display(url);
+  } else {
+    window.location.assign(url);
   }
 }
 
+function selectNavigation(select, urlPrefix = '') {
+  const trigger = document.getElementById(select);
+  if (!trigger || trigger.dataset.bound) return;
+  trigger.dataset.bound = 'true';
+  trigger.addEventListener('change', () => navigate(urlPrefix + trigger.value));
+}
+
 function initializeDashboardSort() {
-  selectNavigation('dashboard_sort', '/dashboard?sort=');
+  const sort = document.getElementById('dashboard_sort');
+  if (sort && !sort.dataset.bound) {
+    sort.dataset.bound = 'true';
+    sort.addEventListener('change', () => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('sort', sort.value);
+      url.searchParams.delete('page');
+      url.searchParams.delete('i');
+      navigate(url.pathname + url.search);
+    });
+  }
   selectNavigation('dashboard_author');
   selectNavigation('mobile_nav_dashboard');
 }

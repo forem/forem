@@ -1,0 +1,104 @@
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--su-3);
+
+  &--tags { grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
+
+  h2 {
+    color: var(--base-90);
+    font-size: var(--fs-base);
+    line-height: 1.4;
+    letter-spacing: -0.015em;
+    font-weight: 650;
+  }
+}
+
+.dashboard-profile, .dashboard-tag {
+  overflow-wrap: anywhere;
+  transition: box-shadow 150ms, border-color 150ms;
+
+  &:hover, &:focus-within {
+    border-color: var(--base-20);
+    box-shadow: var(--card-shadow-hover);
+  }
+}
+
+.dashboard-profile a {
+  display: flex;
+  align-items: center;
+  gap: var(--su-3);
+  padding: var(--su-4);
+  border-radius: inherit;
+  height: 100%;
+  color: var(--base-70);
+  font-size: var(--fs-s);
+
+  > img {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    object-fit: cover;
+  }
+
+  > svg {
+    color: var(--base-50);
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  &:hover h2, &:hover > svg { color: var(--dashboard-accent); }
+}
+
+.dashboard-tag {
+  display: flex;
+  flex-direction: column;
+  gap: var(--su-3);
+  padding: var(--su-4);
+  min-height: 10rem;
+
+  &__header, &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--su-2);
+  }
+
+  &__header > span {
+    color: var(--base-70);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .crayons-tag {
+    font-size: var(--fs-l);
+    color: var(--base-90);
+    padding: 0;
+    white-space: normal;
+  }
+
+  > p {
+    line-height: 1.5;
+    color: var(--base-70);
+    font-size: var(--fs-s);
+  }
+
+  &__actions {
+    margin-top: auto;
+    padding-top: var(--su-1);
+    .follow-button, .unhide-button {
+      background: var(--dashboard-selection);
+      color: var(--dashboard-accent);
+      padding-inline: var(--su-3);
+
+      &:hover { border-color: currentColor; }
+    }
+  }
+
+  &[aria-busy='true'] { opacity: 0.6; }
+}
+
+@container (max-width: 520px) {
+  .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}

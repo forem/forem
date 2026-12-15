@@ -1,16 +1,11 @@
+import { createLoader } from '../dashboard/loader';
+import { listenUntilAbort, mountDashboard } from '../dashboard/mount';
 import { callDashboardAPI } from './client';
 import { locale } from '@utilities/locale';
 import { loadApexCharts } from '@utilities/apexChartsLoader';
 
-// Window-level state survives esbuild IIFE re-execution during InstantClick
-// navigation. Without this, each script re-execution creates a new closure scope
-// with empty charts/counter, and the on('change') handler (bound to the first
-// scope) can't reach later scopes' charts — breaking brush/zoom bindings.
-if (!window._analyticsState) {
-  window._analyticsState = { activeCharts: {}, apiGeneration: 0 };
-}
-const activeCharts = window._analyticsState.activeCharts;
-const _state = window._analyticsState;
+const activeCharts = new Map();
+let controls;
 
 function isDarkMode() {
   return document.body.classList.contains('dark-theme');
@@ -43,15 +38,15 @@ function sumBookmarks(data) {
 
 function cardHTML(stat, header) {
   return `
-    <h4>${header}</h4>
-    <div class="featured-stat">${stat}</div>
+    <div class="summary-stats__label">${header}</div>
+    <div class="featured-stat">${stat.toLocaleString(document.documentElement.lang || undefined)}</div>
   `;
 }
 
 function readerCardHTML(readers, avgReadTime, header) {
   let html = `
-    <h4>${header}</h4>
-    <div class="featured-stat">${readers}</div>
+    <div class="summary-stats__label">${header}</div>
+    <div class="featured-stat">${readers.toLocaleString(document.documentElement.lang || undefined)}</div>
   `;
   if (avgReadTime > 0) {
     html += `<p class="color-base-60 fs-s">${locale('core.dashboard_analytics_avg_read_time', { seconds: avgReadTime })}</p>`;
@@ -61,8 +56,8 @@ function readerCardHTML(readers, avgReadTime, header) {
 
 function reactionCardHTML(reactions, uniqueReactors, header) {
   return `
-    <h4>${header}</h4>
-    <div class="featured-stat">${reactions}</div>
+    <div class="summary-stats__label">${header}</div>
+    <div class="featured-stat">${reactions.toLocaleString(document.documentElement.lang || undefined)}</div>
     <p class="color-base-60 fs-s">${locale('core.dashboard_analytics_unique_reactors', { count: uniqueReactors })}</p>
   `;
 }
@@ -93,7 +88,7 @@ function writeCards(data, timeRangeLabel, totals) {
   }
 }
 
-function drawChart({ id, chartType = 'line', showPoints = true, labels, series, colors, strokeDashArray, fillOptions, dataLabels, yaxis, isInfinity = false }) {
+async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoints = true, labels, series, colors, strokeDashArray, fillOptions, dataLabels, yaxis, isInfinity = false }) {
   const brushId = `brush-${id}`;
   const mainChartId = `main-${id}`;
 
@@ -140,7 +135,7 @@ function drawChart({ id, chartType = 'line', showPoints = true, labels, series, 
       toolbar: { show: isInfinity, autoSelected: 'zoom' },
       zoom: { enabled: isInfinity },
       animations: {
-        enabled: true,
+        enabled: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         easing: 'easeinout',
         speed: 400,
       },
@@ -185,84 +180,68 @@ function drawChart({ id, chartType = 'line', showPoints = true, labels, series, 
     options.dataLabels = dataLabels;
   }
 
-  loadApexCharts().then((ApexCharts) => {
-    // Destroy existing charts (brush first, then main — order matters for ApexCharts registry)
-    if (activeCharts[brushId]) {
-      activeCharts[brushId].destroy();
-      delete activeCharts[brushId];
-    }
-    const existingBrushEl = document.getElementById(brushId);
-    if (existingBrushEl) existingBrushEl.remove();
+  const el = document.getElementById(id);
+  if (!el) return;
 
-    if (activeCharts[id]) {
-      activeCharts[id].destroy();
-      delete activeCharts[id];
-    }
+  el.replaceChildren();
+  const chart = new ApexCharts(el, options);
+  activeCharts.set(el, chart);
+  // Brushes can only bind after the main chart is in the Apex registry.
+  await chart.render();
+  if (signal.aborted || !el.isConnected || !timestamps?.length) return;
 
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.innerHTML = '';
-    const chart = new ApexCharts(el, options);
-    activeCharts[id] = chart;
+  const brushEl = document.createElement('div');
+  brushEl.id = brushId;
+  el.parentNode.insertBefore(brushEl, el.nextSibling);
 
-    // Render main chart, then brush — brush must bind after main is in the registry
-    chart.render().then(() => {
-      if (!isInfinity || !timestamps || timestamps.length === 0) return;
+  const brushOptions = {
+    chart: {
+      type: 'area',
+      height: 100,
+      brush: {
+        target: mainChartId,
+        enabled: true,
+      },
+      selection: {
+        enabled: true,
+        xaxis: { min: selMin, max: selMax },
+      },
+      toolbar: { show: false },
+      animations: { enabled: false },
+    },
+    series: [{ name: chartSeries[0].name, data: chartSeries[0].data }],
+    colors: [colors[0]],
+    xaxis: {
+      type: 'datetime',
+      labels: { datetimeUTC: false, style: { fontSize: '10px' } },
+      axisBorder: { show: false },
+    },
+    yaxis: {
+      min: 0,
+      labels: { show: false },
+    },
+    fill: {
+      type: 'gradient',
+      gradient: { opacityFrom: 0.3, opacityTo: 0.05 },
+    },
+    stroke: { width: 1, curve: 'smooth' },
+    legend: { show: false },
+    dataLabels: { enabled: false },
+    theme: {
+      mode: isDarkMode() ? 'dark' : 'light',
+    },
+    grid: {
+      borderColor: isDarkMode() ? '#333' : '#e7e7e7',
+      padding: { left: 10, right: 10 },
+    },
+  };
 
-      const brushEl = document.createElement('div');
-      brushEl.id = brushId;
-      el.parentNode.insertBefore(brushEl, el.nextSibling);
-
-      const brushOptions = {
-        chart: {
-          type: 'area',
-          height: 100,
-          brush: {
-            target: mainChartId,
-            enabled: true,
-          },
-          selection: {
-            enabled: true,
-            xaxis: { min: selMin, max: selMax },
-          },
-          toolbar: { show: false },
-          animations: { enabled: false },
-        },
-        series: [{ name: chartSeries[0].name, data: chartSeries[0].data }],
-        colors: [colors[0]],
-        xaxis: {
-          type: 'datetime',
-          labels: { datetimeUTC: false, style: { fontSize: '10px' } },
-          axisBorder: { show: false },
-        },
-        yaxis: {
-          min: 0,
-          labels: { show: false },
-        },
-        fill: {
-          type: 'gradient',
-          gradient: { opacityFrom: 0.3, opacityTo: 0.05 },
-        },
-        stroke: { width: 1, curve: 'smooth' },
-        legend: { show: false },
-        dataLabels: { enabled: false },
-        theme: {
-          mode: isDarkMode() ? 'dark' : 'light',
-        },
-        grid: {
-          borderColor: isDarkMode() ? '#333' : '#e7e7e7',
-          padding: { left: 10, right: 10 },
-        },
-      };
-
-      const brushChart = new ApexCharts(brushEl, brushOptions);
-      brushChart.render();
-      activeCharts[brushId] = brushChart;
-    });
-  });
+  const brushChart = new ApexCharts(brushEl, brushOptions);
+  activeCharts.set(brushEl, brushChart);
+  await brushChart.render();
 }
 
-function drawCharts(data, timeRangeLabel) {
+function drawCharts(ApexCharts, signal, data, isInfinity) {
   const labels = Object.keys(data);
 
   if (labels.length === 0) {
@@ -297,11 +276,11 @@ function drawCharts(data, timeRangeLabel) {
   }, []);
 
   // Infinity mode: brush navigator + datetime x-axis
-  const isInfinity = timeRangeLabel === '';
+  const charts = [];
   // When timeRange is "Infinity" we hide the points to avoid over-crowding the UI
   const showPoints = !isInfinity;
 
-  drawChart({
+  charts.push({
     id: 'reactions-chart',
     showPoints,
     labels,
@@ -321,7 +300,7 @@ function drawCharts(data, timeRangeLabel) {
     ],
   });
 
-  drawChart({
+  charts.push({
     id: 'comments-chart',
     showPoints,
     labels,
@@ -330,7 +309,7 @@ function drawCharts(data, timeRangeLabel) {
     series: [{ name: 'Comments', data: comments }],
   });
 
-  drawChart({
+  charts.push({
     id: 'readers-chart',
     showPoints,
     labels,
@@ -356,7 +335,7 @@ function drawCharts(data, timeRangeLabel) {
     ],
   });
 
-  drawChart({
+  charts.push({
     id: 'followers-chart',
     chartType: 'area',
     showPoints: false,
@@ -396,12 +375,13 @@ function drawCharts(data, timeRangeLabel) {
       },
     },
   });
+  return Promise.all(charts.map((options) => renderChart(ApexCharts, signal, options)));
 }
 
-function drawReferrerChart(data) {
+function drawReferrerChart(ApexCharts, data) {
   const MAX_SLICES = 8;
   const referrers = data.domains
-    .map((r) => ({ label: r.domain || 'Other', count: r.count }))
+    .map((r) => ({ label: r.domain?.replace(/[<>]/g, '') || 'Other', count: r.count }))
     .sort((a, b) => b.count - a.count);
 
   if (referrers.length === 0) return;
@@ -423,7 +403,7 @@ function drawReferrerChart(data) {
       type: 'donut',
       height: 300,
       animations: {
-        enabled: true,
+        enabled: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         easing: 'easeinout',
         speed: 400,
       },
@@ -454,22 +434,15 @@ function drawReferrerChart(data) {
     },
   };
 
-  loadApexCharts().then((ApexCharts) => {
-    const currentChart = activeCharts['referrers-chart'];
-    if (currentChart) {
-      currentChart.destroy();
-    }
-
-    const el = document.getElementById('referrers-chart');
-    if (!el) return;
-    el.innerHTML = '';
-    const chart = new ApexCharts(el, options);
-    chart.render();
-    activeCharts['referrers-chart'] = chart;
-  });
+  const el = document.getElementById('referrers-chart');
+  if (!el) return;
+  el.replaceChildren();
+  const chart = new ApexCharts(el, options);
+  activeCharts.set(el, chart);
+  return chart.render();
 }
 
-function renderReferrers(data) {
+function renderReferrers(ApexCharts, data) {
   const container = document.getElementById('referrers-container');
 
   if (!data.domains || data.domains.length === 0) {
@@ -479,32 +452,20 @@ function renderReferrers(data) {
     return;
   }
 
-  const tableBody = data.domains
-    .filter((referrer) => referrer.domain)
-    .map((referrer) => {
-      return `
-      <tr>
-        <td class="align-left">${referrer.domain}</td>
-        <td class="align-right">${referrer.count}</td>
-      </tr>
-    `;
-    });
-
-  // add referrers with empty domains if present
-  const emptyDomainReferrer = data.domains.filter(
-    (referrer) => !referrer.domain,
-  )[0];
-  if (emptyDomainReferrer) {
-    tableBody.push(`
-      <tr>
-        <td class="align-left">Direct / Unknown</td>
-        <td class="align-right">${emptyDomainReferrer.count}</td>
-      </tr>
-    `);
-  }
-
-  container.innerHTML = tableBody.join('');
-  drawReferrerChart(data);
+  container.replaceChildren();
+  const sorted = data.domains.filter(({ domain }) => domain);
+  const direct = data.domains.find(({ domain }) => !domain);
+  if (direct) sorted.push(direct);
+  sorted.forEach(({ domain, count }) => {
+    const row = container.insertRow();
+    const source = row.insertCell();
+    source.className = 'align-left';
+    source.textContent = domain || 'Direct / Unknown';
+    const views = row.insertCell();
+    views.className = 'align-right';
+    views.textContent = count;
+  });
+  return drawReferrerChart(ApexCharts, data);
 }
 
 function renderTopContributors(data) {
@@ -638,176 +599,117 @@ function showLoadingPlaceholders() {
       el.innerHTML = '<div class="analytics-loading crayons-scaffold-loading w-100 mx-auto" style="height:200px"></div>';
     }
   });
-}
 
-function removeCardElements() {
-  const el = document.getElementsByClassName('summary-stats')[0];
-  el && el.remove();
-}
-
-function retryButtonHTML() {
-  return '<button type="button" class="crayons-btn crayons-btn--secondary mt-2" data-analytics-retry>Retry</button>';
-}
-
-function bindRetryButtons(root = document) {
-  root.querySelectorAll('[data-analytics-retry]').forEach((btn) => {
-    if (btn.dataset.analyticsRetryBound === 'true') return;
-    btn.dataset.analyticsRetryBound = 'true';
-    btn.addEventListener('click', () => {
-      if (typeof _state.lastDraw === 'function') {
-        _state.lastDraw(_state.lastContext || {});
-      }
-    });
-  });
-}
-
-function showErrorsOnCharts() {
-  const target = ['reactions-chart', 'comments-chart', 'readers-chart', 'followers-chart'];
-  target.forEach((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.outerHTML = `<div class="m-5" id="${id}"><p>Failed to fetch chart data. If this error persists for a minute, you can try to disable adblock etc. on this page or site.</p>${retryButtonHTML()}</div>`;
-  });
-  bindRetryButtons();
-}
-
-function showErrorsOnReferrers() {
-  const chartEl = document.getElementById('referrers-chart');
-  if (chartEl) chartEl.innerHTML = '';
-  const container = document.getElementById('referrers-container');
-  if (container) {
-    // referrers-container is a <tbody>; preserve it and inject a valid table row
-    // so the surrounding <table> markup stays well-formed.
-    container.innerHTML = `<tr><td colspan="2" class="p-5"><p>Failed to fetch referrer data. If this error persists for a minute, you can try to disable adblock etc. on this page or site.</p>${retryButtonHTML()}</td></tr>`;
+  document.getElementById('referrers-container')?.replaceChildren();
+  const contributors = document.getElementById('top-contributors-container');
+  if (contributors) {
+    contributors.innerHTML = '<div class="analytics-loading crayons-scaffold-loading w-100 mx-auto" style="height:150px"></div>';
   }
-  bindRetryButtons();
 }
 
-function callAnalyticsAPI(date, timeRangeLabel, { organizationId, articleId }) {
-  const generation = ++_state.apiGeneration;
-
-  // Destroy existing charts before showing placeholders to clean ApexCharts registry
-  Object.keys(activeCharts).forEach((key) => {
-    activeCharts[key].destroy();
-    delete activeCharts[key];
+function clearCharts() {
+  // Dispose brushes before the charts they reference. Retain the actual DOM
+  // nodes so cleanup also works after InstantClick has swapped the page.
+  Array.from(activeCharts.entries()).reverse().forEach(([el, chart]) => {
+    chart.destroy();
+    if (el.id.startsWith('brush-')) el.remove();
   });
-  document.querySelectorAll('[id^="brush-"]').forEach((el) => el.remove());
-
-  showLoadingPlaceholders();
-
-  // Single bundled request: /api/analytics/dashboard returns all five panels
-  // (historical, totals, referrers, top_contributors, follower_engagement) in
-  // one response. This replaces 5 parallel GETs that systematically tripped
-  // the Rack::Attack api_throttle (3 GET/sec per IP) and caused "Failed to
-  // fetch chart data" errors in production.
-  callDashboardAPI(date, { organizationId, articleId })
-    .then((data) => {
-      if (generation !== _state.apiGeneration) return;
-
-      // Cache the owner's registration floor so subsequent Infinity clicks
-      // can request data starting at the account creation date instead of
-      // the legacy hardcoded 2019-04-01.
-      if (data.start_date_floor) _state.startDateFloor = data.start_date_floor;
-
-      writeCards(data.historical, timeRangeLabel, data.totals);
-      drawCharts(data.historical, timeRangeLabel);
-      renderReferrers(data.referrers);
-
-      if (document.getElementById('top-contributors-container')) {
-        renderTopContributors(data.top_contributors);
-      }
-
-      if (document.getElementById('followers-card')) {
-        renderFollowerEngagement(data.follower_engagement);
-      }
-    })
-    .catch((_err) => {
-      if (generation !== _state.apiGeneration) return;
-      showErrorsOnCharts();
-      showErrorsOnReferrers();
-    });
+  activeCharts.clear();
 }
 
-function drawWeekCharts({ organizationId, articleId }) {
-  _state.lastDraw = drawWeekCharts;
-  _state.lastContext = { organizationId, articleId };
-  resetActive(document.getElementById('week-button'));
-  const oneWeekAgo = new Date();
-  oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
-  callAnalyticsAPI(oneWeekAgo, 'this Week', { organizationId, articleId });
-}
-
-function drawMonthCharts({ organizationId, articleId }) {
-  _state.lastDraw = drawMonthCharts;
-  _state.lastContext = { organizationId, articleId };
-  resetActive(document.getElementById('month-button'));
-  const oneMonthAgo = new Date();
-  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-  callAnalyticsAPI(oneMonthAgo, 'this Month', { organizationId, articleId });
-}
-
-function drawInfinityCharts({ organizationId, articleId }) {
-  _state.lastDraw = drawInfinityCharts;
-  _state.lastContext = { organizationId, articleId };
-  resetActive(document.getElementById('infinity-button'));
-  // Prefer the backend-provided start floor (the owner's registration date)
-  // when we've seen one from a prior dashboard response. Fall back to the
-  // historical 2019-04-01 anchor (when the analytics feature first shipped)
-  // for the first render before the bundled API has responded.
-  const beginningOfTime = _state.startDateFloor
-    ? new Date(_state.startDateFloor)
-    : new Date('2019-04-01');
-  callAnalyticsAPI(beginningOfTime, '', { organizationId, articleId });
+function startDate(button, floor) {
+  const date = new Date();
+  if (button.id === 'infinity-button') return new Date(floor || '2019-04-01');
+  if (button.id === 'month-button') date.setMonth(date.getMonth() - 1);
+  else date.setDate(date.getDate() - 7);
+  return date;
 }
 
 export function destroyCharts() {
-  // Invalidate any in-flight API responses
-  _state.apiGeneration++;
-  // Clear the cached start floor: it's owner-scoped and would otherwise leak
-  // across InstantClick navigation. Without this, clicking Infinity on a new
-  // owner before its first dashboard response lands would send the previous
-  // owner's floor (and the backend only clamps later, never expands earlier).
-  _state.startDateFloor = null;
-  Object.keys(activeCharts).forEach((key) => {
-    activeCharts[key].destroy();
-    delete activeCharts[key];
-  });
-  // Remove dynamically created brush elements
-  document.querySelectorAll('[id^="brush-"]').forEach((el) => el.remove());
+  controls?.abort();
+  clearCharts();
 }
 
-export function initCharts({ organizationId, articleId }) {
-  // Destroy any leftover charts from previous navigation
+export function initCharts(context) {
   destroyCharts();
+  const buttons = Array.from(document.querySelectorAll('.crayons-tabs--analytics button'));
+  if (!buttons.length) return;
+  const error = document.querySelector('[data-analytics-error]');
+  const panels = document.querySelectorAll('[data-analytics-panel]');
+  let selected;
+  let floor;
+  controls = new AbortController();
+  const lifetime = controls.signal;
 
-  const weekButton = document.getElementById('week-button');
-  const monthButton = document.getElementById('month-button');
-  const infinityButton = document.getElementById('infinity-button');
-  if (!weekButton || !monthButton || !infinityButton) return;
+  const load = createLoader(lifetime, {
+    timeout: 30000,
+    setLoading(loading) {
+      panels.forEach((panel) => {
+        panel.setAttribute('aria-busy', loading);
+        if (loading) panel.hidden = false;
+      });
+      if (loading) {
+        error.hidden = true;
+        clearCharts();
+        showLoadingPlaceholders();
+      }
+    },
+    onError() {
+      clearCharts();
+      panels.forEach((panel) => { panel.hidden = true; });
+      error.hidden = false;
+    },
+    async load(signal, button) {
+      // One bundled API call per period. Load the shared chart runtime in
+      // parallel, without splitting the panels into separately throttled GETs.
+      const [data, ApexCharts] = await Promise.all([
+        callDashboardAPI(startDate(button, floor), context, signal),
+        loadApexCharts(),
+      ]);
+      if (signal.aborted || !button.isConnected) return;
+      if (data.start_date_floor) floor = data.start_date_floor;
+      writeCards(data.historical, context.articleId ? button.dataset.period || '' : '', data.totals);
+      renderTopContributors(data.top_contributors);
+      renderFollowerEngagement(data.follower_engagement);
+      await Promise.all([
+        drawCharts(ApexCharts, signal, data.historical, button.id === 'infinity-button'),
+        renderReferrers(ApexCharts, data.referrers),
+      ]);
+    },
+  });
 
-  // Replace elements to remove all old event listeners cleanly
-  const newWeek = weekButton.cloneNode(true);
-  const newMonth = monthButton.cloneNode(true);
-  const newInfinity = infinityButton.cloneNode(true);
-  weekButton.replaceWith(newWeek);
-  monthButton.replaceWith(newMonth);
-  infinityButton.replaceWith(newInfinity);
+  function select(button) {
+    if (button === selected && error.hidden) return;
+    selected = button;
+    resetActive(button);
+    load(button);
+  }
 
-  newWeek.addEventListener(
-    'click',
-    drawWeekCharts.bind(null, { organizationId, articleId }),
-  );
+  buttons.forEach((button) => {
+    listenUntilAbort(lifetime, button, 'click', () => select(button));
+  });
+  listenUntilAbort(lifetime, error.querySelector('[data-analytics-retry]'), 'click', () => {
+    selected.focus();
+    load(selected);
+  });
+  select(buttons.find((button) => button.hasAttribute('aria-current')) || buttons[0]);
+}
 
-  newMonth.addEventListener(
-    'click',
-    drawMonthCharts.bind(null, { organizationId, articleId }),
-  );
+export function getActiveOrganizationId() {
+  return document.querySelector('.analytics-nav a[aria-current="page"]')?.dataset.organizationId || null;
+}
 
-  newInfinity.addEventListener(
-    'click',
-    drawInfinityCharts.bind(null, { organizationId, articleId }),
-  );
-
-  // draw week charts by default
-  drawWeekCharts({ organizationId, articleId });
+// Both entry points use the same mount, including restores from a post's
+// stats to an organization dashboard (and vice versa). Read context afresh.
+export function mountAnalytics() {
+  mountDashboard('[data-analytics-controls]', (_, lifetime) => {
+    const article = document.getElementById('article');
+    if (article) {
+      const { articleId, organizationId } = article.dataset;
+      initCharts({ articleId, organizationId });
+    } else {
+      initCharts({ organizationId: getActiveOrganizationId() });
+    }
+    lifetime.addEventListener('abort', destroyCharts, { once: true });
+  });
 }

@@ -1,0 +1,365 @@
+@import 'config/import';
+
+// Loaded inside #page-content, so InstantClick adds and removes these styles
+// with the dashboard. Preserve Crayons' outer layout and site navigation offset.
+.dashboard,
+.dashboard-analytics,
+.dashboard-subscriptions {
+  --dashboard-radius: 14px;
+  --dashboard-line: var(--card-border);
+  --dashboard-subtle: color-mix(in srgb, var(--base-10) 50%, var(--card-bg));
+  --dashboard-accent: color-mix(in srgb, var(--accent-brand) 65%, var(--base-90));
+  --dashboard-selection: color-mix(in srgb, var(--accent-brand) 9%, var(--card-bg));
+  --dashboard-shadow: 0 1px 3px rgba(var(--black), 0.035);
+  --layout-padding: var(--su-3);
+  --layout-gap: var(--su-3);
+  color: var(--card-color);
+  padding-bottom: var(--su-9);
+
+  @media (min-width: $breakpoint-m) {
+    --layout-padding: var(--su-4);
+    --layout-gap: var(--su-4);
+  }
+
+  @media (min-width: $breakpoint-l) {
+    --layout-gap: var(--su-5);
+    padding-top: var(--su-6);
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  :is(button, a, summary, select, input):focus-visible {
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
+  }
+
+  .crayons-select {
+    cursor: pointer;
+    min-width: 0;
+    border-radius: 9px;
+    border: 1px solid var(--dashboard-line);
+    background-color: var(--card-bg);
+    box-shadow: var(--dashboard-shadow);
+    color: var(--base-80);
+  }
+
+  .crayons-select:hover {
+    border-color: var(--base-30);
+  }
+
+  h1 {
+    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+    color: var(--base-100);
+    overflow-wrap: anywhere;
+  }
+}
+
+.dashboard {
+  @media (min-width: $breakpoint-m) {
+    --layout-sidebar-left-width: 218px;
+    --layout-content-width: minmax(0, 1fr);
+  }
+
+  @media (min-width: $breakpoint-l) {
+    --layout-sidebar-left-width: 252px;
+  }
+
+  @media (min-width: $breakpoint-xl) {
+    --layout-sidebar-left-width: 272px;
+  }
+
+  .crayons-dropdown {
+    border: 1px solid var(--dashboard-line);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(var(--black), 0.13);
+    max-width: calc(100vw - 3.5rem);
+    min-width: 12rem;
+    max-height: 70vh;
+    overflow: auto;
+  }
+
+  .crayons-layout__content {
+    container-type: inline-size;
+  }
+}
+
+.dashboard-panel,
+.dashboard-nav {
+  background: var(--card-bg);
+  border: 1px solid var(--dashboard-line);
+  border-radius: var(--dashboard-radius);
+  box-shadow: var(--dashboard-shadow);
+  min-width: 0;
+}
+
+.dashboard-header {
+  grid-column: 1 / -1;
+  min-width: 0;
+
+  &__section {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--su-2);
+
+    > span, > svg {
+      color: var(--base-60);
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: #{$breakpoint-m - 1px}) {
+      gap: var(--su-1);
+      > span { font-size: var(--fs-base); }
+      > svg { width: 16px; }
+    }
+  }
+
+  &__line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--su-3);
+    min-height: 2.5rem;
+
+    h1 { margin-right: auto; }
+
+    .dashboard-load-error {
+      margin-top: 0;
+      padding-left: var(--su-3);
+      background: var(--card-bg);
+      border: 1px solid var(--dashboard-line);
+      border-radius: 9px;
+      color: var(--base-80);
+
+      button { color: var(--dashboard-accent); height: 36px; }
+
+      @media (max-width: #{$breakpoint-m - 1px}) {
+        order: 1;
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+  }
+}
+
+.dashboard-account {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  max-width: 46%;
+
+  > svg {
+    position: absolute;
+    left: 12px;
+    pointer-events: none;
+    z-index: 1;
+    color: var(--base-70);
+  }
+
+  select.crayons-select {
+    width: auto;
+    max-width: 100%;
+    padding-left: 2.25rem;
+    font-size: var(--fs-s);
+    font-weight: 500;
+    min-height: 2.5rem;
+    text-overflow: ellipsis;
+  }
+}
+
+.dashboard-mobile {
+  margin-top: var(--su-3);
+
+  .crayons-select {
+    padding-left: var(--su-3);
+    font-weight: 600;
+  }
+}
+
+.dashboard-load-error,
+.dashboard-more {
+  display: flex;
+  gap: var(--su-2);
+  align-items: center;
+  justify-content: center;
+  margin-top: var(--su-4);
+  font-size: var(--fs-s);
+  color: var(--base-70);
+}
+
+.dashboard-nav {
+  padding: var(--su-2);
+  font-size: var(--fs-s);
+
+  @media (min-width: $breakpoint-l) {
+    position: sticky;
+    top: calc(var(--header-height) + var(--su-4));
+    max-height: calc(100vh - var(--header-height) - 2rem);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+
+  &__item + &__item {
+    margin-top: 2px;
+  }
+
+  &__item--following_tags:not(:first-child), &__item--analytics:not(:first-child), &__item--upload:not(:first-child) {
+    border-top: 1px solid var(--dashboard-line);
+    margin-top: var(--su-2);
+    padding-top: var(--su-2);
+  }
+
+  &__link {
+    display: flex;
+    align-items: center;
+    gap: var(--su-2);
+    padding: 10px;
+    border-radius: 9px;
+    font-weight: 500;
+    color: var(--base-70);
+    line-height: 1.4;
+    min-height: 43px;
+    overflow-wrap: anywhere;
+    transition: background-color 140ms, color 140ms;
+
+    svg {
+      flex-shrink: 0;
+    }
+
+    .crayons-icon path {
+      fill: currentColor;
+    }
+
+    &:hover {
+      background: var(--dashboard-subtle);
+      color: var(--base-100);
+      text-decoration: none;
+    }
+
+    &[aria-current] {
+      color: var(--dashboard-accent);
+      background: var(--dashboard-selection);
+      font-weight: 650;
+    }
+
+    [data-dashboard-count],
+    > .c-indicator {
+      margin-left: auto;
+    }
+
+    .c-indicator {
+      color: inherit;
+      font-size: var(--fs-xs);
+      font-weight: 550;
+      font-variant-numeric: tabular-nums;
+      padding: 1px 6px;
+      min-width: 22px;
+      background: var(--dashboard-subtle);
+      border-radius: 6px;
+      text-align: center;
+
+      &:empty {
+        visibility: hidden;
+      }
+    }
+
+    &[aria-current] .c-indicator {
+      background: var(--card-bg);
+    }
+  }
+}
+
+.dashboard-sidebar-orgs {
+  summary {
+    cursor: pointer;
+    list-style: none;
+    &::-webkit-details-marker { display: none; }
+  }
+
+  &[open] &__chevron { transform: rotate(180deg); }
+
+  &__list {
+    margin: var(--su-1) 0 var(--su-2) var(--su-5);
+    padding-left: var(--su-2);
+    border-left: 1px solid var(--dashboard-line);
+    max-height: 260px;
+    overflow-y: auto;
+
+    img { border-radius: 5px; }
+  }
+}
+
+.dashboard-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--su-1);
+  font: inherit;
+  font-size: var(--fs-s);
+  font-weight: 550;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0 8px;
+  border-radius: 8px;
+  min-height: 36px;
+  cursor: pointer;
+  color: var(--base-70);
+  transition: background-color 140ms, color 140ms;
+
+  &--edit {
+    border-color: var(--dashboard-line);
+    background: var(--card-bg);
+    color: var(--base-80);
+    box-shadow: var(--dashboard-shadow);
+  }
+
+  &:hover, &[aria-expanded='true'] {
+    background: var(--dashboard-selection);
+    color: var(--dashboard-accent);
+    text-decoration: none;
+  }
+
+  &--danger {
+    color: color-mix(in srgb, var(--accent-danger) 75%, var(--base-90));
+
+    &:hover {
+      background: var(--accent-danger-a10);
+      color: var(--base-90);
+    }
+  }
+}
+
+.dashboard-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  padding: var(--su-8) var(--su-4);
+  min-height: 230px;
+  gap: var(--su-4);
+  text-align: center;
+  color: var(--base-70);
+  overflow-wrap: anywhere;
+
+  > svg { color: var(--base-50); }
+  p { max-width: 42ch; }
+}
+
+@import 'views/dashboard_posts';
+@import 'views/dashboard_lists';
+@import 'views/dashboard_sections';
+@import 'views/dashboard_analytics';
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard *, .dashboard-analytics *, .dashboard-subscriptions * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

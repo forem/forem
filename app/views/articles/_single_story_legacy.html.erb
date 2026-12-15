@@ -99,7 +99,7 @@
           <a href="<%= URL.article(story) %>" class="crayons-story__tertiary fs-xs"><time datetime="<%= story.published_timestamp %>"><%= story.readable_publish_date %></time><span class="time-ago-indicator-initial-placeholder" data-seconds="<%= story.published_at_int %>"></span></a>
           <% if (local_assigns[:curation_view] || local_assigns[:show_favorite_picker]) && story.favorited_by_user_id.present? %>
             <span class="inline-flex items-center fs-xs fw-medium ml-2" style="color: var(--reaction-favorite-color);">
-              <%= crayons_icon_tag("favorite-checked", native: true, width: 14, height: 14, class: "mr-1") %>
+              <%= crayons_icon_tag("favorite-checked", native: true, width: 14, height: 14, class: "mr-1", aria_hidden: true) %>
               <% if user_signed_in? && story.favorited_by_user_id == current_user.id %>
                 <%= t("views.leadership.cards.picked_by_you") %>
               <% elsif story.favorited_by_user.present? %>
@@ -153,7 +153,7 @@
           <a href="<%= URL.article(story) %>" class="crayons-btn crayons-btn--s crayons-btn--ghost crayons-btn--icon-left" data-reaction-count data-reactable-id="<%= story.id %>" aria-label="<%= t("views.articles.comments.aria_label", title: story.title) %>">
             <div class="multiple_reactions_aggregate">
               <span class="multiple_reactions_icons_container" dir="rtl">
-                <% story.public_reaction_categories.reverse.each do |reaction_type| %>
+                <% story.public_reaction_categories.reverse_each do |reaction_type| %>
                   <span class="crayons_icon_container">
                     <%= image_tag "#{reaction_type.icon}.svg", size: "18x18" %>
                   </span>
@@ -241,7 +241,7 @@
               </span>
             </button>
           <% end %>
-          
+
           <div class="only-sidebar-menu-item trusted-visible-block print-hidden align-center">
                 <button class="crayons-btn crayons-btn--ghost crayons-btn--icon-rounded mod-actions-menu-btn" data-article-path="<%= story.path %>">
                     <svg width="24" height="24" class="crayons-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-labelledby="mod-actions-button-title-<%= story.id %>">

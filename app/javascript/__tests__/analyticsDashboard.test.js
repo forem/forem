@@ -71,13 +71,25 @@ describe('analyticsDashboard.getActiveOrganizationId', () => {
 });
 
 describe('analyticsDashboard.registerOrgMenuDismissHandlers', () => {
+  let page;
   beforeEach(() => {
+    page = new AbortController();
     renderNav({ activeOrgId: 42, orgs: [42, 99] });
-    registerOrgMenuDismissHandlers();
+    registerOrgMenuDismissHandlers(document.querySelector('details'), page.signal);
   });
 
   afterEach(() => {
+    page.abort();
     document.body.innerHTML = '';
+  });
+
+  it('releases document handlers when navigating away', () => {
+    const menu = document.querySelector('details');
+    menu.open = true;
+    page.abort();
+    document.body.click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(menu.open).toBe(true);
   });
 
   it('closes an open org menu when clicking outside', () => {
@@ -95,6 +107,7 @@ describe('analyticsDashboard.registerOrgMenuDismissHandlers', () => {
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
+    expect(document.activeElement).toBe(menu.querySelector('summary'));
     expect(menu.hasAttribute('open')).toBe(false);
   });
 });

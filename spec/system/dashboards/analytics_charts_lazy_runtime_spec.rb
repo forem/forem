@@ -1,21 +1,87 @@
 require "rails_helper"
 
-RSpec.describe "Dashboard analytics shared ApexCharts runtime", :js do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
+RSpec.describe "Dashboard and post analytics", :js do
+  let(:user) { create(:user, :without_profile, profile_image: nil, registered_at: 3.years.ago) }
+  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
   before do
-    create(:article, user: user, with_tags: false, with_main_image: false)
+    article
     sign_in user
-    visit dashboard_analytics_path
   end
 
-  it "loads apexChartsRuntime.js once and renders dashboard charts and activity heatmap", :aggregate_failures do
-    expect(page).to have_css(".apexcharts-canvas", minimum: 1)
+  def fail_next_request(endpoint)
+    page.execute_script(<<~JS)
+      const originalFetch = window.fetch;
+      window.fetch = function(url, ...args) {
+        if (String(url).startsWith('/api/analytics/#{endpoint}')) {
+          window.fetch = originalFetch;
+          return Promise.resolve(new Response('{}', { status: 503 }));
+        }
+        return originalFetch.call(this, url, ...args);
+      };
+    JS
+  end
+
+  it "shares one ApexCharts runtime between the activity heatmap and dashboard charts", :aggregate_failures do
+    visit dashboard_analytics_path
+    expect(page).to have_css("#dashboard-heatmap .apexcharts-canvas")
+    expect(page).to have_css("#readers-chart .apexcharts-canvas")
+    expect(page).to have_css('script[data-apex-charts-runtime-bundle="true"]', count: 1, visible: :all)
+    expect(page).to have_css('.summary-stats[aria-busy="false"]')
+    expect(page).to have_css("[data-heatmap-date]")
     expect(page.evaluate_script("typeof window.Forem?.ApexCharts")).to eq("function")
-    expect(
-      page.evaluate_script(
-        'document.querySelectorAll(\'script[data-apex-charts-runtime-bundle="true"]\').length',
-      ),
-    ).to eq(1)
+  end
+
+  it "lets the activity period retry independently of the audience period", :aggregate_failures do
+    visit dashboard_analytics_path
+    expect(page).to have_css("#dashboard-heatmap .apexcharts-canvas")
+    fail_next_request("heatmap")
+    year = Date.current.prev_year.year.to_s
+    find("[data-heatmap-year]").select(year)
+    expect(page).to have_css("[data-heatmap-error]")
+    expect(page).to have_css("#readers-chart .apexcharts-canvas")
+    find("[data-heatmap-retry]").click
+
+    expect(page).to have_css(".dashboard-heatmap[aria-busy='false'] #dashboard-heatmap .apexcharts-canvas")
+    expect(page).to have_css("[data-heatmap-subtitle]", text: year)
+    expect(page).to have_no_css("[data-heatmap-error]")
+  end
+
+  it "keeps the organization scope and omits personal activity when retrying", :aggregate_failures do
+    org = create(:organization)
+    create(:organization_membership, user: user, organization: org, type_of_user: :admin)
+    create(:article, user: user, organization: org, with_tags: false, with_main_image: false)
+    visit dashboard_analytics_org_path(org)
+    expect(page).to have_no_css(".dashboard-heatmap")
+    expect(page).to have_no_css('script[src*="dashboardHeatmap"]', visible: :all)
+    retry_period("organization_id", org.id)
+  end
+
+  it "keeps the article scope and post layout when retrying a failed period", :aggregate_failures do
+    visit "#{article.path}/stats"
+    expect(page).to have_no_css(".dashboard-analytics, .dashboard-heatmap")
+    expect(page).to have_no_css('link[href*="dashboard_page"]', visible: :all)
+    retry_period("article_id", article.id)
+    expect(page).to have_no_css("#followers-card")
+    expect(page).to have_link(article.title, href: article.current_state_path)
+  end
+
+  def retry_period(parameter, id)
+    expect(page).to have_css('.summary-stats[aria-busy="false"]')
+    expect(page).to have_css("#readers-chart .apexcharts-canvas")
+    fail_next_request("dashboard")
+    find_by_id("month-button").click
+    expect(page).to have_css("[data-analytics-retry]", count: 1)
+    expect(page).to have_no_css(".analytics-loading")
+    find("[data-analytics-retry]").click
+    expect(page).to have_css('#month-button[aria-current="page"]')
+    expect(page).to have_css("#readers-chart .apexcharts-canvas")
+    expect(page).to have_no_css("[data-analytics-error]")
+    expect(page.evaluate_script(<<~JS)).to eq(id.to_s)
+      performance.getEntriesByType("resource")
+        .map(({name}) => new URL(name))
+        .filter(url => url.pathname === '/api/analytics/dashboard')
+        .pop().searchParams.get('#{parameter}')
+    JS
   end
 end

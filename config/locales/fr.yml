@@ -80,7 +80,9 @@ fr:
     dashboard_analytics_avg_read_time: temps de lecture moy. %{seconds}s
     dashboard_analytics_comments: Commentaires
     dashboard_analytics_reactions: Réactions
-    dashboard_analytics_unique_reactors: de %{count} utilisateurs uniques
+    dashboard_analytics_unique_reactors:
+      one: de %{count} utilisateur unique
+      other: de %{count} utilisateurs uniques
     dashboard_analytics_bookmarks: Favoris
     dashboard_analytics_followers: Nouveaux Abonnés
     top_contributors_empty: Aucun contributeur trouvé pour cette période.

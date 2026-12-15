@@ -1,64 +1,52 @@
 <% title t("views.dashboard.embed_pages.heading") %>
 
-<div id="index-container">
-  <main id="main-content" class="crayons-layout crayons-layout--header-inside crayons-layout--2-cols">
-    <%= render("dashboards/header_and_action", page_title: t("views.dashboard.embed_pages.heading"), dashboard_state: "embed_pages") %>
-
-    <div class="crayons-layout__content mb-5" id="user-dashboard">
-      <div class="crayons-card crayons-card--content-rows">
-        <div class="flex items-start justify-between flex-wrap gap-3">
-          <div class="flex-1">
-            <h2 class="crayons-subtitle-1"><%= t("views.dashboard.embed_pages.section_heading") %></h2>
-            <p class="color-base-60 fs-s mt-1 mb-0"><%= t("views.dashboard.embed_pages.section_description") %></p>
-          </div>
-          <div class="flex gap-2 flex-wrap">
-            <% if @embed_pages.any? %>
-              <%= link_to t("views.embed_editor.open"), edit_dashboard_embed_page_path(@embed_pages.first), data: { no_instant: true }, class: "crayons-btn" %>
-            <% end %>
-            <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary shrink-0" %>
-          </div>
-        </div>
-
+<main id="main-content" class="crayons-layout crayons-layout--2-cols dashboard">
+  <%= render "dashboards/header_and_action", page_title: t("views.dashboard.embed_pages.heading"), dashboard_state: "embed_pages" %>
+  <div class="crayons-layout__content dashboard-sections" id="user-dashboard">
+    <section class="dashboard-panel dashboard-section">
+      <h2><%= t("views.dashboard.embed_pages.section_heading") %></h2>
+      <p><%= t("views.dashboard.embed_pages.section_description") %></p>
+      <div class="dashboard-embed-actions">
         <% if @embed_pages.any? %>
-          <div class="grid gap-4 mt-4">
-            <% @embed_pages.each do |embed_page| %>
-              <%
-                embed_suffix = embed_page.slug.split("/").last
-                embed_url = URL.url("/#{current_user.username}/embed/#{embed_suffix}")
-              %>
-              <div class="crayons-card crayons-card--secondary p-4 flex items-start justify-between gap-4" data-testid="user-embed-page">
-                <div class="flex-1">
-                  <div class="flex items-center gap-2 mb-1 flex-wrap">
-                    <h3 class="crayons-subtitle-2"><%= embed_page.title %></h3>
-                    <span class="crayons-tag crayons-tag--monochrome fs-xs">
-                      <%= t("views.organization_settings.pages.embed_only_badge") %>
-                    </span>
-                  </div>
-                  <p class="fs-s color-base-60 mb-2"><%= embed_page.description %></p>
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <code class="crayons-code fs-xs">{% embed <%= embed_url %> %}</code>
-                    <button type="button" class="crayons-btn crayons-btn--ghost crayons-btn--s"
-                            onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent.trim());
-                                     this.textContent='Copied!';
-                                     setTimeout(function(){this.textContent='<%= j t("views.organization_settings.lead_forms.copy_embed") %>';}.bind(this), 1500);">
-                      <%= t("views.organization_settings.lead_forms.copy_embed") %>
-                    </button>
-                  </div>
-                </div>
-                <div class="flex gap-2 shrink-0">
-                  <%= link_to t("views.organization_settings.pages.edit"), edit_dashboard_embed_page_path(embed_page), data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
-                  <%= button_to t("views.organization_settings.lead_forms.delete"), dashboard_embed_page_path(embed_page), method: :delete, data: { confirm: t("views.dashboard.embed_pages.confirm_delete") }, class: "crayons-btn crayons-btn--danger crayons-btn--xs" %>
-                </div>
-              </div>
-            <% end %>
-          </div>
-        <% else %>
-          <div class="p-8 text-center color-base-60">
-            <p class="mb-4"><%= t("views.dashboard.embed_pages.empty") %></p>
-            <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn" %>
-          </div>
+          <%= link_to t("views.embed_editor.open"), edit_dashboard_embed_page_path(@embed_pages.first), data: { no_instant: true }, class: "crayons-btn" %>
+        <% end %>
+        <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary" %>
+      </div>
+    </section>
+
+    <% if @embed_pages.any? %>
+      <div class="dashboard-embeds">
+        <% @embed_pages.each do |embed_page| %>
+          <% embed_url = URL.url("/#{current_user.username}/embed/#{embed_page.slug.split('/').last}") %>
+          <section class="dashboard-panel dashboard-section dashboard-embed" data-testid="user-embed-page">
+            <header class="dashboard-section__header">
+              <h2><%= embed_page.title %></h2>
+              <span class="dashboard-badge"><%= t("views.organization_settings.pages.embed_only_badge") %></span>
+            </header>
+            <p><%= embed_page.description %></p>
+            <code>{% embed <%= embed_url %> %}</code>
+            <div class="dashboard-embed-actions">
+              <button type="button" class="dashboard-action dashboard-action--edit" data-copy-embed
+                      data-copied="<%= t("views.dashboard.embed_pages.copied") %>"
+                      data-error="<%= t("views.dashboard.embed_pages.copy_error") %>">
+                <%= crayons_icon_tag("copy", width: 16, height: 16, aria_hidden: true) %>
+                <span role="status"><%= t("views.organization_settings.lead_forms.copy_embed") %></span>
+              </button>
+              <%= link_to t("views.organization_settings.pages.edit"), edit_dashboard_embed_page_path(embed_page), data: { no_instant: true }, class: "dashboard-action" %>
+              <%= button_to t("views.organization_settings.lead_forms.delete"), dashboard_embed_page_path(embed_page),
+                            method: :delete, data: { confirm: t("views.dashboard.embed_pages.confirm_delete") }, class: "dashboard-action dashboard-action--danger" %>
+            </div>
+            <p hidden role="alert"></p>
+          </section>
         <% end %>
       </div>
-    </div>
-  </main>
-</div>
+      <%= javascript_include_tag "dashboardEmbeds", defer: true %>
+    <% else %>
+      <div class="dashboard-panel dashboard-empty">
+        <%= crayons_icon_tag("code", width: 36, height: 36, aria_hidden: true) %>
+        <p><%= t("views.dashboard.embed_pages.empty") %></p>
+        <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn" %>
+      </div>
+    <% end %>
+  </div>
+</main>
