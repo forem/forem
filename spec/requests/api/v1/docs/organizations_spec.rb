@@ -6,15 +6,9 @@ require "swagger_helper"
 
 RSpec.describe "Api::V1::Docs::Organizations" do
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:organization) { create(:organization) }
 
   describe "GET /api/organizations/{username}" do
-    before do
-      create_list(:user, 2).map do |user|
-        create(:organization_membership, user: user, organization: organization)
-      end
-      create(:article, organization: organization)
-    end
+    let!(:organization) { create(:organization) }
 
     path "/api/organizations/{username}" do
       get "An organization (by username)" do
@@ -47,6 +41,8 @@ RSpec.describe "Api::V1::Docs::Organizations" do
     end
 
     path "/api/organizations/{organization_id_or_username}/users" do
+      let!(:memberships) { create_list(:organization_membership, 2, organization: organization) }
+
       get "Organization's users" do
         tags "organizations", "users"
         security []
@@ -67,7 +63,9 @@ RSpec.describe "Api::V1::Docs::Organizations" do
           schema  type: :array,
                   items: { "$ref": "#/components/schemas/User" }
           add_examples
-          run_test!
+          run_test! do |response|
+            expect(response.parsed_body.pluck("id")).to match_array(memberships.map(&:user_id))
+          end
         end
 
         response "200", "An Organization's users (with ID)" do
@@ -75,7 +73,9 @@ RSpec.describe "Api::V1::Docs::Organizations" do
           schema  type: :array,
                   items: { "$ref": "#/components/schemas/User" }
           add_examples
-          run_test!
+          run_test! do |response|
+            expect(response.parsed_body.pluck("id")).to match_array(memberships.map(&:user_id))
+          end
         end
 
         response "404", "Not Found" do
@@ -128,6 +128,8 @@ RSpec.describe "Api::V1::Docs::Organizations" do
     end
 
     path "/api/organizations/{organization_id_or_username}/articles" do
+      let!(:article) { create(:article, organization: organization) }
+
       get "Organization's Articles" do
         tags "organizations", "articles"
         security []
@@ -149,7 +151,9 @@ RSpec.describe "Api::V1::Docs::Organizations" do
           schema  type: :array,
                   items: { "$ref": "#/components/schemas/ArticleIndex" }
           add_examples
-          run_test!
+          run_test! do |response|
+            expect(response.parsed_body.pluck("id")).to eq([article.id])
+          end
         end
 
         response "200", "An Organization's Articles (with ID)" do
@@ -157,7 +161,9 @@ RSpec.describe "Api::V1::Docs::Organizations" do
           schema  type: :array,
                   items: { "$ref": "#/components/schemas/ArticleIndex" }
           add_examples
-          run_test!
+          run_test! do |response|
+            expect(response.parsed_body.pluck("id")).to eq([article.id])
+          end
         end
 
         response "404", "Not Found" do
