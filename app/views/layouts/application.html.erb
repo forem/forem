@@ -14,7 +14,7 @@
                         else
                           ""
                         end %>
-<% nav_menu_html = (!internal_nav && !embedded && user_signed_in?) ? render("layouts/nav_menu") : "" %>
+<% nav_menu_html = !internal_nav && !embedded && user_signed_in? ? render("layouts/nav_menu") : "" %>
 <% footer_and_signup_modal_html = if !internal_nav && !embedded
                                     capture do
                                       memory_first_fragment_cache("footer-and-signup-modal-#{user_signed_in?}-#{ForemInstance.deployed_at}-#{formatted_admin_action_taken_at}-#{request.host}-#{RequestStore.store[:subforem_id]}", redis_expires_in: 24.hours) do
@@ -26,7 +26,7 @@
                                   else
                                     ""
                                   end %>
-<% subforem_selection_modal_html = (!internal_nav && !embedded && user_signed_in? && ArticlePolicy.is_root_subforem?) ? render("shared/subforem_selection_modal") : "" %>
+<% subforem_selection_modal_html = !internal_nav && !embedded && user_signed_in? && ArticlePolicy.is_root_subforem? ? render("shared/subforem_selection_modal") : "" %>
 <%= render_native_application_layout(
       title_html: title_html,
       page_meta_html: page_meta_html,

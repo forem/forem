@@ -34,7 +34,7 @@ RSpec.describe "Forem SSR security and cache isolation invariants" do
       hero_name = %(Builder's "Weekend" </script> & Co)
       create(
         :html_variant,
-        user: author,
+        user_id: author.id,
         group: "campaign",
         name: hero_name,
         html: %(<div class="campaign-body">Welcome</div>),
@@ -140,6 +140,91 @@ RSpec.describe "Forem SSR security and cache isolation invariants" do
       expected_fr_search = I18n.t("views.search.find_related_posts", locale: :fr)
       expect(doc_out_fr.at_css("#search-input")&.[]("placeholder")).to eq(expected_fr_search)
       expect(doc_out_fr.css("style").map(&:text).join).to include("--accent-brand-rgb: 255, 0, 0;")
+    end
+
+    it "keeps viewer-specific avatar brand colors out of edge-cached signed-in responses", :aggregate_failures do
+      allow(Settings::UserExperience).to receive_messages(public: true, primary_brand_color_hex: "#3b49df")
+      viewer_a = create(:user, profile_image: nil)
+      viewer_a.setting.update!(brand_color1: "#112233")
+      viewer_b = create(:user, profile_image: nil)
+      viewer_b.setting.update!(brand_color1: "#cc4400")
+
+      sign_in viewer_a
+      cookies[:remember_user_token] = "present"
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to include("max-age=")
+      avatar_a = Nokogiri::HTML(response.body).at_css("#member-menu-button .crayons-avatar")
+      expect(avatar_a["style"]).to eq("--profile-brand-color: #3b49df;")
+      expect(avatar_a["style"]).not_to include(viewer_a.decorate.darker_color)
+
+      sign_out viewer_a
+      sign_in viewer_b
+      cookies[:remember_user_token] = "present"
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to include("max-age=")
+      avatar_b = Nokogiri::HTML(response.body).at_css("#member-menu-button .crayons-avatar")
+      expect(avatar_b["style"]).to eq("--profile-brand-color: #3b49df;")
+      expect(avatar_b["style"]).not_to include(viewer_b.decorate.darker_color)
+    end
+
+    it "preserves HTTP Link stylesheet preload headers on consecutive full GETs and skips them on InstantClick",
+       :aggregate_failures do
+      2.times do
+        get article.path
+        expect(response).to have_http_status(:ok)
+        link_header = response.headers["Link"].to_s
+        expect(link_header).to include("rel=preload; as=style")
+        %w[minimal views crayons].each do |sheet|
+          expect(link_header).to match(/<[^>]*#{sheet}[^>]*\.css>; rel=preload; as=style/)
+        end
+      end
+
+      get "#{article.path}?i=i"
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Link"].to_s).not_to include("rel=preload; as=style")
+    end
+
+    it "keeps article owner username and individual author byline distinct on organization posts",
+       :aggregate_failures do
+      org = create(:organization, slug: "acmeorg", name: "Acme Org")
+      writer = create(:user, username: "writerhandle", name: "Writer Person", profile_image: nil)
+      create(:organization_membership, user: writer, organization: org, type_of_user: "member")
+      org_article = create(
+        :article,
+        user: writer,
+        organization: org,
+        with_tags: false,
+        with_main_image: false,
+      )
+
+      get org_article.path
+
+      expect(response).to have_http_status(:ok)
+      doc = Nokogiri::HTML(response.body)
+      container = doc.at_css("#article-show-container")
+      expect(container["data-author-username"]).to eq("acmeorg")
+      expect(container["data-path"]).to start_with("/acmeorg/")
+      expect(doc.at_css('header .crayons-article__header__meta a[href="/writerhandle"]')).to be_present
+    end
+
+    it "respects distinct sub-URI mounts across consecutive requests in the same process", :aggregate_failures do
+      tagged_article = create(:article, user: author, tags: "rustlang", with_main_image: false)
+
+      get tagged_article.path, env: { "SCRIPT_NAME" => "/mount-a" }
+      expect(response).to have_http_status(:ok)
+      doc_a = Nokogiri::HTML(response.body)
+      expect(doc_a.at_css('a.crayons-tag[href="/mount-a/t/rustlang"]')).to be_present
+      expect(doc_a.at_css("form#new_comment")["action"]).to eq("/mount-a/comments")
+      expect(doc_a.at_css("#article-show-container")["data-pin-path"]).to start_with("/mount-a/")
+
+      get tagged_article.path, env: { "SCRIPT_NAME" => "/mount-b" }
+      expect(response).to have_http_status(:ok)
+      doc_b = Nokogiri::HTML(response.body)
+      expect(doc_b.at_css('a.crayons-tag[href="/mount-b/t/rustlang"]')).to be_present
+      expect(doc_b.at_css("form#new_comment")["action"]).to eq("/mount-b/comments")
+      expect(doc_b.at_css("#article-show-container")["data-pin-path"]).to start_with("/mount-b/")
     end
   end
 end

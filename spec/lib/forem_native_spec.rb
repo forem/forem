@@ -7275,7 +7275,8 @@ RSpec.describe ForemNative do
       end
     end
 
-    it "declines SafeBuffer, empty/slash routes, 3-digit hexes, and sub-URI script_name cleanly" do
+    it "declines SafeBuffer, empty/slash routes, 3-digit hexes, and sub-URI script_name cleanly",
+       :aggregate_failures do
       expect(described_class.render_tag_link("ruby".html_safe, "ruby", "#3b49df")).to be_nil
       expect(described_class.render_tag_link("ruby", "", "#3b49df")).to be_nil
       expect(described_class.render_tag_link("ruby", "a/b", "#3b49df")).to be_nil
@@ -7290,6 +7291,51 @@ RSpec.describe ForemNative do
       expect(sub_view.__send__(:native_render_tag_link, tag)).to be_nil
       expect(sub_view.render_tag_link(tag)).to eq(sub_view.__send__(:legacy_render_tag_link, tag))
       expect(sub_view.render_tag_link(tag)).to include('href="/subpath/t/rustlang"')
+
+      # Verify mounted route isolation across two distinct mounts in the same process through
+      # `ForemSsrHelper#render_native_article_show` (tag links, comment form action, pin path,
+      # and response-template settings link).
+      author = create(:user)
+      article = create(:article, user: author, tags: "rustlang", published: true)
+      %w[/subpath-a /subpath-b].each do |mount_prefix|
+        mounted_controller = StoriesController.new
+        mounted_req = ActionDispatch::TestRequest.create
+        mounted_req.script_name = mount_prefix
+        mounted_controller.request = mounted_req
+        mounted_controller.response = ActionDispatch::TestResponse.new
+        mounted_controller.default_url_options = { script_name: mount_prefix }
+        mounted_view = mounted_controller.view_context
+        mounted_view.define_singleton_method(:user_signed_in?) { true }
+        mounted_view.define_singleton_method(:internal_navigation?) { false }
+        mounted_view.define_singleton_method(:any_hidden_negative_comments?) { |_a| false }
+        mounted_view.define_singleton_method(:has_vid?) { |_a| false }
+        mounted_view.define_singleton_method(:comment_cue_enabled?) { |_a| false }
+        mounted_view.instance_variable_set(:@article, article.decorate)
+        mounted_view.instance_variable_set(:@user, author)
+        mounted_view.instance_variable_set(:@user_is_spam, false)
+        mounted_view.instance_variable_set(:@organization, nil)
+        mounted_view.instance_variable_set(:@comments_count, 0)
+        mounted_view.instance_variable_set(:@comments_order, "top")
+        mounted_view.instance_variable_set(:@comment, Comment.new)
+        mounted_view.instance_variable_set(:@comments_to_show_count, 10)
+        mounted_view.instance_variable_set(:@article_json_ld, {})
+
+        html = mounted_view.render_native_article_show(
+          body_notices: [],
+          discussion_notices: [],
+          comment_trees_html: "",
+          sticky_nav_articles_html: "",
+          bottom_content_mode: 0,
+          bottom_content_html: "",
+          moderation_modals_html: "",
+          hide_comments_modal_html: "",
+        ).to_s
+
+        expect(html).to include("href=\"#{mount_prefix}/t/rustlang\"")
+        expect(html).to include("action=\"#{mount_prefix}/comments\"")
+        expect(html).to include("data-pin-path=\"#{mount_prefix}/stories/feed/pinned_article\"")
+        expect(html).to include("href=\"#{mount_prefix}/settings/response-templates\"")
+      end
     end
   end
 
@@ -17863,7 +17909,55 @@ RSpec.describe ForemNative do
   end
 
   describe "unified SSR engine (.ssr_render_*)" do
+    include ForemSsrLegacyOracles
+
     let(:en_months) { %w[Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec] }
+    let(:tricky_strings) do
+      [
+        "",
+        "   ",
+        "Plain ASCII Title",
+        "Rust & Ruby <script>alert(\"xss\")</script> 'quotes'",
+        "Café 🚀 &mdash; naïve 100% + a/b?c=1&d=2#top",
+        "José García — multibyte name & co.",
+        "Line1\nLine2\r\nEnd </script> $`\\",
+        "Title with ~tilde~ _under_ -dash- .dot. !bang*star'quote(paren)",
+        "🚀" * 25,
+        "A" * 115,
+      ]
+    end
+    let(:plain_sidebar_strings) do
+      [
+        "",
+        "   ",
+        "Principal Engineer at Forem",
+        "Rust & Ruby — Systems + Performance 🚀",
+        "José García (San Francisco, CA)",
+        "Line 1\nLine 2\n\nParagraph 2 with 'quotes' & \"double\"",
+        "100% open-source builder",
+      ]
+    end
+    let(:actions_static) do
+      [
+        "<svg id=\"hp\"/>", "<img id=\"hpa\"/>", "<svg id=\"cm\"/>",
+        "<svg id=\"sv\"/>", "<svg id=\"sf\"/>", "<svg id=\"bs\"/>",
+        "<svg id=\"ov\"/>", "<svg id=\"cp\"/>",
+        "Add reaction", "Jump aria", "Jump label", "Save title",
+        "Save aria", "Boost", "More", "Copy", "Copied!",
+        "Share X", "Share LI", "Share FB", "Share Mastodon",
+        "Share via", "Report"
+      ]
+    end
+    let(:reaction_cats) do
+      [
+        "like", "Heart",
+        "<img src=\"/h.svg\" width=\"32\" height=\"32\" />",
+        "<img src=\"/h.svg\" width=\"24\" height=\"24\" />",
+        "unicorn", "Unicorn",
+        "<img src=\"/u.svg\" width=\"32\" height=\"32\" />",
+        "<img src=\"/u.svg\" width=\"24\" height=\"24\" />"
+      ]
+    end
 
     it "validates input types and array lengths cleanly without raising", :aggregate_failures do
       expect(described_class.ssr_render_billboard([], [])).to be_nil
@@ -17881,30 +17975,16 @@ RSpec.describe ForemNative do
       expect(described_class.ssr_render_user_profile_page([])).to be_nil
     end
 
-    it "matches Ruby ERB escaping, URL encoding, and layout variants across 1,000+ randomized SSR renders",
-       :aggregate_failures do
-      rng = Random.new(202_612_14)
-      html_escape = ->(s) { ERB::Util.html_escape(s.to_s) }
-      url_encode = ->(s) { ERB::Util.url_encode(s.to_s) }
-      js_html_escape = ->(s) { ERB::Util.html_escape(ActionController::Base.helpers.j(s.to_s)) }
-
-      tricky_strings = [
-        "Plain ASCII Title",
-        "Rust & Ruby <script>alert(\"xss\")</script> 'quotes'",
-        "Café 🚀 &mdash; naïve 100% + a/b?c=1&d=2#top",
-        "Line1\nLine2\r\nEnd </script> $`\\",
-        "Title with ~tilde~ _under_ -dash- .dot. !bang*star'quote(paren)",
-        "🚀" * 25,
-        "A" * 115,
-      ]
+    it "matches legacy_ssr_billboard exactly across 1,000 randomized billboards and edge cases" do
+      rng = Random.new(202_612_01)
       placements = %w[
-        sidebar_left feed_first home_hero post_fixed_bottom post_body_bottom external_feed
+        sidebar_left feed_first home_hero post_fixed_bottom page_fixed_bottom
+        post_body_bottom post_body_bottom_secondary external_feed
       ]
-      templates = %w[authored plain]
+      templates = %w[authorship_box plain]
       types = %w[in_house community external]
-      colors = [nil, "", "#3b49df", "#ff0055"]
+      colors = [nil, "", "  ", "#3b49df", "#ff0055"]
       behaviors = [nil, "persistent", "dismissible"]
-
       bb_static = [
         "DEV & Co", "Promoted", "Menu", "What is a billboard?",
         "Manage prefs", "Edit", "Report",
@@ -17913,26 +17993,7 @@ RSpec.describe ForemNative do
         "<svg id=\"ch\"/>", "initSurvey();"
       ]
 
-      actions_static = [
-        "<svg id=\"hp\"/>", "<img id=\"hpa\"/>", "<svg id=\"cm\"/>",
-        "<svg id=\"sv\"/>", "<svg id=\"sf\"/>", "<svg id=\"bs\"/>",
-        "<svg id=\"ov\"/>", "<svg id=\"cp\"/>",
-        "Add reaction", "Jump aria", "Jump label", "Save title",
-        "Save aria", "Boost", "More", "Copy", "Copied!",
-        "Share X", "Share LI", "Share FB", "Share Mastodon",
-        "Share via", "Report"
-      ]
-      reaction_cats = [
-        "like", "Heart",
-        "<img src=\"/h.svg\" width=\"32\" height=\"32\" />",
-        "<img src=\"/h.svg\" width=\"24\" height=\"24\" />",
-        "unicorn", "Unicorn",
-        "<img src=\"/u.svg\" width=\"32\" height=\"32\" />",
-        "<img src=\"/u.svg\" width=\"24\" height=\"24\" />"
-      ]
-
-      # 1. 400 randomized billboard differential checks across all 6 placement layouts
-      400.times do |i|
+      1_000.times do |i|
         area = placements[i % placements.size]
         embedded = area == "external_feed"
         template = templates.sample(random: rng)
@@ -17953,169 +18014,446 @@ RSpec.describe ForemNative do
         anon = rng.rand(2).zero?
         dismissal = rng.rand(2).zero? ? "sku-#{i}" : nil
         min_html = behavior == "persistent" && rng.rand(2).zero? ? "<p>Mini</p>" : nil
+        has_org = !embedded && template != "plain" && rng.rand(2).zero?
+        bb_id = (i % 10).zero? ? nil : i + 1
 
         input = [
-          i + 1, area, embedded, template, color, type_of, behavior, dismissal,
-          "browser", custom_label, 10, 42, embedded ? "embed" : "home", hidden,
-          country, anon, signed_in, "/org", "Org & Co", "/org.png",
+          bb_id, area, embedded, template, color, type_of, behavior, dismissal,
+          rng.rand(2).zero? ? "desktop" : nil, custom_label,
+          rng.rand(2).zero? ? 10 : nil, rng.rand(2).zero? ? 42 : nil,
+          embedded ? "embed" : "home", hidden, country, anon, signed_in,
+          has_org ? "/org" : nil, has_org ? "Org & Co" : nil, has_org ? "/org.png" : nil,
           raw_body, raw_body, min_html, min_html
         ]
-        html = described_class.ssr_render_billboard(bb_static, input)
-        expect(html).not_to be_nil
-        expect(html).to include("data-id=\"#{i + 1}\"")
-        expect(html).to include("data-placement-area=\"#{area}\"")
-        expect(html).to include("data-type-of=\"#{type_of == 'external' ? 'partner' : type_of}\"")
-        expect(html.include?("data-placement-hidden=\"true\"")).to eq(hidden)
-        expect(html.include?("data-anonymous-tracking-allowed=\"true\"")).to eq(anon)
-        expect(html.include?("<script>initSurvey();</script>")).to eq(has_survey)
-        if embedded
-          expect(html).not_to include(".billboard-shadow-host")
-        else
-          expect(html).to include(".billboard-shadow-host")
-        end
-        if area == "post_body_bottom" && template != "plain"
-          expected_long = long_body && !has_survey
-          expect(html.include?("text-styles--billboard long-bb-body")).to eq(expected_long)
-          expect(html.include?("Read More")).to eq(expected_long)
-        end
-        if area == "post_fixed_bottom" && template != "plain" && min_html
-          expect(html).to include("<template class=\"js-minimized-template\">")
-        end
-        if custom_label && !embedded && template != "plain"
-          expect(html).to include(html_escape.call(custom_label))
-        end
+        actual = described_class.ssr_render_billboard(bb_static, input)
+        expected = legacy_ssr_billboard(bb_static, input)
+        expect(actual).to eq(expected), "billboard mismatch on iter #{i}"
+        expect(actual).to include('data-id=""') if bb_id.nil?
       end
+    end
 
-      # 2. 300 randomized article actions & page meta differential checks (exact ERB::Util.u parity)
-      300.times do |i|
-        title = tricky_strings.sample(random: rng)
-        desc = tricky_strings.sample(random: rng)
-        share_url = "https://dev.to/user_#{i}/post-#{i}?a=1&b=two words"
-        twitter_q = "#{title.strip} by @alice_#{i}"
-        hashtag = "#DEVCommunity"
-        published = rng.rand(5) != 0
-        signed_in = rng.rand(2).zero?
-        can_spam = rng.rand(2).zero?
+    it "matches legacy_ssr_application_layout exactly across 1,000 randomized documents" do
+      rng = Random.new(202_612_02)
+      controllers = %w[stories events comments podcast_episodes notifications articles_search]
+      feed_types = ["", "discover", "following", "curated", "other"]
+      hexes = ["#3b49df", "#123456", "bad-hex"]
 
-        dyn = [
-          published, signed_in, can_spam, "/user_#{i}/post-#{i}", share_url,
-          title, desc, "DEV & Co", twitter_q, hashtag, i, "", ""
-        ]
-        actions_html = described_class.ssr_render_article_actions(actions_static, reaction_cats, dyn)
-        expect(actions_html).not_to be_nil
-        if published
-          expected_tweet = "https://twitter.com/intent/tweet?text=#{url_encode.call(twitter_q)}" \
-                           "#{url_encode.call(" #{hashtag}")}#{url_encode.call(" #{share_url}")}"
-          expected_li = "https://www.linkedin.com/shareArticle?mini=true&url=#{url_encode.call(share_url)}" \
-                        "&title=#{url_encode.call(title)}&summary=#{url_encode.call(desc)}" \
-                        "&source=#{url_encode.call('DEV & Co')}"
-          expect(actions_html).to include("href='#{expected_tweet}'")
-          expect(actions_html).to include("href=\"#{expected_li}\"")
-          expect(actions_html).to include("sharetitle=\"#{html_escape.call(title)}\"")
-          expect(actions_html.include?("crayons-reaction__icon--active p-0")).to eq(signed_in)
-        elsif signed_in && can_spam
-          expect(actions_html).to include("mod-actions-menu-btn")
-          expect(actions_html).not_to include("reaction-drawer-trigger")
-        else
-          expect(actions_html).not_to include("crayons-article-actions")
-        end
-
-        meta_args = [
-          i + 1, share_url, desc, "rust, ruby", i.even? ? "coding" : "",
-          share_url, title, desc, "DEV & Co", "thepracticaldev", "alice",
-          "9", published, "https://dev.to/social.png", i.odd?
-        ]
-        meta_html = described_class.ssr_render_article_page_meta(meta_args)
-        expect(meta_html).to include("href=\"/reactions?article_id=#{i + 1}\"")
-        expect(meta_html).to include("content=\"#{html_escape.call(title)}\"")
-        expect(meta_html.include?("<meta name=\"keywords\" content=\"rust, ruby, coding\">")).to eq(i.even?)
-        expect(meta_html.include?("<meta property=\"og:image\"")).to eq(published)
-        expect(meta_html.include?("<meta name=\"robots\" content=\"noindex\">")).to eq(i.odd?)
-      end
-
-      # 3. 200 randomized layout shell checks (full vs InstantClick, JS+HTML escaping parity)
-      200.times do |i|
+      1_000.times do |i|
         comm = tricky_strings.sample(random: rng)
         internal_nav = rng.rand(2).zero?
         signed_in = rng.rand(2).zero?
         embedded = rng.rand(4).zero?
+        bs_on = rng.rand(3).zero?
+        hb_on = !bs_on && rng.rand(3).zero?
+        custom_org_bg = rng.rand(4).zero? ? "#112233" : nil
+        render_bottom = !internal_nav && rng.rand(3).zero?
+        rr = rng.rand(2).zero? ? ["/like.svg", "Heart & Co", "like", "1"] : []
+
+        accent_bg = [nil, "#ffffff", "#223344"].sample(random: rng)
         ctx = [
-          comm, "dev.to", "test", true, "sans-serif", "#3b49df",
-          "", "", "", nil, "", "", false, true, false, "", "",
-          "bb", "G-123", "user", "platform", "2026-01-01", "abc123",
-          false, "", "", false, "", "fp123",
+          comm, "dev.to", "test", rng.rand(2).zero?, "sans-serif", hexes.sample(random: rng),
+          "79, 98, 255", "59, 73, 223", "47, 58, 178",
+          accent_bg,
+          rng.rand(2).zero? ? "<!--head-->" : "",
+          rng.rand(2).zero? ? "<!--foot-->" : "",
+          rng.rand(2).zero?, rng.rand(2).zero?, rng.rand(2).zero?,
+          "APPID", "KEY&1", "bb", "G-123", "user", "platform", "2026-01-01", "abc123",
+          bs_on, "https://dsn.example/1", rng.rand(2).zero? ? "prod" : "",
+          hb_on, "hb-key", "fp123",
           "/min.css", "/views.css", "/crayons.css",
-          "<script src=\"/base.js\"></script>", "", "", "", "", "",
+          "<script src=\"/base.js\"></script>", "<script src=\"/ev.js\"></script>",
+          "<script src=\"/cp.js\"></script>", "<script src=\"/s.js\"></script>",
+          "<script src=\"/rb.js\"></script>", "<script src=\"/si.js\"></script>",
           "/s.js", "/m.js", "/pe.js", "/ct.js", "/ep.js", "/wm.js",
           "/ps.js", "/mp.js", "/bs.js", "/hb.js", "/cp.js", "/es.js",
           "/pr.js", "/ac.js", "<link rel=\"icon\" href=\"/f.ico\">",
           "/180.png", "/152.png", "/167.png", "/192.png", "/128.png", "/512.png",
-          "/sub.png", "/lead.svg", "/os.xml", "/llms.txt", nil, nil, nil, nil,
+          "/sub.png", "/lead.svg", "/os.xml", "/llms.txt",
+          rng.rand(2).zero? ? "/logo.png" : nil, rng.rand(2).zero? ? "10 / 8" : nil,
+          rng.rand(4).zero? ? "2026-01-01T00:00:00" : nil,
+          rng.rand(4).zero? ? "2026-01-02T00:00:00" : nil,
           "en", "Skip", "Home", "Related", "Search", "Search aria", "Powered by",
           "Create Post", "Mod", "Manage", "Notifications", "Nav", "Log in",
           "Create account", "Close", "<svg/>", "<svg/>", "<svg/>", "<svg/>",
-          "<svg/>", "<svg/>", "<svg/>", "<svg/>", []
+          "<svg/>", "<svg/>", "<svg/>", "<svg/>", rr
         ]
         req = [
-          internal_nav, signed_in, embedded, false, "", "stories", true, true, false,
-          false, false, !embedded, 1, "flag_a", "2026-12-14", 1_797_278_400,
-          html_escape.call(comm), "<meta name=\"x\">", "", "<main>Body #{i}</main>",
-          "stories stories-show", "stories-show", nil, 42, "Article", nil, nil,
-          "{&quot;en&quot;:{}}", "", "", "", "<footer>F</footer>", "",
-          "#000000", "", "/", "/search", "/new", "/mod", "/manage", "/notifications",
-          "/enter", "/enter?state=new-user", nil, nil, nil, false, nil, nil
+          internal_nav, signed_in, embedded, rng.rand(2).zero?,
+          feed_types.sample(random: rng), controllers.sample(random: rng),
+          rng.rand(2).zero?, rng.rand(2).zero?, rng.rand(2).zero?,
+          rng.rand(2).zero?, rng.rand(2).zero?, !embedded,
+          rng.rand(2).zero? ? 1 : nil, "flag_a", "2026-12-14", 1_797_278_400 + i,
+          ERB::Util.h(comm), "<meta name=\"x\">", "", "<main>Body #{i}</main>",
+          "stories stories-show", "stories-show",
+          rng.rand(4).zero? ? ERB::Util.h(tricky_strings.sample(random: rng)) : nil,
+          rng.rand(2).zero? ? i + 1 : nil, rng.rand(2).zero? ? "Article" : nil,
+          rng.rand(4).zero? ? tricky_strings.sample(random: rng) : nil,
+          rng.rand(4).zero? ? "<div>Hero</div>" : nil,
+          "{&quot;en&quot;:{}}",
+          signed_in ? "<style>.u{}</style>" : "",
+          rng.rand(2).zero? ? "<aside/>" : "",
+          signed_in ? "<nav/>" : "",
+          "<footer>F</footer>",
+          signed_in ? "<div id=\"sf-modal\"/>" : "",
+          "#102030", "create-cls", "/", "/search", "/new", "/mod", "/manage", "/notifications",
+          "/enter", "/enter?state=new-user",
+          custom_org_bg, custom_org_bg ? "#ffffff" : nil, custom_org_bg ? "#334455" : nil,
+          render_bottom,
+          render_bottom && rng.rand(2).zero? ? "https://dev.to/redirect?a='b'" : nil,
+          render_bottom ? "https://dev.to" : nil
         ]
-        html = described_class.ssr_render_application_layout(ctx, req)
-        expect(html).not_to be_nil
-        expect(html).to include("<title>#{html_escape.call(comm)}</title>")
-        expect(html).to include("<main>Body #{i}</main>")
-        expect(html).to include("data-internal-nav=\"#{internal_nav}\"")
-        if internal_nav
-          expect(html).not_to include("<body")
-          expect(html).not_to include("<footer>F</footer>")
-        else
-          expect(html).to include("data-community-name=\"#{js_html_escape.call(comm)}\"")
-          expect(html).to include("data-user-status=\"#{signed_in ? 'logged-in' : 'logged-out'}\"")
-          expect(html).to include("<script data-no-instant>")
-          expect(html.include?("<footer>F</footer>")).to eq(!embedded)
-        end
+        actual = described_class.ssr_render_application_layout(ctx, req)
+        expected = legacy_ssr_application_layout(ctx, req)
+        expect(actual).to eq(expected), "layout mismatch on iter #{i}"
       end
+    end
 
-      # 4. 150 randomized user profile header + sidebar differential checks (including Loofah deferral)
+    it "matches legacy_ssr_article_page_meta exactly across 1,000 randomized articles" do
+      rng = Random.new(202_612_03)
+      1_000.times do |i|
+        args = [
+          i + 1,
+          "https://dev.to/u#{i}/post-#{i}?a=1&b=2",
+          tricky_strings.sample(random: rng),
+          rng.rand(3).zero? ? "" : "rust, ruby",
+          rng.rand(3).zero? ? "" : "coding, dev",
+          "https://dev.to/u#{i}/post-#{i}",
+          tricky_strings.sample(random: rng),
+          tricky_strings.sample(random: rng),
+          tricky_strings.sample(random: rng),
+          "thepracticaldev",
+          "alice_#{i}",
+          (i % 10).to_s,
+          rng.rand(2).zero?,
+          "https://dev.to/social-#{i}.png",
+          rng.rand(2).zero?,
+        ]
+        expect(described_class.ssr_render_article_page_meta(args)).to eq(legacy_ssr_article_page_meta(args))
+      end
+    end
+
+    it "matches legacy_ssr_article_actions exactly across 1,000 randomized action bars" do
+      rng = Random.new(202_612_04)
+      1_000.times do |i|
+        title = tricky_strings.sample(random: rng)
+        desc = tricky_strings.sample(random: rng)
+        share_url = "https://dev.to/user_#{i}/post-#{i}?a=1&b=two words"
+        dyn = [
+          rng.rand(4) != 0,
+          rng.rand(2).zero?,
+          rng.rand(2).zero?,
+          "/user_#{i}/post-#{i}",
+          share_url,
+          title,
+          desc,
+          tricky_strings.sample(random: rng),
+          "#{title.strip} by @alice_#{i}",
+          "#DEVCommunity",
+          i,
+          rng.rand(2).zero? ? "<button class=\"fav\"/>" : "",
+          rng.rand(2).zero? ? "<button class=\"fav-dd\"/>" : "",
+        ]
+        expect(described_class.ssr_render_article_actions(actions_static, reaction_cats, dyn))
+          .to eq(legacy_ssr_article_actions(actions_static, reaction_cats, dyn))
+      end
+    end
+
+    it "matches legacy_ssr_article_sticky_nav_articles exactly across 1,000 randomized cards" do
+      rng = Random.new(202_612_05)
+      1_000.times do |i|
+        meta = [
+          rng.rand(2).zero?,
+          tricky_strings.sample(random: rng),
+          "/actor_#{i}",
+          "More from __FOREM_ACTOR__",
+          tricky_strings.sample(random: rng),
+          "https://dev.to",
+          "Trending on __FOREM_APP__",
+          "<svg id=\"fire\"/>",
+        ]
+        items = Array.new(rng.rand(0..4)) do |j|
+          [
+            "/u#{i}/p#{j}",
+            tricky_strings.sample(random: rng),
+            rng.rand(2).zero? ? %w[rust ruby] : [],
+            tricky_strings.sample(random: rng),
+            "/avatar-#{j}.png",
+          ]
+        end.flatten(1)
+        expect(described_class.ssr_render_article_sticky_nav_articles(meta, items))
+          .to eq(legacy_ssr_article_sticky_nav_articles(meta, items))
+      end
+    end
+
+    it "matches legacy_ssr_article_show exactly across 1,000 randomized full article pages" do
+      rng = Random.new(202_612_06)
+      mounts = ["", "/sub-a", "/sub-b"]
+      orders = %w[top latest oldest]
+      types = %w[full_post status]
+
+      1_000.times do |i|
+        mount = mounts[i % mounts.size]
+        signed_in = rng.rand(2).zero?
+        internal_nav = rng.rand(3).zero?
+        is_org = rng.rand(2).zero?
+        type_of = types.sample(random: rng)
+        media_kind = rng.rand(0..3)
+        title = tricky_strings.sample(random: rng)
+        show_static = [
+          "DEV & Co", "#DEVCommunity", rng.rand(2).zero? ? "software" : "",
+          "Article actions", "Video processing", "#{mount}/stories/feed/pinned_article",
+          "for __FOREM_ORG__", "Edited __FOREM_DATE__", "Crossposted on __FOREM_URL____FOREM_ON__",
+          " on __FOREM_DATE__", "<svg id=\"bot\"/>", "%b %-d", "%b %-d, %Y",
+          "Close", "Sort", "<svg id=\"exp\"/>", "Sort by", "<svg id=\"chk\"/>",
+          "Top", "Top desc", "Latest", "Latest desc", "Oldest", "Oldest desc",
+          "Subscribe", "Locked", "<script src=\"/cf.js\"></script>", "Template preamble",
+          "/logo.png", "Add to discussion", "Add to discussion", "Personal", "Mod",
+          "#{mount}/settings/response-templates", "Create", "Manage templates",
+          "Submit", "Preview", "Cancel", "Please __FOREM_SIGN_IN__", "sign in",
+          "Some hidden __FOREM_INFO__", "learn more", "Conduct", "Code of Conduct", "Report Abuse",
+          "Author details", "Status placeholder", "Status aria", "Post", en_months,
+          "#{mount}/t/", "#{mount}/comments"
+        ]
+        dyn = [
+          signed_in, internal_nav, false, 2026, "2026-12-15 12:00:00 UTC",
+          i + 1, "/owner_#{i}/slug-#{i}", title, "slug-#{i}", type_of,
+          title, rng.rand(4) != 0, rng.rand(4).zero?,
+          rng.rand(3).zero? ? tricky_strings.sample(random: rng) : nil,
+          "rust, ruby", "rust,ruby", rng.rand(2).zero? ? "2,3" : "",
+          rng.rand(5).zero?, rng.rand(4) != 0, "Unpublished", "Draft text", "Edit",
+          rng.rand(5).zero?, rng.rand(2).zero? ? "en" : nil,
+          rng.rand(3).zero? ? i + 1 : nil, rng.rand(0..50), rng.rand(2).zero?,
+          rng.rand(2).zero?, "https://dev.to/owner_#{i}/slug-#{i}",
+          tricky_strings.sample(random: rng), "#{title} by @author", "", "",
+          media_kind,
+          media_kind == 2 ? "<video/>" : "https://media.example/m#{i}",
+          media_kind == 3 ? "420" : "Video title",
+          title,
+          rng.rand(5) != 0, rng.rand(2).zero?, rng.rand(3).zero?, rng.rand(3).zero?,
+          rng.rand(4).zero?, rng.rand(4).zero? ? "<script src=\"/anim.js\"></script>" : "",
+          "<script src=\"/top.js\"></script>", rng.rand(4).zero? ? "<script src=\"/cue.js\"></script>" : "",
+          rng.rand(2).zero? ? '{"@type":"Article"}' : nil,
+          "https://dev.to/owner_#{i}/slug-#{i}", "Desc and tags",
+          7, "Author Name", "author_#{i}", tricky_strings.sample(random: rng), "/author.png",
+          rng.rand(5).zero?, rng.rand(2).zero? ? "<img class=\"sub\"/>" : "", "",
+          is_org ? "Acme & Org" : nil, is_org ? "/acmeorg" : nil, is_org ? "/acme.png" : nil,
+          rng.rand(4).zero? ? nil : 1_765_800_000, rng.rand(0..30), 0, rng.rand(2).zero? ? 2026 : 2024,
+          "Posted on __FOREM_DATE__", rng.rand(4).zero? ? "and CoAuthor" : nil,
+          rng.rand(3).zero? ? 1_765_900_000 : nil, 0, 2026,
+          rng.rand(4).zero? ? "blog.example" : nil, rng.rand(4).zero? ? "https://blog.example/p" : nil,
+          rng.rand(0..2), rng.rand(4).zero? ? 1_704_067_200 : nil, 0, 2024,
+          rng.rand(3).zero?, "AI assisted", "AI",
+          rng.rand(4).zero? ? "<p>Context note</p>" : nil,
+          "<p>Article body #{i}</p>", rng.rand(3).zero?, "Cue message",
+          rng.rand(3).zero? ? "/bb/1" : nil, rng.rand(3).zero? ? "/bb/2" : nil,
+          rng.rand(3).zero? ? "/bb/3" : nil, rng.rand(3).zero? ? "/bb/4" : nil,
+          rng.rand(3).zero? ? "/bb/5" : nil, rng.rand(3).zero? ? "/bb/6" : nil,
+          rng.rand(3).zero? ? "/bb/7" : nil,
+          rng.rand(2).zero? ? 10 : nil, orders.sample(random: rng),
+          "Top comments (__FOREM_NUM__)", "5",
+          rng.rand(4).zero?, rng.rand(2).zero? ? "Off-topic" : nil,
+          rng.rand(5).zero? ? "<div>Custom Form</div>" : nil,
+          rng.rand(3).zero?, rng.rand(3).zero? ? "Draft comment" : "", "/cancel",
+          rng.rand(4).zero? ? "admin-only" : nil, "<div>Trees</div>",
+          signed_in ? "<div>HideModal</div>" : "", "View all comments", "<div>Bottom</div>",
+          rng.rand(2).zero? ? "#3b49df" : "bad-color", "#ffffff",
+          "<div>Stickies</div>", signed_in ? "<div>ModModals</div>" : "",
+          "<script src=\"/bottom.js\"></script>", rng.rand(3).zero?,
+          rng.rand(3).zero? ? "<div>Liquid</div>" : nil, rng.rand(3).zero? ? "https://dev.to/p" : nil,
+          is_org ? "acmeorg" : "author_#{i}"
+        ]
+        profile_card = [
+          !is_org, is_org, is_org ? "/acmeorg" : "/author_#{i}", "/av.png",
+          tricky_strings.sample(random: rng), "", "", "Follow", '{"id":7}', "Follow user",
+          rng.rand(2).zero? ? tricky_strings.sample(random: rng) : nil, "",
+          rng.rand(2).zero?, "a@example.com", rng.rand(2).zero? ? "NYC" : nil,
+          1_704_067_200, 0,
+          is_org && rng.rand(2).zero? ? "<p>CTA</p>" : nil,
+          is_org && rng.rand(2).zero? ? "Join us" : nil,
+          is_org && rng.rand(2).zero? ? "https://acme.example" : nil,
+          "Email", "Location", "Joined", "%b %-d", "%b %-d, %Y"
+        ]
+        profile_fields = rng.rand(2).zero? ? %w[Work Engineer] : []
+        tag_pills = type_of == "full_post" ? ["rust", "#dea584", "ruby", "bad"] : []
+        col = if rng.rand(3).zero?
+                col_len = rng.rand(2..7)
+                flat_col = (1..col_len).flat_map do |k|
+                  [i + k, "slug-#{k}", "/p/#{k}", "Part #{k}", "/c#{k}.png", "Published"]
+                end
+                ["<a href=\"/s\">Series</a>", "Expand", "...", "#{col_len - 4} more", flat_col]
+              end
+        body_notices = rng.rand(4).zero? ? [1, "site", "en", "Notice <1>", 1_704_067_200, 0, "<p>Body</p>"] : []
+        disc_notices = rng.rand(4).zero? ? [2, "author", "en", "Disc <2>", 1_704_067_200, 0, "<p>Disc</p>"] : []
+        extra_scripts = rng.rand(3).zero? ? ["initPoll();"] : []
+        quickie_sf = signed_in && rng.rand(2).zero? ? [1, "DEV", true, 2, "Sub", false] : []
+
+        actual = described_class.ssr_render_article_show(
+          actions_static, show_static, reaction_cats, dyn, profile_card, profile_fields,
+          tag_pills, col, body_notices, disc_notices, extra_scripts, quickie_sf
+        )
+        expected = legacy_ssr_article_show(
+          actions_static, show_static, reaction_cats, dyn, profile_card, profile_fields,
+          tag_pills, col, body_notices, disc_notices, extra_scripts, quickie_sf
+        )
+        expect(actual).to eq(expected), "article_show mismatch on iter #{i}"
+      end
+    end
+
+    it "matches legacy_ssr_user_meta exactly across 1,000 randomized profiles" do
+      rng = Random.new(202_612_07)
+      1_000.times do |i|
+        args = [
+          "https://dev.to/user_#{i}",
+          tricky_strings.sample(random: rng),
+          rng.rand(3).zero? ? "" : "developers, software",
+          tricky_strings.sample(random: rng),
+          "https://dev.to/u#{i}.png",
+          tricky_strings.sample(random: rng),
+          "thepracticaldev",
+          "user_#{i}",
+          rng.rand(2).zero?,
+          "https://dev.to/feed/user_#{i}",
+          tricky_strings.sample(random: rng),
+          rng.rand(2).zero?,
+        ]
+        expect(described_class.ssr_render_user_meta(args)).to eq(legacy_ssr_user_meta(args))
+      end
+    end
+
+    it "matches legacy_ssr_user_profile_header across 1,000 randomized profiles and defers HTML5 fields" do
+      rng = Random.new(202_612_08)
       header_static = [
         "Follow", "<svg/>", "Admin", "<svg/>", "<svg/>", "Joined __FOREM_DATE__",
-        "<svg/>", "<svg/>", "%b %-e", "%b %-e, %Y", en_months, "<svg/>"
+        "<svg/>", "<svg/>", "%b %-d", "%b %-d, %Y", en_months, "<svg/>"
       ]
-      sidebar_static = ["<svg/>", "Badges", "All", "Organizations", "GitHub Repositories", "Fork"]
-      150.times do |i|
-        name = tricky_strings.sample(random: rng)
-        bio = tricky_strings.sample(random: rng)
+
+      1_000.times do |i|
+        use_override = rng.rand(4).zero?
+        badge_count = [0, 3, 7, 13].sample(random: rng)
+        badges_flat = (1..badge_count).flat_map do |b|
+          [b, "Badge & #{b}", "Desc <#{b}>", "/b#{b}.png", b == 1 ? 2 : 1, "Earned #{b}"]
+        end
+        social_links = rng.rand(2).zero? ? ["https://github.com/u#{i}", "<svg id=\"gh\"/>"] : []
+        header_fields = if use_override || rng.rand(3).zero?
+                          []
+                        else
+                          ["Work", plain_sidebar_strings.sample(random: rng)]
+                        end
         dyn = [
-          i + 1, "user_#{i}", name, i.odd?, i.even?, i % 3 == 0, "#123456",
-          "/avatar.png", "{\"id\":#{i + 1}}", "Block", "Flag", "Spam", "/admin/u/#{i + 1}",
-          "https://dev.to/user_#{i}", "/user_#{i}.json", "", "", bio, "NYC",
-          1_704_067_200, 0, i.even?, "u#{i}@example.com", "https://example.com", 0, "", "More"
+          i + 1, "user_#{i}", tricky_strings.sample(random: rng),
+          rng.rand(4).zero?, rng.rand(2).zero?, rng.rand(2).zero?,
+          rng.rand(3).zero? ? "bad-bg" : "#123456",
+          "/avatar-#{i}.png", "{\"id\":#{i + 1},\"name\":\"User's\"}",
+          "Block @u", "Flag @u", "Spam", "/admin/u/#{i + 1}",
+          "https://dev.to/user_#{i}", "/user_#{i}.json",
+          rng.rand(3).zero? ? "<img class=\"sub\"/>" : "",
+          rng.rand(3).zero? ? "<img class=\"lead\"/>" : "",
+          tricky_strings.sample(random: rng),
+          rng.rand(2).zero? ? tricky_strings.sample(random: rng) : nil,
+          1_704_067_200 + (i * 86_400), 0,
+          rng.rand(2).zero?, "u#{i}@example.com",
+          rng.rand(2).zero? ? "https://example.com/u#{i}" : nil,
+          badge_count, "View all #{badge_count} badges", "More info about @user_#{i}",
+          use_override ? "  <div class=\"profile-header__bottom fs-base\"><p>Loofah #{i}</p></div>\n" : nil
         ]
-        header_html = described_class.ssr_render_user_profile_header(
-          header_static, dyn, [], ["Work", "Engineer at Forem"], []
+        actual = described_class.ssr_render_user_profile_header(
+          header_static, dyn, social_links, header_fields, badges_flat
         )
-        expect(header_html).to include(html_escape.call(name))
-        expect(header_html).to include(html_escape.call(bio))
-        expect(header_html).to include("<p>Engineer at Forem</p>")
+        expected = legacy_ssr_user_profile_header(
+          header_static, dyn, social_links, header_fields, badges_flat
+        )
+        expect(actual).to eq(expected), "user_profile_header mismatch on iter #{i}"
+      end
 
-        repo_html = described_class.ssr_render_user_sidebar_additional(
-          sidebar_static, 0, [], ["forem", "Forem & Co", "/org.png"],
-          ["https://github.com/forem/forem", "forem", "Fast :rocket: #{name}", true, "Rust", 100, "100 stars"]
-        )
-        expect(repo_html).to include("Forem &amp; Co")
-        expect(repo_html).to include("Fast 🚀 #{html_escape.call(name)}")
+      # Out-of-domain HTML5 in profile fields defers cleanly to Ruby/Loofah
+      defer_dyn = [
+        1, "jose", "José García", false, false, true, "#123456", "/a.png", "{}",
+        "", "", "", "", "https://dev.to/jose", "/jose.json", "", "", "Bio", nil,
+        1_704_067_200, 0, false, "", nil, 0, "", "More", nil
+      ]
+      expect(described_class.ssr_render_user_profile_header(
+               header_static, defer_dyn, [], ["Work", "<p>Nested</p>"], []
+             )).to be_nil
+    end
 
-        # Out-of-domain HTML5 in profile fields defers cleanly to Ruby/Loofah
-        expect(described_class.ssr_render_user_sidebar_profile_details(["Work", "<p>Nested</p>"])).to be_nil
-        deferred_header = described_class.ssr_render_user_profile_header(
-          header_static, dyn, [], ["Work", "<p>Nested</p>"], []
+    it "matches legacy_ssr_user_sidebar_additional exactly across 1,000 randomized sidebars" do
+      rng = Random.new(202_612_09)
+      sidebar_static = ["<svg/>", "Badges", "All badges", "Organizations", "GitHub Repositories", "Fork"]
+
+      1_000.times do |i|
+        badge_count = rng.rand(0..9)
+        badges_flat = (1..badge_count).flat_map do |b|
+          [b, "Badge #{b}", "Desc #{b}", "/b#{b}.png", b == 1 ? 2 : 1, "Ind #{b}"]
+        end
+        orgs_flat = Array.new(rng.rand(0..3)) do |o|
+          ["org-#{o}", tricky_strings.sample(random: rng), "/org-#{o}.png"]
+        end.flatten(1)
+        repos_flat = Array.new(rng.rand(0..3)) do |r|
+          [
+            "https://github.com/u/r#{r}",
+            "repo-#{r}",
+            rng.rand(3).zero? ? nil : "Fast :rocket: #{tricky_strings.sample(random: rng)}",
+            rng.rand(2).zero?,
+            rng.rand(2).zero? ? "Rust" : nil,
+            rng.rand(0..500),
+            "#{r + 1} stars",
+          ]
+        end.flatten(1)
+        actual = described_class.ssr_render_user_sidebar_additional(
+          sidebar_static, badge_count, badges_flat, orgs_flat, repos_flat
         )
-        expect(deferred_header).to be_nil
+        expected = legacy_ssr_user_sidebar_additional(
+          sidebar_static, badge_count, badges_flat, orgs_flat, repos_flat
+        )
+        expect(actual).to eq(expected), "user_sidebar_additional mismatch on iter #{i}"
+      end
+    end
+
+    it "matches legacy_ssr_user_sidebar_profile_details across 1,000 randomized cards and defers HTML5" do
+      rng = Random.new(202_612_10)
+      1_000.times do |i|
+        fields = Array.new(rng.rand(0..4)) do |k|
+          ["Field #{k}", plain_sidebar_strings.sample(random: rng)]
+        end.flatten(1)
+        actual = described_class.ssr_render_user_sidebar_profile_details(fields)
+        expected = legacy_ssr_user_sidebar_profile_details(fields)
+        expect(actual).to eq(expected), "user_sidebar_profile_details mismatch on iter #{i}"
+      end
+
+      expect(described_class.ssr_render_user_sidebar_profile_details(["Work", "<p>Nested</p>"])).to be_nil
+    end
+
+    it "matches legacy_ssr_user_sidebar_stats exactly across 1,000 randomized stat cards" do
+      rng = Random.new(202_612_11)
+      1_000.times do |i|
+        args = [
+          "<svg id=\"p\"/>", "#{i} #{tricky_strings.sample(random: rng)}",
+          "<svg id=\"c\"/>", "#{i * 2} comments written",
+          "<svg id=\"t\"/>", "#{i % 15} tags followed"
+        ]
+        expect(described_class.ssr_render_user_sidebar_stats(args)).to eq(legacy_ssr_user_sidebar_stats(args))
+      end
+    end
+
+    it "matches legacy_ssr_user_profile_page exactly across 1,000 randomized profile pages" do
+      rng = Random.new(202_612_12)
+      1_000.times do |i|
+        args = [
+          rng.rand(2).zero?,
+          rng.rand(2).zero?,
+          rng.rand(2).zero? ? '{"@type":"Person"}' : nil,
+          "<header>Header #{i}</header>",
+          "{\"user_id\":#{i + 1},\"q\":\"#{tricky_strings.sample(random: rng)}\"}",
+          rng.rand(2).zero? ? "articles" : "comments",
+          rng.rand(2).zero? ? "base-feed" : "week",
+          "<div>Add</div>",
+          "<div>Details</div>",
+          "<div>Stats</div>",
+          "<article>Feed #{i}</article>",
+          tricky_strings.sample(random: rng),
+          "<script src=\"/profile.js\"></script>",
+        ]
+        expect(described_class.ssr_render_user_profile_page(args)).to eq(legacy_ssr_user_profile_page(args))
       end
     end
   end

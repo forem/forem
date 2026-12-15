@@ -43,7 +43,7 @@
   <% comment_form_override_html = if @article.show_comments && !@discussion_lock && (@comment.persisted? || @comment.errors.any?)
                                     render("/comments/form", commentable: @article, commentable_type: "Article")
                                   end %>
-  <% comment_trees_html = if @article.show_comments && @article.displayed_comments_count.to_i > 0
+  <% comment_trees_html = if @article.show_comments && @article.displayed_comments_count.to_i.positive?
                             @current_comment_index = 0
                             render partial: "articles/comment_tree",
                                    collection: article_comment_tree(@article, @comments_to_show_count, @comments_order),
@@ -72,7 +72,7 @@
      else
        bottom_content_mode = 2
        bottom_content_html = capture do
-         cache("article-bottom-content-#{@article.id}-#{false}-#{(@organization || @user).latest_article_updated_at}", expires_in: 96.hours) do
+         cache("article-bottom-content-#{@article.id}-false-#{(@organization || @user).latest_article_updated_at}", expires_in: 96.hours) do
            suggested_articles = Articles::Suggest.call(@article, max: 4)
            concat render("articles/bottom_content", articles: suggested_articles)
          end
@@ -80,14 +80,14 @@
      end %>
   <% moderation_modals_html = if user_signed_in?
                                 safe_join([
-                                  render("moderations/modals/suspend_user_modal"),
-                                  render("moderations/modals/unsuspend_user_modal"),
-                                  render("moderations/modals/unpublish_all_posts"),
-                                  render("moderations/modals/unpublish_post_modal"),
-                                  render("moderations/modals/mark_spam_post_modal"),
-                                  render("moderations/modals/flag_user_modal"),
-                                  render("moderations/modals/unflag_user_modal"),
-                                ])
+                                            render("moderations/modals/suspend_user_modal"),
+                                            render("moderations/modals/unsuspend_user_modal"),
+                                            render("moderations/modals/unpublish_all_posts"),
+                                            render("moderations/modals/unpublish_post_modal"),
+                                            render("moderations/modals/mark_spam_post_modal"),
+                                            render("moderations/modals/flag_user_modal"),
+                                            render("moderations/modals/unflag_user_modal"),
+                                          ])
                               else
                                 ""
                               end %>

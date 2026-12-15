@@ -22,13 +22,13 @@ const ARTICLE_ACTIONS_STATIC_LEN: usize = 23;
 const ARTICLE_ACTIONS_DYN_LEN: usize = 13;
 const STICKY_NAV_ARTICLES_LEN: usize = 8;
 
-const ARTICLE_SHOW_STATIC_LEN: usize = 51;
-const ARTICLE_SHOW_DYN_LEN: usize = 111;
+const ARTICLE_SHOW_STATIC_LEN: usize = 53;
+const ARTICLE_SHOW_DYN_LEN: usize = 112;
 const PROFILE_CARD_LEN: usize = 25;
 
 const USER_META_LEN: usize = 12;
 const USER_HEADER_STATIC_LEN: usize = 12;
-const USER_HEADER_DYN_LEN: usize = 27;
+const USER_HEADER_DYN_LEN: usize = 28;
 const USER_SIDEBAR_ADDITIONAL_STATIC_LEN: usize = 6;
 const USER_SIDEBAR_STATS_LEN: usize = 6;
 const USER_PROFILE_PAGE_LEN: usize = 13;
@@ -151,7 +151,7 @@ fn ssr_render_billboard(ruby: &Ruby, ctx_arr: RArray, input_arr: RArray) -> Opti
             survey_script: borrow_utf8_rstr(c[14])?,
         };
         let input = forem_core::ssr::billboard::BillboardRenderInput {
-            id: extract_i64_val(d[0])?,
+            id: extract_opt_i64_val(d[0])?,
             placement_area: borrow_utf8_rstr(d[1])?,
             is_embedded_placement: d[2].to_bool(),
             template: borrow_utf8_rstr(d[3])?,
@@ -711,6 +711,7 @@ fn ssr_render_article_show(
             author_id: extract_i64_val(d[48])?,
             author_cached_name: borrow_utf8_rstr(d[49])?,
             author_username: borrow_utf8_rstr(d[50])?,
+            article_owner_username: borrow_utf8_rstr(d[111])?,
             author_name: borrow_utf8_rstr(d[51])?,
             author_profile_image_50: borrow_utf8_rstr(d[52])?,
             author_is_spam: d[53].to_bool(),
@@ -792,6 +793,8 @@ fn ssr_render_article_show(
             quickie_placeholder: borrow_utf8_rstr(s[47])?,
             quickie_aria_label: borrow_utf8_rstr(s[48])?,
             quickie_submit_label: borrow_utf8_rstr(s[49])?,
+            tag_path_prefix: borrow_utf8_rstr(s[51])?,
+            comments_action: borrow_utf8_rstr(s[52])?,
 
             // Remaining per-request dynamic slots `d[81..111]`
             bb_body_bottom_url: borrow_opt_utf8_rstr(d[81])?,
@@ -931,6 +934,7 @@ fn ssr_render_user_profile_header(
             external_link_icon_html: borrow_utf8_rstr(s[7])?,
             social_links,
             header_fields,
+            metadata_override_html: borrow_opt_utf8_rstr(d[27])?,
             badge_achievements_count,
             badges,
             badge_close_icon_html: borrow_utf8_rstr(s[11])?,

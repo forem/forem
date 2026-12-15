@@ -88,7 +88,7 @@ pub struct BillboardStaticContext<'a> {
 /// Per-billboard dynamic inputs for rendering `shared/_billboard.html.erb`.
 #[derive(Debug, Clone)]
 pub struct BillboardRenderInput<'a> {
-    pub id: i64,
+    pub id: Option<i64>,
     pub placement_area: &'a str,
     pub is_embedded_placement: bool,
     pub template: &'a str,
@@ -112,6 +112,13 @@ pub struct BillboardRenderInput<'a> {
     pub body_html: &'a str,
     pub minimized_processed_html: Option<&'a str>,
     pub minimized_body_html: Option<&'a str>,
+}
+
+#[inline]
+fn push_opt_i64(out: &mut String, value: Option<i64>) {
+    if let Some(id) = value {
+        push_i64(out, id);
+    }
 }
 
 #[inline]
@@ -202,15 +209,15 @@ fn push_billboard_header(
     }
 
     out.push_str("\n  <button id=\"sponsorship-dropdown-trigger-");
-    push_i64(out, input.id);
+    push_opt_i64(out, input.id);
     out.push_str("\" aria-controls=\"sponsorship-dropdown-");
-    push_i64(out, input.id);
+    push_opt_i64(out, input.id);
     out.push_str("\" aria-expanded=\"false\" aria-haspopup=\"true\"\n    class=\"dropBtn crayons-bb__dropdown crayons-btn crayons-btn--s crayons-btn--ghost crayons-btn--icon\"\n    aria-label=\"");
     push_html_escaped(out, ctx.label_menu_aria);
     out.push_str("\">\n      ");
     out.push_str(ctx.icon_overflow_html);
     out.push_str("\n  </button>\n\n  <div id=\"sponsorship-dropdown-");
-    push_i64(out, input.id);
+    push_opt_i64(out, input.id);
     out.push_str("\" class=\"crayons-dropdown bb-dropdown right-0\">\n    <ul class=\"list-none m-0\">\n        <li>\n          <a class=\"crayons-link crayons-link--block\" href='/billboards'>\n            ");
     out.push_str(ctx.icon_info_html);
     out.push_str("\n            ");
@@ -223,7 +230,7 @@ fn push_billboard_header(
 
     if input.user_signed_in {
         out.push_str("        <li class=\"js-admin-billboard-link hidden\">\n          <a class=\"crayons-link crayons-link--block\" href=\"/admin/customization/billboards/");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("/edit\" data-no-instant>\n            ");
         out.push_str(ctx.icon_edit_html);
         out.push_str("\n            ");
@@ -232,7 +239,7 @@ fn push_billboard_header(
     }
 
     out.push_str("      <hr />\n      <li>\n        <a class=\"crayons-link crayons-link--block\" href=\"/report-abuse?billboard=");
-    push_i64(out, input.id);
+    push_opt_i64(out, input.id);
     out.push_str("\">\n          ");
     out.push_str(ctx.icon_flag_html);
     out.push_str("\n          ");
@@ -276,7 +283,7 @@ pub fn push_billboard_html(
         out.push_str("    style=\"");
         push_style_string(out, input.color, input.placement_area, false);
         out.push_str("\"\n    data-display-unit data-id=\"");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n    ");
         push_billboard_data_attributes(out, input);
         out.push_str("\n    data-category-click=\"click\"\n    data-category-impression=\"impression\"\n    data-context-type=\"");
@@ -296,7 +303,7 @@ pub fn push_billboard_html(
         out.push_str("  <div class=\"crayons-story crayons-story__billboard bb-placement js-billboard\"\n    style=\"");
         push_style_string(out, input.color, input.placement_area, false);
         out.push_str("\"\n    data-display-unit data-id=\"");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n    ");
         push_billboard_data_attributes(out, input);
         out.push_str("\n    data-category-click=\"click\"\n    data-category-impression=\"impression\"\n    data-context-type=\"");
@@ -316,9 +323,9 @@ pub fn push_billboard_html(
         out.push('\n');
         if is_present(input.dismissal_sku).is_some() {
             out.push_str("          <button id=\"sponsorship-close-trigger-");
-            push_i64(out, input.id);
+            push_opt_i64(out, input.id);
             out.push_str("\" aria-controls=\"sponsorship-close-");
-            push_i64(out, input.id);
+            push_opt_i64(out, input.id);
             out.push_str("\"\n            class=\"crayons-btn crayons-btn--s crayons-btn--ghost crayons-btn--icon\">\n              ");
             out.push_str(ctx.icon_x_html);
             out.push_str("\n          </button>\n");
@@ -330,7 +337,7 @@ pub fn push_billboard_html(
         out.push_str("  <div class=\"crayons-card crayons-card--secondary crayons-bb crayons-story__billboard hero-billboard js-billboard\"\n    style=\"");
         push_style_string(out, input.color, input.placement_area, false);
         out.push_str("\"\n    data-display-unit data-id=\"");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n    ");
         push_billboard_data_attributes(out, input);
         out.push_str("\n    data-category-click=\"click\"\n    data-category-impression=\"impression\"\n    data-context-type=\"");
@@ -348,9 +355,9 @@ pub fn push_billboard_html(
         out.push_str("\">\n    <div class=\"flex\">\n      ");
         push_billboard_header(out, ctx, input);
         out.push_str("\n      <button id=\"sponsorship-close-trigger-");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\" aria-controls=\"sponsorship-close-");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n        class=\"crayons-btn crayons-btn--s crayons-btn--ghost crayons-btn--icon\">\n          ");
         out.push_str(ctx.icon_x_html);
         out.push_str("\n      </button>\n    </div>\n    <div class=\"p-1 text-styles text-styles--billboard\">\n      ");
@@ -363,7 +370,7 @@ pub fn push_billboard_html(
         out.push_str("  <div class=\"crayons-card crayons-card--secondary crayons-bb popover-billboard crayons-story__billboard js-billboard fixed bottom-0 left-0 right-0\"\n    style=\"");
         push_style_string(out, input.color, input.placement_area, false);
         out.push_str("\"\n    data-display-unit data-id=\"");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n    ");
         push_billboard_data_attributes(out, input);
         out.push_str("\n    data-category-click=\"click\"\n    data-category-impression=\"impression\"\n    data-context-type=\"");
@@ -393,9 +400,9 @@ pub fn push_billboard_html(
         out.push_str("\">\n    <div class=\"popover-billboard__header flex\">\n      ");
         push_billboard_header(out, ctx, input);
         out.push_str("\n      <button id=\"sponsorship-close-trigger-");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\" aria-controls=\"sponsorship-close-");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n        aria-label=\"");
         if is_persistent {
             out.push_str("Minimize billboard");
@@ -415,7 +422,7 @@ pub fn push_billboard_html(
             out.push_str("      <template class=\"js-minimized-template\">\n        <div class=\"crayons-card crayons-card--secondary crayons-bb bb-placement js-billboard\"\n          style=\"");
             push_style_string(out, input.color, input.placement_area, true);
             out.push_str("\"\n          data-display-unit data-id=\"");
-            push_i64(out, input.id);
+            push_opt_i64(out, input.id);
             out.push_str("\"\n          ");
             push_billboard_data_attributes(out, input);
             out.push_str("\n          data-category-click=\"click\"\n          data-category-impression=\"impression\"\n          data-context-type=\"");
@@ -442,7 +449,7 @@ pub fn push_billboard_html(
         out.push_str("  <div class=\"crayons-card crayons-card--secondary crayons-bb js-billboard body-billboard mb-2 mt-6\"\n    style=\"");
         push_style_string(out, input.color, input.placement_area, false);
         out.push_str("\"\n    data-display-unit data-id=\"");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n    ");
         push_billboard_data_attributes(out, input);
         out.push_str("\n    data-category-click=\"click\"\n    data-category-impression=\"impression\"\n    data-context-type=\"");
@@ -462,9 +469,9 @@ pub fn push_billboard_html(
         out.push('\n');
         if is_present(input.dismissal_sku).is_some() {
             out.push_str("        <button id=\"sponsorship-close-trigger-");
-            push_i64(out, input.id);
+            push_opt_i64(out, input.id);
             out.push_str("\" aria-controls=\"sponsorship-close-");
-            push_i64(out, input.id);
+            push_opt_i64(out, input.id);
             out.push_str("\"\n          class=\"crayons-btn crayons-btn--s crayons-btn--ghost crayons-btn--icon\">\n            ");
             out.push_str(ctx.icon_x_html);
             out.push_str("\n        </button>\n");
@@ -484,7 +491,7 @@ pub fn push_billboard_html(
         out.push_str("  <div class=\"crayons-card crayons-card--secondary crayons-bb bb-placement js-billboard\"\n    style=\"");
         push_style_string(out, input.color, input.placement_area, false);
         out.push_str("\"\n    data-display-unit data-id=\"");
-        push_i64(out, input.id);
+        push_opt_i64(out, input.id);
         out.push_str("\"\n    ");
         push_billboard_data_attributes(out, input);
         out.push_str("\n    data-category-click=\"click\"\n    data-category-impression=\"impression\"\n    data-context-type=\"");
@@ -537,7 +544,7 @@ mod tests {
 
     fn base_input() -> BillboardRenderInput<'static> {
         BillboardRenderInput {
-            id: 42,
+            id: Some(42),
             placement_area: "post_sidebar",
             is_embedded_placement: false,
             template: "authored",
@@ -626,5 +633,16 @@ mod tests {
         assert!(!html.contains("crayons-bb--plain"));
         assert!(!html.contains(".billboard-shadow-host"));
         assert!(html.contains("data-context-type=\"embed\""));
+    }
+
+    #[test]
+    fn preserves_empty_id_for_unsaved_billboard_previews() {
+        let mut inp = base_input();
+        inp.id = None;
+        let html = render_billboard_html(&sample_ctx(), &inp);
+        assert!(html.contains("data-display-unit data-id=\"\""));
+        assert!(!html.contains("data-id=\"0\""));
+        assert!(html.contains("id=\"sponsorship-dropdown-trigger-\""));
+        assert!(html.contains("href=\"/report-abuse?billboard=\""));
     }
 }

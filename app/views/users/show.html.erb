@@ -8,22 +8,13 @@
        concat render_native_user_profile_header(@user, @profile, grouped_badges: @grouped_badges)
      end
    end %>
-<% sidebar_additional_html = capture do
-     cache "user-profile-sidebar-additional-#{@user.id}-#{@user.github_repos_updated_at}-#{@user.badge_achievements_count}-#{@user.organization_info_updated_at}", expires_in: 2.days do
-       concat render_native_user_sidebar_additional(@user, grouped_badges: @grouped_badges, repositories: @github_repositories)
-     end
-   end %>
-<% sidebar_profile_details_html = capture do
-     cache "user-profile-sidebar-profile-details-#{@user.id}-#{@user.profile_updated_at}", expires_in: 10.days do
-       concat render_native_user_sidebar_profile_details(@profile)
-     end
-   end %>
-<% published_articles_count = @user.articles_count.positive? ? @user.articles.published.from_subforem.size : 0 %>
-<% sidebar_stats_html = capture do
-     cache "user-profile-sidebar-stats-#{@user.id}-#{@user.last_article_at.respond_to?(:rfc3339) ? @user.last_article_at.rfc3339 : @user.last_article_at.to_s}-#{@user.last_comment_at.respond_to?(:rfc3339) ? @user.last_comment_at.rfc3339 : @user.last_comment_at.to_s}-#{@user.following_tags_count}-#{@user.formatted_last_followed_at}-#{published_articles_count}-#{@user_profile_comments_count}", expires_in: 10.days do
-       concat render_native_user_sidebar_stats(@user, published_articles_count: published_articles_count, comments_count: @user_profile_comments_count)
-     end
-   end %>
+<% sidebar_additional_html, sidebar_profile_details_html, sidebar_stats_html = render_native_user_sidebar_fragments(
+     @user,
+     profile: @profile,
+     grouped_badges: @grouped_badges,
+     repositories: @github_repositories,
+     comments_count: @user_profile_comments_count,
+   ) %>
 <% main_feed_html = if params[:view] == "comments"
                       user_signed_in? ? render("users/comments_section") : render("users/comments_locked_cta")
                     elsif @stories.any? || @comments.present? || @pinned_stories.any? || (!user_signed_in? && @user.comments_count.positive?)

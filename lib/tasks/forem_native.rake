@@ -5012,281 +5012,336 @@ namespace :forem_native do
     end
   end
 
-  desc "Benchmark unified Rust SSR engine (billboard, layout, article show, user profile) vs legacy ERB"
+  desc "Benchmark unified Rust SSR engine (compiled ActionView ERB vs complete ForemSsrHelper with DOM parity checks)"
   task benchmark_ssr: :environment do
     require "benchmark/ips"
     require "memory_profiler"
-    require "erb"
 
-    en_months = %w[Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec]
+    orig_cache = Rails.cache
+    orig_memoize = Flipper.memoizing?
+    orig_randomness = InlineSvg::IdGenerator::Randomness.method(:call)
+    Rails.cache = ActiveSupport::Cache::MemoryStore.new
+    Flipper.memoize = true
+    InlineSvg::IdGenerator::Randomness.define_singleton_method(:call) { "benchfixed" }
 
-    # 1. Billboard SSR (`shared/_billboard` + `shared/_billboard_header`)
-    bb_static = [
-      "DEV Community", "Promoted", "Toggle dropdown menu", "What is a billboard?",
-      "Manage preferences", "Edit billboard", "Report billboard",
-      "<svg class=\"crayons-icon\" viewBox=\"0 0 24 24\"><path d=\"M0 0\"/></svg>",
-      "<svg class=\"crayons-icon\" viewBox=\"0 0 16 16\"><path d=\"M0 0\"/></svg>",
-      "<svg class=\"crayons-icon\" viewBox=\"0 0 16 16\"><path d=\"M0 0\"/></svg>",
-      "<svg class=\"crayons-icon\" viewBox=\"0 0 16 16\"><path d=\"M0 0\"/></svg>",
-      "<svg class=\"crayons-icon\" viewBox=\"0 0 16 16\"><path d=\"M0 0\"/></svg>",
-      "<svg class=\"crayons-icon\" viewBox=\"0 0 24 24\"><path d=\"M0 0\"/></svg>",
-      "<svg class=\"crayons-icon\" viewBox=\"0 0 24 24\"><path d=\"M0 0\"/></svg>",
-      ""
-    ]
-    bb_body = "<p>Build faster apps with <strong>Rust &amp; Rails</strong> on Forem! " \
-              "<a href=\"https://dev.to/challenges\">Join the challenge</a></p>" * 4
-    bb_input = [
-      42, "sidebar_left", false, "authored", "#3b49df", "community", nil, "sku-42",
-      nil, nil, nil, 101, "home", false, "US", true, true,
-      "/forem", "Forem Team", "https://media2.dev.to/org.png", bb_body, bb_body, nil, nil
-    ]
-    bb_erb = ERB.new(<<~ERB)
-      <style>.long-bb-body{max-height:calc(100vh - 200px);overflow:hidden}</style>
-      <div class="crayons-card crayons-card--secondary crayons-bb bb-placement js-billboard"
-        style="border: 1px solid <%= ERB::Util.h(color) %>;"
-        data-display-unit data-id="<%= id %>"
-        data-placement-area="<%= ERB::Util.h(area) %>"
-        data-viewer-country="<%= ERB::Util.h(country) %>"
-        data-anonymous-tracking-allowed="true"
-        data-category-click="click" data-category-impression="impression"
-        data-context-type="<%= ERB::Util.h(ctx_type) %>" data-article-id="<%= article_id %>"
-        data-type-of="<%= ERB::Util.h(type_of) %>">
-        <div class="crayons-bb__header relative">
-          <div class="flex">
-            <a href="<%= ERB::Util.h(org_path) %>" target="_blank" rel="noopener" class="flex">
-              <img width="20" height="20" src="<%= ERB::Util.h(org_img) %>" alt="profile" loading="lazy" />
-              <div class="crayons-bb__title ml-2"><%= ERB::Util.h(org_name) %></div>
-            </a>
-          </div>
-          <button id="sponsorship-dropdown-trigger-<%= id %>" aria-label="<%= ERB::Util.h(menu_aria) %>"><%= icon_ov %></button>
-          <div id="sponsorship-dropdown-<%= id %>" class="crayons-dropdown bb-dropdown right-0">
-            <ul>
-              <li><a href="/billboards"><%= icon_in %> <%= ERB::Util.h(what_is) %></a></li>
-              <li><a href="/settings/customization#sponsors"><%= icon_st %> <%= ERB::Util.h(manage_prefs) %></a></li>
-              <li><a href="/admin/customization/billboards/<%= id %>/edit"><%= icon_ed %> <%= ERB::Util.h(edit) %></a></li>
-              <li><a href="/report-abuse?billboard=<%= id %>"><%= icon_fl %> <%= ERB::Util.h(report) %></a></li>
-            </ul>
-          </div>
-        </div>
-        <div class="p-1 pt-3 text-styles text-styles--billboard"><%= body_html %></div>
-      </div>
-    ERB
-    bb_legacy = lambda do
-      id = 42
-      area = "sidebar_left"
-      color = "#3b49df"
-      country = "US"
-      ctx_type = "home"
-      article_id = 101
-      type_of = "community"
-      org_path = "/forem"
-      org_name = "Forem Team"
-      org_img = "https://media2.dev.to/org.png"
-      menu_aria = bb_static[2]
-      what_is = bb_static[3]
-      manage_prefs = bb_static[4]
-      edit = bb_static[5]
-      report = bb_static[6]
-      icon_ov = bb_static[7]
-      icon_in = bb_static[8]
-      icon_st = bb_static[9]
-      icon_ed = bb_static[10]
-      icon_fl = bb_static[11]
-      body_html = bb_body
-      bb_erb.result(binding)
+    fixture_dir = Rails.root.join("spec/fixtures/files/forem_native_ssr_legacy")
+    compile_av = lambda do |source, identifier, locals = []|
+      ActionView::Template.new(
+        source,
+        identifier,
+        ActionView::Template.handler_for_extension(:erb),
+        format: :html,
+        locals: locals,
+      )
     end
-    bb_native = -> { ForemNative.ssr_render_billboard(bb_static, bb_input) }
+    normalize_dom = ->(html) { Nokogiri::HTML.fragment(html).to_html.gsub(/\s+/, " ").strip }
 
-    # 2. Application Layout SSR (`layouts/application` + `_styles` + `_top_bar` + `_bottom_scripts`)
-    layout_rr = %w[like unicorn exploding_head raised_hands fire].each_with_index.flat_map do |slug, idx|
-      ["/assets/#{slug}.svg", slug.titleize, slug, (idx + 1).to_s]
+    if Settings::General.app_domain.blank?
+      Settings::General.define_singleton_method(:app_domain) { "dev.local" }
     end
-    layout_ctx = [
-      "DEV Community", "dev.to", "production", false, "sans-serif", "#3b49df",
-      "", "", "", nil, "", "", false, true, false, "", "",
-      "bb", "G-12345", "user", "platform", "2026-12-14", "deadbeef",
-      false, "", "", false, "", "fp12345678",
-      "/assets/minimal.css", "/assets/views.css", "/assets/crayons.css",
-      "<script src=\"/assets/base.js\" defer=\"defer\"></script>", "", "", "", "", "",
-      "/assets/Search.js", "/assets/mermaid.js", "/assets/sandbox.js", "/assets/ta.js",
-      "/assets/emoji.js", "/assets/modal.js", "/assets/postscribe.js", "/assets/media.js",
-      "/assets/bs.js", "/assets/hb.js", "/assets/commentsPage.js", "/assets/eventSignup.js",
-      "/assets/preactRuntime.js", "/assets/apexCharts.js", "<link rel=\"icon\" href=\"/f.ico\">",
-      "/l180.png", "/l152.png", "/l167.png", "/l192.png", "/l128.png", "/l512.png",
-      "/sub.png", "/lead.svg", "https://dev.to/open-search.xml", "https://dev.to/llms.txt",
-      "https://media2.dev.to/logo.png", "10 / 8", nil, nil, "en",
-      "Skip to content", "DEV Community Home", "Find related posts...", "Search...", "Search",
-      "Powered by", "Create Post", "Moderation", "Manage", "Notifications", "Navigation menu",
-      "Log in", "Create account", "Close",
-      "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", layout_rr
-    ]
-    layout_req = [
-      false, false, false, false, "", "stories", true, true, false, false, false, true, 1,
-      "community_favorites algolia_frontend", "2026-12-14 15:00:00 UTC", 1_797_278_400,
-      "Writing High-Leverage Rust SSR in Rails - DEV Community",
-      "<link rel=\"canonical\" href=\"https://dev.to/alice/rust-ssr\" />", "",
-      "<main id=\"main-content\">#{'<p>Article body paragraph.</p>' * 20}</main>",
-      "stories stories-show articletag-rust articletag-ruby articleuser-42", "stories-show",
-      nil, 101, "Article", nil, nil, "{&quot;en&quot;:{&quot;core&quot;:{}}}",
-      "", "<aside id=\"msb\"></aside>", "", "<footer>Footer</footer>", "",
-      "#000000", "", "/", "/search", "", "", "", "", "/enter", "/enter?state=new-user",
-      nil, nil, nil, true, nil, "https://dev.to"
-    ]
-    layout_erb = ERB.new(<<~ERB)
-      <!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-      <title><%= title %></title><%= page_meta %>
-      <meta name="last-updated" content="<%= ERB::Util.h(now_str) %>">
-      <meta name="user-signed-in" content="false">
-      <meta name="head-cached-at" content="<%= now_i %>">
-      <link rel="stylesheet" href="<%= ERB::Util.h(c_min) %>" media="all" id="main-minimal-stylesheet" />
-      <link rel="stylesheet" href="<%= ERB::Util.h(c_views) %>" media="all" id="main-views-stylesheet" />
-      <link rel="stylesheet" href="<%= ERB::Util.h(c_cr) %>" media="all" id="main-crayons-stylesheet" />
-      <%= js_base %>
-      <% metas.each do |k, v| %><meta name="<%= k %>" content="<%= ERB::Util.h(v) %>"><% end %>
-      </head><body class="sans-serif-article-body default-header" data-user-status="logged-out"
-        data-community-name="<%= ERB::Util.h(ActionController::Base.helpers.j(comm)) %>"
-        data-locale="en" data-global-feature-flags-enabled="<%= ERB::Util.h(flags) %>">
-      <style>:root { --accent-brand-rgb: <%= ForemNative.color_brightness(hex, 1, only_values: true) %>; }</style>
-      <header id="topbar" class="crayons-header"><a href="/"><%= ERB::Util.h(comm) %></a></header>
-      <div id="page-content" class="wrapper <%= ERB::Util.h(vc) %>"><%= body_html %></div>
-      <%= footer %>
-      <div id="reaction-category-resources" class="hidden" aria-hidden="true">
-        <% rrs.each_slice(4) do |src, nm, sl, pos| %>
-          <img width="18" height="18" data-name="<%= ERB::Util.h(nm) %>" data-slug="<%= ERB::Util.h(sl) %>" data-position="<%= ERB::Util.h(pos) %>" src="<%= ERB::Util.h(src) %>" />
-        <% end %>
-      </div></body></html>
-    ERB
-    layout_legacy = lambda do
-      title = layout_req[16]
-      page_meta = layout_req[17]
-      now_str = layout_req[14]
-      now_i = layout_req[15]
-      c_min = layout_ctx[29]
-      c_views = layout_ctx[30]
-      c_cr = layout_ctx[31]
-      js_base = layout_ctx[32]
-      comm = layout_ctx[0]
-      flags = layout_req[13]
-      hex = layout_ctx[5]
-      vc = layout_req[20]
-      body_html = layout_req[19]
-      footer = layout_req[31]
-      rrs = layout_rr
-      metas = [
-        ["search-script", layout_ctx[38]], ["mermaid-script", layout_ctx[39]],
-        ["page-embed-sandbox-script", layout_ctx[40]], ["comment-textarea-script", layout_ctx[41]],
-        ["emoji-picker-script", layout_ctx[42]], ["window-modal-script", layout_ctx[43]],
-        ["postscribe-script", layout_ctx[44]], ["media-playback-script", layout_ctx[45]],
-        ["comments-page-script", layout_ctx[48]], ["event-signup-buttons-script", layout_ctx[49]],
-        ["preact-runtime-script", layout_ctx[50]], ["apexcharts-runtime-script", layout_ctx[51]]
-      ]
-      layout_erb.result(binding)
-    end
-    layout_native = -> { ForemNative.ssr_render_application_layout(layout_ctx, layout_req) }
+    Settings::General.define_singleton_method(:favicon_url) { "https://dev.local/favicon.ico" }
+    Settings::General.define_singleton_method(:logo_png) { "https://dev.local/logo.png" }
 
-    # 3. Article Actions + Full Show SSR (`articles/_actions` + `articles/show`)
-    actions_static = [
-      "<svg id=\"hp\"/>", "<img id=\"hpa\"/>", "<svg id=\"cm\"/>", "<svg id=\"sv\"/>",
-      "<svg id=\"sf\"/>", "<svg id=\"bs\"/>", "<svg id=\"ov\"/>", "<svg id=\"cp\"/>",
-      "Add reaction", "Jump to Comments", "Jump to Comments", "Save", "Save", "Boost",
-      "More", "Copy link", "Copied!", "Share to X", "Share to LinkedIn",
-      "Share to Facebook", "Share to Mastodon", "Share Post via...", "Report Abuse"
-    ]
-    reaction_cats = %w[like unicorn exploding_head raised_hands fire].flat_map do |slug|
-      [slug, slug.titleize, "<img src=\"/#{slug}.svg\" width=\"32\" height=\"32\" />",
-       "<img src=\"/#{slug}.svg\" width=\"24\" height=\"24\" />"]
-    end
-    actions_dyn = [
-      true, false, false, "/alice/rust-ssr-42", "https://dev.to/alice/rust-ssr-42",
-      "Macro Rust SSR Architecture in Forem", "How we unified hot Rails templates in Rust",
-      "DEV Community", "Macro Rust SSR Architecture in Forem by @alice", "#DEVCommunity",
-      24, "", ""
-    ]
-    actions_erb = ERB.new(<<~ERB)
-      <div class="crayons-article-actions print-hidden"><div class="crayons-article-actions__inner">
-        <div class="reaction-drawer__container">
-          <% rcs.each_slice(4) do |slug, nm, img32, _img24| %>
-            <button id="reaction-butt-<%= slug %>" name="<%= ERB::Util.h(nm) %>" data-category="<%= slug %>"><%= img32 %></button>
-          <% end %>
-        </div>
-        <a href='https://twitter.com/intent/tweet?text=<%= ERB::Util.u(tw_q) %><%= ERB::Util.u(" \#{tw_tag}") %><%= ERB::Util.u(" \#{share_url}") %>'>X</a>
-        <a href="https://www.linkedin.com/shareArticle?mini=true&url=<%= ERB::Util.u(share_url) %>&title=<%= ERB::Util.u(title) %>&summary=<%= ERB::Util.u(desc) %>&source=<%= ERB::Util.u(comm) %>">LI</a>
-        <a href="https://www.facebook.com/sharer.php?u=<%= ERB::Util.u(share_url) %>">FB</a>
-        <a href="https://s2f.kytta.dev/?text=<%= ERB::Util.u(share_url) %>">Mastodon</a>
-      </div></div>
-    ERB
-    actions_legacy = lambda do
-      rcs = reaction_cats
-      tw_q = actions_dyn[8]
-      tw_tag = actions_dyn[9]
-      share_url = actions_dyn[4]
-      title = actions_dyn[5]
-      desc = actions_dyn[6]
-      comm = actions_dyn[7]
-      actions_erb.result(binding)
-    end
-    actions_native = -> { ForemNative.ssr_render_article_actions(actions_static, reaction_cats, actions_dyn) }
+    controller = StoriesController.new
+    controller.request = ActionDispatch::TestRequest.create
+    controller.response = ActionDispatch::TestResponse.new
+    view = controller.view_context
+    view.define_singleton_method(:user_signed_in?) { false }
+    view.define_singleton_method(:internal_navigation?) { false }
+    view.define_singleton_method(:embedded_view?) { false }
+    view.define_singleton_method(:current_page?) { |*_args| false }
+    view.define_singleton_method(:view_class) { "stories stories-show articletag-rust" }
+    view.define_singleton_method(:current_page) { "stories-show" }
+    view.define_singleton_method(:controller_name) { "stories" }
+    view.define_singleton_method(:is_root_subforem?) { false }
+    view.define_singleton_method(:preload_links_header) { false }
+    view.define_singleton_method(:feature_flag_enabled?) { |_flag| false }
+    view.define_singleton_method(:i18n_translations_data_attribute) { "{&quot;en&quot;:{}}".html_safe }
+    view.define_singleton_method(:enabled_global_feature_flags) { "community_favorites" }
+    view.define_singleton_method(:social_authentication_links_for) { |_user| [] }
+    view.define_singleton_method(:any_hidden_negative_comments?) { |_art| false }
+    view.define_singleton_method(:has_vid?) { |_art| false }
+    view.define_singleton_method(:comment_cue_enabled?) { |_art| false }
+    view.define_singleton_method(:structured_data_json) { |_data| "{}" }
 
-    # 4. User Profile Header + Sidebar SSR (`users/show` + `users/_sidebar`)
-    u_static = [
-      "Follow", "<svg/>", "Admin", "<svg/>", "<svg/>", "Joined on __FOREM_DATE__",
-      "<svg/>", "<svg/>", "%b %-e", "%b %-e, %Y", en_months, "<svg/>"
-    ]
-    u_dyn = [
-      42, "alice", "Alice Dev", false, false, true, "#3b49df", "/alice-320.png",
-      '{"id":42,"className":"User"}', "", "", "", "", "https://dev.to/alice", "/alice.json",
-      "", "", "Building high-performance Forem internals in Rust & Ruby", "New York, NY",
-      1_704_067_200, 0, false, "", "https://alice.dev", 8, "View all 8 badges", "More info about @alice"
-    ]
-    u_fields = ["Work", "Principal Engineer at Forem", "Education", "B.S. Computer Science"]
-    u_badges = (1..8).flat_map do |i|
-      [i, "Badge #{i}", "Earned badge #{i}", "/badge-#{i}.png", i == 1 ? 2 : 1, "Alice earned 2"]
+    layout_footer = "<footer>Footer</footer>".html_safe
+    layout_msb = "<aside id=\"msb\"></aside>".html_safe
+    view.define_singleton_method(:render) do |*args, &blk|
+      case args.first
+      when "layouts/main_side_bar" then layout_msb
+      when "layouts/footer" then layout_footer
+      when "layouts/signup_modal" then "".html_safe
+      else super(*args, &blk)
+      end
     end
-    u_erb = ERB.new(<<~ERB)
-      <style>:root { --profile-brand-color: <%= ForemNative.color_brightness(bg, 0.88, only_values: false) %>; }</style>
-      <div class="brand-bg"><header class="profile-header">
-        <img src="<%= ERB::Util.h(img) %>" alt="<%= ERB::Util.h(name) %> profile picture">
-        <h1><%= ERB::Util.h(name) %></h1><p><%= ERB::Util.h(bio) %></p>
-        <% fields.each_slice(2) do |k, v| %>
-          <div class="crayons-definition"><strong><%= ForemNative.sanitized_sidebar(k) %></strong><p><%= ForemNative.sanitized_sidebar(v) %></p></div>
-        <% end %>
-        <div class="js-profile-badges">
-          <% badges.each_slice(6) do |bid, bt, bd, bimg, cnt, ind| %>
-            <div title="<%= ERB::Util.h(bt) %>"><img src="<%= ERB::Util.h(bimg) %>" alt="<%= ERB::Util.h(bt) %>">
-            <% if cnt > 1 %><div title="<%= ERB::Util.h(ind) %>"><%= cnt %></div><% end %></div>
-            <template id="badge-<%= bid %>"><h4><%= ERB::Util.h(bt) %></h4><p><%= ERB::Util.h(bd) %></p></template>
-          <% end %>
-        </div>
-      </header></div>
-    ERB
-    u_legacy = lambda do
-      bg = u_dyn[6]
-      img = u_dyn[7]
-      name = u_dyn[2]
-      bio = u_dyn[17]
-      fields = u_fields
-      badges = u_badges
-      u_erb.result(binding)
-    end
-    u_native = -> { ForemNative.ssr_render_user_profile_header(u_static, u_dyn, [], u_fields, u_badges) }
 
-    [
-      ["SSR Billboard (shared/_billboard)", bb_legacy, bb_native],
-      ["SSR Application Layout (layouts/application)", layout_legacy, layout_native],
+    # 1. Billboard (`shared/_billboard` + `shared/_billboard_header`)
+    org = Organization.new(id: 9, name: "Forem Team", slug: "forem")
+    org.define_singleton_method(:profile_image_url_for) { |length: 64| "https://media2.dev.to/org-#{length}.png" }
+    org.define_singleton_method(:path) { "/forem" }
+
+    billboard = Billboard.new(
+      id: 42,
+      placement_area: "sidebar_left",
+      template: "authorship_box",
+      color: "#3b49df",
+      type_of: "community",
+      organization_id: 9,
+      processed_html: "<div class=\"bb-inner\"><p>Build fast web apps with Forem &amp; Rust!</p></div>",
+    )
+    billboard.association(:organization).target = org
+    billboard.define_singleton_method(:processed_html_final) { processed_html }
+    billboard.define_singleton_method(:minimized_processed_html) { nil }
+
+    bb_tpl = compile_av.call(
+      fixture_dir.join("shared_billboard.erb.txt").read,
+      "legacy_shared_billboard",
+      %i[billboard data_context_type hidden_by_default viewer_country anonymous_tracking_allowed],
+    )
+    bb_locals = {
+      billboard: billboard,
+      data_context_type: "home",
+      hidden_by_default: false,
+      viewer_country: "US",
+      anonymous_tracking_allowed: true
+    }
+    bb_legacy = -> { bb_tpl.render(view, bb_locals).to_s }
+    bb_native = lambda do
+      view.render_native_billboard(
+        billboard,
+        data_context_type: "home",
+        hidden_by_default: false,
+        viewer_country: "US",
+        anonymous_tracking_allowed: true,
+      ).to_s
+    end
+
+    # 2. Application Layout (`layouts/application` + `_styles` + `_top_bar` + `_logo` + `_hamburger`)
+    # rubocop:disable Rails/OutputSafety
+    layout_body = "<main id=\"main-content\">#{'<p>Article body paragraph.</p>' * 20}</main>".html_safe
+    # rubocop:enable Rails/OutputSafety
+    layout_meta = "<link rel=\"canonical\" href=\"https://dev.to/alice/macro-rust-ssr-101\" />".html_safe
+    layout_src = fixture_dir.join("layouts_application.erb.txt").read
+      .gsub(/<% cache\("main-side-bar-.*?do %>/m, "<% if true %>")
+      .gsub(/<% memory_first_fragment_cache\("footer-and-signup-modal-.*?do %>/m, "<% if true %>")
+    layout_tpl = compile_av.call(layout_src, "legacy_application_layout")
+    layout_yield = lambda do |slot = nil|
+      case slot
+      when :title then "Macro Rust SSR Architecture - DEV Community".html_safe
+      when :page_meta then layout_meta
+      when :audio then "".html_safe
+      else layout_body
+      end
+    end
+    msb_html = Subforem.cached_discoverable_ids.any? ? layout_msb : ""
+    layout_legacy = -> { layout_tpl.render(view, {}, &layout_yield).to_s }
+    layout_native = lambda do
+      view.render_native_application_layout(
+        title_html: "Macro Rust SSR Architecture - DEV Community",
+        page_meta_html: layout_meta,
+        audio_html: "",
+        body_content_html: layout_body,
+        main_side_bar_html: msb_html,
+        nav_menu_html: "",
+        footer_and_signup_modal_html: "#{layout_footer}\n<div id=\"cookie-consent\"></div>",
+        subforem_selection_modal_html: "",
+      ).to_s
+    end
+
+    # 3 & 4. Article Actions + Full Article Show (`articles/_actions` & `articles/show`)
+    author = User.new(
+      id: 7,
+      name: "Alice Dev",
+      username: "alice",
+      twitter_username: "alicedev",
+      created_at: Time.utc(2024, 1, 1),
+    )
+    author.define_singleton_method(:profile_image_url_for) { |length: 90| "https://media2.dev.to/alice-#{length}.png" }
+    author.define_singleton_method(:path) { "/alice" }
+    author.define_singleton_method(:spam?) { false }
+    author.define_singleton_method(:trusted?) { true }
+    author.define_singleton_method(:cached_role_names) { [] }
+    author.define_singleton_method(:tag_line) { "Building Forem in Rust & Ruby" }
+    author.define_singleton_method(:badge_achievements_count) { 8 }
+    author.association(:setting).target = Users::Setting.new(brand_color1: "#3b49df", display_email_on_profile: false)
+    author.association(:profile).target = Profile.new(
+      user: author,
+      location: "New York, NY",
+      website_url: "https://alice.dev",
+      summary: "Building Forem in Rust & Ruby",
+    )
+    author_profile = author.profile.decorate
+    author_profile.define_singleton_method(:ui_attributes_for) do |area:|
+      area == :header ? { "work" => "Principal Engineer at Forem", "education" => "B.S. Computer Science" } : {}
+    end
+
+    article = Article.new(
+      id: 101,
+      user_id: 7,
+      title: "Macro Rust SSR Architecture in Forem",
+      slug: "macro-rust-ssr-101",
+      path: "/alice/macro-rust-ssr-101",
+      description: "How we unified hot Rails ERB templates in pure Rust.",
+      cached_tag_list: "rust, ruby, performance",
+      published: true,
+      published_at: Time.utc(2026, 11, 10, 15, 0, 0),
+      type_of: "full_post",
+      show_comments: true,
+      public_reactions_count: 14,
+      comments_count: 24,
+      body_markdown: "Hello world\n\n" * 40,
+      processed_html: "<p>Hello world paragraph with <strong>bold</strong> and <code>code</code>.</p>\n" * 15,
+      cached_user_name: "Alice Dev",
+      cached_user_username: "alice",
+    )
+    article.association(:user).target = author
+    dec_article = article.decorate
+    dec_article.define_singleton_method(:article_notices_count) { 0 }
+    dec_article.define_singleton_method(:cached_user) { author }
+    dec_article.define_singleton_method(:processed_canonical_url) { "https://dev.to/alice/macro-rust-ssr-101" }
+    dec_article.define_singleton_method(:description_and_tags) { description }
+    dec_article.define_singleton_method(:title_for_metadata) { title }
+    dec_article.define_singleton_method(:skip_indexing?) { false }
+    dec_article.define_singleton_method(:has_recent_comment_activity?) { false }
+    dec_article.define_singleton_method(:ai_disclosed?) { false }
+    dec_article.define_singleton_method(:co_author_ids) { [] }
+    dec_article.define_singleton_method(:cached_tag_list_array) { %w[rust ruby performance] }
+    dec_article.define_singleton_method(:username) { "alice" }
+    dec_article.define_singleton_method(:main_image) { "https://media2.dev.to/cover.png" }
+    dec_article.define_singleton_method(:main_image_height) { 420 }
+    dec_article.define_singleton_method(:video) { nil }
+    dec_article.define_singleton_method(:video_state) { nil }
+    dec_article.define_singleton_method(:language) { "en" }
+    dec_article.define_singleton_method(:crossposted_at) { nil }
+    dec_article.define_singleton_method(:edited_at) { nil }
+    dec_article.define_singleton_method(:scheduled?) { false }
+    dec_article.define_singleton_method(:current_state_path) { "/alice/macro-rust-ssr-101" }
+    dec_article.define_singleton_method(:comment_template) { nil }
+    dec_article.define_singleton_method(:any_comments_hidden) { false }
+    dec_article.define_singleton_method(:collection) { nil }
+    dec_article.define_singleton_method(:canonical_url) { "https://dev.to/alice/macro-rust-ssr-101" }
+
+    view.instance_variable_set(:@article, dec_article)
+    view.instance_variable_set(:@user, author)
+    view.instance_variable_set(:@user_is_spam, false)
+    view.instance_variable_set(:@organization, nil)
+    view.instance_variable_set(:@story_show, true)
+    view.instance_variable_set(:@comments_count, 24)
+    view.instance_variable_set(:@comments_order, "top")
+    view.instance_variable_set(:@comment, Comment.new)
+    view.instance_variable_set(:@comments_to_show_count, 10)
+    view.instance_variable_set(:@profile, author_profile)
+    view.instance_variable_set(:@article_json_ld, {})
+    view.instance_variable_set(:@context_note, nil)
+    view.instance_variable_set(:@discussion_lock, nil)
+    view.instance_variable_set(:@body_notices, [])
+    view.instance_variable_set(:@discussion_notices, [])
+    view.instance_variable_set(:@collection_articles, [])
+    view.instance_variable_set(:@pinned_article_id, nil)
+    preloaded_colors = view.__send__(:preloaded_tag_colors)
+    %w[rust ruby performance].each { |t| preloaded_colors[t] = { background: "#dea584", color: "#000000" } }
+
+    actions_tpl = compile_av.call(
+      fixture_dir.join("articles_actions.erb.txt").read,
+      "legacy_articles_actions",
+      %i[article comments_count],
+    )
+    actions_legacy = -> { actions_tpl.render(view, { article: dec_article, comments_count: 24 }).to_s }
+    actions_native = -> { view.render_native_article_actions(dec_article, comments_count: 24).to_s }
+
+    # rubocop:disable Rails/OutputSafety
+    sticky_card_html = "<div class=\"crayons-card crayons-card--secondary\">" \
+                       "<header class=\"crayons-card__header\"><h3>More</h3></header></div>".html_safe
+    # rubocop:enable Rails/OutputSafety
+    sticky_src = fixture_dir.join("articles_sticky_nav.erb.txt").read
+      .sub(%r{<% cache\("article-sticky-nav-articles-.*^  <% end %>\n</div>}m,
+           "<%= sticky_nav_articles_html %>\n</div>")
+    sticky_tpl = compile_av.call(sticky_src, "legacy_sticky_nav", %i[sticky_nav_articles_html])
+    article_show_src = fixture_dir.join("articles_show.erb.txt").read
+      .sub(/\A.*?<% unless @article\.type_of == "fullscreen_embed" %>/m, "")
+      .sub(%r{<% else %>\s*<%= render "articles/fullscreen_embed" %>\s*<% end %>\s*\z}m, "")
+      .gsub(%r{<%= render "articles/actions"[^%]*%>}, "<%= legacy_actions_html %>")
+      .gsub(%r{<%= render "articles/sticky_nav"[^%]*%>}, "<%= legacy_sticky_html %>")
+    article_show_tpl = compile_av.call(
+      article_show_src,
+      "legacy_article_show",
+      %i[legacy_actions_html legacy_sticky_html],
+    )
+    article_show_legacy = lambda do
+      article_show_tpl.render(
+        view,
+        {
+          legacy_actions_html: actions_tpl.render(view, { article: dec_article, comments_count: 24 }),
+          legacy_sticky_html: sticky_tpl.render(view, { sticky_nav_articles_html: sticky_card_html })
+        },
+      ).to_s
+    end
+    article_show_native = lambda do
+      view.render_native_article_show(
+        body_notices: [],
+        discussion_notices: [],
+        comment_trees_html: "",
+        sticky_nav_articles_html: sticky_card_html,
+        bottom_content_mode: 2,
+        bottom_content_html: "",
+        moderation_modals_html: "",
+        hide_comments_modal_html: "",
+      ).to_s
+    end
+
+    # 5. User Profile Header + Metadata + 8 Badges (`users/show`)
+    badges = (1..8).each_with_object({}) do |i, acc|
+      b = Badge.new(id: i, title: "Badge #{i}", description: "Earned badge #{i}",
+                    badge_image: "https://media2.dev.to/b#{i}.png")
+      b.define_singleton_method(:badge_image_url) { "https://media2.dev.to/b#{i}.png" }
+      ba = BadgeAchievement.new(id: i, badge: b, user: author)
+      acc[b] = i == 1 ? [ba, ba] : [ba]
+    end
+    view.instance_variable_set(:@grouped_badges, badges)
+    user_header_tpl = compile_av.call(fixture_dir.join("users_show_header.erb.txt").read, "legacy_user_header")
+    u_legacy = -> { user_header_tpl.render(view, {}).to_s }
+    u_native = -> { view.render_native_user_profile_header(author, author_profile, grouped_badges: badges).to_s }
+
+    workloads = [
+      ["SSR Billboard (shared/_billboard + _billboard_header)", bb_legacy, bb_native],
+      ["SSR Application Layout (layouts/application shell)", layout_legacy, layout_native],
       ["SSR Article Actions (articles/_actions)", actions_legacy, actions_native],
-      ["SSR User Profile Header (users/show)", u_legacy, u_native],
-    ].each do |label, legacy_fn, native_fn|
+      ["SSR Full Article Show (articles/show end-to-end)", article_show_legacy, article_show_native],
+      ["SSR User Profile Header + 8 Badges (users/show)", u_legacy, u_native],
+    ]
+
+    # Verify DOM parity & byte sizes right before benchmarking each workload
+    fixed_time = Time.utc(2026, 12, 15, 12, 0, 0)
+    workloads.each do |label, legacy_fn, native_fn|
+      orig_time_current = Time.method(:current)
+      begin
+        Time.define_singleton_method(:current) { fixed_time }
+        legacy_html = legacy_fn.call
+        native_html = native_fn.call
+      ensure
+        Time.define_singleton_method(:current, &orig_time_current)
+      end
+      matched = normalize_dom.call(legacy_html) == normalize_dom.call(native_html)
+      puts "\n=== #{label} (50 calls) ==="
+      puts "Parity check: legacy=#{legacy_html.bytesize} B, native=#{native_html.bytesize} B, dom_match=#{matched}"
+      raise "DOM parity mismatch for #{label}!" unless matched
+
       ruby_mem = MemoryProfiler.report { 50.times { legacy_fn.call } }
       rust_mem = MemoryProfiler.report { 50.times { native_fn.call } }
-      puts "\n=== #{label} (50 calls) ==="
-      puts "Ruby ERB: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
-           "vs Rust SSR: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
+      puts "Compiled AV ERB: #{ruby_mem.total_allocated} objs (#{ruby_mem.total_allocated_memsize} B) " \
+           "vs ForemSsrHelper + Rust: #{rust_mem.total_allocated} objs (#{rust_mem.total_allocated_memsize} B)"
       Benchmark.ips do |x|
         x.config(time: 2, warmup: 1)
-        x.report("Ruby ERB (#{label})") { legacy_fn.call }
-        x.report("Rust SSR (#{label})") { native_fn.call }
+        x.report("Compiled AV ERB (#{label})") { legacy_fn.call }
+        x.report("ForemSsrHelper + Rust (#{label})") { native_fn.call }
         x.compare!
       end
+    end
+  ensure
+    Rails.cache = orig_cache if defined?(orig_cache) && orig_cache
+    Flipper.memoize = orig_memoize if defined?(orig_memoize)
+    if defined?(orig_randomness) && orig_randomness
+      InlineSvg::IdGenerator::Randomness.define_singleton_method(:call, &orig_randomness)
     end
   end
 end

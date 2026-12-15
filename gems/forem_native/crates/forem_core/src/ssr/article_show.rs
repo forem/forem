@@ -16,7 +16,7 @@ use crate::ssr::writer::{
     push_html_escaped, push_i64, push_local_date, push_profile_card_content, push_template_replace,
     push_template_replace_two, push_url_encoded, push_usize, ProfileCardInput,
 };
-use crate::story_card::push_tag_link;
+use crate::story_card::push_tag_link_with_prefix;
 
 pub const DATE_PLACEHOLDER: &str = "__FOREM_DATE__";
 pub const ORG_PLACEHOLDER: &str = "__FOREM_ORG__";
@@ -701,6 +701,7 @@ pub struct ArticleShowInput<'a> {
     // Author & Organization header
     pub author_id: i64,
     pub author_cached_name: &'a str,
+    pub article_owner_username: &'a str,
     pub author_username: &'a str,
     pub author_name: &'a str,
     pub author_profile_image_50: &'a str,
@@ -740,6 +741,7 @@ pub struct ArticleShowInput<'a> {
     pub abbr_months: &'a [&'a str; 12],
 
     // Tags (full_post)
+    pub tag_path_prefix: &'a str,
     pub tag_pills: Vec<ArticleTagPill<'a>>,
 
     // Series / Collection, Context Note, Body Notices, Article Body
@@ -761,6 +763,7 @@ pub struct ArticleShowInput<'a> {
     pub bb_post_fixed_bottom_url: Option<&'a str>,
 
     // Comments area
+    pub comments_action: &'a str,
     pub discussion_notices: Vec<ArticleNoticeItem<'a>>,
     pub comments_count: i64,
     pub comments_to_show_count: Option<i64>,
@@ -934,7 +937,7 @@ pub fn render_article_show(input: &ArticleShowInput<'_>) -> String {
     out.push_str("\"\n          data-author-name=\"");
     push_html_escaped(&mut out, input.author_cached_name);
     out.push_str("\"\n          data-author-username=\"");
-    push_html_escaped(&mut out, input.author_username);
+    push_html_escaped(&mut out, input.article_owner_username);
     out.push_str("\"\n          data-co-author-ids=\"");
     push_html_escaped(&mut out, input.co_author_ids_csv);
     out.push_str("\"\n          data-path=\"");
@@ -1203,7 +1206,7 @@ pub fn render_article_show(input: &ArticleShowInput<'_>) -> String {
         out.push_str("                  <div class=\"spec__tags flex flex-wrap\">\n");
         for pill in &input.tag_pills {
             out.push_str("                      ");
-            if push_tag_link(
+            if push_tag_link_with_prefix(
                 &mut out,
                 pill.name,
                 pill.name,
@@ -1212,12 +1215,21 @@ pub fn render_article_show(input: &ArticleShowInput<'_>) -> String {
                 false,
                 "",
                 "",
+                input.tag_path_prefix,
             )
             .is_none()
             {
                 // Fallback neutral tag pill when bg_color_hex is non-standard
-                let _ = push_tag_link(
-                    &mut out, pill.name, pill.name, "#d6d9e0", false, false, "", "",
+                let _ = push_tag_link_with_prefix(
+                    &mut out,
+                    pill.name,
+                    pill.name,
+                    "#d6d9e0",
+                    false,
+                    false,
+                    "",
+                    "",
+                    input.tag_path_prefix,
                 );
             }
             out.push('\n');
@@ -1753,7 +1765,9 @@ fn push_new_comment_form(out: &mut String, input: &ArticleShowInput<'_>) {
         out.push_str("\">");
     }
 
-    out.push_str("<form class=\"comment-form print-hidden\" id=\"new_comment\" action=\"/comments\" accept-charset=\"UTF-8\" method=\"post\">\n");
+    out.push_str("<form class=\"comment-form print-hidden\" id=\"new_comment\" action=\"");
+    push_html_escaped(out, input.comments_action);
+    out.push_str("\" accept-charset=\"UTF-8\" method=\"post\">\n");
     if input.comment_form_has_template_preamble {
         out.push_str("    <div class=\"article-comment-form-preamble\">\n      ");
         push_html_escaped(out, input.comment_form_template_preamble);
@@ -2081,5 +2095,248 @@ mod tests {
         assert!(out.contains(
             "<time datetime=\"2024-01-01T00:00:00Z\" data-localized=\"true\">Jan 1 &#39;24</time>"
         ));
+    }
+
+    #[test]
+    fn render_article_show_respects_mounted_routes_and_org_owner_username() {
+        let html = render_article_show(&ArticleShowInput {
+            user_signed_in: false,
+            internal_navigation: false,
+            warm_only: false,
+            current_year: 2026,
+            current_time_str: "2026-12-15 12:00:00 UTC",
+            id: 42,
+            slug: "org-post",
+            type_of: "full_post",
+            path: "/acmeorg/org-post",
+            title: "Org Post",
+            display_title: "Org Post",
+            display_title_is_raw_html: false,
+            title_preamble: None,
+            cached_tag_list: "rust",
+            cached_tag_list_csv: "rust",
+            co_author_ids_csv: "",
+            published: true,
+            scheduled: false,
+            current_state_published: true,
+            unpublished_subtitle: "",
+            unpublished_text: "",
+            unpublished_edit: "",
+            video_progressing: false,
+            label_video_progressing: "",
+            language: Some("en"),
+            pin_path: "/subpath/stories/feed/pinned_article",
+            pinned_article_id: None,
+            public_reactions_count: 5,
+            long_markdown: false,
+            show_comments: true,
+            has_recent_comment_activity: false,
+            any_comments_hidden: false,
+            hidden_negative_comments: false,
+            include_bsky_preload: false,
+            article_animations_script_html: "",
+            top_packs_script_html: "",
+            comment_cue_script_html: "",
+            json_ld_raw: None,
+            canonical_url: "https://dev.to/acmeorg/org-post",
+            description_and_tags: "Desc",
+            meta_keywords_article_setting: "",
+            actions: ArticleActionsInput {
+                published: true,
+                user_signed_in: false,
+                can_admin_spam: false,
+                article_path: "/acmeorg/org-post",
+                share_url: "https://dev.to/acmeorg/org-post",
+                article_title: "Org Post",
+                article_description: "Desc",
+                community_name: "DEV",
+                twitter_share_query: "",
+                twitter_hashtag: "",
+                comments_count: 0,
+                favorite_article_html: "",
+                favorite_dropdown_html: "",
+                reaction_categories: vec![],
+                heart_plus_icon_html: "",
+                heart_plus_active_img_html: "",
+                comment_icon_html: "",
+                save_icon_html: "",
+                save_filled_icon_html: "",
+                boost_icon_html: "",
+                overflow_icon_html: "",
+                copy_icon_html: "",
+                label_drawer_button: "",
+                label_jump_comments_aria: "",
+                label_jump_comments: "",
+                label_reading_list_title: "",
+                label_reading_list_aria: "",
+                label_boost: "",
+                label_more_aria: "",
+                label_copy_button: "",
+                label_copy_text: "",
+                label_share_twitter: "",
+                label_share_linkedin: "",
+                label_share_facebook: "",
+                label_share_mastodon: "",
+                label_share_link: "",
+                label_share_report: "",
+            },
+            label_actions_aria: "Article actions",
+            header_media: ArticleHeaderMedia::None,
+            author_id: 7,
+            author_cached_name: "Alice",
+            article_owner_username: "acmeorg",
+            author_username: "alice",
+            author_name: "Alice",
+            author_profile_image_50: "/alice.png",
+            author_is_spam: false,
+            author_subscription_icon_html: "",
+            author_community_leader_icon_html: "",
+            org_name: Some("Acme Org"),
+            org_path: Some("/acmeorg"),
+            org_profile_image_50: Some("/acme.png"),
+            for_org_template: "for __FOREM_ORG__",
+            published_timestamp_sec: Some(1_765_800_000),
+            published_timestamp_offset: 0,
+            published_display_year: 2026,
+            published_state_template: "Posted on __FOREM_DATE__",
+            co_authors_html: None,
+            edited_at_sec: None,
+            edited_at_offset: 0,
+            edited_year: 2026,
+            edited_template: "",
+            crosspost_host: None,
+            crosspost_url: None,
+            crosspost_on_sec: None,
+            crosspost_on_offset: 0,
+            crosspost_on_year: 2026,
+            crosspost_text_template: "",
+            crosspost_on_template: "",
+            ai_disclosed: false,
+            ai_disclosure_description: "",
+            ai_disclosure_label: "",
+            robot_icon_html: "",
+            fmt_short: "%b %-d",
+            fmt_short_with_year: "%b %-d, %Y",
+            abbr_months: &EN_MONTHS,
+            tag_path_prefix: "/subpath/t/",
+            tag_pills: vec![ArticleTagPill {
+                name: "rust",
+                bg_color_hex: "#dea584",
+            }],
+            collection: None,
+            context_note_html: None,
+            body_notices: vec![],
+            article_body_html: "<p>Hello</p>",
+            comment_cue_enabled: false,
+            comment_cue_message: "",
+            comment_cue_close_label: "",
+            bb_body_bottom_url: None,
+            bb_body_bottom_secondary_url: None,
+            bb_post_comments_url: None,
+            bb_post_comments_secondary_url: None,
+            bb_post_sidebar_url: None,
+            bb_post_sidebar_secondary_url: None,
+            bb_post_fixed_bottom_url: None,
+            comments_action: "/subpath/comments",
+            discussion_notices: vec![],
+            comments_count: 0,
+            comments_to_show_count: None,
+            comments_order: "top",
+            comments_subtitle_template: "Comments",
+            comments_num_text: "0",
+            comments_sort_button_aria: "Sort",
+            comments_sort_expand_svg_html: "",
+            comments_sort_heading: "Sort",
+            comments_sort_checkmark_svg_html: "",
+            comments_sort_top_title: "Top",
+            comments_sort_top_desc: "",
+            comments_sort_latest_title: "Latest",
+            comments_sort_latest_desc: "",
+            comments_sort_oldest_title: "Oldest",
+            comments_sort_oldest_desc: "",
+            comments_subscribe_label: "Subscribe",
+            discussion_locked: false,
+            discussion_locked_text: "",
+            discussion_lock_reason: None,
+            comment_form_override_html: None,
+            comment_form_signed_in_scripts_html: "",
+            comment_form_has_template_preamble: false,
+            comment_form_template_preamble: "",
+            comment_form_avatar_src: "/logo.png",
+            comment_form_placeholder: "Add to discussion",
+            comment_form_aria_label: "Add to discussion",
+            comment_form_body_markdown: "",
+            comment_form_tpl_personal: "",
+            comment_form_tpl_moderator: "",
+            comment_form_tpl_settings_path: "/subpath/settings/response-templates",
+            comment_form_tpl_create_subtitle: "",
+            comment_form_tpl_create_desc: "",
+            comment_form_submit: "Submit",
+            comment_form_preview: "Preview",
+            comment_form_cancel: "Cancel",
+            comment_form_cancel_path: "",
+            comment_form_admin_only_policy_classes: None,
+            comment_trees_html: "",
+            hide_comments_modal_html: "",
+            view_full_comments_label: "",
+            visible_signed_in_template: "",
+            visible_signed_in_link_text: "",
+            hidden_comments_template: "",
+            hidden_comments_info_text: "",
+            conduct_aria_label: "",
+            conduct_code_label: "",
+            conduct_report_label: "",
+            bottom_content_mode: BottomContentMode::Skipped,
+            bottom_content_html: "",
+            label_right_nav_aria: "Author",
+            actor_brand_bg: "#000000",
+            actor_brand_text: "#ffffff",
+            profile_card: ProfileCardInput {
+                is_user: false,
+                is_organization: true,
+                path: "/acmeorg",
+                profile_image_90: "/acme.png",
+                name: "Acme Org",
+                subscription_icon_html: "",
+                community_leader_icon_html: "",
+                follow_button_text: "Follow",
+                follow_data_info_json: "{}",
+                follow_aria_label: "Follow Acme",
+                tag_line: None,
+                summary_fallback: "",
+                show_email: false,
+                email: "",
+                location: None,
+                header_fields: vec![],
+                created_at_sec: None,
+                created_at_offset: 0,
+                org_cta_sanitized_html: None,
+                org_cta_button_text: None,
+                org_cta_button_url: None,
+                label_email: "",
+                label_location: "",
+                label_joined: "",
+                fmt_short: "%b %-d",
+                fmt_short_with_year: "%b %-d, %Y",
+                abbr_months: &EN_MONTHS,
+            },
+            sticky_nav_articles_html: "",
+            moderation_modals_html: "",
+            extra_inline_scripts: vec![],
+            bottom_packs_script_html: "",
+            has_vid: false,
+            quickie_placeholder: "",
+            quickie_aria_label: "",
+            quickie_submit_label: "",
+            quickie_liquid_html: None,
+            quickie_body_url: None,
+            quickie_subforems: vec![],
+        });
+
+        assert!(html.contains("data-author-username=\"acmeorg\""));
+        assert!(html.contains("href=\"/alice\" class=\"crayons-link fw-bold\">Alice</a>"));
+        assert!(html.contains("href=\"/subpath/t/rust\""));
+        assert!(html.contains("action=\"/subpath/comments\""));
+        assert!(html.contains("data-pin-path=\"/subpath/stories/feed/pinned_article\""));
     }
 }

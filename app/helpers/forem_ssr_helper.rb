@@ -10,6 +10,8 @@
 #
 # rubocop:disable Metrics/BlockLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Rails/HelperInstanceVariable, Rails/OutputSafety
 module ForemSsrHelper
+  class RenderError < StandardError; end
+
   SVG_AND_I18N_CACHE = Concurrent::Map.new
   USER_CONFIG_CACHE = Concurrent::Map.new
   MAX_SSR_CACHE_ENTRIES = 64
@@ -40,7 +42,10 @@ module ForemSsrHelper
                  billboard_body_html(billboard, min_processed).to_s
                end
 
-    load_org = billboard.organization_id? &&
+    embedded_placement = Billboard::EMBEDDED_PLACEMENTS.include?(billboard.placement_area)
+    load_org = !embedded_placement &&
+      billboard.template != "plain" &&
+      billboard.organization_id? &&
       billboard.custom_display_label.blank? &&
       (billboard.type_of == "community" || billboard.type_of == "external")
     org = load_org ? billboard.organization : nil
@@ -50,9 +55,9 @@ module ForemSsrHelper
 
     static_ctx = ssr_billboard_static_context(has_survey: processed_html_final.include?("ltag-survey"))
     input = [
-      billboard.id.to_i,
+      billboard.id&.to_i,
       billboard.placement_area.to_s,
-      Billboard::EMBEDDED_PLACEMENTS.include?(billboard.placement_area),
+      embedded_placement,
       billboard.template.to_s,
       billboard.color&.to_s,
       billboard.type_of.to_s,
@@ -76,7 +81,7 @@ module ForemSsrHelper
       min_body,
     ]
 
-    ForemNative.ssr_render_billboard(static_ctx, input)&.html_safe
+    ssr_call_required!(:ssr_render_billboard, static_ctx, input)
   end
 
   # Renders `app/views/layouts/application.html.erb` and its shell partials.
@@ -103,7 +108,11 @@ module ForemSsrHelper
                        end
 
     darker_color = if !internal_nav && !embedded && signed_in
-                     current_user.decorate.darker_color.to_s
+                     if RequestStore.store[:edge_caching_in_place]
+                       Settings::UserExperience.primary_brand_color_hex.to_s
+                     else
+                       current_user.decorate.darker_color.to_s
+                     end
                    else
                      ""
                    end
@@ -180,7 +189,7 @@ module ForemSsrHelper
       default_url_comp,
     ]
 
-    ForemNative.ssr_render_application_layout(static_ctx, req)&.html_safe
+    ssr_call_required!(:ssr_render_application_layout, static_ctx, req)
   end
 
   # Renders `content_for :page_meta` for `app/views/articles/show.html.erb`.
@@ -203,7 +212,7 @@ module ForemSsrHelper
       published ? article_social_image_url(article).to_s : "",
       article.skip_indexing?,
     ]
-    ForemNative.ssr_render_article_page_meta(args)&.html_safe
+    ssr_call_required!(:ssr_render_article_page_meta, args)
   end
 
   # Renders `app/views/articles/_actions.html.erb`.
@@ -247,7 +256,7 @@ module ForemSsrHelper
       fav_dropdown_html,
     ]
 
-    ForemNative.ssr_render_article_actions(static_ctx, reaction_cats, dyn)&.html_safe
+    ssr_call_required!(:ssr_render_article_actions, static_ctx, reaction_cats, dyn)
   end
 
   # Renders the cached More-from / Trending card inside `app/views/articles/_sticky_nav.html.erb`.
@@ -285,7 +294,7 @@ module ForemSsrHelper
         is_user ? "" : item.cached_user.profile_image_url_for(length: 90).to_s,
       )
     end
-    ForemNative.ssr_render_article_sticky_nav_articles(meta, items_flat)&.html_safe
+    ssr_call_required!(:ssr_render_article_sticky_nav_articles, meta, items_flat)
   end
 
   # Renders the entire non-fullscreen `app/views/articles/show.html.erb` view.
@@ -570,9 +579,11 @@ module ForemSsrHelper
       has_vid?(article), # 108
       quickie_liquid_html&.to_s,                                                     # 109
       quickie_body_url,                                                              # 110
+      article.username.to_s,                                                         # 111
     ]
 
-    ForemNative.ssr_render_article_show(
+    ssr_call_required!(
+      :ssr_render_article_show,
       ssr_article_actions_static_context,
       ssr_article_show_static_context,
       ssr_reaction_categories_flat,
@@ -585,7 +596,7 @@ module ForemSsrHelper
       discussion_notices_flat,
       extra_scripts,
       quickie_subforems_flat,
-    )&.html_safe
+    )
   end
 
   # Renders `content_for :page_meta` for `app/views/users/show.html.erb`.
@@ -607,7 +618,7 @@ module ForemSsrHelper
       has_stories ? t("views.stories.meta.rss", name: community_name).to_s : "",
       noindex ? true : false,
     ]
-    ForemNative.ssr_render_user_meta(args)&.html_safe
+    ssr_call_required!(:ssr_render_user_meta, args)
   end
 
   # Renders the cached `user-profile-header-area` block in `app/views/users/show.html.erb`.
@@ -641,6 +652,7 @@ module ForemSsrHelper
 
     badge_count = user.badge_achievements_count.to_i
     badges_flat = badge_count >= 7 ? ssr_pack_badges(user, grouped_badges) : []
+    website_url = user.profile&.website_url.presence&.to_s
 
     u_ca = user.created_at
     static_ctx = ssr_user_header_static_context
@@ -650,7 +662,7 @@ module ForemSsrHelper
       user.name.to_s,
       user_is_spam,
       signed_in,
-      user.trusted?,
+      website_url.present? && user.trusted?,
       smallest_hex,
       user.profile_image_url_for(length: 320).to_s,
       DataInfo.to_json(object: user).to_s,
@@ -672,17 +684,59 @@ module ForemSsrHelper
       u_ca ? u_ca.utc_offset : 0,
       user.setting.display_email_on_profile ? true : false,
       user.setting.display_email_on_profile ? user.email.to_s : "",
-      user.profile&.website_url.presence&.to_s,
+      website_url,
       badge_count,
       badge_count >= 7 ? t("views.badges.all", count: badge_count).to_s : "",
       t("views.users.more", user: user.username).to_s,
+      nil,
     ]
 
-    html = ForemNative.ssr_render_user_profile_header(static_ctx, dyn, social_links_flat, header_fields_flat,
-                                                      badges_flat)
+    html = ssr_call_with_utf8_retry(
+      :ssr_render_user_profile_header, static_ctx, dyn, social_links_flat, header_fields_flat, badges_flat
+    )
     return html.html_safe if html
 
     legacy_user_profile_header_with_loofah_metadata(static_ctx, dyn, social_links_flat, badges_flat)
+  end
+
+  # Returns the three fragment-cached user profile sidebar sections shared by
+  # `app/views/users/show.html.erb` and `app/views/users/_sidebar.html.erb`.
+  def render_native_user_sidebar_fragments(user, profile:, grouped_badges:, repositories:, comments_count:)
+    additional_html = capture do
+      cache(
+        "user-profile-sidebar-additional-#{user.id}-#{user.github_repos_updated_at}-" \
+        "#{user.badge_achievements_count}-#{user.organization_info_updated_at}",
+        expires_in: 2.days,
+      ) do
+        concat render_native_user_sidebar_additional(user, grouped_badges: grouped_badges, repositories: repositories)
+      end
+    end
+
+    profile_details_html = capture do
+      cache("user-profile-sidebar-profile-details-#{user.id}-#{user.profile_updated_at}", expires_in: 10.days) do
+        concat render_native_user_sidebar_profile_details(profile)
+      end
+    end
+
+    published_articles_count = user.articles_count.positive? ? user.articles.published.from_subforem.size : 0
+    last_article = user.last_article_at.respond_to?(:rfc3339) ? user.last_article_at.rfc3339 : user.last_article_at.to_s
+    last_comment = user.last_comment_at.respond_to?(:rfc3339) ? user.last_comment_at.rfc3339 : user.last_comment_at.to_s
+    stats_html = capture do
+      cache(
+        "user-profile-sidebar-stats-#{user.id}-#{last_article}-#{last_comment}-" \
+        "#{user.following_tags_count}-#{user.formatted_last_followed_at}-" \
+        "#{published_articles_count}-#{comments_count}",
+        expires_in: 10.days,
+      ) do
+        concat render_native_user_sidebar_stats(
+          user,
+          published_articles_count: published_articles_count,
+          comments_count: comments_count,
+        )
+      end
+    end
+
+    [additional_html, profile_details_html, stats_html]
   end
 
   # Renders the cached `user-profile-sidebar-additional` block in `app/views/users/_sidebar.html.erb`.
@@ -711,8 +765,7 @@ module ForemSsrHelper
     end
 
     static_ctx = ssr_user_sidebar_additional_static_context(badge_count: badge_count)
-    ForemNative.ssr_render_user_sidebar_additional(static_ctx, badge_count, badges_flat, orgs_flat,
-                                                   repos_flat)&.html_safe
+    ssr_call_required!(:ssr_render_user_sidebar_additional, static_ctx, badge_count, badges_flat, orgs_flat, repos_flat)
   end
 
   # Renders the cached `user-profile-sidebar-profile-details` block.
@@ -724,7 +777,7 @@ module ForemSsrHelper
         value.to_s,
       )
     end
-    html = ForemNative.ssr_render_user_sidebar_profile_details(fields_flat)
+    html = ssr_call_with_utf8_retry(:ssr_render_user_sidebar_profile_details, fields_flat)
     return html.html_safe if html
 
     legacy_user_sidebar_profile_details(fields_flat)
@@ -742,7 +795,7 @@ module ForemSsrHelper
       icons[:tag],
       t("views.users.side.tag.text", count: tags_count).to_s,
     ]
-    ForemNative.ssr_render_user_sidebar_stats(args)&.html_safe
+    ssr_call_required!(:ssr_render_user_sidebar_stats, args)
   end
 
   # Renders the outer `app/views/users/show.html.erb` shell.
@@ -775,10 +828,50 @@ module ForemSsrHelper
       t("core.loading").to_s,
       signed_in ? packs[:signed_in] : packs[:signed_out],
     ]
-    ForemNative.ssr_render_user_profile_page(args)&.html_safe
+    ssr_call_required!(:ssr_render_user_profile_page, args)
   end
 
   private
+
+  def ssr_normalize_utf8_tree(obj)
+    case obj
+    when String
+      if obj.encoding == Encoding::UTF_8 && obj.valid_encoding?
+        [obj, false]
+      elsif obj.ascii_only?
+        [obj.dup.force_encoding(Encoding::UTF_8), true]
+      else
+        [obj.encode(Encoding::UTF_8), true]
+      end
+    when Array
+      changed = false
+      normalized = obj.map do |item|
+        norm_item, item_changed = ssr_normalize_utf8_tree(item)
+        changed = true if item_changed
+        norm_item
+      end
+      [changed ? normalized : obj, changed]
+    else
+      [obj, false]
+    end
+  end
+
+  def ssr_call_with_utf8_retry(entrypoint, *args)
+    html = ForemNative.public_send(entrypoint, *args)
+    return html unless html.nil?
+
+    normalized_args, changed = ssr_normalize_utf8_tree(args)
+    return unless changed
+
+    ForemNative.public_send(entrypoint, *normalized_args)
+  end
+
+  def ssr_call_required!(entrypoint, *args)
+    html = ssr_call_with_utf8_retry(entrypoint, *args)
+    raise RenderError, "ForemNative.#{entrypoint} returned nil" if html.nil?
+
+    html.html_safe
+  end
 
   def ssr_cache_fetch(key, &block)
     cached = SVG_AND_I18N_CACHE[key]
@@ -792,8 +885,32 @@ module ForemSsrHelper
     [I18n.locale, InlineSvg::IdGenerator::Randomness.method(:call).source_location]
   end
 
+  def ssr_mount_prefix
+    if respond_to?(:request) && request && !request.script_name.empty?
+      request.script_name.to_s
+    elsif respond_to?(:controller) && controller && controller.default_url_options[:script_name].present?
+      controller.default_url_options[:script_name].to_s
+    elsif respond_to?(:url_options) && url_options[:script_name].present?
+      url_options[:script_name].to_s
+    else
+      ""
+    end
+  end
+
+  def ssr_request_protocol
+    respond_to?(:request) && request ? request.protocol.to_s : ""
+  end
+
+  def ssr_asset_host
+    if respond_to?(:config) && config.respond_to?(:asset_host)
+      config.asset_host
+    else
+      ActionController::Base.asset_host
+    end
+  end
+
   def ssr_asset_cache_key_parts
-    [ActionController::Base.asset_host, ForemInstance.deployed_at, Rails.env]
+    [ssr_asset_host, ssr_request_protocol, ssr_mount_prefix, ForemInstance.deployed_at, Rails.env]
   end
 
   def ssr_abbr_months_and_formats
@@ -887,10 +1004,19 @@ module ForemSsrHelper
 
   def ssr_layout_static_context(internal_nav:)
     assets = ssr_cache_fetch([:layout_assets, *ssr_asset_cache_key_parts]) do
+      css_minimal = stylesheet_path("minimal").to_s
+      css_views = stylesheet_path("views").to_s
+      css_crayons = stylesheet_path("crayons").to_s
+      style_preload_links = [css_minimal, css_views, css_crayons].filter_map do |href|
+        next if href.blank? || href.start_with?("data:")
+
+        "<#{href}>; rel=preload; as=style; nopush".freeze
+      end.freeze
       {
-        css_minimal: stylesheet_path("minimal").to_s,
-        css_views: stylesheet_path("views").to_s,
-        css_crayons: stylesheet_path("crayons").to_s,
+        css_minimal: css_minimal,
+        css_views: css_views,
+        css_crayons: css_crayons,
+        style_preload_links: style_preload_links,
         js_base: javascript_include_tag("base", "application", "baseInitializers", "baseTracking", "followButtons",
                                         defer: true).to_s,
         js_event_signup: javascript_include_tag("eventSignupButtons", defer: true, onerror: "this.remove()").to_s,
@@ -918,6 +1044,10 @@ module ForemSsrHelper
           [asset_path("#{cat.icon}.svg").to_s, cat.name.to_s, cat.slug.to_s, cat.position.to_s]
         end.freeze
       }.freeze
+    end
+
+    if !internal_nav && respond_to?(:preload_links_header) && preload_links_header
+      send_preload_links_header(assets[:style_preload_links])
     end
 
     i18n_icons = ssr_cache_fetch([:layout_i18n_icons, *ssr_svg_cache_key_parts]) do
@@ -1178,7 +1308,9 @@ module ForemSsrHelper
         right_nav_aria: t("views.articles.right_nav").to_s,
         q_placeholder: t("views.stories.status_expanded_placeholder").to_s,
         q_aria: t("views.stories.status_placeholder").to_s,
-        q_submit: t("views.stories.submit").to_s
+        q_submit: t("views.stories.submit").to_s,
+        tag_path_prefix: tag_path("x").delete_suffix("x").to_s,
+        comments_action: comments_path.to_s
       }.freeze
     end
 
@@ -1234,6 +1366,8 @@ module ForemSsrHelper
       base[:q_aria],                                                                  # 48
       base[:q_submit],                                                                # 49
       base[:abbr_months],                                                             # 50
+      base[:tag_path_prefix],                                                         # 51
+      base[:comments_action],                                                         # 52
     ]
   end
 
@@ -1359,7 +1493,7 @@ module ForemSsrHelper
       end
     elsif is_org && actor.approved_and_filled_out_cta?
       org_cta_html = sanitize_rendered_markdown(actor.cta_processed_html).to_s
-      org_cta_btn_text = (actor.cta_button_text.presence || t("views.sticky.default_cta")).to_s
+      org_cta_btn_text = actor.cta_button_text.presence&.to_s
       org_cta_btn_url = actor.cta_button_url.presence&.to_s
     end
 
@@ -1486,14 +1620,9 @@ module ForemSsrHelper
   end
 
   def legacy_user_profile_header_with_loofah_metadata(static_ctx, dyn, social_links_flat, badges_flat)
-    base_html = ForemNative.ssr_render_user_profile_header(static_ctx, dyn, social_links_flat, [], badges_flat).to_s
-    metadata_html = render("users/metadata").to_s
-    marker = "</div>\n      </div>\n\n"
-    idx = base_html.index(marker)
-    return base_html.html_safe unless idx
-
-    insert_at = idx + marker.bytesize
-    (base_html.byteslice(0, insert_at) + metadata_html + base_html.byteslice(insert_at..)).html_safe
+    override_dyn = dyn.dup
+    override_dyn[27] = render("users/metadata").to_s
+    ssr_call_required!(:ssr_render_user_profile_header, static_ctx, override_dyn, social_links_flat, [], badges_flat)
   end
 
   def legacy_user_sidebar_profile_details(fields_flat)

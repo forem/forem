@@ -472,7 +472,8 @@ RSpec.describe CommentsHelper do
       expect(actual).to eq(expected)
     end
 
-    it "uses ForemNative.render_comment_tree when commentable is an ArticleDecorator with preloaded commentable" do
+    it "uses ForemNative.render_comment_tree when commentable is an ArticleDecorator with preloaded commentable",
+       :aggregate_failures do
       Profile.find_or_create_by!(user: author_user)
       plain_article = create(:article, user: author_user)
       comment = create(:comment, user: author_user, commentable: plain_article)
@@ -482,8 +483,20 @@ RSpec.describe CommentsHelper do
       tree = { loaded_comment => {} }
       helper.instance_variable_set(:@article, decorated_article)
 
-      allow(ForemNative).to receive(:render_comment_tree).and_call_original
+      native_return = nil
+      allow(ForemNative).to receive(:render_comment_tree).and_wrap_original do |orig, *args, **kwargs|
+        native_return = orig.call(*args, **kwargs)
+      end
+      allow(helper).to receive(:legacy_nested_comments).and_call_original
+
       actual = helper.nested_comments(tree: tree, commentable: decorated_article, is_view_root: true, is_admin: false)
+      expect(helper).not_to have_received(:legacy_nested_comments)
+      expect(ForemNative).to have_received(:render_comment_tree).once
+      expect(native_return).to be_an(Array)
+      expect(native_return.first).to be_a(String)
+      expect(actual).to eq(native_return.first)
+      expect(actual).to be_html_safe
+
       expected = helper.__send__(
         :legacy_nested_comments,
         tree: tree,
@@ -491,10 +504,7 @@ RSpec.describe CommentsHelper do
         is_view_root: true,
         is_admin: false,
       )
-
-      expect(ForemNative).to have_received(:render_comment_tree).once
       expect(actual).to eq(expected)
-      expect(actual).to be_html_safe
     end
   end
 end

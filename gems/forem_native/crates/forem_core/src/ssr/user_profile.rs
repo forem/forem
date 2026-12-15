@@ -146,6 +146,7 @@ pub struct UserProfileHeaderInput<'a> {
     pub external_link_icon_html: &'a str,
     pub social_links: Vec<SocialLinkItem<'a>>,
     pub header_fields: Vec<ProfileFieldItem<'a>>,
+    pub metadata_override_html: Option<&'a str>,
     pub badge_achievements_count: usize,
     pub badges: Vec<BadgeGroupItem<'a>>,
     pub badge_close_icon_html: &'a str,
@@ -307,7 +308,9 @@ pub fn render_user_profile_header(input: &UserProfileHeaderInput<'_>) -> Option<
     out.push_str("        </div>\n      </div>\n\n");
 
     // users/_metadata.html.erb
-    if !input.header_fields.is_empty() {
+    if let Some(override_html) = input.metadata_override_html {
+        out.push_str(override_html);
+    } else if !input.header_fields.is_empty() {
         out.push_str("  <div class=\"profile-header__bottom fs-base\">\n");
         for field in &input.header_fields {
             let title_html = text_html::sanitized_sidebar(field.title)?;
@@ -733,6 +736,7 @@ mod tests {
                 title: "Work",
                 value: "Staff Engineer",
             }],
+            metadata_override_html: None,
             badge_achievements_count: 8,
             badges: vec![BadgeGroupItem {
                 badge_id: 1,
@@ -756,6 +760,64 @@ mod tests {
         assert!(html.contains("<p>Staff Engineer</p>"));
         assert!(html.contains("grid-cols-6 s:grid-cols-8 m:grid-cols-8"));
         assert!(html.contains("<div class=\"badge-indicator\" title=\"Alice earned 2\">2</div>"));
+    }
+
+    #[test]
+    fn renders_metadata_override_slot_after_profile_details_with_multibyte_name() {
+        let html = render_user_profile_header(&UserProfileHeaderInput {
+            user_id: 8,
+            username: "jose",
+            name: "José García",
+            user_is_spam: false,
+            user_signed_in: false,
+            user_trusted: true,
+            brand_bg: "#123456",
+            profile_image_320: "/jose.png",
+            follow_data_info_json: r#"{"id":8}"#,
+            label_follow: "Follow",
+            overflow_icon_html: "<svg/>",
+            label_block: "",
+            label_flag: "",
+            label_spam_or_unspam: "",
+            admin_user_path: "",
+            label_view_admin_profile: "",
+            user_url: "https://dev.to/jose",
+            user_json_path: "/jose.json",
+            subscription_icon_html: "",
+            community_leader_icon_html: "",
+            bio_text: "Builder",
+            location: None,
+            location_icon_html: "",
+            cake_icon_html: "",
+            joined_template: "Joined __FOREM_DATE__",
+            created_at_sec: 1_704_067_200,
+            created_at_offset: 0,
+            fmt_short: "%b %-d",
+            fmt_short_with_year: "%b %-d, %Y",
+            abbr_months: &EN_MONTHS,
+            display_email_on_profile: false,
+            email: "",
+            email_icon_html: "",
+            website_url: None,
+            external_link_icon_html: "",
+            social_links: vec![],
+            header_fields: vec![],
+            metadata_override_html: Some(
+                "  <div class=\"profile-header__bottom fs-base\"><p>Legacy Metadata</p></div>\n",
+            ),
+            badge_achievements_count: 0,
+            badges: vec![],
+            badge_close_icon_html: "",
+            label_badges_heading: "",
+            label_badges_all: "",
+            label_more_info: "More info",
+        })
+        .expect("override renders cleanly");
+
+        let details_pos = html.find("profile-header__details").expect("details");
+        let name_pos = html.rfind("José García").expect("heading name");
+        let meta_pos = html.find("Legacy Metadata").expect("override metadata");
+        assert!(details_pos < name_pos && name_pos < meta_pos);
     }
 
     #[test]
