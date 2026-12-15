@@ -17,6 +17,64 @@ RSpec.describe "Survey billboard attribution" do
                                                billboard_id: source, session_start: session } }
   end
 
+  it "credits the first session to finish even if a newer session has started" do
+    first = create(:poll, survey: survey)
+    last = create(:poll, survey: survey)
+    vote(first, promo.id)
+    vote(first, inline.id, session: 2)
+    vote(last, promo.id)
+    expect(survey.survey_completions.sole.billboard_id).to eq(promo.id)
+
+    vote(last, inline.id, session: 2)
+    expect(survey.survey_completions.reload.sole.billboard_id).to eq(promo.id)
+  end
+
+  shared_examples "a retryable survey write" do
+    it "rolls back the answer on completion failure and accepts a retry", :aggregate_failures do
+      allow(SurveyCompletion).to receive(:mark_completed!).and_raise(ActiveRecord::QueryCanceled)
+      submit.call
+      expect(response).to have_http_status(:service_unavailable)
+      expect(answers.reload).to be_empty
+      expect(survey.survey_completions).to be_empty
+
+      allow(SurveyCompletion).to receive(:mark_completed!).and_call_original
+      submit.call
+      expect(response).to have_http_status(:ok)
+      expect(answers.reload.size).to eq(1)
+      expect(survey.survey_completions.reload.sole.billboard_id).to eq(promo.id)
+    end
+  end
+
+  context "with a vote" do
+    let(:poll) { create(:poll, survey: survey) }
+    let(:answers) { poll.poll_votes }
+    let(:submit) { -> { vote(poll, promo.id) } }
+
+    include_examples "a retryable survey write"
+  end
+
+  context "with a skip" do
+    let(:poll) { create(:poll, survey: survey) }
+    let(:answers) { poll.poll_skips }
+    let(:submit) { -> { post "/poll_skips", params: { poll_skip: { poll_id: poll.id, billboard_id: promo.id } } } }
+
+    include_examples "a retryable survey write"
+  end
+
+  context "with a text response" do
+    let(:poll) { create(:poll, :text_input, survey: survey) }
+    let(:answers) { poll.poll_text_responses }
+    let(:submit) do
+      lambda do
+        post "/polls/#{poll.id}/poll_text_responses", params: {
+          poll_text_response: { text_content: "Example", session_start: 1, billboard_id: promo.id }
+        }
+      end
+    end
+
+    include_examples "a retryable survey write"
+  end
+
   it "credits the first completed session once, even if the user later returns elsewhere" do
     poll = create(:poll, survey: survey)
     vote(poll, promo.id)
@@ -56,6 +114,21 @@ RSpec.describe "Survey billboard attribution" do
     source = billboard("[Survey](https://COMMUNITY.example.org/survey/#{survey.slug})")
     vote(create(:poll, survey: survey), source.id)
     expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
+  end
+
+  it "credits a scheme-relative link to a configured domain" do
+    allow(Subforem).to receive(:cached_domains).and_return(["community.example.org"])
+    html = %(<a href="//community.example.org/survey/#{survey.slug}">Survey</a>)
+    source = create(:billboard, render_mode: :raw, body_markdown: html, approved: true, published: true)
+    vote(create(:poll, survey: survey), source.id)
+    expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
+  end
+
+  it "ignores a scheme-relative link to another domain" do
+    html = %(<a href="//example.invalid/survey/#{survey.slug}">Survey</a>)
+    source = create(:billboard, render_mode: :raw, body_markdown: html, approved: true, published: true)
+    vote(create(:poll, survey: survey), source.id)
+    expect(survey.survey_completions.sole.billboard_id).to be_nil
   end
 
   it "ignores a link to the same path on an unrelated site" do

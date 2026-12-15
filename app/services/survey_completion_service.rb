@@ -1,21 +1,21 @@
 class SurveyCompletionService
-  def self.record_response(user:, poll:, billboard_id:)
+  def self.record_response(user:, poll:, session_start:, billboard_id:)
     survey = poll.survey
     return yield unless survey
 
-    SurveyCompletion.transaction do
+    SurveyCompletion.transaction(requires_new: true) do
       # Serialize only this respondent's writes across the different polls of one survey.
       key = Digest::SHA256.digest("survey_response:#{survey.id}:#{user.id}").unpack1("q>")
       SurveyCompletion.connection.execute("SELECT pg_advisory_xact_lock(#{key})")
       next unless survey.can_user_submit?(user)
       next unless yield
 
-      check_and_mark_completion(user, survey, billboard_id)
+      check_and_mark_completion(user, survey, session_start, billboard_id)
     end
   end
 
-  def self.check_and_mark_completion(user, survey, billboard_id)
-    return unless survey.completed_by_user?(user)
+  def self.check_and_mark_completion(user, survey, session_start, billboard_id)
+    return unless survey.completed_by_user?(user, session_start: session_start)
     return if survey.completion_recorded_for_user?(user)
 
     if billboard_id.present?
@@ -45,6 +45,7 @@ class SurveyCompletionService
 
   def self.survey_link?(href, paths)
     uri = URI.parse(href)
+    uri = URI.join(URL.url, href) if uri.host && !uri.scheme
     return false unless paths.include?(uri.path&.chomp("/"))
     return true if uri.host.nil? && uri.scheme.nil?
 

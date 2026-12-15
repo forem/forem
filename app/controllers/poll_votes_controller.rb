@@ -27,7 +27,8 @@ class PollVotesController < ApplicationController
     session_start = poll_vote_params[:session_start]&.to_i || 0
 
     SurveyCompletionService.record_response(
-      user: current_user, poll: poll, billboard_id: poll_vote_params[:billboard_id],
+      user: current_user, poll: poll, session_start: session_start,
+      billboard_id: poll_vote_params[:billboard_id]
     ) do
       record_poll_vote!(poll: poll, poll_option: poll_option, session_start: session_start)
       true
@@ -43,6 +44,8 @@ class PollVotesController < ApplicationController
                          poll_option_id: poll_vote_params[:poll_option_id],
                          action: "poll_vote_create",
                        })
+    return head :service_unavailable if poll&.survey_id
+
     render json: { voting_data: { votes_count: 0, votes_distribution: [] },
                    poll_id: poll&.id || poll_vote_params[:poll_option_id],
                    user_vote_poll_option_id: poll_vote_params[:poll_option_id].to_i,

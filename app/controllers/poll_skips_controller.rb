@@ -10,7 +10,8 @@ class PollSkipsController < ApplicationController
     session_start = poll_skips_params[:session_start]&.to_i || 0
 
     SurveyCompletionService.record_response(
-      user: current_user, poll: poll, billboard_id: poll_skips_params[:billboard_id],
+      user: current_user, poll: poll, session_start: session_start,
+      billboard_id: poll_skips_params[:billboard_id]
     ) do
       record_poll_skip!(poll: poll, session_start: session_start)
       true
@@ -28,6 +29,8 @@ class PollSkipsController < ApplicationController
                          poll_id: poll_skips_params[:poll_id],
                          action: "poll_skip_create",
                        })
+    return head :service_unavailable if poll&.survey_id
+
     render json: {
       voting_data: { votes_count: 0, votes_distribution: [] },
       poll_id: poll_skips_params[:poll_id]&.to_i,

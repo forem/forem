@@ -15,7 +15,7 @@ RSpec.describe SurveyCompletionService do
       writer = Thread.new do
         ActiveRecord::Base.connection_pool.with_connection do |connection|
           pid << connection.raw_connection.backend_pid
-          described_class.record_response(user: user, poll: last, billboard_id: 2) { false }
+          described_class.record_response(user: user, poll: last, session_start: 1, billboard_id: 2) { false }
         end
       end
 
@@ -30,7 +30,7 @@ RSpec.describe SurveyCompletionService do
       false
     end
 
-    described_class.record_response(user: user, poll: first, billboard_id: 1) { true }
+    described_class.record_response(user: user, poll: first, session_start: 1, billboard_id: 1) { true }
     expect(writer.value).to be_nil
   ensure
     writer&.join(10) || writer&.kill
