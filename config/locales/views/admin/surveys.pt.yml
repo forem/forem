@@ -35,3 +35,7 @@ pt:
         title: Editar Pesquisa
       show:
         title: Detalhes da Pesquisa
+        attribution_note: "Estes números são estimativas. Links compartilhados podem afetar a atribuição aos anúncios."
+        by_billboard: Conclusões por anúncio
+        billboard: "Anúncio #%{id}"
+        unattributed: Sem atribuição

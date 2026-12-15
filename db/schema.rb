@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_14_195540) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_15_160100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1905,11 +1905,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_195540) do
   end
 
   create_table "survey_completions", force: :cascade do |t|
+    t.bigint "billboard_id"
     t.datetime "completed_at", null: false
     t.datetime "created_at", null: false
     t.bigint "survey_id", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
+    t.index ["billboard_id"], name: "index_survey_completions_on_billboard_id", where: "(billboard_id IS NOT NULL)"
     t.index ["survey_id"], name: "idx_survey_completions_survey"
     t.index ["survey_id"], name: "index_survey_completions_on_survey_id"
     t.index ["user_id", "survey_id"], name: "idx_survey_completions_user_survey", unique: true
@@ -2501,6 +2503,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_195540) do
   add_foreign_key "scheduled_automations", "users"
   add_foreign_key "segmented_users", "audience_segments"
   add_foreign_key "segmented_users", "users"
+  add_foreign_key "survey_completions", "display_ads", column: "billboard_id", on_delete: :nullify, validate: false
   add_foreign_key "survey_completions", "surveys"
   add_foreign_key "survey_completions", "users"
   add_foreign_key "tag_adjustments", "articles", on_delete: :cascade

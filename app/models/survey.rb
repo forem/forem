@@ -26,21 +26,20 @@ class Survey < ApplicationRecord
   accepts_nested_attributes_for :polls, allow_destroy: true
   validates_associated :polls
 
-  # Check if a user has completed all polls in this survey in their latest session
-  def completed_by_user?(user)
+  # Check if a user has completed all polls in this survey in the specified session, defaulting to their latest
+  def completed_by_user?(user, session_start: nil)
     return false unless user
 
     poll_ids = polls.pluck(:id)
     return true if poll_ids.empty?
 
-    # Get the latest session for this user and survey
-    latest_session = get_latest_session(user)
+    session_start ||= get_latest_session(user)
 
-    # Check if user has voted, skipped, or submitted a text response for all distinct polls in the latest session
-    voted_poll_ids = user.poll_votes.where(poll_id: poll_ids, session_start: latest_session).distinct.pluck(:poll_id)
-    skipped_poll_ids = user.poll_skips.where(poll_id: poll_ids, session_start: latest_session).distinct.pluck(:poll_id)
+    # Check if user has voted, skipped, or submitted a text response for all distinct polls in this session
+    voted_poll_ids = user.poll_votes.where(poll_id: poll_ids, session_start: session_start).distinct.pluck(:poll_id)
+    skipped_poll_ids = user.poll_skips.where(poll_id: poll_ids, session_start: session_start).distinct.pluck(:poll_id)
     text_poll_ids = user.poll_text_responses
-      .where(poll_id: poll_ids, session_start: latest_session)
+      .where(poll_id: poll_ids, session_start: session_start)
       .distinct
       .pluck(:poll_id)
 

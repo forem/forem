@@ -35,3 +35,7 @@ fr:
         title: Modifier le sondage
       show:
         title: Détails du sondage
+        attribution_note: "Ces chiffres sont des estimations. Le partage de liens peut modifier l’attribution aux encarts."
+        by_billboard: Réponses complètes par encart
+        billboard: "Encart #%{id}"
+        unattributed: Sans attribution

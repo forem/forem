@@ -20,16 +20,19 @@ module Admin
       polls = @survey.polls
       poll_ids = polls.map(&:id)
 
-      completions_count, unique_respondents_count, last_completed_at =
-        @survey.survey_completions.where(completed_at: date_range).pick(
-          Arel.sql("COUNT(*)"), Arel.sql("COUNT(DISTINCT user_id)"), Arel.sql("MAX(completed_at)")
-        )
+      completions = @survey.survey_completions.where(completed_at: date_range)
+        .group(:billboard_id).order(Arel.sql("COUNT(*) DESC, billboard_id"))
+        .pluck(:billboard_id, Arel.sql("COUNT(*)"), Arel.sql("MAX(completed_at)"))
+      @completions_by_billboard = completions.to_h { |id, count, _| [id, count] }
+      completions_count = @completions_by_billboard.values.sum
+      last_completed_at = completions.map(&:last).max
       poll_skips_counts, poll_text_response_counts, poll_vote_counts = load_poll_counts(poll_ids, date_range)
 
       @survey_stats = {
         polls_count: polls.size,
-        completions_count: completions_count.to_i,
-        unique_respondents_count: unique_respondents_count.to_i,
+        completions_count: completions_count,
+        # A unique index permits only one completion per user and survey.
+        unique_respondents_count: completions_count,
         poll_votes_count: poll_vote_counts.values.sum,
         poll_skips_count: poll_skips_counts.values.sum,
         poll_text_responses_count: poll_text_response_counts.values.sum,

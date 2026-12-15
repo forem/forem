@@ -113,6 +113,13 @@ class SurveyTag < LiquidTagBase
       const userIsSignedIn = document.head.querySelector('meta[name="user-signed-in"][content="true"]');
 
       if (userIsSignedIn) {
+        // Only the standalone survey inherits a promo link. Article embeds never inherit the page URL.
+        const billboard = surveyElement.closest('[data-display-unit][data-id]');
+        const billboardId = billboard?.dataset.id || (surveyElement.closest('[data-standalone-survey]')
+          ? new URLSearchParams(window.location.search).get('bb')
+          : undefined);
+        const surveySession = () => ({ session_start: currentSession, billboard_id: billboardId });
+
         // --- LOGGED-IN USER LOGIC ---
         function setAndLockAnsweredPoll(poll, votedOptionIds) {
           poll.classList.add('is-answered');
@@ -256,7 +263,7 @@ class SurveyTag < LiquidTagBase
                       poll_vote: {
                         poll_option_id: voteData[0],
                         poll_option_ids: voteData,
-                        session_start: currentSession
+                        ...surveySession()
                       }
                     }),
                     credentials: 'same-origin',
@@ -271,7 +278,7 @@ class SurveyTag < LiquidTagBase
                   headers: { 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' },
                   body: JSON.stringify({#{' '}
                     poll_text_response: {#{' '}
-                      text_content: voteData.content, session_start: currentSession#{' '}
+                      text_content: voteData.content, ...surveySession()#{' '}
                     }#{' '}
                   }),
                   credentials: 'same-origin',
@@ -283,7 +290,7 @@ class SurveyTag < LiquidTagBase
                 window.fetch('/poll_votes', {
                   method: 'POST',
                   headers: { 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ poll_vote: { poll_option_id: voteData, session_start: currentSession } }),
+                  body: JSON.stringify({ poll_vote: { poll_option_id: voteData, ...surveySession() } }),
                   credentials: 'same-origin',
                 })
               );
