@@ -84,6 +84,18 @@
       </div>
     </div>
 
+    <% if @completions_by_billboard.keys.compact.any? %>
+      <h3 class="crayons-subtitle-1 mt-4 mb-2"><%= t("admin.surveys.show.by_billboard") %></h3>
+      <dl>
+        <% @completions_by_billboard.each do |id, count| %>
+          <div class="flex justify-between py-2 border-b-1 border-base-10">
+            <dt><%= id ? t("admin.surveys.show.billboard", id: id) : t("admin.surveys.show.unattributed") %></dt>
+            <dd class="fw-bold"><%= count %></dd>
+          </div>
+        <% end %>
+      </dl>
+    <% end %>
+
     <div class="mt-4 fs-s color-base-60">
       <p>Created at: <%= @survey.created_at.strftime("%B %d, %Y %H:%M") %></p>
       <p>Last updated: <%= @survey.updated_at.strftime("%B %d, %Y %H:%M") %></p>

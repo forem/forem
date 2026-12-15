@@ -22,3 +22,6 @@ pt:
         title: Editar Pesquisa
       show:
         title: Detalhes da Pesquisa
+        by_billboard: Conclusões por anúncio
+        billboard: "Anúncio #%{id}"
+        unattributed: Sem atribuição

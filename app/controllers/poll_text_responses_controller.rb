@@ -13,7 +13,9 @@ class PollTextResponsesController < ApplicationController
 
     if save_text_response(session_start: session_start, text_content: params[:poll_text_response][:text_content])
       # Check if this response completes a survey
-      SurveyCompletionService.check_and_mark_completion(user: current_user, poll: @poll)
+      SurveyCompletionService.check_and_mark_completion(
+        user: current_user, poll: @poll, billboard_id: params[:poll_text_response][:billboard_id],
+      )
     else
       Rails.error.report(StandardError.new("PollTextResponse save failed"), context: {
                            user_id: current_user&.id,

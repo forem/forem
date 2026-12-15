@@ -1,0 +1,96 @@
+require "rails_helper"
+
+RSpec.describe "Survey billboard attribution" do
+  let(:user) { create(:user) }
+  let(:survey) { create(:survey, allow_resubmission: true) }
+  let(:promo) { billboard("[Take the survey](/survey/#{survey.slug})") }
+  let(:inline) { billboard("{% survey #{survey.id} %}") }
+
+  before { sign_in user }
+
+  def billboard(markdown)
+    create(:billboard, body_markdown: markdown, approved: true, published: true)
+  end
+
+  def vote(poll, source, session: 1)
+    post "/poll_votes", params: { poll_vote: { poll_option_id: poll.poll_options.first.id,
+                                               billboard_id: source, session_start: session } }
+  end
+
+  it "credits the first completed session once, even if the user later returns elsewhere" do
+    poll = create(:poll, survey: survey)
+    vote(poll, promo.id)
+    vote(poll, inline.id, session: 2)
+    expect(survey.survey_completions.sole.billboard_id).to eq(promo.id)
+  end
+
+  it "credits the inline survey that completes a session with a text response", :aggregate_failures do
+    choice = create(:poll, survey: survey)
+    text = create(:poll, :text_input, survey: survey)
+    vote(choice, promo.id)
+    expect(survey.survey_completions).to be_empty
+
+    post "/polls/#{text.id}/poll_text_responses", params: {
+      poll_text_response: { text_content: "Example", session_start: 1, billboard_id: inline.id }
+    }
+    expect(survey.survey_completions.sole.billboard_id).to eq(inline.id)
+  end
+
+  it "keeps a completion after the source billboard is deleted", :aggregate_failures do
+    poll = create(:poll, survey: survey)
+    post "/poll_skips", params: { poll_skip: { poll_id: poll.id, billboard_id: promo.id } }
+    completion = survey.survey_completions.sole
+    expect(completion.billboard_id).to eq(promo.id)
+    promo.destroy!
+    expect(completion.reload.billboard_id).to be_nil
+  end
+
+  it "ignores a link to the same path on an unrelated site" do
+    unrelated = billboard("[Take the survey](https://example.invalid/survey/#{survey.slug})")
+    vote(create(:poll, survey: survey), unrelated.id)
+    expect(survey.survey_completions.sole.billboard_id).to be_nil
+  end
+
+  it "ignores malformed IDs without losing the response" do
+    vote(create(:poll, survey: survey), "#{promo.id}invalid")
+    expect(survey.survey_completions.sole.billboard_id).to be_nil
+  end
+
+  it "counts a multiple choice submission once for an absolute survey link" do
+    poll = create(:poll, :multiple_choice, survey: survey)
+    source = billboard("[Take the survey](#{URL.url("/survey/#{survey.slug}")})")
+    post "/poll_votes", params: { poll_vote: { poll_option_ids: poll.poll_options.ids, billboard_id: source.id } }
+    expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
+  end
+
+  it "preserves an unattributed first completion when a later submission comes from a billboard" do
+    poll = create(:poll, survey: survey)
+    vote(poll, nil)
+    vote(poll, promo.id, session: 2)
+    expect(survey.survey_completions.sole.billboard_id).to be_nil
+  end
+
+  it "ignores an unpublished billboard" do
+    source = create(:billboard, body_markdown: "[Take the survey](/survey/#{survey.slug})", published: false)
+    vote(create(:poll, survey: survey), source.id)
+    expect(survey.survey_completions.sole.billboard_id).to be_nil
+  end
+
+  it "preserves the completion when the lookup fails" do
+    poll = create(:poll, survey: survey)
+    allow(Billboard).to receive(:approved_and_published).and_raise(Timeout::Error)
+    vote(poll, 42)
+    expect(survey.survey_completions.sole.billboard_id).to be_nil
+  end
+
+  it "counts attributed and unattributed completions within the admin date range", :aggregate_failures do
+    user.add_role(:super_admin)
+    create(:survey_completion, survey: survey, billboard_id: promo.id)
+    create(:survey_completion, survey: survey)
+    create(:survey_completion, survey: survey, billboard_id: inline.id, completed_at: 2.weeks.ago)
+    get admin_survey_path(survey), params: { start_date: 1.week.ago.to_date }
+    report = Nokogiri::HTML(response.body).css("dl").text.squish
+    expect(report).to include("Billboard ##{promo.id} 1", "Unattributed 1")
+    expect(report).not_to include("Billboard ##{inline.id} ")
+  end
+end

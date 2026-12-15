@@ -1,7 +1,7 @@
 class PollSkipsController < ApplicationController
   before_action :authenticate_user!, only: %i[create]
 
-  POLL_SKIPS_PERMITTED_PARAMS = %i[poll_id session_start].freeze
+  POLL_SKIPS_PERMITTED_PARAMS = %i[poll_id session_start billboard_id].freeze
 
   def create
     poll = Poll.find_by(id: poll_skips_params[:poll_id])
@@ -23,7 +23,9 @@ class PollSkipsController < ApplicationController
     record_poll_skip!(poll: poll, session_start: session_start)
 
     # Check if this skip completes a survey
-    SurveyCompletionService.check_and_mark_completion(user: current_user, poll: poll)
+    SurveyCompletionService.check_and_mark_completion(
+      user: current_user, poll: poll, billboard_id: poll_skips_params[:billboard_id],
+    )
 
     render json: {
       voting_data: poll.voting_data,

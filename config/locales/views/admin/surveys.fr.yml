@@ -22,3 +22,6 @@ fr:
         title: Modifier le sondage
       show:
         title: Détails du sondage
+        by_billboard: Réponses complètes par bannière
+        billboard: "Bannière #%{id}"
+        unattributed: Sans attribution
