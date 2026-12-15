@@ -1,6 +1,7 @@
 FactoryBot.define do
   factory :poll do
-    article
+    # attributes_for can run before Active Record defines the survey_id reader.
+    article { association(:article) unless (respond_to?(:survey_id) && survey_id) || survey }
     prompt_markdown { Faker::Hipster.words(number: 5) }
     poll_options_input_array { [rand(5).to_s, rand(5).to_s, rand(5).to_s, rand(5).to_s] }
     poll_options_supplementary_text_array { nil }
