@@ -2,8 +2,21 @@ pt:
   admin:
     surveys:
       draft:
+        conflict: "Esta pesquisa já foi lançada. Suas alterações não foram salvas."
+        create_conflict: "Os rascunhos de pesquisa estão desativados no momento. Sua pesquisa não foi criada."
+        recover: "Copie as alterações abaixo antes de fechar esta aba."
+        open_live: "Editar a pesquisa publicada em uma nova aba"
+        open_new: "Abrir um novo formulário de pesquisa em uma nova aba"
         label: Rascunho
-        launch: Lançar pesquisa
+        launch: "Lançar pesquisa"
+        save: "Salvar rascunho"
+        edit_to_launch: "Editar para lançar"
+        status: "Rascunho · Não publicado"
+        email_off: "E-mails por dia: 0 (desativados)"
+        email_rate: "E-mails por dia no lançamento: %{count}"
+        email_auto: "E-mails por dia: 0 informado. No lançamento, o Forem calculará a quantidade diária com base na meta e no prazo."
+        confirm: "Salvar as alterações e publicar a pesquisa? Não será possível voltar ao estado de rascunho."
+        email_hint: "Use 0 para desativar os e-mails diários. Se você definir uma meta de respostas e um prazo, o Forem calculará a quantidade diária."
         preview: Visualizar rascunho
         preview_hint: Esta prévia não registra respostas.
       index:

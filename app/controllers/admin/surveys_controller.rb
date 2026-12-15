@@ -58,9 +58,16 @@ module Admin
     end
 
     def create
-      attributes = survey_params.merge(draft: FeatureFlag.enabled?(:survey_drafts))
+      draft_enabled = FeatureFlag.enabled?(:survey_drafts)
+      submitted_params = survey_params
+      attributes = submitted_params.merge(draft: draft_enabled)
       @survey = Survey.new
       return head :forbidden unless survey_access.save?(@survey, attributes)
+
+      if params[:editing_draft] == "1" && !draft_enabled
+        no_store
+        return render :conflict, locals: { edits: submitted_params.to_h }, status: :conflict
+      end
 
       @survey.assign_attributes(survey_access.create_attributes(attributes))
 
@@ -80,9 +87,16 @@ module Admin
       saved = @survey.with_lock do
         next :forbidden unless survey_access.save?(@survey, attributes)
 
+        next :conflict if params[:editing_draft] == "1" && !@survey.draft?
+
         @survey.update(attributes)
       end
       return head :forbidden if saved == :forbidden
+
+      if saved == :conflict
+        no_store
+        return render :conflict, locals: { edits: attributes.to_h }, status: :conflict
+      end
 
       if saved
         log_survey_write("survey_update")
@@ -164,7 +178,7 @@ module Admin
     end
 
     def survey_params
-      params.require(:survey).permit(
+      permitted = params.require(:survey).permit(
         :title, :type_of, :active, :display_title, :allow_resubmission,
         :daily_email_distributions, :extra_email_context_paragraph,
         :target_response_count, :target_completion_date,
@@ -173,6 +187,10 @@ module Admin
           { poll_options_attributes: %i[id markdown supplementary_text position _destroy] }
         ]
       )
+      if permitted.key?(:target_response_count) && permitted[:target_response_count].blank?
+        permitted[:target_response_count] = 0
+      end
+      permitted
     end
   end
 end

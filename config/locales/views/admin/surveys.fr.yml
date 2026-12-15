@@ -2,8 +2,21 @@ fr:
   admin:
     surveys:
       draft:
+        conflict: "Ce sondage a déjà été lancé. Vos modifications n’ont pas été enregistrées."
+        create_conflict: "Les brouillons de sondage sont actuellement désactivés. Votre sondage n’a pas été créé."
+        recover: "Copiez vos modifications ci-dessous avant de fermer cet onglet."
+        open_live: "Modifier le sondage publié dans un nouvel onglet"
+        open_new: "Ouvrir un nouveau formulaire de sondage dans un nouvel onglet"
         label: Brouillon
-        launch: Lancer le sondage
+        launch: "Lancer le sondage"
+        save: "Enregistrer le brouillon"
+        edit_to_launch: "Modifier pour lancer"
+        status: "Brouillon · Non public"
+        email_off: "E-mails par jour : 0 (désactivés)"
+        email_rate: "E-mails par jour au lancement : %{count}"
+        email_auto: "E-mails par jour : 0 saisi. Au lancement, Forem calculera le nombre quotidien selon votre objectif et votre échéance."
+        confirm: "Enregistrer les modifications et publier ce sondage ? Vous ne pourrez plus le remettre en brouillon."
+        email_hint: "Saisissez 0 pour désactiver les e-mails quotidiens. Si vous indiquez un objectif de réponses et une échéance, Forem calcule le nombre quotidien."
         preview: Prévisualiser le brouillon
         preview_hint: Cette prévisualisation n’enregistre aucune réponse.
       index:

@@ -1,5 +1,36 @@
-<div data-controller="admin-surveys">
+<div data-controller="admin-surveys" data-action="input->admin-surveys#updateEmailSummary submit->admin-surveys#normalizeCounts">
   <%= form_for [:admin, @survey], html: { class: "flex flex-col gap-6" } do |f| %>
+    <% if @survey.draft? && survey_access.full_access? %>
+      <%= hidden_field_tag :editing_draft, "1" %>
+    <% end %>
+    <% if @survey.persisted? && @survey.draft? && survey_access.full_access? %>
+      <div class="crayons-notice crayons-notice--info border-1 border-solid border-accent-brand flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <strong class="fs-l"><%= t("admin.surveys.draft.status") %></strong>
+          <p aria-live="polite" data-admin-surveys-target="emailSummary"
+             data-off="<%= t("admin.surveys.draft.email_off") %>"
+             data-auto="<%= t("admin.surveys.draft.email_auto") %>"
+             data-rate="<%= t("admin.surveys.draft.email_rate", count: "__count__") %>">
+            <% if @survey.daily_email_distributions.to_i.positive? %>
+              <%= t("admin.surveys.draft.email_rate", count: @survey.daily_email_distributions) %>
+            <% elsif @survey.target_based? %>
+              <%= t("admin.surveys.draft.email_auto") %>
+            <% else %>
+              <%= t("admin.surveys.draft.email_off") %>
+            <% end %>
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <%= f.submit t("admin.surveys.draft.save"), class: "crayons-btn crayons-btn--secondary" %>
+          <%= link_to t("admin.surveys.draft.preview"), preview_admin_survey_path(@survey),
+                      target: "_blank", rel: "noopener", class: "crayons-btn crayons-btn--secondary" %>
+          <%= button_tag t("admin.surveys.draft.launch"), name: "survey[active]", value: "1",
+                         disabled: true, class: "crayons-btn crayons-btn--branded",
+                         data: { admin_surveys_target: "launch", message: t("admin.surveys.draft.confirm") } %>
+        </div>
+      </div>
+    <% end %>
+
     <div class="crayons-field">
       <%= f.label :title, class: "crayons-field__label" %>
       <%= f.text_field :title, class: "crayons-textfield", required: true, placeholder: "Survey Title" %>
@@ -13,10 +44,10 @@
     </div>
 
     <div class="grid s:grid-cols-3 gap-4">
-      <% if survey_access.full_access? && !(@survey.new_record? && @survey.draft?) %>
+      <% if survey_access.full_access? && !@survey.draft? %>
         <label class="crayons-field crayons-field--checkbox">
           <%= f.check_box :active, class: "crayons-checkbox" %>
-          <div class="crayons-field__label pl-2"><%= @survey.draft? ? t("admin.surveys.draft.launch") : "Active" %></div>
+          <div class="crayons-field__label pl-2">Active</div>
         </label>
       <% end %>
 
@@ -34,15 +65,15 @@
     <% if survey_access.full_access? %>
       <div class="crayons-field mb-4 mt-4">
         <%= f.label :daily_email_distributions, "Daily Email Distributions", class: "crayons-field__label" %>
-        <%= f.number_field :daily_email_distributions, class: "crayons-textfield w-100", min: 0, placeholder: "0" %>
+        <%= f.number_field :daily_email_distributions, class: "crayons-textfield w-100", min: 0, max: 2_147_483_647, placeholder: "0" %>
         <div class="color-base-60 fs-s mt-1">
-          Number of Pulse Survey emails to send daily to eligible users while the survey is active. Set to 0 to disable.
+          <%= t("admin.surveys.draft.email_hint") %>
         </div>
       </div>
 
       <div class="crayons-field mb-4 mt-4">
         <%= f.label :target_response_count, "Target Response Count (Optional)", class: "crayons-field__label" %>
-        <%= f.number_field :target_response_count, class: "crayons-textfield w-100", min: 0, placeholder: "0" %>
+        <%= f.number_field :target_response_count, class: "crayons-textfield w-100", min: 0, max: 2_147_483_647, placeholder: "0" %>
         <div class="color-base-60 fs-s mt-1">
           Number of completed responses after which the survey will automatically stop gathering (deactivate). Set to 0 or leave blank to disable.
         </div>
@@ -85,7 +116,7 @@
     <hr class="my-6">
 
     <div class="flex gap-3">
-      <%= f.submit class: "crayons-btn crayons-btn--branded" %>
+      <%= f.submit @survey.draft? ? t("admin.surveys.draft.save") : nil, class: "crayons-btn crayons-btn--branded" %>
       <%= link_to "Cancel", admin_surveys_path, class: "crayons-btn crayons-btn--ghost" %>
     </div>
 
