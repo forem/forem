@@ -3,61 +3,40 @@ require "rails_helper"
 RSpec.describe Organizations::SuggestProminent, type: :service do
   subject(:suggester) { described_class.new(current_user) }
 
-  let(:current_user) { create(:user) }
-  let(:top_organizations) { create_list(:organization, 4) }
-  let(:bad_organizations) { create_list(:organization, 2) }
-  let(:mid_included) { create(:organization) }
-  let(:mid_excluded) { create(:organization) }
+  let(:current_user) { create(:user, :without_profile, profile_image: nil) }
+  let(:author) { create(:user, :without_profile, profile_image: nil) }
+  let(:tag) { create(:tag) }
+  let(:other_tag) { create(:tag) }
 
-  before do
-    top_organizations.each do |organization|
-      create_list(:article, 3, organization_id: organization.id, score: 15)
-    end
-
-    bad_organizations.each do |organization|
-      create(:article, organization_id: organization.id, score: 1)
-    end
-
-    create(:article, organization_id: mid_included.id, score: 15)
-    create(:article, organization_id: mid_excluded.id, score: 14)
+  def organization_with_posts(tag:, score:, count: 1)
+    organization = create(:organization)
+    create_list(:article, count, user: author, organization: organization,
+                                 tags: tag.name, score: score, with_main_image: false)
+    organization
   end
 
-  context "when user is following any tags" do
-    let(:followed) { create(:tag) }
-    let(:unfollowed) { create(:tag) }
-    let(:suggest_this_org) { create(:organization) }
-    let(:dont_suggest_this) { create(:organization) }
+  it "suggests each organization with posts under a followed tag only once" do
+    current_user.follow(tag)
+    matching_org = organization_with_posts(tag: tag, score: 25, count: 3)
+    organization_with_posts(tag: other_tag, score: 15)
+    2.times { organization_with_posts(tag: other_tag, score: 1) }
 
-    before do
-      current_user.follow(followed)
-      create_list(:article, 3, organization_id: suggest_this_org.id, score: 25, tags: followed.name)
-      create(:article, organization_id: dont_suggest_this.id, score: 15, tags: unfollowed.name)
-    end
-
-    it "returns organizations with posts with at least an average score under followed tags" do
-      results = suggester.suggest
-      expect(results).not_to be_blank
-      expect(results).to include(suggest_this_org)
-      expect(results).not_to include(dont_suggest_this)
-      expect(results).not_to include(bad_organizations.first)
-      expect(results).not_to include(bad_organizations.last)
-    end
+    expect(suggester.suggest).to contain_exactly(matching_org)
   end
 
-  context "when user is not following any tags" do
-    let(:first_tag) { create(:tag) }
-    let(:second_tag) { create(:tag) }
-    let(:org_first) { create(:organization) }
-    let(:org_second) { create(:organization) }
+  it "requires a matching post to score above twice the configured minimum" do
+    allow(Settings::UserExperience).to receive(:index_minimum_score).and_return(7)
+    current_user.follow(tag)
+    organization_with_posts(tag: tag, score: 14)
+    above_threshold = organization_with_posts(tag: tag, score: 15)
 
-    before do
-      create_list(:article, 3, organization_id: org_first.id, score: 25, tags: first_tag.name)
-      create(:article, organization_id: org_second.id, score: 15, tags: second_tag.name)
-    end
+    expect(suggester.suggest).to contain_exactly(above_threshold)
+  end
 
-    it "does not return organizations if no tags" do
-      results = suggester.suggest
-      expect(results).to be_empty
-    end
+  it "suggests no organizations when the user follows no tags" do
+    organization_with_posts(tag: tag, score: 25, count: 3)
+    organization_with_posts(tag: other_tag, score: 15)
+
+    expect(suggester.suggest).to be_empty
   end
 end
