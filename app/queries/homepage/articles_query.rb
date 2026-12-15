@@ -51,6 +51,7 @@ module Homepage
       user_id: nil,
       organization_id: nil,
       tags: [],
+      tagged: false,
       hidden_tags: [],
       sort_by: nil,
       sort_direction: nil,
@@ -64,6 +65,7 @@ module Homepage
       @user_id = user_id
       @organization_id = organization_id
       @tags = tags.presence || []
+      @tagged = tagged
       @hidden_tags = hidden_tags.presence || []
 
       @sort_by = sort_by
@@ -81,7 +83,7 @@ module Homepage
 
     private
 
-    attr_reader :relation, :approved, :published_at, :user_id, :organization_id, :tags, :hidden_tags,
+    attr_reader :relation, :approved, :published_at, :user_id, :organization_id, :tags, :tagged, :hidden_tags,
                 :sort_by, :sort_direction, :page, :per_page
 
     def filter
@@ -106,7 +108,7 @@ module Homepage
     end
 
     def profile_scoped?
-      (user_id.present? || organization_id.present?) && tags.empty?
+      (user_id.present? || organization_id.present?) && tags.empty? && !tagged
     end
 
     def sort

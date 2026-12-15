@@ -71,6 +71,23 @@ RSpec.describe Search::Article, type: :service do
         expect(described_class.search_documents(user_id: spam_user.id)).to be_empty
         expect(described_class.search_documents(user_id: spam_user.id, term: "Spammy")).to be_empty
       end
+
+      it "keeps score >= 0 when tagged is true without filtering untagged keyword matches", :aggregate_failures do
+        user = create(:user)
+        tagged_positive = create(:article, user: user, title: "Rubyist Guide", tags: "ruby", score: 0)
+        tagged_negative = create(:article, user: user, title: "Rubyist Notes", tags: "ruby", score: -1)
+        untagged_match = create(:article, user: user, title: "Rubyist Untagged", with_tags: false, score: 2)
+
+        expect(
+          described_class.search_documents(user_id: user.id, term: "Rubyist", tagged: true).pluck(:id),
+        ).to contain_exactly(tagged_positive.id, untagged_match.id)
+        expect(
+          described_class.search_documents(user_id: user.id, tagged: true).pluck(:id),
+        ).to contain_exactly(tagged_positive.id, untagged_match.id)
+        expect(
+          described_class.search_documents(user_id: user.id, term: "Rubyist").pluck(:id),
+        ).to contain_exactly(tagged_positive.id, tagged_negative.id, untagged_match.id)
+      end
     end
 
     context "when searching for a term" do

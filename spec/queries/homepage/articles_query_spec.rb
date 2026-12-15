@@ -205,7 +205,9 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
         expect(described_class.call.ids).to contain_exactly(positive_post.id)
         expect(described_class.call(tags: [:ruby]).ids).to contain_exactly(positive_post.id)
         expect(described_class.call(user_id: author.id, tags: [:ruby]).ids).to contain_exactly(positive_post.id)
+        expect(described_class.call(user_id: author.id, tagged: true).ids).to contain_exactly(positive_post.id)
         expect(described_class.call(organization_id: org.id, tags: [:ruby]).ids).to contain_exactly(positive_post.id)
+        expect(described_class.call(organization_id: org.id, tagged: true).ids).to contain_exactly(positive_post.id)
         expect(described_class.call(user_id: "   ").ids).to contain_exactly(positive_post.id)
         expect(described_class.call(organization_id: "").ids).to contain_exactly(positive_post.id)
         expect(described_class.call.ids).not_to include(negative_post.id)
@@ -216,6 +218,7 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
         org_sql = described_class.call(organization_id: 1).to_sql
         unscoped_sql = described_class.call.to_sql
         tagged_user_sql = described_class.call(user_id: default_author.id, tags: [:ruby]).to_sql
+        tagged_flag_sql = described_class.call(user_id: default_author.id, tagged: true).to_sql
 
         [user_sql, org_sql].each do |sql|
           expect(sql).to include("NOT EXISTS")
@@ -226,10 +229,12 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
           expect(sql.scan("NOT EXISTS").size).to eq(1)
         end
 
-        [unscoped_sql, tagged_user_sql].each do |sql|
+        [unscoped_sql, tagged_user_sql, tagged_flag_sql].each do |sql|
           expect(sql).to include("score >= 0")
           expect(sql).not_to include("NOT EXISTS")
         end
+
+        expect(tagged_flag_sql).not_to include("cached_tag_list ~")
       end
     end
 

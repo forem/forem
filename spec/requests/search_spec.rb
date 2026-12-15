@@ -244,6 +244,48 @@ RSpec.describe "Search", :proper_status do
           expect(ids).not_to include(negative_article.id)
         end
       end
+
+      it "keeps score >= 0 for tagged Search::Article requests while leaving global keyword matching unchanged",
+         :aggregate_failures do
+        positive_article = create(
+          :article, user: authorized_user, title: "Guide for Ruby", tags: "ruby", score: 0
+        )
+        negative_article = create(
+          :article, user: authorized_user, title: "Guide for Ruby Low Score", tags: "ruby", score: -1
+        )
+        untagged_global_match = create(
+          :article, user: authorized_user, title: "Guide for Ruby Untagged", with_tags: false, score: 5
+        )
+
+        # Tagged "My posts" keyword search (e.g. `guide #ruby`) and unsorted tagged user requests
+        [
+          { class_name: "Article", user_id: authorized_user.id, tag_names: ["ruby"], search_fields: "Guide ruby" },
+          { class_name: "Article", user_id: authorized_user.id, tag_names: ["ruby"] },
+          { user_id: authorized_user.id, tag_names: ["ruby"] },
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          ids = response.parsed_body["result"].pluck("id")
+          expect(ids).to include(positive_article.id)
+          expect(ids).not_to include(negative_article.id)
+        end
+
+        # Same keyword search without tags still returns negative-score posts for My posts
+        get search_feed_content_path(
+          class_name: "Article", user_id: authorized_user.id, search_fields: "Guide ruby",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          positive_article.id, negative_article.id, untagged_global_match.id
+        )
+
+        # Global keyword search with tag_names still matches untagged title/body hits and excludes negative scores
+        get search_feed_content_path(
+          class_name: "Article", tag_names: ["ruby"], search_fields: "Guide ruby",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          positive_article.id, untagged_global_match.id
+        )
+      end
     end
 
     context "when searching for articles" do
