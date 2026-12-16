@@ -4,6 +4,11 @@ import { axe } from 'jest-axe';
 import * as calculateHeightModule from '@utilities/calculateTextAreaHeight';
 import { Title } from '../Title';
 
+jest.mock('@utilities/locale', () => ({
+  locale: (key) =>
+    key === 'core.editor_new_title' ? 'New post title here...' : key,
+}));
+
 describe('<Title />', () => {
   afterEach(() => {
     jest.restoreAllMocks();
@@ -23,7 +28,7 @@ describe('<Title />', () => {
   });
 
   it('renders the textarea', () => {
-    const { queryByPlaceholderText } = render(
+    const { getByPlaceholderText } = render(
       <Title
         defaultValue="Test title"
         onChange={null}
@@ -31,9 +36,7 @@ describe('<Title />', () => {
       />,
     );
 
-    expect(
-      queryByPlaceholderText(/post title/i, { selector: 'textarea' }),
-    ).toExist();
+    expect(getByPlaceholderText(/post title/i).value).toBe('Test title');
   });
 
   it('sizes the title to the placeholder height initially and updates on input', () => {

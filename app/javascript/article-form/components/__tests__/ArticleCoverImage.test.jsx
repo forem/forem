@@ -41,6 +41,11 @@ const resetNativeIOSCapabilities = () => {
 
 describe('<ArticleCoverImage />', () => {
   beforeEach(() => {
+    window.matchMedia = jest.fn(() => ({
+      matches: false,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+    }));
     // Mock window.currentUser
     global.window.currentUser = {};
   });
@@ -65,7 +70,7 @@ describe('<ArticleCoverImage />', () => {
     const { getByLabelText } = render(
       <ArticleCoverImage mainImage="" onMainImageUrlChange={jest.fn()} />,
     );
-    const uploadInput = getByLabelText(/add a cover image/i);
+    const uploadInput = getByLabelText(/upload cover image/i);
     expect(uploadInput.getAttribute('type')).toEqual('file');
   });
 
@@ -112,7 +117,7 @@ describe('<ArticleCoverImage />', () => {
         );
 
       expect(queryByText(/uploading.../i)).not.toBeInTheDocument();
-      expect(queryByLabelText('Add a cover image')).not.toBeInTheDocument();
+      expect(queryByLabelText(/upload cover image/i)).not.toBeInTheDocument();
       expect(getByRole('img', { name: 'Post cover' })).toBeInTheDocument();
       expect(getByLabelText('Change', { exact: false })).toBeInTheDocument();
 
