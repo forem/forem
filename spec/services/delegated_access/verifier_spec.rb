@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe DelegatedAccess::Verifier do
   let(:now) { Time.utc(2026, 9, 8, 12, 0, 0) }
-  let(:signing_key) { OpenSSL::PKey::RSA.generate(2048) }
+  let(:signing_key) { DelegatedAccessTestKeys.primary_key }
   let(:key_id) { "current-key" }
   let(:issuer) { "https://api.example.test" }
   let(:audience) { "https://community.example.test" }
@@ -72,7 +72,7 @@ RSpec.describe DelegatedAccess::Verifier do
   end
 
   it "accepts a newly published key after the cache lifetime" do
-    successor_key = OpenSSL::PKey::RSA.generate(2048)
+    successor_key = DelegatedAccessTestKeys.secondary_key
     allow(jwks_client).to receive(:fetch).and_return(
       jwks_document(public_jwk(signing_key, key_id)),
       jwks_document(public_jwk(signing_key, key_id), public_jwk(successor_key, "successor-key")),
@@ -88,7 +88,7 @@ RSpec.describe DelegatedAccess::Verifier do
   end
 
   it "rejects unknown keys without refreshing the cache" do
-    unknown_key = OpenSSL::PKey::RSA.generate(2048)
+    unknown_key = DelegatedAccessTestKeys.secondary_key
     verifier.verify(token)
 
     2.times do |index|
@@ -125,7 +125,7 @@ RSpec.describe DelegatedAccess::Verifier do
   it "does not contact the trust endpoint for an unknown key while the cache is fresh" do
     verifier.verify(token)
     allow(jwks_client).to receive(:fetch).and_raise(DelegatedAccess::JwksClient::Error)
-    unknown_key = OpenSSL::PKey::RSA.generate(2048)
+    unknown_key = DelegatedAccessTestKeys.secondary_key
 
     expect do
       verifier.verify(token(key: unknown_key, id: "unknown-key"))
@@ -151,7 +151,7 @@ RSpec.describe DelegatedAccess::Verifier do
   end
 
   it "rejects a signature that does not match the selected published key" do
-    other_key = OpenSSL::PKey::RSA.generate(2048)
+    other_key = DelegatedAccessTestKeys.secondary_key
 
     expect do
       verifier.verify(token(key: other_key))
@@ -188,10 +188,10 @@ RSpec.describe DelegatedAccess::Verifier do
   end
 
   it "uses the jwt gem's JWK set parser and rejects unusable key sets" do
-    weak_key = OpenSSL::PKey::RSA.generate(1024)
+    weak_key = DelegatedAccessTestKeys.weak_key
     weak_jwk = public_jwk(weak_key, "weak-key")
     private_jwk = public_jwk(signing_key, key_id).merge("d" => "private")
-    duplicate_jwk = public_jwk(OpenSSL::PKey::RSA.generate(2048), key_id)
+    duplicate_jwk = public_jwk(DelegatedAccessTestKeys.secondary_key, key_id)
     invalid_documents = [
       "not-json",
       [].to_json,
