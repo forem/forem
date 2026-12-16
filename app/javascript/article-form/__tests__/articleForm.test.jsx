@@ -1,16 +1,16 @@
 import { h } from 'preact';
-import { fireEvent, render } from '@testing-library/preact';
+import { act, fireEvent, render } from '@testing-library/preact';
 import { ArticleForm } from '../articleForm';
-import { submitArticle } from '../actions';
+import { EditorLabels } from '../EditorLabels';
+import { previewArticle, submitArticle } from '../actions';
 
-jest.mock(
-  'linkstate',
-  () => (component, key) => (event) => {
-    component.setState({
-      [key]: event?.target !== undefined ? event.target.value : event,
-    });
-  },
-);
+jest.mock('linkstate', () => (component, key) => (event) => {
+  component.setState({
+    [key]: event?.target !== undefined ? event.target.value : event,
+  });
+});
+
+jest.mock('../../utilities/gist');
 
 jest.mock('../actions', () => ({
   submitArticle: jest.fn(),
@@ -39,7 +39,7 @@ jest.mock('../components', () => ({
       onInput={bodyOnChange}
     />
   ),
-  Header: () => <div />,
+  Header: jest.requireActual('../components/Header').Header,
   Help: () => <div />,
   Preview: () => <div />,
 }));
@@ -50,10 +50,11 @@ jest.mock('../../shared/components/useKeyboardShortcuts', () => ({
 
 jest.mock('@crayons', () => ({
   Button: ({ children, ...props }) => <button {...props}>{children}</button>,
+  ButtonNew: () => null,
   Modal: ({ children }) => <div>{children}</div>,
 }));
 
-describe('<ArticleForm /> debounced localStorage persistence', () => {
+describe('<ArticleForm />', () => {
   const storageKey = () => `editor-v2-${window.location.href}`;
   const defaultProps = {
     version: 'v2',
@@ -80,6 +81,7 @@ describe('<ArticleForm /> debounced localStorage persistence', () => {
     localStorage.clear();
     sessionStorage.clear();
     submitArticle.mockReset();
+    previewArticle.mockReset();
     setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
     removeItemSpy = jest.spyOn(Storage.prototype, 'removeItem');
   });
@@ -89,6 +91,26 @@ describe('<ArticleForm /> debounced localStorage persistence', () => {
     removeItemSpy.mockRestore();
     jest.useRealTimers();
   });
+
+  it.each(['Create Post', 'Edit Post'])(
+    'keeps the %s heading throughout a preview request',
+    (heading) => {
+      const { getByRole } = render(
+        <EditorLabels.Provider value={{ heading }}>
+          <ArticleForm {...defaultProps} />
+        </EditorLabels.Provider>,
+      );
+      const title = getByRole('heading', { name: heading });
+      fireEvent.click(getByRole('button', { name: 'Preview' }));
+      expect(getByRole('heading', { name: heading })).toBe(title);
+
+      const [, showPreview] = previewArticle.mock.calls[0];
+      act(() => showPreview({ processed_html: '<p>Initial body</p>' }));
+      expect(getByRole('heading', { name: heading })).toBe(title);
+      fireEvent.click(getByRole('button', { name: 'Edit' }));
+      expect(getByRole('heading', { name: heading })).toBe(title);
+    },
+  );
 
   it('debounces rapid keystrokes into a single localStorage write', () => {
     const { getByLabelText } = render(<ArticleForm {...defaultProps} />);

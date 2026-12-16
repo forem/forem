@@ -10,15 +10,10 @@ export const PageTitle = ({
   organizations,
   organizationId,
   onToggle,
-  previewLoading,
 }) => {
   return (
     <div className="article-editor__identity">
-      <h1>
-        {previewLoading
-          ? labels.loading || 'Loading preview'
-          : labels.heading || 'Create Post'}
-      </h1>
+      <h1>{labels.heading || 'Create Post'}</h1>
       {organizations && organizations.length > 0 && (
         <div className="article-editor__account">
           <Icon
@@ -45,7 +40,6 @@ PageTitle.propTypes = {
   organizations: PropTypes.arrayOf(PropTypes.object).isRequired,
   organizationId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   onToggle: PropTypes.func.isRequired,
-  previewLoading: PropTypes.bool.isRequired,
 };
 
 PageTitle.displayName = 'PageTitle';

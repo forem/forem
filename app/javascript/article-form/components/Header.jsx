@@ -8,7 +8,6 @@ import { PageTitle } from './PageTitle';
 
 export const Header = ({
   onPreview,
-  previewLoading,
   previewShowing,
   organizations,
   organizationId,
@@ -29,7 +28,6 @@ export const Header = ({
         organizations={organizations}
         organizationId={organizationId}
         onToggle={onToggle}
-        previewLoading={previewLoading}
       />
       <Tabs
         labels={labels}
@@ -44,7 +42,6 @@ export const Header = ({
 Header.propTypes = {
   displayModal: PropTypes.func.isRequired,
   onPreview: PropTypes.func.isRequired,
-  previewLoading: PropTypes.bool.isRequired,
   previewShowing: PropTypes.bool.isRequired,
   organizations: PropTypes.arrayOf(PropTypes.object).isRequired,
   organizationId: PropTypes.string,
