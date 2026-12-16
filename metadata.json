@@ -1,0 +1,40 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M9YAJ12CK6G5YS5P4ZP2M0CH",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 24,
+  "files_touched": [
+    ".mise.toml",
+    "db/schema.rb",
+    "vendor/cache/emoji_regex-3.2.3.gem",
+    "vendor/cache/gemoji-4.1.0.gem",
+    "vendor/cache/rbs-4.0.3.gem",
+    "vendor/cache/ruby-lsp-0.26.9.gem",
+    "vendor/cache/ruby-lsp-rails-0.4.8.gem",
+    "vendor/cache/wcag_color_contrast-0.1.0.gem"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 318,
+    "cache_creation_tokens": 1114077,
+    "cache_read_tokens": 35006925,
+    "output_tokens": 119505,
+    "api_call_count": 156,
+    "subagent_tokens": {
+      "input_tokens": 8,
+      "cache_creation_tokens": 95423,
+      "cache_read_tokens": 153458,
+      "output_tokens": 8706,
+      "api_call_count": 4
+    }
+  }
+}

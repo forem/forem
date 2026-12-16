@@ -1,0 +1,25 @@
+{
+  "tool_use_id": "toolu_01FB8dGP7susnvsVLjLgb598",
+  "agent_id": "a084be9702b38313a",
+  "subagent_type": "web-fetch",
+  "task_description": "Fetch embedding task-type docs",
+  "files": [
+    ".mise.toml",
+    "db/schema.rb",
+    "vendor/cache/emoji_regex-3.2.3.gem",
+    "vendor/cache/gemoji-4.1.0.gem",
+    "vendor/cache/rbs-4.0.3.gem",
+    "vendor/cache/ruby-lsp-0.26.9.gem",
+    "vendor/cache/ruby-lsp-rails-0.4.8.gem",
+    "vendor/cache/wcag_color_contrast-0.1.0.gem"
+  ],
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 95423,
+    "cache_read_tokens": 153458,
+    "output_tokens": 8706,
+    "api_call_count": 4
+  },
+  "started_at": "2026-12-10T16:40:15.272152-05:00",
+  "completed_at": "2026-12-10T16:40:15.27237-05:00"
+}
