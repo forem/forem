@@ -1,0 +1,8 @@
+<section class="events-panel events-list" aria-labelledby="<%= id %>-section-heading">
+  <h2 id="<%= id %>-section-heading" class="events-heading">
+    <% if id == "live" %><span class="events-live-dot" aria-hidden="true"></span><% end %>
+    <%= heading %>
+    <span class="events-count"><%= id == "past" ? @past_events_total : events.size %></span>
+  </h2>
+  <%= render partial: "events/event_card", collection: events, as: :event %>
+</section>

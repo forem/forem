@@ -1,13 +1,11 @@
-<%
-  child = membership.child_event
-  host = child.organization || child.user
-  duration = event_duration_label(child)
-  row_classes = ["event-session-card"]
-  row_classes << "event-session-card--live" if state == :live
-  row_classes << "event-session-card--past" if state == :past
-  row_classes << "event-session-card--featured" if membership.featured?
-%>
-<article class="<%= row_classes.join(' ') %>"
+<% child = membership.child_event
+   host = child.organization || child.user
+   duration = event_duration_label(child)
+   row_classes = ["event-session-card"]
+   row_classes << "event-session-card--live" if state == :live
+   row_classes << "event-session-card--past" if state == :past
+   row_classes << "event-session-card--featured" if membership.featured? %>
+<article class="<%= row_classes.join(" ") %>"
          data-session-row="true"
          data-session-role="<%= membership.role.to_s.downcase %>">
   <% if state == :live %>
@@ -28,14 +26,7 @@
     <% if duration.present? %>
       <div class="event-session-card__duration"><%= duration %></div>
     <% end %>
-    <% if state == :live %>
-      <div class="mt-2">
-        <span class="event-status-badge event-status-badge--live event-status-badge--xs">
-          <span class="event-status-badge__dot" aria-hidden="true"></span>
-          <%= t("views.events.gathering.live") %>
-        </span>
-      </div>
-    <% elsif state == :past && child.primary_stream_url.present? %>
+    <% if state == :past && child.primary_stream_url.present? %>
       <div class="mt-1">
         <span class="fs-xs color-base-60 fw-medium"><%= t("views.events.stream.replay_short") %></span>
       </div>
@@ -50,7 +41,7 @@
           <span class="event-session-card__track"><%= membership.role %></span>
         <% end %>
         <% unless child.live_stream? %>
-          <span class="event-session-card__type"><%= child.format_pill_label %></span>
+          <span class="event-session-card__type"><%= event_format_label(child) %></span>
         <% end %>
         <% if membership.featured? %>
           <span class="event-session-card__featured">★ <%= t("views.events.hierarchy.featured") %></span>

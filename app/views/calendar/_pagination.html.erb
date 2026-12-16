@@ -1,13 +1,10 @@
 <% total = @events_total_pages || @events.total_pages %>
 <% if total > 1 %>
-  <%
-    base = { start: params[:start].presence, end: params[:end].presence, type_of: params[:type_of].presence }.compact
-    current = @events.current_page
-    window = ((current - 2)..(current + 2)).select { |p| p >= 1 && p <= total }
-    prev_page = current > 1 && current <= total ? current - 1 : nil
-    next_page = current < total ? current + 1 : nil
-  %>
-  <nav class="calendar__pagination flex items-center justify-center gap-1 mt-4" aria-label="<%= t("views.calendar.pagination.label") %>">
+  <% current = @events.current_page
+     window = ((current - 2)..(current + 2)).select { |p| p >= 1 && p <= total }
+     prev_page = current > 1 && current <= total ? current - 1 : nil
+     next_page = current < total ? current + 1 : nil %>
+  <nav class="calendar__pagination flex items-center justify-center flex-wrap gap-1" aria-label="<%= t("views.calendar.pagination.label") %>">
     <% if prev_page %>
       <%= link_to "‹", calendar_path(base.merge(page: prev_page)), class: "calendar__page-btn", "aria-label": t("views.calendar.pagination.previous") %>
     <% else %>

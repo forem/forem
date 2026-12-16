@@ -1,0 +1,47 @@
+<% calendar = local_assigns.key?(:range)
+   range = local_assigns.fetch(:range, {})
+   links = event_directory_links(calendar: calendar, range: range)
+   selected = links.detect { |link| link[:type] == active } %>
+<header class="events-header">
+  <h1>
+    <% if active %>
+      <%= link_to t("views.events.gathering.events"), events_path %>
+      <%= crayons_icon_tag("chevron-right", width: 21, height: 21, aria_hidden: true) %>
+      <%= selected[:label] %>
+    <% else %>
+      <%= t("views.events.gathering.events") %>
+    <% end %>
+  </h1>
+  <nav class="events-view" aria-label="<%= t("views.events.nav.view") %>">
+    <%= link_to event_directory_path(active), aria: { current: ("page" unless calendar) } do %>
+      <%= crayons_icon_tag("list-unordered", width: 18, height: 18, aria_hidden: true) %>
+      <%= t("views.events.nav.list") %>
+    <% end %>
+    <%= link_to calendar_path(**range, type_of: active), aria: { current: ("page" if calendar), label: t("views.events.view_on_calendar") } do %>
+      <%= crayons_icon_tag("calendar", width: 17, height: 17, aria_hidden: true) %>
+      <%= t("views.calendar.heading") %>
+    <% end %>
+  </nav>
+</header>
+<aside class="crayons-layout__sidebar-left">
+  <div class="events-sidebar">
+    <%= render "events/landing_nav", links: links, selected: selected, compact: calendar %>
+    <% if calendar %>
+      <%= render "calendar/calendar_widget", type_of: params[:type_of].presence %>
+    <% else %>
+      <% today = Time.zone.today %>
+      <% sunday = today.end_of_week(:monday) %>
+      <nav class="events-dates events-panel" aria-label="<%= t("views.events.nav.by_date") %>">
+        <h2><%= t("views.events.nav.by_date") %></h2>
+        <% [[t("views.calendar.today"), today, today],
+            [t("views.events.nav.this_weekend"), sunday - 1.day, sunday],
+            [t("views.events.nav.next_week"), today, today + 6.days]].each do |label, from, to| %>
+          <%= link_to calendar_path(start: from, end: to, type_of: active), class: "events-nav-link" do %>
+            <%= label %>
+            <%= crayons_icon_tag("chevron-right", width: 17, height: 17, aria_hidden: true) %>
+          <% end %>
+        <% end %>
+      </nav>
+    <% end %>
+  </div>
+</aside>

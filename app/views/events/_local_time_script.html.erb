@@ -1,5 +1,13 @@
 <script>
   (function() {
+    // Keep Markdown's named heading targets without creating a blank tab stop.
+    document.querySelectorAll('.event-page-container .text-styles :is(h1,h2,h3,h4,h5,h6) > a[name][href^="#"]').forEach(function(link) {
+      if (link.getAttribute("href") === "#" + link.name && !link.children.length &&
+          !link.textContent.trim() && !link.hasAttribute("aria-label")) {
+        link.removeAttribute("href");
+      }
+    });
+
     document.querySelectorAll(".js-event-local-time").forEach(function(el) {
       if (el.dataset.localized === "true") return;
       const startIso = el.dataset.startIso;
