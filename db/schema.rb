@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_14_194000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_15_160100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -348,6 +348,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_194000) do
     t.datetime "created_at", precision: nil, null: false
     t.integer "credits_awarded", default: 0, null: false
     t.string "description", null: false
+    t.date "last_weekly_tag_award_on"
     t.string "slug", null: false
     t.string "title", null: false
     t.datetime "updated_at", precision: nil, null: false
@@ -928,6 +929,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_194000) do
     t.bigint "feed_impression_users_count", default: 0, null: false
     t.bigint "feed_impressions_count", default: 0
     t.integer "feed_lookback_hours", default: 0, null: false
+    t.float "feed_repeat_visit_discount", default: 0.0, null: false
     t.bigint "feed_repeat_visits_count", default: 0, null: false
     t.float "feed_success_score", default: 0.0
     t.float "feed_success_weight", default: 1.0
@@ -1903,11 +1905,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_194000) do
   end
 
   create_table "survey_completions", force: :cascade do |t|
+    t.bigint "billboard_id"
     t.datetime "completed_at", null: false
     t.datetime "created_at", null: false
     t.bigint "survey_id", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
+    t.index ["billboard_id"], name: "index_survey_completions_on_billboard_id", where: "(billboard_id IS NOT NULL)"
     t.index ["survey_id"], name: "idx_survey_completions_survey"
     t.index ["survey_id"], name: "index_survey_completions_on_survey_id"
     t.index ["user_id", "survey_id"], name: "idx_survey_completions_user_survey", unique: true
@@ -2499,6 +2503,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_194000) do
   add_foreign_key "scheduled_automations", "users"
   add_foreign_key "segmented_users", "audience_segments"
   add_foreign_key "segmented_users", "users"
+  add_foreign_key "survey_completions", "display_ads", column: "billboard_id", on_delete: :nullify, validate: false
   add_foreign_key "survey_completions", "surveys"
   add_foreign_key "survey_completions", "users"
   add_foreign_key "tag_adjustments", "articles", on_delete: :cascade

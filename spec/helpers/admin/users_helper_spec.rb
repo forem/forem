@@ -15,7 +15,10 @@ describe Admin::UsersHelper do
       user.add_role(:super_admin)
       roles = helper.role_options(user)
       expect(roles).to have_key("Roles")
-      expect(roles["Roles"]).to eq(Constants::Role::SPECIAL_ROLES - ["Community Leader Level 1"])
+      expect(roles["Roles"]).to eq(
+        Constants::Role::SPECIAL_ROLES - ["Community Leader Level 1", "Resource Admin: UserModeration"],
+      )
+      expect(roles["Roles"]).not_to include("Resource Admin: UserModeration")
     end
 
     it "adds moderator role when feature flag enabled", :aggregate_failures do

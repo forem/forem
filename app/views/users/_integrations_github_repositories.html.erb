@@ -12,9 +12,9 @@
       </p>
     </header>
 
-    <div id="github-repos-container">
-      <div class="github-repos loading-repos">
-      </div>
+    <% labels = t("views.settings.extensions.github.repositories") %>
+    <div id="github-repos-container" data-labels="<%= labels.to_json %>">
+      <div class="github-repos-state" role="status"><%= labels[:loading] %></div>
     </div>
 
     <%= javascript_include_tag "githubRepos", defer: true %>

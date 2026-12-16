@@ -1,6 +1,6 @@
 module CrayonsHelper
-  # The +inline_svg_tag+ options ForemNative.inline_svg_icon applies itself.
-  NATIVE_ICON_OPTIONS = %i[width height title aria_hidden].freeze
+  # The +inline_svg_tag+ options supported by the native rendering path.
+  NATIVE_ICON_OPTIONS = %i[width height title aria_hidden id].freeze
   # Icon name => the icon's SVG as Nokogiri serializes it, the starting point for every
   # +inline_svg_tag+ transformation. The configured asset file never changes after boot.
   CANONICAL_ICON_SVGS = Concurrent::Map.new
@@ -50,6 +50,11 @@ module CrayonsHelper
     return unless (opts.keys - NATIVE_ICON_OPTIONS).empty? && InlineSvg.configuration.custom_transformations.empty?
     return unless (svg = canonical_icon_svg(icon_name))
 
+    if opts.key?(:id)
+      svg = icon_svg_with_id(svg, opts[:id])
+      return unless svg
+    end
+
     width, height, title, aria_hidden = opts.values_at(:width, :height, :title, :aria_hidden)
     width, height = [width, height].map { |size| size.is_a?(Integer) ? size.to_s : size }
     aria_hidden = aria_hidden.to_s if aria_hidden == true
@@ -59,6 +64,14 @@ module CrayonsHelper
     # Escaped like inline_svg_tag's output, which it also marks html_safe.
     ForemNative.inline_svg_icon(svg, icon_class, width, height,
                                 aria_hidden: aria_hidden, title: title, title_id: title_id)&.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  # InlineSvg applies the ID first. Leave escaping and replacement of existing IDs to Nokogiri.
+  def icon_svg_with_id(svg, id)
+    return unless id.instance_of?(String) && id.ascii_only? && id.match?(/\A[\w-]+\z/)
+    return if svg.include?(" id=")
+
+    svg.sub(">", %( id="#{id}">))
   end
 
   def canonical_icon_svg(icon_name)

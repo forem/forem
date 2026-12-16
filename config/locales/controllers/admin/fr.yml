@@ -255,6 +255,7 @@ fr:
       rejected: "Recours rejeté."
       invalid_action: "Action de résolution invalide."
       already_resolved: "Ce recours a déjà été traité."
+      restricted_refused: "Ce recours ne peut pas être traité avec vos autorisations actuelles."
     users_controller:
       exported: Données exportées vers le %{receiver}. Le travail sera terminé dans un instant.
       email_fail: L'envoi de l'e-mail a échoué !

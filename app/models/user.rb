@@ -463,7 +463,11 @@ class User < ApplicationRecord
     else
       update_column(:score, calculated_score)
       sync_base_email_eligible!
-      AlgoliaSearch::SearchIndexWorker.perform_async(self.class.name, id, false)
+      class_name = self.class.name
+      target_user_id = id
+      ActiveRecord.after_all_transactions_commit do
+        AlgoliaSearch::SearchIndexWorker.perform_async(class_name, target_user_id, false)
+      end
     end
   end
 
@@ -1215,12 +1219,16 @@ class User < ApplicationRecord
     nil
   end
 
+  attr_accessor :skip_domain_detector_on_spam_role
+
   def add_role(role_name, resource = nil)
     event = moderation_role_event(role_name, :added, resource)
     already_had_role = event && has_role?(role_name)
     trust_roles = core_trust_role_names if core_trust_role_change?(role_name)
     result = super
-    track!(event) if event && !already_had_role
+    if event && !already_had_role
+      ActiveRecord.after_all_transactions_commit { track!(event) }
+    end
     track_core_trust_roles_change(trust_roles)
     result
   end
@@ -1230,7 +1238,9 @@ class User < ApplicationRecord
     had_role = event && has_role?(role_name)
     trust_roles = core_trust_role_names if core_trust_role_change?(role_name)
     result = super
-    track!(event) if event && had_role
+    if event && had_role
+      ActiveRecord.after_all_transactions_commit { track!(event) }
+    end
     track_core_trust_roles_change(trust_roles)
     result
   end
@@ -1530,12 +1540,15 @@ class User < ApplicationRecord
 
     # The domain scan can hit the statement timeout, so keep it out of this
     # callback: an error here rolls back the role grant (and aborts a banish).
-    Spam::DomainDetectorWorker.perform_async(id)
+    skip_domain_detector = skip_domain_detector_on_spam_role
     calculate_score
     # Article scores include a spam penalty that also governs Algolia indexability,
     # so rescore on every grant/removal regardless of which code path changed the role.
     # ScoreCalcWorker's :until_executing lock coalesces duplicate enqueues.
-    articles.published.find_each(&:async_score_calc)
+    ActiveRecord.after_all_transactions_commit do
+      Spam::DomainDetectorWorker.perform_async(target_user_id) unless skip_domain_detector
+      Article.where(user_id: target_user_id, published: true).find_each(&:async_score_calc)
+    end
   end
 
   def sync_embed_page_slugs

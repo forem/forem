@@ -1,5 +1,6 @@
 module ApplicationHelper
   include StoryCardHelper
+  include ForemSsrHelper
 
   LARGE_USERBASE_THRESHOLD = 1000
 

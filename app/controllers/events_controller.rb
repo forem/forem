@@ -287,8 +287,18 @@ class EventsController < ApplicationController
     @event_type = type_of.to_s
     now = Time.current
     base_scope = Event.published.public_send(@event_type).includes(:page, :organization, :user)
-    @events = base_scope.where("end_time >= ?", now).order(start_time: :asc).to_a
-    @past_events = base_scope.where("end_time < ?", now).order(start_time: :desc).limit(PAST_LANDING_LIMIT).to_a
+    raw_page = params[:page].is_a?(String) ? params[:page].to_i : 1
+    @past_page = [raw_page, 1].max
+    @events = @past_page == 1 ? base_scope.where("end_time >= ?", now).order(start_time: :asc).to_a : []
+    past_scope = base_scope.where("end_time < ?", now)
+    @past_events_total = past_scope.count
+    @past_total_pages = (@past_events_total.to_f / PAST_LANDING_LIMIT).ceil
+    @past_events = if @past_page > @past_total_pages
+                     []
+                   else
+                     past_scope.order(start_time: :desc, id: :desc).limit(PAST_LANDING_LIMIT)
+                       .offset((@past_page - 1) * PAST_LANDING_LIMIT).to_a
+                   end
     all_loaded = @events + @past_events
     preload_sub_event_summaries(all_loaded)
     preload_parent_context(all_loaded)

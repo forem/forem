@@ -1,11 +1,44 @@
 import { Controller } from '@hotwired/stimulus';
 
 export default class extends Controller {
-    static targets = ['pollContainer', 'pollTemplate', 'poll', 'optionsContainer'];
+    static targets = ['pollContainer', 'pollTemplate', 'poll', 'optionsContainer', 'emailSummary', 'launch'];
 
     connect() {
         console.log('AdminSurveys connected!');
         this.updatePollsVisibility();
+        this.updateEmailSummary();
+    }
+
+    updateEmailSummary() {
+        if (!this.hasLaunchTarget) return;
+
+        const { elements } = this.launchTarget.form;
+        const rateField = elements['survey[daily_email_distributions]'];
+        const targetField = elements['survey[target_response_count]'];
+        const rate = rateField.valueAsNumber;
+        const target = targetField.valueAsNumber;
+        const deadline = elements['survey[target_completion_date]'].value;
+        const summary = this.emailSummaryTarget;
+        let message = summary.dataset.off;
+        if (rate > 0) {
+            message = summary.dataset.rate.replace('__count__', String(rate));
+        } else if (target > 0 && deadline) {
+            message = summary.dataset.auto;
+        }
+        summary.textContent = message;
+        this.launchTarget.dataset.confirm = `${this.launchTarget.dataset.message}\n\n${message}`;
+        this.launchTarget.disabled = !rateField.validity.valid || !targetField.validity.valid;
+    }
+
+    normalizeCounts(event) {
+        // Keep exponents intact while typing. Rails casts "1000e-3" to 1000.
+        const { elements } = event.target;
+        ['survey[daily_email_distributions]', 'survey[target_response_count]'].forEach((name) => {
+            const field = elements[name];
+            if (field?.value && field.validity.valid) {
+                field.value = String(field.valueAsNumber);
+            }
+        });
     }
 
     addPoll(event) {

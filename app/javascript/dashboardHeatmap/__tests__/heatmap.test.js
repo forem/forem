@@ -1,4 +1,4 @@
-import { renderHeatmap, __testing__ } from '../heatmap';
+import { destroyHeatmap, renderHeatmap, __testing__ } from '../heatmap';
 
 const { buildSeries, colorRanges, computeStreaks, findBestDay, tooltipHTML } = __testing__;
 
@@ -130,6 +130,7 @@ describe('renderHeatmap', () => {
   });
 
   afterEach(() => {
+    destroyHeatmap();
     root.remove();
   });
 
@@ -157,6 +158,40 @@ describe('renderHeatmap', () => {
     expect(stats.querySelectorAll('.heatmap-stat')).toHaveLength(4);
     expect(stats.textContent).toContain('Total');
     wrapper.remove();
+  });
+
+  it('keeps the precise activity breakdown available when totals are compact', async () => {
+    const wrapper = document.createElement('section');
+    wrapper.innerHTML = '<div data-heatmap-stats></div>';
+    wrapper.appendChild(root);
+    document.body.appendChild(wrapper);
+    const totals = { total: 2_111_111, articles: 1, comments: 2_111_110, reactions: 0 };
+    await renderHeatmap(root, { days: [], totals }, { wrapperEl: wrapper });
+    const total = wrapper.querySelector('.heatmap-stat__value');
+    expect(total.title).toBe('2,111,111');
+    expect(total.querySelector('[aria-hidden]').textContent).toBe('2.11M');
+    expect(wrapper.querySelector('.heatmap-stat__sub').title).toContain('2,111,110');
+    wrapper.remove();
+  });
+
+  it('keeps the full year but thins out month labels on a phone', async () => {
+    const days = makeDays(365, () => 1);
+    await renderHeatmap(root, { days, max: 1 });
+    const { innerWidth } = window;
+    try {
+      const [, opts] = MockApexCharts.mock.calls[0];
+      const { formatter } = opts.xaxis.labels;
+      window.innerWidth = 320;
+      expect(opts.series[0].data).toHaveLength(53);
+      expect(formatter('2025-01-05')).toBe('Jan');
+      expect(formatter('2025-01-12')).toBe('');
+      expect(formatter('2025-02-02')).toBe('');
+      expect(formatter('2025-03-02')).toBe('Mar');
+      window.innerWidth = 1200;
+      expect(formatter('2025-02-02')).toBe('Feb');
+    } finally {
+      window.innerWidth = innerWidth;
+    }
   });
 
   it('instantiates ApexCharts with a heatmap chart type and 7 series', async () => {
@@ -187,6 +222,41 @@ describe('renderHeatmap', () => {
 
     expect(mockDestroy).toHaveBeenCalled();
     expect(MockApexCharts).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports keyboard date selection, Escape and a new date range without stale listeners', async () => {
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = '<input type="date" data-heatmap-date><aside data-heatmap-detail></aside>';
+    wrapper.appendChild(root);
+    document.body.appendChild(wrapper);
+    const date = wrapper.querySelector('input');
+    const panel = wrapper.querySelector('aside');
+    const days = makeDays(7, i => i);
+
+    await renderHeatmap(root, { days, max: 6 });
+    expect(date.min).toBe('2025-01-01');
+    expect(date.max).toBe('2025-01-07');
+    expect(date.value).toBe(date.max);
+    date.value = '2025-01-02';
+    date.dispatchEvent(new Event('change'));
+    expect(panel.dataset.pinned).toBe('true');
+    expect(panel.textContent).toContain('1 contribution');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(panel.dataset.pinned).toBe('false');
+    expect(date.value).toBe(date.max);
+
+    await renderHeatmap(root, { days: [], max: 0 });
+    expect(date.hidden).toBe(true);
+    date.dispatchEvent(new Event('change'));
+    expect(panel.textContent).not.toContain('6 contributions');
+    wrapper.remove();
+  });
+
+  it('does not instantiate a chart if navigation beats the lazy runtime', async () => {
+    const pending = renderHeatmap(root, { days: makeDays(7, () => 1), max: 1 });
+    destroyHeatmap();
+    await pending;
+    expect(MockApexCharts).not.toHaveBeenCalled();
   });
 
   it('pins the side panel when a cell is selected and clears on Escape', async () => {

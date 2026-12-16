@@ -131,6 +131,7 @@ Rails.application.routes.draw do
         end
 
         resources :feedback_messages, only: %i[create update]
+        resources :flag_appeals, only: :update
 
         resources :images, only: :create do
           post :generate, on: :collection

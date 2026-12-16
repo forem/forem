@@ -1,0 +1,36 @@
+<% if (item = follow.followable) %>
+  <div class="dashboard-panel dashboard__tag__container dashboard-tag" id="follows-<%= follow.id %>" data-tag-id="<%= item.id %>">
+    <div class="dashboard-tag__header">
+      <h2><%= render_tag_link(item) %></h2>
+      <span><%= t("views.tags.published", count: dashboard_count_label(item.taggings_count)) %></span>
+    </div>
+    <% if item.short_summary.present? %>
+      <p class="truncate-at-3"><%= CGI.unescapeHTML(item.short_summary) %></p>
+    <% end %>
+    <div class="dashboard-tag__actions">
+      <% if action_name == "following_tags" %>
+        <button type="button" class="dashboard-action follow-button" aria-label="<%= t("views.dashboard.tag_actions.following", tag: item.name) %>">
+          <%= crayons_icon_tag("checkmark", width: 16, height: 16, aria_hidden: true) %>
+          <%= t("views.dashboard.tags.following_button") %>
+        </button>
+        <div class="relative">
+          <button type="button" class="dashboard-action dropdown-trigger" id="options-dropdown-trigger-<%= item.id %>"
+                  aria-label="<%= t("views.dashboard.tags.options.icon") %>" aria-haspopup="true" aria-expanded="false" aria-controls="options-dropdown-<%= item.id %>">
+            <%= crayons_icon_tag("overflow-horizontal", aria_hidden: true) %>
+          </button>
+          <div class="crayons-dropdown right-0" id="options-dropdown-<%= item.id %>">
+            <button type="button" class="hide-button c-btn w-100 align-left flex items-center" aria-label="<%= t("views.dashboard.tag_actions.hide", tag: item.name) %>">
+              <%= crayons_icon_tag("eye-off", width: 18, height: 18, aria_hidden: true) %>
+              <span class="ml-2"><%= t("views.dashboard.tags.options.hide") %></span>
+            </button>
+          </div>
+        </div>
+      <% else %>
+        <button type="button" class="dashboard-action unhide-button" aria-label="<%= t("views.dashboard.tag_actions.unhide", tag: item.name) %>">
+          <%= crayons_icon_tag("eye", width: 16, height: 16, aria_hidden: true) %>
+          <%= t("views.dashboard.tags.unhide_button") %>
+        </button>
+      <% end %>
+    </div>
+  </div>
+<% end %>

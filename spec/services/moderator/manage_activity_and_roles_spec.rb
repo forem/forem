@@ -68,6 +68,19 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     end
   end
 
+  it "enqueues spam report resolution when assigning Suspended or Spammer", :aggregate_failures do
+    allow(Users::ResolveSpamReportsWorker).to receive(:perform_async)
+
+    manage_roles_for(user, user_status: "Suspended")
+    expect(user).to be_suspended
+    expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(user.id).once
+
+    other_user = create(:user, :without_profile, profile_image: nil)
+    manage_roles_for(other_user, user_status: "Spammer")
+    expect(other_user).to be_suspended
+    expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(other_user.id).once
+  end
+
   it "removes suspended and spam roles when assigning Warned", :aggregate_failures do
     user.add_role(:suspended)
     expect(user.roles.pluck(:name)).to include("suspended")
@@ -262,6 +275,20 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
       end.to raise_error(StandardError)
 
       expect(user.reload.community_leader_level_2?).to be(true)
+    end
+  end
+
+  context "when assigning an unknown resource admin role" do
+    it "fails closed before removing negative roles or granting global access", :aggregate_failures do
+      user.add_role(:suspended)
+
+      expect do
+        manage_roles_for(user, user_status: "Resource Admin: NonExistentResource")
+      end.to raise_error(ArgumentError, /Unknown resource admin role/)
+
+      user.reload
+      expect(user.suspended?).to be(true)
+      expect(user.roles.where(name: SubPermissions::ROLE_NAME)).to be_empty
     end
   end
 end

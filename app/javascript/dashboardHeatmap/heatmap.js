@@ -10,9 +10,11 @@
 // boundaries.
 //
 // Color buckets are derived from `payload.max` so a quiet user still sees
-// gradation. Detail breakdown (articles / comments / reactions) is shown
-// via a custom tooltip — replacing the older sidebar detail panel.
+// gradation. The tooltip and keyboard-accessible date picker share the
+// same daily breakdown of articles, comments, and reactions.
 
+import { dashboardNumber, setDashboardNumber, setDashboardText } from '../dashboard/numbers';
+import { listenUntilAbort } from '../dashboard/mount';
 import { loadApexCharts } from '@utilities/apexChartsLoader';
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -21,24 +23,15 @@ const MONTH_LABELS = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
-// Module-scope registry of rendered charts keyed by container id so a
-// re-render (year-picker change, InstantClick re-init) can destroy the
-// previous instance before mounting a new one.
-const activeCharts = {};
+// Only one activity panel is mounted at a time. A pending runtime load
+// belongs to that instance just like the chart and the keyboard listeners.
+let activeInstance;
 
-// Track the currently-rendered instance so a single document-level Esc
-// listener can clear the pin without leaking one new listener per render.
-let activeInstance = null;
-let keydownAttached = false;
-
-function ensureKeydownListener() {
-  if (keydownAttached) return;
-  keydownAttached = true;
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && activeInstance && activeInstance.pinnedDate) {
-      activeInstance.clearPin();
-    }
-  });
+export function destroyHeatmap() {
+  if (!activeInstance) return;
+  activeInstance.controller.abort();
+  activeInstance.chart?.destroy();
+  activeInstance = null;
 }
 
 function isDarkMode() {
@@ -94,21 +87,26 @@ function renderStats(statsEl, days, totals, labels) {
   const total = (totals && totals.total) || 0;
 
   statsEl.innerHTML = '';
+  const breakdown = (threshold) => [
+    [totals?.articles, labels.articlesLabel],
+    [totals?.comments, labels.commentsLabel],
+    [totals?.reactions, labels.reactionsLabel],
+  ].map(([value, label]) => `${dashboardNumber(value || 0, threshold)} ${label.toLowerCase()}`).join(' · ');
+
   const items = [
     {
       label: labels.totalLabel,
-      value: total.toLocaleString(),
-      sub: `${(totals && totals.articles) || 0} ${labels.articlesLabel.toLowerCase()} · ${(totals && totals.comments) || 0} ${labels.commentsLabel.toLowerCase()} · ${(totals && totals.reactions) || 0} ${labels.reactionsLabel.toLowerCase()}`,
+      value: total,
+      sub: breakdown(10_000),
+      exactSub: breakdown(),
     },
     {
       label: labels.currentStreakLabel,
-      value: current,
-      sub: `${current} ${pluralize(current, labels.dayLabel, labels.daysLabel)}`,
+      value: `${current} ${pluralize(current, labels.dayLabel, labels.daysLabel)}`,
     },
     {
       label: labels.longestStreakLabel,
-      value: longest,
-      sub: `${longest} ${pluralize(longest, labels.dayLabel, labels.daysLabel)}`,
+      value: `${longest} ${pluralize(longest, labels.dayLabel, labels.daysLabel)}`,
     },
     {
       label: labels.bestDayLabel,
@@ -122,13 +120,17 @@ function renderStats(statsEl, days, totals, labels) {
     card.className = 'heatmap-stat';
     const v = document.createElement('div');
     v.className = 'heatmap-stat__value';
-    v.textContent = item.value;
+    if (typeof item.value === 'number') {
+      setDashboardNumber(v, item.value, 1_000_000);
+    } else {
+      v.textContent = item.value;
+    }
     const l = document.createElement('div');
     l.className = 'heatmap-stat__label';
     l.textContent = item.label;
     const s = document.createElement('div');
     s.className = 'heatmap-stat__sub';
-    s.textContent = item.sub;
+    setDashboardText(s, item.sub || '', item.exactSub || item.sub || '');
     card.appendChild(v);
     card.appendChild(l);
     card.appendChild(s);
@@ -190,7 +192,7 @@ function buildSeries(days) {
 // keep integer totals from straddling buckets.
 function colorRanges(max) {
   const empty = isDarkMode() ? '#1f2937' : '#ebedf0';
-  const colors = ['#9be9a8', '#40c463', '#30a14e', '#216e39'];
+  const colors = ['#97e5d3', '#4dc7ae', '#149d85', '#076451'];
 
   if (max <= 0) {
     return [{ from: -0.5, to: 0.5, color: empty, name: '0' }];
@@ -241,9 +243,6 @@ function tooltipHTML(day, labels) {
   ].join('');
 }
 
-// Render the persistent side panel. `pinned` controls the data-attribute
-// hook that styling/tests can key off; the visible UI is identical so the
-// panel stays uncluttered (clicking a cell or hitting Esc is self-evident).
 function renderDetail(panelEl, day, labels, pinned) {
   if (!panelEl) return;
   panelEl.innerHTML = '';
@@ -263,12 +262,13 @@ function renderDetail(panelEl, day, labels, pinned) {
   title.className = 'heatmap-detail__title';
   title.textContent = formatDate(day.date);
   header.appendChild(title);
-  panelEl.appendChild(header);
+  if (!panelEl.parentNode.querySelector('[data-heatmap-date]')) panelEl.appendChild(header);
 
   const totalCount = day.total || 0;
   const total = document.createElement('p');
   total.className = 'heatmap-detail__total';
-  total.textContent = `${totalCount} ${pluralize(totalCount, labels.contributionLabel, labels.contributionsLabel)}`;
+  const unit = pluralize(totalCount, labels.contributionLabel, labels.contributionsLabel);
+  setDashboardText(total, `${dashboardNumber(totalCount, 10_000)} ${unit}`, `${dashboardNumber(totalCount)} ${unit}`);
   panelEl.appendChild(total);
 
   const list = document.createElement('ul');
@@ -285,7 +285,7 @@ function renderDetail(panelEl, day, labels, pinned) {
     k.textContent = row.label;
     const v = document.createElement('span');
     v.className = 'heatmap-detail__value';
-    v.textContent = row.value;
+    setDashboardNumber(v, row.value, 1_000_000);
     li.appendChild(k);
     li.appendChild(v);
     list.appendChild(li);
@@ -298,7 +298,7 @@ function buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect
   return {
     chart: {
       type: 'heatmap',
-      height: 240,
+      height: '100%',
       toolbar: { show: false },
       animations: { enabled: false },
       fontFamily: 'inherit',
@@ -347,8 +347,8 @@ function buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect
       width: 1,
       colors: [isDarkMode() ? '#0b0d10' : '#ffffff'],
     },
-    // Leave room on the left so the Sun..Sat row labels aren't clipped.
-    grid: { padding: { left: 8, right: 0, top: 0, bottom: 0 } },
+    // Leave room for the weekday names and the last centered month label.
+    grid: { padding: { left: 8, right: 12, top: 0, bottom: 0 } },
     legend: { show: false },
     theme: { mode: isDarkMode() ? 'dark' : 'light' },
     xaxis: {
@@ -357,14 +357,15 @@ function buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect
       labels: {
         rotate: 0,
         hideOverlappingLabels: true,
-        // Show a month label only on the column that contains the first of
-        // the month, so the axis reads like a calendar without overcrowding.
+        // Label the first Sunday of each month. On phones alternate the
+        // labels so the full calendar fits without overlapping month names.
         formatter: (val) => {
           if (!val || typeof val !== 'string') return '';
           const d = parseIso(val);
-          if (Number.isNaN(d.getTime())) return '';
-          if (d.getUTCDate() <= 7) return MONTH_LABELS[d.getUTCMonth()];
-          return '';
+          if (Number.isNaN(d.getTime()) || d.getUTCDate() > 7) return '';
+          const month = d.getUTCMonth();
+          if (window.innerWidth < 540 && month % 2 !== 0) return '';
+          return MONTH_LABELS[month];
         },
         style: { fontSize: '11px' },
       },
@@ -416,13 +417,10 @@ export function renderHeatmap(rootEl, payload, options = {}) {
   const days = (payload && payload.days) || [];
   renderStats(statsEl, days, payload && payload.totals, labels);
 
-  // Tear down any previous chart bound to this container before re-mounting.
-  const chartKey = rootEl.id || '__heatmap__';
-  if (activeCharts[chartKey]) {
-    activeCharts[chartKey].destroy();
-    delete activeCharts[chartKey];
-  }
-  rootEl.innerHTML = '';
+  destroyHeatmap();
+  rootEl.replaceChildren();
+  const datePicker = wrapper.querySelector('[data-heatmap-date]');
+  if (datePicker) datePicker.hidden = !days.length;
 
   if (days.length === 0) {
     const empty = document.createElement('p');
@@ -435,50 +433,45 @@ export function renderHeatmap(rootEl, payload, options = {}) {
 
   const { series, dayLookup, xLabels } = buildSeries(days);
 
-  // Per-render instance with the pin state. Closing over panelEl/labels
-  // keeps the Esc-listener dispatch tidy via module-scope activeInstance.
-  const instance = {
-    pinnedDate: null,
-    clearPin() {
-      this.pinnedDate = null;
-      const best = findBestDay(days);
-      if (best && best.total > 0) renderDetail(panelEl, best, labels, false);
-      else renderDetail(panelEl, null, labels, false);
-    },
-  };
-  activeInstance = instance;
-  ensureKeydownListener();
-
-  const onSelect = (day) => {
-    // Clicking the already-pinned cell clears the pin; otherwise the new
-    // cell becomes the sticky selection.
-    if (instance.pinnedDate === day.date) {
-      instance.clearPin();
-      return;
-    }
-    instance.pinnedDate = day.date;
-    renderDetail(panelEl, day, labels, true);
-  };
-
-  // Seed the side panel: show the best day as a default sticky view so
-  // users see something meaningful before they click.
+  const controller = new AbortController();
+  const { signal } = controller;
+  activeInstance = { controller };
+  let pinnedDate;
   const best = findBestDay(days);
-  if (best && best.total > 0) renderDetail(panelEl, best, labels, false);
-  else renderDetail(panelEl, null, labels, false);
+  const initialDay = best?.total ? best : days[days.length - 1];
 
-  const opts = buildChartOptions(payload, labels, dayLookup, series, xLabels, onSelect);
+  function display(day = initialDay, pinned = false) {
+    pinnedDate = pinned ? day.date : null;
+    if (datePicker) datePicker.value = day.date;
+    renderDetail(panelEl, day, labels, pinned);
+  }
 
-  loadApexCharts().then((ApexCharts) => {
-    // A second render may have superseded us while the dynamic import was
-    // in flight; bail if the container has been torn down.
-    if (!rootEl.isConnected) return;
-    if (activeCharts[chartKey]) {
-      activeCharts[chartKey].destroy();
-      delete activeCharts[chartKey];
-    }
+  // The date input offers the same day breakdown to keyboard and touch
+  // users without making hundreds of individual cells tab stops.
+  if (datePicker) {
+    datePicker.min = days[0].date;
+    datePicker.max = days[days.length - 1].date;
+    listenUntilAbort(signal, datePicker, 'change', () => {
+      const day = days.find((item) => item.date === datePicker.value);
+      if (day) display(day, true);
+      else display();
+    });
+  }
+  listenUntilAbort(signal, document, 'keydown', (event) => {
+    if (event.key === 'Escape' && pinnedDate) display();
+  });
+  display();
+
+  const opts = buildChartOptions(payload, labels, dayLookup, series, xLabels, (day) => {
+    if (day.date === pinnedDate) display();
+    else display(day, true);
+  });
+
+  return loadApexCharts().then((ApexCharts) => {
+    if (signal.aborted || !rootEl.isConnected) return;
     const chart = new ApexCharts(rootEl, opts);
-    activeCharts[chartKey] = chart;
-    chart.render();
+    activeInstance.chart = chart;
+    return chart.render();
   });
 }
 

@@ -3,6 +3,11 @@ class ExportContentWorker
 
   sidekiq_options queue: :medium_priority, retry: 3, lock: :until_executed
 
+  # A pending export hides the request form, so release it when we give up.
+  sidekiq_retries_exhausted do |job, _exception|
+    User.find_by(id: job["args"].first)&.update!(export_requested: false)
+  end
+
   def perform(user_id, email, include_images = false) # rubocop:disable Style/OptionalBooleanParameter
     user = User.find_by(id: user_id)
     return unless user

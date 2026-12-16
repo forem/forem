@@ -2099,7 +2099,7 @@
         "tags": [
           "badge_achievements"
         ],
-        "description": "Award a badge to a user. Requires administrator privileges.  Successful writes log `api_badge_achievement_create` with the actor and target ids in the admin API audit log.\n\n### Integration Tips:\n- **user_id**: The numeric ID of the user receiving the badge.\n- **badge_id**: The numeric ID of the badge being awarded.\n- **rewarding_context_message_markdown**: Optional personalized message shown in the notification or profile feed to explain why the user was awarded the badge.\n- **metadata**: Optional key/value data stored with the achievement for context.\n- If the badge cannot be awarded more than once and the user already holds it, the request is rejected with `409 Conflict`, and the conflicting `achievement_id` is included in the response. A `422` is returned for other request errors.",
+        "description": "Award a badge to a user. Requires administrator privileges or a restricted BadgeAchievement `award` sub-permission. Restricted `award` grants cannot list or revoke achievements. Successful writes log `api_badge_achievement_create` with the actor and target ids in the admin API audit log.\n\n### Integration Tips:\n- **user_id**: The numeric ID of the user receiving the badge.\n- **badge_id**: The numeric ID of the badge being awarded.\n- **rewarding_context_message_markdown**: Optional personalized message shown in the notification or profile feed to explain why the user was awarded the badge.\n- **metadata**: Optional key/value data stored with the achievement for context.\n- If the badge cannot be awarded more than once and the user already holds it, the request is rejected with `409 Conflict`, and the conflicting `achievement_id` is included in the response. A `422` is returned for other request errors.",
         "parameters": [
 
         ],
@@ -2142,6 +2142,12 @@
           },
           "422": {
             "description": "unprocessable"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         },
         "requestBody": {
@@ -2219,7 +2225,7 @@
         "tags": [
           "badge_achievements"
         ],
-        "description": "Revoke a badge award by deleting the badge achievement. Requires administrator privileges.  Successful writes log `api_badge_achievement_destroy` with the actor and target ids in the admin API audit log.",
+        "description": "Revoke a badge award by deleting the badge achievement. Requires administrator privileges or a restricted BadgeAchievement `revoke` sub-permission. Successful writes log `api_badge_achievement_destroy` with the actor and target ids in the admin API audit log.",
         "parameters": [
           {
             "name": "id",
@@ -2234,6 +2240,9 @@
         "responses": {
           "204": {
             "description": "no content"
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         }
       }
@@ -4144,12 +4153,12 @@
     },
     "/api/feedback_messages/{id}": {
       "patch": {
-        "summary": "Update a feedback message's status (Admin)",
+        "summary": "Update a feedback message's status (Admin or FeedbackMessage:resolve)",
         "tags": [
           "feedback_messages",
           "admin"
         ],
-        "description": "Update the status of a user feedback message or report.\n\n### Feedback Messages Overview:\n- Feedback messages are submitted by users via support forms or content abuse reporting modals.\n- Requires Administrator privileges.\n- Used to track moderation/resolution workflows (e.g. marking a spam report as `Resolved`, `Spam`, or `Ignored`).",
+        "description": "Update the status of a user feedback message or abuse report.\n\n### Feedback Messages Overview:\n- Feedback messages are submitted by users via support forms or content abuse reporting modals.\n- Full Admins and unrestricted FeedbackMessage Resource Admins can update any feedback message status and receive the full record.\n- Restricted FeedbackMessage Resource Admins with the `resolve` sub-permission can mark `abuse-reports` as `Resolved` or `Invalid` and receive a minimal `{ id, status }` response.",
         "parameters": [
           {
             "name": "id",
@@ -4164,6 +4173,15 @@
         "responses": {
           "200": {
             "description": "successful"
+          },
+          "422": {
+            "description": "Unprocessable Entity (invalid status or non-abuse report)"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "429": {
+            "description": "Too Many Requests"
           },
           "401": {
             "description": "Unauthorized"
@@ -4191,6 +4209,94 @@
             }
           },
           "description": "Feedback parameters containing the status updates."
+        }
+      }
+    },
+    "/api/flag_appeals/{id}": {
+      "patch": {
+        "summary": "Resolve a flag appeal (Admin or FlagAppeal sub-permissions)",
+        "tags": [
+          "flag_appeals",
+          "admin"
+        ],
+        "operationId": "resolveFlagAppeal",
+        "description": "Approve or reject a pending flag appeal. Restricted FlagAppeal Resource Admins require the matching `reject` or `approve` sub-permission, and restricted `approve` never overrides human moderator bans or flags.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Unique flag appeal ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Appeal resolved (or already in requested status)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "appealable_type": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "appealable_type"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already resolved in opposite status)"
+          },
+          "422": {
+            "description": "Unprocessable Entity (invalid resolution or human-applied ban)"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resolution": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "reject"
+                    ]
+                  }
+                },
+                "required": [
+                  "resolution"
+                ]
+              }
+            }
+          },
+          "required": true
         }
       }
     },
@@ -4573,6 +4679,40 @@
         "responses": {
           "200": {
             "description": "successful"
+          }
+        }
+      }
+    },
+    "/api/notifications/count": {
+      "get": {
+        "summary": "Unread notifications count",
+        "tags": [
+          "notifications"
+        ],
+        "description": "Retrieve the authenticated user's count of unread notifications across every subforem.\n\n        - Requires the user's `api-key` or a delegated Bearer token. With a Bearer token, the user is the one its owner claim names.",
+        "operationId": "getNotificationsCount",
+        "responses": {
+          "200": {
+            "description": "The unread count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         }
       }
@@ -4968,6 +5108,154 @@
         }
       }
     },
+    "/api/organizations/{id}/directory": {
+      "patch": {
+        "summary": "Update organization directory fields",
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "updateOrganizationDirectory",
+        "description": "Requires a super admin or an OrganizationDirectory grant covering every submitted field.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated directory fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "slug",
+                    "directory_categories",
+                    "directory_priority",
+                    "directory_intro",
+                    "directory_featured"
+                  ],
+                  "properties": {
+                    "directory_categories": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "ai_agents",
+                          "cloud_infrastructure",
+                          "data_databases",
+                          "web_frontend",
+                          "devops_platform",
+                          "backend_languages",
+                          "apis_integration",
+                          "security",
+                          "testing_quality",
+                          "mobile",
+                          "open_source",
+                          "education_community",
+                          "developer_tools",
+                          "publication"
+                        ]
+                      }
+                    },
+                    "directory_priority": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "directory_intro": {
+                      "type": "string",
+                      "maxLength": 160,
+                      "nullable": true
+                    },
+                    "directory_featured": {
+                      "type": "boolean",
+                      "nullable": true,
+                      "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "slug": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Field or role denied"
+          },
+          "404": {
+            "description": "Organization not found"
+          },
+          "422": {
+            "description": "Invalid directory metadata"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "directory_categories": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ai_agents",
+                        "cloud_infrastructure",
+                        "data_databases",
+                        "web_frontend",
+                        "devops_platform",
+                        "backend_languages",
+                        "apis_integration",
+                        "security",
+                        "testing_quality",
+                        "mobile",
+                        "open_source",
+                        "education_community",
+                        "developer_tools",
+                        "publication"
+                      ]
+                    }
+                  },
+                  "directory_priority": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "directory_intro": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "nullable": true
+                  },
+                  "directory_featured": {
+                    "type": "boolean",
+                    "nullable": true,
+                    "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/organizations/{id}/page_management": {
       "patch": {
         "summary": "Update organization page management fields",
@@ -5195,154 +5483,6 @@
                     "type": "string",
                     "format": "binary",
                     "description": "File upload via multipart/form-data only."
-                  }
-                }
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/organizations/{id}/directory": {
-      "patch": {
-        "summary": "Update organization directory fields",
-        "tags": [
-          "organizations"
-        ],
-        "operationId": "updateOrganizationDirectory",
-        "description": "Requires a super admin or an OrganizationDirectory grant covering every submitted field.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Updated directory fields",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "id",
-                    "slug",
-                    "directory_categories",
-                    "directory_priority",
-                    "directory_intro",
-                    "directory_featured"
-                  ],
-                  "properties": {
-                    "directory_categories": {
-                      "type": "array",
-                      "maxItems": 3,
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "ai_agents",
-                          "cloud_infrastructure",
-                          "data_databases",
-                          "web_frontend",
-                          "devops_platform",
-                          "backend_languages",
-                          "apis_integration",
-                          "security",
-                          "testing_quality",
-                          "mobile",
-                          "open_source",
-                          "education_community",
-                          "developer_tools",
-                          "publication"
-                        ]
-                      }
-                    },
-                    "directory_priority": {
-                      "type": "integer",
-                      "format": "int32"
-                    },
-                    "directory_intro": {
-                      "type": "string",
-                      "maxLength": 160,
-                      "nullable": true
-                    },
-                    "directory_featured": {
-                      "type": "boolean",
-                      "nullable": true,
-                      "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
-                    },
-                    "id": {
-                      "type": "integer"
-                    },
-                    "slug": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Field or role denied"
-          },
-          "404": {
-            "description": "Organization not found"
-          },
-          "422": {
-            "description": "Invalid directory metadata"
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "minProperties": 1,
-                "properties": {
-                  "directory_categories": {
-                    "type": "array",
-                    "maxItems": 3,
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "ai_agents",
-                        "cloud_infrastructure",
-                        "data_databases",
-                        "web_frontend",
-                        "devops_platform",
-                        "backend_languages",
-                        "apis_integration",
-                        "security",
-                        "testing_quality",
-                        "mobile",
-                        "open_source",
-                        "education_community",
-                        "developer_tools",
-                        "publication"
-                      ]
-                    }
-                  },
-                  "directory_priority": {
-                    "type": "integer",
-                    "format": "int32"
-                  },
-                  "directory_intro": {
-                    "type": "string",
-                    "maxLength": 160,
-                    "nullable": true
-                  },
-                  "directory_featured": {
-                    "type": "boolean",
-                    "nullable": true,
-                    "description": "True forces Featured, false excludes from Featured, and null uses verified or Showcase status."
                   }
                 }
               }
@@ -7911,7 +8051,7 @@
         "tags": [
           "users"
         ],
-        "description": "Flag a user as spammer.\n\n### Spam Role Details:\n- Requires `admin` or `moderator` privileges.\n- Stops the user from creating new posts or comments, acting as a shadowban or block on activity.\n- Existing content remains but is hidden from search/feeds.",
+        "description": "Flag a user as spammer.\n\n### Spam Role Details:\n- Requires `admin`, `super_moderator`, or a `UserModeration` single-resource admin grant with the `mark_spam` sub-permission.\n- Stops the user from creating new posts or comments, hides their profile and posts from non-admins, and hides their comments.\n- Idempotent when the user already has the `spam` role (does not create duplicate notes/audit logs or consume rate-limit quota).\n- Restricted `UserModeration` (`mark_spam`) grants cannot mark themselves, staff, moderators, trusted users, resource admins, or the mascot as spam.",
         "operationId": "spamUser",
         "parameters": [
           {
@@ -7936,7 +8076,30 @@
           },
           "404": {
             "description": "Unknown User ID"
+          },
+          "422": {
+            "description": "Target user is protected for restricted UserModeration grants"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
           }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "Optional moderation note recorded on the user's account when marking them as spam changes their role (not recorded on idempotent 204 responses when the user already has the spam role).",
+                    "example": "Confirmed spam activity"
+                  }
+                }
+              }
+            }
+          },
+          "description": "Optional JSON payload containing a moderation note."
         }
       },
       "delete": {

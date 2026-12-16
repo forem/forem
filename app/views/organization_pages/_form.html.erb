@@ -1,54 +1,3 @@
-<style>
-  #org-page-editor-root .crayons-article-form__content {
-    border: 1px solid var(--base-20);
-    border-radius: var(--radius);
-    min-height: 480px;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  #org-page-editor-root .crayons-article-form__header {
-    border-bottom: 1px solid var(--base-20);
-    padding: var(--su-1) var(--su-2);
-    background: var(--card-bg);
-    border-radius: var(--radius) var(--radius) 0 0;
-  }
-  #org-page-editor-root .crayons-article-form__header--fixed {
-    z-index: 100;
-    border-radius: 0;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  }
-  #org-page-editor-root .crayons-article-form__header--placeholder {
-    height: 44px;
-  }
-  #org-page-editor-root .crayons-tabs {
-    margin-left: 0;
-  }
-  #org-page-editor-root .crayons-tabs__list {
-    width: auto;
-  }
-  #org-page-editor-root .crayons-tabs__list li {
-    width: auto;
-  }
-  #org-page-editor-root .crayons-tabs__item {
-    width: auto;
-    white-space: nowrap;
-  }
-  #org-page-editor-root .crayons-article-form__body {
-    flex: 1;
-  }
-  #org-page-editor-root #org_page_markdown {
-    min-height: 400px;
-  }
-  #org-page-editor-root .crayons-article__body .crayons-textfield {
-    min-height: 0;
-    font-size: var(--fs-base);
-  }
-  #org-page-editor-root .ltag-quote {
-    min-width: 0;
-  }
-</style>
-
 <%= form_for @page, url: url, method: method, html: { class: "grid gap-6" } do |f| %>
   <% if @page.errors.any? %>
     <div class="crayons-notice crayons-notice--danger">
@@ -58,7 +7,7 @@
     </div>
   <% end %>
 
-  <div class="crayons-card crayons-card--content-rows">
+  <div id="page-details" class="crayons-card crayons-card--content-rows">
     <h2><%= is_new ? t("views.organization_settings.pages.create_heading") : t("views.organization_settings.pages.edit_heading") %></h2>
 
     <div class="crayons-field">
@@ -68,19 +17,19 @@
 
     <% if @page.slug.blank? || !@page.slug.end_with?("/readme") %>
       <div class="crayons-field">
-        <%= label_tag "page[slug_suffix]", t("views.organization_settings.pages.slug"), class: "crayons-field__label" %>
-        <div class="flex items-center">
+        <%= label_tag "page_slug_suffix", t("views.organization_settings.pages.slug"), class: "crayons-field__label" %>
+        <div class="settings-slug flex items-center">
           <span class="fs-base color-base-60 mr-2"><%= request.host %>/<%= @organization.slug %>/p/</span>
-          <%= text_field_tag "page[slug_suffix]", @page.slug&.sub(%r{\A#{@organization.slug}/}, ""), class: "crayons-textfield", required: true, pattern: "[a-z0-9\\-]+", placeholder: "e.g. about" %>
+          <%= text_field_tag "page[slug_suffix]", @page.slug&.sub(%r{\A#{@organization.slug}/}, ""), class: "crayons-textfield", required: true, autocomplete: "off", pattern: "[a-z0-9\\-]+", placeholder: "e.g. about" %>
         </div>
         <p class="crayons-field__description"><%= t("views.organization_settings.pages.slug_help") %></p>
       </div>
     <% else %>
       <div class="crayons-field">
-        <label class="crayons-field__label"><%= t("views.organization_settings.pages.slug") %></label>
-        <div class="flex items-center">
+        <label for="showcase-slug" class="crayons-field__label"><%= t("views.organization_settings.pages.slug") %></label>
+        <div class="settings-slug flex items-center">
           <span class="fs-base color-base-60 mr-2"><%= request.host %>/<%= @organization.slug %>/</span>
-          <input type="text" class="crayons-textfield" value="readme" disabled />
+          <input type="text" id="showcase-slug" autocomplete="off" class="crayons-textfield" value="readme" disabled />
         </div>
         <p class="crayons-field__description"><%= t("views.organization_settings.pages.showcase_slug_help") %></p>
       </div>
@@ -91,7 +40,8 @@
       <%= f.text_field :description, class: "crayons-textfield", placeholder: t("views.organization_settings.pages.description_placeholder") %>
     </div>
 
-    <% if @organization.main_page.present? && @page != @organization.main_page %>
+    <% showcase = @organization.main_page %>
+    <% if showcase.present? && @page != showcase %>
       <div class="crayons-field crayons-field--checkbox">
         <%= f.check_box :show_in_navigation, class: "crayons-checkbox", aria: { describedby: "page-navigation-hint" } %>
         <div>
@@ -102,7 +52,7 @@
     <% end %>
 
     <div class="crayons-field">
-      <%= f.label :body_markdown, t("views.organization_settings.pages.content_label"), class: "crayons-field__label" %>
+      <%= f.label :body_markdown, t("views.organization_settings.pages.content_label"), for: "org_page_markdown", class: "crayons-field__label" %>
 
       <% if @page.slug.blank? || @page.slug.end_with?("/readme") %>
         <div class="crayons-notice crayons-notice--info mb-4">
@@ -142,7 +92,7 @@
       </div>
     </div>
 
-    <div class="flex gap-2 mt-4">
+    <div class="settings-actions mt-4">
       <button type="submit" class="crayons-btn"><%= t("views.organization_settings.page.save") %></button>
       <%= link_to t("views.organization_settings.pages.cancel"), organization_pages_path(@organization.slug), class: "crayons-btn crayons-btn--secondary" %>
     </div>

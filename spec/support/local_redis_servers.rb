@@ -3,12 +3,45 @@ require "fileutils"
 require "redis"
 
 RSpec.shared_context "with real Redis" do
-  around do |example|
+  around { |example| with_real_redis { example.run } }
+
+  def with_real_redis
     fake_enabled = defined?(FakeRedis) && FakeRedis.enabled?
     FakeRedis.disable if fake_enabled
-    example.run
+    yield
   ensure
     FakeRedis.enable if fake_enabled
+  end
+end
+
+RSpec.shared_context "with isolated Redis databases" do
+  include_context "with real Redis"
+
+  attr_reader :redis_pair, :remote_url, :local_url
+
+  # Only the two private server processes live across examples. Context hooks
+  # run outside the per-example FakeRedis guard, including in mixed Rails runs.
+  before(:context) do
+    @redis_pair = LocalRedisServers.new
+    with_real_redis do
+      @remote_url = redis_pair.start("remote")
+      @local_url = redis_pair.start("local")
+    end
+  end
+
+  after(:context) { with_real_redis { redis_pair&.close } }
+
+  let(:remote) { Redis.new(url: remote_url) }
+  let(:local) { Redis.new(url: local_url) }
+
+  before do
+    remote.flushdb
+    local.flushdb
+  end
+
+  after do
+    remote.close
+    local.close
   end
 end
 

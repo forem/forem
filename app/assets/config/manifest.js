@@ -4,6 +4,8 @@
 //= link_directory ../javascripts .js
 //= link minimal.css
 //= link views.css
+//= link dashboard_page.css
+//= link settings_page.css
 //= link crayons.css
 //= link admin.css
 //= link ai_chat.css

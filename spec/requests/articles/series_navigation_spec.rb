@@ -23,7 +23,7 @@ RSpec.describe "Article series navigation" do
       expect(navigation.map(&:to_html).uniq.size).to eq(1)
       expect(navigation.first.css("a.series-switcher__link--active").size).to eq(2)
       collection.articles.each { |item| expect(navigation.first.to_html).to include(item.path) }
-      expect(partial_renders.size).to eq(1)
+      expect(partial_renders).to be_empty
     end
   end
 end

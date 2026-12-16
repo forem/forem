@@ -1,10 +1,20 @@
 import { h } from 'preact';
-import { render } from '@testing-library/preact';
+import { render, fireEvent, waitFor } from '@testing-library/preact';
 import fetch from 'jest-fetch-mock';
 import { axe } from 'jest-axe';
 import { GithubRepos } from '../githubRepos';
 
 global.fetch = fetch;
+const labels = {
+  loading: 'Loading GitHub repositories',
+  empty: 'No public repositories found.',
+  error: 'An error occurred:',
+  retry: 'Try again',
+  select: 'Select',
+  remove: 'Remove',
+  fork: 'fork',
+  save_error: 'Could not save.',
+};
 const csrfToken = 'this-is-a-csrf-token';
 jest.mock('../../utilities/http/csrfToken', () => ({
   getCSRFToken: jest.fn(() => Promise.resolve(csrfToken)),
@@ -212,7 +222,7 @@ describe('<GithubRepos />', () => {
   it('should have no a11y violations', async () => {
     fetch.mockResponse(JSON.stringify(getRepositories()));
 
-    const { container } = render(<GithubRepos />);
+    const { container } = render(<GithubRepos labels={labels} />);
     const results = await axe(container);
 
     expect(results).toHaveNoViolations();
@@ -220,7 +230,9 @@ describe('<GithubRepos />', () => {
 
   it('should render with repositories', async () => {
     fetch.mockResponse(JSON.stringify(getRepositories()));
-    const { getByTitle, findByTestId } = render(<GithubRepos />);
+    const { getByTitle, findByTestId } = render(
+      <GithubRepos labels={labels} />,
+    );
 
     getByTitle('Loading GitHub repositories');
 
@@ -231,17 +243,20 @@ describe('<GithubRepos />', () => {
     expect(repoList).toExist();
   });
 
-  it('should render with no repositories', () => {
+  it('distinguishes an empty account from a pending request', async () => {
     fetch.mockResponse('[]');
-    const { queryByTitle } = render(<GithubRepos />);
+    const { queryByTitle, findByText } = render(
+      <GithubRepos labels={labels} />,
+    );
 
-    expect(queryByTitle('Loading GitHub repositories')).toExist();
+    expect(await findByText(labels.empty)).toExist();
+    expect(queryByTitle(labels.loading)).toBeNull();
   });
 
   it('should render error message when repositories cannot be loaded', async () => {
     fetch.mockReject('some error');
 
-    const { findByRole } = render(<GithubRepos />);
+    const { findByRole } = render(<GithubRepos labels={labels} />);
     const errorAlert = await findByRole('alert');
 
     expect(errorAlert.textContent).toEqual('An error occurred: some error');
@@ -257,7 +272,7 @@ describe('<GithubRepos />', () => {
       { status: 401, statusText: '' },
     );
 
-    const { findByRole } = render(<GithubRepos />);
+    const { findByRole } = render(<GithubRepos labels={labels} />);
     const errorAlert = await findByRole('alert');
 
     expect(errorAlert.textContent).toEqual(
@@ -272,11 +287,33 @@ describe('<GithubRepos />', () => {
       statusText: 'Internal Server Error',
     });
 
-    const { findByRole } = render(<GithubRepos />);
+    const { findByRole } = render(<GithubRepos labels={labels} />);
     const errorAlert = await findByRole('alert');
 
     expect(errorAlert.textContent).toEqual(
       'An error occurred: Internal Server Error',
     );
+  });
+
+  it('retries a failed load without remounting the panel', async () => {
+    fetch.mockRejectOnce(new Error('offline'));
+    fetch.mockResponseOnce(JSON.stringify(getRepositories()));
+    const { findByText, queryByRole, findByTestId } = render(
+      <GithubRepos labels={labels} />,
+    );
+    fireEvent.click(await findByText(labels.retry));
+    expect(await findByTestId('github-repos-list')).toExist();
+    expect(queryByRole('alert')).toBeNull();
+  });
+
+  it('aborts the request on navigation', async () => {
+    fetch.mockClear();
+    fetch.mockResponseOnce(() => new Promise(() => {}));
+    const { unmount } = render(<GithubRepos labels={labels} />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const { signal } = fetch.mock.calls[0][1];
+    unmount();
+    expect(signal.aborted).toBe(true);
+    expect(Honeybadger.notify).not.toHaveBeenCalled();
   });
 });

@@ -10,14 +10,33 @@ RSpec.describe Ai::TrendDetector do
     allow(Tag).to receive(:direct).and_return(Tag.none)
   end
 
+  it "passes the configured minimum score and default thresholds to global trend detection" do
+    allow(Settings::UserExperience).to receive(:index_minimum_score).and_return(5)
+    allow(detector).to receive(:detect_trends_for)
+
+    detector.call
+
+    expect(detector).to have_received(:detect_trends_for).with(
+      tag: nil,
+      days_lookback: 7,
+      similarity_threshold: 0.89,
+      match_threshold: 0.97,
+      min_articles: 10,
+      min_score: 5,
+      min_unique_authors: 4,
+    ).at_least(:once)
+  end
+
   describe "#call" do
     let(:embedding1) { Array.new(768, 0.1) }
     let(:embedding2) { Array.new(768, 0.11) }
     let(:embedding3) { Array.new(768, 0.09) }
+    let(:shared_author) { nil }
+    let(:background_tags) { [] }
 
-    let!(:article1) { create(:article, published: true, score: 20, semantic_embedding: embedding1) }
-    let!(:article2) { create(:article, published: true, score: 25, semantic_embedding: embedding2) }
-    let!(:article3) { create(:article, published: true, score: 30, semantic_embedding: embedding3) }
+    let!(:article1) { create_trend_article(score: 20, embedding: embedding1) }
+    let!(:article2) { create_trend_article(score: 25, embedding: embedding2) }
+    let!(:article3) { create_trend_article(score: 30, embedding: embedding3) }
 
     let(:mock_gemini_response) do
       <<~JSON
@@ -33,8 +52,14 @@ RSpec.describe Ai::TrendDetector do
       allow(ai_client).to receive(:call).and_return(mock_gemini_response)
     end
 
-    context "when thresholds are satisfied" do
-      it "clusters articles and creates a new Trend and TrendMemberships" do
+    def create_trend_article(score:, embedding:, tag_list: background_tags)
+      author = shared_author || create(:user, :without_profile, profile_image: nil)
+      create(:article, user: author, published: true, score: score, semantic_embedding: embedding,
+                       with_main_image: false, with_tags: false, tag_list: tag_list)
+    end
+
+    context "when three distinct authors meet the minimum author count" do
+      it "clusters articles and creates a new Trend and TrendMemberships", :aggregate_failures do
         expect do
           detector.call(min_articles: 3, min_score: 10, min_unique_authors: 3)
         end.to change(Trend, :count).by(1)
@@ -101,24 +126,13 @@ RSpec.describe Ai::TrendDetector do
       end
     end
 
-    context "when filtering by author diversity (min_unique_authors)" do
-      it "does not create a trend if the number of unique authors is below min_unique_authors" do
-        # Associate the same user to all three articles
-        user = create(:user)
-        article1.update!(user: user)
-        article2.update!(user: user)
-        article3.update!(user: user)
+    context "when all articles have the same author" do
+      let(:shared_author) { create(:user, :without_profile, profile_image: nil) }
 
+      it "does not create a trend if the number of unique authors is below min_unique_authors" do
         expect do
           detector.call(min_articles: 3, min_score: 10, min_unique_authors: 2)
         end.not_to change(Trend, :count)
-      end
-
-      it "creates a trend if the number of unique authors matches or exceeds min_unique_authors" do
-        # Default behavior where articles have different users
-        expect do
-          detector.call(min_articles: 3, min_score: 10, min_unique_authors: 3)
-        end.to change(Trend, :count).by(1)
       end
     end
 
@@ -187,7 +201,7 @@ RSpec.describe Ai::TrendDetector do
 
       it "creates a trend if there are 4 unique authors" do
         embedding4 = Array.new(768, 0.105)
-        create(:article, published: true, score: 15, semantic_embedding: embedding4)
+        create_trend_article(score: 15, embedding: embedding4)
 
         expect do
           detector.call(min_articles: 4, min_score: 10)
@@ -195,34 +209,10 @@ RSpec.describe Ai::TrendDetector do
       end
     end
 
-    context "when testing default configurations" do
-      before do
-        allow(Settings::UserExperience).to receive(:index_minimum_score).and_return(5)
-      end
+    it "does not create a trend with only three qualifying articles under the default thresholds" do
+      allow(Settings::UserExperience).to receive(:index_minimum_score).and_return(5)
 
-      it "uses Settings::UserExperience.index_minimum_score as the default min_score threshold" do
-        # index_minimum_score (5).
-        # Since article1 (20), article2 (25), and article3 (30) all have score >= 5,
-        # they are all included. However, default min_articles is 10.
-        # Let's verify that under default configurations, 3 articles are not enough to create a trend.
-        expect do
-          detector.call
-        end.not_to change(Trend, :count)
-      end
-
-      it "uses 0.89 for similarity_threshold and 0.97 for match_threshold by default" do
-        allow(detector).to receive(:detect_trends_for)
-        detector.call
-        expect(detector).to have_received(:detect_trends_for).with(
-          tag: nil,
-          days_lookback: 7,
-          similarity_threshold: 0.89,
-          match_threshold: 0.97,
-          min_articles: 10,
-          min_score: 5,
-          min_unique_authors: 4
-        ).at_least(:once)
-      end
+      expect { detector.call }.not_to change(Trend, :count)
     end
 
     context "with per-tag trend detection" do
@@ -230,25 +220,16 @@ RSpec.describe Ai::TrendDetector do
         allow(Tag).to receive(:direct).and_return(Tag.where(name: %w[ruby python]))
       end
 
+      let(:background_tags) { %w[javascript html discuss] }
       let!(:tag_ruby) { create(:tag, name: "ruby", hotness_score: 100) }
       let!(:tag_python) { create(:tag, name: "python", hotness_score: 50) }
 
-      let!(:ruby_article1) do
-        create(:article, published: true, score: 20, semantic_embedding: embedding1, tag_list: "ruby")
-      end
-      let!(:ruby_article2) do
-        create(:article, published: true, score: 25, semantic_embedding: embedding2, tag_list: "ruby")
-      end
-      let!(:ruby_article3) do
-        create(:article, published: true, score: 30, semantic_embedding: embedding3, tag_list: "ruby")
-      end
+      let!(:ruby_article1) { create_trend_article(score: 20, embedding: embedding1, tag_list: "ruby") }
+      let!(:ruby_article2) { create_trend_article(score: 25, embedding: embedding2, tag_list: "ruby") }
+      let!(:ruby_article3) { create_trend_article(score: 30, embedding: embedding3, tag_list: "ruby") }
 
-      let!(:python_article1) do
-        create(:article, published: true, score: 20, semantic_embedding: embedding1, tag_list: "python")
-      end
-      let!(:python_article2) do
-        create(:article, published: true, score: 25, semantic_embedding: embedding2, tag_list: "python")
-      end
+      let!(:python_article1) { create_trend_article(score: 20, embedding: embedding1, tag_list: "python") }
+      let!(:python_article2) { create_trend_article(score: 25, embedding: embedding2, tag_list: "python") }
 
       it "detects trends for the hottest tags that satisfy min_articles" do
         expect do

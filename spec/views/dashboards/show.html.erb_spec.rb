@@ -2,26 +2,26 @@ require "rails_helper"
 
 RSpec.describe "dashboards/show" do
   before do
-    stub_template "dashboards/_actions_mobile.html.erb" => "stubbed content"
-    stub_template "dashboards/_analytics.html.erb" => "stubbed content"
-    stub_template "dashboards/_actions.html.erb" => "stubbed content"
-
-    allow(Images::Optimizer).to receive(:imgproxy_enabled?).and_return(true)
-    allow(Settings::General).to receive(:mascot_image_url).and_return("https://i.imgur.com/fKYKgo4.png")
-
-    # These three lines are required for assisting the view in handling a policy.
-    # This issue highlights a continued problem: https://github.com/varvet/pundit/issues/163
-    view.extend(Pundit::Authorization)
-    policy = instance_double(ArticlePolicy, create?: true)
-    allow(view).to receive(:policy).and_return(policy)
+    stub_template "dashboards/_header_and_action.html.erb" => ""
+    assign(:articles, [])
+    assign(:show_archived, true)
   end
 
-  context "when using Imgproxy" do
-    xit "renders mascot image properly" do
-      assign(:user, create(:user))
-      assign(:articles, [])
-      render
-      expect(rendered).to match(%r{/rt:fill/w:300/g:sm/mb:500000/ar:1/aHR0cHM6Ly9pLmlt/Z3VyLmNvbS9mS1lL/Z280LnBuZw})
+  Constants::Settings::UserExperience::SUPPORTED_LOCALES.each_key do |language|
+    it "renders localized placeholders and an empty archive in #{language}", :aggregate_failures do
+      I18n.with_locale(language) do
+        render
+        html = Nokogiri::HTML.fragment(rendered)
+        expect(html.at_css(".dashboard-empty").text).to include(I18n.t!("views.dashboard.posts.empty_archive"))
+        expect(html.at_css("[data-dashboard-summary]")["aria-busy"]).to eq("true")
+        expect(html.css("button[data-metric][disabled]").size).to eq(3)
+        %w[reactions comments views].each do |metric|
+          card = html.at_css("[data-metric='#{metric}']")
+          expect(card.at_css("strong").text).to eq("—")
+          expect(card.text).to include(I18n.t!("views.dashboard.summary.#{metric}"))
+          expect(card.at_css("#compare-#{metric}").text).to eq(I18n.t!("views.dashboard.compare.#{metric}"))
+        end
+      end
     end
   end
 end

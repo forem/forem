@@ -1,7 +1,7 @@
 class PollVotesController < ApplicationController
   before_action :authenticate_user!, only: %i[create]
 
-  POLL_VOTES_PERMITTED_PARMS = [:poll_option_id, :session_start, { poll_option_ids: [] }].freeze
+  POLL_VOTES_PERMITTED_PARMS = [:poll_option_id, :session_start, :billboard_id, { poll_option_ids: [] }].freeze
 
   def show
     @poll = Poll.find_by(id: params[:id])
@@ -26,19 +26,13 @@ class PollVotesController < ApplicationController
 
     session_start = poll_vote_params[:session_start]&.to_i || 0
 
-    # Check if this poll belongs to a survey and if submission is allowed
-    if poll.survey.present? && !poll.survey.can_user_submit?(current_user)
-      render json: { voting_data: poll.voting_data,
-                     poll_id: poll.id,
-                     user_vote_poll_option_id: poll_option.id,
-                     voted: true }
-      return
+    SurveyCompletionService.record_response(
+      user: current_user, poll: poll, session_start: session_start,
+      billboard_id: poll_vote_params[:billboard_id]
+    ) do
+      record_poll_vote!(poll: poll, poll_option: poll_option, session_start: session_start)
+      true
     end
-
-    record_poll_vote!(poll: poll, poll_option: poll_option, session_start: session_start)
-
-    # Check if this vote completes a survey
-    SurveyCompletionService.check_and_mark_completion(user: current_user, poll: poll)
 
     render json: { voting_data: poll.reload.voting_data,
                    poll_id: poll.id,
@@ -50,6 +44,8 @@ class PollVotesController < ApplicationController
                          poll_option_id: poll_vote_params[:poll_option_id],
                          action: "poll_vote_create",
                        })
+    return head :service_unavailable if poll&.survey_id
+
     render json: { voting_data: { votes_count: 0, votes_distribution: [] },
                    poll_id: poll&.id || poll_vote_params[:poll_option_id],
                    user_vote_poll_option_id: poll_vote_params[:poll_option_id].to_i,

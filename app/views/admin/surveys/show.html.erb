@@ -26,15 +26,15 @@
     </div>
   </div>
   <div>
-    <%= link_to "Edit", edit_admin_survey_path(@survey), class: "crayons-btn crayons-btn--branded mr-2" %>
+    <%= link_to @survey.draft? ? t("admin.surveys.draft.edit_to_launch") : "Edit", edit_admin_survey_path(@survey), class: "crayons-btn crayons-btn--branded mr-2" %>
     <%= link_to "Back", admin_surveys_path, class: "crayons-btn crayons-btn--ghost" %>
   </div>
 </header>
 
-<div class="grid gap-6">
+<div class="grid grid-cols-1 gap-6">
   <section class="crayons-card p-4">
     <h2 class="fs-2xl fw-bold mb-4">Results Filter</h2>
-    <%= form_with url: admin_survey_path(@survey), method: :get, class: "flex items-end gap-4", local: true do |f| %>
+    <%= form_with url: admin_survey_path(@survey), method: :get, class: "flex flex-wrap items-end gap-4", local: true do |f| %>
       <div class="crayons-field">
         <%= f.label :start_date, "Start Date", class: "crayons-field__label" %>
         <%= f.date_field :start_date, value: params[:start_date] || @start_date.to_date, class: "crayons-field__input" %>
@@ -83,6 +83,19 @@
         <p class="fs-2xl fw-bold"><%= @survey_stats[:poll_text_responses_count] %></p>
       </div>
     </div>
+
+    <% if @completions_by_billboard.any? %>
+      <h3 class="crayons-subtitle-1 mt-4 mb-2"><%= t("admin.surveys.show.by_billboard") %></h3>
+      <p class="fs-s color-secondary"><%= t("admin.surveys.show.attribution_note") %></p>
+      <dl>
+        <% @completions_by_billboard.each do |id, count| %>
+          <div class="flex justify-between py-2 border-b-1 border-base-10">
+            <dt><%= id ? t("admin.surveys.show.billboard", id: id) : t("admin.surveys.show.unattributed") %></dt>
+            <dd class="fw-bold"><%= count %></dd>
+          </div>
+        <% end %>
+      </dl>
+    <% end %>
 
     <div class="mt-4 fs-s color-base-60">
       <p>Created at: <%= @survey.created_at.strftime("%B %d, %Y %H:%M") %></p>
