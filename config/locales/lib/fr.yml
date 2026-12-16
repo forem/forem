@@ -352,6 +352,7 @@ fr:
         feedback_message: Un accès restreint ne permet pas de parcourir les files de modération, d’envoyer des e-mails ou d’ajouter des notes. Seules les actions cochées sont autorisées.
         flag_appeal: Un accès restreint ne permet pas de parcourir la file des recours. Seules les actions cochées sont autorisées et les approbations automatisées ne peuvent jamais annuler une sanction d’un modérateur humain.
         billboard: Toujours autorisé même avec un accès restreint — créer et modifier des brouillons non approuvés, supprimer des brouillons non approuvés, et dépublier ou désapprouver des billboards en ligne.
+        event: Toujours autorisé même avec un accès restreint — consulter les événements et brouillons, créer et modifier des brouillons non publiés (y compris leurs pages et leur hiérarchie), dupliquer un événement en brouillon et dépublier des événements en ligne.
         survey: Un accès restreint ne permet pas de lancer, diffuser ou supprimer les sondages, ni de lire les réponses.
       clause_descriptions:
         audience_segment:
@@ -382,6 +383,13 @@ fr:
           approve: Marquer les billboards comme approuvés pour l'affichage.
           modify_approved: Modifier les attributs ou supprimer des billboards déjà approuvés.
           publish: Mettre en ligne les billboards afin qu'ils apparaissent aux membres.
+        event:
+          publish: Publier des événements afin qu'ils soient visibles publiquement et modifier des événements déjà publiés (y compris leurs pages et leur hiérarchie).
+          delete: Supprimer définitivement des événements ainsi que leurs pages, billboards, inscriptions et rattachements associés.
+          elevate: Mettre en avant des événements dans la barre latérale de la page d'accueil via les options Mis en avant ou Prioritaire.
+          broadcast: Configurer les diffusions par billboards globales ou ciblées, modifier des événements avec diffusion active, activer l'arrêt manuel et déclencher la fin de diffusion.
+          manage_embed_pages: Créer, modifier, supprimer et prévisualiser des pages HTML intégrées isolées pour les événements et configurer la délégation vers une Page.
+          view_signups: Consulter la liste des inscriptions et participants d'un événement dans l'administration et via l'API.
       clauses:
         audience_segment:
           manage_own_drafts: gérer vos propres brouillons de segments d’audience
@@ -411,6 +419,13 @@ fr:
           approve: approuver les billboards
           modify_approved: "modifier ou supprimer les billboards approuvés et les billboards d'événements"
           publish: publier les billboards
+        event:
+          publish: publier et modifier les événements publiés
+          delete: supprimer les événements
+          elevate: mettre en avant les événements dans la barre latérale
+          broadcast: gérer les diffusions d'événements et leurs billboards automatiques
+          manage_embed_pages: gérer les pages HTML intégrées et la délégation de page
+          view_signups: consulter les inscriptions aux événements
       errors:
         malformed: Les sous-permissions %{resource} ne sont pas dans un format reconnu.
         missing: "Votre accès administrateur %{resource} n'inclut pas : %{clauses}."

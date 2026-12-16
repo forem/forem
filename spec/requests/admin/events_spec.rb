@@ -458,4 +458,112 @@ RSpec.describe "Admin::Events" do
       end
     end
   end
+
+  describe "fine-grained Event sub-permissions" do
+    def create_restricted_event_admin(*clauses)
+      create(:user).tap do |u|
+        u.add_role(:single_resource_admin, Event)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "Event",
+          sub_permissions: SubPermissions.build(allow: clauses),
+        )
+      end
+    end
+
+    it "hides signups (without querying them), Delete, and End Broadcast when restricted admin lacks clauses",
+       :aggregate_failures do
+      restricted = create_restricted_event_admin
+      login_as(restricted)
+      attendee = create(:user, name: "Secret Attendee", username: "secretattendee")
+      event = create(:event, published: true, manual_broadcast_end: true, broadcast_ended_at: nil)
+      create(:event_signup, event: event, user: attendee)
+
+      signup_queries = []
+      callback = lambda do |*, payload|
+        signup_queries << payload[:sql].to_s if payload[:sql].to_s.include?('FROM "event_signups"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get admin_event_path(event)
+      end
+
+      expect(response).to have_http_status(:success)
+      expect(signup_queries).to be_empty
+      expect(response.body).not_to include("Secret Attendee", "@secretattendee", "End Broadcast")
+
+      get admin_events_path
+      expect(response).to have_http_status(:success)
+      expect(response.body).not_to include('data-method="delete"')
+    end
+
+    it "strips privileged flags on fork and enforces sub-permissions on create, update, destroy, and end_broadcast",
+       :aggregate_failures do
+      restricted = create_restricted_event_admin
+      login_as(restricted)
+      source = create(:event, published: true, elevated: true, priority_elevation: true,
+                              broadcast_config: :global_broadcast, manual_broadcast_end: true)
+
+      get new_admin_event_path(fork_from_id: source.id)
+      expect(response).to have_http_status(:success)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css("#event_published")["checked"]).to be_nil
+      expect(doc.at_css("#event_elevated")["checked"]).to be_nil
+
+      # Draft creation succeeds
+      post admin_events_path, params: {
+        event: {
+          title: "Restricted Draft",
+          event_name_slug: "restricted-draft",
+          event_variation_slug: "v1",
+          start_time: 1.day.from_now,
+          end_time: 2.days.from_now,
+          published: false
+        }
+      }
+      expect(response).to redirect_to(admin_events_path)
+
+      # Publishing blocked with 403
+      post admin_events_path, params: {
+        event: {
+          title: "Forbidden Live",
+          event_name_slug: "forbidden-live",
+          event_variation_slug: "v1",
+          start_time: 1.day.from_now,
+          end_time: 2.days.from_now,
+          published: true
+        }
+      }
+      expect(response).to have_http_status(:forbidden)
+
+      # Editing published event blocked, pure unpublish allowed
+      patch admin_event_path(source), params: { event: { title: "Hijacked" } }
+      expect(response).to have_http_status(:forbidden)
+      expect(source.reload.title).not_to eq("Hijacked")
+
+      patch admin_event_path(source), params: { event: { published: false } }
+      expect(response).to redirect_to(admin_events_path)
+      expect(source.reload.published).to be(false)
+
+      # Destroy and end_broadcast blocked without delete / broadcast
+      delete admin_event_path(source)
+      expect(response).to have_http_status(:forbidden)
+      expect(Event.exists?(source.id)).to be(true)
+
+      patch end_broadcast_admin_event_path(source)
+      expect(response).to have_http_status(:forbidden)
+      expect(source.reload.broadcast_ended_at).to be_nil
+
+      # Dedicated clauses unlock delete and end_broadcast
+      login_as(create_restricted_event_admin("broadcast", "delete"))
+      allow(Events::ManageBroadcastBillboardsWorker).to receive(:perform_async)
+      patch end_broadcast_admin_event_path(source)
+      expect(response).to redirect_to(admin_event_path(source))
+      expect(source.reload.broadcast_ended_at).to be_present
+
+      delete admin_event_path(source)
+      expect(response).to redirect_to(admin_events_path)
+      expect(Event.exists?(source.id)).to be(false)
+    end
+  end
 end

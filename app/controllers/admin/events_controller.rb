@@ -2,6 +2,8 @@ module Admin
   class EventsController < Admin::ApplicationController
     layout "admin"
 
+    helper_method :event_policy
+
     SHOW_PAGE_COLUMNS = %i[id title slug show_in_navigation template position created_at event_id].freeze
     SHOW_BILLBOARD_COLUMNS = %i[
       id name placement_area approved published render_mode isolate_content template processed_html
@@ -11,7 +13,7 @@ module Admin
     ].freeze
     SHOW_SIGNUP_USER_COLUMNS = %i[id name username profile_image].freeze
 
-    before_action :set_event, only: %i[show edit update destroy]
+    before_action :set_event, only: %i[show edit update destroy end_broadcast]
 
     def index
       @view_mode = params[:view] == "flat" ? "flat" : "hierarchy"
@@ -32,7 +34,7 @@ module Admin
     end
 
     def show
-      load_show_event_signups
+      load_show_event_signups if event_policy.can_view_signups?
       load_show_memberships
       load_show_pages
       load_show_organization
@@ -44,10 +46,7 @@ module Admin
     def new
       fork_id = params[:fork_from_id] || params[:fork_from] || params[:fork_id]
       if fork_id.present?
-        original_event = Event.find(fork_id)
-        @event = original_event.dup
-        @event.tag_list = original_event.tag_list
-        @selected_parent_event_ids = original_event.parent_event_memberships.pluck(:parent_event_id)
+        build_forked_event(Event.find(fork_id))
       else
         @event = Event.new
         prefill_from_parent_param
@@ -67,9 +66,17 @@ module Admin
     def create
       @event = Event.new(event_params)
       parent_ids = extract_parent_event_ids
+      saved, missing = save_new_event_with_parents(parent_ids)
 
-      if save_event_with_parents(parent_ids)
-        redirect_to admin_events_path, notice: "Event created successfully."
+      if missing.any?
+        @selected_parent_event_ids = Array(parent_ids).filter_map { |id| id.to_i if id.present? }
+        load_parent_event_options
+        flash.now[:danger] = SubPermissions.missing_message(Event, missing)
+        return render :new, status: :forbidden
+      end
+
+      if saved
+        redirect_to admin_events_path, notice: I18n.t("admin.events_controller.created")
       else
         @selected_parent_event_ids = Array(parent_ids).filter_map { |id| id.to_i if id.present? }
         load_parent_event_options
@@ -78,43 +85,92 @@ module Admin
     end
 
     def update
-      @event.assign_attributes(event_params)
       parent_ids = extract_parent_event_ids
+      saved, missing = update_event_with_parents(parent_ids)
 
-      if save_event_with_parents(parent_ids)
-        redirect_to admin_events_path, notice: "Event updated successfully."
+      if missing.any?
+        @selected_parent_event_ids = selected_parent_ids_for_form(parent_ids)
+        load_parent_event_options
+        flash.now[:danger] = SubPermissions.missing_message(Event, missing)
+        return render :edit, status: :forbidden
+      end
+
+      if saved
+        redirect_to admin_events_path, notice: I18n.t("admin.events_controller.updated")
       else
-        @selected_parent_event_ids = if parent_ids.nil?
-                                       @event.parent_event_memberships.pluck(:parent_event_id)
-                                     else
-                                       Array(parent_ids).filter_map { |id| id.to_i if id.present? }
-                                     end
+        @selected_parent_event_ids = selected_parent_ids_for_form(parent_ids)
         load_parent_event_options
         render :edit, status: :unprocessable_entity
       end
     end
 
     def destroy
-      @event.destroy
-      redirect_to admin_events_path, notice: "Event destroyed successfully."
+      missing = []
+      @event.with_lock do
+        missing = EventPolicy.new(current_user, @event).missing_sub_permissions(:destroy)
+        @event.destroy if missing.empty?
+      end
+      if missing.any?
+        return render plain: SubPermissions.missing_message(Event, missing), status: :forbidden
+      end
+
+      redirect_to admin_events_path, notice: I18n.t("admin.events_controller.destroyed")
     end
 
     def end_broadcast
-      @event = Event.find(params[:id])
+      missing = []
+      updated = false
+      @event.with_lock do
+        missing = EventPolicy.new(current_user, @event).missing_sub_permissions(:end_broadcast)
+        updated = @event.update(broadcast_ended_at: Time.current) if missing.empty?
+      end
+      if missing.any?
+        return render plain: SubPermissions.missing_message(Event, missing), status: :forbidden
+      end
 
-      if @event.update(broadcast_ended_at: Time.current)
+      if updated
         Events::ManageBroadcastBillboardsWorker.perform_async
-        redirect_to admin_event_path(@event),
-                    notice: "Broadcast manually ended. Billboards are being deactivated locally."
+        redirect_to admin_event_path(@event), notice: I18n.t("admin.events_controller.broadcast_ended")
       else
-        redirect_to admin_event_path(@event), alert: "Failed to end broadcast."
+        redirect_to admin_event_path(@event), alert: I18n.t("admin.events_controller.broadcast_end_failed")
       end
     end
 
     private
 
+    def event_policy
+      @event_policy ||= EventPolicy.new(current_user, @event || Event)
+    end
+
     def set_event
       @event = Event.find(params[:id])
+    end
+
+    def build_forked_event(original_event)
+      @event = original_event.dup
+      @event.broadcast_ended_at = nil
+      @event.tag_list = original_event.tag_list
+      parent_ids = original_event.parent_event_memberships.pluck(:parent_event_id)
+      policy = EventPolicy.new(current_user, Event)
+
+      unless policy.can_publish?
+        @event.published = false
+        parent_ids = Event.where(id: parent_ids, published: false).ids
+      end
+      unless policy.can_elevate?
+        @event.elevated = false
+        @event.priority_elevation = false
+      end
+      unless policy.can_broadcast?
+        @event.broadcast_config = :no_broadcast
+        @event.manual_broadcast_end = false
+      end
+      unless policy.can_manage_embed_pages?
+        @event.delegate_to_page = false
+        @event.page_id = nil
+      end
+
+      @selected_parent_event_ids = parent_ids
     end
 
     def build_filtered_scope
@@ -142,7 +198,9 @@ module Admin
       return unless parent
 
       @initial_parent_event = parent
-      @selected_parent_event_ids = [parent.id]
+      if !parent.published? || EventPolicy.new(current_user, Event).can_publish?
+        @selected_parent_event_ids = [parent.id]
+      end
       @event.event_name_slug = parent.event_name_slug
       @event.organization_id = parent.organization_id
       @event.bg_color_hex = parent.bg_color_hex
@@ -217,9 +275,21 @@ module Admin
       Array(raw_event[:parent_event_ids]).compact_blank
     end
 
-    def save_event_with_parents(parent_ids)
+    def selected_parent_ids_for_form(parent_ids)
+      if parent_ids.nil?
+        @event.parent_event_memberships.pluck(:parent_event_id)
+      else
+        Array(parent_ids).filter_map { |id| id.to_i if id.present? }
+      end
+    end
+
+    def save_new_event_with_parents(parent_ids)
       success = false
+      missing = []
       Event.transaction do
+        hierarchy_context = EventPolicy.hierarchy_context_for(@event, parent_ids: parent_ids)
+        missing = EventPolicy.new(current_user, @event).missing_sub_permissions(:save, **hierarchy_context)
+        raise ActiveRecord::Rollback if missing.any?
         raise ActiveRecord::Rollback unless @event.save
 
         if !parent_ids.nil? && !Events::SyncMemberships.sync_parents(@event, parent_ids)
@@ -228,7 +298,26 @@ module Admin
 
         success = true
       end
-      success
+      [success, missing]
+    end
+
+    def update_event_with_parents(parent_ids)
+      success = false
+      missing = []
+      @event.with_lock do
+        @event.assign_attributes(event_params)
+        hierarchy_context = EventPolicy.hierarchy_context_for(@event, parent_ids: parent_ids)
+        missing = EventPolicy.new(current_user, @event).missing_sub_permissions(:save, **hierarchy_context)
+        raise ActiveRecord::Rollback if missing.any?
+        raise ActiveRecord::Rollback unless @event.save
+
+        if !parent_ids.nil? && !Events::SyncMemberships.sync_parents(@event, parent_ids)
+          raise ActiveRecord::Rollback
+        end
+
+        success = true
+      end
+      [success, missing]
     end
 
     def event_params
