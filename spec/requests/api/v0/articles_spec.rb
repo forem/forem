@@ -1,4 +1,5 @@
 require "rails_helper"
+require "requests/shared_examples/featured_api_article"
 
 RSpec.describe "Api::V0::Articles" do
   let(:default_user) { create(:user) }
@@ -55,7 +56,7 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles" do
-    before { article }
+    include_context "with a featured API article"
 
     it "returns CORS headers" do
       origin = "http://example.com"
@@ -1633,7 +1634,7 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/search" do
-    before { article }
+    include_context "with a featured API article"
 
     it "returns CORS headers" do
       origin = "http://example.com"
