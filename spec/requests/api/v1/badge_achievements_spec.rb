@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "/api/badge_achievements", type: :request do
+RSpec.describe "/api/badge_achievements" do
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:admin) { create(:user, :admin) }
   let(:api_secret) { create(:api_secret, user: admin) }
@@ -8,20 +8,24 @@ RSpec.describe "/api/badge_achievements", type: :request do
 
   let(:user) { create(:user) }
   let(:single_award_badge) { create(:badge, allow_multiple_awards: false) }
-  let!(:badge_achievement) { create(:badge_achievement, user: user, badge: single_award_badge) }
+  let(:badge_achievement) { create(:badge_achievement, user: user, badge: single_award_badge) }
 
-  describe "GET /api/badge_achievements" do
-    it "returns a successful response" do
-      get api_badge_achievements_path, headers: headers
-      expect(response).to have_http_status(:ok)
-    end
+  def create(name, *traits, **options)
+    return super(:user, *([:without_profile] | traits), profile_image: nil, **options) if name == :user
+
+    super
   end
 
-  describe "GET /api/badge_achievements/:id" do
-    it "returns the specified achievement" do
+  describe "GET /api/badge_achievements" do
+    it "lists achievements and returns the specified achievement", :aggregate_failures do
+      badge_achievement
+      get api_badge_achievements_path, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.pluck("id")).to include(badge_achievement.id)
+
       get api_badge_achievement_path(badge_achievement.id), headers: headers
       expect(response).to have_http_status(:ok)
-      expect(JSON.parse(response.body)["id"]).to eq(badge_achievement.id)
+      expect(response.parsed_body["id"]).to eq(badge_achievement.id)
     end
   end
 
@@ -39,7 +43,7 @@ RSpec.describe "/api/badge_achievements", type: :request do
       }
     end
 
-    it "creates a new achievement with valid params and extra context" do
+    it "creates achievements with default empty metadata and explicit metadata", :aggregate_failures do
       expect do
         post api_badge_achievements_path, params: valid_params, headers: headers
       end.to change(BadgeAchievement, :count).by(1)
@@ -49,11 +53,10 @@ RSpec.describe "/api/badge_achievements", type: :request do
       new_achievement = BadgeAchievement.last
       expect(new_achievement.rewarding_context_message_markdown).to eq("Custom award message.")
       expect(new_achievement.include_default_description).to be(false)
-    end
+      expect(new_achievement.metadata).to eq({})
 
-    it "creates an achievement with metadata" do
       params_with_metadata = valid_params.deep_merge(
-        badge_achievement: { metadata: { "entitlement_id" => "abc-123", "source" => "core" } },
+        badge_achievement: { user_id: user.id, metadata: { "entitlement_id" => "abc-123", "source" => "core" } },
       )
 
       post api_badge_achievements_path, params: params_with_metadata, headers: headers
@@ -63,34 +66,18 @@ RSpec.describe "/api/badge_achievements", type: :request do
       expect(response.parsed_body["metadata"]).to eq("entitlement_id" => "abc-123", "source" => "core")
     end
 
-    it "defaults metadata to an empty hash when omitted" do
-      post api_badge_achievements_path, params: valid_params, headers: headers
+    it "returns 409 on duplicate single-award badges and 422 on other invalid payloads", :aggregate_failures do
+      badge_achievement
+      duplicate_params = { badge_achievement: { user_id: user.id, badge_id: single_award_badge.id } }
 
-      expect(response).to have_http_status(:created)
-      expect(BadgeAchievement.last.metadata).to eq({})
-    end
-
-    context "when the user already holds a single-award badge" do
-      let(:duplicate_params) do
-        { badge_achievement: { user_id: user.id, badge_id: single_award_badge.id } }
-      end
-
-      it "does not create a duplicate achievement" do
-        expect do
-          post api_badge_achievements_path, params: duplicate_params, headers: headers
-        end.not_to change(BadgeAchievement, :count)
-      end
-
-      it "returns 409 with the id of the achievement that blocked it" do
+      expect do
         post api_badge_achievements_path, params: duplicate_params, headers: headers
+      end.not_to change(BadgeAchievement, :count)
 
-        expect(response).to have_http_status(:conflict)
-        expect(response.parsed_body["errors"]).to be_present
-        expect(response.parsed_body["achievement_id"]).to eq(badge_achievement.id)
-      end
-    end
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["errors"]).to be_present
+      expect(response.parsed_body["achievement_id"]).to eq(badge_achievement.id)
 
-    it "returns 422 for a payload that is invalid for other reasons" do
       invalid_params = { badge_achievement: { user_id: user.id, badge_id: nil } }
 
       post api_badge_achievements_path, params: invalid_params, headers: headers
@@ -101,7 +88,7 @@ RSpec.describe "/api/badge_achievements", type: :request do
   end
 
   describe "DELETE /api/badge_achievements/:id" do
-    let!(:achievement_to_delete) { create(:badge_achievement) }
+    let!(:achievement_to_delete) { badge_achievement }
 
     it "deletes the achievement" do
       expect do
@@ -117,34 +104,26 @@ RSpec.describe "/api/badge_achievements", type: :request do
       v1_headers.merge({ "api-key" => create(:api_secret, user: api_user).secret })
     end
 
-    it "allows super admins" do
+    it "allows super and BadgeAchievement admins and rejects unrelated admins and regular users",
+       :aggregate_failures do
       get api_badge_achievements_path, headers: headers_for(create(:user, :super_admin))
       expect(response).to have_http_status(:ok)
-    end
 
-    it "allows single resource admins for BadgeAchievement" do
       scoped_admin = create(:user).tap { |u| u.add_role(:single_resource_admin, BadgeAchievement) }
-      get api_badge_achievements_path, headers: headers_for(scoped_admin)
+      scoped_headers = headers_for(scoped_admin)
+      get api_badge_achievements_path, headers: scoped_headers
       expect(response).to have_http_status(:ok)
-    end
 
-    it "lets single resource admins for BadgeAchievement award badges" do
-      scoped_admin = create(:user).tap { |u| u.add_role(:single_resource_admin, BadgeAchievement) }
-      params = { badge_achievement: { user_id: create(:user).id, badge_id: create(:badge).id } }
-
+      params = { badge_achievement: { user_id: user.id, badge_id: single_award_badge.id } }
       expect do
-        post api_badge_achievements_path, params: params, headers: headers_for(scoped_admin)
+        post api_badge_achievements_path, params: params, headers: scoped_headers
       end.to change(BadgeAchievement, :count).by(1)
       expect(response).to have_http_status(:created)
-    end
 
-    it "rejects single resource admins for an unrelated resource" do
       other_admin = create(:user).tap { |u| u.add_role(:single_resource_admin, Badge) }
       get api_badge_achievements_path, headers: headers_for(other_admin)
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "rejects regular users" do
       get api_badge_achievements_path, headers: headers_for(create(:user))
       expect(response).to have_http_status(:unauthorized)
     end
@@ -175,7 +154,7 @@ RSpec.describe "/api/badge_achievements", type: :request do
       json_v1_headers.merge("api-key" => create(:api_secret, user: actor).secret)
     end
 
-    it "isolates award-only bots from GET index, GET show, and DELETE revoke", :aggregate_failures do
+    it "isolates award-only and revoke-only bots and blocks suspended bots on V0", :aggregate_failures do
       award_bot = grant_bot("award")
       bot_headers = auth_headers_for(award_bot)
 
@@ -188,9 +167,7 @@ RSpec.describe "/api/badge_achievements", type: :request do
       delete api_badge_achievement_path(badge_achievement.id), headers: bot_headers
       expect(response).to have_http_status(:unauthorized)
       expect(BadgeAchievement.exists?(badge_achievement.id)).to be(true)
-    end
 
-    it "isolates revoke-only bots from GET index, GET show, and POST award", :aggregate_failures do
       revoke_bot = grant_bot("revoke")
       bot_headers = auth_headers_for(revoke_bot)
 
@@ -204,13 +181,10 @@ RSpec.describe "/api/badge_achievements", type: :request do
            params: { badge_achievement: { user_id: recipient.id, badge_id: challenge_badge.id } }.to_json,
            headers: bot_headers
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "blocks suspended bots on V0 as well as V1", :aggregate_failures do
-      suspended_bot = grant_bot("award")
-      suspended_bot.add_role(:suspended)
+      award_bot.add_role(:suspended)
       v0_headers = { "Content-Type" => "application/json",
-                     "api-key" => create(:api_secret, user: suspended_bot).secret }
+                     "api-key" => award_bot.api_secrets.first.secret }
 
       post api_badge_achievements_path,
            params: { badge_achievement: { user_id: recipient.id, badge_id: challenge_badge.id } }.to_json,
@@ -250,8 +224,8 @@ RSpec.describe "/api/badge_achievements", type: :request do
       let(:matrix_success_status) { :no_content }
       let(:matrix_replay_status) { nil }
       let(:matrix_audit_slug) { "api_badge_achievement_destroy" }
-      let!(:target_achievement) { create(:badge_achievement) }
-      let!(:super_admin_target_achievement) { create(:badge_achievement) }
+      let(:target_achievement) { create(:badge_achievement, user: recipient, badge: challenge_badge) }
+      let(:super_admin_target_achievement) { create(:badge_achievement, user: user, badge: challenge_badge) }
       let(:matrix_valid_payload) { { id: target_achievement.id } }
       let(:matrix_tier6_super_admin_payload) { { id: super_admin_target_achievement.id } }
       let(:perform_matrix_request) do

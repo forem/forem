@@ -24,6 +24,10 @@ RSpec.shared_examples "a 6-tier sub-permission caller matrix" do
     respond_to?(name) ? public_send(name) : default
   end
 
+  def create_matrix_caller(*traits)
+    create(:user, :without_profile, *traits, profile_image: nil)
+  end
+
   def headers_for_caller(caller_user)
     return matrix_headers if caller_user.nil?
 
@@ -37,77 +41,57 @@ RSpec.shared_examples "a 6-tier sub-permission caller matrix" do
     expect(response.headers["Cache-Control"]).to include("no-store")
   end
 
-  it "tier 1 (anonymous): rejects unauthenticated callers with exact status and body", :aggregate_failures do
-    perform_matrix_request.call(payload: matrix_valid_payload, headers: headers_for_caller(nil))
+  def expect_denied(headers)
+    perform_matrix_request.call(payload: matrix_valid_payload, headers: headers)
     expect_exact_denial
   end
 
-  it "tier 2 (ordinary user): rejects authenticated users without grants", :aggregate_failures do
-    ordinary = create(:user)
-    perform_matrix_request.call(payload: matrix_valid_payload, headers: headers_for_caller(ordinary))
-    expect_exact_denial
-  end
-
-  it "tier 3 (suspended, warned, and former-mod): rejects degraded-standing callers including suspended bots",
+  it "tiers 1-5 (unauthorized callers and allowed grant): denies tiers 1-4, then succeeds, audits, and rate-limits",
      :aggregate_failures do
-    # Former trusted moderator whose trusted role was revoked and who is now warned
-    former_mod = create(:user, :trusted)
-    former_mod.remove_role(:trusted)
-    former_mod.add_role(:warned)
-    perform_matrix_request.call(payload: matrix_valid_payload, headers: headers_for_caller(former_mod))
-    expect_exact_denial
+    # Tier 1 (anonymous) & Tier 2 (ordinary user)
+    expect_denied(headers_for_caller(nil))
+    allowed_bot = create_matrix_caller
+    bot_headers = headers_for_caller(allowed_bot)
+    expect_denied(bot_headers)
 
-    # Suspended caller who still holds the single_resource_admin + allowed clause
-    suspended_bot = create(:user)
-    suspended_bot.add_role(:single_resource_admin, matrix_resource_class)
+    # Tier 3a (former-mod, warned): trusted role revoked and warned role added
+    allowed_bot.add_role(:trusted)
+    allowed_bot.remove_role(:trusted)
+    allowed_bot.add_role(:warned)
+    expect_denied(bot_headers)
+
+    # Tier 4a (restricted single_resource_admin with allow: []) & Tier 4b (malformed config)
+    allowed_bot.remove_role(:warned)
+    allowed_bot.add_role(:single_resource_admin, matrix_resource_class)
     SubPermissions.update_grant(
-      user: suspended_bot,
-      resource_type: matrix_resource_class.name,
-      sub_permissions: SubPermissions.build(allow: [matrix_clause]),
-    )
-    suspended_bot.add_role(:suspended)
-
-    perform_matrix_request.call(payload: matrix_valid_payload, headers: headers_for_caller(suspended_bot))
-    expect_exact_denial
-  end
-
-  it "tier 4 (restricted single_resource_admin with allow: [] or malformed config): fails closed",
-     :aggregate_failures do
-    empty_grant_bot = create(:user)
-    empty_grant_bot.add_role(:single_resource_admin, matrix_resource_class)
-    SubPermissions.update_grant(
-      user: empty_grant_bot,
+      user: allowed_bot,
       resource_type: matrix_resource_class.name,
       sub_permissions: SubPermissions.build(allow: []),
     )
-
-    perform_matrix_request.call(payload: matrix_valid_payload, headers: headers_for_caller(empty_grant_bot))
-    expect_exact_denial
+    expect_denied(bot_headers)
 
     role = Role.find_by!(name: SubPermissions::ROLE_NAME, resource_type: matrix_resource_class.name, resource_id: nil)
-    UserRole.where(user_id: empty_grant_bot.id, role_id: role.id)
+    UserRole.where(user_id: allowed_bot.id, role_id: role.id)
       .update_all(sub_permissions: { "version" => 999, "allow" => [matrix_clause] })
+    expect_denied(bot_headers)
 
-    perform_matrix_request.call(payload: matrix_valid_payload, headers: headers_for_caller(empty_grant_bot))
-    expect_exact_denial
-  end
-
-  it "tier 5 (restricted single_resource_admin with allowed clause): succeeds, audits, is idempotent, and rate-limits",
-     :aggregate_failures do
+    # Tier 3b (suspended bot with valid grant) -> Tier 5 (unsuspended allowed grant)
     success_status = resolve_opt(:matrix_success_status, :created)
     replay_status = resolve_opt(:matrix_replay_status, :ok)
     audit_slug = resolve_opt(:matrix_audit_slug, nil)
     rate_limit_setting = resolve_opt(:matrix_rate_limit_setting, nil)
     second_payload = resolve_opt(:matrix_second_valid_payload, nil)
 
-    allowed_bot = create(:user)
-    allowed_bot.add_role(:single_resource_admin, matrix_resource_class)
     SubPermissions.update_grant(
       user: allowed_bot,
       resource_type: matrix_resource_class.name,
       sub_permissions: SubPermissions.build(allow: [matrix_clause]),
     )
-    bot_headers = headers_for_caller(allowed_bot)
+    allowed_bot.add_role(:suspended)
+    expect_denied(bot_headers)
+
+    allowed_bot.remove_role(:suspended)
+    verify_target_safety_floor(allowed_bot, bot_headers, audit_slug)
 
     if rate_limit_setting
       allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
@@ -140,23 +124,12 @@ RSpec.shared_examples "a 6-tier sub-permission caller matrix" do
     end
   end
 
-  it "tier 5 (target-safety floor): refuses protected targets with zero existence-oracle difference",
-     :aggregate_failures do
+  def verify_target_safety_floor(allowed_bot, bot_headers, audit_slug)
     missing_payload = resolve_opt(:matrix_missing_target_payload, nil)
     protected_payloads = resolve_opt(:matrix_protected_target_payloads, {})
-    audit_slug = resolve_opt(:matrix_audit_slug, nil)
-    next if missing_payload.nil?
+    return if missing_payload.nil?
 
     expect(protected_payloads).not_to be_empty
-
-    allowed_bot = create(:user)
-    allowed_bot.add_role(:single_resource_admin, matrix_resource_class)
-    SubPermissions.update_grant(
-      user: allowed_bot,
-      resource_type: matrix_resource_class.name,
-      sub_permissions: SubPermissions.build(allow: [matrix_clause]),
-    )
-    bot_headers = headers_for_caller(allowed_bot)
 
     perform_matrix_request.call(payload: missing_payload, headers: bot_headers)
     missing_status = response.status
@@ -168,15 +141,15 @@ RSpec.shared_examples "a 6-tier sub-permission caller matrix" do
       expect(response.parsed_body).to eq(missing_body), "body oracle leak for #{label}"
     end
 
-    if audit_slug
-      expect(AuditLog.where(user_id: allowed_bot.id, slug: audit_slug).count).to eq(0)
-    end
+    return unless audit_slug
+
+    expect(AuditLog.where(user_id: allowed_bot.id, slug: audit_slug).count).to eq(0)
   end
 
   it "tier 6 (full admin vs super admin): enforces global override boundaries", :aggregate_failures do
     success_status = resolve_opt(:matrix_success_status, :created)
 
-    regular_admin = create(:user, :admin)
+    regular_admin = create_matrix_caller(:admin)
     perform_matrix_request.call(payload: matrix_valid_payload, headers: headers_for_caller(regular_admin))
 
     if Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(matrix_resource_class.name)
@@ -185,7 +158,7 @@ RSpec.shared_examples "a 6-tier sub-permission caller matrix" do
       expect(response).to have_http_status(success_status)
     end
 
-    super_admin = create(:user, :super_admin)
+    super_admin = create_matrix_caller(:super_admin)
     super_admin_payload = resolve_opt(:matrix_tier6_super_admin_payload, matrix_valid_payload)
     perform_matrix_request.call(payload: super_admin_payload, headers: headers_for_caller(super_admin))
     expect(response).to have_http_status(success_status)

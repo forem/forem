@@ -2,21 +2,26 @@
 require "rails_helper"
 
 RSpec.describe "Api::V1::FeedbackMessages" do
-  let!(:v1_headers) do
+  let(:v1_headers) do
     {
       "Content-Type" => "application/json",
       "Accept" => "application/vnd.forem.api-v1+json"
     }
   end
 
-  let!(:feedback_message) { create(:feedback_message) }
+  let(:feedback_message) { create(:feedback_message) }
+
+  def create(name, *traits, **options)
+    return super(:user, *([:without_profile] | traits), profile_image: nil, **options) if name == :user
+    return super(:article, *traits, with_tags: false, with_main_image: false, **options) if name == :article
+
+    super
+  end
 
   shared_context "when user is authorized" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
+    let(:user) { create(:user, :admin) }
+    let(:api_secret) { create(:api_secret, user: user) }
     let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-
-    before { user.add_role(:admin) }
   end
 
   describe "PATCH/PUT /api/v1/feedback_messages/:id" do
@@ -39,7 +44,7 @@ RSpec.describe "Api::V1::FeedbackMessages" do
     end
 
     context "when authenticated but not authorized" do
-      let(:non_admin_secret) { create(:api_secret) }
+      let(:non_admin_secret) { create(:api_secret, user: create(:user)) }
       let(:non_auth_header)  { v1_headers.merge("api-key" => non_admin_secret.secret) }
 
       it "returns unauthorized" do
@@ -54,28 +59,17 @@ RSpec.describe "Api::V1::FeedbackMessages" do
     context "when authorized" do
       include_context "when user is authorized"
 
-      context "when the feedback message does not exist" do
-        it "returns not found" do
-          patch api_feedback_message_path(1234),
-                params: params.to_json,
-                headers: auth_header
+      it "returns not found for missing records and updates existing feedback messages", :aggregate_failures do
+        patch api_feedback_message_path(1234),
+              params: params.to_json,
+              headers: auth_header
+        expect(response).to have_http_status(:not_found)
 
-          expect(response).to have_http_status(:not_found)
-        end
-      end
-
-      context "when the feedback message exists" do
-        it "updates the feedback message" do
-          patch api_feedback_message_path(feedback_message),
-                params: params.to_json,
-                headers: auth_header
-
-          expect(response).to have_http_status(:ok)
-          expect(feedback_message.reload.status).to eq("Resolved")
-        end
-
-        # If you handle invalid params or other scenarios, you can add more specs here.
-        # e.g., it "returns unprocessable_entity when given invalid params"
+        patch api_feedback_message_path(feedback_message),
+              params: params.to_json,
+              headers: auth_header
+        expect(response).to have_http_status(:ok)
+        expect(feedback_message.reload.status).to eq("Resolved")
       end
     end
   end
