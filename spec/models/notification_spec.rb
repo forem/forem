@@ -16,6 +16,43 @@ RSpec.describe Notification do
   let(:comment) { create(:comment, user: user2, commentable: article) }
   let(:badge_achievement) { build_stubbed(:badge_achievement) }
 
+  describe "factory" do
+    it "returns attributes before column readers exist without persisting associations" do
+      described_class.reset_column_information
+
+      expect { attributes_for(:notification) }.not_to change { [User.count, Organization.count, Article.count] }
+    end
+
+    it "stubs a personal notification and its article without persisting them", :aggregate_failures do
+      notification = nil
+      expect { notification = build_stubbed(:notification) }
+        .not_to change { [User.count, Organization.count, Article.count] }
+
+      expect(notification.user).to be_a(User)
+      expect(notification.organization_id).to be_nil
+      expect(notification.notifiable).to be_an(Article)
+    end
+
+    it "skips the other recipient when given a user or organization", :aggregate_failures do
+      target = build_stubbed(:article)
+      expect(build(:notification, user: build_stubbed(:user), notifiable: target).organization).to be_nil
+      expect(build(:notification, organization: build_stubbed(:organization), notifiable: target).user).to be_nil
+    end
+
+    it "respects recipient IDs and keeps explicitly combined recipients out of the organization inbox",
+       :aggregate_failures do
+      personal = create(:notification, user_id: user.id, notifiable: article)
+      team = create(:notification, organization_id: organization.id, notifiable: article)
+      combined = create(:notification, user: user, organization: organization, notifiable: article, action: "Published")
+
+      expect(personal.organization_id).to be_nil
+      expect(team.user_id).to be_nil
+      expect(combined.organization_id).to eq(organization.id)
+      expect(user.notifications).to contain_exactly(personal, combined)
+      expect(described_class.for_organization(organization.id)).to contain_exactly(team)
+    end
+  end
+
   it "validates a unique user_id according to the correct scope and sets notified_at on create",
      :aggregate_failures do
     notification = create(:notification, user: user2, notifiable: build_stubbed(:article), organization: nil)
