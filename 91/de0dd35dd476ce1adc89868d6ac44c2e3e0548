@@ -1,0 +1,19 @@
+docs/events.md
+  s_501152294a9f61::t_0112e57655f49d 99,187,208-209,340,425-426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "91de0dd35dd476ce1adc89868d6ac44c2e3e0548",
+  "prompts": {},
+  "sessions": {
+    "s_501152294a9f61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2805a-781f-7dd2-b3ca-b9e374c3bbf0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
