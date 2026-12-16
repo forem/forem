@@ -1,9 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Api::V1::Notifications" do
-  delegated_signing_key = OpenSSL::PKey::RSA.generate(2048)
-
-  let(:signing_key) { delegated_signing_key }
+  let(:signing_key) { DelegatedAccessTestKeys.primary_key }
   let(:user) { create(:user) }
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:issuer_user_id) { SecureRandom.uuid }
