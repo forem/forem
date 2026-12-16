@@ -80,6 +80,23 @@ RSpec.describe "Writing with the article composer", :js do
     expect(gap).to be > 1.5
   end
 
+  it "keeps the desktop guide open when switching from preview back to writing", :aggregate_failures do
+    page.current_window.resize_to(1920, 1080)
+    visit new_path
+    fill_in "article_body_markdown", with: "A quick check"
+    click_on "Preview"
+    expect(page).to have_css(".crayons-article__body", text: "A quick check")
+    within(".article-editor__reference") { click_on "Editor guide" }
+    expect(page).to have_css("#editor-guide-close-btn:focus")
+    click_on "Edit", exact: true
+    expect(page).to have_field("article_body_markdown", with: "A quick check")
+    expect(page).to have_css("#editor-guide-sidecar.editor-sidecar--open")
+    find_by_id("editor-guide-close-btn").send_keys(:escape)
+    expect(page).to have_css(".article-editor__reference [aria-controls='editor-guide-sidecar']:focus")
+  ensure
+    page.current_window.resize_to(1200, 800)
+  end
+
   it "keeps reference dialogs and formatting available when resizing across breakpoints", :aggregate_failures do
     page.current_window.resize_to(1440, 900)
     visit new_path

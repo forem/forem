@@ -13,7 +13,8 @@ export const Toolbar = ({ version, textAreaId }) => {
   const smallScreen = useMediaQuery(`(max-width: ${BREAKPOINTS.Medium - 1}px)`);
 
   useEffect(() => {
-    if (!smallScreen) {
+    // Only the organization page editor has a mobile-only guide.
+    if (!smallScreen && !document.getElementById('editor-reference-links')) {
       const guideSidecar = document.getElementById('editor-guide-sidecar');
       if (guideSidecar && !guideSidecar.classList.contains('hidden')) {
         guideSidecar.classList.add('hidden');

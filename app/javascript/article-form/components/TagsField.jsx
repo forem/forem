@@ -1,8 +1,8 @@
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import PropTypes from 'prop-types';
-import { locale } from '@utilities/locale';
 import { useTagsField } from '../../hooks/useTagsField';
+import { locale } from '@utilities/locale';
 import { TagAutocompleteOption } from '@crayons/MultiSelectAutocomplete/TagAutocompleteOption';
 import { TagAutocompleteSelection } from '@crayons/MultiSelectAutocomplete/TagAutocompleteSelection';
 import { MultiSelectAutocomplete } from '@crayons';
@@ -19,6 +19,7 @@ export const TagsField = ({ onInput, defaultValue, switchHelpContext }) => {
   const { defaultSelections, fetchSuggestions, syncSelections } = useTagsField({
     defaultValue,
     onInput,
+    showSavedNames: true,
   });
 
   useEffect(() => {

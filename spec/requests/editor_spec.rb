@@ -20,6 +20,13 @@ RSpec.describe "Editor" do
     context "when authenticated and authorized" do
       before { login_as user }
 
+      it "reloads the full editor while preserving the original prefill query" do
+        get "/new?prefill=hello%20there&i=abcd1234&tag=css"
+
+        editor = Nokogiri::HTML(response.body)
+        expect(editor.at_css("[data-editor-reload]")["href"]).to eq("/new?prefill=hello%20there&tag=css")
+      end
+
       it "prevents edits to the placeholder form while the live editor loads", :aggregate_failures do
         create(:organization_membership, user: user, organization: create(:organization))
         user.setting.update!(editor_version: "v2")

@@ -62,6 +62,49 @@ describe('articleForm pack', () => {
     expect(mockGetUserDataAndCsrfToken).toHaveBeenCalledTimes(2);
   });
 
+  it('retries a detached loading shell once when InstantClick restores it', async () => {
+    let resolve;
+    const data = { currentUser: { id: 1 }, csrfToken: 'token' };
+    mockGetUserDataAndCsrfToken
+      .mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          }),
+      )
+      .mockResolvedValueOnce(data);
+    await import('../articleForm');
+    await flush();
+    const root = document.querySelector('main');
+    root.remove();
+    resolve(data);
+    await flush();
+    expect(mockArticleForm).not.toHaveBeenCalled();
+    expect(root).not.toHaveAttribute('data-form-initialized');
+
+    const [, restore] = window.InstantClick.on.mock.calls.find(
+      ([event]) => event === 'restore',
+    );
+    document.body.appendChild(root);
+    restore();
+    await flush();
+    restore();
+    await flush();
+    expect(mockArticleForm).toHaveBeenCalledTimes(1);
+    expect(mockGetUserDataAndCsrfToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('can mount without InstantClick on a standalone page', async () => {
+    delete window.InstantClick;
+    mockGetUserDataAndCsrfToken.mockResolvedValueOnce({
+      currentUser: { id: 1 },
+      csrfToken: 'token',
+    });
+    await import('../articleForm');
+    await flush();
+    expect(mockArticleForm).toHaveBeenCalledTimes(1);
+  });
+
   it('does not initialize a different page after navigation', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     mockGetUserDataAndCsrfToken.mockRejectedValueOnce(new Error('timeout'));

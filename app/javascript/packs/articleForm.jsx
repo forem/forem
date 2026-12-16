@@ -33,7 +33,11 @@ function loadForm() {
 
   getUserDataAndCsrfToken()
     .then(({ currentUser, csrfToken }) => {
-      if (!root.isConnected) return;
+      if (!root.isConnected) {
+        // InstantClick can restore this same node on Back.
+        delete root.dataset.formInitialized;
+        return;
+      }
       window.currentUser = currentUser;
       window.csrfToken = csrfToken;
 
@@ -90,9 +94,6 @@ function loadForm() {
 
 document.ready.then(() => {
   loadForm();
-  window.InstantClick.on('change', () => {
-    if (document.getElementById('article-form')) {
-      loadForm();
-    }
-  });
+  window.InstantClick?.on('change', loadForm);
+  window.InstantClick?.on('restore', loadForm);
 });
