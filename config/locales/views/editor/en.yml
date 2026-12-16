@@ -63,9 +63,6 @@ en:
         change_cover: Change Cover
         generate: Generate Image
         remove: Remove
-        words: Words
-        read_time: Est. read time
-        minutes: min
         reference: Quick reference
         liquid: Liquid tags
         guide: Editor guide

@@ -18,10 +18,14 @@ RSpec.describe "Writing with the article composer", :js do
     expect(page).to have_css("#article-form h1", text: "Create Post")
     select organization.name, from: "article_publish_under_org"
     fill_in "article-form-title", with: "A draft for the team"
+    find_by_id("article_body_markdown").click
+    expect(page).to have_css(".crayons-article-form__aside h2", text: "Formatting your post")
     fill_in "article_body_markdown", with: "Three **short** words"
-    expect(page).to have_css(".article-editor__stats dd", exact_text: "3")
+    expect(page).to have_css("[data-text='Edit'][aria-current='page']")
     click_on "Preview"
     expect(page).to have_css(".crayons-article__body strong", text: "short")
+    expect(page).to have_css("[data-text='Preview'][aria-current='page']")
+    expect(page).to have_css(".crayons-article-form__aside h2", text: "Before you publish")
     click_on "Edit", exact: true
     expect(page).to have_field("article-form-title", with: "A draft for the team")
     expect(page).to have_field("article_body_markdown", with: "Three **short** words")
@@ -82,7 +86,7 @@ RSpec.describe "Writing with the article composer", :js do
     visit "/#{user.username}/#{article.slug}/edit"
 
     expect(page).to have_css("#article-form h1", text: "Edit Post")
-    expect(page).to have_no_css(".article-editor__stats")
+    expect(page).to have_no_css(".crayons-article-form__aside")
     fill_in "article_body_markdown", with: "Updated text"
     expect(page).to have_no_button("Save draft")
     expect(page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth")).to be(true)

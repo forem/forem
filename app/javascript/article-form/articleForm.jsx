@@ -752,7 +752,6 @@ export class ArticleForm extends Component {
         )}
 
         <Help
-          bodyMarkdown={bodyMarkdown}
           previewShowing={previewShowing}
           helpFor={helpFor}
           version={version}

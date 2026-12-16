@@ -63,9 +63,6 @@ pt:
         change_cover: Alterar capa
         generate: Gerar imagem
         remove: Remover
-        words: Palavras
-        read_time: Leitura estimada
-        minutes: min
         reference: Referência rápida
         liquid: Tags Liquid
         guide: Guia do editor

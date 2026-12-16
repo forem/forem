@@ -18,9 +18,6 @@ const labels = {
   reference: 'Quick reference',
   guide: 'Editor guide',
   liquid: 'Liquid tags',
-  words: 'Words',
-  read_time: 'Est. read time',
-  minutes: 'min',
 };
 
 const renderHelp = (help) =>

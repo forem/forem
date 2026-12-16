@@ -5,7 +5,6 @@ import { EditorLabels } from '../../EditorLabels';
 import { BasicEditor } from './BasicEditor';
 import { EditorFormattingHelp } from './EditorFormattingHelp';
 import { ArticleTips } from './ArticleTips';
-import { PostStats } from './PostStats';
 import { Icon, Modal } from '@crayons';
 import MarkdownIcon from '@images/markdown.svg';
 import CodeIcon from '@images/code.svg';
@@ -30,12 +29,11 @@ const renderModal = (onClose, title, selector) => {
  * @param {object} props Component properties
  * @param {boolean} props.previewShowing Boolean to decide if to show the preview
  * @param {string} props.helpFor Section for which help is shown
- * @param {string} props.bodyMarkdown Draft text for the local reading estimate
  * @param {string} props.version Version of the editor used for article
  *
  * @returns Help component for the given section
  */
-export const Help = ({ previewShowing, helpFor, bodyMarkdown, version }) => {
+export const Help = ({ previewShowing, helpFor, version }) => {
   const labels = useContext(EditorLabels);
   const [activeHelp, setActiveHelp] = useState(null);
   const openModal = (section, event) => {
@@ -48,9 +46,6 @@ export const Help = ({ previewShowing, helpFor, bodyMarkdown, version }) => {
   return (
     <>
       <aside className="crayons-article-form__aside">
-        {labels.words && (
-          <PostStats bodyMarkdown={bodyMarkdown} version={version} />
-        )}
         {previewShowing ? (
           <ArticleTips section="publishing" tips={labels.publishing_tips} />
         ) : (
@@ -127,13 +122,11 @@ export const Help = ({ previewShowing, helpFor, bodyMarkdown, version }) => {
 
 Help.defaultProps = {
   helpFor: '',
-  bodyMarkdown: '',
 };
 
 Help.propTypes = {
   previewShowing: PropTypes.bool.isRequired,
   helpFor: PropTypes.string,
-  bodyMarkdown: PropTypes.string,
   version: PropTypes.string.isRequired,
 };
 

@@ -175,7 +175,7 @@
   }
 
   .crayons-tabs__list {
-    gap: 2px;
+    gap: 4px;
     padding: 3px;
     border-radius: 12px;
     background: var(--card-bg);
@@ -192,12 +192,13 @@
     flex-direction: row;
     justify-content: center;
     gap: 6px;
-    min-height: 36px;
+    min-height: 42px;
+    min-width: 7rem;
     margin: 0;
-    padding: 6px 14px;
-    color: var(--base-70);
+    padding: 8px 16px;
+    color: var(--base-80);
     border-radius: 8px;
-    font-size: var(--fs-s);
+    font-size: var(--fs-base);
     font-weight: 600;
 
     .crayons-icon {
@@ -212,8 +213,8 @@
       background: var(--editor-muted);
     }
     &[aria-current] {
-      color: var(--editor-accent);
-      background: var(--editor-selected);
+      color: var(--base-inverted);
+      background: var(--base-90);
     }
   }
 
@@ -401,7 +402,7 @@
     min-width: 0;
 
     > .c-btn {
-      min-height: 40px;
+      min-height: 44px;
       min-width: 40px;
       font-weight: 500;
       border-radius: 9px;
@@ -414,7 +415,11 @@
     }
 
     > .c-btn--primary {
+      min-width: 9.5rem;
+      padding-inline: var(--su-6);
+      font-size: var(--fs-base);
       font-weight: 650;
+      box-shadow: 0 2px 4px rgba(var(--accent-brand-rgb), 0.18);
     }
     > .c-btn--secondary {
       color: var(--base-80);
@@ -460,7 +465,6 @@
 }
 
 .article-editor {
-  &__stats,
   &__reference,
   .crayons-article-form__help {
     border: 1px solid var(--card-border);
@@ -468,59 +472,6 @@
     background: var(--card-bg);
     box-shadow: var(--editor-shadow);
     margin: 0 0 var(--editor-gap);
-  }
-
-  &__stats {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: var(--su-4) 0;
-
-    div {
-      padding: 0 var(--su-4);
-    }
-    div + div {
-      border-left: 1px solid var(--card-border);
-    }
-
-    dt {
-      display: flex;
-      gap: var(--su-2);
-      align-items: center;
-      color: var(--base-70);
-      font-weight: 500;
-      line-height: 1.25;
-    }
-
-    .crayons-icon {
-      width: 30px;
-      height: 30px;
-      flex: none;
-      color: var(--editor-accent);
-      padding: 6px;
-      background: var(--editor-selected);
-      border-radius: 9px;
-    }
-
-    div + div .crayons-icon {
-      color: var(--accent-success);
-      background: var(--accent-success-a10);
-    }
-
-    dd {
-      margin: var(--su-2) 0 0;
-      color: var(--base-100);
-      font-size: 1.75rem;
-      font-weight: 750;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: -0.035em;
-      line-height: 1.15;
-
-      span {
-        font-size: var(--fs-base);
-        font-weight: 500;
-        letter-spacing: 0;
-      }
-    }
   }
 
   .crayons-article-form__help,
@@ -539,9 +490,12 @@
       color: var(--base-100);
 
       .crayons-icon {
-        width: 20px;
-        height: 20px;
+        width: 32px;
+        height: 32px;
+        padding: 6px;
         flex: none;
+        border-radius: 9px;
+        background: var(--editor-selected);
         color: var(--editor-accent);
       }
     }
@@ -654,6 +608,11 @@
     .crayons-article-form__logo {
       padding-right: var(--su-2);
     }
+    .crayons-tabs__item {
+      min-width: 5.75rem;
+      padding-inline: 10px;
+      font-size: var(--fs-s);
+    }
     .article-editor__media > .crayons-btn {
       padding-inline: 8px;
       font-size: 0.8125rem;
@@ -666,25 +625,26 @@
     .article-editor__actions > .c-btn {
       padding-inline: var(--su-2);
     }
+    .article-editor__actions > .c-btn--primary {
+      min-width: 7.5rem;
+      padding-inline: var(--su-4);
+    }
     .article-editor__actions
       .c-btn--icon-left:not(.c-btn--primary)
       .c-btn__icon {
       margin: 0;
     }
-    &__stats div {
-      padding: 0 var(--su-3);
-    }
-    &__stats .crayons-icon {
-      width: 24px;
-      height: 24px;
-      padding: 4px;
-    }
-    &__stats dt {
-      min-height: 2.5em;
-      font-size: var(--fs-xs);
-    }
     .crayons-article-form__help {
       padding: var(--su-4);
+
+      h2 {
+        font-size: 0.9375rem;
+      }
+      h2 .crayons-icon {
+        width: 26px;
+        height: 26px;
+        padding: 4px;
+      }
     }
   }
 }
@@ -735,7 +695,12 @@
     }
     .article-editor__actions > .c-btn {
       padding-inline: 10px;
-      min-height: 44px;
+    }
+    .article-editor__actions > .c-btn--primary {
+      // Leave room for Revert when it appears and for longer translations.
+      flex-grow: 1;
+      min-width: max-content;
+      max-width: clamp(6rem, 30vw, 9rem);
     }
     .article-editor__actions > .c-btn--icon-left:not(.c-btn--primary) {
       padding-inline: 8px;
@@ -765,6 +730,8 @@
       clip: rect(0, 0, 0, 0);
     }
     .crayons-tabs__item {
+      min-width: clamp(3.5rem, 17vw, 5.75rem);
+      min-height: 40px;
       padding: 6px var(--su-2);
     }
     .crayons-tabs__item .crayons-icon {
@@ -808,6 +775,9 @@
     }
     .article-editor__actions > .c-btn {
       padding-inline: 7px;
+    }
+    .article-editor__actions > .c-btn--primary {
+      font-size: var(--fs-s);
     }
     .article-editor__account .crayons-icon {
       display: none;
