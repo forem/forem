@@ -1,0 +1,137 @@
+look at peter's capy thread and help me figure out why dev confirmation emails are so slow https://capy.ai/thread/jam_01M9GGEDAXC25YCR8S301YYM14
+
+---
+
+should we just swap DEV to judoscale (which is what we use on Core)?
+
+---
+
+what is causing the crash loop?
+
+---
+
+<task-notification>
+<task-id>bo72226yd</task-id>
+<tool-use-id>toolu_01Tv6CLtAtBmsFfQrm6GXbbE</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/9d9a648a-dc1f-4964-bb0b-32a45bdf206e/tasks/bo72226yd.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for a memory-kill event in the live sidekiq tail" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+is this response accurate? So this is something I likely want @Ben Halpern and/or @erin’s input on. The root cause here is that DEV has its own mechanism for scaling up and down sidekiq workers but it only runs intermittently (like every 10min), and even with that mechanism the workers frequently crash due to running out of memory. The likely fix involves both moving DEV to use Judoscale (for faster/more responsive scaling up/down) but also perhaps increasing the size of the workers themselves, which could be expensive… Thirdly we may want to refactor the workers a bit to have more granular queues like Core has - DEV has some of this but clearly not enough
+
+---
+
+should we move PushDevCoreLinkJob to a different queue?
+
+---
+
+<task-notification>
+<task-id>bovddx3gl</task-id>
+<tool-use-id>toolu_01L5ricYxyUT3dYyQrMRbxPT</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/9d9a648a-dc1f-4964-bb0b-32a45bdf206e/tasks/bovddx3gl.output</output-file>
+<status>completed</status>
+<summary>Background command "Background wait (≤28 min) for a MemoryKiller kill in the live tail" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+sure let's do that logging change
+
+---
+
+open it as a pr
+
+---
+
+merged, monitor betterstack and the deploy for me
+
+---
+
+check now
+
+---
+
+<task-notification>
+<task-id>bsumljx0l</task-id>
+<tool-use-id>toolu_01WPpEL2fh3SSf9fATSzGRC9</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/9d9a648a-dc1f-4964-bb0b-32a45bdf206e/tasks/bsumljx0l.output</output-file>
+<status>completed</status>
+<summary>Background command "Watch Sidekiq logs (≤3h) for the first memory-kill line" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+how can we make that job more efficient?
+
+---
+
+yes open a pr
+
+---
+
+we should watch for more kills to verify too
+
+---
+
+<task-notification>
+<task-id>baxhpvip8</task-id>
+<tool-use-id>toolu_01RqrpYja376bijjP1txfdM2</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/9d9a648a-dc1f-4964-bb0b-32a45bdf206e/tasks/baxhpvip8.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait (≤90 min) for a Heroku release containing the merge" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+address the pr comments
+
+---
+
+<task-notification>
+<task-id>bwwhoacl4</task-id>
+<tool-use-id>toolu_017zLddf6Re9S1DxuSgCJHA3</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/9d9a648a-dc1f-4964-bb0b-32a45bdf206e/tasks/bwwhoacl4.output</output-file>
+<status>completed</status>
+<summary>Background command "Watch (≤3h) for the next 3 memory-kill lines" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+merged it in
+
+---
+
+<task-notification>
+<task-id>ba9n4qgr7</task-id>
+<tool-use-id>toolu_01E7LbV6TfeAqKqmhZguYhgP</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jonmarkgo-Documents-GitHub-forem/9d9a648a-dc1f-4964-bb0b-32a45bdf206e/tasks/ba9n4qgr7.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for CD run on merge commit, then show release" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+ok let's optimize that one too
+
+---
+
+any other jobs we need to optimize?
+
+---
+
+it's merged in
+
+---
+
+give me a full summary of the memory fixes from before/after our two prs
+
+---
+
+give me like a 1-2 sentence explanation
+
+---
+
+post our assessment back to the slack thread
