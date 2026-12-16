@@ -34,7 +34,7 @@ RSpec.describe "Token authentication security" do
     end
 
     it "rejects an auth_pass token sent as a Bearer API token" do
-      auth_pass_token = Authentication::AuthToken.encode_auth_pass(user)
+      auth_pass_token = Authentication::AuthToken.encode_auth_pass(user, target_origin: "https://forem.com")
 
       get "/notifications/counts", headers: { "Authorization" => "Bearer #{auth_pass_token}" }
 
@@ -145,7 +145,7 @@ RSpec.describe "Token authentication security" do
     end
 
     it "does not authenticate an auth_pass token in the POST JSON body" do
-      auth_pass_token = Authentication::AuthToken.encode_auth_pass(user)
+      auth_pass_token = Authentication::AuthToken.encode_auth_pass(user, target_origin: "https://forem.com")
 
       expect do
         post "/feed_events",

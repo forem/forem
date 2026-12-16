@@ -10,7 +10,10 @@ module Authentication
     USED_JTI_CACHE_KEY_PREFIX = "auth_pass_token:used".freeze
 
     class << self
-      def encode_auth_pass(user)
+      def encode_auth_pass(user, target_origin:)
+        normalized_origin = normalize_target_origin(target_origin)
+        raise ArgumentError, "target_origin must be a valid http(s) origin" if normalized_origin.blank?
+
         now_time = Time.current
         now_sec = now_time.to_i
         payload = {
@@ -20,18 +23,45 @@ module Authentication
           iat_ms: timestamp_ms(now_time),
           jti: SecureRandom.uuid,
           purpose: AUTH_PASS_PURPOSE,
-          salt: salt_fingerprint(user)
+          salt: salt_fingerprint(user),
+          aud: normalized_origin
         }
         JWT.encode(payload, auth_pass_secret, "HS256")
       end
 
-      def decode_auth_pass(token)
+      def decode_auth_pass(token, expected_origin: nil)
         return unless token.is_a?(String) && token.present?
 
         payload = verify_jwt(token, auth_pass_secret)
         return unless valid_auth_pass_claims?(payload)
+        return unless expected_origin.nil? || valid_auth_pass_origin?(payload, expected_origin)
 
         payload
+      end
+
+      def valid_auth_pass_origin?(payload, expected_origin)
+        return false unless payload.is_a?(Hash)
+
+        token_origin = payload["aud"]
+        normalized_expected = normalize_target_origin(expected_origin)
+        return false unless non_empty_string?(token_origin) && non_empty_string?(normalized_expected)
+
+        token_origin.bytesize == normalized_expected.bytesize &&
+          ActiveSupport::SecurityUtils.secure_compare(token_origin, normalized_expected)
+      end
+
+      def normalize_target_origin(origin)
+        return unless origin.is_a?(String) && origin.valid_encoding? && origin.present?
+
+        uri = URI.parse(origin.strip)
+        scheme = uri.scheme&.downcase
+        host = uri.host&.downcase
+        return unless %w[http https].include?(scheme) && host.present?
+
+        port_suffix = uri.port && [80, 443].exclude?(uri.port) ? ":#{uri.port}" : ""
+        "#{scheme}://#{host}#{port_suffix}"
+      rescue URI::InvalidURIError
+        nil
       end
 
       def consume_auth_pass_jti!(payload)
@@ -114,6 +144,7 @@ module Authentication
         return false unless payload.is_a?(Hash) && payload["purpose"] == AUTH_PASS_PURPOSE
         return false unless payload["user_id"].present? && non_empty_string?(payload["jti"])
         return false unless non_empty_string?(payload["salt"])
+        return false unless non_empty_string?(payload["aud"])
 
         valid_auth_pass_timestamps?(payload)
       end

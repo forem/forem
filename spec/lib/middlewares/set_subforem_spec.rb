@@ -153,6 +153,12 @@ RSpec.describe Middlewares::SetSubforem do
         expect(RequestStore.store[:subforem_id]).to eq(2)
       end
 
+      it "falls back to the request host when passed_domain is not a String" do
+        env = Rack::MockRequest.env_for("https://community.example.com/auth_pass/iframe?passed_domain[]=evil.example")
+        expect { middleware.call(env) }.not_to raise_error
+        expect(RequestStore.store[:subforem_id]).to eq(2)
+      end
+
       it "removes the session cookies on a subdomain of the registrable domain" do
         allow(PublicSuffix).to receive(:parse)
         middleware.call(Rack::MockRequest.env_for("https://community.example.com/articles"))
