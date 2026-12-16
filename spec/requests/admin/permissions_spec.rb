@@ -623,6 +623,33 @@ RSpec.describe "/admin/permissions" do
                params: { user_id: target_user.id, role_name: "single_resource_admin|Event" }
         expect(target_user.reload.single_resource_admin_for?(Event)).to be(false)
       end
+
+      it "grants and updates restricted Event sub-permissions", :aggregate_failures do
+        post grant_admin_permissions_path,
+             params: {
+               username: target_user.username,
+               role_name: "single_resource_admin|Event",
+               restricted: "1",
+               allow: %w[publish elevate]
+             }
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(target_user.reload.sub_permission?(resource: Event, clause: :publish)).to be(true)
+        expect(target_user.sub_permission?(resource: Event, clause: :elevate)).to be(true)
+        expect(target_user.sub_permission?(resource: Event, clause: :delete)).to be(false)
+        expect(target_user.sub_permission?(resource: Event, clause: :broadcast)).to be(false)
+
+        patch sub_permissions_admin_permissions_path,
+              params: {
+                user_id: target_user.id,
+                role_name: "single_resource_admin|Event",
+                restricted: "1",
+                allow: %w[broadcast view_signups]
+              }
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(target_user.reload.sub_permission?(resource: Event, clause: :publish)).to be(false)
+        expect(target_user.sub_permission?(resource: Event, clause: :broadcast)).to be(true)
+        expect(target_user.sub_permission?(resource: Event, clause: :view_signups)).to be(true)
+      end
     end
 
     context "when signed in as a Permission resource admin" do

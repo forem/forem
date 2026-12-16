@@ -220,4 +220,59 @@ RSpec.describe "Admin::EventPages" do
       expect(response).to redirect_to(admin_event_pages_path(event))
     end
   end
+
+  describe "fine-grained Event sub-permissions on event pages" do
+    let(:restricted_admin) do
+      create(:user).tap do |u|
+        u.add_role(:single_resource_admin, Event)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "Event",
+          sub_permissions: SubPermissions.build(allow: []),
+        )
+      end
+    end
+
+    it "allows draft markdown pages while blocking embed_html pages and published-event page mutations",
+       :aggregate_failures do
+      draft_event = create(:event, published: false, event_name_slug: "draft-conf", event_variation_slug: "2026")
+      published_event = create(:event, published: true, event_name_slug: "live-conf", event_variation_slug: "2026")
+      login_as(restricted_admin)
+
+      # Draft markdown page allowed
+      post admin_event_pages_path(draft_event), params: {
+        page: { title: "Schedule", slug_suffix: "schedule", body_markdown: "## Schedule" }
+      }
+      expect(response).to redirect_to(admin_event_pages_path(draft_event))
+
+      # Draft embed_html blocked without manage_embed_pages
+      get new_admin_event_page_path(draft_event, kind: "embed")
+      expect(response).to have_http_status(:forbidden)
+
+      post admin_event_pages_path(draft_event), params: {
+        page: { template: Page::EMBED_HTML_TEMPLATE, title: "Widget", slug_suffix: "widget", body_html: "<p>Hi</p>" }
+      }
+      expect(response).to have_http_status(:forbidden)
+
+      post preview_admin_event_pages_path(draft_event), params: { body_html: "<p>Hi</p>" }
+      expect(response).to have_http_status(:forbidden)
+
+      # Published event markdown page blocked without publish
+      post admin_event_pages_path(published_event), params: {
+        page: { title: "Rules", slug_suffix: "rules", body_markdown: "## Rules" }
+      }
+      expect(response).to have_http_status(:forbidden)
+
+      # Grant manage_embed_pages -> draft embed succeeds
+      SubPermissions.update_grant(
+        user: restricted_admin,
+        resource_type: "Event",
+        sub_permissions: SubPermissions.build(allow: %w[manage_embed_pages]),
+      )
+      post admin_event_pages_path(draft_event), params: {
+        page: { template: Page::EMBED_HTML_TEMPLATE, title: "Widget", slug_suffix: "widget", body_html: "<p>Hi</p>" }
+      }
+      expect(response).to redirect_to(admin_event_pages_path(draft_event))
+    end
+  end
 end
