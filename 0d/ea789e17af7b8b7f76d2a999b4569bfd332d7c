@@ -1,0 +1,28 @@
+app/javascript/crayons/MultiSelectAutocomplete/MultiSelectAutocomplete.jsx
+  s_26159f23b4e13b::t_26d602af358bc3 327-329
+  s_26159f23b4e13b::t_7e07d0b38e7cbe 580-584
+app/javascript/crayons/MultiSelectAutocomplete/__tests__/MultiSelectAutocomplete.test.jsx
+  s_26159f23b4e13b::t_26d602af358bc3 124-144
+  s_26159f23b4e13b::t_bd73f30d21c561 56-58
+  s_26159f23b4e13b::t_583465c4c093cc 145-146
+app/javascript/__tests__/__snapshots__/convertCoauthorIdsToUsernameInputs.test.js.snap
+  s_26159f23b4e13b::t_8de85f07a4fb5f 22,50
+app/javascript/crayons/MultiSelectAutocomplete/__tests__/__snapshots__/MultiSelectAutocomplete.test.jsx.snap
+  s_26159f23b4e13b::t_f320c45be3ca67 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0dea789e17af7b8b7f76d2a999b4569bfd332d7c",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
