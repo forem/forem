@@ -41,6 +41,8 @@ RSpec.describe "Dashboard loading" do
       sign_in admin
 
       get dashboard_show_user_path(user.username)
+      expect(document.css("a[data-metric]")).to be_empty
+      expect(document.css("div[data-metric]").size).to eq(3)
       url = document.at_css("[data-dashboard-url]")["data-dashboard-url"]
       expect(url).to eq(dashboard_show_user_path(user.username, format: :json))
       get url
@@ -73,6 +75,7 @@ RSpec.describe "Dashboard loading" do
       article.update_columns(page_views_count: 25)
       sign_in user
       get dashboard_path
+      expect(document.css("a[data-metric]").pluck("href")).to eq([dashboard_analytics_path] * 3)
       stat = document.at_css('[data-stat="views"]')
       expect(stat["data-value"]).to eq("")
       expect(stat.text).to include(I18n.t("views.dashboard.article.views.lt_25"))
@@ -177,6 +180,7 @@ RSpec.describe "Dashboard loading" do
       articles = create_list(:article, 2, user: user, organization: organization)
       get "/dashboard/organization/#{organization.id}"
 
+      expect(document.css("a[data-metric]").pluck("href")).to eq([dashboard_analytics_org_path(organization.id)] * 3)
       expect(document.css("template#dashboard-authors option").pluck("value")).to eq([user.id.to_s])
       expect(document.css("form.dashboard-byline select option")).to be_empty
       paths = articles.map { |post| article_path(post) }

@@ -16,11 +16,6 @@ pt:
         million: " mi"
         billion: " bi"
         trillion: " tri"
-      compare:
-        active: "Comparando %{metric} nas publicações exibidas. Selecione o total novamente para limpar."
-        reactions: "Comparar reações aos posts desta página"
-        comments: "Comparar comentários nos posts desta página"
-        views: "Comparar visualizações dos posts desta página"
       tag_actions:
         error: "Não foi possível atualizar a tag. Tente novamente."
         following: "Seguindo a tag: %{tag}"

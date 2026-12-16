@@ -51,15 +51,14 @@ RSpec.describe "Using the dashboard", :js do
     expect(request_count("/dashboard.json")).to eq(1)
     expect(request_count("/dashboard/sidebar")).to eq(0)
 
-    titles = page.all(".dashboard-story h3").map(&:text)
-    card = find('[data-metric="views"]')
+    card = find('a[data-metric="views"]')
     expect(card).to have_css(".dashboard-metric__bars span", count: 2, visible: :all)
-    card.click
-    expect(page).to have_css('main[data-compare="views"] [data-metric="views"][aria-pressed="true"]')
-    expect(page.all(".dashboard-story h3").map(&:text)).to eq(titles)
-    card.click
     expect(page).to have_no_css("[data-dashboard-comparison]")
-    expect(request_count("/dashboard.json")).to eq(1)
+    card.click
+    expect(page).to have_current_path(dashboard_analytics_path)
+    expect(page).to have_css("h1", text: I18n.t("views.dashboard.analytics.heading", name: user.name))
+    find(".analytics-nav__back").click
+    expect(page).to have_current_path(dashboard_path)
 
     status = create_post(type_of: "status", body_markdown: "", main_image: nil, comments_count: 7)
     page.current_window.resize_to(390, 844)
@@ -219,6 +218,9 @@ RSpec.describe "Using the dashboard", :js do
     expect(page).to have_css("#autoarticle_#{posts.second.id}_co_author_ids_list")
     second_trigger.click
     expect(request_count(path)).to eq(1)
+    find('a[data-metric="reactions"]').click
+    expect(page).to have_current_path(dashboard_analytics_org_path(org.id))
+    expect(page).to have_css("h1", text: I18n.t("views.dashboard.analytics.heading", name: org.name))
   ensure
     page.current_window.resize_to(1440, 1000)
   end

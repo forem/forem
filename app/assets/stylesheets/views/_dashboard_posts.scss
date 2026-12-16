@@ -1,7 +1,7 @@
 .dashboard {
-  [data-metric='reactions'], [data-stat='reactions'] { --metric: #e14869; }
-  [data-metric='comments'], [data-stat='comments'] { --metric: #0b9a83; }
-  [data-metric='views'], [data-stat='views'] { --metric: #6464e9; }
+  [data-metric='reactions'] { --metric: #e14869; }
+  [data-metric='comments'] { --metric: #0b9a83; }
+  [data-metric='views'] { --metric: #6464e9; }
 }
 
 .dashboard-summary {
@@ -56,7 +56,9 @@
   gap: var(--su-2);
   padding: var(--su-3) var(--su-1);
   font: inherit;
+  color: inherit;
   text-align: center;
+  text-decoration: none;
   transition: border-color 150ms, box-shadow 150ms;
 
   &__label {
@@ -103,24 +105,15 @@
     color: var(--base-100);
   }
 
-  &:enabled {
+  &[href] {
     cursor: pointer;
 
-    &:hover, &[aria-pressed='true'] {
+    &:hover {
       border-color: color-mix(in srgb, var(--metric) 55%, var(--card-bg));
       box-shadow: 0 2px 8px color-mix(in srgb, var(--metric) 10%, transparent);
-    }
-
-    &[aria-pressed='true'] {
-      background: color-mix(in srgb, var(--metric) 6%, var(--card-bg));
+      text-decoration: none;
     }
   }
-}
-
-.dashboard-comparison {
-  margin: 0 0 var(--su-3);
-  color: var(--base-70);
-  font-size: var(--fs-s);
 }
 
 .dashboard-toolbar, .dashboard-toolbar__views, .dashboard-toolbar__links, .dashboard-toolbar__filters {
@@ -292,19 +285,6 @@
       position: relative;
       white-space: nowrap;
     }
-
-    [data-value]:not([data-value=''])::after {
-      content: '';
-      position: absolute;
-      bottom: -6px;
-      left: 0;
-      width: var(--share, 0%);
-      height: 3px;
-      border-radius: 2px;
-      background: var(--metric);
-      opacity: 0;
-      transition: opacity 140ms;
-    }
   }
 
   &__actions {
@@ -312,15 +292,6 @@
     display: flex;
     align-items: center;
     gap: 2px;
-  }
-}
-
-@each $metric in reactions, comments, views {
-  .dashboard[data-compare='#{$metric}'] [data-stat='#{$metric}'] {
-    color: var(--base-100);
-    font-weight: 650;
-    svg { color: var(--metric); }
-    &::after { opacity: 1; }
   }
 }
 
