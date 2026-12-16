@@ -1,4 +1,4 @@
-import { initializeComparison } from '../dashboard/comparison';
+import { initializeMetricBars } from '../dashboard/bars';
 import { initializeFollows } from '../dashboard/follows';
 import { initializePostMenus } from '../dashboard/menus';
 import { loadMetrics } from '../dashboard/metrics';
@@ -9,7 +9,7 @@ mountDashboard('main.dashboard', (root, signal) => {
   if (!root.dataset.initialized) {
     root.dataset.initialized = 'true';
     initializeDashboardSort();
-    initializeComparison(root);
+    initializeMetricBars(root);
     initializePostMenus(root);
   }
   const filter = root.querySelector('[data-dashboard-filter]');

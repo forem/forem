@@ -68,6 +68,13 @@ module DashboardsHelper
       "following_podcasts" => :following_pods }.fetch(state, state.to_s.to_sym)
   end
 
+  def dashboard_analytics_context_path(user:, organization:)
+    return dashboard_analytics_org_path(organization.id) if organization
+    return if user && user != current_user
+
+    dashboard_analytics_path
+  end
+
   def dashboard_metrics_path(state, user:, organization:)
     return dashboard_sidebar_path(format: :json) unless state == "show"
 

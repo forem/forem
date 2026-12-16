@@ -16,11 +16,6 @@ en:
         million: "M"
         billion: "B"
         trillion: "T"
-      compare:
-        active: "Comparing %{metric} across the posts shown here. Select the total again to clear."
-        reactions: "Compare reactions for posts on this page"
-        comments: "Compare comments for posts on this page"
-        views: "Compare views for posts on this page"
       tag_actions:
         error: "Couldn’t update this tag. Please try again."
         following: "Following tag: %{tag}"

@@ -1,10 +1,9 @@
-import { initializeComparison } from '../comparison';
+import { initializeMetricBars } from '../bars';
 
-function card(key) {
-  return `<button data-metric="${key}" data-active-label="Comparing ${key}" disabled>
-    <span id="compare-${key}" hidden>Compare ${key}</span>
+function card(key, href = '/dashboard/analytics') {
+  return `<a href="${href}" data-metric="${key}">
     <span class="dashboard-metric__bars"></span>
-  </button>`;
+  </a>`;
 }
 
 function story(title, views, reactions, className = '') {
@@ -15,7 +14,7 @@ function story(title, views, reactions, className = '') {
   </div>`;
 }
 
-describe('post comparisons', () => {
+describe('dashboard metric bars', () => {
   let root;
   let views;
   let reactions;
@@ -24,7 +23,6 @@ describe('post comparisons', () => {
     root = document.createElement('main');
     root.innerHTML = `
       ${card('views')}${card('reactions')}
-      <p data-dashboard-comparison hidden></p>
       ${story('First', 50, 0)}
       ${story('Low', '', 5)}
       ${story('Archived', 800, 13, 'hidden')}
@@ -35,17 +33,17 @@ describe('post comparisons', () => {
     reactions = root.querySelector('[data-metric="reactions"]');
   });
 
-  it('scales only visible values and preserves the order of eligible rows', () => {
-    initializeComparison(root);
+  it('scales only visible values, preserves row order, and keeps cards as analytics links', () => {
+    initializeMetricBars(root);
     const bars = views.querySelectorAll('.dashboard-metric__bars span');
     expect(Array.from(bars, (bar) => bar.style.height)).toEqual([
       '25%',
       '100%',
     ]);
     expect(bars[0].title).toBe('First · 50');
-    expect(
-      root.querySelector('[data-value=""]').style.getPropertyValue('--share'),
-    ).toBe('');
+    expect(views.getAttribute('href')).toBe('/dashboard/analytics');
+    expect(views.hasAttribute('aria-pressed')).toBe(false);
+
     const first = root.querySelector('.dashboard-story');
     first.dispatchEvent(new Event('pointerenter'));
     expect(bars[0].classList.contains('is-active')).toBe(true);
@@ -53,30 +51,14 @@ describe('post comparisons', () => {
     expect(bars[0].classList.contains('is-active')).toBe(false);
   });
 
-  it('announces one selection at a time, with a second press to clear', () => {
-    initializeComparison(root);
-    const note = root.querySelector('[data-dashboard-comparison]');
-    views.click();
-    expect(views.getAttribute('aria-pressed')).toBe('true');
-    expect(root.dataset.compare).toBe('views');
-    reactions.click();
-    expect(views.getAttribute('aria-pressed')).toBe('false');
-    expect(note.textContent).toBe('Comparing reactions');
-    expect(note.hidden).toBe(false);
-    reactions.click();
-    expect(reactions.getAttribute('aria-pressed')).toBe('false');
-    expect(note.hidden).toBe(true);
-    expect(root.dataset.compare).toBe('');
-  });
-
-  it('disables comparisons with only one reported value or all zeroes', () => {
+  it('skips bars with only one reported value or all zeroes while keeping links intact', () => {
     root.querySelector('[data-value="200"]').dataset.value = '';
     root.querySelectorAll('[data-stat="reactions"]').forEach((node) => {
       node.dataset.value = '0';
     });
-    initializeComparison(root);
-    expect(views.disabled).toBe(true);
-    expect(reactions.disabled).toBe(true);
+    initializeMetricBars(root);
+    expect(views.getAttribute('href')).toBe('/dashboard/analytics');
+    expect(reactions.getAttribute('href')).toBe('/dashboard/analytics');
     expect(root.querySelector('.dashboard-metric__bars span')).toBeNull();
   });
 });

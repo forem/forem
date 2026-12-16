@@ -16,11 +16,6 @@ fr:
         million: " M"
         billion: " Md"
         trillion: " Bn"
-      compare:
-        active: "Comparaison des %{metric} pour les articles affichés. Sélectionnez à nouveau le total pour arrêter."
-        reactions: "Comparer les réactions aux publications de cette page"
-        comments: "Comparer les commentaires des publications de cette page"
-        views: "Comparer les vues des publications de cette page"
       tag_actions:
         error: "Impossible de mettre à jour ce tag. Veuillez réessayer."
         following: "Tag suivi : %{tag}"

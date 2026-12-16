@@ -1,18 +1,19 @@
+<% analytics_path = dashboard_analytics_context_path(user: @user, organization: @organization) %>
+<% analytics_title = @organization ? t("views.dashboard.actions.for_org", org: @organization.name) : t("views.dashboard.actions.analytics") %>
 <div class="dashboard-summary" aria-busy="true" aria-live="polite" data-dashboard-summary
      data-low-views="<%= t("views.dashboard.summary.lt_500") %>">
   <%= render "counts_error" %>
   <% { reactions: "heart", comments: "comment", views: "eye" }.each do |key, icon| %>
-    <button type="button" class="dashboard-panel dashboard-metric" data-metric="<%= key %>" disabled
-            data-active-label="<%= t("views.dashboard.compare.active", metric: t("views.dashboard.article.#{key}.title").downcase) %>">
+    <% card_attributes = { class: "dashboard-panel dashboard-metric", data: { metric: key } } %>
+    <% card_attributes.merge!(href: analytics_path, title: analytics_title) if analytics_path %>
+    <%= content_tag(analytics_path ? :a : :div, card_attributes) do %>
       <span class="dashboard-metric__label">
         <span class="dashboard-metric__icon"><%= crayons_icon_tag(icon, width: 19, height: 19, aria_hidden: true) %></span>
         <span class="dashboard-metric__long"><%= t("views.dashboard.summary.#{key}") %></span>
         <span class="dashboard-metric__short"><%= t("views.dashboard.article.#{key}.title") %></span>
       </span>
       <strong data-dashboard-total="<%= key %>">—</strong>
-      <span hidden id="compare-<%= key %>"><%= t("views.dashboard.compare.#{key}") %></span>
       <span class="dashboard-metric__bars" aria-hidden="true"></span>
-    </button>
+    <% end %>
   <% end %>
 </div>
-<p class="dashboard-comparison" role="status" data-dashboard-comparison hidden></p>
