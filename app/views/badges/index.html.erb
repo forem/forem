@@ -3,30 +3,55 @@
 <div class="blank-space"></div>
 <main class="badges-page crayons-layout px-4 m:px-9 gap-0">
   <h1 class="crayons-title"><%= t("views.badges.heading") %></h1>
-  <p class="crayons-subtitle-2 description"><%= t("views.badges.desc") %></p>
-  <div class="sticker-book crayons-card mt-4 l:mt-7 p-3 s:p-3 m:p-6 l:p-6 xl:p-8 grid gap-3 m:gap-4 l:gap-4 l:gap-6 grid-cols-2 s:grid-cols-2 m:grid-cols-3 l:grid-cols-4 xl:grid-cols-5 mb-6">
-    <% @badges.each do |badge| %>
-    <div
-      id="<%= badge.slug %>"
-      role="button"
-      onclick="window.Forem.showModal({size: 'medium', showHeader: false, contentSelector: '#badge-<%= badge.id %>', overlay: true, backdropDismissible: true})"
-      class="badge-container crayons-card media-card">
-      <div class="badge-image-container p-3">
-        <img
-          class="badge-image"
-          src="<%= optimized_image_url(badge.badge_image_url, width: 192) %>"
-          alt="<%= badge.title %> badge"
-          title="<%= badge.title %>"
-          loading="lazy" />
-      </div>
-      <p aria-hidden="true" class="title align-center fw-bold fs-s flex lh-base justify-center p-3">
-          <%= badge.title %>
-      </p>
+  <% if @badges.any? %>
+    <p class="fs-l color-base-70"><%= t("views.badges.desc") %></p>
+  <% end %>
 
-      <template id="badge-<%= badge.id %>">
-        <%= render partial: "badge_detail", locals: { badge: badge } %>
-      </template>
+  <% if @badge_counts %>
+    <nav class="crayons-tabs crayons-tabs--wrapped mt-3" aria-label="<%= t("views.badges.filters.label") %>">
+      <% @badge_counts.each do |filter, total| %>
+        <% label = t("views.badges.filters.#{filter}", total: number_with_delimiter(total)) %>
+        <%= link_to label, badges_path(locale: request.path_parameters[:locale], filter: (filter unless filter == "all")),
+                    class: class_names("crayons-tabs__item", "crayons-tabs__item--current bg-base-10 fw-bold" => @filter == filter),
+                    data: { text: label }, aria: { current: ("page" if @filter == filter) } %>
+      <% end %>
+    </nav>
+  <% end %>
+
+  <% if @badges.empty? %>
+    <p class="crayons-card align-center p-6 mt-4"><%= t("views.badges.empty.#{@filter || 'all'}") %></p>
+  <% else %>
+    <div class="sticker-book crayons-card mt-4 l:mt-7 p-3 s:p-3 m:p-6 l:p-6 xl:p-8 grid gap-3 m:gap-4 l:gap-4 l:gap-6 grid-cols-2 s:grid-cols-2 m:grid-cols-3 l:grid-cols-4 xl:grid-cols-5 mb-6">
+      <% @badges.each_with_index do |badge, badge_index| %>
+        <button
+          id="<%= badge.slug %>"
+          title="<%= badge.title %>"
+          type="button"
+          aria-haspopup="dialog"
+          onclick="window.Forem.showModal({title: this.title, size: 'medium', showHeader: false, contentSelector: '#badge-<%= badge.id %>', overlay: true, backdropDismissible: true})"
+          class="badge-container crayons-card media-card c-btn p-0 flex flex-col items-stretch">
+          <span class="badge-image-container p-3">
+            <img
+              class="badge-image"
+              src="<%= optimized_image_url(badge.badge_image_url, width: 192) %>"
+              alt=""
+              loading="<%= badge_index < 5 ? 'eager' : 'lazy' %>"
+              fetchpriority="<%= badge_index.zero? ? 'high' : 'auto' %>" />
+          </span>
+          <span class="title align-center fw-bold fs-s flex lh-base justify-center p-3">
+            <%= badge.title %>
+          </span>
+          <% if @award_counts&.key?(badge.id) %>
+            <span class="c-indicator c-indicator--success self-center mx-2 mt-auto mb-3"><%= t("views.badges.earned", count: @award_counts[badge.id]) %></span>
+          <% end %>
+        </button>
+        <template id="badge-<%= badge.id %>">
+          <%= render partial: "badge_detail", locals: { badge: badge } %>
+          <button type="button" class="c-btn c-btn--secondary w-100 mt-3" onclick="window.Forem.closeModal()">
+            <%= t("views.badges.back") %>
+          </button>
+        </template>
+      <% end %>
     </div>
-    <% end %>
-  </div>
+  <% end %>
 </main>
