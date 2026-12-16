@@ -7084,7 +7084,9 @@ RSpec.describe ForemNative do
 
     before do
       allow(InlineSvg::IdGenerator::Randomness).to receive(:call).and_return("fixed")
+    end
 
+    it "matches CommentsHelper#legacy_nested_comments across 1,000 randomized comment trees" do
       author_a.setting.update_columns(brand_color1: "#234567", display_email_on_profile: true)
       Profile.find_or_create_by!(user: author_a).update_columns(
         summary: "Building native extensions & tools " * 8,
@@ -7100,9 +7102,7 @@ RSpec.describe ForemNative do
       create(:organization_membership, user: author_b, organization: organization, type_of_user: "member")
       author_b.add_role(:base_subscriber)
       author_b.reload
-    end
 
-    it "matches CommentsHelper#legacy_nested_comments across 1,000 randomized comment trees" do
       pool = [
         create(
           :comment,
@@ -7156,6 +7156,13 @@ RSpec.describe ForemNative do
           score: -100,
         ),
       ]
+
+      # Check the lazy lookup once, then use the same preload as Comments::Tree for every draw.
+      expect do
+        ActiveRecord::Associations::Preloader.new(
+          records: [author_a, author_b], associations: :organization_memberships,
+        ).call
+      end.not_to change { pool.map { |comment| view.commenter_organization_membership(comment, article) } }
 
       rng = Random.new(202_611)
       ancestry_for = lambda do |ancestors|
@@ -7218,6 +7225,7 @@ RSpec.describe ForemNative do
 
     it "returns nil for malformed flat buffers so Ruby falls back safely" do
       static_ctx = view.__send__(:comment_tree_static_context)
+      expect(static_ctx).to be_an(Array)
       expect(described_class.render_comment_tree(static_ctx, [], [], [], 0)).to be_nil
     end
   end
@@ -7360,6 +7368,10 @@ RSpec.describe ForemNative do
       allow(FeatureFlag).to receive(:enabled?).and_call_original
       allow(FeatureFlag).to receive(:enabled?).with(:community_favorites).and_return(true)
       allow(FeatureFlag).to receive(:enabled?).with("subscriber_icon").and_return(true)
+      RequestStore.store.clear
+    end
+
+    it "matches StoryCardHelper#legacy_render_story_cards byte-for-byte across 1,000 randomized feeds" do
       author_a.add_role(:base_subscriber)
       author_b.add_role(:admin)
       unless Tag.exists?(name: "discuss")
@@ -7368,10 +7380,7 @@ RSpec.describe ForemNative do
       create(:tag, name: "rust", bg_color_hex: "#dea584", text_color_hex: "#000000") unless Tag.exists?(name: "rust")
       create(:tag, name: "ruby", bg_color_hex: "#cc342d", text_color_hex: "#ffffff") unless Tag.exists?(name: "ruby")
       stub_const("FlareTag::FLARE_TAG_IDS_HASH", Tag.where(name: %w[discuss]).pluck(:name, :id).to_h.freeze)
-      RequestStore.store.clear
-    end
 
-    it "matches StoryCardHelper#legacy_render_story_cards byte-for-byte across 1,000 randomized feeds" do
       rich_article = create(
         :article,
         user: author_a,
@@ -7453,6 +7462,15 @@ RSpec.describe ForemNative do
         minimal_projection_article,
       ]
 
+      # Match StoriesController's ordering so both renderers see the same first note as a lazy lookup.
+      expect do
+        ActiveRecord::Associations::Preloader.new(
+          records: pool.map { |story| story.decorated? ? story.object : story },
+          associations: :context_notes,
+          scope: ContextNote.order(:id),
+        ).call
+      end.not_to change { pool.map { |story| story.context_notes.first&.processed_html } }
+
       discuss_tag_record = Tag.find_by!(name: "discuss")
       locales = %i[en fr pt]
       rng = Random.new(202_611_12)
@@ -7507,6 +7525,7 @@ RSpec.describe ForemNative do
 
     it "returns nil for malformed flat buffers and falls back cleanly for non-Article doubles" do
       static_ctx = view.__send__(:story_card_static_context)
+      expect(static_ctx).to be_an(Array)
       expect(described_class.render_story_cards(static_ctx, [], [], [], [])).to be_nil
       expect(view.__send__(:native_render_story_cards, ["not-an-article"])).to be_nil
     end
@@ -15539,7 +15558,7 @@ RSpec.describe ForemNative do
       expect(result).to equal(plain)
     end
 
-    it "handles details/embed/NUL/CR edge cases and defers out-of-domain Liquid tags to Ruby" do
+    it "handles details/embed/NUL/CR edge cases and defers out-of-domain Liquid tags to Ruby", :aggregate_failures do
       details_nl = "{% details Summary\n%}Body{% enddetails %}"
       expect(described_class.agent_pages_simplify_liquid_tags(details_nl)).to eq(
         legacy_simplify_liquid_tags.call(details_nl),
@@ -15574,7 +15593,7 @@ RSpec.describe ForemNative do
       )
     end
 
-    it "handles NUL stripping, Unicode front matter, double CR fences, and HTML5 edge cases" do
+    it "handles NUL stripping, Unicode front matter, double CR fences, and HTML5 edge cases", :aggregate_failures do
       expect(described_class.agent_pages_tidy_markdown("\0Hello\0")).to eq("Hello")
       unicode_fm = "\u2003---\ntitle: Example\n---\n\nBody text"
       expect(AgentPages::HtmlConverter.normalize_article_markdown(unicode_fm)).to eq("Body text")
@@ -17143,7 +17162,7 @@ RSpec.describe ForemNative do
     end
 
     it "defers bytes that do not match their declared encoding" do
-      raw = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      raw = (+"<p>café</p>").force_encoding(Encoding::US_ASCII)
       expect(described_class.embed_html_clean_raw_string(raw)).to be_nil
     end
 
@@ -17196,7 +17215,7 @@ RSpec.describe ForemNative do
     end
 
     it "defers bytes that do not match their declared encoding" do
-      html = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      html = (+"<p>café</p>").force_encoding(Encoding::US_ASCII)
       expect(described_class.embed_html_validate_complexity(html, max_depth: 256, max_nodes: 15_000)).to be_nil
     end
 
@@ -17385,7 +17404,7 @@ RSpec.describe ForemNative do
     end
 
     it "defers content and wrapper options that do not match their declared encoding", :aggregate_failures do
-      invalid = "<p>café</p>".dup.force_encoding(Encoding::US_ASCII)
+      invalid = (+"<p>café</p>").force_encoding(Encoding::US_ASCII)
       html = "<p>Embed</p>"
       opts = { csp_content: "default-src 'none'", base_css: "body{}", guard_bootstrap_js: "init();",
                max_depth: 256, max_nodes: 15_000 }
