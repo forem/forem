@@ -1,0 +1,13 @@
+https://github.com/forem/forem/pull/25182 - did we migrate aLL inference to openrouter? (not just gemini)
+
+---
+
+move everything to openrouter
+
+---
+
+update the same pr btw, not a new one
+
+---
+
+address pr comments
