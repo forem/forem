@@ -22,9 +22,18 @@ export const TagsField = ({ onInput, defaultValue, switchHelpContext }) => {
   });
 
   useEffect(() => {
+    let active = true;
+    // Top tags are optional. Navigation can cancel this request while the
+    // writer is switching views. Keep manual entry and tag search available.
     fetch('/tags/suggest')
       .then((res) => res.json())
-      .then((results) => setTopTags(results));
+      .catch(() => [])
+      .then((results) => {
+        if (active && Array.isArray(results)) setTopTags(results);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
