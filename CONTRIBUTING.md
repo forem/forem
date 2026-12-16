@@ -10,18 +10,19 @@ Be respectful and assume good intentions. All contributors must follow our
 
 ## Where to Contribute
 
-- **Bugs and features:** Issues labeled `bug` are open to anyone, unless they
-  are also labeled `internal team only`. Those are reserved for the team, so
-  don't start work on them. Feature issues labeled `Ready for Dev` are open to
-  anyone.
+- **Bugs and features:** Issues labeled `bug` and feature issues labeled
+  `Ready for Dev` are open to anyone, unless they are also labeled
+  `internal team only`. Those are reserved for the team, so please don't
+  start work on them.
 - **Beginners:** Look for the `good first issue` and `Ready for Dev` label.
 - **Documentation:** Docs are a great place to start.
 - **Refactoring:** Cleanup is welcome. Keep PRs small and rely on existing tests.
 - **Not sure?** Comment on the issue and ask a maintainer.
 
-> Please open an issue **before** starting a PR for bug fixes, features, and
-> other substantial changes. Small fixes, such as typos or minor doc edits,
-> don't need an issue. You can open a PR for them directly.
+> Before starting a PR for bug fixes, features, and other substantial changes,
+> check for an existing issue and claim it (see below). Open a new issue only
+> if none exists yet. Small fixes, such as typos or minor doc edits, don't need
+> an issue. You can open a PR for them directly.
 
 ## How to Contribute
 
@@ -35,7 +36,12 @@ Be respectful and assume good intentions. All contributors must follow our
 - If you can't finish it, please say so, so someone else can take over.
 
 ### Make Your Changes
-- Include tests for new code and bug fixes.
+- Include tests for new code and bug fixes. Our current focus is backend
+  regression tests. Frontend changes may require more extensive manual review
+  by users, so describe UI changes clearly in your PR.
+- AI-assisted pull requests are welcome, but we turn away low-quality "slop".
+  All submissions must maintain high standards of code quality and meaningful
+  utility. AI agents should also read [AGENTS.md](AGENTS.md).
 - Follow the project's code style and linter rules.
 - Consider accessibility in UI changes.
 - Use inclusive language in code, comments, and docs.
