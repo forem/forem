@@ -1,9 +1,25 @@
 import { sendHapticMessage } from '../../utilities/sendHapticMessage';
 import { checkUserLoggedIn } from '../../utilities/checkUserLoggedIn';
+import {
+  bindCommentQuoteReply,
+  consumeCapturedQuote,
+  focusReplyWithQuote,
+} from '../../utilities/commentQuoteReply';
 import { showModalAfterError } from '../../utilities/showUserAlertModal';
 import { initializeSubscribeButton } from '../../packs/subscribeButton';
 // eslint-disable-next-line no-redeclare
 /* global InstantClick, instantClick, getCsrfToken, sendFetch */
+
+const pendingReplyFocusTimers = new WeakMap();
+
+function cancelPendingReplyFocus(form) {
+  if (!form) return;
+  const timerId = pendingReplyFocusTimers.get(form);
+  if (timerId !== undefined) {
+    clearTimeout(timerId);
+    pendingReplyFocusTimers.delete(form);
+  }
+}
 
 function markNotificationsAsRead() {
   if (navigator.userAgent === 'ForemWebView/1') {
@@ -54,7 +70,14 @@ function fetchNotificationsCount() {
 
 function initReactions() {
   setTimeout(() => {
-    if (document.getElementById('notifications-container')) {
+    const notificationsContainer = document.getElementById(
+      'notifications-container',
+    );
+    if (notificationsContainer) {
+      bindCommentQuoteReply(notificationsContainer, {
+        containerSelector: '.notification__preview',
+        bodySelector: '.notification__preview__inner',
+      });
       let butts = document.getElementsByClassName('reaction-button');
 
       for (let i = 0; i < butts.length; i++) {
@@ -107,31 +130,33 @@ function initReactions() {
         butt.onclick = function (event) {
           event.preventDefault();
           const thisButt = this;
-          document
-            .getElementById(`comment-form-for-${thisButt.dataset.reactableId}`)
-            .classList.remove('hidden');
+          const quotedText = consumeCapturedQuote(
+            thisButt,
+            '.notification__preview',
+            '.notification__preview__inner',
+            event,
+          );
+          const form = document.getElementById(
+            `comment-form-for-${thisButt.dataset.reactableId}`,
+          );
+          if (!form) {
+            return;
+          }
+          cancelPendingReplyFocus(form);
+          form.classList.remove('hidden');
           thisButt.classList.add('hidden');
           thisButt.classList.remove('inline-flex');
-          setTimeout(() => {
+          const timerId = setTimeout(() => {
+            pendingReplyFocusTimers.delete(form);
+            if (form.classList.contains('hidden')) {
+              return;
+            }
             const textarea = document.getElementById(
               `comment-textarea-for-${thisButt.dataset.reactableId}`,
             );
-            if (!textarea) {
-              return;
-            }
-            textarea.focus();
-            // Mount the rich text toolbar (formatting buttons, image upload,
-            // emoji picker, etc.) on the reply textarea so the notification
-            // reply matches the article comment form. Mirrors the dynamic
-            // reply path in commentsPage.js.
-            if (
-              window.Forem &&
-              typeof window.Forem.initializeEnhancedCommentTextArea ===
-                'function'
-            ) {
-              window.Forem.initializeEnhancedCommentTextArea(textarea);
-            }
+            focusReplyWithQuote(textarea, quotedText, { preformatted: true });
           }, 30);
+          pendingReplyFocusTimers.set(form, timerId);
         };
       }
 
@@ -151,6 +176,7 @@ function initReactions() {
             `comment-form-for-${reactableId}`,
           );
           if (form) {
+            cancelPendingReplyFocus(form);
             form.classList.add('hidden');
           }
 

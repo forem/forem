@@ -4,6 +4,12 @@
   addLocalizedDateTimeToElementsTitles
 */
 
+import {
+  bindCommentQuoteReply,
+  consumeCapturedQuote,
+  focusReplyWithQuote,
+} from '../utilities/commentQuoteReply';
+
 function buildCommentFormHTML(commentableId, commentableType, parentId) {
   var authToken = document
     .querySelector("meta[name='csrf-token']")
@@ -288,6 +294,12 @@ function initializeCommentsPage() {
   if (commentsContainer) {
     toggleCodeOfConduct();
     var userStatus = document.body.getAttribute('data-user-status');
+    if (userStatus === 'logged-in') {
+      bindCommentQuoteReply(commentsContainer, {
+        containerSelector: '.comment__details',
+        bodySelector: '.comment__body',
+      });
+    }
     var commentableId = commentsContainer.dataset.commentableId;
     commentableType = commentsContainer.dataset.commentableType;
     var hasRecentCommentActivity =
@@ -484,12 +496,45 @@ function initializeCommentsPage() {
           showLoginModal({ referring_source: 'comment', trigger: 'reply' });
           return;
         }
-        var parentId = event.target.closest('.comment').dataset.commentId;
+        const replyButton =
+          event.target.closest('.toggle-reply-form') || event.currentTarget;
+        var commentWrapper =
+          replyButton.closest('.comment__details') ||
+          event.target.closest('.comment__details');
+        var commentNode =
+          replyButton.closest('.comment') || event.target.closest('.comment');
+        if (
+          !commentWrapper ||
+          !commentNode ||
+          commentWrapper.classList.contains('replying') ||
+          commentWrapper.dataset.replyPending === 'true'
+        ) {
+          return false;
+        }
+        commentWrapper.dataset.replyPending = 'true';
+        const quotedText = consumeCapturedQuote(
+          replyButton,
+          '.comment__details',
+          '.comment__body',
+          event,
+        );
+        var parentId = commentNode.dataset.commentId;
+        var csrfWaitStartedAt = Date.now();
+        var csrfWaitAttempts = 0;
         var waitingOnCSRF = setInterval(function () {
+          csrfWaitAttempts += 1;
+          if (!commentWrapper.isConnected) {
+            clearInterval(waitingOnCSRF);
+            delete commentWrapper.dataset.replyPending;
+            return;
+          }
           var metaTag = document.querySelector("meta[name='csrf-token']");
           if (metaTag) {
             clearInterval(waitingOnCSRF);
-            var commentWrapper = event.target.closest('.comment__details');
+            delete commentWrapper.dataset.replyPending;
+            if (commentWrapper.classList.contains('replying')) {
+              return;
+            }
             commentWrapper.classList.add('replying');
             commentWrapper.innerHTML += buildCommentFormHTML(
               commentableId,
@@ -498,19 +543,21 @@ function initializeCommentsPage() {
             );
             initializeCommentsPage();
 
+            var replyTextarea =
+              commentWrapper.getElementsByTagName('textarea')[0];
             setTimeout(function () {
-              var textarea = commentWrapper.getElementsByTagName('textarea')[0];
-              if (textarea) {
-                textarea.focus();
-                if (
-                  window.Forem &&
-                  typeof window.Forem.initializeEnhancedCommentTextArea ===
-                    'function'
-                ) {
-                  window.Forem.initializeEnhancedCommentTextArea(textarea);
-                }
+              if (replyTextarea && replyTextarea.isConnected) {
+                focusReplyWithQuote(replyTextarea, quotedText, {
+                  preformatted: true,
+                });
               }
             }, 30);
+          } else if (
+            csrfWaitAttempts >= 7500 ||
+            Date.now() - csrfWaitStartedAt >= 7500
+          ) {
+            clearInterval(waitingOnCSRF);
+            delete commentWrapper.dataset.replyPending;
           }
         }, 1);
         return false;

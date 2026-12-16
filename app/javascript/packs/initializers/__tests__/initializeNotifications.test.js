@@ -23,6 +23,9 @@ jest.mock('../../subscribeButton', () => ({
 function notificationMarkup(commentId) {
   return `
     <div class="crayons-card notification__preview relative">
+      <div class="text-styles text-styles--tertiary notification__preview__inner">
+        <p id="notification-body-${commentId}">Helpful feedback on your post.</p>
+      </div>
       <footer class="comment-actions">
         <div class="notification__actions">
           <button
@@ -97,6 +100,9 @@ describe('initializeNotifications reply form toggle', () => {
     delete global.InstantClick;
     delete global.instantClick;
     document.body.removeAttribute('data-user-status');
+    window.getSelection().removeAllRanges();
+    delete document.documentElement.dataset.commentQuoteShortcutBound;
+    delete window.__foremPendingCommentQuotes;
   });
 
   const openReplyForm = () => {
@@ -168,5 +174,80 @@ describe('initializeNotifications reply form toggle', () => {
     expect(form.classList.contains('hidden')).toBe(true);
     expect(toggle.classList.contains('hidden')).toBe(false);
     expect(toggle.classList.contains('inline-flex')).toBe(true);
+  });
+
+  it('quotes selected notification comment text into the inline reply form', () => {
+    initializeNotifications();
+    jest.advanceTimersByTime(180);
+
+    const textNode = document.getElementById('notification-body-31').firstChild;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, textNode.textContent.length);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+
+    const toggle = document.querySelector('.toggle-reply-form');
+    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    window.getSelection().removeAllRanges();
+    toggle.click();
+    jest.advanceTimersByTime(30);
+
+    const textarea = document.getElementById('comment-textarea-for-31');
+    expect(textarea.value).toBe('> Helpful feedback on your post.\n\n');
+    expect(textarea.selectionStart).toBe(textarea.value.length);
+  });
+
+  it('cancels deferred quote insertion on dismiss and replaces stale pending quotes on quick reopen', () => {
+    initializeNotifications();
+    jest.advanceTimersByTime(180);
+
+    const textNode = document.getElementById('notification-body-31').firstChild;
+    const selectSlice = (start, end) => {
+      const range = document.createRange();
+      range.setStart(textNode, start);
+      range.setEnd(textNode, end);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+    };
+
+    const toggle = document.querySelector('.toggle-reply-form');
+    const dismiss = document.querySelector('.js-notification-reply-dismiss');
+    const textarea = document.getElementById('comment-textarea-for-31');
+
+    // Dismissing before the 30ms timeout cancels deferred insertion into a blank textarea.
+    selectSlice(0, 7);
+    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    window.getSelection().removeAllRanges();
+    toggle.click();
+    jest.advanceTimersByTime(10);
+    dismiss.click();
+    jest.advanceTimersByTime(30);
+    expect(textarea.value).toBe('');
+
+    // Reopening quickly with a new quote applies only the newer quote.
+    selectSlice(0, 7);
+    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    window.getSelection().removeAllRanges();
+    toggle.click();
+    jest.advanceTimersByTime(10);
+    dismiss.click();
+
+    selectSlice(8, 16);
+    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    window.getSelection().removeAllRanges();
+    toggle.click();
+    jest.advanceTimersByTime(30);
+    expect(textarea.value).toBe('> feedback\n\n');
+
+    // Existing drafts already written remain preserved on dismiss and reopen.
+    textarea.value = 'Existing draft';
+    dismiss.click();
+    selectSlice(0, 7);
+    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    window.getSelection().removeAllRanges();
+    toggle.click();
+    jest.advanceTimersByTime(30);
+    expect(textarea.value).toBe('Existing draft');
   });
 });
