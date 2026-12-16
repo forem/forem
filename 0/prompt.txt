@@ -1,0 +1,38 @@
+investigate this support request for me 
+
+<pasted_content id="bade">
+Jem Hill  [1:05 PM]
+We got a support ticket from @regal22 saying published articles had “disappeared” from their profile even though the direct links still work. I had Capy look into it and here’s what it found:
+
+• Logged out: StoriesController#assign_user_stories renders up to 60 posts with no score filter, so all 50 of their articles show.
+• Signed in: only 2 posts are rendered on the server. The rest load as you scroll, from /search/feed_content → Homepage::ArticlesQuery, which applies where("score >= 0") # Never return negative score articles. That filter is meant for the homepage, but profile scrolling uses the same query. For this account, 46 of 50 articles have a negative score, so a signed-in viewer (including the author) sees about 6.
+
+The low scores look real (automod labels or mod reactions), so hiding these posts from feeds is working as intended. The problem is that the profile behaves differently depending on who’s looking. Authors who check their own profile signed in will think their posts were removed, and we’ll keep getting tickets like this one.
+
+Two ways to fix it:
+
+Drop the score >= 0 filter when the query is limited to a single user_id (or organization_id), so profiles always show everything the author has published.
+Apply the score filter to the logged-out render too, so profiles hide low-score posts for everyone.
+
+I lean toward option 1, since a profile should be a complete record of what someone has published, and feeds and search already handle demoting low-score posts. Any objections, or a reason the filter was put on profiles on purpose? If not, I’ll open a small PR with a regression spec. (edited)
+</pasted_content id="bade">
+
+---
+
+<pasted_content id="bade">
+Mikey Dorje  [1:32 PM]
+Option 1 seems right to me. Low scores are meant to keep posts out of shared feeds, while a profile should show everything a non-spam author has published (which is already how logged-out profiles work).
+
+Two things to cover in the PR, since score >= 0 was added in #20498 for spam-flagged users (-500 penalty):
+
+
+/search/feed_content is public and has no spam? check like the profile page does. Dropping the filter for user_id or organization_id shouldn’t expose spam-role authors’ posts.
+Keep the filter for tag and shared feeds. Worth double-checking Search::Article, which also calls ArticlesQuery with user_id.
+[1:35 PM]Let me know if you spin up a PR and I can have a look
+Jon Gottfried  [2:04 PM]
+We should be cautious about the SEO implications of this, if there are any
+</pasted_content id="bade">
+
+---
+
+Post our analysis as a thread reply here https://mlhteam.slack.com/archives/C0CKA604ZK8/p1797012333465359?thread_ts=1797012333.465359&cid=C0CKA604ZK8
