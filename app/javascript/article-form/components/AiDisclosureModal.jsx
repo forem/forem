@@ -1,5 +1,4 @@
-import { h, Fragment } from 'preact';
-import { useState, useEffect } from 'preact/hooks';
+import { h } from 'preact';
 import PropTypes from 'prop-types';
 import { Modal, ButtonNew as Button } from '@crayons';
 
@@ -30,14 +29,7 @@ export const AiDisclosureModal = ({
   onClose,
   onChange,
 }) => {
-  const [selected, setSelected] = useState(currentValue || 'not_disclosed');
-
-  useEffect(() => {
-    setSelected(currentValue || 'not_disclosed');
-  }, [currentValue]);
-
   const handleSelect = (val) => {
-    setSelected(val);
     if (typeof onChange === 'function') {
       onChange({
         preventDefault: () => {},
@@ -48,24 +40,6 @@ export const AiDisclosureModal = ({
         },
       });
     }
-  };
-
-  const handleClear = () => {
-    setSelected('not_disclosed');
-    if (typeof onChange === 'function') {
-      onChange({
-        preventDefault: () => {},
-        stopPropagation: () => {},
-        target: {
-          name: 'aiDisclosureLevel',
-          value: 'not_disclosed',
-        },
-      });
-    }
-  };
-
-  const handleSave = () => {
-    onClose();
   };
 
   if (!isOpen) return null;
@@ -84,7 +58,7 @@ export const AiDisclosureModal = ({
 
         <div className="flex flex-col gap-3">
           {OPTIONS.map((opt) => {
-            const isSelected = selected === opt.value;
+            const isSelected = currentValue === opt.value;
             const inputId = `ai_disclosure_opt_${opt.value}`;
             return (
               <label
@@ -137,13 +111,16 @@ export const AiDisclosureModal = ({
       </div>
       <div className="flex justify-between items-center gap-2 p-4 border-t border-base-20">
         <div>
-          {selected && selected !== 'not_disclosed' && (
-            <Button variant="ghost" onClick={handleClear}>
+          {currentValue && currentValue !== 'not_disclosed' && (
+            <Button
+              variant="ghost"
+              onClick={() => handleSelect('not_disclosed')}
+            >
               Clear selection
             </Button>
           )}
         </div>
-        <Button variant="primary" onClick={handleSave}>
+        <Button variant="primary" onClick={() => onClose()}>
           Done
         </Button>
       </div>
