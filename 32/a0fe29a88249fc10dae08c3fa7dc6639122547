@@ -1,0 +1,25 @@
+app/assets/stylesheets/article_editor.scss
+  s_26159f23b4e13b::t_aeea6651104f2f 178,195-196,198-199,201,216-217,405,418-420,422,493-495,497-498,611-615,628-631,698-699,733-734,779-781
+  s_26159f23b4e13b::t_cda99def0ab873 639-647,700-703
+app/javascript/article-form/components/Help/index.jsx
+  s_26159f23b4e13b::t_194c73fa5795c1 36
+spec/system/articles/article_composer_spec.rb
+  s_26159f23b4e13b::t_aeea6651104f2f 22,24,27-28,89
+  s_26159f23b4e13b::t_a8f2588eb08038 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "32a0fe29a88249fc10dae08c3fa7dc6639122547",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
