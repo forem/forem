@@ -14,6 +14,15 @@ global.fetch = fetch;
 
 const windowNavigator = window.navigator;
 const windowWebkit = window.webkit;
+const originalMatchMedia = window.matchMedia;
+
+const stubMobileViewport = () => {
+  window.matchMedia.mockImplementation((query) => ({
+    matches: query === '(max-width: 767px)',
+    addListener: jest.fn(),
+    removeListener: jest.fn(),
+  }));
+};
 
 const stubNativeIOSCapabilities = () => {
   Object.defineProperty(window, 'navigator', {
@@ -51,7 +60,7 @@ describe('<ArticleCoverImage />', () => {
   });
 
   afterEach(() => {
-    // Clean up
+    window.matchMedia = originalMatchMedia;
     delete global.window.currentUser;
   });
 
@@ -64,6 +73,24 @@ describe('<ArticleCoverImage />', () => {
     );
     const results = await axe(container);
     expect(results).toHaveNoViolations();
+  });
+
+  it('offers to change an existing cover on a phone', () => {
+    stubMobileViewport();
+    const { getByTestId, getByRole } = render(
+      <ArticleCoverImage
+        mainImage="/cover.jpg"
+        onMainImageUrlChange={jest.fn()}
+        coverImageHeight="420"
+        coverImageCrop="no_crop"
+        aiAvailable={false}
+      />,
+    );
+    const changeCover = getByTestId('mobile-cover-image-btn');
+    expect(changeCover).toHaveTextContent('Change');
+    fireEvent.click(changeCover);
+    expect(getByRole('dialog', { name: 'Change Cover' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Upload Image' })).toBeInTheDocument();
   });
 
   it('displays an upload input when there is no main image', () => {
@@ -215,6 +242,25 @@ describe('<ArticleCoverImage />', () => {
   describe('AI image generation', () => {
     beforeEach(() => {
       fetch.resetMocks();
+    });
+
+    it('opens the prompt through the mobile cover picker without starting an upload', () => {
+      stubMobileViewport();
+      const { getByTestId, queryByTestId, getByRole } = render(
+        <ArticleCoverImage
+          mainImage=""
+          onMainImageUrlChange={jest.fn()}
+          coverImageHeight="420"
+          coverImageCrop="no_crop"
+          aiAvailable
+        />,
+      );
+
+      fireEvent.click(getByTestId('mobile-cover-image-btn'));
+      fireEvent.click(getByRole('button', { name: 'Generate Image' }));
+      expect(queryByTestId('image-options-modal')).not.toBeInTheDocument();
+      expect(getByTestId('ai-prompt-modal')).toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('opens the AI prompt modal when generate button is clicked', async () => {

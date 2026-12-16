@@ -261,7 +261,6 @@ export class ArticleForm extends Component {
       aiDisclosureEnabled:
         aiDisclosureEnabled === true || aiDisclosureEnabled === 'true',
       helpFor: null,
-      helpPosition: null,
       isModalOpen: false,
       markdownLintErrors: [],
       ...previousContentState,
@@ -375,13 +374,11 @@ export class ArticleForm extends Component {
     previewShowing = false,
     previewLoading = false,
     helpFor = null,
-    helpPosition = null,
   }) => {
     return {
       previewShowing,
       previewLoading,
       helpFor,
-      helpPosition,
     };
   };
 
@@ -619,7 +616,6 @@ export class ArticleForm extends Component {
       errors: null,
       edited: false,
       helpFor: null,
-      helpPosition: 0,
       isModalOpen: false,
     });
   };
@@ -658,7 +654,6 @@ export class ArticleForm extends Component {
       this.setState({
         ...this.setCommonProps({
           helpFor: id,
-          helpPosition: event.target.getBoundingClientRect().y,
         }),
       });
     }
@@ -685,7 +680,6 @@ export class ArticleForm extends Component {
       edited,
       version,
       helpFor,
-      helpPosition,
       siteLogo,
       markdownLintErrors,
       formKey,
@@ -758,9 +752,9 @@ export class ArticleForm extends Component {
         )}
 
         <Help
+          bodyMarkdown={bodyMarkdown}
           previewShowing={previewShowing}
           helpFor={helpFor}
-          helpPosition={helpPosition}
           version={version}
         />
         {this.state.isModalOpen && (

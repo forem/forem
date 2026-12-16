@@ -43,6 +43,11 @@ export const Toolbar = ({ version, textAreaId }) => {
       }}
       icon={HelpIcon}
       aria-label="Help"
+      aria-controls={
+        document.getElementById('editor-guide-sidecar')
+          ? 'editor-guide-sidecar'
+          : undefined
+      }
       title="Help"
     />
   );

@@ -9,10 +9,33 @@ RSpec.describe "Editor" do
 
     context "when not authenticated" do
       it { is_expected.to eq(200) }
+
+      it "keeps composer assets and data off the registration page" do
+        request_call
+        expect(response.body).not_to include("data-editor-labels")
+        expect(response.body).not_to include("article_editor")
+      end
     end
 
     context "when authenticated and authorized" do
       before { login_as user }
+
+      %i[en fr pt].each do |locale|
+        it "renders matching #{locale} labels before and after the editor loads", :aggregate_failures do
+          get "/locale/#{locale}/new"
+
+          html = Nokogiri::HTML(response.body)
+          editor = html.at_css("main.article-editor")
+          labels = JSON.parse(editor["data-editor-labels"])
+          expect(html.at_css("link[rel='stylesheet'][href*='article_editor']")).to be_present
+          expect(html.css("main").size).to eq(1)
+          expect(html.at_css("#editor-guide-sidecar div#editor-help-guide")).to be_present
+          expect(labels["heading"]).to eq(I18n.t("views.editor.create", locale: locale))
+          expect(editor.at_css("h1").text).to eq(labels["heading"])
+          expect(labels.dig("title_tips", "points")).not_to be_empty
+          expect(labels["save_draft"]).to eq(I18n.t("views.editor.composer.save_draft", locale: locale))
+        end
+      end
 
       it "is a successful response" do
         # We have lots of Cypress tests of the behavior of the `/new` page.  Let's make sure we're
@@ -21,6 +44,12 @@ RSpec.describe "Editor" do
         expect(response).to have_http_status(:ok)
       end
     end
+  end
+
+  it "keeps the guide as the main landmark on its standalone page" do
+    get "/p/editor_guide"
+
+    expect(Nokogiri::HTML(response.body).at_css("main#editor-help-guide.crayons-layout")).to be_present
   end
 
   describe "GET /:article/edit" do
@@ -32,10 +61,14 @@ RSpec.describe "Editor" do
     end
 
     context "when logged-in" do
-      it "render markdown form" do
+      it "renders the editor with the persisted post and edit heading", :aggregate_failures do
         sign_in user
         get "/#{user.username}/#{article.slug}/edit"
         expect(response).to have_http_status(:ok)
+        editor = Nokogiri::HTML(response.body).at_css("main.article-editor")
+        expect(editor.at_css("h1").text).to eq(I18n.t("views.editor.meta.title"))
+        expect(JSON.parse(editor["data-editor-labels"])["heading"]).to eq(editor.at_css("h1").text)
+        expect(JSON.parse(editor["data-article"])["id"]).to eq(article.id)
       end
     end
   end

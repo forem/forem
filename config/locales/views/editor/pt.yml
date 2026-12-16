@@ -56,6 +56,57 @@ pt:
       modes: Visualizar modos de post
       new_title: Novo título de post aqui...
       preview: Visualizar
+      composer:
+        personal: Pessoal
+        add_image: Adicionar capa
+        change_cover: Alterar capa
+        generate: Gerar imagem
+        remove: Remover
+        words: Palavras
+        read_time: Leitura estimada
+        minutes: min
+        reference: Referência rápida
+        liquid: Tags Liquid
+        guide: Guia do editor
+        assistant: Assistente de IA
+        upload: Enviar imagem
+        save_draft: Salvar rascunho
+        draft: Rascunho
+        revert: Desfazer alterações
+        revert_short: Desfazer
+        options: Opções avançadas
+        options_label: Opções avançadas do post
+        disclosure: Uso de IA
+        ai_options: Opções de declaração de uso de IA
+        scheduled: Agendado
+        canonical: URL canônica
+        title_tips:
+          heading: Como escolher um título
+          points:
+            - Conte o que o leitor vai aprender ou qual problema você resolveu.
+            - Inclua o nome da ferramenta ou da técnica que ele pode procurar.
+        tag_tips:
+          heading: Como escolher as tags
+          points:
+            - Adicione até quatro tags, separadas por vírgulas.
+            - Prefira tags existentes relacionadas ao assunto e confira as regras de publicação de cada uma.
+        publishing_tips:
+          heading: Antes de publicar
+          points:
+            - Confira os links, as imagens e os exemplos de código na prévia.
+            - Adicione uma imagem de capa para o feed e as redes sociais.
+            - Convide os leitores a fazer perguntas ou compartilhar suas experiências.
+        basic:
+          heading: Editor Markdown básico
+          description: Defina o título, as tags e o status de publicação no
+          settings: Trocar de editor nas configurações
+        formatting:
+          heading: Como formatar seu post
+          syntax: Sintaxe comum do Markdown
+          drag: Cole ou arraste imagens para o corpo da publicação.
+          embeds: Incorporações disponíveis
+          sessions: Enviar uma sessão de agente de programação
+          slices: Inclua a sessão inteira ou um trecho nomeado.
       ai_helper:
         sidecar_title: "Assistente do %{community_name}"
         title: "Assistente do %{community_name}"

@@ -56,6 +56,57 @@ fr:
       modes: Voir les modes de publication
       new_title: Nouveau titre de publication ici...
       preview: Aperçu
+      composer:
+        personal: Personnel
+        add_image: Ajouter une image
+        change_cover: Modifier la couverture
+        generate: Générer une image
+        remove: Retirer
+        words: Mots
+        read_time: Lecture estimée
+        minutes: min
+        reference: Aide rapide
+        liquid: Balises Liquid
+        guide: Guide de l’éditeur
+        assistant: Assistant IA
+        upload: Importer une image
+        save_draft: Enregistrer le brouillon
+        draft: Brouillon
+        revert: Annuler les modifications
+        revert_short: Annuler
+        options: Options avancées
+        options_label: Options avancées de l’article
+        disclosure: Utilisation de l’IA
+        ai_options: Options de déclaration de l’IA
+        scheduled: Planifié
+        canonical: URL canonique
+        title_tips:
+          heading: Choisir un titre
+          points:
+            - Dites ce que les lecteurs apprendront ou quel problème vous avez résolu.
+            - Nommez l’outil ou la technique qu’ils pourraient rechercher.
+        tag_tips:
+          heading: Choisir des tags
+          points:
+            - Ajoutez jusqu’à quatre tags séparés par des virgules.
+            - Privilégiez les tags existants liés à votre sujet et vérifiez leurs consignes de publication.
+        publishing_tips:
+          heading: Avant de publier
+          points:
+            - Vérifiez les liens, les images et les exemples de code dans l’aperçu.
+            - Ajoutez une image de couverture pour le fil et les réseaux sociaux.
+            - Invitez vos lecteurs à poser une question ou à partager leur expérience.
+        basic:
+          heading: Éditeur Markdown simple
+          description: Définissez le titre, les tags et le statut de publication dans
+          settings: Changer d’éditeur dans les paramètres
+        formatting:
+          heading: Mise en forme
+          syntax: Syntaxe Markdown courante
+          drag: Collez ou déposez des images dans le texte de votre publication.
+          embeds: Intégrations compatibles
+          sessions: Importer une session d’agent de programmation
+          slices: Insérez la session entière ou un extrait nommé.
       ai_helper:
         sidecar_title: "Assistant %{community_name}"
         title: "Assistant %{community_name}"

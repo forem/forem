@@ -1,68 +1,75 @@
 import { h } from 'preact';
-import { render, within } from '@testing-library/preact';
+import { fireEvent, render, within } from '@testing-library/preact';
 import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 import { Help } from '../Help';
+import { EditorLabels } from '../../EditorLabels';
+
+const labels = {
+  title_tips: {
+    heading: 'Choosing a title',
+    points: ['Describe the problem.', 'Name the tool.'],
+  },
+  tag_tips: { heading: 'Choosing tags', points: ['Use up to four tags.'] },
+  publishing_tips: {
+    heading: 'Before you publish',
+    points: ['Check your links.'],
+  },
+  reference: 'Quick reference',
+  guide: 'Editor guide',
+  liquid: 'Liquid tags',
+  words: 'Words',
+  read_time: 'Est. read time',
+  minutes: 'min',
+};
+
+const renderHelp = (help) =>
+  render(
+    <EditorLabels.Provider value={labels}>
+      {help}
+      <div id="editor-guide-sidecar" hidden />
+    </EditorLabels.Provider>,
+  );
 
 describe('<Help />', () => {
   it('should have no a11y violations', async () => {
-    const { container } = render(
-      <Help
-        previewShowing={false}
-        helpFor={null}
-        helpPosition={null}
-        version="v1"
-      />,
+    const { container } = renderHelp(
+      <Help previewShowing={false} helpFor={null} version="v1" />,
     );
     const results = await axe(container);
 
     expect(results).toHaveNoViolations();
   });
 
-  it('does not render help if we are in preview mode', () => {
-    const { queryByTestId } = render(
-      <Help previewShowing helpFor={null} helpPosition={null} version="v1" />,
+  it('keeps publishing tips and references in preview instead of field help', () => {
+    const { queryByTestId } = renderHelp(
+      <Help previewShowing helpFor={null} version="v1" />,
     );
     expect(queryByTestId('article-form__help-section')).not.toBeInTheDocument();
+    expect(queryByTestId('article-publishing-tips')).toHaveTextContent(
+      'Check your links.',
+    );
   });
 
   it('shows help for the given section when in edit mode', () => {
-    const { getByTestId, getByRole } = render(
-      <Help
-        previewShowing={false}
-        helpFor="article-form-title"
-        helpPosition={null}
-        version="v1"
-      />,
+    const { getByTestId, getByRole } = renderHelp(
+      <Help previewShowing={false} helpFor="article-form-title" version="v1" />,
     );
     const articleTitle = within(getByTestId('title-help'));
 
     expect(getByTestId('article-form__help-section')).toBeInTheDocument();
     expect(
-      getByRole('heading', { name: /writing a great post title/i }),
+      getByRole('heading', { name: /choosing a title/i }),
     ).toBeInTheDocument();
 
     expect(
-      articleTitle.getByText(
-        'Think of your post title as a super short (but compelling!) description — like an overview of the actual post in one short sentence.',
-      ),
-    ).toBeInTheDocument();
-
-    expect(
-      articleTitle.getByText(
-        'Use keywords where appropriate to help ensure people can find your post by search.',
-      ),
-    ).toBeInTheDocument();
+      articleTitle.getAllByRole('listitem').map((item) => item.textContent),
+    ).toEqual(labels.title_tips.points);
   });
 
   it('shows the correct help for v1', () => {
-    const { queryByTestId, getByTestId } = render(
-      <Help
-        previewShowing={false}
-        helpFor={null}
-        helpPosition={null}
-        version="v1"
-      />,
+    const { queryByTestId, getByTestId } = renderHelp(
+      <Help previewShowing={false} helpFor={null} version="v1" />,
     );
 
     expect(getByTestId('article-form__help-section')).toBeInTheDocument();
@@ -76,11 +83,10 @@ describe('<Help />', () => {
 
   describe('with the appropriate v2 help sections', () => {
     it('shows the article-form-title', () => {
-      const { queryByTestId, getByTestId } = render(
+      const { queryByTestId, getByTestId } = renderHelp(
         <Help
           previewShowing={false}
           helpFor="article-form-title"
-          helpPosition={null}
           version="v2"
         />,
       );
@@ -94,11 +100,10 @@ describe('<Help />', () => {
     });
 
     it('shows the article_body_markdown', () => {
-      const { queryByTestId, getByTestId } = render(
+      const { queryByTestId, getByTestId } = renderHelp(
         <Help
           previewShowing={false}
           helpFor="article_body_markdown"
-          helpPosition={null}
           version="v2"
         />,
       );
@@ -112,13 +117,8 @@ describe('<Help />', () => {
     });
 
     it('shows the tag-input', () => {
-      const { queryByTestId, getByTestId } = render(
-        <Help
-          previewShowing={false}
-          helpFor="tag-input"
-          helpPosition={null}
-          version="v2"
-        />,
+      const { queryByTestId, getByTestId } = renderHelp(
+        <Help previewShowing={false} helpFor="tag-input" version="v2" />,
       );
 
       expect(queryByTestId('article-form__help-section')).toBeInTheDocument();
@@ -130,5 +130,21 @@ describe('<Help />', () => {
     });
   });
 
-  // TODO: test the modals
+  it('opens the guide without submitting the form', () => {
+    const onGuide = jest.fn();
+    document.addEventListener('toggle-editor-guide', onGuide, { once: true });
+    const { getByRole } = renderHelp(
+      <Help previewShowing={false} version="v2" />,
+    );
+    const guide = getByRole('button', { name: 'Editor guide' });
+    expect(guide).toHaveAttribute('type', 'button');
+    fireEvent.click(guide);
+    expect(onGuide).toHaveBeenCalledTimes(1);
+  });
+
+  it('can open the Markdown reference while previewing', () => {
+    const { getByRole } = renderHelp(<Help previewShowing version="v2" />);
+    fireEvent.click(getByRole('button', { name: 'Markdown' }));
+    expect(getByRole('dialog', { name: 'Markdown' })).toBeInTheDocument();
+  });
 });

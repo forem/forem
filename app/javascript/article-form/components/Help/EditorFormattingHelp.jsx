@@ -1,21 +1,23 @@
 import { h } from 'preact';
 import PropTypes from 'prop-types';
+import { Icon } from '@crayons/Icons';
+import TipIcon from '@images/markdown.svg';
 
-export const EditorFormattingHelp = ({ openModal }) => (
+export const EditorFormattingHelp = ({ openModal, labels = {} }) => (
   <div
     data-testid="format-help"
     className="crayons-article-form__help crayons-article-form__help--body"
   >
-    <h4 className="mb-2 fs-l">Editor Basics</h4>
-    <ul className="list-disc pl-6 color-base-70">
-      <li>
-        Use{' '}
-        <a href="#markdown" onClick={() => openModal('markdownShowing')}>
-          Markdown
-        </a>{' '}
-        to write and format posts.
+    <h2>
+      <Icon src={TipIcon} aria-hidden="true" />
+      {labels.heading || 'Editor Basics'}
+    </h2>
+    <ul className="list-disc color-base-70">
+      <li className="list-none">
         <details className="fs-s my-1">
-          <summary class="cursor-pointer">Commonly used syntax</summary>
+          <summary className="cursor-pointer">
+            {labels.syntax || 'Common Markdown syntax'}
+          </summary>
           <table className="crayons-card crayons-card--secondary crayons-table crayons-table--compact w-100 mt-2 mb-4 lh-tight">
             <tbody>
               <tr>
@@ -105,30 +107,37 @@ export const EditorFormattingHelp = ({ openModal }) => (
               </tr>
             </tbody>
           </table>
+          <a
+            href="#markdown"
+            onClick={(event) => openModal('markdownShowing', event)}
+          >
+            Markdown
+          </a>
         </details>
       </li>
       <li>
-        Embed rich content such as Tweets, YouTube videos, etc. Use the complete
-        URL: <code>{'{% embed https://... %}.'}</code>{' '}
-        <a href="#liquid" onClick={() => openModal('liquidShowing')}>
-          See a list of supported embeds
+        {labels.drag || 'Paste or drag images into the body of your post.'}
+      </li>
+      <li>
+        <a
+          href="#liquid"
+          onClick={(event) => openModal('liquidShowing', event)}
+        >
+          {labels.embeds || 'Supported embeds'}
         </a>
-        .
+        <br />
+        <code>{'{% embed https://... %}'}</code>
       </li>
       <li>
-        In addition to images for the post's content, you can also drag and drop
-        a cover image.
-      </li>
-      <li>
-        Embed coding agent sessions from Claude Code, Codex, Gemini CLI, and
-        more:{' '}
-        <code>{'{% agent_session ID %}'}</code>. Use named slices to embed
-        different parts throughout your post:{' '}
-        <code>{'{% agent_session ID planning %}'}</code>.{' '}
         <a href="/agent_sessions/new" target="_blank" rel="noopener noreferrer">
-          Upload a session
+          {labels.sessions || 'Upload a coding agent session'}
         </a>
-        .
+        <br />
+        {labels.slices || 'Include the whole session or a named slice.'}
+        <br />
+        <code>{'{% agent_session ID %}'}</code>
+        <br />
+        <code>{'{% agent_session ID planning %}'}</code>
       </li>
     </ul>
   </div>
@@ -136,4 +145,5 @@ export const EditorFormattingHelp = ({ openModal }) => (
 
 EditorFormattingHelp.propTypes = {
   openModal: PropTypes.func.isRequired,
+  labels: PropTypes.object,
 };

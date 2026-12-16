@@ -1,8 +1,10 @@
 import { h, Fragment } from 'preact';
-import { useState } from 'preact/hooks';
+import { useContext, useState } from 'preact/hooks';
 import PropTypes from 'prop-types';
+import { EditorLabels } from '../EditorLabels';
 import { useMediaQuery, BREAKPOINTS } from '@components/useMediaQuery';
-import { Button } from '@crayons';
+import { Button, Icon } from '@crayons';
+import PlayIcon from '@images/play.svg';
 
 const VideoLinkModal = ({ onClose, onSave, currentUrl, isOpen }) => {
   const [url, setUrl] = useState(currentUrl || '');
@@ -177,6 +179,7 @@ VideoLinkModal.propTypes = {
 
 export const CoverVideoLink = ({ videoSourceUrl, onVideoUrlChange }) => {
   const [showModal, setShowModal] = useState(false);
+  const labels = useContext(EditorLabels);
 
   const handleSave = (url) => {
     onVideoUrlChange(url || null);
@@ -194,7 +197,10 @@ export const CoverVideoLink = ({ videoSourceUrl, onVideoUrlChange }) => {
         data-testid="add-cover-video-btn"
         style={{minHeight: '2.5rem', display: 'inline-flex', alignItems: 'center'}}
       >
-        {videoSourceUrl ? 'Change Video Link' : 'Cover Video Link'}
+        <Icon src={PlayIcon} aria-hidden="true" />
+        {videoSourceUrl
+          ? labels.change_video || 'Change Video Link'
+          : labels.add_video || 'Cover Video Link'}
       </Button>
       <VideoLinkModal
         isOpen={showModal}

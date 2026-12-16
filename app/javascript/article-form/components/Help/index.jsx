@@ -1,12 +1,16 @@
-import { h } from 'preact';
-import { useState } from 'preact/hooks';
+import { h, Fragment } from 'preact';
+import { useCallback, useContext, useState } from 'preact/hooks';
 import PropTypes from 'prop-types';
-import { ArticleFormTitle } from './ArticleFormTitle';
-import { TagInput } from './TagInput';
+import { EditorLabels } from '../../EditorLabels';
 import { BasicEditor } from './BasicEditor';
 import { EditorFormattingHelp } from './EditorFormattingHelp';
 import { ArticleTips } from './ArticleTips';
-import { Modal } from '@crayons';
+import { PostStats } from './PostStats';
+import { Icon, Modal } from '@crayons';
+import MarkdownIcon from '@images/markdown.svg';
+import CodeIcon from '@images/code.svg';
+import HelpIcon from '@images/help.svg';
+import ChevronIcon from '@images/chevron-right.svg';
 
 const renderModal = (onClose, title, selector) => {
   const helpHtml = document.getElementById(selector)?.innerHTML;
@@ -26,85 +30,110 @@ const renderModal = (onClose, title, selector) => {
  * @param {object} props Component properties
  * @param {boolean} props.previewShowing Boolean to decide if to show the preview
  * @param {string} props.helpFor Section for which help is shown
- * @param {number} props.helpPosition Offset from the top of the help component
+ * @param {string} props.bodyMarkdown Draft text for the local reading estimate
  * @param {string} props.version Version of the editor used for article
  *
  * @returns Help component for the given section
  */
-export const Help = ({ previewShowing, helpFor, helpPosition, version }) => {
-  const [helpSectionVisibility, setHelpSectionVisibility] = useState({
-    liquidShowing: false,
-    markdownShowing: false,
-    frontmatterShowing: false,
-  });
-
-  const openModal = (helpSection) => {
-    setHelpSectionVisibility({
-      [helpSection]: true,
-    });
+export const Help = ({ previewShowing, helpFor, bodyMarkdown, version }) => {
+  const labels = useContext(EditorLabels);
+  const [activeHelp, setActiveHelp] = useState(null);
+  const openModal = (section, event) => {
+    // Leave the draft's URL (and its local storage key) intact.
+    event?.preventDefault();
+    setActiveHelp(section);
   };
-
-  const closeModal = (helpSection) => {
-    setHelpSectionVisibility({
-      [helpSection]: false,
-    });
-  };
-
-  const { liquidShowing, markdownShowing, frontmatterShowing } =
-    helpSectionVisibility;
+  const closeModal = useCallback(() => setActiveHelp(null), []);
 
   return (
-    <div className="crayons-article-form__aside">
-      {!previewShowing && (
-        <div
-          data-testid="article-form__help-section"
-          className="sticky"
-          style={{ top: version === 'v1' ? '56px' : helpPosition }}
-        >
-          {version === 'v1' && <BasicEditor openModal={openModal} />}
-          {(helpFor === 'article_body_markdown' || version === 'v1') && (
-            <EditorFormattingHelp openModal={openModal} />
-          )}
-
-          {helpFor === 'article-form-title' && <ArticleFormTitle />}
-          {helpFor === 'tag-input' && <TagInput />}
-          {(helpFor === 'editor-actions' || version === 'v1') && (
-            <ArticleTips />
-          )}
-        </div>
-      )}
-      {liquidShowing &&
+    <>
+      <aside className="crayons-article-form__aside">
+        {labels.words && (
+          <PostStats bodyMarkdown={bodyMarkdown} version={version} />
+        )}
+        {previewShowing ? (
+          <ArticleTips section="publishing" tips={labels.publishing_tips} />
+        ) : (
+          <div
+            data-testid="article-form__help-section"
+            className="article-editor__tips"
+          >
+            {version === 'v1' && (
+              <BasicEditor openModal={openModal} labels={labels.basic} />
+            )}
+            {(helpFor === 'article_body_markdown' || version === 'v1') && (
+              <EditorFormattingHelp
+                openModal={openModal}
+                labels={labels.formatting}
+              />
+            )}
+            {(helpFor === 'article-form-title' ||
+              (version === 'v2' && !helpFor)) && (
+              <ArticleTips section="title" tips={labels.title_tips} />
+            )}
+            {helpFor === 'tag-input' && (
+              <ArticleTips section="tags" tips={labels.tag_tips} />
+            )}
+            {(helpFor === 'editor-actions' || version === 'v1') && (
+              <ArticleTips section="publishing" tips={labels.publishing_tips} />
+            )}
+          </div>
+        )}
+        {labels.reference && (
+          <section className="article-editor__reference">
+            <h2>{labels.reference}</h2>
+            <button type="button" onClick={() => openModal('markdownShowing')}>
+              <Icon src={MarkdownIcon} aria-hidden="true" />
+              Markdown
+              <Icon src={ChevronIcon} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => openModal('liquidShowing')}>
+              <Icon src={CodeIcon} aria-hidden="true" />
+              {labels.liquid}
+              <Icon src={ChevronIcon} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-controls="editor-guide-sidecar"
+              onClick={() =>
+                document.dispatchEvent(new Event('toggle-editor-guide'))
+              }
+            >
+              <Icon src={HelpIcon} aria-hidden="true" />
+              {labels.guide}
+              <Icon src={ChevronIcon} aria-hidden="true" />
+            </button>
+          </section>
+        )}
+      </aside>
+      {activeHelp === 'liquidShowing' &&
         renderModal(
-          () => closeModal('liquidShowing'),
-          '🌊 Liquid Tags',
+          closeModal,
+          labels.liquid || '🌊 Liquid Tags',
           'editor-liquid-help',
         )}
 
-      {markdownShowing &&
+      {activeHelp === 'markdownShowing' &&
+        renderModal(closeModal, 'Markdown', 'editor-markdown-help')}
+      {activeHelp === 'frontmatterShowing' &&
         renderModal(
-          () => closeModal('markdownShowing'),
-          '✍️ Markdown',
-          'editor-markdown-help',
-        )}
-      {frontmatterShowing &&
-        renderModal(
-          () => closeModal('frontmatterShowing'),
+          closeModal,
           'Jekyll Front Matter',
           'editor-frontmatter-help',
         )}
-    </div>
+    </>
   );
 };
 
 Help.defaultProps = {
   helpFor: '',
-  helpPosition: 0,
+  bodyMarkdown: '',
 };
 
 Help.propTypes = {
   previewShowing: PropTypes.bool.isRequired,
   helpFor: PropTypes.string,
-  helpPosition: PropTypes.number,
+  bodyMarkdown: PropTypes.string,
   version: PropTypes.string.isRequired,
 };
 

@@ -1,0 +1,96 @@
+require "rails_helper"
+
+RSpec.describe "Writing with the article composer", :js do
+  let(:user) { create(:user, profile_image: nil, created_at: 1.week.ago) }
+
+  before do
+    user.setting.update!(editor_version: "v2")
+    sign_in user
+  end
+
+  it "preserves the draft and organization across previews and saves without publishing", :aggregate_failures do
+    organization = create(:organization)
+    create(:organization_membership, user: user, organization: organization)
+    visit new_path
+
+    expect(page).to have_css("#article-form h1", text: "Create Post")
+    select organization.name, from: "article_publish_under_org"
+    fill_in "article-form-title", with: "A draft for the team"
+    fill_in "article_body_markdown", with: "Three **short** words"
+    expect(page).to have_css(".article-editor__stats dd", exact_text: "3")
+    click_on "Preview"
+    expect(page).to have_css(".crayons-article__body strong", text: "short")
+    click_on "Edit", exact: true
+    expect(page).to have_field("article_body_markdown", with: "Three **short** words")
+    expect(page).to have_select("article_publish_under_org", selected: organization.name)
+
+    click_on "Save draft"
+    expect(page).to have_text("Unpublished Post.")
+    expect(user.articles.pluck(:title, :organization_id, :published))
+      .to eq([["A draft for the team", organization.id, false]])
+  end
+
+  it "publishes the selected tags, disclosure and canonical URL", :aggregate_failures do
+    allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+    visit new_path
+    expect(page).to have_css("#article-form #article-form-title")
+
+    fill_in "article-form-title", with: "Working with CSS grids"
+    find_by_id("tag-input").send_keys("css,")
+    fill_in "article_body_markdown", with: "Start with the parent grid."
+    find_by_id("post-ai-disclosure-btn").click
+    choose "ai_disclosure_opt_some_ai"
+    click_on "Done"
+    find_by_id("post-options-btn").click
+    fill_in "canonicalUrl", with: "https://example.com/css-grids"
+    click_on "Done"
+    expect(page).to have_css(".article-form-footer-pill", text: "Canonical")
+    click_on "Publish", exact: true
+
+    expect(page).to have_css("#article-body", text: "Start with the parent grid.")
+    post = user.articles.sole
+    expect(post).to be_published
+    expect(post.tag_list).to contain_exactly("css")
+    expect(post.ai_disclosure_level).to eq("some_ai")
+    expect(post.canonical_url).to eq("https://example.com/css-grids")
+  end
+
+  it "keeps reference dialogs and formatting available when resizing across breakpoints", :aggregate_failures do
+    page.current_window.resize_to(1440, 900)
+    visit new_path
+    fill_in "article_body_markdown", with: "Keep this draft"
+    expect(page).to have_css(".editor-toolbar [aria-label='Heading']")
+    within(".article-editor__reference") { click_on "Markdown" }
+    expect(page).to have_css("[role='dialog'][aria-label='Markdown']")
+
+    page.current_window.resize_to(390, 844)
+    find("[role='dialog'] button[aria-label='Close']").click
+    expect(page).to have_no_css(".editor-toolbar [aria-label='Heading']")
+    find_by_id("overflow-menu-button").click
+    expect(page).to have_css("#overflow-menu [aria-label='Heading']")
+    expect(page).to have_field("article_body_markdown", with: "Keep this draft")
+  ensure
+    page.current_window.resize_to(1200, 800)
+  end
+
+  it "keeps publishing controls reachable on a narrow screen and saves a published edit", :aggregate_failures do
+    article = create(:published_article, user: user, body_markdown: "Original text")
+    page.current_window.resize_to(390, 844)
+    visit "/#{user.username}/#{article.slug}/edit"
+
+    expect(page).to have_css("#article-form h1", text: "Edit Post")
+    expect(page).to have_no_css(".article-editor__stats")
+    fill_in "article_body_markdown", with: "Updated text"
+    expect(page).to have_no_button("Save draft")
+    expect(page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth")).to be(true)
+    expect(page.evaluate_script("document.querySelector('#editor-actions').getBoundingClientRect().bottom"))
+      .to be <= page.evaluate_script("window.innerHeight")
+
+    click_on "Save changes"
+    expect(page).to have_css("#article-body", text: "Updated text")
+    expect(article.reload).to be_published
+    expect(article.body_markdown.strip).to eq("Updated text")
+  ensure
+    page.current_window.resize_to(1200, 800)
+  end
+end

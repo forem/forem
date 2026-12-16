@@ -1,5 +1,7 @@
 import { h } from 'preact';
+import { useContext } from 'preact/hooks';
 import PropTypes from 'prop-types';
+import { EditorLabels } from '../EditorLabels';
 import { Close } from './Close';
 import { Tabs } from './Tabs';
 import { PageTitle } from './PageTitle';
@@ -14,6 +16,7 @@ export const Header = ({
   siteLogo,
   displayModal,
 }) => {
+  const labels = useContext(EditorLabels);
   return (
     <div className="crayons-article-form__header">
       <span
@@ -22,12 +25,17 @@ export const Header = ({
         dangerouslySetInnerHTML={{ __html: siteLogo }}
       />
       <PageTitle
+        labels={labels}
         organizations={organizations}
         organizationId={organizationId}
         onToggle={onToggle}
         previewLoading={previewLoading}
       />
-      <Tabs onPreview={onPreview} previewShowing={previewShowing} />
+      <Tabs
+        labels={labels}
+        onPreview={onPreview}
+        previewShowing={previewShowing}
+      />
       <Close displayModal={displayModal} />
     </div>
   );

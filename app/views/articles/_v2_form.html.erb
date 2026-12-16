@@ -1,3 +1,4 @@
+<%= stylesheet_link_tag "article_editor" %>
 <style>
   body {
     padding-top: 0 !important;
@@ -45,20 +46,31 @@
 </style>
 
 <% @editor_context = true %>
-<%
-  serialized_organizations = Array(organizations).map do |organization|
-    {
-      id: organization.id,
-      name: organization.name,
-      bg_color_hex: organization.bg_color_hex,
-      text_color_hex: organization.text_color_hex,
-      profile_image_90: organization.profile_image_90,
-      can_add_co_authors: current_user&.org_admin?(organization),
-      fetch_users_url: organization_members_path(slug: organization.slug, format: :json)
-    }
-  end
-%>
-<main id="main-content"
+<% editor_heading = article.persisted? ? t("views.editor.meta.title") : t("views.editor.create") %>
+<% editor_labels = t("views.editor.composer").merge(
+     heading: editor_heading,
+     loading: t("views.article_form.loading_preview"),
+     upload_image: t("views.editor.cover_image.add"),
+     change_image: t("views.editor.cover_image.change"),
+     add_video: t("views.editor.cover_video_link.add"),
+     change_video: t("views.editor.cover_video_link.change"),
+     edit: t("views.editor.edit"),
+     preview: t("views.editor.preview"),
+     modes: t("views.editor.modes"),
+   ) %>
+<% serialized_organizations = Array(organizations).map do |organization|
+     {
+       id: organization.id,
+       name: organization.name,
+       bg_color_hex: organization.bg_color_hex,
+       text_color_hex: organization.text_color_hex,
+       profile_image_90: organization.profile_image_90,
+       can_add_co_authors: current_user&.org_admin?(organization),
+       fetch_users_url: organization_members_path(slug: organization.slug, format: :json)
+     }
+   end %>
+<main id="main-content" class="article-editor"
+  data-editor-labels="<%= editor_labels.to_json %>"
   data-article="<%= article.to_json(only: %i[id user_id title cached_tag_list published published_at body_markdown main_image organization_id canonical_url updated_at video_source_url ai_disclosure_level], methods: %i[series all_series co_author_ids_list co_authors_data]) %>"
   data-organizations="<%= serialized_organizations.to_json %>"
   data-version="<%= version %>"
@@ -66,7 +78,7 @@
   data-cover-image-height="<%= Settings::UserExperience.cover_image_height %>"
   data-cover-image-crop="<%= Settings::UserExperience.cover_image_fit %>"
   data-scheduling-enabled="true"
-  data-ai-available="<%= ::AI_AVAILABLE %>"
+  data-ai-available="<%= AI_AVAILABLE %>"
   data-ai-disclosure-enabled="<%= Settings::General.enable_ai_disclosure %>"
   <% if co_author_invitations_enabled_for?(article) %>
     data-co-author-invitations-enabled="true"
@@ -80,22 +92,29 @@
         <%= render "layouts/logo" %>
       </span>
 
-      <div class="crayons-field__label flex items-center flex-1">
-        <span class="hidden s:inline-block mr-2 whitespace-nowrap"><%= t("views.editor.create") %></span>
+      <div class="article-editor__identity">
+        <h1><%= editor_heading %></h1>
         <% if organizations && organizations.size > 0 %>
-          <select name="article[organization_id]" id="article_publish_under_org" class="crayons-select w-auto mt-0">
-            <%= options_for_select({ "Personal" => "" }.merge(organizations.pluck(:name, :id).to_h), article.organization_id || "") %>
-          </select>
+          <div class="article-editor__account">
+            <%= crayons_icon_tag(article.organization_id ? "organization" : "user-line", aria_hidden: true) %>
+            <select name="article[organization_id]" id="article_publish_under_org" class="crayons-select mt-0">
+              <%= options_for_select({ editor_labels[:personal] => "" }.merge(organizations.pluck(:name, :id).to_h), article.organization_id || "") %>
+            </select>
+          </div>
         <% end %>
       </div>
 
       <nav class="crayons-article-form__tabs crayons-tabs ml-auto" aria-label="<%= t("views.editor.modes") %>">
         <ul class="crayons-tabs__list">
           <li>
-            <button data-text="Edit" class="crayons-tabs__item crayons-tabs__item--current" type="button" aria-current="page"><%= t("views.editor.edit") %></button>
+            <button data-text="Edit" class="crayons-tabs__item crayons-tabs__item--current" type="button" aria-current="page">
+              <%= crayons_icon_tag(:pencil, aria_hidden: true) %><%= t("views.editor.edit") %>
+            </button>
           </li>
           <li>
-            <button data-text="Preview" class="crayons-tabs__item " type="button"><%= t("views.editor.preview") %></button>
+            <button data-text="Preview" class="crayons-tabs__item" type="button">
+              <%= crayons_icon_tag(:eye, aria_hidden: true) %><%= t("views.editor.preview") %>
+            </button>
           </li>
         </ul>
       </nav>
@@ -109,28 +128,30 @@
 
     <div class="crayons-card crayons-article-form__content">
       <% if version == "v2" %>
-        <div class="text-padding">
+        <div class="crayons-article-form__top text-padding">
           <div class="crayons-article-form__cover" role="presentation">
             <% if article.main_image.present? %>
               <img src="<%= article.main_image %>" width="250" height="105" alt="Post cover" class="crayons-article-form__cover__image">
             <% end %>
-            <button class="crayons-btn crayons-btn--outlined mr-2">
-              <label for="cover-image-input">
+            <div class="article-editor__media">
+              <label for="cover-image-input" class="crayons-btn crayons-btn--outlined">
+                <%= crayons_icon_tag(:image, aria_hidden: true) %>
                 <% if article.main_image.present? %><%= t("views.editor.cover_image.change") %><% else %><%= t("views.editor.cover_image.add") %><% end %>
+                <input id="cover-image-input" type="file" accept="image/*" class="screen-reader-only" data-max-file-size-mb="25">
               </label>
-              <input id="cover-image-input" type="file" accept="image/*" class="w-100 h-100 absolute left-0 right-0 top-0 bottom-0 overflow-hidden opacity-0 cursor-pointer" data-max-file-size-mb="25">
-            </button>
-            <% if ::AI_AVAILABLE %>
-              <button class="crayons-btn crayons-btn--outlined mr-2 whitespace-nowrap" data-testid="generate-ai-image-btn" style="min-height: 2.5rem; display: inline-flex; align-items: center;">
-                🍌 Generate Image
+              <% if ::AI_AVAILABLE %>
+                <button type="button" class="crayons-btn crayons-btn--outlined article-editor__generate" data-testid="generate-ai-image-btn">
+                  <%= crayons_icon_tag(:sparkles, aria_hidden: true) %><%= editor_labels[:generate] %>
+                </button>
+              <% end %>
+              <button type="button" class="crayons-btn crayons-btn--outlined" data-testid="add-cover-video-btn">
+                <%= crayons_icon_tag(:play, aria_hidden: true) %>
+                <%= article.video_source_url.present? ? t("views.editor.cover_video_link.change") : t("views.editor.cover_video_link.add") %>
               </button>
-            <% end %>
-            <button class="crayons-btn crayons-btn--outlined mr-2 whitespace-nowrap" data-testid="add-cover-video-btn" style="min-height: 2.5rem; display: inline-flex; align-items: center;">
-              <%= article.video_source_url.present? ? t("views.editor.cover_video_link.change") : t("views.editor.cover_video_link.add") %>
-            </button>
+            </div>
           </div>
           <div class="crayons-article-form__title">
-            <textarea class="crayons-textfield crayons-textfield--ghost fs-3xl m:fs-4xl l:fs-5xl fw-bold s:fw-heavy lh-tight" type="text" id="article-form-title" placeholder="<%= t("views.editor.new_title") %>" autocomplete="off"><%= article.title %></textarea>
+            <textarea class="crayons-textfield crayons-textfield--ghost fs-3xl m:fs-4xl l:fs-5xl fw-bold s:fw-heavy lh-tight" rows="1" id="article-form-title" placeholder="<%= t("views.editor.new_title") %>" autocomplete="off"><%= article.title %></textarea>
           </div>
         </div>
       <% end %>
@@ -144,9 +165,9 @@
   <%= render "pages/editor_frontmatter_help" %>
 </div>
 
-<div id="editor-guide-sidecar" class="editor-sidecar hidden">
+<div id="editor-guide-sidecar" class="editor-sidecar hidden" role="region" aria-labelledby="editor-guide-title">
   <div class="editor-sidecar__header">
-    <h3 class="fs-base fw-bold m-0">Editor Guide</h3>
+    <h3 id="editor-guide-title" class="fs-base fw-bold m-0"><%= editor_labels[:guide] %></h3>
     <button id="editor-guide-close-btn" type="button" class="crayons-btn crayons-btn--icon crayons-btn--ghost" aria-label="Close Editor Guide" title="Close Editor Guide">
       <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="crayons-icon"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
     </button>
@@ -158,6 +179,15 @@
 
 <script>
   (function() {
+    function closeEditorGuide(guideSidecar) {
+      guideSidecar.classList.add('hidden');
+      guideSidecar.classList.remove('editor-sidecar--open');
+      // The phone-sized toolbar closes its overflow menu when opening the guide.
+      const trigger = document.querySelector('.article-editor [aria-controls="editor-guide-sidecar"]');
+      const button = trigger && trigger.getClientRects().length ? trigger : document.getElementById('overflow-menu-button');
+      if (button) button.focus();
+    }
+
     function initializeEditorGuideSidecar() {
       const guideSidecar = document.getElementById('editor-guide-sidecar');
       const guideCloseBtn = document.getElementById('editor-guide-close-btn');
@@ -166,8 +196,7 @@
         guideCloseBtn.dataset.editorGuideInitialized = 'true';
         guideCloseBtn.addEventListener('click', function(e) {
           e.preventDefault();
-          guideSidecar.classList.add('hidden');
-          guideSidecar.classList.remove('editor-sidecar--open');
+          closeEditorGuide(guideSidecar);
         });
       }
     }
@@ -179,6 +208,9 @@
         if (guideSidecar) {
           guideSidecar.classList.toggle('hidden');
           guideSidecar.classList.toggle('editor-sidecar--open');
+          if (!guideSidecar.classList.contains('hidden')) {
+            document.getElementById('editor-guide-close-btn').focus();
+          }
         }
       });
 
@@ -186,8 +218,7 @@
         if (e.key === 'Escape' && (!e.target || !e.target.closest || !e.target.closest('#overflow-menu'))) {
           const guideSidecar = document.getElementById('editor-guide-sidecar');
           if (guideSidecar && !guideSidecar.classList.contains('hidden')) {
-            guideSidecar.classList.add('hidden');
-            guideSidecar.classList.remove('editor-sidecar--open');
+            closeEditorGuide(guideSidecar);
           }
         }
       });
@@ -207,11 +238,12 @@
 </script>
 
 <% if ::AI_AVAILABLE %>
-  <button id="editor-ai-toggle-btn" class="crayons-btn crayons-btn--fab editor-ai-fab" aria-label="Toggle AI Editor Helper" title="Toggle AI Editor Helper">
-    <span class="bot-icon" style="font-size: 1.5rem; line-height: 1;">🤖</span>
+  <button id="editor-ai-toggle-btn" type="button" class="crayons-btn editor-ai-fab" aria-controls="editor-sidecar">
+    <%= crayons_icon_tag(:sparkles, aria_hidden: true) %>
+    <%= editor_labels[:assistant] %>
   </button>
 
-<%= stylesheet_link_tag 'ai_chat', media: 'all' %>
+<%= stylesheet_link_tag "ai_chat", media: "all" %>
 
 <div id="editor-sidecar" class="editor-sidecar hidden">
   <div class="editor-sidecar__header">
@@ -222,11 +254,10 @@
   </div>
   <div class="editor-sidecar__content" style="flex: 1; overflow-y: auto;">
     <%= render "ai_chats/chat_interface",
-      title: t("views.editor.ai_helper.title", community_name: Settings::Community.community_name),
-      greeting: t("views.editor.ai_helper.greeting", community_name: Settings::Community.community_name),
-      chat_context: "editor",
-      hide_header: true
-    %>
+               title: t("views.editor.ai_helper.title", community_name: Settings::Community.community_name),
+               greeting: t("views.editor.ai_helper.greeting", community_name: Settings::Community.community_name),
+               chat_context: "editor",
+               hide_header: true %>
   </div>
 </div>
 

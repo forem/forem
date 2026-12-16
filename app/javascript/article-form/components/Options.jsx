@@ -1,6 +1,13 @@
 import { h, Fragment } from 'preact';
-import { useState, useCallback, useRef, useEffect } from 'preact/hooks';
+import {
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  useContext,
+} from 'preact/hooks';
 import PropTypes from 'prop-types';
+import { EditorLabels } from '../EditorLabels';
 import {
   parseArticleDate,
   formatYYYYMMDD,
@@ -48,6 +55,7 @@ export const Options = ({
   previewLoading,
   externalOpenSignal = 0,
 }) => {
+  const labels = useContext(EditorLabels);
   const [isOptionsModalOpen, setIsOptionsModalOpen] = useState(false);
   const [seriesShowCreateForm, setSeriesShowCreateForm] = useState(false);
   const modalContentRef = useRef(null);
@@ -230,12 +238,14 @@ export const Options = ({
         id="post-options-btn"
         variant="ghost"
         icon={CogIcon}
-        title="Advanced Post options"
-        aria-label="Advanced Post options"
+        title={labels.options_label || 'Advanced Post options'}
+        aria-label={labels.options_label || 'Advanced Post options'}
         disabled={previewLoading}
         onClick={() => setIsOptionsModalOpen(true)}
       >
-        <span className="hidden xl:inline-block ml-1">Advanced Options</span>
+        <span className="hidden xl:inline-block ml-1">
+          {labels.options || 'Advanced Options'}
+        </span>
       </Button>
       {isOptionsModalOpen && (
         <Modal

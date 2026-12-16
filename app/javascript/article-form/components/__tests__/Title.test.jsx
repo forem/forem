@@ -1,8 +1,8 @@
 import { h } from 'preact';
 import { render, fireEvent } from '@testing-library/preact';
 import { axe } from 'jest-axe';
-import * as calculateHeightModule from '@utilities/calculateTextAreaHeight';
 import { Title } from '../Title';
+import * as calculateHeightModule from '@utilities/calculateTextAreaHeight';
 
 jest.mock('@utilities/locale', () => ({
   locale: (key) =>

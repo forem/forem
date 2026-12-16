@@ -1,14 +1,17 @@
 import { h, Fragment } from 'preact';
-import { useState, useMemo } from 'preact/hooks';
+import { useState, useMemo, useContext } from 'preact/hooks';
 import PropTypes from 'prop-types';
 import { addSnackbarItem } from '../../Snackbar';
 import { generateMainImage, generateAiImage } from '../actions';
 import { validateFileInputs } from '../../packs/validateFileInputs';
 import { parseVideoUrl, getVideoThumbnail } from '../utilities/videoParser';
+import { EditorLabels } from '../EditorLabels';
 import { onDragOver, onDragExit } from './dragAndDropHelpers';
 import { CoverVideoLink } from './CoverVideoLink';
 import { useMediaQuery } from '@components/useMediaQuery';
-import { Button } from '@crayons';
+import { Button, Icon } from '@crayons';
+import ImageIcon from '@images/image.svg';
+import SparklesIcon from '@images/sparkles.svg';
 import { Spinner } from '@crayons/Spinner/Spinner';
 import { DragAndDropZone } from '@utilities/dragAndDrop';
 import { isNativeIOS } from '@utilities/runtime';
@@ -26,13 +29,21 @@ const NativeIosImageUpload = ({
         style={{minHeight: '2.5rem', display: 'inline-flex', alignItems: 'center'}}
         {...extraProps}
       >
+        <Icon src={ImageIcon} aria-hidden="true" />
         {uploadLabel}
       </Button>
     )}
   </Fragment>
 );
 
-const ImageOptionsModal = ({ onClose, onUpload, onGenerate, aiAvailable }) => {
+const ImageOptionsModal = ({
+  onClose,
+  onUpload,
+  onGenerate,
+  aiAvailable,
+  title,
+}) => {
+  const labels = useContext(EditorLabels);
   return (
     <div className="crayons-modal crayons-modal--m" data-testid="image-options-modal">
       <div 
@@ -41,10 +52,12 @@ const ImageOptionsModal = ({ onClose, onUpload, onGenerate, aiAvailable }) => {
         aria-labelledby="image-options-modal-title"
       >
         <div className="crayons-modal__box__header">
-          <h2 id="image-options-modal-title" className="crayons-subtitle-2">Add Cover Image</h2>
-          <button 
-            onClick={onClose} 
-            className="crayons-btn crayons-btn--ghost crayons-btn--icon" 
+          <h2 id="image-options-modal-title" className="crayons-subtitle-2">
+            {title}
+          </h2>
+          <button
+            onClick={onClose}
+            className="crayons-btn crayons-btn--ghost crayons-btn--icon"
             aria-label="Close"
             style={{maxWidth: '60px'}}
             type="button"
@@ -65,19 +78,20 @@ const ImageOptionsModal = ({ onClose, onUpload, onGenerate, aiAvailable }) => {
               className="w-100"
               style={{minHeight: '2.5rem'}}
             >
-              Upload Image
+              {labels.upload || 'Upload Image'}
             </Button>
             {aiAvailable && (
               <Button 
                 variant="outlined" 
-                onClick={() => {
-                  onGenerate();
+                onClick={(event) => {
+                  onGenerate(event);
                   onClose();
                 }}
                 className="w-100"
                 style={{minHeight: '2.5rem'}}
               >
-                🍌 Generate Image
+                <Icon src={SparklesIcon} aria-hidden="true" />
+                {labels.generate || 'Generate Image'}
               </Button>
             )}
           </div>
@@ -88,6 +102,7 @@ const ImageOptionsModal = ({ onClose, onUpload, onGenerate, aiAvailable }) => {
 };
 
 ImageOptionsModal.propTypes = {
+  title: PropTypes.string.isRequired,
   onClose: PropTypes.func.isRequired,
   onUpload: PropTypes.func.isRequired,
   onGenerate: PropTypes.func.isRequired,
@@ -96,6 +111,7 @@ ImageOptionsModal.propTypes = {
 
 const StandardImageUpload = ({
   uploadLabel,
+  mobileUploadLabel,
   handleImageUpload,
   isUploadingImage,
   coverImageHeight,
@@ -109,6 +125,7 @@ const StandardImageUpload = ({
   showImageOptionsModal,
   onCloseImageOptionsModal,
 }) => {
+  const labels = useContext(EditorLabels);
   const showAiButton = aiAvailable;
   
   if (isUploadingImage) return null;
@@ -126,7 +143,8 @@ const StandardImageUpload = ({
             style={{minHeight: '2.5rem', display: 'inline-flex', alignItems: 'center'}}
             data-testid="mobile-cover-image-btn"
           >
-            Add Cover Image
+            <Icon src={ImageIcon} aria-hidden="true" />
+            {mobileUploadLabel}
           </Button>
         )}
         <CoverVideoLink
@@ -135,6 +153,7 @@ const StandardImageUpload = ({
         />
         {showImageOptionsModal && (
           <ImageOptionsModal
+            title={mobileUploadLabel}
             onClose={onCloseImageOptionsModal}
             onUpload={() => {
               // Trigger file input click
@@ -151,6 +170,7 @@ const StandardImageUpload = ({
           data-testid="cover-image-input"
           id="cover-image-input"
           type="file"
+          aria-label={uploadLabel}
           onChange={handleImageUpload}
           accept="image/*"
           className="screen-reader-only"
@@ -176,6 +196,7 @@ const StandardImageUpload = ({
   return (
     <Fragment>
       <label className="cursor-pointer crayons-btn crayons-btn--outlined crayons-tooltip__activator mr-2 whitespace-nowrap" style={{minHeight: '2.5rem', display: 'inline-flex', alignItems: 'center'}}>
+        <Icon src={ImageIcon} aria-hidden="true" />
         {uploadLabel}
         <input
           data-testid="cover-image-input"
@@ -195,11 +216,12 @@ const StandardImageUpload = ({
         <Button 
           variant="outlined" 
           onClick={onGenerateClick}
-          className="mr-2 whitespace-nowrap"
+          className="article-editor__generate"
           data-testid="generate-ai-image-btn"
           style={{minHeight: '2.5rem', display: 'inline-flex', alignItems: 'center'}}
         >
-          🍌 Generate Image
+          <Icon src={SparklesIcon} aria-hidden="true" />
+          {labels.generate || 'Generate Image'}
         </Button>
       )}
       <CoverVideoLink
@@ -475,7 +497,10 @@ export const ArticleCoverImage = ({ onMainImageUrlChange, mainImage, coverImageH
     handleMainImageUpload(event);
   };
 
-  const uploadLabel = mainImage ? 'Change' : 'Upload Cover Image';
+  const labels = useContext(EditorLabels);
+  const uploadLabel = mainImage
+    ? labels.change_image || 'Change'
+    : labels.upload_image || 'Upload Cover Image';
 
   // When the component is rendered in an environment that supports a native
   // image picker for image upload we want to add the aria-label attr and the
@@ -529,7 +554,7 @@ export const ArticleCoverImage = ({ onMainImageUrlChange, mainImage, coverImageH
               )}
             </div>
           )}
-          <div className="flex items-center">
+          <div className="article-editor__media">
             {uploadingImage && (
               <span class="lh-base pl-1 border-0 py-2 inline-block">
                 <Spinner /> Uploading...
@@ -547,6 +572,11 @@ export const ArticleCoverImage = ({ onMainImageUrlChange, mainImage, coverImageH
                 <StandardImageUpload
                   isUploadingImage={uploadingImage}
                   uploadLabel={uploadLabel}
+                  mobileUploadLabel={
+                    mainImage
+                      ? labels.change_cover || 'Change Cover'
+                      : labels.add_image || 'Add Cover Image'
+                  }
                   coverImageHeight={coverImageHeight}
                   coverImageCrop={coverImageCrop}
                   handleImageUpload={handleMainImageUpload}
@@ -571,7 +601,7 @@ export const ArticleCoverImage = ({ onMainImageUrlChange, mainImage, coverImageH
                   className="whitespace-nowrap"
                   style={{minHeight: '2.5rem', display: 'inline-flex', alignItems: 'center'}}
                 >
-                  Remove
+                  {labels.remove || 'Remove'}
                 </Button>
               )}
               {videoSourceUrl && !uploadingImage && !mainImage && (
@@ -582,7 +612,7 @@ export const ArticleCoverImage = ({ onMainImageUrlChange, mainImage, coverImageH
                   style={{minHeight: '2.5rem', display: 'inline-flex', alignItems: 'center'}}
                   data-testid="remove-video-cover-btn"
                 >
-                  Remove
+                  {labels.remove || 'Remove'}
                 </Button>
               )}
             </Fragment>
