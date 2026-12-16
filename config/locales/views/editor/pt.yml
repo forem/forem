@@ -58,6 +58,7 @@ pt:
       preview: Visualizar
       composer:
         personal: Pessoal
+        reload: Recarregar o editor
         add_image: Adicionar capa
         change_cover: Alterar capa
         generate: Gerar imagem

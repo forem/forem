@@ -85,7 +85,8 @@
     data-co-author-invitations="<%= co_author_invitations_editor_data(article).to_json %>"
     data-co-author-invitations-max="<%= CoAuthorInvitation::MAX_PER_ARTICLE %>"
   <% end %>>
-  <form class="crayons-article-form crayons-article-form--<%= version %>">
+  <%# Preact replaces this shell. Don't accept changes that would be lost on mount. %>
+  <form class="crayons-article-form crayons-article-form--<%= version %>" aria-busy="true">
 
     <div class="crayons-article-form__header">
       <span class="crayons-article-form__logo">
@@ -97,7 +98,7 @@
         <% if organizations && organizations.size > 0 %>
           <div class="article-editor__account">
             <%= crayons_icon_tag(article.organization_id ? "organization" : "user-line", aria_hidden: true) %>
-            <select name="article[organization_id]" id="article_publish_under_org" class="crayons-select mt-0">
+            <select name="article[organization_id]" id="article_publish_under_org" class="crayons-select mt-0" disabled>
               <%= options_for_select({ editor_labels[:personal] => "" }.merge(organizations.pluck(:name, :id).to_h), article.organization_id || "") %>
             </select>
           </div>
@@ -107,12 +108,12 @@
       <nav class="crayons-article-form__tabs crayons-tabs ml-auto" aria-label="<%= t("views.editor.modes") %>">
         <ul class="crayons-tabs__list">
           <li>
-            <button data-text="Edit" class="crayons-tabs__item crayons-tabs__item--current" type="button" aria-current="page">
+            <button data-text="Edit" class="crayons-tabs__item crayons-tabs__item--current" type="button" aria-current="page" disabled>
               <%= crayons_icon_tag(:pencil, aria_hidden: true) %><%= t("views.editor.edit") %>
             </button>
           </li>
           <li>
-            <button data-text="Preview" class="crayons-tabs__item" type="button">
+            <button data-text="Preview" class="crayons-tabs__item" type="button" disabled>
               <%= crayons_icon_tag(:eye, aria_hidden: true) %><%= t("views.editor.preview") %>
             </button>
           </li>
@@ -137,24 +138,28 @@
               <label for="cover-image-input" class="crayons-btn crayons-btn--outlined">
                 <%= crayons_icon_tag(:image, aria_hidden: true) %>
                 <% if article.main_image.present? %><%= t("views.editor.cover_image.change") %><% else %><%= t("views.editor.cover_image.add") %><% end %>
-                <input id="cover-image-input" type="file" accept="image/*" class="screen-reader-only" data-max-file-size-mb="25">
+                <input id="cover-image-input" type="file" accept="image/*" class="screen-reader-only" data-max-file-size-mb="25" disabled>
               </label>
               <% if ::AI_AVAILABLE %>
-                <button type="button" class="crayons-btn crayons-btn--outlined article-editor__generate" data-testid="generate-ai-image-btn">
+                <button type="button" class="crayons-btn crayons-btn--outlined article-editor__generate" data-testid="generate-ai-image-btn" disabled>
                   <%= crayons_icon_tag(:sparkles, aria_hidden: true) %><%= editor_labels[:generate] %>
                 </button>
               <% end %>
-              <button type="button" class="crayons-btn crayons-btn--outlined" data-testid="add-cover-video-btn">
+              <button type="button" class="crayons-btn crayons-btn--outlined" data-testid="add-cover-video-btn" disabled>
                 <%= crayons_icon_tag(:play, aria_hidden: true) %>
                 <%= article.video_source_url.present? ? t("views.editor.cover_video_link.change") : t("views.editor.cover_video_link.add") %>
               </button>
             </div>
           </div>
           <div class="crayons-article-form__title">
-            <textarea class="crayons-textfield crayons-textfield--ghost fs-3xl m:fs-4xl l:fs-5xl fw-bold s:fw-heavy lh-tight" rows="1" id="article-form-title" placeholder="<%= t("views.editor.new_title") %>" autocomplete="off"><%= article.title %></textarea>
+            <textarea class="crayons-textfield crayons-textfield--ghost fs-3xl m:fs-4xl l:fs-5xl fw-bold s:fw-heavy lh-tight" rows="1" id="article-form-title" placeholder="<%= t("views.editor.new_title") %>" autocomplete="off" disabled><%= article.title %></textarea>
           </div>
         </div>
       <% end %>
+    </div>
+    <div class="crayons-article-form__footer color-base-70 fs-s" role="status">
+      <span data-editor-loading><%= t("core.loading") %></span>
+      <a href="<%= request.fullpath %>" data-editor-reload data-no-instant class="c-link hidden"><%= editor_labels[:reload] %></a>
     </div>
   </form>
 </main>

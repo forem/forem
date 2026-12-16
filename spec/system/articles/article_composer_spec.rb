@@ -13,6 +13,8 @@ RSpec.describe "Writing with the article composer", :js do
     create(:organization_membership, user: user, organization: organization)
     visit new_path
 
+    # Wait for the editable form, which replaces the initial server markup.
+    find("#article-form #article_body_markdown", wait: 20)
     expect(page).to have_css("#article-form h1", text: "Create Post")
     select organization.name, from: "article_publish_under_org"
     fill_in "article-form-title", with: "A draft for the team"
@@ -21,6 +23,7 @@ RSpec.describe "Writing with the article composer", :js do
     click_on "Preview"
     expect(page).to have_css(".crayons-article__body strong", text: "short")
     click_on "Edit", exact: true
+    expect(page).to have_field("article-form-title", with: "A draft for the team")
     expect(page).to have_field("article_body_markdown", with: "Three **short** words")
     expect(page).to have_select("article_publish_under_org", selected: organization.name)
 

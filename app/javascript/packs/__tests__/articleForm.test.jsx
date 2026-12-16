@@ -1,0 +1,79 @@
+import '@testing-library/jest-dom';
+
+const mockGetUserDataAndCsrfToken = jest.fn();
+const mockArticleForm = jest.fn(() => null);
+
+jest.mock('@utilities/getUserDataAndCsrfToken', () => ({
+  getUserDataAndCsrfToken: mockGetUserDataAndCsrfToken,
+}));
+jest.mock('../../article-form/articleForm', () => ({
+  ArticleForm: mockArticleForm,
+}));
+jest.mock('../../Snackbar', () => ({ Snackbar: () => null }));
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('articleForm pack', () => {
+  beforeEach(() => {
+    jest.resetModules();
+    mockGetUserDataAndCsrfToken.mockReset();
+    mockArticleForm.mockClear();
+    window.InstantClick = { on: jest.fn() };
+    document.body.innerHTML = `
+      <main data-article="{}" data-version="v2">
+        <form aria-busy="true">
+          <span data-editor-loading>Loading</span>
+          <a data-editor-reload class="hidden">Reload</a>
+        </form>
+      </main>`;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete HTMLDocument.prototype.ready;
+    delete window.InstantClick;
+    delete window.currentUser;
+    delete window.csrfToken;
+    document.body.innerHTML = '';
+  });
+
+  it('offers a reload and mounts once when user data arrives after timeout', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockGetUserDataAndCsrfToken
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ currentUser: { id: 1 }, csrfToken: 'token' });
+
+    await import('../articleForm');
+    await flush();
+    expect(mockArticleForm).not.toHaveBeenCalled();
+    expect(document.querySelector('form')).not.toHaveAttribute('aria-busy');
+    expect(document.querySelector('[data-editor-loading]')).toHaveClass(
+      'hidden',
+    );
+    expect(document.querySelector('[data-editor-reload]')).not.toHaveClass(
+      'hidden',
+    );
+
+    document.dispatchEvent(new CustomEvent('forem:userDataLoaded'));
+    await flush();
+    document.dispatchEvent(new CustomEvent('forem:userDataLoaded'));
+    await flush();
+    expect(mockArticleForm).toHaveBeenCalledTimes(1);
+    expect(mockGetUserDataAndCsrfToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not initialize a different page after navigation', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockGetUserDataAndCsrfToken.mockRejectedValueOnce(new Error('timeout'));
+    await import('../articleForm');
+    await flush();
+    document.body.innerHTML = '<main>Dashboard</main>';
+    document.dispatchEvent(new CustomEvent('forem:userDataLoaded'));
+    await flush();
+    expect(mockGetUserDataAndCsrfToken).toHaveBeenCalledTimes(1);
+    expect(mockArticleForm).not.toHaveBeenCalled();
+    expect(document.querySelector('main')).not.toHaveAttribute(
+      'data-form-initialized',
+    );
+  });
+});

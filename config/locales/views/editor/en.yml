@@ -58,6 +58,7 @@ en:
       preview: Preview
       composer:
         personal: Personal
+        reload: Reload the editor
         add_image: Add Cover Image
         change_cover: Change Cover
         generate: Generate Image

@@ -14,7 +14,7 @@ HTMLDocument.prototype.ready = new Promise((resolve) => {
 });
 
 function loadForm() {
-  const root = document.querySelector('main');
+  const root = document.querySelector('main[data-article][data-version]');
   if (!root) {
     return;
   }
@@ -33,6 +33,7 @@ function loadForm() {
 
   getUserDataAndCsrfToken()
     .then(({ currentUser, csrfToken }) => {
+      if (!root.isConnected) return;
       window.currentUser = currentUser;
       window.csrfToken = csrfToken;
 
@@ -74,6 +75,15 @@ function loadForm() {
     })
     .catch((error) => {
       delete root.dataset.formInitialized;
+      if (!root.isConnected) return;
+      root.querySelector('form')?.removeAttribute('aria-busy');
+      root.querySelector('[data-editor-loading]')?.classList.add('hidden');
+      root.querySelector('[data-editor-reload]')?.classList.remove('hidden');
+      // Slow connections can outlast the initial user data wait. Reuse the
+      // normal initialization path when Forem finishes that same request.
+      document.addEventListener('forem:userDataLoaded', loadForm, {
+        once: true,
+      });
       console.error('Failed to load article form:', error);
     });
 }

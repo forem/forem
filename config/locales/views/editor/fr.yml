@@ -58,6 +58,7 @@ fr:
       preview: Aperçu
       composer:
         personal: Personnel
+        reload: Recharger l’éditeur
         add_image: Ajouter une image
         change_cover: Modifier la couverture
         generate: Générer une image

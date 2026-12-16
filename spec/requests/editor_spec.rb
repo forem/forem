@@ -20,6 +20,18 @@ RSpec.describe "Editor" do
     context "when authenticated and authorized" do
       before { login_as user }
 
+      it "prevents edits to the placeholder form while the live editor loads", :aggregate_failures do
+        create(:organization_membership, user: user, organization: create(:organization))
+        user.setting.update!(editor_version: "v2")
+        request_call
+
+        shell = Nokogiri::HTML(response.body).at_css("main form[aria-busy='true']")
+        expect(shell.at_css("#article-form-title[disabled]")).to be_present
+        expect(shell.at_css("#article_publish_under_org[disabled]")).to be_present
+        expect(shell.at_css("#cover-image-input[disabled]")).to be_present
+        expect(shell.css("button:not([disabled])")).to be_empty
+      end
+
       %i[en fr pt].each do |locale|
         it "renders matching #{locale} labels before and after the editor loads", :aggregate_failures do
           get "/locale/#{locale}/new"
