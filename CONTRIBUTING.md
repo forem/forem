@@ -49,7 +49,8 @@ Be respectful and assume good intentions. All contributors must follow our
 ### Open a Pull Request
 1. Fork the repo and create a branch.
 2. Make your changes and run the tests.
-3. If there is a related issue, link it in your PR (for example, `Closes #123`).
+3. If there is a related issue, reference it in your PR (for example, `Refs #123`).
+   Use `Closes #123` only if your PR fully resolves the issue.
 4. Fill out the PR template.
 
 ## Pull Request Reviews
