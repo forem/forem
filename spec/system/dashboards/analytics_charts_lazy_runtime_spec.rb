@@ -25,32 +25,27 @@ RSpec.describe "Dashboard and post analytics", :js do
     JS
   end
 
-  it "shares one ApexCharts runtime between the activity heatmap and dashboard charts", :aggregate_failures do
+  it "shares one ApexCharts runtime and retries personal, organization, and article analytics in one session",
+     :aggregate_failures do
+    curator = create(:user, :without_profile, profile_image: nil)
+    article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.current)
+    create_list(:comment, 2, user: curator, commentable: article, score: 1)
+
+    page.current_window.resize_to(390, 900)
     visit dashboard_analytics_path
-    expect(page).to have_css("#dashboard-heatmap .apexcharts-canvas")
+    expect(page).to have_css(".dashboard-heatmap[aria-busy='false'] #dashboard-heatmap .apexcharts-canvas")
     expect(page).to have_css("#readers-chart .apexcharts-canvas")
+    expect(page).to have_css("#reactions-chart .apexcharts-canvas")
     expect(page).to have_css('script[data-apex-charts-runtime-bundle="true"]', count: 1, visible: :all)
     expect(page).to have_css('.summary-stats[aria-busy="false"]')
     expect(page).to have_css("[data-heatmap-date]")
     expect(page.evaluate_script("typeof window.Forem?.ApexCharts")).to eq("function")
-  end
-
-  it "uses singular and plural labels for the contributor's exact counts", :aggregate_failures do
-    curator = create(:user, :without_profile, profile_image: nil)
-    article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.current)
-    create_list(:comment, 2, user: curator, commentable: article, score: 1)
-    visit dashboard_analytics_path
 
     within("#top-contributors-container") do
       expect(page).to have_text(/1 gem\b/)
       expect(page).to have_text(/2 comments\b/)
     end
-  end
 
-  it "lets the activity period retry independently of the audience period", :aggregate_failures do
-    page.current_window.resize_to(390, 900)
-    visit dashboard_analytics_path
-    expect(page).to have_css(".dashboard-heatmap[aria-busy='false'] #dashboard-heatmap .apexcharts-canvas")
     audience_position = "document.querySelector('.analytics-audience-header').getBoundingClientRect().top + scrollY"
     original_top = page.evaluate_script(audience_position)
     expect(page.evaluate_script(<<~JS)).to be(true)
@@ -80,15 +75,8 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_no_css("[data-heatmap-error]")
     expect(page.evaluate_script(audience_position)).to be_within(1).of(original_top)
     expect(page.evaluate_script("document.body.scrollWidth")).to be <= 390
-  ensure
-    page.current_window.resize_to(1440, 1000)
-  end
 
-  it "keeps retry in view without jumping up from the lower charts", :aggregate_failures do
     page.current_window.resize_to(390, 844)
-    visit dashboard_analytics_path
-    expect(page).to have_css('.summary-stats[aria-busy="false"]')
-    expect(page).to have_css("#reactions-chart .apexcharts-canvas")
     fail_next_request("dashboard")
     find_by_id("month-button").click
     expect(page).to have_css('.summary-stats[aria-busy="true"]')
@@ -112,11 +100,9 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_css("#reactions-chart .apexcharts-canvas")
     expect(page.evaluate_script("window.scrollY")).to be_within(1).of(scroll_position)
     expect(page.evaluate_script(breakdown_height)).to eq(reserved_height)
-  ensure
-    page.current_window.resize_to(1440, 1000)
-  end
 
-  it "keeps the organization scope and omits personal activity when retrying", :aggregate_failures do
+    page.current_window.resize_to(1440, 1000)
+
     org = create(:organization)
     create(:organization_membership, user: user, organization: org, type_of_user: :admin)
     create(:article, user: user, organization: org, with_tags: false, with_main_image: false)
@@ -124,15 +110,15 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_no_css(".dashboard-heatmap")
     expect(page).to have_no_css('script[src*="dashboardHeatmap"]', visible: :all)
     retry_period("organization_id", org.id)
-  end
 
-  it "keeps the article scope and post layout when retrying a failed period", :aggregate_failures do
     visit "#{article.path}/stats"
     expect(page).to have_no_css(".dashboard-analytics, .dashboard-heatmap")
     expect(page).to have_no_css('link[href*="dashboard_page"]', visible: :all)
     retry_period("article_id", article.id)
     expect(page).to have_no_css("#followers-card")
     expect(page).to have_link(article.title, href: article.current_state_path)
+  ensure
+    page.current_window.resize_to(1440, 1000)
   end
 
   def retry_period(parameter, id)
