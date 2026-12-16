@@ -1,9 +1,26 @@
 require "rails_helper"
 
 RSpec.describe DigestMailer do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, title: "Test Article Title") }
+  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  let(:article) { digest_article("Test Article Title") }
   let(:from_email_address) { "custom_noreply@forem.com" }
+
+  def digest_article(title)
+    author = build_stubbed(:user, profile_image: nil)
+    slug = title.parameterize
+    build_stubbed(:published_article, user: author, title: title, slug: slug, path: "/#{author.username}/#{slug}",
+                                      description: "Original description text.")
+  end
+
+  # Subforem selection changes the mailer host and link_mlh_identity registers a mock provider.
+  around do |example|
+    url_options = ActionMailer::Base.default_url_options.dup
+    mock_auth = OmniAuth.config.mock_auth.dup
+    example.run
+  ensure
+    ActionMailer::Base.default_url_options.replace(url_options)
+    OmniAuth.config.mock_auth.replace(mock_auth)
+  end
 
   describe "#digest_email" do
     before do
@@ -14,7 +31,7 @@ RSpec.describe DigestMailer do
       allow(ForemInstance).to receive(:sendgrid_enabled?).and_return(true)
     end
 
-    it "works correctly", :aggregate_failures do
+    it "sets the subject, recipient and digest sender", :aggregate_failures do
       email = described_class.with(user: user, articles: [article]).digest_email
 
       expect(email.subject).not_to be_nil
@@ -34,8 +51,7 @@ RSpec.describe DigestMailer do
     end
 
     it "renders the article ai_summary when present" do
-      article.update_columns(ai_summary: "An AI generated summary of the article.",
-                             description: "Original description text.")
+      article.ai_summary = "An AI generated summary of the article."
 
       email = described_class.with(user: user, articles: [article]).digest_email
 
@@ -44,7 +60,7 @@ RSpec.describe DigestMailer do
     end
 
     it "falls back to the truncated description when ai_summary is blank" do
-      article.update_columns(ai_summary: nil, description: "Fallback description text.")
+      article.assign_attributes(ai_summary: nil, description: "Fallback description text.")
 
       email = described_class.with(user: user, articles: [article]).digest_email
 
@@ -61,23 +77,26 @@ RSpec.describe DigestMailer do
       expect(email.body.encoded).to include(bb_2.processed_html)
     end
 
-    it "includes the feed_config_id in email links when present" do
-      email = described_class.with(user: user, articles: [article], feed_config_id: 12345).digest_email
-      
+    it "includes the feed_config_id in email links when present", :aggregate_failures do
+      email = described_class.with(user: user, articles: [article], feed_config_id: 12_345).digest_email
+
+      expect(email.body.encoded).to include("href=\"#{URL.article(article)}?context=digest")
       expect(email.body.encoded).to include("fc=12345")
     end
 
-    it "does not include fc parameter in email links when feed_config_id is nil" do
+    it "does not include fc parameter in email links when feed_config_id is nil", :aggregate_failures do
       email = described_class.with(user: user, articles: [article], feed_config_id: nil).digest_email
 
+      expect(email.body.encoded).to include("href=\"#{URL.article(article)}?context=digest")
       expect(email.body.encoded).not_to include("fc=")
     end
 
     it "renders valid href URLs on article links when articles are queried via DIGEST_ARTICLE_COLUMNS select" do
-      partial_article = Article.select(EmailDigestArticleCollector::DIGEST_ARTICLE_COLUMNS).find(article.id)
+      created_article = create(:article, title: "Test Article Title")
+      partial_article = Article.select(EmailDigestArticleCollector::DIGEST_ARTICLE_COLUMNS).find(created_article.id)
       email = described_class.with(user: user, articles: [partial_article]).digest_email
 
-      expect(email.body.encoded).to include("href=\"#{URL.article(article)}?context=digest")
+      expect(email.body.encoded).to include("href=\"#{URL.article(created_article)}?context=digest")
     end
 
     it "renders custom domain URLs for org articles queried via DIGEST_ARTICLE_COLUMNS select" do
@@ -104,10 +123,10 @@ RSpec.describe DigestMailer do
       created_article = create(:article, title: "No Org ID Selected")
       partial = Article.select(:id, :title, :description, :path).find(created_article.id)
 
-      expect {
+      expect do
         email = described_class.with(user: user, articles: [partial]).digest_email
         expect(email.body.encoded).to include("href=\"#{URL.article(created_article)}?context=digest")
-      }.not_to raise_error
+      end.not_to raise_error
     end
 
     context "with one-click unsubscribe" do
@@ -123,7 +142,7 @@ RSpec.describe DigestMailer do
     end
 
     context "when routed through Customer.io" do
-      let(:article2) { create(:article, title: "Second Article Title") }
+      let(:article2) { digest_article("Second Article Title") }
 
       before do
         allow(ApplicationConfig).to receive(:[]).and_call_original
@@ -142,7 +161,7 @@ RSpec.describe DigestMailer do
       end
 
       it "routes through the Customer.io digest campaign with the full payload", :aggregate_failures do
-        article.update_columns(ai_summary: "An AI generated summary.", description: "Original description.")
+        article.assign_attributes(ai_summary: "An AI generated summary.", description: "Original description.")
 
         email = described_class.with(user: user, articles: [article, article2], feed_config_id: 12_345).digest_email
 
@@ -184,7 +203,7 @@ RSpec.describe DigestMailer do
       end
 
       it "falls back to the truncated description in the payload when ai_summary is blank" do
-        article.update_columns(ai_summary: nil, description: "Fallback description text.")
+        article.assign_attributes(ai_summary: nil, description: "Fallback description text.")
 
         email = described_class.with(user: user, articles: [article]).digest_email
 
@@ -242,27 +261,25 @@ RSpec.describe DigestMailer do
       allow(ForemInstance).to receive(:dev_to?).and_return(true)
     end
 
-    context "when user follows no subforems" do
-      it "uses DEV Digest in subject" do
-        allow_any_instance_of(DigestMailer).to receive(:user_follows_any_subforems?).and_return(false)
+    context "with subforems enabled" do
+      before { allow(Subforem).to receive_messages(disabled_by_env?: false, cached_default_id: 1) }
+
+      it "uses DEV Digest when the user follows no subforems" do
+        user.build_user_activity(alltime_subforems: [])
 
         email = described_class.with(user: user, articles: [article]).digest_email
         expect(email.subject).to include("| DEV Digest")
       end
-    end
 
-    context "when user follows one subforem" do
-      it "uses Forem Digest in subject" do
-        allow_any_instance_of(DigestMailer).to receive(:user_follows_any_subforems?).and_return(true)
+      it "uses Forem Digest when the user follows one subforem" do
+        user.build_user_activity(alltime_subforems: [2])
 
         email = described_class.with(user: user, articles: [article]).digest_email
         expect(email.subject).to include("| Forem Digest")
       end
-    end
 
-    context "when user follows multiple subforems" do
-      it "uses Forem Digest in subject" do
-        allow_any_instance_of(DigestMailer).to receive(:user_follows_any_subforems?).and_return(true)
+      it "uses Forem Digest when the user follows multiple subforems" do
+        user.build_user_activity(alltime_subforems: [2, 3])
 
         email = described_class.with(user: user, articles: [article]).digest_email
         expect(email.subject).to include("| Forem Digest")
