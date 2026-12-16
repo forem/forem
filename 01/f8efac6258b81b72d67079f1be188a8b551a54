@@ -1,0 +1,21 @@
+app/javascript/article-form/components/TagsField.jsx
+  s_26159f23b4e13b::t_f7cdec4e0b89c7 25-27,30-36
+app/javascript/article-form/components/__tests__/Form.test.jsx
+  s_26159f23b4e13b::t_f7cdec4e0b89c7 273-296,540
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "01f8efac6258b81b72d67079f1be188a8b551a54",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
