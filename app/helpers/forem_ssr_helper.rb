@@ -377,6 +377,8 @@ module ForemSsrHelper
     pub_display_year = pub_ts ? article.displayable_published_at.year : now.year
     current_state = article.current_state
     current_state_published = current_state.published?
+    outline = ssr_article_outline(article_body_html) if current_state_published && article.type_of == "full_post"
+    top_packs_script += packs[:outline] if outline
 
     edited = should_show_updated_on?(article)
     ed_at = edited ? article.edited_at : nil
@@ -582,7 +584,7 @@ module ForemSsrHelper
       article.username.to_s,                                                         # 111
     ]
 
-    ssr_call_required!(
+    html = ssr_call_required!(
       :ssr_render_article_show,
       ssr_article_actions_static_context,
       ssr_article_show_static_context,
@@ -597,6 +599,11 @@ module ForemSsrHelper
       extra_scripts,
       quickie_subforems_flat,
     )
+    # The native renderer has no slot between body notices and the article body.
+    if outline && (offset = html.index(/<div\b[^>]*\sid="article-body"/))
+      html.insert(offset, outline)
+    end
+    html
   end
 
   # Renders `content_for :page_meta` for `app/views/users/show.html.erb`.
@@ -1371,9 +1378,38 @@ module ForemSsrHelper
     ]
   end
 
+  def ssr_article_outline(body)
+    heading = /<h[1-6]\b/i
+    first = body.index(heading)
+    return unless first && body.match?(heading, first + 1)
+
+    count = MemoryFirstCache.fetch("article_outline/v1/#{Digest::SHA256.hexdigest(body)}", redis_expires_in: 1.day) do
+      ssr_article_heading_count(body)
+    end
+    return if count < 2
+
+    label = t("views.articles.outline")
+    tag.nav(id: "article-outline", class: "print-hidden", aria: { label: label }) do
+      tag.details(class: "crayons-card mb-4 fs-s") do
+        tag.summary("#{label} (#{count})", class: "cursor-pointer fw-bold px-3 py-2")
+      end
+    end
+  end
+
+  def ssr_article_heading_count(body)
+    # Match articleOutline's direct-child filter and JavaScript String.trim whitespace.
+    Nokogiri::HTML5.fragment(body).element_children.count do |node|
+      node.name.match?(/\Ah[1-6]\z/) && !node.key?("hidden") && node["aria-hidden"] != "true" &&
+        node.text.match?(/[^\p{Z}\t-\r\uFEFF]/)
+    end
+  rescue ArgumentError # HTML5 parser limits should never prevent reading an article.
+    0
+  end
+
   def ssr_cached_article_pack_scripts
     ssr_cache_fetch([:article_pack_scripts, *ssr_asset_cache_key_parts]) do
       {
+        outline: javascript_include_tag("articleOutline", defer: true).to_s,
         top_signed_in: javascript_include_tag("webShare", "articlePage", "articleSignedIn", "articleModerationTools",
                                               "commentDropdowns", defer: true).to_s,
         top_signed_out: javascript_include_tag("webShare", "articlePage", "commentDropdowns", defer: true).to_s,
