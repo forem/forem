@@ -24,7 +24,10 @@ module SubPermissions
     "bg_color_hex" => "update_branding",
     "text_color_hex" => "update_branding",
     "cover_image" => "update_branding",
-    "header_cta" => "update_branding"
+    "header_cta" => "update_branding",
+    "summary" => "update_branding",
+    "tag_line" => "update_branding",
+    "url" => "update_branding"
   }.freeze
 
   CLAUSES = {

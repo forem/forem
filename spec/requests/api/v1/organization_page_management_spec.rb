@@ -69,4 +69,15 @@ RSpec.describe "PATCH /api/organizations/:id/page_management" do
     expect(response).to have_http_status(:unprocessable_entity)
     expect(FeatureFlag.enabled?(:org_readme, actor)).to be(false)
   end
+
+  it "updates summary, tag_line, and url with update_branding and logs the changed fields" do
+    SubPermissions.update_grant(user: user, resource_type: "OrganizationPageManagement",
+                                sub_permissions: SubPermissions.build(allow: ["update_branding"]))
+    params = { summary: "New org summary", tag_line: "Short tagline", url: "https://example.com" }
+    expect { patch path, params: params, headers: headers, as: :json }.to change(AuditLog, :count).by(1)
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("summary" => "New org summary", "tag_line" => "Short tagline",
+                                            "url" => "https://example.com")
+    expect(AuditLog.last.data["fields"]).to match_array(%w[summary tag_line url])
+  end
 end

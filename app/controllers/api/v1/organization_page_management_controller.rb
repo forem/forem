@@ -25,7 +25,7 @@ module Api
           Audit::Logger.log(:admin_api, @user, { "action" => "api_organization_page_management_update",
                                                  "organization_id" => organization.id, "fields" => fields })
         end
-        render json: organization.slice(:id, :slug, :bg_color_hex, :text_color_hex, :header_cta)
+        render json: organization.slice(:id, :slug, :bg_color_hex, :text_color_hex, :header_cta, :summary, :tag_line, :url)
           .merge(cover_image: organization.cover_image.url,
                  org_readme: FeatureFlag.uncached.enabled?(:org_readme, actor))
       end
