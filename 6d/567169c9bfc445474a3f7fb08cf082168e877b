@@ -1,0 +1,31 @@
+app/controllers/auth_pass_controller.rb
+  s_26159f23b4e13b::t_969c06eff1fba1 3-15,56,61,75,84-91,93,170-171,175-176,180-181,185-187,191,193-194,210-211,218-220,222-223,228-330,332-333
+app/lib/middlewares/set_subforem.rb
+  s_26159f23b4e13b::t_5b013897becde6 103,106
+app/services/authentication/auth_token.rb
+  s_26159f23b4e13b::t_e39c4204b04ea6 13-16,26-27,32,37,42-66,147
+spec/lib/middlewares/set_subforem_spec.rb
+  s_26159f23b4e13b::t_450206486c5262 156-161
+spec/requests/auth_passes_spec.rb
+  s_26159f23b4e13b::t_d763c24b0eb871 2,4,7-16,20,27-28,36,40-45,48-55,57-59,63-66,68,70,72,76,79-80,82-83,86,90-92,94-95,98-123,125-186,188-217,225,235,253,256,267,287,300,319-320,326,367-368,370,373,375,377,379-405,430-438,448-449,451-453,456-457,473-483,504,507-509,511-513,515-516,519-524,526-534,536-563
+spec/requests/custom_domain_auth_redirect_spec.rb
+  s_26159f23b4e13b::t_ba957e033c7155 212-214,216,220-223,226-241,245-250
+spec/requests/token_authentication_security_spec.rb
+  s_26159f23b4e13b::t_c7f71307f19ed3 37,148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6d567169c9bfc445474a3f7fb08cf082168e877b",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
