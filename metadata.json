@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M9YB5EWMTFCBNXSH7B793X1M",
+  "strategy": "manual-commit",
+  "branch": "fix/build-containers-date-tag-midnight",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "scripts/build_containers.sh"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 58,
+    "cache_creation_tokens": 276302,
+    "cache_read_tokens": 4001792,
+    "output_tokens": 8726,
+    "api_call_count": 28
+  }
+}
