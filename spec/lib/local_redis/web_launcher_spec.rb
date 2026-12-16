@@ -11,35 +11,21 @@ RSpec.describe LocalRedis::Web do
   let(:servers) { LocalRedisServers.new }
   let(:socket) { File.join(servers.directory, "launcher.sock") }
   let(:local_url) { "unix://#{socket}" }
-  let(:process_state) { {} }
   # bin/web and the bundle stubs below only need the standard library.
   # Keep RUBYOPT in the environment for override assertions, but skip loading it.
   let(:web_command) { [RbConfig.ruby, "--disable=gems,rubyopt", "bin/web"] }
-
-  after do
-    if process_state[:pid]
-      Process.kill("TERM", process_state[:pid])
-      Process.waitpid(process_state[:pid])
-    end
-  rescue Errno::ESRCH, Errno::ECHILD
-    nil
-  ensure
-    servers.close
+  # The Redis launcher needs gems. Reuse Bundler's resolved load paths without booting it again.
+  let(:redis_command) do
+    [RbConfig.ruby, "--disable=gems,rubyopt", "-I", $LOAD_PATH.join(File::PATH_SEPARATOR), "bin/redis-local-server"]
   end
 
-  it "starts a bounded private LFU Redis without TCP or persistence" do
-    env = { "LOCAL_REDIS_URL" => local_url, "LOCAL_REDIS_MAXMEMORY" => "16mb" }
-    process_state[:pid] = Process.spawn(env, RbConfig.ruby, "bin/redis-local-server", out: File::NULL, err: File::NULL)
-    client = Redis.new(url: local_url, timeout: 0.1, reconnect_attempts: 0)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
-    loop do
-      client.ping
-      break
-    rescue Redis::BaseError
-      raise "Launcher did not create a Redis socket" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+  after { servers.close }
 
-      sleep 0.02
+  it "starts a bounded private LFU Redis without TCP or persistence" do
+    url = servers.launch("launcher") do |path|
+      [{ "LOCAL_REDIS_URL" => "unix://#{path}", "LOCAL_REDIS_MAXMEMORY" => "16mb" }, *redis_command]
     end
+    client = Redis.new(url: url, timeout: 0.1, reconnect_attempts: 0)
     expect(client.config(:get, "maxmemory")).to eq("maxmemory" => (16 * 1024 * 1024).to_s)
     expect(client.config(:get, "maxmemory-policy")).to eq("maxmemory-policy" => "allkeys-lfu")
     expect(client.config(:get, "port")).to eq("port" => "0")
@@ -52,7 +38,7 @@ RSpec.describe LocalRedis::Web do
 
   it "rejects an unlimited memory budget" do
     env = { "LOCAL_REDIS_URL" => local_url, "LOCAL_REDIS_MAXMEMORY" => "0" }
-    _stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, "bin/redis-local-server")
+    _stdout, stderr, status = Open3.capture3(env, *redis_command)
     expect(status).not_to be_success
     expect(stderr).to include("must be a positive byte count")
     expect(File.exist?(socket)).to be(false)
@@ -106,7 +92,7 @@ RSpec.describe LocalRedis::Web do
     File.chmod(0o700, shim)
     env = { "LOCAL_REDIS_URL" => local_url, "REDISCLOUD_URL" => "unix://#{directory_alias}/launcher.sock",
             "PATH" => "#{servers.directory}:#{ENV.fetch('PATH')}" }
-    stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, "bin/redis-local-server")
+    stdout, stderr, status = Open3.capture3(env, *redis_command)
     expect(status).not_to be_success
     expect(stderr).to include("separate")
     expect(stdout).not_to include("server started")

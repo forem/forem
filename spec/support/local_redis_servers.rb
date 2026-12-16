@@ -56,10 +56,17 @@ class LocalRedisServers
   end
 
   def start(name, *options)
+    launch(name) do |socket|
+      [ENV.fetch("REDIS_SERVER", "redis-server"), "--port", "0", "--unixsocket", socket,
+       "--save", "", "--appendonly", "no", *options]
+    end
+  end
+
+  def launch(name)
     socket = File.join(directory, "#{name}.sock")
     url = "unix://#{socket}"
-    pid = Process.spawn(ENV.fetch("REDIS_SERVER", "redis-server"), "--port", "0", "--unixsocket", socket,
-                        "--save", "", "--appendonly", "no", *options, out: File::NULL, err: File::NULL)
+    command = yield socket
+    pid = Process.spawn(*command, out: File::NULL, err: File::NULL)
     @servers[pid] = url
     client = Redis.new(url: url, timeout: 0.1, reconnect_attempts: 0)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
