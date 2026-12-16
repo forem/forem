@@ -45,5 +45,13 @@ RSpec.describe ExportContentWorker, type: :worker do
       expect { worker.perform(user.id, user.email, true) }.not_to raise_error
       expect(user.reload.export_requested).to be(false)
     end
+
+    it "clears export_requested once retries are exhausted so the user can request again" do
+      user.update!(export_requested: true)
+
+      described_class.sidekiq_retries_exhausted_block.call({ "args" => [user.id, user.email, true] }, StandardError.new)
+
+      expect(user.reload.export_requested).to be(false)
+    end
   end
 end

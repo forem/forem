@@ -7,6 +7,9 @@ module Exporter
     # so a held export email signed at replay time stays valid for its full TTL.
     CLEANUP_GRACE_PERIOD = 2.hours.to_i
     DEFAULT_EMAIL_ATTACHMENT_MAX_BYTES = 5.megabytes
+    # Customer.io rejects send requests over 2,548 KB. Attachments are Base64-encoded
+    # (4/3 larger) into that request, so this leaves ~100 KB for the email body.
+    CUSTOMERIO_ATTACHMENT_MAX_BYTES = 1792.kilobytes
     MULTIPART_CHUNK_SIZE = 10.megabytes
     CONTENT_TYPE = "application/zip".freeze
     S3_KEY_REGEX = %r{\A#{BUCKET_PREFIX}/(?<user_id>\d+)/[0-9a-fA-F-]{36}/[A-Za-z0-9._-]+\.zip\z}
@@ -24,7 +27,8 @@ module Exporter
 
       def email_attachment_max_bytes
         configured = Integer(ApplicationConfig["EXPORT_EMAIL_ATTACHMENT_MAX_BYTES"].to_s, 10, exception: false)
-        configured&.positive? ? configured : DEFAULT_EMAIL_ATTACHMENT_MAX_BYTES
+        limit = configured&.positive? ? configured : DEFAULT_EMAIL_ATTACHMENT_MAX_BYTES
+        ForemInstance.customerio_enabled? ? [limit, CUSTOMERIO_ATTACHMENT_MAX_BYTES].min : limit
       end
 
       def default_ttl
