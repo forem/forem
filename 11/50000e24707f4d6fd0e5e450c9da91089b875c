@@ -1,0 +1,75 @@
+app/controllers/admin/event_memberships_controller.rb
+  s_26159f23b4e13b::t_e5490ae3a2f9c7 8-30,37,50-58,70-76,83-95,119-122,132-141,143-144
+app/controllers/api/v0/event_memberships_controller.rb
+  s_26159f23b4e13b::t_cc9c9793c7a08e 4-5
+app/controllers/api/v0/event_pages_controller.rb
+  s_26159f23b4e13b::t_cac7890e2aa2ba 1-8
+app/controllers/api/v0/events_controller.rb
+  s_26159f23b4e13b::t_d1e9ea2069a1af 4-5
+app/controllers/api/v1/event_memberships_controller.rb
+  s_26159f23b4e13b::t_41032ac70a74d3 1-7
+app/controllers/api/v1/event_pages_controller.rb
+  s_26159f23b4e13b::t_3e850c4c030c09 1-7
+app/controllers/api/v1/events_controller.rb
+  s_26159f23b4e13b::t_fe10b8515aba23 1-7
+app/controllers/concerns/api/event_memberships_controller.rb
+  s_26159f23b4e13b::t_20631249eddcfa 1-215
+app/lib/sub_permissions.rb
+  s_26159f23b4e13b::t_d3ad2fce612299 36
+app/services/events/api_serializer.rb
+  s_26159f23b4e13b::t_a9ec8eee89c859 9-20,31-88,127-136
+app/views/admin/event_pages/index.html.erb
+  s_26159f23b4e13b::t_1c407a8b698dfc 2-5,15-19,60,82-85,94-99,112-119,148-153
+app/views/admin/events/_tree_node.html.erb
+  s_26159f23b4e13b::t_34544601a3c726 126-133
+app/views/admin/events/show.html.erb
+  s_26159f23b4e13b::t_5ee0c63bd929c8 8-11,67-72,408-413,433-435,444-446,461,500-501,503-508,510-516,518-520,522-566
+config/locales/lib/en.yml
+  s_26159f23b4e13b::t_319cedef738c79 355,386-392,422-428
+config/locales/lib/fr.yml
+  s_26159f23b4e13b::t_b4e8ef39a7ffd0 355,386-392,422-428
+config/locales/lib/pt.yml
+  s_26159f23b4e13b::t_451e40bffe1023 355,386-392,422-428
+config/routes/api.rb
+  s_26159f23b4e13b::t_a2333e20531be2 88-113
+spec/requests/admin/event_memberships_spec.rb
+  s_26159f23b4e13b::t_b766fcc6981e4b 155-188
+spec/requests/admin/event_pages_spec.rb
+  s_26159f23b4e13b::t_9beefcde64276a 223-277
+spec/requests/admin/permissions_spec.rb
+  s_26159f23b4e13b::t_6ee69273ef3f2f 626-652
+spec/requests/api/v1/event_pages_spec.rb
+  s_26159f23b4e13b::t_a5455261b2ef46 1-234
+spec/swagger_helper.rb
+  s_26159f23b4e13b::t_e3d9d6cedb25d1 1062-1066,1080,1085,1094-1097,1125-1128,1140,1147,1171-1268
+app/controllers/admin/event_pages_controller.rb
+  s_26159f23b4e13b::t_a566f5084cf6f4 8-9,32-34,39-41,51-52,55,66,72-73,76,88-95,101-110,119-125,137-157,178-196,198-199
+app/controllers/admin/events_controller.rb
+  s_26159f23b4e13b::t_7e32b5bd845292 5-6,16,37,49,69-76,78-79,89,91-99,101,108-117,121-129,131,133,135,141-144,149-175,201-203,278-286,288,290-311,320
+app/controllers/concerns/api/events_controller.rb
+  s_26159f23b4e13b::t_d8765e29b483c1 1-454
+app/policies/event_policy.rb
+  s_26159f23b4e13b::t_8316dd23940ba0 1-21,23-147,153,157,168-223,233-382
+config/locales/controllers/admin/en.yml
+  s_26159f23b4e13b::t_bdebd067154ddb 95-100
+config/locales/controllers/admin/fr.yml
+  s_26159f23b4e13b::t_fd12ea287a17d7 95-100
+config/locales/controllers/admin/pt.yml
+  s_26159f23b4e13b::t_0d2f33f8f75227 60-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1150000e24707f4d6fd0e5e450c9da91089b875c",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
