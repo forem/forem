@@ -10,11 +10,18 @@ RSpec.describe "Api::V1::FlagAppeals" do
   let(:mascot) { create(:user) }
 
   before do
-    allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+    allow(Settings::General).to receive(:mascot_user_id) { mascot.id }
     Audit::Subscribe.listen(:admin_api)
   end
 
   after { Audit::Subscribe.forget(:admin_api) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+    return super(:article, *traits, with_tags: false, with_main_image: false, **options) if name == :article
+
+    super
+  end
 
   def grant_bot(clauses)
     create(:user).tap do |u|
@@ -41,10 +48,10 @@ RSpec.describe "Api::V1::FlagAppeals" do
   describe "PATCH /api/flag_appeals/:id (reject clause)" do
     let(:ordinary_user) { create(:user, :spam) }
     let!(:appeal) { create(:flag_appeal, user: ordinary_user, appealable: ordinary_user) }
-    let(:second_user) { create(:user, :spam) }
-    let!(:second_appeal) { create(:flag_appeal, user: second_user, appealable: second_user) }
 
     context "with the 6-tier sub-permission caller matrix" do
+      let(:second_user) { create(:user, :spam) }
+      let(:second_appeal) { create(:flag_appeal, user: second_user, appealable: second_user) }
       let(:matrix_resource_class) { FlagAppeal }
       let(:matrix_clause) { "reject" }
       let(:matrix_headers) { v1_headers }
@@ -106,9 +113,9 @@ RSpec.describe "Api::V1::FlagAppeals" do
 
   describe "PATCH /api/flag_appeals/:id (approve clause & human-ban floor)" do
     let!(:auto_appeal) { create_auto_flagged_appeal }
-    let!(:second_auto_appeal) { create_auto_flagged_appeal }
 
     context "with the 6-tier sub-permission caller matrix" do
+      let(:second_auto_appeal) { create_auto_flagged_appeal }
       let(:matrix_resource_class) { FlagAppeal }
       let(:matrix_clause) { "approve" }
       let(:matrix_headers) { v1_headers }
