@@ -19,10 +19,10 @@ Be respectful and assume good intentions. All contributors must follow our
 - **Refactoring:** Cleanup is welcome. Keep PRs small and rely on existing tests.
 - **Not sure?** Comment on the issue and ask a maintainer.
 
-> Before starting a PR for bug fixes, features, and other substantial changes,
-> check for an existing issue and claim it (see below). Open a new issue only
-> if none exists yet. Small fixes, such as typos or minor doc edits, don't need
-> an issue. You can open a PR for them directly.
+> For bug fixes, features, and other substantial changes, we recommend checking
+> for an existing issue and claiming it (see below), or opening one if none
+> exists, before starting work. PRs without a related issue may still be merged.
+> For small fixes, such as typos or minor doc edits, you can open a PR directly.
 
 ## How to Contribute
 
