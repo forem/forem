@@ -1,0 +1,36 @@
+config/locales/views/editor/en.yml
+  s_26159f23b4e13b::t_8e5556e281ad26 61
+spec/system/articles/article_composer_spec.rb
+  s_26159f23b4e13b::t_1c133217006726 16-17,26
+app/javascript/packs/__tests__/articleForm.test.jsx
+  s_26159f23b4e13b::t_254c3a39e073ba 50-55,75-77
+  s_26159f23b4e13b::t_8172c74791e814 1-49,56-74,78-79
+app/views/articles/_v2_form.html.erb
+  s_26159f23b4e13b::t_8e5556e281ad26 160-162
+  s_26159f23b4e13b::t_1c133217006726 88-89,101,111,116,141,144,148,155
+  s_26159f23b4e13b::t_2c29b138d2d1fa 163
+spec/requests/editor_spec.rb
+  s_26159f23b4e13b::t_1c133217006726 23-34
+config/locales/views/editor/fr.yml
+  s_26159f23b4e13b::t_8e5556e281ad26 61
+app/javascript/packs/articleForm.jsx
+  s_26159f23b4e13b::t_8e5556e281ad26 17,36,78-86
+config/locales/views/editor/pt.yml
+  s_26159f23b4e13b::t_8e5556e281ad26 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6c38e86a86d05f5babdc6411561419af9a801484",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
