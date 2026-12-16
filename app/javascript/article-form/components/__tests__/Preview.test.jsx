@@ -70,7 +70,7 @@ describe('<Preview />', () => {
   it('should have no a11y violations when preview is loading', async () => {
     const { container } = render(
       <Preview
-        previewLoading={false}
+        previewLoading
         previewResponse={getPreviewResponse()}
         articleState={getArticleState()}
         errors={errors}
@@ -82,14 +82,22 @@ describe('<Preview />', () => {
   });
 
   it('should have no a11y violations when preview is displayed', async () => {
-    const { container } = render(
+    const response = getPreviewResponse();
+    response.processed_html =
+      '<h2><a name="start" href="#start"> </a>Getting started</h2>';
+    const { container, getByRole } = render(
       <Preview
-        previewLoading={true}
-        previewResponse={getPreviewResponse()}
+        previewLoading={false}
+        previewResponse={response}
         articleState={getArticleState()}
         errors={errors}
       />,
     );
+    expect(getByRole('link', { name: 'Getting started' })).toHaveAttribute(
+      'href',
+      '#start',
+    );
+    expect(response.processed_html).not.toContain('aria-label');
     const results = await axe(container);
 
     expect(results).toHaveNoViolations();

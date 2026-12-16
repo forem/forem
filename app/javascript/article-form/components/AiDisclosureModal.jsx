@@ -85,53 +85,52 @@ export const AiDisclosureModal = ({
         <div className="flex flex-col gap-3">
           {OPTIONS.map((opt) => {
             const isSelected = selected === opt.value;
+            const inputId = `ai_disclosure_opt_${opt.value}`;
             return (
-              <div
+              <label
                 key={opt.value}
-                onClick={() => handleSelect(opt.value)}
-                role="radio"
-                aria-checked={isSelected}
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleSelect(opt.value);
-                  }
-                }}
+                htmlFor={inputId}
                 className={`crayons-ai-option ${
                   isSelected ? 'crayons-ai-option--selected' : ''
                 }`}
               >
                 <input
                   type="radio"
-                  id={`ai_disclosure_opt_${opt.value}`}
+                  id={inputId}
+                  aria-labelledby={`${inputId}-title`}
+                  aria-describedby={`${inputId}-description`}
                   name="aiDisclosureLevelRadio"
                   value={opt.value}
                   checked={isSelected}
                   onChange={() => handleSelect(opt.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      event.currentTarget.click();
+                    }
+                  }}
                   className="mt-1 crayons-radio cursor-pointer"
-                  onClick={(e) => e.stopPropagation()}
                 />
-                <div className="flex-1">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label
-                      htmlFor={`ai_disclosure_opt_${opt.value}`}
-                      className="fs-base fw-bold cursor-pointer m-0"
-                    >
+                <span className="flex-1">
+                  <span className="flex items-center justify-between gap-2 mb-1">
+                    <span id={`${inputId}-title`} className="fs-base fw-bold">
                       {opt.title}
-                    </label>
+                    </span>
                     <span
                       className="fs-xs px-2 py-0.5 radius-default bg-base-20 color-base-70 fw-medium shrink-0 text-center inline-flex items-center justify-center"
                       style={{ width: '100px' }}
                     >
                       {opt.badge}
                     </span>
-                  </div>
-                  <p className="fs-s color-base-60 m-0 leading-normal">
+                  </span>
+                  <span
+                    id={`${inputId}-description`}
+                    className="block fs-s color-base-70 leading-normal"
+                  >
                     {opt.description}
-                  </p>
-                </div>
-              </div>
+                  </span>
+                </span>
+              </label>
             );
           })}
         </div>
