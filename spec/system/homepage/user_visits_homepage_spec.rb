@@ -110,8 +110,10 @@ RSpec.describe "User visits a homepage" do
 
     it "orders followed tags, remembers onboarding dismissal and honors announcement preferences",
        :aggregate_failures, :js do
-      user.follows.create!(followable: create(:tag, name: "ruby"))
-      user.follows.create!(followable: create(:tag, name: "go", hotness_score: 99))
+      ruby_tag = create(:tag, name: "ruby")
+      ruby_tag.update_column(:hotness_score, 99)
+      user.follows.create!(followable: ruby_tag)
+      user.follows.create!(followable: create(:tag, name: "go"))
       user.follows.create!(followable: create(:tag, name: "javascript"), explicit_points: 3)
       user.update!(following_tags_count: 3)
       expect(user.setting.display_announcements).to be(true)
@@ -126,7 +128,7 @@ RSpec.describe "User visits a homepage" do
       expect(page).to have_text("My Tags")
       expect(page).to have_css("#sidebar-nav-followed-tags a", text: "#ruby")
       expect(page).to have_css("#sidebar-nav-followed-tags .c-link--block", count: 3)
-      expect(all("#sidebar-nav-followed-tags .c-link--block").map(&:text)).to eq(%w[#javascript #go #ruby])
+      expect(all("#sidebar-nav-followed-tags .c-link--block").map(&:text)).to eq(%w[#javascript #ruby #go])
 
       expect(page).to have_css(".onboarding-task-card .task-card-action.js-policy-article-create")
       find(".onboarding-task-card .close").click
