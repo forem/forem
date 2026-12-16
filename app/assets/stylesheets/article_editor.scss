@@ -9,6 +9,7 @@
   --editor-radius: 14px;
   --editor-shadow: 0 1px 3px rgba(var(--black), 0.035);
   --editor-gap: var(--su-3);
+  --editor-caret-gap: var(--su-4);
   color: var(--card-color);
 
   @supports (color: color-mix(in srgb, black, white)) {
@@ -95,7 +96,7 @@
       border-radius: var(--editor-radius) var(--editor-radius) 0 0;
       box-shadow: var(--editor-shadow);
       scroll-padding-top: 60px;
-      scroll-padding-bottom: clamp(2rem, 15vh, 5.25rem);
+      scroll-padding-bottom: var(--editor-caret-gap);
     }
 
     &__footer {
@@ -223,7 +224,8 @@
   .crayons-article-form__body {
     --content-padding-x: clamp(1rem, 3.6vw, 3rem);
     --content-padding-y: clamp(1rem, 2.2vw, 2rem);
-    padding: var(--content-padding-y) var(--content-padding-x);
+    // The textarea supplies the gap below the last line, even at full scroll.
+    padding: var(--content-padding-y) var(--content-padding-x) 0;
   }
 
   .crayons-article-form__top {
@@ -389,11 +391,11 @@
   }
 
   #article_body_markdown {
+    display: block;
     font-size: 1.0625rem;
     line-height: 1.65;
-    // Auto-resize includes padding in its measurement. Leave three lines
-    // below the caret without changing the draft or moving the selection.
-    padding-bottom: clamp(2em, 15vh, 4.95em);
+    // Auto-resize includes this padding when measuring the last line.
+    padding-bottom: var(--editor-caret-gap);
     color: var(--base-90);
   }
 

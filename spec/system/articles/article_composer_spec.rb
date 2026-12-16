@@ -62,22 +62,27 @@ RSpec.describe "Writing with the article composer", :js do
     expect(post.canonical_url).to eq("https://example.com/css-grids")
   end
 
-  it "leaves space below the last line as the article grows" do
+  it "keeps a small gap above the footer when typing and scrolling to the end", :aggregate_failures do
     visit new_path
     field = find("#article-form #article_body_markdown")
-    field.send_keys("#{"A new line\n" * 32}Last line")
-    expect(field.value).to end_with("Last line")
+    field.send_keys("First line", *Array.new(32, :enter), "Last line")
+    expect(field.value.lines.size).to eq(33)
 
-    gap = page.evaluate_script(<<~JS)
+    typing_gap, scrolled_gap = page.evaluate_script(<<~JS)
       (() => {
         const field = document.getElementById('article_body_markdown');
         const style = getComputedStyle(field);
-        const bottom = document.getElementById('CreatePost_Content').getBoundingClientRect().bottom;
-        const textBottom = field.getBoundingClientRect().top + parseFloat(style.minHeight) - parseFloat(style.paddingBottom);
-        return (bottom - textBottom) / parseFloat(style.lineHeight);
+        const content = document.getElementById('CreatePost_Content');
+        const bottom = content.getBoundingClientRect().bottom;
+        const textHeight = parseFloat(style.minHeight) - parseFloat(style.paddingBottom);
+        const gap = () => (bottom - field.getBoundingClientRect().top - textHeight) / parseFloat(style.lineHeight);
+        const typingGap = gap();
+        content.scrollTop = content.scrollHeight;
+        return [typingGap, gap()];
       })()
     JS
-    expect(gap).to be > 1.5
+    expect(typing_gap).to be_between(0.25, 1).exclusive
+    expect(scrolled_gap).to be_between(0.25, 1).exclusive
   end
 
   it "keeps the desktop guide open when switching from preview back to writing", :aggregate_failures do
