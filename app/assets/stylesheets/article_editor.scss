@@ -95,6 +95,7 @@
       border-radius: var(--editor-radius) var(--editor-radius) 0 0;
       box-shadow: var(--editor-shadow);
       scroll-padding-top: 60px;
+      scroll-padding-bottom: clamp(2rem, 15vh, 5.25rem);
     }
 
     &__footer {
@@ -390,6 +391,9 @@
   #article_body_markdown {
     font-size: 1.0625rem;
     line-height: 1.65;
+    // Auto-resize includes padding in its measurement. Leave three lines
+    // below the caret without changing the draft or moving the selection.
+    padding-bottom: clamp(2em, 15vh, 4.95em);
     color: var(--base-90);
   }
 
@@ -801,6 +805,225 @@
     }
     .article-editor__actions > .c-btn {
       padding-inline: 3px;
+    }
+  }
+}
+
+// The guide drawer also exposes both references when the help rail is hidden.
+#editor-reference-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--su-2);
+  padding: var(--su-4) var(--su-4) 0;
+  button {
+    display: flex;
+    flex: 1 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: var(--su-2);
+    min-height: 44px;
+    padding: 0 var(--su-2);
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 9px;
+    color: var(--link-color);
+    cursor: pointer;
+  }
+  .crayons-icon {
+    width: 18px;
+    height: 18px;
+  }
+  .crayons-icon:last-child {
+    display: none;
+  }
+}
+
+.article-editor .article-editor__library {
+  // Above the mobile guide drawer.
+  z-index: 410;
+  --gutter: clamp(1rem, 4vw, 1.75rem);
+  --modal-header-border: none;
+  --modal-header-padding: 1rem var(--gutter) 0.75rem;
+  color: var(--base-90);
+  .crayons-modal__box {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    @media (min-width: $breakpoint-s) {
+      height: clamp(25rem, 84vh, 52rem);
+      border-radius: var(--editor-radius);
+    }
+  }
+  .crayons-modal__box__body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .crayons-icon {
+    width: 18px;
+    height: 18px;
+  }
+  button {
+    cursor: pointer;
+  }
+  .reference-tools {
+    padding: 0 var(--gutter) var(--su-3);
+    border-bottom: 1px solid var(--card-border);
+  }
+  .reference-search {
+    display: flex;
+    align-items: center;
+    gap: var(--su-2);
+    border: 1px solid var(--base-30);
+    color: var(--base-60);
+    padding: 0 var(--su-3);
+    border-radius: 10px;
+    &:focus-within {
+      border-color: var(--editor-accent);
+      box-shadow: 0 0 0 3px var(--editor-selected);
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      font-size: 1rem;
+      background: transparent;
+      color: var(--base-100);
+      padding: 0;
+      border: none;
+      outline: none;
+      box-shadow: none;
+      &::-webkit-search-cancel-button {
+        display: none;
+      }
+    }
+    button {
+      display: flex;
+      background: transparent;
+      border: none;
+      color: var(--base-70);
+      padding: var(--su-2);
+    }
+  }
+  .reference-filters,
+  .reference-count {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--su-1);
+    margin-top: var(--su-3);
+    min-height: 34px;
+    align-items: center;
+    font-size: var(--fs-s);
+    color: var(--base-70);
+  }
+  .reference-filters button,
+  .reference-example button,
+  .reference-empty button {
+    background: transparent;
+    border: none;
+    color: var(--base-70);
+    border-radius: 8px;
+    font-weight: 600;
+    min-height: 34px;
+    padding: var(--su-1) var(--su-2);
+    &:hover,
+    &[aria-pressed='true'] {
+      background: var(--editor-selected);
+      color: var(--editor-accent);
+    }
+  }
+  .reference-results {
+    padding: 0 var(--gutter) var(--su-5);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    overflow-wrap: anywhere;
+    background: var(--editor-muted);
+    flex: 1;
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: var(--su-2);
+      margin: var(--su-5) 0 var(--su-2);
+      font-size: var(--fs-s);
+      color: var(--base-70);
+      span {
+        padding: 1px 7px;
+        color: var(--editor-accent);
+        background: var(--editor-selected);
+        border-radius: 20px;
+        font-size: var(--fs-xs);
+      }
+    }
+  }
+  .reference-intro {
+    margin: 0 0 var(--su-3);
+    color: var(--base-70);
+    font-size: var(--fs-s);
+  }
+  .reference-example {
+    padding: var(--su-3) var(--su-4) var(--su-4);
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    border-radius: 12px;
+    margin-bottom: var(--su-3);
+    &__heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--su-2);
+      margin-bottom: var(--su-1);
+      h4 {
+        font-size: var(--fs-base);
+        line-height: 1.35;
+        letter-spacing: -0.015em;
+      }
+      button {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: var(--su-1);
+        color: var(--editor-accent);
+        font-size: var(--fs-s);
+      }
+    }
+    p {
+      font-size: var(--fs-s);
+      line-height: 1.5;
+      color: var(--base-70);
+    }
+    pre {
+      margin-top: var(--su-3);
+      padding: var(--su-3);
+      border-radius: 8px;
+      background: var(--editor-selected);
+      color: var(--base-90);
+      font: 0.875rem/1.55 var(--ff-monospace);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      code {
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        padding: 0;
+        white-space: inherit;
+      }
+    }
+    &__options {
+      margin-top: var(--su-2);
+    }
+  }
+  .reference-empty {
+    max-width: 24rem;
+    margin: var(--su-6) auto;
+    text-align: center;
+    h3 {
+      justify-content: center;
+      font-size: var(--fs-l);
+    }
+    button {
+      color: var(--editor-accent);
+      margin-top: var(--su-3);
     }
   }
 }

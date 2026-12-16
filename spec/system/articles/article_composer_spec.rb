@@ -62,6 +62,24 @@ RSpec.describe "Writing with the article composer", :js do
     expect(post.canonical_url).to eq("https://example.com/css-grids")
   end
 
+  it "leaves space below the last line as the article grows" do
+    visit new_path
+    field = find("#article-form #article_body_markdown")
+    field.send_keys("#{"A new line\n" * 32}Last line")
+    expect(field.value).to end_with("Last line")
+
+    gap = page.evaluate_script(<<~JS)
+      (() => {
+        const field = document.getElementById('article_body_markdown');
+        const style = getComputedStyle(field);
+        const bottom = document.getElementById('CreatePost_Content').getBoundingClientRect().bottom;
+        const textBottom = field.getBoundingClientRect().top + parseFloat(style.minHeight) - parseFloat(style.paddingBottom);
+        return (bottom - textBottom) / parseFloat(style.lineHeight);
+      })()
+    JS
+    expect(gap).to be > 1.5
+  end
+
   it "keeps reference dialogs and formatting available when resizing across breakpoints", :aggregate_failures do
     page.current_window.resize_to(1440, 900)
     visit new_path
@@ -69,13 +87,22 @@ RSpec.describe "Writing with the article composer", :js do
     expect(page).to have_css(".editor-toolbar [aria-label='Heading']")
     within(".article-editor__reference") { click_on "Markdown" }
     expect(page).to have_css("[role='dialog'][aria-label='Markdown']")
+    find(".reference-search input").send_keys("github", :enter)
+    expect(page).to have_css(".reference-example code", text: "{% embed https://github.com/forem/forem %}")
 
     page.current_window.resize_to(390, 844)
     find("[role='dialog'] button[aria-label='Close']").click
     expect(page).to have_no_css(".editor-toolbar [aria-label='Heading']")
     find_by_id("overflow-menu-button").click
     expect(page).to have_css("#overflow-menu [aria-label='Heading']")
+    find("#overflow-menu [aria-label='Help']").click
+    within("#editor-reference-links") { click_on "Embeds & Liquid" }
+    find(".reference-search input").send_keys("mermaid")
+    expect(page).to have_css(".reference-example code", text: "flowchart LR")
+    find("[role='dialog'] button[aria-label='Close']").click
+    find_by_id("editor-guide-close-btn").click
     expect(page).to have_field("article_body_markdown", with: "Keep this draft")
+    expect(user.articles).to be_empty
   ensure
     page.current_window.resize_to(1200, 800)
   end

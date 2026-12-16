@@ -64,7 +64,7 @@ en:
         generate: Generate Image
         remove: Remove
         reference: Quick reference
-        liquid: Liquid tags
+        liquid: Embeds & Liquid
         guide: Editor guide
         assistant: Assistant
         upload: Upload Image

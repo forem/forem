@@ -1,10 +1,12 @@
 import { h, Fragment } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useCallback, useContext, useState } from 'preact/hooks';
 import PropTypes from 'prop-types';
 import { EditorLabels } from '../../EditorLabels';
 import { BasicEditor } from './BasicEditor';
 import { EditorFormattingHelp } from './EditorFormattingHelp';
 import { ArticleTips } from './ArticleTips';
+import { ReferenceLibrary } from './ReferenceLibrary';
 import { Icon, Modal } from '@crayons';
 import MarkdownIcon from '@images/markdown.svg';
 import CodeIcon from '@images/code.svg';
@@ -42,6 +44,21 @@ export const Help = ({ previewShowing, helpFor, version }) => {
     setActiveHelp(section);
   };
   const closeModal = useCallback(() => setActiveHelp(null), []);
+  const guideLinks = document.getElementById('editor-reference-links');
+  const referenceLinks = (
+    <>
+      <button type="button" onClick={() => openModal('markdownShowing')}>
+        <Icon src={MarkdownIcon} aria-hidden="true" />
+        Markdown
+        <Icon src={ChevronIcon} aria-hidden="true" />
+      </button>
+      <button type="button" onClick={() => openModal('liquidShowing')}>
+        <Icon src={CodeIcon} aria-hidden="true" />
+        {labels.liquid}
+        <Icon src={ChevronIcon} aria-hidden="true" />
+      </button>
+    </>
+  );
 
   return (
     <>
@@ -77,16 +94,7 @@ export const Help = ({ previewShowing, helpFor, version }) => {
         {labels.reference && (
           <section className="article-editor__reference">
             <h2>{labels.reference}</h2>
-            <button type="button" onClick={() => openModal('markdownShowing')}>
-              <Icon src={MarkdownIcon} aria-hidden="true" />
-              Markdown
-              <Icon src={ChevronIcon} aria-hidden="true" />
-            </button>
-            <button type="button" onClick={() => openModal('liquidShowing')}>
-              <Icon src={CodeIcon} aria-hidden="true" />
-              {labels.liquid}
-              <Icon src={ChevronIcon} aria-hidden="true" />
-            </button>
+            {referenceLinks}
             <button
               type="button"
               aria-controls="editor-guide-sidecar"
@@ -101,15 +109,24 @@ export const Help = ({ previewShowing, helpFor, version }) => {
           </section>
         )}
       </aside>
-      {activeHelp === 'liquidShowing' &&
-        renderModal(
-          closeModal,
-          labels.liquid || '🌊 Liquid Tags',
-          'editor-liquid-help',
-        )}
-
-      {activeHelp === 'markdownShowing' &&
-        renderModal(closeModal, 'Markdown', 'editor-markdown-help')}
+      {guideLinks && createPortal(referenceLinks, guideLinks)}
+      {(activeHelp === 'liquidShowing' || activeHelp === 'markdownShowing') &&
+        (labels.library ? (
+          <ReferenceLibrary
+            library={labels.library}
+            markdown={activeHelp === 'markdownShowing'}
+            onClose={closeModal}
+          />
+        ) : // Pages cached before the searchable guide have the static partials.
+        activeHelp === 'liquidShowing' ? (
+          renderModal(
+            closeModal,
+            labels.liquid || '🌊 Liquid Tags',
+            'editor-liquid-help',
+          )
+        ) : (
+          renderModal(closeModal, 'Markdown', 'editor-markdown-help')
+        ))}
       {activeHelp === 'frontmatterShowing' &&
         renderModal(
           closeModal,

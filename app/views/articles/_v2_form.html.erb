@@ -48,6 +48,7 @@
 <% @editor_context = true %>
 <% editor_heading = article.persisted? ? t("views.editor.meta.title") : t("views.editor.create") %>
 <% editor_labels = t("views.editor.composer").merge(
+     library: EditorReference.for_locale(I18n.locale),
      heading: editor_heading,
      loading: t("views.article_form.loading_preview"),
      upload_image: t("views.editor.cover_image.add"),
@@ -165,8 +166,6 @@
 </main>
 
 <div class="hidden">
-  <%= render "pages/editor_markdown_help" %>
-  <%= render "pages/editor_liquid_help" %>
   <%= render "pages/editor_frontmatter_help" %>
 </div>
 
@@ -178,6 +177,7 @@
     </button>
   </div>
   <div class="editor-sidecar__content" style="flex: 1; overflow-y: auto;">
+    <div id="editor-reference-links"></div>
     <%= render "pages/editor_guide_text", version: version, is_sidecar: true %>
   </div>
 </div>
@@ -220,7 +220,7 @@
       });
 
       document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape' && (!e.target || !e.target.closest || !e.target.closest('#overflow-menu'))) {
+        if (e.key === 'Escape' && !e.target.closest?.('#overflow-menu, .article-editor__library')) {
           const guideSidecar = document.getElementById('editor-guide-sidecar');
           if (guideSidecar && !guideSidecar.classList.contains('hidden')) {
             closeEditorGuide(guideSidecar);
