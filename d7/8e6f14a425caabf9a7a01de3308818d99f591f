@@ -1,0 +1,16 @@
+docs/README.md
+  h_f968154a99632d 25
+docs/events.md
+  h_f968154a99632d 1-652
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d78e6f14a425caabf9a7a01de3308818d99f591f",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
