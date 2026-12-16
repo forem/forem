@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe Feeds::Import, :vcr, type: :service do
+RSpec.describe Feeds::Import, type: :service do
   let(:link) { "https://medium.com/feed/@vaidehijoshi" }
   let(:nonmedium_link) { "https://circleci.com/blog/feed.xml" }
   let(:nonpermanent_link) { "https://medium.com/feed/@macsiri/" }
@@ -18,6 +18,14 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
 
   def seed_default_feed_sources
     [link, nonmedium_link, nonpermanent_link].each { |feed_url| create_feed_source(feed_url) }
+  end
+
+  def stub_rss_feed(url = link, title: "Sample Feed Post", item_url: "https://example.com/posts/1")
+    xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>Sample Feed</title>" \
+          "<item><title>#{title}</title><link>#{item_url}</link>" \
+          "<description>&lt;p&gt;Body content&lt;/p&gt;</description>" \
+          "<pubDate>#{1.hour.ago.rfc2822}</pubDate></item></channel></rss>"
+    stub_request(:get, url).to_return(status: 200, body: xml, headers: { "Content-Type" => "application/xml" })
   end
 
   before do
@@ -64,6 +72,7 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
     # TODO: We could probably improve these tests by parsing against the items in the feed rather than hardcoding
     it "imports articles for authorized users, subscribes authors, and queues notifications",
        :aggregate_failures, vcr: { cassette_name: "feeds_import" } do
+      stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 1)
       seed_default_feed_sources
       allow(ArticlePolicy).to receive(:scope_users_authorized_to_action).and_call_original
       nonpermanent_user = Feeds::Source.find_by(feed_url: nonpermanent_link).user
@@ -73,19 +82,19 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
         expect do
           num_articles = described_class.call
         end.to change { NotificationSubscription.where(notifiable_type: "Article", config: "all_comments").count }
-          .from(0)
+          .from(0).to(3)
           .and change(nonpermanent_user.articles, :count).by(1)
           .and change(Slack::WorkflowWebhookWorker.jobs, :count).by(3) # 3 users
 
-        expect(num_articles).to eq(21)
+        expect(num_articles).to eq(3)
         expect(ArticlePolicy).to have_received(:scope_users_authorized_to_action)
           .with(users_scope: User, action: :create)
         expect(nonpermanent_user.reload.feed_fetched_at.to_i).to eq(Time.current.to_i)
       end
     end
 
-    it "does not recreate articles if they already exist", vcr: { cassette_name: "feeds_import_twice" } do
-      stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 1)
+    it "does not recreate articles if they already exist" do
+      stub_rss_feed(link)
       source = create_feed_source(link)
       scope = User.where(id: source.user_id)
 
@@ -93,11 +102,12 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
       expect { described_class.call(users_scope: scope) }.not_to change(Article, :count)
     end
 
-    context "when handling errors", vcr: { cassette_name: "feeds_import" } do
+    context "when handling errors" do
       let(:single_user_scope) { User.where(id: create_feed_source(link).user_id) }
 
       before do
         stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 1)
+        stub_rss_feed(link)
       end
 
       it "reports an notification subscription creation error" do
@@ -163,41 +173,29 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
         expect(Rails.logger).to have_received(:error).at_least(:once)
       end
 
-      it "reports a parsing error" do
-        allow(Feedjira).to receive(:parse).and_raise(StandardError)
-        allow(Rails.logger).to receive(:error)
-
-        described_class.call(users_scope: single_user_scope)
-
-        expect(Rails.logger).to have_received(:error).at_least(:once)
-      end
-
-      it "logs the error message" do
+      it "reports a parsing error and logs the error message", :aggregate_failures do
         allow(Feedjira).to receive(:parse).and_raise("this is an error")
         allow(Rails.logger).to receive(:error)
 
         described_class.call(users_scope: single_user_scope)
 
-        expect(Rails.logger).to have_received(:error).at_least(:once).with(/error_message=>"this is an error"/)
+        expect(Rails.logger).to have_received(:error).at_least(:once)
+          .with(/ParseFeedError.*error_message=>"this is an error"/)
       end
     end
 
-    context "with an explicit set of users", vcr: { cassette_name: "feeds_import" } do
-      # TODO: We could probably improve these tests by parsing against the items in the feed rather than hardcoding
-      it "accepts a subset of users" do
-        seed_default_feed_sources
-        source = Feeds::Source.find_by(feed_url: link)
-        num_articles = described_class.call(
-          users_scope: User.where(id: source.user_id),
-        )
+    context "with an explicit set of users" do
+      it "accepts a subset of users and skips users without feeds", :aggregate_failures do
+        stub_rss_feed(link)
+        stub_rss_feed(nonmedium_link)
+        source = create_feed_source(link)
+        other_source = create_feed_source(nonmedium_link)
+        no_feed_user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
 
-        expect(num_articles).to eq(10)
-      end
-
-      it "imports no articles if given users are without feed" do
-        user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
-
-        expect(described_class.call(users_scope: User.where(id: user.id))).to eq(0)
+        expect(described_class.call(users_scope: User.where(id: source.user_id))).to eq(1)
+        expect(Article.where(user_id: other_source.user_id)).to be_empty
+        expect(a_request(:get, nonmedium_link)).not_to have_been_made
+        expect(described_class.call(users_scope: User.where(id: no_feed_user.id))).to eq(0)
       end
     end
   end
@@ -205,13 +203,14 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
   context "when refetching" do
     before do
       stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 1)
+      stub_rss_feed(link)
     end
 
     let(:source) { create_feed_source(link) }
     let(:user) { source.user }
     let(:user_scope) { User.where(id: user.id) }
 
-    it "does refetch same user over and over by default", vcr: { cassette_name: "feeds_import_multiple_times" } do
+    it "does refetch same user over and over by default" do
       Timecop.freeze(Time.current) do
         user.update_columns(feed_fetched_at: Time.current)
         source.update_columns(last_fetched_at: Time.current)
@@ -229,8 +228,7 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
       end
     end
 
-    it "skips recently fetched users and refetches when earlier_than is now",
-       :aggregate_failures, vcr: { cassette_name: "feeds_import_twice" } do
+    it "skips recently fetched users and refetches when earlier_than is now", :aggregate_failures do
       Timecop.freeze(30.minutes.ago) do
         described_class.call(users_scope: user_scope)
       end
@@ -261,22 +259,30 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
   end
 
   describe "feeds parsing and regressions" do
-    it "parses https://medium.com/feed/@dvirsegal correctly", vcr: { cassette_name: "rss_reader_dvirsegal" } do
+    before do
+      stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 1)
+    end
+
+    it "parses https://medium.com/feed/@dvirsegal correctly",
+       :aggregate_failures, vcr: { cassette_name: "rss_reader_dvirsegal" } do
       user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
       create(:feed_source, user: user, feed_url: "https://medium.com/feed/@dvirsegal")
 
       expect do
         described_class.call(users_scope: User.where(id: user.id))
-      end.to change(user.articles, :count).by(10)
+      end.to change(user.articles, :count).by(1)
+
+      expect(user.articles.last.body_markdown).to include("{% tweet 1136194197814272001 %}")
     end
 
-    it "converts/replaces <picture> tags to <img>", vcr: { cassette_name: "rss_reader_swimburger" } do
+    it "converts/replaces <picture> tags to <img>",
+       :aggregate_failures, vcr: { cassette_name: "rss_reader_swimburger" } do
       user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
       create(:feed_source, user: user, feed_url: "https://swimburger.net/atom.xml")
 
       expect do
         described_class.call(users_scope: User.where(id: user.id))
-      end.to change(user.articles, :count).by(10)
+      end.to change(user.articles, :count).by(1)
 
       body_markdown = user.articles.last.body_markdown
 
@@ -288,32 +294,30 @@ RSpec.describe Feeds::Import, :vcr, type: :service do
     end
   end
 
-  context "when multiple users fetch from the same feed_url", vcr: { cassette_name: "feeds_import_two_users" } do
+  context "when multiple users fetch from the same feed_url" do
     let(:rss_feed_user1) { create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago) }
     let(:rss_feed_user2) { create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago) }
 
-    before do
-      stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 2)
-    end
+    it "fetches articles for both accounts with feed_mark_canonical disabled and enabled", :aggregate_failures do
+      source1 = create(:feed_source, user: rss_feed_user1, feed_url: link, mark_canonical: false)
+      source2 = create(:feed_source, user: rss_feed_user2, feed_url: link, mark_canonical: false)
+      scope = User.where(id: [rss_feed_user1.id, rss_feed_user2.id])
 
-    it "fetches the articles in both accounts (if feed_mark_canonical = false)" do
-      create(:feed_source, user: rss_feed_user1, feed_url: link)
-      create(:feed_source, user: rss_feed_user2, feed_url: link)
-      expect do
-        described_class.call(users_scope: User.where(id: [rss_feed_user1.id, rss_feed_user2.id]))
-      end
-        .to change(rss_feed_user1.articles, :count).by(2)
-        .and change(rss_feed_user2.articles, :count).by(2)
-    end
+      stub_rss_feed(link, title: "Non-Canonical Post", item_url: "https://example.com/posts/non-canonical")
+      expect { described_class.call(users_scope: scope) }
+        .to change(rss_feed_user1.articles, :count).by(1)
+        .and change(rss_feed_user2.articles, :count).by(1)
+      expect([rss_feed_user1.articles.last.canonical_url, rss_feed_user2.articles.last.canonical_url]).to all(be_nil)
 
-    it "fetches the articles in both accounts (if feed_mark_canonical = true)" do
-      create(:feed_source, user: rss_feed_user1, feed_url: link, mark_canonical: true)
-      create(:feed_source, user: rss_feed_user2, feed_url: link, mark_canonical: true)
-      expect do
-        described_class.call(users_scope: User.where(id: [rss_feed_user1.id, rss_feed_user2.id]))
-      end
-        .to change(rss_feed_user1.articles, :count).by(2)
-        .and change(rss_feed_user2.articles, :count).by(2)
+      source1.update!(mark_canonical: true)
+      source2.update!(mark_canonical: true)
+      canonical_url = "https://example.com/posts/canonical"
+      stub_rss_feed(link, title: "Canonical Post", item_url: canonical_url)
+      expect { described_class.call(users_scope: scope) }
+        .to change(rss_feed_user1.articles, :count).by(1)
+        .and change(rss_feed_user2.articles, :count).by(1)
+      expect([rss_feed_user1.articles.last.canonical_url, rss_feed_user2.articles.last.canonical_url])
+        .to all(eq(canonical_url))
     end
   end
 

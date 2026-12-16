@@ -1,7 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Feeds::ImportFromXml, type: :service do
-  let(:user) { create(:user) }
+  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  let(:stubbed_user) { build_stubbed(:user, :without_profile, profile_image: nil) }
 
   let(:valid_rss_xml) do
     <<~XML
@@ -70,13 +71,13 @@ RSpec.describe Feeds::ImportFromXml, type: :service do
 
   describe ".call" do
     it "returns error for blank XML" do
-      result = described_class.call(xml_content: "", user: user)
+      result = described_class.call(xml_content: "", user: stubbed_user)
       expect(result[:error]).to eq(I18n.t("feeds.xml_imports.blank"))
     end
 
     it "returns error when XML exceeds size limit" do
       oversized = "x" * (500.kilobytes + 1)
-      result = described_class.call(xml_content: oversized, user: user)
+      result = described_class.call(xml_content: oversized, user: stubbed_user)
       expect(result[:error]).to eq(I18n.t("feeds.xml_imports.too_large"))
     end
 
@@ -92,26 +93,23 @@ RSpec.describe Feeds::ImportFromXml, type: :service do
         </rss>
       XML
 
-      result = described_class.call(xml_content: empty_feed, user: user)
+      result = described_class.call(xml_content: empty_feed, user: stubbed_user)
       expect(result[:error]).to eq(I18n.t("feeds.xml_imports.no_entries"))
     end
 
-    it "succeeds and imports all entries when feed has exactly 25 items (boundary value)" do
-      boundary_feed_25 = build_feed_xml(25)
+    it "succeeds at the MAX_ENTRIES boundary and rejects feeds exceeding it", :aggregate_failures do
+      expect(described_class::MAX_ENTRIES).to eq(25)
+      stub_const("#{described_class}::MAX_ENTRIES", 2)
 
       expect do
-        result = described_class.call(xml_content: boundary_feed_25, user: user)
+        result = described_class.call(xml_content: build_feed_xml(2), user: user)
         expect(result[:error]).to be_nil
-        expect(result[:imported]).to eq(25)
-      end.to change(user.articles, :count).by(25)
-    end
-
-    it "fails validation, imports 0 articles, and returns error when feed has 26 items" do
-      boundary_feed_26 = build_feed_xml(26)
+        expect(result[:imported]).to eq(2)
+      end.to change(user.articles, :count).by(2)
 
       expect do
-        result = described_class.call(xml_content: boundary_feed_26, user: user)
-        expect(result[:error]).to eq(I18n.t("feeds.xml_imports.too_many_entries", max: 25))
+        result = described_class.call(xml_content: build_feed_xml(3), user: user)
+        expect(result[:error]).to eq(I18n.t("feeds.xml_imports.too_many_entries", max: 2))
         expect(result[:imported]).to be_nil
       end.not_to change(user.articles, :count)
     end
@@ -279,7 +277,7 @@ RSpec.describe Feeds::ImportFromXml, type: :service do
     it "logs a warning and returns error when XML syntax is invalid" do
       allow(Rails.logger).to receive(:warn)
 
-      result = described_class.call(xml_content: malformed_xml, user: user)
+      result = described_class.call(xml_content: malformed_xml, user: stubbed_user)
       expect(result[:error]).to eq(I18n.t("feeds.xml_imports.invalid_xml"))
       expect(Rails.logger).to have_received(:warn).with(a_string_including("Feeds::ImportFromXml parse error"))
     end
@@ -288,7 +286,7 @@ RSpec.describe Feeds::ImportFromXml, type: :service do
       allow(Feedjira).to receive(:parse).and_raise(StandardError, "unexpected parser failure")
       allow(Rails.logger).to receive(:warn)
 
-      result = described_class.call(xml_content: valid_rss_xml, user: user)
+      result = described_class.call(xml_content: valid_rss_xml, user: stubbed_user)
       expect(result[:error]).to eq(I18n.t("feeds.xml_imports.invalid_xml"))
       expect(Rails.logger).to have_received(:warn).with(a_string_including("StandardError - unexpected parser failure"))
     end

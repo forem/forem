@@ -2,9 +2,8 @@ require "rails_helper"
 
 RSpec.describe Feeds::AssembleArticleMarkdown, type: :service do
   let(:user) do
-    create(:user).tap do |u|
-      u.setting.update(feed_mark_canonical: true)
-    end
+    build_stubbed(:user, :without_profile, profile_image: nil,
+                                           setting: build_stubbed(:users_setting, feed_mark_canonical: true))
   end
   let(:feed_source_url) { "https://feed.source/url" }
   let(:feed) { instance_double(Feedjira::Parser::RSS, url: "https://feed.source/") }
@@ -289,12 +288,14 @@ RSpec.describe Feeds::AssembleArticleMarkdown, type: :service do
   end
 
   context "when referential_link is enabled and HTML contains multiple links" do
+    let(:user) { create(:user, :without_profile, profile_image: nil) }
     let(:feed_source) { build(:feed_source, user: user, referential_link: true, mark_canonical: true) }
     let(:feeds_assemble_article_markdown) do
       described_class.new(item, user, feed, feed_source_url, feed_source: feed_source)
     end
     let!(:existing_article) do
-      create(:article, user: user, feed_source_url: "https://external.example.com/post-1")
+      create(:article, user: user, feed_source_url: "https://external.example.com/post-1",
+                       with_tags: false, with_main_image: false)
     end
     let(:content) do
       <<~HTML
@@ -308,6 +309,8 @@ RSpec.describe Feeds::AssembleArticleMarkdown, type: :service do
         user: user,
         published: false,
         feed_source_url: "https://external.example.com/post-1",
+        with_tags: false,
+        with_main_image: false,
       )
       allow(Article).to receive(:find_by)
 
@@ -336,6 +339,55 @@ RSpec.describe Feeds::AssembleArticleMarkdown, type: :service do
       body = feeds_assemble_article_markdown.call
       expect(body).to include("`{{ variable_name }}`")
       expect(body).to include("`{{ encoded_var }}`")
+    end
+  end
+
+  context "when content contains <picture> tags" do
+    let(:content) do
+      <<~HTML
+        <p>Intro paragraph.</p>
+        <picture>
+          <source srcset="https://swimburger.net/media/azure.webp" type="image/webp">
+          <img src="https://swimburger.net/media/lxypkhak/azure-create-a-resource.png" alt="Screenshot of Azure left navigation pane">
+        </picture>
+        <picture><source srcset="https://swimburger.net/media/empty.webp" type="image/webp"></picture>
+      HTML
+    end
+
+    it "replaces <picture> elements containing an <img> with markdown images", :aggregate_failures do
+      body = feeds_assemble_article_markdown.call
+
+      expect(body).not_to include("azure.webp")
+      expect(body).to include(
+        "![Screenshot of Azure left navigation pane](https://swimburger.net/media/lxypkhak/azure-create-a-resource.png)",
+        "empty.webp",
+      )
+    end
+  end
+
+  context "when parsing Medium posts with embedded tweets, YouTube iframes, and plain blockquotes" do
+    let(:feed_source_url) { "https://medium.com/@author/my-post" }
+    let(:item) do
+      instance_double(
+        Feedjira::Parser::RSSEntry,
+        title: title, categories: %w[tag1 tag2], published: "2020-12-20", url: feed_source_url,
+        content: <<~HTML
+          <style>.hidden { display: none; }</style><script>alert("x")</script>
+          <blockquote class="twitter-tweet"><p>&#8202;&#8212;&#8202;<a href="https://twitter.com/iamdevloper/status/1136194197814272001">@iamdevloper</a></p></blockquote>
+          <blockquote>Plain Medium quote without inner paragraph.</blockquote>
+          <iframe src="https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2Fu_1Lgzf3Y00%3Ffeature%3Doembed"></iframe>
+        HTML
+      )
+    end
+
+    it "converts tweet blockquotes and YouTube iframes while stripping script/style tags", :aggregate_failures do
+      body = feeds_assemble_article_markdown.call
+
+      expect(body).to include(
+        "{% tweet 1136194197814272001 %}", "{% youtube u_1Lgzf3Y00 %}",
+        "> Plain Medium quote without inner paragraph."
+      )
+      expect(body).not_to include("<style>", "<script>", "alert")
     end
   end
 end
