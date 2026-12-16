@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe Feeds::AssembleArticleMarkdown, type: :service do
   let(:user) do
-    create(:user).tap do |u|
-      u.setting.update(feed_mark_canonical: true)
+    build_stubbed(:user, profile_image: nil).tap do |u|
+      u.setting = build_stubbed(:users_setting, user: u, feed_mark_canonical: true)
     end
   end
   let(:feed_source_url) { "https://feed.source/url" }
@@ -289,6 +289,7 @@ RSpec.describe Feeds::AssembleArticleMarkdown, type: :service do
   end
 
   context "when referential_link is enabled and HTML contains multiple links" do
+    let(:user) { create(:user, :without_profile, profile_image: nil) }
     let(:feed_source) { build(:feed_source, user: user, referential_link: true, mark_canonical: true) }
     let(:feeds_assemble_article_markdown) do
       described_class.new(item, user, feed, feed_source_url, feed_source: feed_source)
@@ -336,6 +337,56 @@ RSpec.describe Feeds::AssembleArticleMarkdown, type: :service do
       body = feeds_assemble_article_markdown.call
       expect(body).to include("`{{ variable_name }}`")
       expect(body).to include("`{{ encoded_var }}`")
+    end
+  end
+
+  context "when HTML contains <picture> tags" do
+    let(:img_url) { "https://blog.example.com/media/sample-diagram.png" }
+    let(:content) do
+      "<p>Before</p><picture><source type='image/webp' srcset='#{img_url}?format=webp' />" \
+        "<img alt='Sample architecture diagram' src='#{img_url}' /></picture>"
+    end
+
+    it "replaces <picture> with its inner <img> and tolerates <picture> without <img>", :aggregate_failures do
+      body = feeds_assemble_article_markdown.call
+      expect(body).not_to include("<picture>")
+      expect(body).to include("![Sample architecture diagram](#{img_url})")
+
+      no_img_item = instance_double(
+        Feedjira::Parser::RSSEntry,
+        title: title, categories: %w[tag1], published: "2020-12-20", url: "https://feed.source",
+        content: "<p>Text</p><picture><source type='image/webp' srcset='https://example.com/only.webp' /></picture>"
+      )
+      expect(described_class.new(no_img_item, user, feed, feed_source_url).call).to include("Text")
+    end
+  end
+
+  context "when parsing Medium posts with embedded tweets and YouTube iframes" do
+    let(:feed_source_url) { "https://medium.com/@author/sample-post" }
+    let(:item) do
+      instance_double(
+        Feedjira::Parser::RSSEntry,
+        title: title, categories: %w[tag1], published: "2020-12-20", url: feed_source_url,
+        content: "<blockquote class='twitter-tweet'><p>— " \
+                 "<a href='https://twitter.com/example_user/status/1000000000000000001'>@example_user</a>" \
+                 "</p></blockquote>" \
+                 "<blockquote class='twitter-tweet'><p>Body</p><p>" \
+                 "<a href='https://twitter.com/sample_author/status/1000000000000000002'>@sample_author</a>" \
+                 "</p></blockquote>" \
+                 "<blockquote>Plain quote without paragraph</blockquote>" \
+                 "<iframe src='https://medium.com/media/abc?url=https%3A%2F%2Fwww.youtube.com%2Fembed%2FdemoVideo01'>" \
+                 "</iframe>"
+      )
+    end
+
+    it "converts single- and multi-paragraph tweet blockquotes and YouTube iframes into Liquid tags",
+       :aggregate_failures do
+      body = feeds_assemble_article_markdown.call
+
+      expect(body).to include("{% tweet 1000000000000000001 %}")
+      expect(body).to include("{% tweet 1000000000000000002 %}")
+      expect(body).to include("> Plain quote without paragraph")
+      expect(body).to include("{% youtube demoVideo01 %}")
     end
   end
 end
