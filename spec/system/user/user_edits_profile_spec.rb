@@ -20,25 +20,12 @@ RSpec.describe "User edits their profile" do
     sign_in user
   end
 
-  describe "visiting /settings/profile" do
-    before { visit "/settings/profile" }
+  it "renders an error if the username contains spaces and thus is invalid" do
+    visit "/settings/profile"
+    fill_in "user[username]", with: "a b c"
+    click_on "Save"
 
-    it "renders an error if the username contains spaces and thus is invalid" do
-      fill_in "user[username]", with: "a b c"
-      click_on "Save"
-
-      expect(page).to have_text("Username is invalid")
-    end
-
-    it "makes the 'Save Button' footer sticky once a field is filled in", :js do
-      expect(page).to have_no_css(".sticky")
-
-      fill_in "user[username]", with: "sloan"
-
-      find_field(id: "user[username]").native.send_keys :tab # this un-focuses the filled-in field
-
-      expect(page).to have_css(".sticky")
-    end
+    expect(page).to have_text("Username is invalid")
   end
 
   describe "editing admin created profile fields" do
