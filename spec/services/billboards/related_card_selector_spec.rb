@@ -94,7 +94,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
       include_subforem_ids: nil,
     )
 
-    expect(select).to eq(billboard)
+    expect(selected_billboard).to eq(billboard)
   end
 
   it "returns the card of an upcoming Event that shares a tag with the article" do
@@ -145,13 +145,13 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     allow(Organizations::TrackPromotionalBillboardImpressionsWorker)
       .to receive(:paused_organization_ids).and_return([organization.id])
 
-    expect(select).to be_nil
+    expect(selected_billboard).to be_nil
 
     event = create(:event, published: true, tags_array: ["sentrychallenge"],
                            start_time: 1.day.ago, end_time: 1.day.from_now)
     event_billboard = related_card(event: event, organization: nil)
 
-    expect(select).to eq(event_billboard)
+    expect(selected_billboard).to eq(event_billboard)
   end
 
   it "returns nothing when the article hides the related placement" do

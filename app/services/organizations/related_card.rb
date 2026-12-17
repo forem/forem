@@ -9,6 +9,7 @@ module Organizations
     FEATURED_FLAG = :org_readme
     LATEST_ARTICLES = 2
     CACHE_EXPIRY = 1.hour
+    SAFE_CTA_URL_REGEXP = %r{\A(?:https?://|mailto:)}i
 
     attr_reader :organization
 
@@ -36,9 +37,10 @@ module Organizations
     def cta
       return unless featured? && !open_source?
 
-      if @organization.header_cta?
+      if @organization.header_cta? && !@organization.header_cta_dropdown? &&
+          safe_cta_url?(@organization.header_cta["url"])
         { text: @organization.header_cta["text"], url: @organization.header_cta["url"] }
-      elsif @organization.cta_button_text.present? && @organization.cta_button_url.present?
+      elsif @organization.cta_button_text.present? && safe_cta_url?(@organization.cta_button_url)
         { text: @organization.cta_button_text, url: @organization.cta_button_url }
       end
     end
@@ -50,8 +52,14 @@ module Organizations
     end
 
     def cache_key
-      ["related-card-organization", @organization.id, @organization.updated_at.to_i,
-       @organization.latest_article_updated_at.to_i, featured?]
+      ["related-card-organization", I18n.locale, @organization.id, @organization.updated_at.to_i,
+       @organization.latest_article_updated_at.to_i, @organization.articles_count, featured?]
+    end
+
+    private
+
+    def safe_cta_url?(url)
+      url.present? && url.to_s.match?(SAFE_CTA_URL_REGEXP)
     end
   end
 end

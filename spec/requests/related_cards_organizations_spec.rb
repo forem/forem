@@ -31,6 +31,9 @@ RSpec.describe "RelatedCards for organizations" do
     expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
     expect(html.at_css(".follow-action-button")["data-info"]).to include("\"className\":\"Organization\"")
     expect(html.at_css("[data-display-unit]")).to be_nil
+    expect(response.headers["Surrogate-Key"].split).to contain_exactly(
+      "related-card-#{article.id}", article.record_key, organization.record_key
+    )
   end
 
   it "shows the organization's current details" do
@@ -65,6 +68,23 @@ RSpec.describe "RelatedCards for organizations" do
       expect(html.at_css(".follow-action-button")).to be_present
     end
 
+    it "omits a dropdown header CTA that has no single URL and falls back to View page", :aggregate_failures do
+      organization.update!(
+        header_cta: {
+          "text" => "Resources",
+          "links" => [{ "text" => "Docs", "url" => "https://docs.temporal.io" }]
+        },
+        cta_button_text: nil,
+        cta_button_url: nil,
+      )
+
+      html = card_html
+
+      expect(html.text).to include("View page")
+      expect(html.text).not_to include("Resources")
+      expect(html.at_css(".rel-card__actions a[href='']")).to be_nil
+    end
+
     it "prefers a Pro organization over a standard one" do
       standard = create(:organization, name: "Standard Org")
       ArticleOrganizationReference.create!(article: article, organization: standard, source: :mention)
@@ -72,10 +92,14 @@ RSpec.describe "RelatedCards for organizations" do
       expect(card_html.text).to include("Temporal")
     end
 
-    it "falls back to the standard card's organization next to authors who opt out of sponsors" do
+    it "omits featured cards and falls back to a standard card next to authors who opt out of sponsors",
+       :aggregate_failures do
       article.user.setting.update!(permit_adjacent_sponsors: false)
-
       expect(card_html.text).not_to include("Temporal")
+
+      standard = create(:organization, name: "Standard Org")
+      ArticleOrganizationReference.create!(article: article, organization: standard, source: :mention)
+      expect(card_html.text).to include("Standard Org")
     end
   end
 
