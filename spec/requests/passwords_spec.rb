@@ -166,7 +166,18 @@ RSpec.describe "Password reset flow" do
     context "when an unconfirmed user resets their password via email token" do
       let(:unconfirmed_user) { create(:user, confirmed_at: nil) }
 
-      it "confirms the user, signs them in, and redirects to /settings/account" do
+      it "confirms the user, clears stale pre-confirmation tokens, signs them in, and redirects to /settings/account",
+         :aggregate_failures do
+        unconfirmed_user.update_columns(
+          confirmation_token: "stale-pw-confirm-token",
+          confirmation_sent_at: 1.hour.ago,
+          unconfirmed_email: "stale@example.com",
+          sign_in_token: "9999999999",
+          sign_in_token_sent_at: 5.minutes.ago,
+          unlock_token: "stale-unlock-token",
+          remember_token: "stale-remember-token",
+          remember_created_at: 1.hour.ago,
+        )
         raw_token = unconfirmed_user.send_reset_password_instructions
 
         put user_password_path, params: {
@@ -178,7 +189,16 @@ RSpec.describe "Password reset flow" do
         }
 
         expect(response).to redirect_to(user_settings_path(:account))
-        expect(unconfirmed_user.reload.confirmed_at).to be_present
+        unconfirmed_user.reload
+        expect(unconfirmed_user.confirmed_at).to be_present
+        expect(unconfirmed_user.confirmation_token).to be_nil
+        expect(unconfirmed_user.confirmation_sent_at).to be_nil
+        expect(unconfirmed_user.unconfirmed_email).to be_nil
+        expect(unconfirmed_user.sign_in_token).to be_nil
+        expect(unconfirmed_user.sign_in_token_sent_at).to be_nil
+        expect(unconfirmed_user.unlock_token).to be_nil
+        expect(unconfirmed_user.remember_token).not_to eq("stale-remember-token")
+        expect(unconfirmed_user.remember_me?("stale-remember-token", Time.current)).to be(false)
 
         follow_redirect!
         expect(response).to have_http_status(:ok)
