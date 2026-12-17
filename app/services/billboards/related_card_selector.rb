@@ -54,6 +54,7 @@ module Billboards
       scope = scope.where.not(type_of: :external) unless @article.permit_adjacent_sponsors?
       scope = untargeted(scope)
       scope = included_subforem(scope)
+      scope = exclude_throttled_campaigns(scope)
       scope.order(RANK_SQL, Arel.sql("RANDOM()")).first
     end
 
@@ -71,17 +72,29 @@ module Billboards
     def untargeted(scope)
       scope.where(audience_segment_id: nil, page_id: nil, requires_cookies: false, exclude_survey_completions: false,
                   browser_context: :all_browsers, cached_tag_list: [nil, ""])
-        .where("cardinality(display_ads.target_role_names) = 0 AND cardinality(display_ads.exclude_role_names) = 0")
-        .where("cardinality(display_ads.target_geolocations) = 0")
-        .where("NOT (? = ANY(display_ads.exclude_article_ids))", @article.id)
+        .where("(display_ads.target_role_names IS NULL OR cardinality(display_ads.target_role_names) = 0) " \
+               "AND (display_ads.exclude_role_names IS NULL OR cardinality(display_ads.exclude_role_names) = 0)")
+        .where("display_ads.target_geolocations IS NULL OR cardinality(display_ads.target_geolocations) = 0")
+        .where("display_ads.exclude_article_ids IS NULL OR cardinality(display_ads.exclude_article_ids) = 0 " \
+               "OR NOT (? = ANY(display_ads.exclude_article_ids))", @article.id)
     end
 
     def included_subforem(scope)
       subforem_id = RequestStore.store[:subforem_id]
-      return scope.where("cardinality(display_ads.include_subforem_ids) = 0") unless subforem_id
+      if subforem_id
+        scope.where("display_ads.include_subforem_ids IS NULL OR cardinality(display_ads.include_subforem_ids) = 0 " \
+                    "OR ? = ANY(display_ads.include_subforem_ids)", subforem_id)
+      else
+        scope.where("display_ads.include_subforem_ids IS NULL OR cardinality(display_ads.include_subforem_ids) = 0")
+      end
+    end
 
-      scope.where("cardinality(display_ads.include_subforem_ids) = 0 OR ? = ANY(display_ads.include_subforem_ids)",
-                  subforem_id)
+    def exclude_throttled_campaigns(scope)
+      excluded_campaign_ids = Billboards::CampaignPacing.excluded_campaign_ids
+      return scope if excluded_campaign_ids.empty?
+
+      scope.where("display_ads.billboard_campaign_id IS NULL OR display_ads.billboard_campaign_id NOT IN (?)",
+                  excluded_campaign_ids)
     end
   end
 end

@@ -76,6 +76,20 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select).to eq(billboard)
   end
 
+  it "serves untargeted cards even when nullable array columns are NULL" do
+    reference(organization)
+    billboard = related_card(organization: organization)
+    billboard.update_columns(
+      target_role_names: nil,
+      exclude_role_names: nil,
+      target_geolocations: nil,
+      exclude_article_ids: nil,
+      include_subforem_ids: nil,
+    )
+
+    expect(select).to eq(billboard)
+  end
+
   it "returns the card of an upcoming Event that shares a tag with the article" do
     event = create(:event, published: true, tags_array: ["sentrychallenge"],
                            start_time: 1.day.ago, end_time: 1.day.from_now)
