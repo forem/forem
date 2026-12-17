@@ -19,15 +19,16 @@ function ArticleOutline({ label, headings }) {
     // Repeated headings can have identical anchors. Focus the actual node.
     if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
-    heading.scrollIntoView({ block: 'center' });
+    heading.scrollIntoView({ block: 'start' });
   }
 
   return (
-    <details ref={details} className="crayons-card mb-4 fs-s">
-      <summary
-        className="cursor-pointer fw-bold px-3 py-2"
-        onKeyDown={dismissOnEscape}
-      >
+    <details
+      ref={details}
+      className="crayons-card mb-4 fs-s"
+      onKeyDown={dismissOnEscape}
+    >
+      <summary className="cursor-pointer fw-bold px-3 py-2">
         {`${label} (${headings.length})`}
       </summary>
       <ol
@@ -43,7 +44,6 @@ function ArticleOutline({ label, headings }) {
                 className="c-btn flex gap-2 w-100 align-left"
                 style={{ paddingInlineStart: `calc(var(--su-3) * ${level})` }}
                 onClick={() => jumpTo(heading)}
-                onKeyDown={dismissOnEscape}
               >
                 <span className="color-base-60 shrink-0">{index + 1}.</span>
                 <span className="min-w-0 break-word">
