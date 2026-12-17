@@ -1,15 +1,22 @@
 require "rails_helper"
+require "requests/shared_examples/event_super_admin"
 
 RSpec.describe "Admin::EventMemberships and Hierarchical Admin Index" do
-  let(:super_admin) { create(:user, :super_admin) }
+  include_context "with a signed-in super admin for events"
+
   let(:regular_user) { create(:user) }
-  let!(:conference) { create(:event, type_of: :conference, title: "Summit 2026", published: false) }
-  let!(:stream_one) { create(:event, type_of: :live_stream, title: "Day 1 Keynote", published: false) }
-  let!(:stream_two) { create(:event, type_of: :live_stream, title: "Day 2 Workshop", published: false) }
+
+  let_it_be(:conference, refind: true) do
+    create(:event, type_of: :conference, title: "Summit 2026", published: false)
+  end
+  let_it_be(:stream_one, refind: true) do
+    create(:event, type_of: :live_stream, title: "Day 1 Keynote", published: false)
+  end
+  let_it_be(:stream_two, refind: true) do
+    create(:event, type_of: :live_stream, title: "Day 2 Workshop", published: false)
+  end
 
   describe "GET /admin/content_manager/events (hierarchical tree index)" do
-    before { login_as(super_admin) }
-
     it "renders events hierarchically by default without duplicating sub-events at root level" do
       second_conf = create(:event, type_of: :conference, title: "Partner Conf", published: true)
       create(:event_membership, parent_event: conference, child_event: stream_one, role: "Keynote", featured: true)
@@ -94,8 +101,6 @@ RSpec.describe "Admin::EventMemberships and Hierarchical Admin Index" do
   end
 
   describe "managing memberships in admin" do
-    before { login_as(super_admin) }
-
     it "attaches, updates, reorders, and detaches sub-events" do
       expect do
         post admin_event_memberships_path(conference),
