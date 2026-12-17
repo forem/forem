@@ -11,7 +11,7 @@ module Api
     included do
       before_action :authenticate!, except: %i[index show]
       before_action :evaluate_authentication, only: %i[index show]
-      before_action :set_event, only: %i[show update destroy fork end_broadcast signups billboards]
+      before_action :set_event, only: %i[show update destroy fork_event end_broadcast signups billboards]
     end
 
     def index
@@ -99,7 +99,7 @@ module Api
       head :no_content
     end
 
-    def fork
+    def fork_event
       authorize @event, :fork?
       forked, parent_ids, child_entries = build_forked_event
       saved, missing = save_event_record_with_memberships(
