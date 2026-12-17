@@ -2,7 +2,33 @@
 pt:
   views:
     events:
+      interest:
+        join: Tenho interesse
+        joined: Interesse confirmado
+        cancel: Deseja retirar seu interesse neste evento?
+      worldwide: No mundo todo
+      digital: Online
       challenge:
+        status: "Status do desafio:"
+        join: Participar do desafio
+        joined: Inscrição confirmada
+        cancel: Tem certeza de que deseja cancelar sua participação?
+        join_heading: Participe do desafio
+        reminders: Participe para receber lembretes e novidades do desafio.
+        prompt: Proposta do desafio
+        criteria: Critérios de avaliação
+        template: Usar modelo de envio
+        how_to_participate: Como participar
+        faq_markdown: Perguntas frequentes
+        rules_markdown: Regras
+        key_dates: Datas importantes
+        start: Início do desafio
+        due: Prazo de envio
+        winners: Anúncio dos vencedores
+        badges: Emblemas de recompensa
+        more: Saiba mais
+        discuss: Faça perguntas e compartilhe ideias na publicação de lançamento.
+        launch: Ver publicação de lançamento
         upcoming: EM BREVE
         starts_on: "Começa em %{date}"
       meta:
@@ -11,9 +37,24 @@ pt:
       view_on_calendar: Ver no calendário
       no_events: Nenhum evento agendado no momento. Volte em breve!
       nav:
-        all_events: Todos os Eventos
-        meetups: Meetups
-        conferences: Conferências
+        all_events: Todos os eventos
+        meetup: Meetups
+        conference: Conferências
+        live_stream: Transmissões ao vivo
+        challenge: Desafios
+        takeover: Takeovers
+        other: Outros eventos
+        by_type: Tipo de evento
+        by_date: Por data
+        this_weekend: Neste fim de semana
+        next_week: Próximos 7 dias
+        view: Visualização dos eventos
+        list: Lista
+      directory:
+        live: Ao vivo
+        upcoming: Próximos eventos
+        clear: Ver todos os eventos
+        breadcrumbs: Navegação estrutural
       landings:
         meetup:
           meta:

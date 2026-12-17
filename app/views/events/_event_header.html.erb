@@ -1,0 +1,84 @@
+<% stream = local_assigns.fetch(:stream, false)
+   upcoming = event.upcoming?(now)
+   links = event_breadcrumb_links(event)
+   links << [t("views.events.nav.#{event.type_of}"), event_directory_path(event.type_of)] if links.one? %>
+<div class="event-overview">
+  <div class="event-overview__bar">
+    <nav class="event-breadcrumbs" aria-label="<%= t("views.events.directory.breadcrumbs") %>">
+      <% links.each_with_index do |(label, path), index| %>
+        <%= crayons_icon_tag("chevron-right", width: 16, height: 16, aria_hidden: true) unless index.zero? %>
+        <%= link_to label, path %>
+      <% end %>
+    </nav>
+    <button type="button" class="crayons-btn crayons-btn--ghost crayons-btn--s js-copy-event-link"
+            data-copy-url="<%= app_url(event_path(event.event_name_slug, event.event_variation_slug)) %>"
+            data-copied-text="<%= t("views.events.stream.link_copied") %>">
+      <%= crayons_icon_tag("link", width: 17, height: 17, aria_hidden: true) %>
+      <span data-copy-label aria-live="polite"><%= t("views.events.stream.share") %></span>
+    </button>
+  </div>
+  <div class="event-overview__row">
+    <div class="event-overview__summary">
+      <div class="event-overview__title">
+        <h1><%= event.title %></h1>
+        <% unless stream %>
+          <% if event.challenge? %>
+            <span class="screen-reader-only"><%= t("views.events.challenge.status") %></span>
+          <% end %>
+          <% if upcoming %>
+            <span class="event-status-badge event-status-badge--upcoming-subtle"><%= t("views.events.gathering.upcoming") %></span>
+          <% elsif event.ended?(now) %>
+            <span class="event-status-badge event-status-badge--ended"><%= t("views.events.gathering.ended") %></span>
+          <% elsif event.challenge? || !@sub_event_schedule&.live? %>
+            <span class="live-indicator event-status-badge event-status-badge--live">
+              <span class="event-status-badge__dot" aria-hidden="true"></span>
+              <%= t("views.events.gathering.live") %>
+            </span>
+          <% end %>
+        <% end %>
+      </div>
+      <% if event.description.present? && (event.body_markdown.present? || event.data&.dig("body_markdown").present?) %>
+        <p class="event-overview__lead"><%= event.description %></p>
+      <% end %>
+      <% unless stream %>
+        <div class="event-overview__meta">
+          <span>
+            <%= crayons_icon_tag("calendar", width: 17, height: 17, aria_hidden: true) %>
+            <% if event.challenge? %>
+              <% if upcoming %>
+                <%= t("views.events.challenge.starts_on", date: l(event.start_time.in_time_zone(event.time_zone).to_date, format: :long)) %>
+              <% else %>
+                <%= calendar_range_header(event.start_time.in_time_zone(event.time_zone).to_date, event.end_time.in_time_zone(event.time_zone).to_date) %>
+              <% end %>
+            <% else %>
+              <%= render "event_time", event: event %>
+            <% end %>
+          </span>
+          <% if event_location_label(event).present? %>
+            <span>
+              <%= crayons_icon_tag("location", width: 16, height: 16, aria_hidden: true) %>
+              <%= event_location_label(event) %>
+            </span>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+    <div class="event-overview__actions">
+      <% if event.challenge? %>
+        <% if event.end_time > now %>
+          <%= render "signup_button", event: event %>
+        <% end %>
+        <% first_tag = event.tags.first %>
+        <% if first_tag %>
+          <div data-tag-id="<%= first_tag.id %>" data-tag-name="<%= first_tag.name %>" id="tag-<%= first_tag.id %>" class="js-tag-card">
+            <div id="tag-buttons-<%= first_tag.id %>">
+              <button class="c-btn c-btn--secondary js-follow-tag-button"><%= t("views.tags.follow") %></button>
+            </div>
+          </div>
+        <% end %>
+      <% elsif !stream %>
+        <%= render "gathering_actions", event: event, now: now %>
+      <% end %>
+    </div>
+  </div>
+</div>

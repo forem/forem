@@ -1,11 +1,10 @@
-<%
-  is_showcase_view = @event_page == @showcase_page
-  page_title = is_showcase_view ? @event.title : "#{@event_page.title} — #{@event.title}"
-  page_description = @event_page.description.presence || @event.description
-  canonical_target = is_showcase_view ? event_path(@event.event_name_slug, @event.event_variation_slug) : event_custom_page_path(@event.event_name_slug, @event.event_variation_slug, event_page_suffix(@event_page))
-  social_image = @event_page.social_image_url.presence || @event.social_image_url
-  now = Time.current
-%>
+<%= stylesheet_link_tag "events_page" %>
+<% is_showcase_view = @event_page == @showcase_page
+   page_title = is_showcase_view ? @event.title : "#{@event_page.title} — #{@event.title}"
+   page_description = @event_page.description.presence || @event.description
+   canonical_target = is_showcase_view ? event_path(@event.event_name_slug, @event.event_variation_slug) : event_custom_page_path(@event.event_name_slug, @event.event_variation_slug, event_page_suffix(@event_page))
+   social_image = @event_page.social_image_url.presence || @event.social_image_url
+   now = Time.current %>
 <% content_for :title, page_title %>
 <%= content_for :page_meta do %>
   <link rel="canonical" href="<%= app_url(canonical_target) %>" />
@@ -30,16 +29,8 @@
 
   <%= render "brand_banner", event: @event, fallback_to_cover: @event.challenge? %>
 
-  <div class="event-show-layout event-page-container">
-    <% if !@event.published? %>
-      <div class="crayons-notice crayons-notice--warning mb-5 p-3 fs-s text-center">
-        <strong><%= t("views.events.draft_notice.heading") %></strong> <%= t("views.events.draft_notice.body") %>
-        <a href="<%= edit_admin_event_path(@event) %>" class="c-link c-link--branded ml-2"><%= t("views.events.draft_notice.edit") %></a>
-      </div>
-    <% end %>
-
-    <%= render "parent_context_bar" %>
-
+  <div class="crayons-layout event-show-layout event-page-container">
+    <%= render "event_notices" %>
     <%= render "live_ribbon" %>
 
     <div class="event-detail-columns">

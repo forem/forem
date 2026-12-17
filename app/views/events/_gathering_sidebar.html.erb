@@ -1,68 +1,59 @@
-<%
-  event = local_assigns[:event] || @event
-  now = local_assigns[:now] || Time.current
-  external_url = safe_event_url(event.data&.dig("registration_url") || event.data&.dig("website_url"))
-  external_cta_label = event.data&.dig("registration_url").present? ? t("views.events.gathering.register_external") : t("views.events.gathering.visit_website")
-  host = event.organization || event.user
-  host_path = event_host_path(event)
-%>
-<div class="crayons-card p-5 mb-5">
-  <% if event.end_time > now %>
+<% overview = local_assigns.fetch(:overview, false)
+   stream = local_assigns.fetch(:stream, false)
+   host = event.organization || event.user
+   duration = event_duration_label(event) if stream %>
+<div class="crayons-card event-info">
+  <% unless overview %>
     <div class="event-sidebar-block">
-      <h3 class="event-sidebar-heading mb-1"><%= t("views.events.gathering.register_heading") %></h3>
-      <p class="fs-s color-base-60 mb-3 mt-0"><%= t("views.events.gathering.register_description") %></p>
-      <%= render "signup_button", event: event, extra_classes: "w-100 text-center justify-center" %>
-      <a href="<%= event_google_calendar_url(event) %>"
-         target="_blank"
-         rel="noopener noreferrer"
-         class="crayons-btn crayons-btn--secondary w-100 text-center justify-center mt-2">
-        <%= t("views.events.stream.add_to_calendar") %>
-      </a>
+      <% if event.end_time > now %>
+        <h2 class="event-sidebar-heading mb-1"><%= t("views.events.gathering.register_heading") %></h2>
+        <p class="fs-s color-base-70 mb-3 mt-0"><%= t("views.events.gathering.register_description") %></p>
+      <% end %>
+      <div class="event-info__actions">
+        <%= render "gathering_actions", event: event, now: now %>
+      </div>
     </div>
   <% end %>
 
-  <div class="<%= 'event-sidebar-block event-sidebar-block--divided' if event.end_time > now %>">
-    <h3 class="event-sidebar-heading"><%= t("views.events.gathering.details") %></h3>
-    <ul class="event-details-list">
+  <h2 class="event-sidebar-heading"><%= t("views.events.gathering.details") %></h2>
+  <ul class="event-details-list">
+    <li>
+      <%= crayons_icon_tag("calendar", width: 18, height: 18, aria_hidden: true) %>
+      <span class="event-details-list__label"><%= t("views.events.gathering.dates") %></span>
+      <span class="event-details-list__value"><%= render "event_time", event: event %></span>
+    </li>
+    <% if duration.present? %>
       <li>
-        <span class="event-details-list__label"><%= t("views.events.gathering.dates") %></span>
-        <span class="event-details-list__value">
-          <time class="js-event-local-time"
-                datetime="<%= event.start_time.iso8601 %>"
-                data-start-iso="<%= event.start_time.iso8601 %>"
-                data-end-iso="<%= event.end_time.iso8601 %>">
-            <%= event_datetime_range(event) %>
-          </time>
-        </span>
+        <%= crayons_icon_tag("play", width: 18, height: 18, aria_hidden: true) %>
+        <span class="event-details-list__label"><%= t("views.events.stream.duration_label") %></span>
+        <span class="event-details-list__value"><%= duration %></span>
       </li>
-      <li>
-        <span class="event-details-list__label"><%= t("views.events.gathering.location") %></span>
-        <span class="event-details-list__value"><%= event.location_display %></span>
-      </li>
-      <li>
-        <span class="event-details-list__label"><%= t("views.events.gathering.format") %></span>
-        <span class="event-details-list__value"><%= event.format_pill_label %></span>
-      </li>
-      <% if host.present? %>
-        <li>
-          <span class="event-details-list__label"><%= t("views.events.gathering.host") %></span>
-          <span class="event-details-list__value">
-            <% if host_path.present? %>
-              <a href="<%= host_path %>" class="c-link c-link--branded fw-medium"><%= host.name %></a>
-            <% else %>
-              <%= host.name %>
-            <% end %>
-          </span>
-        </li>
-      <% end %>
-    </ul>
-
-    <% if external_url.present? %>
-      <div class="mt-4 pt-4 border-t">
-        <a href="<%= external_url %>" target="_blank" rel="noopener noreferrer" class="crayons-btn crayons-btn--outlined w-100 text-center justify-center">
-          <%= external_cta_label %>
-        </a>
-      </div>
     <% end %>
-  </div>
+    <% if event_location_label(event).present? %>
+      <li>
+        <%= crayons_icon_tag("location", width: 18, height: 18, aria_hidden: true) %>
+        <span class="event-details-list__label"><%= t("views.events.gathering.location") %></span>
+        <span class="event-details-list__value"><%= event_location_label(event) %></span>
+      </li>
+    <% end %>
+    <li>
+      <%= crayons_icon_tag("stack-line", width: 18, height: 18, aria_hidden: true) %>
+      <span class="event-details-list__label"><%= t("views.events.gathering.format") %></span>
+      <span class="event-details-list__value"><%= event_format_label(event) %></span>
+    </li>
+    <% if host.present? %>
+      <li>
+        <%= crayons_icon_tag("user-line", width: 18, height: 18, aria_hidden: true) %>
+        <span class="event-details-list__label"><%= t("views.events.gathering.host") %></span>
+        <span class="event-details-list__value"><%= link_to host.name, event_host_path(event) %></span>
+      </li>
+    <% end %>
+  </ul>
+  <% if !stream && event.end_time > now %>
+    <a href="<%= event_google_calendar_url(event) %>" target="_blank" rel="noopener noreferrer"
+       class="crayons-btn crayons-btn--secondary w-100 justify-center mt-4">
+      <%= t("views.events.stream.add_to_calendar") %>
+      <%= crayons_icon_tag("external-link", width: 16, height: 16, aria_hidden: true) %>
+    </a>
+  <% end %>
 </div>

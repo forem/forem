@@ -1,58 +1,7 @@
-<style>
-  #org-page-editor-root .crayons-article-form__content {
-    border: 1px solid var(--base-20);
-    border-radius: var(--radius);
-    min-height: 480px;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  #org-page-editor-root .crayons-article-form__header {
-    border-bottom: 1px solid var(--base-20);
-    padding: var(--su-1) var(--su-2);
-    background: var(--card-bg);
-    border-radius: var(--radius) var(--radius) 0 0;
-  }
-  #org-page-editor-root .crayons-article-form__header--fixed {
-    z-index: 100;
-    border-radius: 0;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  }
-  #org-page-editor-root .crayons-article-form__header--placeholder {
-    height: 44px;
-  }
-  #org-page-editor-root .crayons-tabs {
-    margin-left: 0;
-  }
-  #org-page-editor-root .crayons-tabs__list {
-    width: auto;
-  }
-  #org-page-editor-root .crayons-tabs__list li {
-    width: auto;
-  }
-  #org-page-editor-root .crayons-tabs__item {
-    width: auto;
-    white-space: nowrap;
-  }
-  #org-page-editor-root .crayons-article-form__body {
-    flex: 1;
-  }
-  #org-page-editor-root #org_page_markdown {
-    min-height: 400px;
-  }
-  #org-page-editor-root .crayons-article__body .crayons-textfield {
-    min-height: 0;
-    font-size: var(--fs-base);
-  }
-  #org-page-editor-root .ltag-quote {
-    min-width: 0;
-  }
-</style>
-
 <% current_suffix = @page.slug&.delete_prefix("#{@event.page_slug_prefix}/") %>
 <% is_showcase = @page.event_showcase? || params[:kind] == "showcase" %>
 
-<%= form_for @page, url: url, method: method, html: { class: "grid gap-6" } do |f| %>
+<%= form_for @page, url: url, method: method, html: { class: "admin-event-form" } do |f| %>
   <% if is_new && is_showcase %>
     <%= hidden_field_tag :kind, "showcase" %>
   <% end %>
@@ -64,20 +13,20 @@
     </div>
   <% end %>
 
-  <div class="crayons-card crayons-card--content-rows p-6">
+  <div class="admin-events-panel admin-event-section admin-event-page-editor">
     <h2><%= is_new ? t("views.organization_settings.pages.create_heading") : t("views.organization_settings.pages.edit_heading") %></h2>
 
     <div class="crayons-field">
       <%= f.label :title, t("views.organization_settings.pages.title"), class: "crayons-field__label" %>
-      <%= f.text_field :title, class: "crayons-textfield", required: true, placeholder: "e.g. Schedule" %>
+      <%= f.text_field :title, class: "crayons-textfield", required: true, placeholder: t("views.admin.events.schedule") %>
     </div>
 
     <% if is_showcase %>
       <div class="crayons-field">
-        <label class="crayons-field__label"><%= t("views.organization_settings.pages.slug") %></label>
+        <label for="showcase-slug" class="crayons-field__label"><%= t("views.organization_settings.pages.slug") %></label>
         <div class="flex items-center flex-wrap gap-2">
           <span class="fs-s color-base-60">/events/<%= @event.event_name_slug %>/<%= @event.event_variation_slug %>/</span>
-          <input type="text" class="crayons-textfield flex-1" value="<%= Page::SHOWCASE_SLUG_SUFFIX %>" disabled />
+          <input id="showcase-slug" autocomplete="off" type="text" class="crayons-textfield flex-1" value="<%= Page::SHOWCASE_SLUG_SUFFIX %>" disabled />
         </div>
         <p class="crayons-field__description"><%= t("views.admin.event_pages.showcase_slug_help") %></p>
       </div>
@@ -86,7 +35,7 @@
         <%= label_tag "page[slug_suffix]", t("views.organization_settings.pages.slug"), class: "crayons-field__label" %>
         <div class="flex items-center flex-wrap gap-2">
           <span class="fs-s color-base-60">/events/<%= @event.event_name_slug %>/<%= @event.event_variation_slug %>/p/</span>
-          <%= text_field_tag "page[slug_suffix]", current_suffix, class: "crayons-textfield flex-1", required: true, pattern: "[a-z0-9\\-]+", placeholder: "e.g. schedule" %>
+          <%= text_field_tag "page[slug_suffix]", current_suffix, autocomplete: "off", class: "crayons-textfield flex-1", required: true, pattern: "[a-z0-9\\-]+", placeholder: "schedule" %>
         </div>
         <p class="crayons-field__description"><%= t("views.organization_settings.pages.slug_help") %></p>
       </div>
@@ -108,7 +57,7 @@
     <% end %>
 
     <div class="crayons-field">
-      <%= f.label :body_markdown, t("views.organization_settings.pages.content_label"), class: "crayons-field__label" %>
+      <%= f.label :body_markdown, t("views.organization_settings.pages.content_label"), for: "org_page_markdown", class: "crayons-field__label" %>
 
       <div id="org-page-editor-root"
            data-default-value="<%= @page.body_markdown %>"
@@ -117,7 +66,7 @@
            data-placeholder="<%= t("views.admin.event_pages.markdown_placeholder") %>">
         <div class="crayons-article-form__content">
           <div class="crayons-article-form__header">
-            <nav class="crayons-article-form__tabs crayons-tabs ml-auto" aria-label="View post modes">
+            <nav class="crayons-article-form__tabs crayons-tabs ml-auto" aria-label="<%= t("views.organization_settings.pages.content_label") %>">
               <ul class="crayons-tabs__list">
                 <li>
                   <button data-text="<%= t("views.organization_settings.pages.edit") %>" class="crayons-tabs__item crayons-tabs__item--current" type="button" aria-current="page"><%= t("views.organization_settings.pages.edit") %></button>
@@ -137,10 +86,11 @@
       </div>
     </div>
 
-    <div class="flex gap-2 mt-4">
-      <button type="submit" class="crayons-btn"><%= t("views.organization_settings.page.save") %></button>
-      <%= link_to t("views.organization_settings.pages.cancel"), admin_event_pages_path(@event), class: "crayons-btn crayons-btn--secondary" %>
-    </div>
+  </div>
+
+  <div class="admin-event-form-footer">
+    <%= link_to t("views.organization_settings.pages.cancel"), admin_event_pages_path(@event), class: "c-btn" %>
+    <button type="submit" class="c-btn c-btn--primary"><%= t("views.organization_settings.page.save") %></button>
   </div>
 <% end %>
 

@@ -1,0 +1,46 @@
+<%= stylesheet_link_tag "events_page" %>
+<main id="main-content" class="crayons-layout crayons-layout--2-cols events-directory">
+  <%= render "events/directory_header", active: active %>
+  <div class="crayons-layout__content events-results">
+    <% if @past_page.to_i > 1 %>
+      <%= link_to canonical_path, class: "events-return" do %>
+        <%= crayons_icon_tag("chevron-left", width: 18, height: 18, aria_hidden: true) %>
+        <%= t("events.back_to_upcoming") %>
+      <% end %>
+    <% elsif @events.any? %>
+      <% now = Time.current
+         live, upcoming = @events.partition { |event| event.live?(now) || @sub_event_summaries.dig(event.id, :live_count).to_i.positive? } %>
+      <% if live.any? %>
+        <%= render "events/event_list", events: live, id: "live", heading: t("views.events.directory.live") %>
+      <% end %>
+      <% if upcoming.any? %>
+        <% heading = @event_type ? t("views.events.landings.#{@event_type}.upcoming_heading") : t("views.events.directory.upcoming") %>
+        <%= render "events/event_list", events: upcoming, id: "upcoming", heading: heading %>
+      <% end %>
+    <% else %>
+      <div class="events-empty events-panel">
+        <%= crayons_icon_tag("calendar", width: 36, height: 36, aria_hidden: true) %>
+        <p><%= @event_type ? t("views.events.landings.#{@event_type}.no_upcoming") : t("views.events.no_events") %></p>
+        <% if active %>
+          <%= link_to t("views.events.directory.clear"), events_path, class: "crayons-btn crayons-btn--secondary" %>
+        <% end %>
+      </div>
+    <% end %>
+
+    <% if @past_events.present? %>
+      <%= render "events/event_list", events: @past_events, id: "past", heading: t("views.events.landings.#{@event_type}.past_heading") %>
+      <% if @past_total_pages > 1 %>
+        <nav class="events-pagination" aria-label="<%= t("events.pagination") %>">
+          <% if @past_page > 1 %>
+            <% previous_path = @past_page == 2 ? canonical_path : "#{canonical_path}?page=#{@past_page - 1}" %>
+            <%= link_to t("events.previous"), previous_path, rel: "prev", class: "crayons-btn crayons-btn--secondary" %>
+          <% end %>
+          <span aria-current="page"><%= t("events.page_of", page: @past_page, pages: @past_total_pages, total: @past_events_total) %></span>
+          <% if @past_page < @past_total_pages %>
+            <%= link_to t("events.next"), "#{canonical_path}?page=#{@past_page + 1}", rel: "next", class: "crayons-btn crayons-btn--secondary" %>
+          <% end %>
+        </nav>
+      <% end %>
+    <% end %>
+  </div>
+</main>

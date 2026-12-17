@@ -1,0 +1,14 @@
+@import 'config/import';
+@import 'components/event_ui';
+
+// This link lives in #page-content and travels with InstantClick navigation.
+@import 'views/events_directory';
+@import 'views/calendar';
+@import 'views/events';
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.events-directory, .event-show-layout, .event-top-nav) * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
