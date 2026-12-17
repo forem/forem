@@ -76,7 +76,9 @@ module Billboards
     end
 
     def cards_for(ids)
-      Organization.where(id: ids).map { |organization| Organizations::RelatedCard.new(organization) }
+      Organization.where(id: ids, related_cards_hidden: false).map do |organization|
+        Organizations::RelatedCard.new(organization)
+      end
     end
 
     def featured_card(cards)

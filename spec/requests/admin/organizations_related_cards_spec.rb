@@ -76,6 +76,30 @@ RSpec.describe "/admin/content_manager/organizations related cards" do
     end.not_to change(Note, :count)
   end
 
+  it "hides an organization whose saved profile no longer passes validation", :aggregate_failures do
+    long_url = "https://example.com/#{'a' * 200}"
+    organization.update_column(:verification_url, long_url)
+    allow(Organizations::BustCacheWorker).to receive(:perform_async)
+
+    patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: "true" }
+
+    expect(organization.reload).to have_attributes(related_cards_hidden: true, verification_url: long_url)
+    expect(Note.where(noteable: organization).count).to eq(1)
+    expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
+  end
+
+  it "records one transition when two hides loaded the organization before either saved" do
+    stale = [Organization.find(organization.id), Organization.find(organization.id)]
+    allow(Organization).to receive(:find).and_call_original
+    allow(Organization).to receive(:find).with(organization.id.to_s).and_return(*stale)
+
+    2.times do
+      patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: "true" }
+    end
+
+    expect(Note.where(noteable: organization).count).to eq(1)
+  end
+
   context "with the moderator audit log on" do
     before { Audit::Subscribe.listen(:moderator) }
     after { Audit::Subscribe.forget(:moderator) }

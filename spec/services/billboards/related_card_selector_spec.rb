@@ -119,6 +119,47 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select(for_article: article.reload)).to have_attributes(organization: organization, featured?: false)
   end
 
+  it "leaves out a referenced organization hidden after its id was read" do
+    reference(organization)
+    selector = described_class.new(article: article.decorate)
+    selector.__send__(:referenced_organization_ids)
+    organization.update!(related_cards_hidden: true)
+
+    expect(selector.call).to be_nil
+  end
+
+  context "when the Pro flag also follows a rule beyond single organizations" do
+    let(:pro_ids) { [] }
+
+    before do
+      ids = pro_ids
+      Flipper.register(:related_card_test_pro) { |actor| ids.include?(actor.flipper_id) }
+      FeatureFlag.add(:org_readme)
+      Flipper.enable_group(:org_readme, :related_card_test_pro)
+      stub_const("Organizations::RelatedCard::FEATURED_SAMPLE_SIZE", 1)
+    end
+
+    after { Flipper.unregister_groups }
+
+    it "keeps an organization enabled on its own even when the sample misses it" do
+      stub_const("Organizations::RelatedCard::FEATURED_SAMPLE_BATCHES", 1)
+      create_list(:organization, 3, related_tag_names: ["javascript"])
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[other_organization])
+      other_organization.update!(related_tag_names: ["javascript"])
+
+      expect(select).to have_attributes(organization: other_organization, featured?: true)
+    end
+
+    it "looks past the first batch for a standard organization next to authors who opt out of sponsors" do
+      pros = create_list(:organization, 2, related_tag_names: ["javascript"])
+      pro_ids.concat(pros.map(&:id))
+      organization.update!(related_tag_names: ["javascript"])
+      article.user.setting.update!(permit_adjacent_sponsors: false)
+
+      expect(select(for_article: article.reload)).to have_attributes(organization: organization, featured?: false)
+    end
+  end
+
   it "ignores billboards in other placement areas" do
     reference(organization)
     create(:billboard, placement_area: "post_sidebar", organization: organization, approved: true, published: true)

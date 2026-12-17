@@ -271,12 +271,15 @@ module Admin
       attributes
     end
 
-    # Saves the change, its note and its audit entry together, so a failed note or audit insert
-    # undoes the change.
+    # Saves the change, its note and its audit entry together on the locked, reread row, so a failed
+    # note or audit insert undoes the change and overlapping requests record a transition once. A
+    # visibility-only change skips validation: a takedown must not fail on an unrelated invalid
+    # field of the organization's profile.
     def save_related_cards(org, attributes)
-      Organization.transaction do
+      org.with_lock do
         org.assign_attributes(attributes)
-        raise ActiveRecord::Rollback unless org.save
+        saved = attributes.key?(:related_tag_names) ? org.save : org.save(validate: false)
+        raise ActiveRecord::Rollback unless saved
 
         changes = org.saved_changes.slice("related_tag_names", "related_cards_hidden")
         log_related_cards_change(org, changes) if changes.any?

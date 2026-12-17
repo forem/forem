@@ -242,6 +242,18 @@ RSpec.describe "/admin/content_manager/tags" do
       expect(article2.reload.cached_tag_list).to eq "rails, webdev"
     end
 
+    it "moves organizations' related tags to the preferred name when a tag becomes an alias" do
+      create(:tag, name: "rails")
+      alias_tag = create(:tag, name: "ror")
+      organization = create(:organization, related_tag_names: %w[ror rails webdev])
+
+      sidekiq_perform_enqueued_jobs do
+        put admin_tag_path(alias_tag), params: { tag: { alias_for: "rails" } }
+      end
+
+      expect(organization.reload.related_tag_names).to eq(%w[rails webdev])
+    end
+
     it "disallows updates to name" do
       expect { put_resource }.not_to change { tag.reload.name }
     end

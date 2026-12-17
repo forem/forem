@@ -126,6 +126,22 @@ class Organization < ApplicationRecord
   alias_attribute :old_old_username, :old_old_slug
   alias_attribute :website_url, :url
 
+  # Rewrites a tag that just became an alias to its preferred name in every organization's related
+  # tags, the way Tags::AliasRetagWorker retags posts. Each row is locked and reread, so a
+  # concurrent edit is kept, and saved without validation so an unrelated invalid field can't
+  # strand the old name.
+  def self.replace_related_tag(name, preferred_name)
+    where("related_tag_names && ARRAY[?]::varchar[]", [name]).find_each do |organization|
+      organization.with_lock do
+        next unless organization.related_tag_names.include?(name)
+
+        names = organization.related_tag_names.map { |tag| tag == name ? preferred_name : tag }
+        organization.related_tag_names = names.uniq
+        organization.save!(validate: false)
+      end
+    end
+  end
+
   def self.simple_name_match(query)
     scope = order(:name)
     query&.strip!
