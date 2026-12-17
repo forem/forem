@@ -1,0 +1,159 @@
+<% uploaded_banner_url = @event.banner_image.present? ? safe_event_url(@event.banner_image.banner.url || @event.banner_image.url) : nil
+   external_banner_url = safe_event_url(@event.data&.dig("banner_image_url") || @event.data&.dig(:banner_image_url))
+   social_preview_url = @event.cover_image.present? ? safe_event_url(@event.cover_image.url) : nil %>
+<section id="event-overview" class="admin-event-overview">
+  <div class="admin-event-show-grid">
+    <div class="admin-events-panel admin-event-section">
+      <h2><%= t("views.admin.events.basics") %></h2>
+      <dl class="admin-event-values">
+        <div>
+          <dt><%= t("views.admin.events.event_name_slug") %></dt>
+          <dd><code><%= @event.event_name_slug %></code></dd>
+        </div>
+        <div>
+          <dt><%= t("views.admin.events.event_variation_slug") %></dt>
+          <dd><code><%= @event.event_variation_slug %></code></dd>
+        </div>
+        <% if @event.organization.present? %>
+          <div>
+            <dt><%= t("views.admin.events.host") %></dt>
+            <dd><%= @event.organization.name %> (<code>/<%= @event.organization.slug %></code>)</dd>
+          </div>
+        <% end %>
+        <div>
+          <dt><%= t("views.admin.events.tags") %></dt>
+          <dd><%= @event.tag_list.join(", ").presence || t("views.admin.events.show.not_configured") %></dd>
+        </div>
+        <div>
+          <dt><%= t("views.admin.events.form.brand_accent_color") %></dt>
+          <dd>
+            <span class="admin-event-color-dot" style="background-color: <%= @event.background_hex_color %>;" aria-hidden="true"></span>
+            <code><%= @event.background_hex_color %></code>
+            <%= t(@event.bg_color_hex.present? ? "views.admin.events.custom" : "views.admin.events.automatic") %>
+          </dd>
+        </div>
+        <div>
+          <dt><%= t("views.admin.events.show.sidebar_elevation") %></dt>
+          <dd>
+            <% if @event.priority_elevation? %>
+              <%= t("views.admin.events.show.priority_elevated") %>
+            <% elsif @event.elevated? %>
+              <%= t("views.admin.events.show.elevated") %>
+            <% else %>
+              <%= t("views.admin.events.show.disabled") %>
+            <% end %>
+          </dd>
+        </div>
+        <div>
+          <dt><%= t("views.admin.events.show.allow_articles") %></dt>
+          <dd>
+            <%= t(@event.allow_articles? ? "views.admin.events.show.enabled" : "views.admin.events.show.disabled") %>
+            <span class="fs-xs">(<%= t("views.admin.events.show.tagged_articles_count", count: @tagged_articles_count) %>)</span>
+          </dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="admin-events-panel admin-event-section">
+      <h2><%= t("views.admin.events.timing") %></h2>
+      <dl class="admin-event-values">
+        <% [["starts", @event.start_time], ["ends", @event.end_time]].each do |key, time| %>
+          <div>
+            <dt><%= t("views.admin.events.#{key}") %></dt>
+            <dd data-controller="event-time" lang="<%= I18n.locale %>">
+              <time data-event-time-target="source" datetime="<%= time.iso8601 %>">
+                <%= l(time.utc, format: "%b %-d, %Y · %H:%M UTC") %>
+              </time>
+              <span class="admin-event-local-time" data-event-time-target="local"></span>
+            </dd>
+          </div>
+        <% end %>
+        <div>
+          <dt><%= t("views.admin.events.form.time_zone") %></dt>
+          <dd><%= @event.time_zone.tzinfo.name %></dd>
+        </div>
+        <div>
+          <dt><%= t("views.admin.events.broadcast") %></dt>
+          <dd><%= t("views.admin.events.fields.#{@event.broadcast_config}") %></dd>
+        </div>
+        <% if @event.manual_broadcast_end? %>
+          <div>
+            <dt><%= t("views.admin.events.manual_end") %></dt>
+            <dd>
+              <% if @event.broadcast_ended_at.present? %>
+                <%= t("views.admin.events.closed") %> (<%= @event.broadcast_ended_at.to_fs(:short) %>)
+              <% else %>
+                <%= t("views.admin.events.waiting") %>
+              <% end %>
+            </dd>
+          </div>
+        <% end %>
+      </dl>
+    </div>
+  </div>
+
+  <div class="admin-events-panel admin-event-section">
+    <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+      <h2 class="m-0"><%= t("views.admin.events.show.media_heading") %></h2>
+      <%= link_to t("views.admin.events.show.edit_media"), edit_admin_event_path(@event, anchor: "branding"), class: "c-btn c-btn--secondary c-btn--sm" %>
+    </div>
+    <div class="admin-event-media-grid">
+      <div class="admin-event-media-box">
+        <div class="admin-event-media-box__header">
+          <strong class="fs-s"><%= t("views.admin.events.show.banner_image") %></strong>
+          <span class="admin-event-media-box__ratio-badge">1600×320 · 5:1</span>
+        </div>
+        <div class="admin-event-media-box__preview admin-event-media-box__preview--banner">
+          <% if uploaded_banner_url.present? %>
+            <img src="<%= uploaded_banner_url %>" alt="<%= t("views.admin.events.form.banner_image_preview_alt") %>" />
+          <% elsif external_banner_url.present? %>
+            <span class="admin-event-media-box__placeholder">
+              <%= t("views.admin.events.form.external_banner_configured") %>
+              <%= link_to external_banner_url, external_banner_url, target: "_blank", rel: "noopener noreferrer", class: "c-link" %>
+            </span>
+          <% else %>
+            <span class="admin-event-media-box__placeholder"><%= t("views.admin.events.show.not_configured") %></span>
+          <% end %>
+        </div>
+      </div>
+
+      <div class="admin-event-media-box">
+        <div class="admin-event-media-box__header">
+          <strong class="fs-s"><%= t("views.admin.events.show.social_image") %></strong>
+          <span class="admin-event-media-box__ratio-badge">1200×630 · 1.91:1</span>
+        </div>
+        <div class="admin-event-media-box__preview admin-event-media-box__preview--social">
+          <% if social_preview_url.present? %>
+            <img src="<%= social_preview_url %>" alt="<%= t("views.admin.events.form.social_image_preview_alt") %>" />
+          <% else %>
+            <span class="admin-event-media-box__placeholder"><%= t("views.admin.events.show.using_site_default_social") %></span>
+          <% end %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="admin-events-panel admin-event-disclosures">
+    <details>
+      <summary><%= t("views.admin.events.stream_data") %></summary>
+      <dl class="admin-event-values">
+        <div>
+          <dt><%= t("views.admin.events.stream_url") %></dt>
+          <dd><%= @event.primary_stream_url.presence || t("views.admin.events.show.not_configured") %></dd>
+        </div>
+        <% @event.data&.each do |key, value| %>
+          <% next if value.blank? %>
+          <div><dt><%= key %></dt><dd><%= value %></dd></div>
+        <% end %>
+      </dl>
+    </details>
+    <details>
+      <summary><%= t("views.admin.events.full_details") %></summary>
+      <% if @event.full_details.present? %>
+        <pre><%= @event.full_details %></pre>
+      <% else %>
+        <p><%= t("views.admin.events.no_details") %></p>
+      <% end %>
+    </details>
+  </div>
+</section>

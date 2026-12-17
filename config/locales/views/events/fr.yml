@@ -2,7 +2,33 @@
 fr:
   views:
     events:
+      interest:
+        join: Ça m’intéresse
+        joined: Intérêt confirmé
+        cancel: Voulez-vous retirer votre marque d’intérêt pour cet événement ?
+      worldwide: Partout dans le monde
+      digital: En ligne
       challenge:
+        status: "Statut du défi :"
+        join: Participer au défi
+        joined: Inscription confirmée
+        cancel: Voulez-vous annuler votre participation ?
+        join_heading: Participez au défi
+        reminders: Inscrivez-vous pour recevoir des rappels et des nouvelles du défi.
+        prompt: Sujet du défi
+        criteria: Critères d’évaluation
+        template: Utiliser le modèle de participation
+        how_to_participate: Comment participer
+        faq_markdown: Questions fréquentes
+        rules_markdown: Règlement
+        key_dates: Dates clés
+        start: Début du défi
+        due: Date limite de participation
+        winners: Annonce des résultats
+        badges: Badges à gagner
+        more: En savoir plus
+        discuss: Posez vos questions et partagez vos idées sur la publication de lancement.
+        launch: Voir la publication de lancement
         upcoming: À VENIR
         starts_on: "Commence le %{date}"
       meta:
@@ -12,8 +38,23 @@ fr:
       no_events: Aucun événement à venir n'est programmé pour le moment. Revenez bientôt !
       nav:
         all_events: Tous les événements
-        meetups: Meetups
-        conferences: Conférences
+        meetup: Meetups
+        conference: Conférences
+        live_stream: Diffusions en direct
+        challenge: Défis
+        takeover: Cartes blanches
+        other: Autres événements
+        by_type: Type d’événement
+        by_date: Par date
+        this_weekend: Ce week-end
+        next_week: 7 prochains jours
+        view: Affichage des événements
+        list: Liste
+      directory:
+        live: En direct
+        upcoming: Événements à venir
+        clear: Voir tous les événements
+        breadcrumbs: Fil d’Ariane
       landings:
         meetup:
           meta:

@@ -1,12 +1,4 @@
 <div class="admin-events-page">
-  <div class="admin-events-header">
-    <div>
-      <div class="fs-xs color-base-60 mb-1">
-        <%= link_to "← #{t("views.admin.events.form.back_to_events")}", admin_events_path, class: "c-link" %>
-      </div>
-      <h1 class="crayons-title m-0">New Event</h1>
-    </div>
-  </div>
-
+  <%= render "header", title: t("views.admin.events.new"), back_path: admin_events_path, back_label: t("views.admin.events.form.back_to_events") %>
   <%= render "form", event: @event %>
 </div>

@@ -5,6 +5,7 @@ en:
       meta:
         title: Calendar
       heading: Calendar
+      day_heading: "%A, %B %-d"
       range:
         from: From
         to: To
@@ -20,7 +21,8 @@ en:
         - Th
         - Fr
         - Sa
-      hint: Click a start day, then an end day to set a range.
+      hint: Select a day, drag across days, or enter a date range.
+      full_month: View full month
       legend:
         selected: Selected
         today: Today

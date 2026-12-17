@@ -9,7 +9,7 @@ RSpec.describe "Challenge event key dates" do
 
   def key_dates
     get event_path(event.event_name_slug, event.event_variation_slug)
-    Nokogiri::HTML(response.body).xpath("//h3[text()='Key Dates']/following-sibling::ul/li").map do |item|
+    Nokogiri::HTML(response.body).xpath("//h2[text()='Key Dates']/following-sibling::ul/li").map do |item|
       item.css("div").map { |div| div.text.strip }
     end
   end

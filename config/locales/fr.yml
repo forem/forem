@@ -152,6 +152,20 @@ fr:
     - jeudi
     - vendredi
     - samedi
+    month_names:
+    -
+    - janvier
+    - février
+    - mars
+    - avril
+    - mai
+    - juin
+    - juillet
+    - août
+    - septembre
+    - octobre
+    - novembre
+    - décembre
     abbr_month_names:
     -
     - janv

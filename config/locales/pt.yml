@@ -152,6 +152,20 @@ pt:
     - quinta-feira
     - sexta-feira
     - sábado
+    month_names:
+    -
+    - janeiro
+    - fevereiro
+    - março
+    - abril
+    - maio
+    - junho
+    - julho
+    - agosto
+    - setembro
+    - outubro
+    - novembro
+    - dezembro
     abbr_month_names:
     -
     - jan
