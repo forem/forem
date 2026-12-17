@@ -217,6 +217,8 @@ class Article < ApplicationRecord
   has_many :article_notices, inverse_of: :article, dependent: :delete_all
 
   has_many :mentions, as: :mentionable, inverse_of: :mentionable, dependent: :delete_all
+  has_many :organization_references, class_name: "ArticleOrganizationReference", inverse_of: :article,
+                                     dependent: :delete_all
   has_many :co_author_invitations, dependent: :destroy
   has_many :comments, as: :commentable, inverse_of: :commentable, dependent: :nullify
   has_many :context_notifications, as: :context, inverse_of: :context, dependent: :delete_all
@@ -417,6 +419,8 @@ class Article < ApplicationRecord
                on: %i[create update]
 
   after_commit :update_dependent_embeds_if_needed, on: %i[create update destroy]
+
+  after_commit :sync_organization_references, on: %i[create update]
 
   after_update_commit :regenerate_summary_if_content_changed
 
@@ -2309,6 +2313,13 @@ class Article < ApplicationRecord
     return unless saved_change_to_attribute?(:processed_html) || saved_change_to_attribute?(:main_image)
 
     ::Articles::EnrichImageAttributesWorker.perform_async(id)
+  end
+
+  def sync_organization_references
+    return unless saved_change_to_body_markdown? || saved_change_to_published? ||
+      saved_change_to_organization_id?
+
+    ::Articles::SyncOrganizationReferencesWorker.perform_async(id)
   end
 
   def detect_code_block_languages

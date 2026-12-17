@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_15_160100) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -152,6 +152,16 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_15_160100) do
     t.index ["article_id", "placement"], name: "index_article_notices_on_article_id_and_placement"
     t.index ["owner_type", "owner_id"], name: "index_article_notices_on_owner"
     t.check_constraint "owner_type IS NULL AND owner_id IS NULL OR (owner_type::text = ANY (ARRAY['Organization'::character varying, 'User'::character varying]::text[])) AND owner_id IS NOT NULL", name: "check_article_notices_owner_consistency"
+  end
+
+  create_table "article_organization_references", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.datetime "created_at", null: false
+    t.bigint "organization_id", null: false
+    t.integer "source", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "organization_id", "source"], name: "index_article_org_refs_on_article_org_and_source", unique: true
+    t.index ["organization_id"], name: "index_article_organization_references_on_organization_id"
   end
 
   create_table "articles", force: :cascade do |t|
@@ -2395,6 +2405,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_15_160100) do
   add_foreign_key "api_secrets", "users", on_delete: :cascade
   add_foreign_key "article_activities", "articles"
   add_foreign_key "article_notices", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "organizations", on_delete: :cascade
   add_foreign_key "articles", "collections", on_delete: :nullify
   add_foreign_key "articles", "events", on_delete: :nullify
   add_foreign_key "articles", "organizations", on_delete: :nullify
