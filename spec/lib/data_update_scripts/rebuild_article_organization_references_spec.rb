@@ -9,4 +9,19 @@ RSpec.describe DataUpdateScripts::RebuildArticleOrganizationReferences do
       described_class.new.run
     end
   end
+
+  it "also resyncs older indexed articles once each, across batch boundaries" do
+    stub_const("#{described_class}::BATCH_SIZE", 1)
+    articles = create_list(:published_article, 2, :past, past_published_at: 2.years.ago)
+    organization = create(:organization)
+    articles.product(%w[link mention]).each do |article, source|
+      article.organization_references.create!(organization: organization, source: source)
+    end
+    worker = Articles::SyncOrganizationReferencesWorker
+    worker.clear
+
+    described_class.new.run
+
+    expect(worker.jobs.pluck("args")).to match_array(articles.map { |article| [article.id] })
+  end
 end

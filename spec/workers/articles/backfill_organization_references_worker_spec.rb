@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Articles::BackfillOrganizationReferencesWorker, type: :worker do
-  let(:organization) { create(:organization, articles_count: 1) }
+  let(:organization) { create(:organization, verified: true) }
 
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 
