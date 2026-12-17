@@ -6,6 +6,10 @@ module Billboards
   #
   # Paid (external) cards win over Event cards, which win over standard organization cards;
   # ties are broken at random.
+  #
+  # The selector doesn't evaluate viewer targeting (audience segments, roles, geolocation,
+  # cookie consent, browser context, pages, survey exclusions or billboard tags), so a card that
+  # sets any of these is never served here rather than served to the wrong viewer.
   class RelatedCardSelector
     FEATURE_FLAG = :post_sidebar_related
     RANK_SQL = Arel.sql(
@@ -42,6 +46,7 @@ module Billboards
       scope = scope.where(event_id: nil, organization_id: organization_ids).or(scope.where(event_id: event_ids))
       scope = scope.where(display_to: @user_signed_in ? %w[all logged_in] : %w[all logged_out])
       scope = scope.where.not(type_of: :external) unless @article.permit_adjacent_sponsors?
+      scope = untargeted(scope)
       scope = included_subforem(scope)
       scope.order(RANK_SQL, Arel.sql("RANDOM()")).first
     end
@@ -57,6 +62,14 @@ module Billboards
       return [] if tags.empty?
 
       Event.published.where("end_time > ?", @now).where("tags_array && ARRAY[?]::text[]", tags).ids
+    end
+
+    def untargeted(scope)
+      scope.where(audience_segment_id: nil, page_id: nil, requires_cookies: false, exclude_survey_completions: false,
+                  browser_context: :all_browsers, cached_tag_list: [nil, ""])
+        .where("cardinality(display_ads.target_role_names) = 0 AND cardinality(display_ads.exclude_role_names) = 0")
+        .where("cardinality(display_ads.target_geolocations) = 0")
+        .where("NOT (? = ANY(display_ads.exclude_article_ids))", @article.id)
     end
 
     def included_subforem(scope)

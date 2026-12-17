@@ -55,6 +55,27 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select).to be_nil
   end
 
+  it "never serves a card that sets viewer targeting the selector doesn't evaluate" do
+    reference(organization)
+    segment = AudienceSegment.create!(type_of: :manual)
+    related_card(organization: organization, audience_segment: segment)
+    related_card(organization: organization, requires_cookies: true)
+    related_card(organization: organization, target_role_names: ["admin"])
+    related_card(organization: organization, exclude_role_names: ["trusted"])
+    related_card(organization: organization, browser_context: :mobile_in_app)
+    related_card(organization: organization, exclude_article_ids: [article.id])
+
+    expect(select(user_signed_in: true)).to be_nil
+  end
+
+  it "still serves an untargeted card next to targeted ones" do
+    reference(organization)
+    related_card(organization: organization, requires_cookies: true)
+    billboard = related_card(organization: organization)
+
+    expect(select(user_signed_in: true)).to eq(billboard)
+  end
+
   it "returns the card of an upcoming Event that shares a tag with the article" do
     event = create(:event, published: true, tags_array: ["sentrychallenge"],
                            start_time: 1.day.ago, end_time: 1.day.from_now)
