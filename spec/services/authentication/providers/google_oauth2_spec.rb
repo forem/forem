@@ -4,7 +4,7 @@ RSpec.describe Authentication::Providers::GoogleOauth2, type: :service do
   let(:name) { "Ada Lovelace" }
   let(:email) { "ada.lovelace@example.com" }
   let(:auth_payload) do
-    OmniAuth::AuthHash.new({
+    OmniAuth::AuthHash.new(
       provider: "google_oauth2",
       uid: "123456789",
       info: {
@@ -14,8 +14,8 @@ RSpec.describe Authentication::Providers::GoogleOauth2, type: :service do
       },
       extra: {
         raw_info: {}
-      }
-    })
+      },
+    )
   end
   let(:provider) { described_class.new(auth_payload) }
 
@@ -51,10 +51,12 @@ RSpec.describe Authentication::Providers::GoogleOauth2, type: :service do
       let(:email) { "taro.yamada@example.com" }
 
       it "falls back to a random handle without leaking the email local-part" do
+        allow(Users::UsernameGenerator).to receive(:call).and_call_original
+
         user_data = provider.new_user_data
 
+        expect(Users::UsernameGenerator).to have_received(:call).with(%w[山田_太郎 山田太郎], skip_banished: true)
         expect(user_data[:username]).to match(/\A[a-z]{12}\z/)
-        expect(user_data[:username]).not_to include("taro")
       end
     end
   end

@@ -50,7 +50,7 @@ module Authentication
 
       def username_candidates
         name_stem = info.name.to_s.strip.gsub(/\s+/, "_")
-        [name_stem, name_stem.delete("_")].reject(&:blank?).uniq
+        [name_stem, name_stem.delete("_")].compact_blank.uniq
       end
 
       def cleanup_payload(auth_payload)

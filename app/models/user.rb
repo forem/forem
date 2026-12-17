@@ -909,7 +909,7 @@ class User < ApplicationRecord
   end
 
   def non_banished_username
-    candidates = ([username] + auth_provider_usernames).compact_blank.map(&:downcase).uniq
+    candidates = ([username&.downcase] + banished_provider_username_candidates).compact_blank.uniq
     errors.add(:username, I18n.t("models.user.has_been_banished")) if BanishedUser.exists?(username: candidates)
   end
 
@@ -1385,6 +1385,15 @@ class User < ApplicationRecord
       .with_indifferent_access
       .slice(*Authentication::Providers.username_fields)
       .values.compact || []
+  end
+
+  def banished_provider_username_candidates
+    return [] unless new_record?
+
+    auth_provider_usernames.flat_map do |name|
+      downcased = name.downcase
+      [downcased, downcased.gsub(/[^0-9a-z_]/, "")]
+    end
   end
 
   def generate_username

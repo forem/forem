@@ -29,14 +29,9 @@ module Users
 
     def normalized_usernames
       @normalized_usernames ||= filtered_usernames
-                                .map do |s|
-                                  s.downcase
-                                    .gsub(/[^0-9a-z_]/i, "")
-                                    .gsub(/_+/, "_")
-                                    .gsub(/\A_|_\z/, "")[0, User::USERNAME_MAX_LENGTH]
-                                end
-                                .select { |s| s.length >= 2 && s.match?(/[0-9a-z]/) }
-                                .uniq
+        .map { |raw_username| normalize_username(raw_username) }
+        .select { |s| s.length >= 2 && s.match?(/[0-9a-z]/) }
+        .uniq
     end
 
     def filtered_usernames
@@ -52,6 +47,14 @@ module Users
     end
 
     private
+
+    def normalize_username(raw_username)
+      raw_username.downcase
+        .gsub(/[^0-9a-z_]/i, "")
+        .squeeze("_")
+        .gsub(/\A_|_\z/, "")[0, User::USERNAME_MAX_LENGTH]
+        .chomp("_")
+    end
 
     def first_available_from(list)
       list.detect do |username|
@@ -75,7 +78,7 @@ module Users
       normalized_usernames.map do |stem|
         suffix = rand(100).to_s
         max_stem_length = User::USERNAME_MAX_LENGTH - suffix.length - 1
-        [stem[0, max_stem_length], suffix].join("_")
+        [stem[0, max_stem_length].chomp("_"), suffix].join("_")
       end
     end
   end

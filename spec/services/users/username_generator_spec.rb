@@ -35,6 +35,11 @@ RSpec.describe Users::UsernameGenerator, type: :service do
     expect(result_from([long_name]).length).to eq(User::USERNAME_MAX_LENGTH)
   end
 
+  it "trims a trailing underscore left by USERNAME_MAX_LENGTH truncation" do
+    boundary_name = "#{'a' * (User::USERNAME_MAX_LENGTH - 1)}_bar"
+    expect(result_from([boundary_name])).to eq("a" * (User::USERNAME_MAX_LENGTH - 1))
+  end
+
   it "keeps suffixed usernames within USERNAME_MAX_LENGTH on collision" do
     long_name = "a" * User::USERNAME_MAX_LENGTH
     detector = Object.new
@@ -46,8 +51,18 @@ RSpec.describe Users::UsernameGenerator, type: :service do
     expect(result.length).to be <= User::USERNAME_MAX_LENGTH
   end
 
+  it "avoids double underscores when suffix truncation lands on an underscore" do
+    boundary_stem = "#{'a' * (User::USERNAME_MAX_LENGTH - 4)}_bbb"
+    detector = Object.new
+    detector.define_singleton_method(:exists?) { |name| name == boundary_stem }
+    generator = described_class.new([boundary_stem], detector: detector)
+    allow(generator).to receive(:rand).with(100).and_return(42)
+
+    expect(generator.call).to eq("#{'a' * (User::USERNAME_MAX_LENGTH - 4)}_42")
+  end
+
   it "rejects underscore-only candidates from multi-word non-ASCII names" do
-    expect(result_from(["山田_太郎_花子", "___"])).to match(/\A[a-z]{12}\z/)
+    expect(result_from(%w[山田_太郎_花子 ___])).to match(/\A[a-z]{12}\z/)
   end
 
   it "skips banished usernames when skip_banished is true" do

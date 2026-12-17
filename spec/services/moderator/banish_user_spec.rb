@@ -52,6 +52,28 @@ RSpec.describe Moderator::BanishUser, type: :service do
     expect(BanishedUser.exists?(username: original_username)).to be true
   end
 
+  it "also records synthetic Google and Apple provider usernames without banishing bare Apple first names",
+     :aggregate_failures do
+    oauth_user = create(
+      :user,
+      username: "ada_lovelace",
+      google_oauth2_username: "Ada_Lovelace_a1b2c3d4e5f6",
+      apple_username: "ada_lovelace_f6e5d4c3b2a1",
+    )
+    bare_apple_user = create(:user, username: "grace_hopper", apple_username: "grace")
+
+    sidekiq_perform_enqueued_jobs do
+      described_class.call(user: oauth_user, admin: admin)
+      described_class.call(user: bare_apple_user, admin: admin)
+    end
+
+    expect(BanishedUser.exists?(username: "ada_lovelace")).to be(true)
+    expect(BanishedUser.exists?(username: "ada_lovelace_a1b2c3d4e5f6")).to be(true)
+    expect(BanishedUser.exists?(username: "ada_lovelace_f6e5d4c3b2a1")).to be(true)
+    expect(BanishedUser.exists?(username: "grace_hopper")).to be(true)
+    expect(BanishedUser.exists?(username: "grace")).to be(false)
+  end
+
   it "removes everything", :aggregate_failures do
     # should remove:
     #   articles, comments, podcasts, organizations, abuse_reports, and vomit reactions

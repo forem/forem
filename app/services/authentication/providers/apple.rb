@@ -83,7 +83,7 @@ module Authentication
 
       def username_candidates
         name_stem = [info.first_name, info.last_name].compact_blank.join("_")
-        [name_stem, name_stem.delete("_")].reject(&:blank?).uniq
+        [name_stem, name_stem.delete("_")].compact_blank.uniq
       end
 
       def cleanup_payload(auth_payload)
