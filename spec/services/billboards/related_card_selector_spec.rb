@@ -1,0 +1,165 @@
+require "rails_helper"
+
+RSpec.describe Billboards::RelatedCardSelector, type: :service do
+  let(:article) { create(:published_article, tag_list: "javascript, sentrychallenge") }
+  let(:organization) { create(:organization) }
+  let(:other_organization) { create(:organization) }
+
+  before { FeatureFlag.enable(described_class::FEATURE_FLAG) }
+
+  def related_card(**attributes)
+    create(:billboard, placement_area: Billboard::RELATED_PLACEMENT, approved: true, published: true,
+                       type_of: :in_house, **attributes)
+  end
+
+  def reference(org)
+    ArticleOrganizationReference.create!(article: article, organization: org, source: :mention)
+  end
+
+  def select(for_article: article)
+    described_class.call(article: for_article&.decorate)
+  end
+
+  it "returns nothing while the feature flag is off" do
+    FeatureFlag.disable(described_class::FEATURE_FLAG)
+    reference(organization)
+    related_card(organization: organization)
+
+    expect(select).to be_nil
+  end
+
+  it "returns nothing without an article" do
+    expect(select(for_article: nil)).to be_nil
+  end
+
+  it "returns the card of an organization the article references" do
+    reference(organization)
+    billboard = related_card(organization: organization)
+    related_card(organization: other_organization)
+
+    expect(select).to eq(billboard)
+  end
+
+  it "ignores billboards in other placement areas" do
+    reference(organization)
+    create(:billboard, placement_area: "post_sidebar", organization: organization, approved: true, published: true)
+
+    expect(select).to be_nil
+  end
+
+  it "ignores unapproved and expired cards" do
+    reference(organization)
+    related_card(organization: organization, approved: false)
+    related_card(organization: organization).update_column(:expires_at, 1.hour.ago)
+
+    expect(select).to be_nil
+  end
+
+  it "never serves a card that sets viewer targeting the selector doesn't evaluate" do
+    reference(organization)
+    segment = AudienceSegment.create!(type_of: :manual)
+    related_card(organization: organization, audience_segment: segment)
+    related_card(organization: organization, requires_cookies: true)
+    related_card(organization: organization, target_role_names: ["admin"])
+    related_card(organization: organization, exclude_role_names: ["trusted"])
+    related_card(organization: organization, browser_context: :mobile_in_app)
+    related_card(organization: organization, exclude_article_ids: [article.id])
+
+    expect(select).to be_nil
+  end
+
+  it "still serves an untargeted card next to targeted ones" do
+    reference(organization)
+    related_card(organization: organization, requires_cookies: true)
+    billboard = related_card(organization: organization)
+
+    expect(select).to eq(billboard)
+  end
+
+  it "serves untargeted cards even when nullable array columns are NULL" do
+    reference(organization)
+    billboard = related_card(organization: organization)
+    billboard.update_columns(
+      target_role_names: nil,
+      exclude_role_names: nil,
+      target_geolocations: nil,
+      exclude_article_ids: nil,
+      include_subforem_ids: nil,
+    )
+
+    expect(select).to eq(billboard)
+  end
+
+  it "returns the card of an upcoming Event that shares a tag with the article" do
+    event = create(:event, published: true, tags_array: ["sentrychallenge"],
+                           start_time: 1.day.ago, end_time: 1.day.from_now)
+    billboard = related_card(event: event, organization: nil)
+
+    expect(select).to eq(billboard)
+  end
+
+  it "ignores Events that have ended or share no tag" do
+    ended = create(:event, published: true, tags_array: ["javascript"], start_time: 3.days.ago, end_time: 1.day.ago)
+    unrelated = create(:event, published: true, tags_array: ["ruby"], start_time: 1.day.ago, end_time: 1.day.from_now)
+    related_card(event: ended, organization: nil)
+    related_card(event: unrelated, organization: nil)
+
+    expect(select).to be_nil
+  end
+
+  it "prefers paid billboards" do
+    reference(organization)
+    reference(other_organization)
+    related_card(organization: organization)
+    paid = related_card(organization: other_organization, type_of: :external)
+
+    expect(select).to eq(paid)
+  end
+
+  it "leaves out paid cards on articles whose authors opt out of adjacent sponsors" do
+    article.user.setting.update!(permit_adjacent_sponsors: false)
+    reference(organization)
+    related_card(organization: organization, type_of: :external)
+
+    expect(select).to be_nil
+  end
+
+  it "leaves out billboards shown only to signed-in or signed-out viewers, since every viewer shares the answer" do
+    reference(organization)
+    related_card(organization: organization, display_to: :logged_in)
+    related_card(organization: organization, display_to: :logged_out)
+
+    expect(select).to be_nil
+  end
+
+  it "excludes billboards belonging to paused organizations while keeping event billboards", :aggregate_failures do
+    reference(organization)
+    related_card(organization: organization)
+    allow(Organizations::TrackPromotionalBillboardImpressionsWorker)
+      .to receive(:paused_organization_ids).and_return([organization.id])
+
+    expect(select).to be_nil
+
+    event = create(:event, published: true, tags_array: ["sentrychallenge"],
+                           start_time: 1.day.ago, end_time: 1.day.from_now)
+    event_billboard = related_card(event: event, organization: nil)
+
+    expect(select).to eq(event_billboard)
+  end
+
+  it "returns nothing when the article hides the related placement" do
+    reference(organization)
+    related_card(organization: organization)
+    article.update_column(:hidden_billboard_locations, [Billboard::RELATED_PLACEMENT])
+
+    expect(select).to be_nil
+  end
+
+  it "is never served by the general rotation" do
+    reference(organization)
+    related_card(organization: organization)
+
+    expect(Billboard.for_display(area: Billboard::RELATED_PLACEMENT, user_signed_in: false,
+                                 article: article.decorate)).to be_nil
+  end
+end

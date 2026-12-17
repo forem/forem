@@ -26,6 +26,7 @@ class Billboard < ApplicationRecord
                                post_body_bottom_secondary
                                post_sidebar
                                post_sidebar_secondary
+                               post_sidebar_related
                                post_comments
                                post_comments_secondary
                                post_comments_mid
@@ -50,6 +51,7 @@ class Billboard < ApplicationRecord
                                             "Below the post body (Secondary)",
                                             "Sidebar Right (Individual Post)",
                                             "Sidebar Right (Individual Post, Secondary)",
+                                            "Sidebar Right (Individual Post, Related)",
                                             "Below the comment section",
                                             "Below the comment section (Secondary)",
                                             "Midway through the comment section",
@@ -67,12 +69,17 @@ class Billboard < ApplicationRecord
   # (see AgentPages::AdProviders::BillboardProvider and docs/agent_pages.md).
   AGENT_PLACEMENTS = %w[agent_post agent_page].freeze
 
+  # The article sidebar's related slot, served by RelatedCardsController through
+  # Billboards::RelatedCardSelector instead of the general rotation.
+  RELATED_PLACEMENT = "post_sidebar_related".freeze
+
   HOME_FEED_PLACEMENTS = %w[feed_first feed_second feed_third].freeze
   POST_PLACEMENTS = %w[post_fixed_bottom
                        post_body_bottom
                        post_body_bottom_secondary
                        post_sidebar
                        post_sidebar_secondary
+                       post_sidebar_related
                        post_comments
                        post_comments_secondary
                        post_comments_mid].freeze
@@ -209,6 +216,9 @@ class Billboard < ApplicationRecord
       user_signed_in: user_signed_in,
     )
     return unless active_placement_areas.include?(area.to_s)
+
+    # Served by RelatedCardsController, never by the general rotation.
+    return if area.to_s == RELATED_PLACEMENT
 
     permit_adjacent = article ? article.permit_adjacent_sponsors? : true
 
