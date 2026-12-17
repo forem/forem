@@ -1,0 +1,18 @@
+gems/forem_native/crates/forem_core/src/api_articles.rs
+  h_a5e25bc086eb00 562-563,566,568,1200-1244
+spec/lib/forem_native_spec.rb
+  h_a5e25bc086eb00 8777,9408,9648
+spec/requests/api/v1/articles_spec.rb
+  h_a5e25bc086eb00 540-558
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f5f6c6f3b9dcedf0381e4dad9bf46bdb6464382",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}
