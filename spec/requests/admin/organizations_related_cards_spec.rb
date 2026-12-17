@@ -41,6 +41,13 @@ RSpec.describe "/admin/content_manager/organizations related cards" do
     expect(organization.reload.related_tag_names).to be_empty
   end
 
+  it "rejects oversized tag fields without changing the saved list", :aggregate_failures do
+    organization.update!(related_tag_names: ["tracing"])
+    patch update_related_cards_admin_organization_path(organization), params: { related_tag_names: "ruby " * 6000 }
+    expect(flash[:danger]).to be_present
+    expect(organization.reload.related_tag_names).to eq(["tracing"])
+  end
+
   it "hides and shows the organization's related cards without touching its tags", :aggregate_failures do
     organization.update!(related_tag_names: ["tracing"])
 

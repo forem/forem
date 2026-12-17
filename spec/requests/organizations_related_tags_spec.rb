@@ -47,6 +47,39 @@ RSpec.describe "Organization related tags in settings" do
     end
   end
 
+  it "rejects non-string JSON tags without overwriting the saved list", :aggregate_failures do
+    make_pro
+    organization.update!(related_tag_names: ["tracing"])
+
+    [false, 42].each do |value|
+      patch "/#{organization.slug}/settings", params: { organization: { related_tag_names: value } }, as: :json
+      expect(response).to have_http_status(:bad_request)
+      expect(organization.reload.related_tag_names).to eq(["tracing"])
+    end
+  end
+
+  it "rejects oversized tag fields before looking up aliases", :aggregate_failures do
+    make_pro
+    organization.update!(related_tag_names: ["tracing"])
+    allow(Tag).to receive(:find_preferred_aliases_for).and_call_original
+
+    save_tags("ruby " * 6000)
+
+    expect(response).to have_http_status(:bad_request)
+    expect(organization.reload.related_tag_names).to eq(["tracing"])
+    expect(Tag).not_to have_received(:find_preferred_aliases_for)
+  end
+
+  it "looks up each normalized tag once before resolving aliases", :aggregate_failures do
+    make_pro
+    allow(Tag).to receive(:find_preferred_aliases_for).and_call_original
+
+    save_tags("#Ruby ruby RUBY, " * 40)
+
+    expect(Tag).to have_received(:find_preferred_aliases_for).with(["ruby"]).once
+    expect(organization.reload.related_tag_names).to eq(["ruby"])
+  end
+
   it "keeps a longer list a site admin set while the organization edits other fields" do
     make_pro
     organization.update!(related_tag_names: %w[one two three four five])

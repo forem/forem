@@ -257,10 +257,10 @@ module Admin
     def related_cards_params
       attributes = {}
       if params.key?(:related_tag_names)
-        names = params[:related_tag_names]
-        return unless names.is_a?(String)
+        names = Organization.parse_related_tag_names(params[:related_tag_names])
+        return unless names
 
-        attributes[:related_tag_names] = Organization.parse_related_tag_names(names)
+        attributes[:related_tag_names] = names
       end
       if params.key?(:related_cards_hidden)
         hidden = RELATED_CARDS_HIDDEN_VALUES[params[:related_cards_hidden]]

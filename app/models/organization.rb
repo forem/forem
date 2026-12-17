@@ -78,6 +78,7 @@ class Organization < ApplicationRecord
 
   RELATED_TAG_NAMES_MAX = 10
   PRO_RELATED_TAG_NAMES_MAX = 3
+  RELATED_TAG_INPUT_MAX_BYTES = 2.kilobytes
   PREFERRED_TAG_MAX_HOPS = 5
   RELATED_TAG_NAME_REGEXP = /\A[[:alnum:]]{1,30}\z/
 
@@ -128,9 +129,10 @@ class Organization < ApplicationRecord
   alias_attribute :website_url, :url
 
   def self.parse_related_tag_names(value)
-    return [] if value.to_s.blank?
+    return unless value.is_a?(String) && value.bytesize <= RELATED_TAG_INPUT_MAX_BYTES
+    return [] if value.blank?
 
-    value.to_s.tr(",", " ").split.presence || [value]
+    value.tr(",", " ").split.presence || [value]
   end
 
   def self.preferred_tag_names(names)
@@ -285,7 +287,7 @@ class Organization < ApplicationRecord
   def normalize_related_tag_names
     return unless related_tag_names_changed?
 
-    names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }
+    names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }.uniq
     return if names.any?(&:empty?)
 
     self.related_tag_names = self.class.preferred_tag_names(names).uniq

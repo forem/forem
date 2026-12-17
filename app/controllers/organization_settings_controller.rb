@@ -60,9 +60,12 @@ class OrganizationSettingsController < ApplicationController
       return
     end
 
+    attributes = organization_params
+    return head :bad_request unless attributes
+
     was_verified = @organization.verified?
     @organization.related_tag_names_limit = Organization::PRO_RELATED_TAG_NAMES_MAX
-    if @organization.update(organization_params.merge(profile_updated_at: Time.current))
+    if @organization.update(attributes.merge(profile_updated_at: Time.current))
       @organization.users.touch_all(:organization_info_updated_at)
       notice = I18n.t("organizations_controller.updated")
       if was_verified && !@organization.verified?
@@ -105,6 +108,8 @@ class OrganizationSettingsController < ApplicationController
     end
 
     result = related_tag_params(permitted.to_h)
+    return unless result
+
     result.transform_values! do |value|
       value.instance_of?(String) ? ActionController::Base.helpers.strip_tags(value) : value
     end
@@ -122,8 +127,14 @@ class OrganizationSettingsController < ApplicationController
     shown = result.delete("related_tag_names_shown")
     return result unless result.key?("related_tag_names")
 
-    names = Organization.parse_related_tag_names(result["related_tag_names"])
-    if shown && names == Organization.parse_related_tag_names(shown)
+    value = result["related_tag_names"]
+    names = value.nil? ? [] : Organization.parse_related_tag_names(value)
+    return unless names
+
+    previous = Organization.parse_related_tag_names(shown) unless shown.nil?
+    return if !shown.nil? && previous.nil?
+
+    if names == previous
       result.delete("related_tag_names")
     else
       result["related_tag_names"] = names
