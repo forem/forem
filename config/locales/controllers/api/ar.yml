@@ -41,3 +41,6 @@ ar:
       organization_article_reactions_controller:
         invalid_article_id: يجب أن يكون 'article_id' عددًا صحيحًا موجبًا
         invalid_since: يجب أن يكون 'since' طابعًا زمنيًا بصيغة RFC 3339 مع إزاحة UTC
+      audience_segments_controller:
+        invalid_user_ids: يرجى تقديم مصفوفة تضم من 1 إلى 10,000 معرّف مستخدم رقمي.
+        invalid_review_state: لا يمكن تحديد حالة المراجعة صراحةً عند الإنشاء إلا للمسودات.

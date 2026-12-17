@@ -56,6 +56,12 @@ ar:
         experience3: لديهم مستوى الخبرة الثالث
         experience4: لديهم مستوى الخبرة الرابع
         experience5: لديهم مستوى الخبرة الخامس
+      cannot_delete_reviewed_audience: لا يمكن حذف إلا مسودة فارغة. أزل أعضاءها عبر API أولًا.
+      unavailable_for_targeting: شريحة الجمهور هذه غير متاحة للاستهداف.
+      not_draft: لا يمكن الموافقة إلا على مسودة.
+      stale_review: تغيّر الجمهور. راجع عضويته مرة أخرى قبل الموافقة.
+      empty_draft: أضف عضوًا واحدًا على الأقل قبل الموافقة على هذه المسودة.
+      already_approved: لا يمكن تغيير الجمهور بعد الموافقة عليه.
     billboard:
       invalid_location: '%{location} ليس رمز ISO 3166-2 مستهدفًا مفعّلًا'
     broadcast:
@@ -214,3 +220,10 @@ ar:
       setting:
         invalid_hex: ليس رمز لون سداسيًا عشريًا صالحًا
         invalid_rss: ليس موجز RSS/Atom صالحًا
+    article_notice:
+      invalid_owner: يجب أن يتضمن نوع المالك ومعرّف المالك معًا
+      unsupported_owner_type: يجب أن يكون Organization أو User
+      owner_not_found: يجب أن يشير إلى سجل موجود
+      invalid_markdown: يحتوي على Markdown غير صالح أو HTML غير آمن
+      no_images_or_embeds: لا يمكن أن يتضمن صورًا أو تضمينات
+      invalid_link_url: يحتوي على رابط URL غير صالح أو غير آمن

@@ -524,3 +524,9 @@ ar:
       short_with_yy: '%b %-d ''%y'
       short_with_year: '%b %-e، %Y'
       stackexchange: '%b %e ''%y'
+  events:
+    pagination: ترقيم صفحات الأرشيف
+    previous: السابق
+    next: التالي
+    page_of: صفحة %{page} من %{pages} · %{total} فعالية
+    back_to_upcoming: رجوع إلى الفعاليات القادمة

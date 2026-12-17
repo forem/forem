@@ -115,6 +115,9 @@ ar:
       could_not_resolve: 'تعذّر التعرّف على: %{unresolved}.'
       already_in_segment: 'عدد المستخدمين الموجودين مسبقًا في هذه الشريحة: %{count}.'
       ineligible_users_warning: 'تنبيه: عدد المستخدمين في هذه الشريحة غير المؤهلين حاليًا لتلقي البريد الإلكتروني: %{count}.'
+      use_membership_api: استخدم واجهة API الخاصة بالشريحة لإضافة أعضاء المسودة أو إزالتهم على دفعات.
+      membership_processed: تمت معالجة طلب العضوية.
+      approved: تمت الموافقة على الجمهور.
     gdpr_delete_requests_controller:
       deleted: تم وسم الطلب كمحذوف بنجاح
     extensions_controller:
@@ -169,6 +172,7 @@ ar:
         not_found: 'مستخدمون غير موجودين: %{usernames}.'
         failed: 'تعذّرت إضافة بعض المستخدمين. العدد: %{count}. الأخطاء: %{errors}.'
         empty_input: يرجى إدخال اسم مستخدم واحد على الأقل.
+        updated: تم تغيير %{count} من الأعضاء الحاليين (%{usernames}) إلى %{role}.
     org_features_controller:
       invalid_feature: الميزة المحددة غير صالحة.
       global_enabled: تم تفعيل %{feature} لجميع المؤسسات.
@@ -251,6 +255,7 @@ ar:
       rejected: تم رفض الاستئناف.
       invalid_action: إجراء الحسم غير صالح.
       already_resolved: تم حسم هذا الاستئناف مسبقًا.
+      restricted_refused: لا يمكن حسم هذا الاستئناف بصلاحياتك الحالية.
     users_controller:
       exported: تم تصدير البيانات إلى %{receiver}. ستكتمل المهمة خلال لحظات.
       email_fail: تعذّر إرسال البريد الإلكتروني.
@@ -276,6 +281,8 @@ ar:
       email_confirm_fail: تعذّر تأكيد البريد الإلكتروني.
       pending_email_confirmed: تم تأكيد تغيير البريد الإلكتروني المعلّق.
       pending_email_confirm_fail: لا يوجد تغيير معلّق للبريد الإلكتروني لتأكيده.
+      pending_email_cancelled: تم إلغاء تغيير البريد الإلكتروني المعلّق.
+      pending_email_cancel_fail: لا يوجد تغيير معلّق للبريد الإلكتروني لإلغائه.
     welcome_controller:
       thread_content: '---
 
@@ -306,3 +313,9 @@ ar:
       failed_deletion: تعذّر حذف المفهوم.
       lookback_triggered: 'أُضيفت عملية الرجوع الزمني للمفهوم إلى قائمة الانتظار (عدد الأيام: %{days}).'
       invalid_days: يرجى إدخال عدد أيام صالح أكبر من 0 وأكبر من تغطية الرجوع الحالية.
+    events_controller:
+      created: تم إنشاء الفعالية.
+      updated: تم تحديث الفعالية.
+      destroyed: تم حذف الفعالية.
+      broadcast_ended: تم إنهاء البث يدويًا. جارٍ إلغاء تنشيط اللوحات الإعلانية محليًا.
+      broadcast_end_failed: تعذّر إنهاء البث.

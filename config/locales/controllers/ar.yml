@@ -188,6 +188,8 @@ ar:
     updated_profile: تم تحديث ملفك الشخصي بنجاح.
     token_expired: انتهت صلاحية رمزك، يرجى طلب رمز جديد. تظل الرموز صالحة لمدة 12 ساعة فقط بعد بدء حذف الحساب.
     notifications_settings_updated: تم تحديث إعدادات الإشعارات الخاصة بك.
+    email_change_cancelled: تم إلغاء تغيير البريد الإلكتروني المعلّق. يظل بريدك الإلكتروني الحالي دون تغيير.
+    no_pending_email_change: لا يوجد تغيير معلّق للبريد الإلكتروني لإلغائه.
   video_states_controller:
     related_article_not_found: لم يُعثر على المنشور ذي الصلة
     video_state_updated: تم تحديث حالة الفيديو
