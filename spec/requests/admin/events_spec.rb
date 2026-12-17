@@ -1,12 +1,12 @@
 require "rails_helper"
+require "requests/shared_examples/event_super_admin"
 
 RSpec.describe "Admin::Events" do
-  let(:super_admin) { create(:user, :super_admin) }
   let(:regular_user) { create(:user) }
 
   describe "GET /admin/content_manager/events" do
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "renders the index template with the admin layout" do
         create(:event)
@@ -97,7 +97,7 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "renders the show template and details when there are signups" do
         user1 = create(:user, name: "Alice Smith", username: "alicesmith")
@@ -234,7 +234,7 @@ RSpec.describe "Admin::Events" do
   end
 
   describe "POST /admin/content_manager/events" do
-    before { login_as(super_admin) }
+    include_context "with a signed-in super admin for events"
 
     let(:valid_attributes) do
       {
@@ -364,7 +364,7 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "keeps the original public link and editor navigation on validation errors", :aggregate_failures do
         patch admin_event_path(event), params: { event: { event_name_slug: "" } }
@@ -436,7 +436,7 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event, manual_broadcast_end: true, broadcast_ended_at: nil) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "updates broadcast_ended_at and enqueues the worker" do
         allow(Events::ManageBroadcastBillboardsWorker).to receive(:perform_async)
@@ -453,7 +453,7 @@ RSpec.describe "Admin::Events" do
 
   describe "GET /admin/content_manager/events/new" do
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "renders a blank new event form without scanning the organizations table" do
         create_list(:organization, 2)
@@ -493,7 +493,7 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "redirects to the new event path with fork_from_id parameter" do
         get fork_admin_event_path(event)

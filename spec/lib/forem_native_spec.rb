@@ -8774,7 +8774,7 @@ RSpec.describe ForemNative do
                           end
                         end
 
-          social_src = [r[:main_image], r[:social_image], r[:video_thumbnail_url]].detect { |s| s && !s.strip.empty? }
+          social_src = [r[:main_image], r[:video_thumbnail_url], r[:social_image]].detect { |s| s && !s.strip.empty? }
           social_image = if social_src
                            w, h = r[:published_at] && r[:published_at] > cutoff_time ? [1200, 627] : [1000, 500]
                            src = social_src.include?("w_1000/https://") ? social_src.split("w_1000/").last : social_src
@@ -9405,7 +9405,7 @@ RSpec.describe ForemNative do
                         end
                       end
 
-        social_src = [r[:main_image], r[:social_image], r[:video_thumbnail_url]].detect { |s| s && !s.strip.empty? }
+        social_src = [r[:main_image], r[:video_thumbnail_url], r[:social_image]].detect { |s| s && !s.strip.empty? }
         social_image = if social_src
                          w, h = r[:published_at] && r[:published_at] > cutoff_time ? [1200, 627] : [1000, 500]
                          src = social_src.include?("w_1000/https://") ? social_src.split("w_1000/").last : social_src
@@ -9645,7 +9645,7 @@ RSpec.describe ForemNative do
                           c = r[:main_image].include?("ytimg.com") ? "crop" : cover_crop
                           opt_img.call(r[:main_image], width: 1000, height: h, crop: c)
                         end
-          social_src = [r[:main_image], r[:social_image], r[:video_thumbnail_url]].detect { |s| s && !s.strip.empty? }
+          social_src = [r[:main_image], r[:video_thumbnail_url], r[:social_image]].detect { |s| s && !s.strip.empty? }
           social_image = if social_src
                            w, h = r[:published_at] > cutoff ? [1200, 627] : [1000, 500]
                            opt_img.call(social_src, width: w, height: h, crop: "crop")
