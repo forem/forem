@@ -15,8 +15,11 @@ module Articles
       article_ids = scope.order(id: :desc).limit(BATCH_SIZE).ids
       return if article_ids.empty?
 
-      domains = [Settings::General.app_domain, *Subforem.cached_domains].compact_blank.uniq
-      article_ids.each { |article_id| SyncOrganizationReferencesWorker.sync(article_id, domains: domains) }
+      domains = OrganizationReferenceExtractor.default_domains
+      verified_org_names = OrganizationReferenceExtractor.verified_org_names
+      article_ids.each do |article_id|
+        SyncOrganizationReferencesWorker.sync(article_id, domains: domains, verified_org_names: verified_org_names)
+      end
 
       self.class.perform_async(article_ids.last, window_days) if article_ids.size == BATCH_SIZE
     end

@@ -2316,6 +2316,7 @@ class Article < ApplicationRecord
   end
 
   def sync_organization_references
+    return unless published? || (saved_change_to_published? && !previously_new_record?)
     return unless saved_change_to_body_markdown? || saved_change_to_published? ||
       saved_change_to_organization_id?
 

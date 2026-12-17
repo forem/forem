@@ -24,8 +24,15 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
     expect(extract(body)).to eq(sentry.id => ["link"], strapi.id => ["link"])
   end
 
-  it "finds relative links to the organization's page" do
+  it "finds relative links and reference-style relative links to the organization's page", :aggregate_failures do
     expect(extract("See [Sentry](/sentry) for more.")).to eq(sentry.id => ["link"])
+    expect(extract("See [Sentry][org] for more.\n\n[org]: /sentry")).to eq(sentry.id => ["link"])
+  end
+
+  it "resolves legacy organization slugs with current-slug precedence", :aggregate_failures do
+    strapi.update!(slug: "strapi-new")
+    expect(extract("{% org strapi %}")).to eq(strapi.id => ["embed"])
+    expect(extract("See [old](/strapi)")).to eq(strapi.id => ["link"])
   end
 
   it "finds @slug mentions" do
@@ -41,8 +48,22 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
     expect(extract(body)).to eq({})
   end
 
-  it "ignores slugs inside code" do
-    body = "`@sentry`\n\n```\n{% organization strapi %}\nhttps://dev.to/sentry\n```\n"
+  it "ignores slugs inside fenced, indented, unclosed, and multi-backtick code", :aggregate_failures do
+    body = <<~MARKDOWN
+      `@sentry` and `` `@strapi` ``
+
+      ````
+      ```
+      @sentry
+      ```
+      ````
+
+          @strapi
+
+      ```
+      {% organization strapi %}
+      https://dev.to/sentry
+    MARKDOWN
     expect(extract(body)).to eq({})
   end
 
@@ -68,16 +89,35 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
       expect(extract(body)).to eq({})
     end
 
+    it "does not join words across punctuation or paragraph breaks", :aggregate_failures do
+      expect(extract("Temporal\n\nTechnologies")).to eq({})
+      expect(extract("Temporal, Technologies")).to eq({})
+      expect(extract("Temporal. Technologies")).to eq({})
+    end
+
+    it "matches verified names with trailing punctuation or camelCase", :aggregate_failures do
+      acme = create(:organization, name: "Acme Inc.", slug: "acme-inc", verified: true)
+      ebay = create(:organization, name: "eBay", slug: "ebay-org", verified: true)
+
+      expect(extract("We use Acme Inc. and eBay every day.")).to eq(
+        acme.id => ["plain_text"],
+        ebay.id => ["plain_text"],
+      )
+      expect(extract("We use ebay every day.")).to eq({})
+    end
+
     it "ignores unverified organizations" do
       temporal.update_column(:verified, false)
       expect(extract("We use Temporal Technologies.")).to eq({})
     end
 
-    it "ignores names that are also supported tags" do
+    it "ignores names that are also supported tags without consuming the result cap" do
+      stub_const("#{described_class}::MAX_ORGANIZATIONS", 1)
       go = create(:organization, name: "Go", slug: "golang-org", verified: true)
       create(:tag, name: "rust", supported: true)
       rust = create(:organization, name: "Rust", slug: "rust-org", verified: true)
 
+      expect(extract("Go and Rust and Temporal Technologies.")).to eq(temporal.id => ["plain_text"])
       expect(extract("Go and Rust are both fine.").keys).not_to include(go.id, rust.id)
     end
 

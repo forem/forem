@@ -46,11 +46,34 @@ RSpec.describe Articles::SyncOrganizationReferencesWorker, type: :worker do
     expect(article.organization_references).to be_empty
   end
 
-  it "is enqueued when an article's body changes" do
+  it "handles bigint article IDs without advisory-lock integer overflow" do
+    expect { described_class.sync(2_147_483_648) }.not_to raise_error
+  end
+
+  it "is enqueued when a published article's body changes" do
     article = create_article("Nothing yet")
+    described_class.clear
 
     sidekiq_assert_enqueued_with(job: described_class, args: [article.id]) do
       article.update!(body_markdown: "#{article.body_markdown}\n\nThanks @#{organization.slug}")
+    end
+  end
+
+  it "does not enqueue when creating or editing an unpublished draft", :aggregate_failures do
+    described_class.clear
+    draft = create_article("Thanks @#{organization.slug}", factory: :unpublished_article)
+    expect(described_class.jobs).to be_empty
+
+    draft.update!(body_markdown: "#{draft.body_markdown}\n\nMore text")
+    expect(described_class.jobs).to be_empty
+  end
+
+  it "enqueues cleanup when a published article is unpublished" do
+    article = create_article("Thanks @#{organization.slug}")
+    described_class.clear
+
+    sidekiq_assert_enqueued_with(job: described_class, args: [article.id]) do
+      article.update!(published: false)
     end
   end
 end
