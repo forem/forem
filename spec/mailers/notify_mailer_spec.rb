@@ -1,21 +1,37 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe NotifyMailer do
-  let(:user)      { create(:user, :without_profile) }
-  let(:user2)     { create(:user, :without_profile) }
-  let(:article)   { create(:article, user_id: user.id, with_tags: false) }
+  # Group setup runs before the per-example subforem reset. Re-fetch records
+  # after each rollback so cached roles, settings and associations stay local.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+
+  shared_context "with a second user" do
+    let_it_be(:user2, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil)
+    end
+  end
+
+  shared_context "with a notification article" do
+    let_it_be(:article, refind: true) do
+      RequestStore.clear!
+      create(:article, user_id: user.id, with_tags: false, with_main_image: false)
+    end
+
+    let(:comment) { create(:comment, user_id: user.id, commentable: article) }
+  end
+
+  let(:user_with_subforem) do
+    create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: subforem.id)
+  end
   let(:organization) { create(:organization) }
-  let(:comment) { create(:comment, user_id: user.id, commentable: article) }
   let(:token) { "secret" }
   let(:from_email_address) { "custom_noreply@example.com" }
   let(:reply_to_email_address) { "custom_reply@example.com" }
-
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-    return super(:article, *traits, with_main_image: false, **options) if name == :article
-
-    super
-  end
 
   before do
     allow(Settings::SMTP).to receive_messages(
@@ -42,6 +58,8 @@ RSpec.describe NotifyMailer do
   end
 
   describe "#new_reply_email" do
+    include_context "with a notification article"
+
     let(:email) { described_class.with(comment: comment).new_reply_email }
 
     it "renders proper headers, unsubscribe headers, subject, receiver, and uses SMTP", :aggregate_failures do
@@ -77,6 +95,8 @@ RSpec.describe NotifyMailer do
   end
 
   describe "#new_follower_email" do
+    include_context "with a second user"
+
     let(:email) { described_class.with(follow: user2.follows.last).new_follower_email }
 
     before { user2.follow(user) }
@@ -112,6 +132,9 @@ RSpec.describe NotifyMailer do
   end
 
   describe "#new_mention_email" do
+    include_context "with a notification article"
+    include_context "with a second user"
+
     context "when mentioning in a comment" do
       let(:comment_mention) { create(:mention, user: user2, mentionable: comment) }
       let(:email) { described_class.with(mention: comment_mention).new_mention_email }
@@ -197,7 +220,6 @@ RSpec.describe NotifyMailer do
     context "with subforem-specific user" do
       let!(:subforem) { create(:subforem, domain: "notify.example.com") }
       let(:subforem_community_name) { "Notify Community" }
-      let(:user_with_subforem) { create(:user, :without_profile, onboarding_subforem_id: subforem.id) }
       let(:email) { described_class.with(user: user_with_subforem).unread_notifications_email }
 
       before do
@@ -218,6 +240,8 @@ RSpec.describe NotifyMailer do
   end
 
   describe "#video_upload_complete_email" do
+    include_context "with a notification article"
+
     let(:email) { described_class.with(article: article).video_upload_complete_email }
 
     it "renders proper headers, subject, receiver, and uses SMTP by default", :aggregate_failures do
@@ -247,7 +271,9 @@ RSpec.describe NotifyMailer do
   end
 
   describe "#gem_received_email" do
-    let(:leader) { create(:user, :without_profile, :community_leader_level_1) }
+    include_context "with a notification article"
+
+    let_it_be(:leader, refind: true) { create(:user, :without_profile, :community_leader_level_1, profile_image: nil) }
     let(:email) { described_class.with(favoritable: article).gem_received_email }
 
     before { article.update_columns(favorited_by_user_id: leader.id, favorited_at: Time.current) }
@@ -342,6 +368,8 @@ RSpec.describe NotifyMailer do
   end
 
   describe "#new_badge_email" do
+    include_context "with a second user"
+
     let(:badge) { create(:badge) }
     let(:badge_achievement) { create_badge_achievement(user, badge, user2) }
     let(:email) { described_class.with(badge_achievement: badge_achievement).new_badge_email }
@@ -463,7 +491,6 @@ RSpec.describe NotifyMailer do
     let(:email) { described_class.with(email_params).feedback_message_resolution_email }
 
     it "renders proper headers, subject, receiver, tracks feedback metadata, and uses SMTP", :aggregate_failures do
-      user # Instantiate user to pre-generate welcome email
       expect_default_email_headers_and_smtp(email)
       expect(email.subject).to eq("#{Settings::Community.community_name} Report Status Update")
       expect(email.to).to eq([user.email])
@@ -574,7 +601,6 @@ RSpec.describe NotifyMailer do
     context "with subforem-specific user" do
       let!(:subforem) { create(:subforem, domain: "deleted.example.com") }
       let(:subforem_community_name) { "Deleted Community" }
-      let(:user_with_subforem) { create(:user, :without_profile, onboarding_subforem_id: subforem.id) }
       let(:email) do
         described_class.with(name: user_with_subforem.name, email: user_with_subforem.email).account_deleted_email
       end
@@ -904,7 +930,6 @@ RSpec.describe NotifyMailer do
     context "with subforem-specific user" do
       let!(:subforem) { create(:subforem, domain: "trusted.example.com") }
       let(:subforem_community_name) { "Trusted Community" }
-      let(:user_with_subforem) { create(:user, :without_profile, onboarding_subforem_id: subforem.id) }
       let(:email) { described_class.with(user: user_with_subforem).trusted_role_email }
 
       before do
@@ -977,7 +1002,6 @@ RSpec.describe NotifyMailer do
     context "with subforem-specific user" do
       let!(:subforem) { create(:subforem, domain: "subscriber.example.com") }
       let(:subforem_community_name) { "Subscriber Community" }
-      let(:user_with_subforem) { create(:user, :without_profile, onboarding_subforem_id: subforem.id) }
       let(:email) { described_class.with(user: user_with_subforem).base_subscriber_role_email }
 
       before do
