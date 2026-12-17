@@ -17,7 +17,14 @@ module Events
     end
 
     def cache_key
-      ["related-card-event", @event.id, @event.updated_at.to_i]
+      [
+        "related-card-event",
+        I18n.locale,
+        Settings::Community.community_name,
+        @event.id,
+        @event.updated_at&.iso8601(6),
+        (@event.page&.path if @event.delegate_to_page?),
+      ]
     end
   end
 end

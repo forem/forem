@@ -81,7 +81,8 @@ module Billboards
     def event_card
       return if event_ids.empty?
 
-      Events::RelatedCard.new(Event.find(event_ids.sample))
+      event = Event.find_by(id: event_ids.sample)
+      Events::RelatedCard.new(event) if event
     end
 
     def referenced_organization_ids

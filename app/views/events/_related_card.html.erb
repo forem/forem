@@ -23,7 +23,7 @@
       <span class="rel-card__who">
         <span class="rel-card__name"><%= event.title %></span>
         <span class="rel-card__meta">
-          <span class="<%= "rel-card__live" if event.live_stream? %>"><%= t("views.related_cards.event.types.#{event.type_of}") %></span>
+          <span class="<%= "rel-card__live" if event.live_stream? %>"><%= t("views.related_cards.event.types.#{event.type_of}", default: t("views.related_cards.event.types.other")) %></span>
           · <%= local_start.strftime("%a %-l:%M %p %Z") %>
         </span>
       </span>

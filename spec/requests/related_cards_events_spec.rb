@@ -25,6 +25,9 @@ RSpec.describe "RelatedCards for Events" do
     expect(html.text).to include("#{Settings::Community.community_name} Live Events", "In the Field, w/ AWS",
                                  "Live stream", "Join AWS live for In the Field.", "Event details")
     expect(html.at_css("a.crayons-btn")["href"]).to eq(event.path)
+    expect(response.headers["Surrogate-Key"].split).to contain_exactly(
+      "related-card-#{article.id}", article.record_key, event.record_key
+    )
   end
 
   it "renders the challenge variant for a challenge", :aggregate_failures do
@@ -79,5 +82,17 @@ RSpec.describe "RelatedCards for Events" do
     Events::ManageBroadcastBillboardsWorker.new.perform
 
     expect(billboard.reload).to have_attributes(approved: false, published: true)
+
+    # Teardown path also leaves approved related-slot Event billboards alone even when the Event
+    # is no longer broadcasting.
+    event.update!(broadcast_config: :no_broadcast)
+    billboard.update!(approved: true, published: true)
+    broadcast_bb = create(:billboard, placement_area: "feed_first", event: event, organization: nil,
+                                      approved: true, published: true)
+
+    Events::ManageBroadcastBillboardsWorker.new.perform
+
+    expect(billboard.reload).to have_attributes(approved: true, published: true)
+    expect(broadcast_bb.reload.approved).to be(false)
   end
 end
