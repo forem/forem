@@ -25,4 +25,14 @@ RSpec.describe Articles::BackfillOrganizationReferencesWorker, type: :worker do
 
     expect(article.organization_references).to be_empty
   end
+
+  it "skips malformed email links without losing valid references or stopping the batch", :aggregate_failures do
+    older = create(:published_article, body_markdown: "Thanks @#{organization.slug}")
+    newer = create(:published_article, body_markdown: "<a href=\"mailto:not-an-email\">Email</a> @#{organization.slug}")
+
+    described_class.new.perform
+
+    expect(newer.organization_references.pluck(:organization_id)).to eq([organization.id])
+    expect(older.organization_references.pluck(:organization_id)).to eq([organization.id])
+  end
 end

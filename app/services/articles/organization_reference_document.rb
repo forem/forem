@@ -60,7 +60,7 @@ module Articles
       return unless parts.size == 1 || (parts.size == 2 && post_slug?(parts.last))
 
       parts.first if valid_slug?(parts.first)
-    rescue URI::InvalidURIError
+    rescue URI::Error
       nil
     end
 
