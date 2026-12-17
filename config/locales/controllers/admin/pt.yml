@@ -129,6 +129,8 @@ pt:
       credit_updated: Créditos atualizados com sucesso
       deletion_scheduled: 'Exclusão da organização "%{organization_name}" está agendada.'
       error: 'Sua organização, %{organization_name}, não pôde ser excluída: %{error}.'
+      related_cards_invalid: "As configurações de cartões relacionados não foram alteradas: a solicitação tinha um valor inesperado."
+      related_cards_updated: "Configurações de cartões relacionados atualizadas."
       fully_trusted_enabled: O status totalmente confiável foi habilitado para esta organização.
       fully_trusted_disabled: O status totalmente confiável foi desabilitado para esta organização.
       baseline_score_updated: A pontuação base foi atualizada!

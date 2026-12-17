@@ -1,12 +1,10 @@
 require "rails_helper"
+require "requests/shared_examples/article_for_notices"
 
 RSpec.describe "Api::V1::ArticleNotices" do
+  include_context "with a published article for notices"
+
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
-  let(:admin_secret) { create(:api_secret, user: admin) }
-  let(:admin_headers) { v1_headers.merge("api-key" => admin_secret.secret, "Content-Type" => "application/json") }
-  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
 
   describe "GET /api/articles/:article_id/notices" do
     it "returns an empty array without querying article_notices when article_notices_count is zero",
@@ -102,6 +100,11 @@ RSpec.describe "Api::V1::ArticleNotices" do
   end
 
   describe "POST, PATCH, and DELETE /api/articles/:article_id/notices" do
+    include_context "with a site admin for notices"
+
+    let(:admin_secret) { create(:api_secret, user: admin) }
+    let(:admin_headers) { v1_headers.merge("api-key" => admin_secret.secret, "Content-Type" => "application/json") }
+
     it "allows site admins to create, update, and delete multiple site notices with audit logging and no-store headers",
        :aggregate_failures do
       Audit::Subscribe.listen(:admin_api)

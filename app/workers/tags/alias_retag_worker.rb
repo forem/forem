@@ -18,6 +18,8 @@ module Tags
         new_tag_list = ActsAsTaggableOn::TagParser.new(taggable.tag_list).parse
         taggable.update(tag_list: new_tag_list)
       end
+
+      Organization.replace_related_tag(tag.name, tag.alias_for) if tag.alias_for.present?
     end
   end
 end

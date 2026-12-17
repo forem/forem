@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Articles::BackfillOrganizationReferencesWorker, type: :worker do
-  let(:organization) { create(:organization) }
+  let(:organization) { create(:organization, verified: true) }
 
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 
@@ -24,5 +24,15 @@ RSpec.describe Articles::BackfillOrganizationReferencesWorker, type: :worker do
     described_class.new.perform
 
     expect(article.organization_references).to be_empty
+  end
+
+  it "skips malformed email links without losing valid references or stopping the batch", :aggregate_failures do
+    older = create(:published_article, body_markdown: "Thanks @#{organization.slug}")
+    newer = create(:published_article, body_markdown: "<a href=\"mailto:not-an-email\">Email</a> @#{organization.slug}")
+
+    described_class.new.perform
+
+    expect(newer.organization_references.pluck(:organization_id)).to eq([organization.id])
+    expect(older.organization_references.pluck(:organization_id)).to eq([organization.id])
   end
 end

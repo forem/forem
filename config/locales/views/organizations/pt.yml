@@ -2,6 +2,10 @@
 pt:
   views:
     organization_settings:
+      related_tags:
+        heading: "Tags relacionadas"
+        description: "Artigos com qualquer uma dessas tags podem exibir o cartão da sua organização na barra lateral, depois das organizações que o autor menciona. Até %{max} tags, separadas por vírgulas."
+        label: "Tags"
       page:
         heading: Página de organização totalmente personalizável
         cover_image: Imagem de capa

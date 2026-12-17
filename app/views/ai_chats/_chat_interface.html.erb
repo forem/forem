@@ -1,51 +1,71 @@
-<div class="ai-chat-container">
-  <% unless local_assigns[:hide_header] %>
-    <div class="ai-chat-header">
-      <div class="bot-icon">🤖</div>
-      <h1><%= title || "AI Community Buddy" %> <span class="beta-badge">BETA</span></h1>
-    </div>
-  <% end %>
+<% if chat_context == "editor" %>
+  <%= render "articles/editor_chat" %>
+<% else %>
+  <div class="ai-chat-container">
+    <% unless local_assigns[:hide_header] %>
+      <div class="ai-chat-header">
+        <div class="bot-icon">🤖</div>
+        <h1><%= title || "AI Community Buddy" %> <span class="beta-badge">BETA</span></h1>
+      </div>
+    <% end %>
 
-  <div id="ai-chat-messages" class="ai-chat-messages">
-    <div class="message ai">
-      <%= greeting || "Hello! I'm your community buddy. I see you've been exploring some interesting topics lately. How can I help you today?" %>
+    <div id="ai-chat-messages" class="ai-chat-messages">
+      <div class="message ai">
+        <%= greeting || "Hello! I'm your community buddy. I see you've been exploring some interesting topics lately. How can I help you today?" %>
+      </div>
     </div>
+
+    <form id="ai-chat-form" class="ai-chat-input-area" data-chat-context="<%= chat_context || "community" %>">
+      <input type="text" id="ai-chat-input" class="ai-chat-input" placeholder="Type your message..." autocomplete="off">
+      <button type="submit" id="ai-chat-send" class="ai-chat-send">Send</button>
+    </form>
   </div>
+<% end %>
 
-  <form id="ai-chat-form" class="ai-chat-input-area" data-chat-context="<%= chat_context || 'community' %>">
-    <input type="text" id="ai-chat-input" class="ai-chat-input" placeholder="Type your message..." autocomplete="off">
-    <button type="submit" id="ai-chat-send" class="ai-chat-send">Send</button>
-  </form>
-</div>
-
-<%= javascript_tag do %>
+<script>
   (function() {
     const form = document.getElementById('ai-chat-form');
     const input = document.getElementById('ai-chat-input');
     const messagesContainer = document.getElementById('ai-chat-messages');
     const sendButton = document.getElementById('ai-chat-send');
     const chatContext = form.dataset.chatContext;
-    
+
     let chatHistory = [];
+    const editorChat = chatContext === 'editor';
+    const welcome = messagesContainer.querySelector('.editor-chat__welcome');
 
     function appendMessage(role, content, isHtml = false) {
       const msgDiv = document.createElement('div');
       msgDiv.className = `message ${role}`;
-      
+
       if (isHtml) {
         msgDiv.innerHTML = content;
       } else {
         msgDiv.innerText = content;
       }
-      
+
       messagesContainer.appendChild(msgDiv);
       messagesContainer.scrollTop = messagesContainer.scrollHeight;
       return msgDiv;
     }
 
+    function showError(message, fallback, status) {
+      if (!editorChat) {
+        appendMessage('ai', 'Error: ' + fallback);
+        return;
+      }
+      // Leave the failed question available to edit and retry.
+      input.value = message;
+      appendMessage('ai error', status === 429 ? form.dataset.limit : form.dataset.error);
+    }
+
     function showTypingIndicator() {
       const indicator = document.createElement('div');
       indicator.className = 'message ai typing';
+      if (editorChat) {
+        indicator.setAttribute('role', 'status');
+        indicator.setAttribute('aria-label', form.dataset.loading);
+      }
       indicator.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div>';
       messagesContainer.appendChild(indicator);
       messagesContainer.scrollTop = messagesContainer.scrollHeight;
@@ -55,8 +75,9 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const message = input.value.trim();
-      if (!message) return;
+      if (!message || input.disabled) return;
 
+      welcome?.remove();
       input.value = '';
       input.disabled = true;
       sendButton.disabled = true;
@@ -66,8 +87,8 @@
 
       try {
         let payload = { message, history: chatHistory, chat_context: chatContext };
-        
-        if (chatContext === 'editor') {
+
+        if (editorChat) {
           const liveState = window.__foremEditorState || {};
           const titleInput = document.getElementById('article-form-title');
           const bodyInput = document.getElementById('article_body_markdown');
@@ -113,19 +134,19 @@
         indicator.remove();
 
         if (data.error) {
-          appendMessage('ai', 'Error: ' + data.error);
+          showError(message, data.error, response.status);
         } else {
           appendMessage('ai', data.message, true);
           chatHistory = data.history;
         }
       } catch (err) {
         indicator.remove();
-        appendMessage('ai', 'Error: Failed to connect to server.');
+        showError(message, 'Failed to connect to server.');
       } finally {
         input.disabled = false;
-        sendButton.disabled = false;
-        input.focus();
+        sendButton.disabled = editorChat && !input.value.trim();
+        if (!editorChat || document.activeElement === document.body) input.focus();
       }
     });
   })();
-<% end %>
+</script>

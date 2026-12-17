@@ -26,6 +26,8 @@ RSpec.describe Authentication::Providers::Apple, type: :service do
       it "constructs the localized name using fields from Apple" do
         user_data = provider.new_user_data
         expect(user_data[:name]).to eq("Ada Lovelace")
+        expect(user_data[:username]).to eq("ada_lovelace")
+        expect(user_data[:apple_username]).to eq(provider.user_nickname)
       end
     end
 

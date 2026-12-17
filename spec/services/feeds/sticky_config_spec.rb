@@ -176,34 +176,28 @@ RSpec.describe Feeds::StickyConfig do
   end
 
   context "with concurrent requests" do
+    include DatabaseLockHelpers
+
     self.use_transactional_tests = false
 
+    # Visit receipts have no foreign key to the user or config, so track their IDs for cleanup.
+    let(:visit_ids) { Array.new(2) { SecureRandom.uuid } }
+
     after do
+      FeedEventReceipt.where(id: visit_ids).delete_all
       user.destroy!
       config.destroy!
-    end
-
-    def wait_for_database_lock(pid)
-      Timeout.timeout(10) do
-        loop do
-          blockers = ActiveRecord::Base.connection.select_value("SELECT cardinality(pg_blocking_pids(#{Integer(pid)}))")
-          break if blockers.positive?
-
-          sleep 0.01
-        end
-      end
     end
 
     it "protects an uncommitted assignment when archival starts before the assignment is visible" do
       config.update!(created_at: 3.days.ago)
       stub_const("FeedConfig::ARCHIVE_TOP_LIMIT", 0)
       selector = sticky_selector
-      selected = Queue.new
+      selection_pid = Queue.new
       release = Queue.new
-      archive_pid = Queue.new
       allow(selector).to receive(:select_active_config).and_wrap_original do |method|
         method.call.tap do
-          selected << true
+          selection_pid << FeedConfig.connection.raw_connection.backend_pid
           release.pop
         end
       end
@@ -211,14 +205,8 @@ RSpec.describe Feeds::StickyConfig do
       selection = Thread.new do
         ActiveRecord::Base.connection_pool.with_connection { selector.select }
       end
-      Timeout.timeout(10) { selected.pop }
-      archival = Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do |connection|
-          archive_pid << connection.raw_connection.backend_pid
-          FeedConfig.archive_stale_configs!
-        end
-      end
-      wait_for_database_lock(Timeout.timeout(10) { archive_pid.pop })
+      blocker_pid = Timeout.timeout(10) { selection_pid.pop }
+      archival = start_blocked_query(blocker_pid: blocker_pid) { FeedConfig.archive_stale_configs! }
       expect(FeedConfigAssignment.where(user: user).pick(:feed_config_id)).to be_nil
       release << true
       expect(selection.value).to eq(config)
@@ -226,7 +214,7 @@ RSpec.describe Feeds::StickyConfig do
 
       expect(config.reload).not_to be_archived
       expect(FeedConfigAssignment.find_by!(user: user).feed_config_id).to eq(config.id)
-      expect(record_visit(selector)).to be_present
+      expect(record_visit(selector, event_id: visit_ids.first)).to be_present
     ensure
       release << true
       [selection, archival].compact.each { |thread| thread.join(10) || thread.kill }
@@ -236,23 +224,16 @@ RSpec.describe Feeds::StickyConfig do
       alternative = create(:feed_config)
       selector = sticky_selector
       allow(FeedConfig).to receive(:select_for_feed).and_return(config, alternative)
-      selection_pid = Queue.new
       selection = nil
 
       config.with_lock do
         config.update!(archived: true)
-        selection = Thread.new do
-          ActiveRecord::Base.connection_pool.with_connection do |connection|
-            selection_pid << connection.raw_connection.backend_pid
-            selector.select
-          end
-        end
-        wait_for_database_lock(Timeout.timeout(10) { selection_pid.pop })
+        selection = start_blocked_query { selector.select }
       end
 
       expect(selection.value).to eq(alternative)
       expect(FeedConfigAssignment.find_by!(user: user).feed_config_id).to eq(alternative.id)
-      expect(record_visit(selector)).to be_present
+      expect(record_visit(selector, event_id: visit_ids.first)).to be_present
     ensure
       selection&.join(10) || selection&.kill
       alternative&.destroy!
@@ -278,17 +259,18 @@ RSpec.describe Feeds::StickyConfig do
       create(:feed_config_assignment, user: user, feed_config: config, last_rewarded_at: 1.hour.ago)
       selectors = Array.new(2) { sticky_selector.tap(&:select) }
       start = Queue.new
-      threads = selectors.map do |selector|
+      threads = selectors.zip(visit_ids).map do |selector, event_id|
         Thread.new do
           ActiveRecord::Base.connection_pool.with_connection do
             start.pop
-            record_visit(selector)
+            record_visit(selector, event_id: event_id)
           end
         end
       end
       threads.size.times { start << true }
       threads.each(&:value)
 
+      expect(FeedEventReceipt.where(id: visit_ids).count).to eq(2)
       expect(config.reload.feed_repeat_visits_count).to eq(1)
       expect(config.feed_success_score).to eq(0.5)
     end

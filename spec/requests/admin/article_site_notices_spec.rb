@@ -1,8 +1,9 @@
 require "rails_helper"
+require "requests/shared_examples/article_for_notices"
 
 RSpec.describe "/admin/content_manager/articles/:id/site_notices" do
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  include_context "with a published article for notices"
+
   let(:notices_path) { site_notices_admin_article_path(article.id) }
   let(:article_path) { admin_article_path(article.id, anchor: "site-notice-admin") }
   let(:notice_attributes) do
@@ -10,7 +11,7 @@ RSpec.describe "/admin/content_manager/articles/:id/site_notices" do
   end
 
   context "when signed in as a site admin" do
-    let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
+    include_context "with a site admin for notices"
 
     before { sign_in admin }
 

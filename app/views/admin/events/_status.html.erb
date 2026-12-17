@@ -1,0 +1,2 @@
+<% status = event.published? ? "published" : "draft" %>
+<span class="admin-event-status admin-event-status--<%= status %>"><%= t("views.admin.events.status.#{status}") %></span>

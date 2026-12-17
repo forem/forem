@@ -1,0 +1,194 @@
+en:
+  editor_reference:
+    labels:
+      search: "Search Markdown, tags and services"
+      clear: "Clear search"
+      copy: "Copy"
+      copied: "Copied"
+      select: "Select the code and copy it manually."
+      results: "Results"
+      empty: "No matches"
+      tip: "Try a symbol like **, a tag like details or a service like GitHub."
+      all: "All"
+      markdown: "Markdown"
+      embeds: "Embeds & Liquid"
+      provider: "Replace the sample with your public URL, keeping the same format."
+      variants: "Also supported"
+      vimeo: "An unlisted video’s player URL is visible to readers and can be shared. Keep the privacy hash in the URL."
+      github: "Link to a repository, issue, pull request or a specific comment. Use the github tag with no-readme after the URL to hide the README."
+      gist: "Use the Gist page URL. To show one file, use the gist tag and add file=demo.rb after the URL."
+    groups:
+      text: "Text & links"
+      structure: "Structure"
+      code: "Code & HTML"
+      media: "Media"
+      basics: "URL previews"
+      services: "Services"
+      community: "Community"
+      blocks: "Blocks"
+    entries:
+      emphasis:
+        title: "Bold, italic and strikethrough"
+        description: "Use ** or __ for strong emphasis and * or _ for italics. Keep the markers next to the words. Underscores inside variable_names stay literal."
+      headings:
+        title: "Headings"
+        description: "Start with ## because the post title is already level 1. Add a space after the hashes. Nest one level at a time, through ######."
+      paragraphs:
+        title: "Line breaks and paragraphs"
+        description: "A single return starts a new line. Leave a blank line between paragraphs and around lists, tables, fences and embeds."
+      links:
+        title: "Links"
+        description: "Put the destination immediately after the label. Bare URLs also become links. Paste a URL over selected text to link it."
+      references:
+        title: "Reference links"
+        description: "Reuse a URL by assigning it a label. Put the definition on its own line after a blank line."
+      anchors:
+        title: "Table of contents and anchors"
+        description: "Use a unique anchor for each section. Match the name exactly in the link after #."
+      mentions:
+        title: "Mentions"
+        description: "Use a member’s handle. A mention can notify them when you publish. Use inline code to show a handle literally."
+      escape:
+        title: "Escape punctuation"
+        description: "Prefix Markdown punctuation with a backslash to display the symbol. For longer literal examples, use code spans or fenced blocks."
+      shortcuts:
+        title: "Keyboard shortcuts and underline"
+        description: "Select text in the body. Hold Ctrl (⌘ on Mac) and press B for bold, I for italic, U for underline, Shift+X for strikethrough, K for a link or Shift+K for an embed. Use Ctrl or ⌘ with Shift+P for Preview."
+      lists:
+        title: "Bullets and nested lists"
+        description: "Start each item with -, * or + and a space. Indent subitems by four spaces. The editor limits deep nesting to 16 spaces."
+      numbered:
+        title: "Numbered lists"
+        description: "Indent images and follow-up paragraphs by four spaces to keep the numbering continuous."
+      tables:
+        title: "Tables and alignment"
+        description: "Separate the header with dashes. Use colons on the left, both sides or right for alignment. Escape a pipe in a cell with \\|."
+      blockquote:
+        title: "Blockquotes"
+        description: "Prefix every quoted line with >, including the blank line between paragraphs. Credit the source outside the quote."
+      alerts:
+        title: "Alerts and callouts"
+        description: "Begin a quote with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION] on its own line. Continue the quote on the next line."
+      footnotes:
+        title: "Footnotes"
+        description: "Use the same ID in the text and the definition. Put the definitions at the end, separated from the body by a blank line."
+      divider:
+        title: "Horizontal rule"
+        description: "Place three asterisks on their own line between blank lines to separate sections. This avoids confusion with YAML front matter."
+      yaml:
+        title: "YAML front matter · Basic Markdown"
+        description: "In Basic Markdown only, put metadata at the very top between two lines of three dashes. Quote titles containing punctuation. In Rich + Markdown, use the title, tags and post options fields."
+      inline:
+        title: "Inline code"
+        description: "Use backticks for commands or identifiers. Use double backticks around a sample that contains a backtick."
+      fences:
+        title: "Code blocks and syntax highlighting"
+        description: "Open with three backticks or tildes. Add a language such as ruby, bash, diff or python. Close on a new line with the same marker. Use four backticks to show a triple fence."
+      mermaid:
+        title: "Mermaid diagrams"
+        description: "Label a fenced block mermaid. Try flowchart, sequenceDiagram, classDiagram, stateDiagram-v2 or erDiagram and check Preview."
+      literal:
+        title: "Show Liquid as text"
+        description: "Use inline or fenced code when teaching template syntax. A raw block also protects Liquid expressions. Close it with endraw."
+      html:
+        title: "Inline HTML"
+        description: "Use kbd for keys, sub and sup for indices and powers, and mark for highlights. HTML is sanitized. Use supported embeds for interactive content."
+      notes:
+        title: "Author comments"
+        description: "HTML comments hide a note from the rendered article. Anyone with access to the source can still read it."
+      images:
+        title: "Images, alt text and captions"
+        description: "Paste, drag or upload an image. Replace “Image description” with what the image conveys. Add figcaption immediately below for a visible caption. Use a hosted file instead of a data URI."
+      video:
+        title: "Video loops"
+        description: "Use a direct video file for a muted, looping demo. For a hosted player like YouTube or Vimeo, look under Embeds."
+      linked_image:
+        title: "Clickable images"
+        description: "Wrap the complete image in a link. Describe the link destination in the alt text and test it in Preview."
+      embed:
+        title: "Embed a URL"
+        description: "Put a public URL on its own line inside the tag. Replace the sample URL with yours and check Preview. Local paths like /author/slug work too. Search by service for the right URL format."
+      minimal:
+        title: "Minimal link preview"
+        description: "Add minimal for a compact Open Graph card. Local articles keep their article card. Other URLs without a dedicated player use metadata when available. If the site blocks previews, use a Markdown link."
+      neon:
+        title: "Neon"
+        description: "Open the built-in SQL playground. No URL is needed."
+      gitpitch:
+        title: "GitPitch"
+        description: "Legacy deck URL. Check availability before sharing."
+      parler:
+        title: "Parler"
+        description: "Use the direct Parler MP3 URL."
+      link:
+        title: "Article card"
+        description: "Use the path or full URL of a published post on this site. The post alias accepts the same author or organization path."
+      user:
+        title: "Member profile"
+        description: "Use the username without @ to display a profile card."
+      organization:
+        title: "Organization"
+        description: "Use the slug from the organization URL. The short form is org."
+      tag:
+        title: "Tag card"
+        description: "Use a tag name without the # prefix."
+      comment:
+        title: "Comment"
+        description: "Copy the ID after /comment/ or use the full comment URL. The devcomment alias also works."
+      podcast:
+        title: "Podcast episode"
+        description: "Use the local show and episode slugs from a published podcast episode URL."
+      event:
+        title: "Event"
+        description: "Use a published event’s numeric ID, its URL or the event/variation slug pair."
+      page:
+        title: "Interactive page"
+        description: "Use embed or page with an embeddable local page. Choose landscape (400px), portrait (900px), height=150–2000 (default 600), or auto for sandboxed pages. Add frameless to hide the border."
+      agent_session:
+        title: "Coding agent session"
+        description: "Use the session ID or slug by itself for the whole transcript. Append a named slice or an inclusive message range like 0..10. Review the selection for private data."
+      feed:
+        title: "Article feed"
+        description: "Filter by org, tag or comma-separated tags. Set limit to 1–30 (default 8). Sort by recent, reactions, comments or score. Optional filters include min_reactions, min_comments and since (30d or YYYY-MM-DD)."
+      survey:
+        title: "Survey"
+        description: "Use the numeric ID of a published survey. Draft surveys are unavailable."
+      poll:
+        title: "Poll · admins"
+        description: "An administrator can display a poll by ID. A poll in a draft survey cannot be embedded."
+      subscription:
+        title: "Subscription · restricted"
+        description: "Requires subscription tag permission. Supply the invitation text inside the tag."
+      details:
+        title: "Collapsible details and spoilers"
+        description: "Write a summary after details. The body opens on click. You can also pair spoiler with endspoiler or collapsible with endcollapsible. Hidden content is public."
+      katex:
+        title: "Math equations with KaTeX"
+        description: "Put TeX inside a katex block. Add inline to the opening tag for an equation in a sentence. Always close with endkatex."
+      card:
+        title: "Content card"
+        description: "Wrap a short section of Markdown to give it a separate panel. Leave blank lines around the body."
+      cta:
+        title: "Call-to-action button"
+        description: "Supply a full HTTP or HTTPS URL and a plain-text label of up to 128 characters."
+      heading:
+        title: "Styled heading"
+        description: "Supply heading text. Options are level=1/2/3, align=left/center, spacing=default/compact/tight, border=default/none and an optional eyebrow above the title."
+      row:
+        title: "Rows and columns"
+        description: "Place col blocks directly inside a row with no row options. Set each span from 1 to 4 and background to default or subtle."
+      features:
+        title: "Feature grid"
+        description: "Give each feature a title inside features. For icon, use an emoji or one of these names."
+      quotes:
+        title: "Quotes and ratings"
+        description: "Each quote needs an author. Add role, source, rating (1–5), image or link. Use full URLs for the last two. Group quote blocks inside quotes."
+      offer:
+        title: "Offer"
+        description: "Write the offer between the tags. Optionally set the destination with link and the button label with button."
+      slides:
+        title: "Slides and carousels"
+        description: "Use default or carousel mode. Each slide inside slides needs an image, video or link URL. Add alt and title where useful. Only the outer block needs a closing tag."
+      runkit:
+        title: "RunKit · legacy"
+        description: "Existing runkit and endrunkit blocks show static source. Use a JavaScript fence for new examples."

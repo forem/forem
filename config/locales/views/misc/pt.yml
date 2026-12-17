@@ -92,6 +92,17 @@ pt:
         heading: "%{series} Series' Articles"
         back: Back to %{user}'s Series
         empty: This series doesn't have any articles
+        parts_count:
+          one: "%{count} parte"
+          other: "%{count} partes"
+        total_reading_time:
+          one: "%{count} min de leitura no total"
+          other: "%{count} min de leitura no total"
+        start_reading: Começar a leitura
+        sort:
+          aria_label: Ordenar artigos da série
+          oldest: Mais antigos primeiro
+          newest: Mais recentes primeiro
     stats:
       meta:
         title: Stats for Your Article

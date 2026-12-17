@@ -1,6 +1,7 @@
 # Serves the article sidebar's related slot (see Billboards::RelatedCardSelector). The answer
 # depends only on the article, never on the viewer, so it is edge-cached for everyone and sets
-# no cookies.
+# no cookies. The response also carries the shown organization's surrogate key, so saving the
+# organization (an admin hiding its related cards, say) evicts it.
 class RelatedCardsController < ApplicationController
   skip_before_action :remember_cookie_sync,
                      :forward_to_app_config_domain,

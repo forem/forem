@@ -35,7 +35,7 @@
   <% if !article.published? || article.scheduled? %>
     <% status = article.published? ? "scheduled" : "draft" %>
     <div>
-      <%= link_to_unless read_only, t("views.dashboard.article.#{status}"), "#{article.path}/edit", class: "dashboard-badge dashboard-badge--#{status}" do |label| %>
+      <%= link_to_unless read_only, t("views.dashboard.article.#{status}"), "#{article.path}/edit", class: "dashboard-badge dashboard-badge--#{status}", data: { no_instant: "" } do |label| %>
         <span class="dashboard-badge dashboard-badge--<%= status %>"><%= label %></span>
       <% end %>
     </div>
@@ -69,7 +69,7 @@
       <% elsif @user.id == article.user_id %>
         <a href="<%= article.path %>/delete_confirm" data-no-instant class="dashboard-action dashboard-action--danger"><%= t("views.dashboard.article.delete") %></a>
       <% end %>
-      <a href="<%= article.path %>/edit" class="dashboard-action dashboard-action--edit" aria-label="<%= t("views.dashboard.article.edit.aria_label", title: article.title) %>">
+      <a href="<%= article.path %>/edit" data-no-instant class="dashboard-action dashboard-action--edit" aria-label="<%= t("views.dashboard.article.edit.aria_label", title: article.title) %>">
         <%= crayons_icon_tag("pencil", width: 15, height: 15, aria_hidden: true) %>
         <%= t("views.dashboard.article.edit.text") %>
       </a>

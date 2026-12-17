@@ -48,7 +48,7 @@
                 <% if article.published? %>
                   <%= link_to t("views.dashboard.feed_imports.view_post"), article.path %>
                 <% else %>
-                  <%= link_to t("views.dashboard.feed_imports.edit_draft"), "#{article.path}/edit" %>
+                  <%= link_to t("views.dashboard.feed_imports.edit_draft"), "#{article.path}/edit", data: { no_instant: "" } %>
                 <% end %>
               <% end %>
             </td>

@@ -650,6 +650,18 @@ fr:
           revoke: Révoquer la vérification
           verified_notice: "Cette organisation est vérifiée (depuis le %{date})."
           verification_url: URL de vérification
+        related_cards:
+          heading: "Cartes associées"
+          description: "Les articles qui mentionnent cette organisation, ou qui portent l'un de ses tags associés, peuvent afficher sa carte dans la barre latérale."
+          tags_label: "Tags associés"
+          tags_description: "Jusqu'à %{max} tags, séparés par des virgules. Les articles portant l'un de ces tags affichent la carte de cette organisation."
+          tags_placeholder: "ex. observability, tracing"
+          tags_submit: "Enregistrer les tags"
+          hide_label: "Masquer les cartes associées"
+          hide_description: "Empêche les cartes de cette organisation, et les billboards créés pour elle dans l'emplacement associé, de s'afficher à côté des articles."
+          hide: "Masquer les cartes associées"
+          show: "Afficher les cartes associées"
+          hidden_notice: "Les cartes associées de cette organisation sont masquées."
         fully_trusted:
           label: Organisation de confiance totale
           description: Lorsqu'elle est activée, cette organisation peut ajouter des membres directement sans nécessiter de confirmation. Les membres recevront un e-mail de notification au lieu d'une invitation.
@@ -766,6 +778,98 @@ fr:
           threshold: "Seuil"
           default: "défaut"
       events:
+        fields:
+          title_example: Sommet du logiciel libre 2027
+          slug_hint: Utilisez des minuscules, des chiffres et des tirets, par exemple logiciel-libre.
+          variation_hint: Identifiez l’édition ou la session, par exemple 2027 ou ouverture.
+          description: Description
+          description_hint: Résumez l’événement en une ou deux phrases pour les aperçus et les bannières. Ce texte apparaît aussi sur la page si le contenu est vide.
+          tags_hint: Séparez les tags par des virgules. Le premier détermine les articles de la communauté à afficher.
+          location_hint: Un lieu, une ville ou un espace en ligne.
+          format_hint: Utilisez un libellé court comme En personne, En ligne ou Hybride.
+          body: Contenu de la page (Markdown)
+          body_hint: Accepte le Markdown et les balises Liquid. Laissez vide pour utiliser la description.
+          details_hint: Partagez le programme, les biographies, les règles ou la FAQ avec les clients de l’API. Ce champ ne figure pas sur la page publique.
+          stream_hint: Les liens YouTube, Twitch et StreamYard sont convertis en URL d’intégration à l’enregistrement.
+          chat: URL d’intégration du chat
+          chat_hint: Lien facultatif vers un chat en direct YouTube ou Twitch.
+          billboard: Diffusion des bannières
+          broadcast_hint: Choisissez qui verra la bannière de l’événement.
+          no_broadcast: Aucune diffusion
+          tagged_broadcast: Cibler les tags de l’événement
+          global_broadcast: Tout le monde
+          follow_tags: Tags à suivre à l’inscription au défi
+          follow_hint: Les personnes inscrites suivent automatiquement ces tags séparés par des virgules.
+          published_hint: Rendez l’événement public. Décochez pour conserver un brouillon réservé aux administrateurs.
+          elevated_hint: Mettez l’événement en avant dans la barre latérale de l’accueil.
+          manual: Arrêter la diffusion manuellement
+          manual_hint: Gardez les bannières actives après la fin de l’événement jusqu’à leur arrêt manuel.
+          target: Page de destination
+          target_hint: Choisissez une page existante pour la redirection.
+          no_target: Aucune redirection
+          delegate: Rediriger vers la page
+          delegate_hint: Envoyez les visiteurs directement vers la page sélectionnée.
+          remove_parent: Retirer %{title}
+        create: Créer l’événement
+        update: Enregistrer les modifications
+        errors:
+          one: Une erreur a empêché l’enregistrement de cet événement
+          other: "%{count} erreurs ont empêché l’enregistrement de cet événement"
+        basics: Général
+        branding: Identité visuelle
+        parents: Parents
+        content: Contenu
+        publishing: Publication
+        event_name_slug: Identifiant de l’événement
+        event_variation_slug: Identifiant de l’édition
+        tags: Tags
+        host: Organisation hôte
+        timing: Calendrier et diffusion
+        broadcast: Diffusion
+        manual_end: Arrêt manuel
+        closed: Terminé
+        waiting: En attente d’un arrêt manuel
+        starts: Début
+        ends: Fin
+        automatic: Automatique
+        custom: Personnalisée
+        stream_data: Diffusion et données de l’événement
+        stream_url: URL de la diffusion principale
+        full_details: Contexte pour l’API et les agents
+        no_details: Aucun détail supplémentaire.
+        billboards: Bannières générées
+        end_broadcast: Arrêter la diffusion
+        end_confirm: Arrêter cette diffusion et retirer toutes les bannières actives ?
+        test_stream: Tester la transition du direct
+        display_area: Zone d’affichage
+        billboard_settings: Paramètres d’administration
+        broadcast_live: En cours de diffusion
+        broadcast_scheduled: Diffusion prévue au début de l’événement
+        broadcast_off: Non publiée
+        no_billboards: Aucune bannière pour le moment. Vérifiez les paramètres de diffusion ou attendez la fin de la génération.
+        email_signups: Écrire aux personnes inscrites
+        deleted_user: Utilisateur supprimé
+        role_for: Parcours ou rôle pour %{title}
+        edit_short: Modifier
+        preview_short: Voir
+        menu: Menu d’administration
+        heading: Événements
+        new: Nouvel événement
+        edit: Modifier l’événement
+        edit_title: Modifier %{title}
+        directory: Voir le répertoire
+        preview: Voir l’événement
+        preview_title: Voir %{title}
+        manage_title: Gérer %{title}
+        delete: Supprimer
+        delete_confirm: Supprimer %{title} ?
+        sections: Sections de l’événement
+        view: Affichage de la liste
+        title: Titre
+        type: Type
+        status_label: Statut
+        actions: Actions
+        schedule: Calendrier
         fork: "Dupliquer"
         fork_event: "Dupliquer l'événement"
         status:

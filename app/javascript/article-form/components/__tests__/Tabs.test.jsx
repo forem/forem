@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { render } from '@testing-library/preact';
+import { fireEvent, render } from '@testing-library/preact';
 import { axe } from 'jest-axe';
 import { Tabs } from '../Tabs';
 import '@testing-library/jest-dom';
@@ -21,6 +21,23 @@ describe('<Tabs />', () => {
 
     expect(getByRole('button', { name: /preview/i })).toBeInTheDocument();
     expect(getByRole('button', { name: /edit/i })).toBeInTheDocument();
+  });
+
+  it('localizes article modes and only switches when the inactive mode is selected', () => {
+    const onPreview = jest.fn();
+    const { getByRole } = render(
+      <Tabs
+        onPreview={onPreview}
+        previewShowing
+        labels={{ modes: 'Modes', edit: 'Éditer', preview: 'Aperçu' }}
+      />,
+    );
+    const preview = getByRole('button', { name: 'Aperçu' });
+    expect(preview).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(preview);
+    expect(onPreview).not.toHaveBeenCalled();
+    fireEvent.click(getByRole('button', { name: 'Éditer' }));
+    expect(onPreview).toHaveBeenCalledTimes(1);
   });
 
   describe('highlights the current tab', () => {

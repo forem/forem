@@ -227,6 +227,15 @@ RSpec.describe "ArticlesCreate" do
       expect(published_at_utc).to eq("#{(tomorrow + 1.day).strftime('%m/%d/%Y')} 04:00")
     end
 
+    # browsers can report the legacy name of a zone (Chrome sends Asia/Calcutta for India)
+    it "sets published_at for a legacy timezone name" do
+      attributes[:timezone] = "Asia/Calcutta"
+      post "/articles", params: { article: attributes }
+      a = Article.find_by(title: new_title)
+      published_at_utc = a.published_at.in_time_zone("UTC").strftime("%m/%d/%Y %H:%M")
+      expect(published_at_utc).to eq("#{tomorrow.strftime('%m/%d/%Y')} 12:30")
+    end
+
     it "sets published_at when only date is passed" do
       attributes[:published_at_date] = 2.days.from_now.strftime("%Y-%m-%d")
       attributes[:published_at_time] = nil

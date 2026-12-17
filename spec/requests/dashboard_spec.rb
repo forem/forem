@@ -452,7 +452,8 @@ RSpec.describe "Dashboards" do
 
         page = Nokogiri::HTML(response.body)
         expect(page.at_css(notice_selector)).to be_nil
-        expect(page.at_css("a[href='#{article.path}/edit']")).to be_present
+        expect(page.at_css("a[href='#{article.path}/edit'][data-no-instant]")).to be_present
+        expect(page.css("a[href='#{unpublished_article.path}/edit'][data-no-instant]").size).to eq(2)
         expect(page.at_css("a[href='#{article.path}/manage']")).to be_present
         expect(page.at_css("form.js-archive-toggle")).to be_present
       end

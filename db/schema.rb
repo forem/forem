@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_17_010000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1405,6 +1405,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_010000) do
     t.string "profile_image"
     t.datetime "profile_updated_at", precision: nil, default: "2017-01-01 05:00:00"
     t.text "proof"
+    t.boolean "related_cards_hidden", default: false, null: false
+    t.string "related_tag_names", default: [], null: false, array: true
     t.string "secret"
     t.string "slug"
     t.string "social_image"
@@ -1433,6 +1435,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_010000) do
     t.index ["ideal_daily_promoted_billboard_impressions"], name: "idx_orgs_on_ideal_daily_promoted_bb_impressions"
     t.index ["old_old_slug"], name: "index_organizations_on_old_old_slug"
     t.index ["old_slug"], name: "index_organizations_on_old_slug"
+    t.index ["related_tag_names"], name: "index_organizations_on_related_tag_names", using: :gin
     t.index ["secret"], name: "index_organizations_on_secret", unique: true
     t.index ["slug"], name: "index_organizations_on_slug", unique: true
     t.index ["tls_subscription_id"], name: "index_organizations_on_tls_subscription_id", unique: true, where: "((tls_subscription_id IS NOT NULL) AND ((tls_subscription_id)::text <> ''::text))"
