@@ -1389,7 +1389,7 @@ module ForemSsrHelper
     return if count < 2
 
     label = t("views.articles.outline")
-    tag.nav(id: "article-outline", class: "print-hidden", aria: { label: label }) do
+    tag.nav(class: "print-hidden", aria: { label: label }, data: { article_outline: "" }) do
       tag.details(class: "crayons-card mb-4 fs-s") do
         tag.summary("#{label} (#{count})", class: "cursor-pointer fw-bold px-3 py-2")
       end

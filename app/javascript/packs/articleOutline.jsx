@@ -61,7 +61,9 @@ function ArticleOutline({ label, headings }) {
 export function init() {
   const body = document.getElementById('article-body');
   const nav = body?.previousElementSibling;
-  if (nav?.id !== 'article-outline' || nav.dataset.initialized) return;
+  if (!nav || !('articleOutline' in nav.dataset) || nav.dataset.initialized) {
+    return;
+  }
 
   // Skip headings nested in quotes, embeds, and other content blocks.
   const headings = Array.from(body.children).filter(

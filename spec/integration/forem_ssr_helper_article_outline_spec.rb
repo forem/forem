@@ -34,7 +34,8 @@ RSpec.describe ForemSsrHelper do
         expect(html).to be_html_safe
         doc = Nokogiri::HTML.fragment(html)
         expect(doc.css("script[defer][src*='articleOutline']").size).to eq(1)
-        nav = doc.at_css("aside.article-notice + aside.article-notice + nav#article-outline")
+        nav = doc.at_css("aside.article-notice + aside.article-notice + nav[data-article-outline]")
+        expect(nav["id"]).to be_nil
         expect(nav["aria-label"]).to eq(label)
         expect(nav.at_css("details:not([open]) > summary").text).to eq("#{label} (2)")
         expect(nav.next_element["id"]).to eq("article-body")
@@ -72,26 +73,44 @@ RSpec.describe ForemSsrHelper do
       # Open the server-rendered disclosure before deferred scripts execute.
       page.driver.browser.page.command("Page.addScriptToEvaluateOnNewDocument", source: <<~JS)
         document.addEventListener("readystatechange", () => {
-          const summary = document.querySelector("#article-outline summary");
+          const summary = document.querySelector("[data-article-outline] summary");
           summary?.focus();
           summary?.click();
         }, { once: true });
       JS
       visit article.path
-      buttons = all("#article-outline button", count: 2)
+      buttons = all("[data-article-outline] button", count: 2)
       # InstantClick can run the pack again on an already hydrated disclosure.
       page.driver.browser.page.add_script_tag(url: find("script[src*='articleOutline']", visible: :all)[:src])
-      expect(page).to have_css("#article-outline details[open] summary:focus")
+      expect(page).to have_css("[data-article-outline] details[open] summary:focus")
       expect(buttons.map { |button| button.text.split.join(" ") }).to eq(["1. Steps", "2. Steps"])
-      expect(find("#article-outline ol").style("padding")).to eq("padding" => "8px")
+      expect(find("[data-article-outline] ol").style("padding")).to eq("padding" => "8px")
       keyboard = page.driver.browser.keyboard
       keyboard.type(:tab)
-      expect(page).to have_css("#article-outline li:first-child button:focus")
+      expect(page).to have_css("[data-article-outline] li:first-child button:focus")
       keyboard.type(:escape)
-      expect(page).to have_css("#article-outline details:not([open]) > summary:focus")
+      expect(page).to have_css("[data-article-outline] details:not([open]) > summary:focus")
       keyboard.type(:enter, :tab, :tab, :enter)
       expect(page).to have_css("#article-body > h3:focus", text: "Steps")
-      expect(page).to have_no_css("#article-outline details[open]")
+      expect(page).to have_no_css("[data-article-outline] details[open]")
+    end
+
+    it "keeps #article-outline fragment links targeting the section heading while hydrating", :aggregate_failures do
+      body = <<~HTML
+        <h2 id="article-outline"><a name="article-outline" href="#article-outline"></a>Article Outline</h2>
+        <h3>Details</h3>
+      HTML
+      article.update_column(:processed_html, body)
+
+      visit "#{article.path}#article-outline"
+      find("[data-article-outline] summary").click
+      buttons = all("[data-article-outline] button", count: 2)
+      expect(buttons.map { |button| button.text.split.join(" ") }).to eq(["1. Article Outline", "2. Details"])
+      expect(page).to have_no_css("nav#article-outline")
+      expect(evaluate_script('document.getElementById("article-outline")?.closest("#article-body") !== null'))
+        .to be(true)
+      expect(evaluate_script('document.getElementsByName("article-outline")[0]?.closest("#article-body") !== null'))
+        .to be(true)
     end
   end
 end
