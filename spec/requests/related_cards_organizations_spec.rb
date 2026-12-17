@@ -47,12 +47,25 @@ RSpec.describe "RelatedCards for organizations" do
     expect(html.text).not_to include("1 post", "Open source project")
   end
 
-  it "tags the response with the organization's surrogate key, so saving the organization evicts it" do
-    card_html
+  it "purges the organization's cached cards only once a hide commits", :aggregate_failures do
+    allow(Organizations::BustCacheWorker).to receive(:perform_async)
 
-    expect(response.headers["Surrogate-Key"].split).to contain_exactly(
-      "related-card-#{article.id}", article.record_key, organization.record_key
-    )
+    Organization.transaction do
+      organization.update!(related_cards_hidden: true)
+      expect(Organizations::BustCacheWorker).not_to have_received(:perform_async)
+    end
+    expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
+  end
+
+  it "drops the purge when the hide rolls back" do
+    organization
+    allow(Organizations::BustCacheWorker).to receive(:perform_async)
+
+    Organization.transaction do
+      organization.update!(related_cards_hidden: true)
+      raise ActiveRecord::Rollback
+    end
+    expect(Organizations::BustCacheWorker).not_to have_received(:perform_async)
   end
 
   it "stops showing the card once an admin hides the organization's related cards" do

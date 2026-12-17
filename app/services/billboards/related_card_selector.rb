@@ -41,23 +41,14 @@ module Billboards
       return if @article.billboard_location_hidden?(Billboard::RELATED_PLACEMENT)
 
       billboard ||
-        featured_card(referenced_cards) || event_card || standard_card(referenced_cards) ||
-        featured_card(tagged_cards) || standard_card(tagged_cards)
+        featured_card(referenced_cards) || event_card || standard_card(referenced_cards) || tagged_card
     end
 
     private
 
-    def organization_ids
-      referenced_organization_ids + tagged_organization_ids
-    end
-
     def referenced_organization_ids
       @referenced_organization_ids ||= Organization.where(related_cards_hidden: false)
         .where(id: ArticleOrganizationReference.where(article_id: @article.id).select(:organization_id)).ids
-    end
-
-    def tagged_organization_ids
-      @tagged_organization_ids ||= tagged_organizations.where.not(id: referenced_organization_ids).ids
     end
 
     def event_ids
@@ -65,10 +56,13 @@ module Billboards
     end
 
     def billboard
-      return if organization_ids.empty? && event_ids.empty?
+      return if referenced_organization_ids.empty? && event_ids.empty? && tags.empty?
 
       scope = Billboard.approved_and_published.where(placement_area: Billboard::RELATED_PLACEMENT, display_to: :all)
-      scope = scope.where(event_id: nil, organization_id: organization_ids).or(scope.where(event_id: event_ids))
+      scope = scope.where(event_id: nil, organization_id: referenced_organization_ids)
+        .or(scope.where(event_id: nil, organization_id: tagged_organizations.select(:id)))
+        .or(scope.where(event_id: event_ids))
+      scope = exclude_hidden_organizations(scope)
       scope = scope.where.not(type_of: :external) unless @article.permit_adjacent_sponsors?
       scope = untargeted(scope)
       scope = included_subforem(scope)
@@ -79,10 +73,6 @@ module Billboards
 
     def referenced_cards
       @referenced_cards ||= cards_for(referenced_organization_ids)
-    end
-
-    def tagged_cards
-      @tagged_cards ||= cards_for(tagged_organization_ids)
     end
 
     def cards_for(ids)
@@ -97,6 +87,20 @@ module Billboards
 
     def standard_card(cards)
       cards.reject(&:featured?).sample
+    end
+
+    # Organizations matched only by a tag can be many, so only the chosen one is loaded.
+    def tagged_card
+      featured, standard = Organizations::RelatedCard.partition(
+        tagged_organizations.where.not(id: referenced_organization_ids),
+      )
+      if @article.permit_adjacent_sponsors?
+        organization = featured.order(Arel.sql("RANDOM()")).first
+        return Organizations::RelatedCard.new(organization, featured: true) if organization
+      end
+
+      organization = standard.order(Arel.sql("RANDOM()")).first
+      Organizations::RelatedCard.new(organization, featured: false) if organization
     end
 
     def event_card
@@ -121,6 +125,11 @@ module Billboards
       return [] if tags.empty?
 
       Event.published.where("end_time > ?", @now).where("tags_array && ARRAY[?]::text[]", tags).ids
+    end
+
+    def exclude_hidden_organizations(scope)
+      scope.where("display_ads.organization_id IS NULL OR NOT EXISTS (SELECT 1 FROM organizations " \
+                  "WHERE organizations.id = display_ads.organization_id AND organizations.related_cards_hidden)")
     end
 
     def untargeted(scope)

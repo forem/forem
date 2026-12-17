@@ -229,6 +229,7 @@
           <div class="crayons-field">
             <%= label_tag "organization_related_tag_names", t("views.organization_settings.related_tags.label"), class: "crayons-field__label" %>
             <%= text_field_tag "organization[related_tag_names]", @organization.related_tag_names.join(", "), id: "organization_related_tag_names", autocomplete: "off", placeholder: "observability, tracing", class: "crayons-textfield" %>
+            <%= hidden_field_tag "organization[related_tag_names_shown]", @organization.related_tag_names_in_database.join(", "), id: nil %>
           </div>
         </section>
       <% end %>

@@ -48,4 +48,56 @@ RSpec.describe "/admin/content_manager/organizations related cards" do
       patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: "true" }
     end.to raise_error(Pundit::NotAuthorizedError)
   end
+
+  it "reads JSON booleans as booleans", :aggregate_failures do
+    patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: true }, as: :json
+    expect(organization.reload.related_cards_hidden).to be(true)
+
+    patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: false }, as: :json
+    expect(organization.reload.related_cards_hidden).to be(false)
+  end
+
+  it "leaves the settings alone when a value has an unexpected type", :aggregate_failures do
+    organization.update!(related_cards_hidden: true, related_tag_names: ["tracing"])
+
+    patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: "yes" }
+    patch update_related_cards_admin_organization_path(organization), params: { related_tag_names: 5 }, as: :json
+
+    expect(organization.reload).to have_attributes(related_cards_hidden: true, related_tag_names: ["tracing"])
+    expect(flash[:danger]).to be_present
+  end
+
+  it "records nothing when the input normalizes to the saved tags" do
+    organization.update!(related_tag_names: %w[observability tracing])
+
+    expect do
+      patch update_related_cards_admin_organization_path(organization),
+            params: { related_tag_names: "#Observability, tracing tracing" }
+    end.not_to change(Note, :count)
+  end
+
+  context "with the moderator audit log on" do
+    before { Audit::Subscribe.listen(:moderator) }
+    after { Audit::Subscribe.forget(:moderator) }
+
+    it "records the saved change once, in a note and an audit entry", :aggregate_failures do
+      patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: "true" }
+
+      expect(Note.where(noteable: organization).pluck(:content))
+        .to eq(['Related cards changed: {"related_cards_hidden":true}'])
+      expect(AuditLog.where(user: admin).pluck(:data)).to contain_exactly(
+        include("target_organization_id" => organization.id, "related_cards_hidden" => true),
+      )
+    end
+
+    it "undoes the change when the audit entry can't be written", :aggregate_failures do
+      allow(AuditLog).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
+
+      expect do
+        patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: "true" }
+      end.to raise_error(ActiveRecord::RecordInvalid)
+      expect(organization.reload.related_cards_hidden).to be(false)
+      expect(Note.where(noteable: organization)).to be_empty
+    end
+  end
 end

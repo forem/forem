@@ -51,4 +51,42 @@ RSpec.describe "Organization related tags in settings" do
     save_tags("observability")
     expect(organization.reload.related_tag_names).to be_empty
   end
+
+  context "with a form opened before a site admin changed the tags" do
+    before do
+      make_pro
+      organization.update!(related_tag_names: %w[one two three four five])
+    end
+
+    def save_form(names, shown: "")
+      patch "/#{organization.slug}/settings",
+            params: { organization: { summary: "Updated", related_tag_names: names, related_tag_names_shown: shown } }
+    end
+
+    it "keeps the admin's tags when the tag field is untouched", :aggregate_failures do
+      save_form("")
+
+      expect(organization.reload).to have_attributes(summary: "Updated", related_tag_names: %w[one two three four five])
+    end
+
+    it "still lets the organization clear the tags deliberately" do
+      save_form("", shown: "one, two, three, four, five")
+
+      expect(organization.reload.related_tag_names).to be_empty
+    end
+  end
+
+  it "resolves tag aliases to the preferred name, which posts carry", :aggregate_failures do
+    make_pro
+    create(:tag, name: "javascript")
+    create(:tag, name: "js", alias_for: "javascript")
+    save_tags("js, javascript, tracing")
+
+    expect(organization.reload.related_tag_names).to eq(%w[javascript tracing])
+
+    FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
+    article = create(:published_article, tag_list: "javascript")
+    expect(Billboards::RelatedCardSelector.call(article: article.decorate))
+      .to have_attributes(organization: organization)
+  end
 end

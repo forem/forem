@@ -9,6 +9,7 @@ module Organizations
     FEATURED_FLAG = :org_readme
     LATEST_ARTICLES = 2
     CACHE_EXPIRY = 1.hour
+    FEATURED_SAMPLE_SIZE = 50
     SAFE_CTA_URL_REGEXP = %r{\A(?:https?://|mailto:)}i
     NON_SPAM_AUTHOR_SQL = "NOT EXISTS (SELECT 1 FROM users_roles " \
                           "INNER JOIN roles ON roles.id = users_roles.role_id " \
@@ -19,6 +20,27 @@ module Organizations
 
     def self.featured?(organization)
       FeatureFlag.enabled?(FEATURED_FLAG, FeatureFlag::Actor[organization])
+    end
+
+    # Splits an organization scope into Pro and other organizations without loading or checking
+    # each one. Flags enabled per organization resolve in SQL; any other Flipper rule checks a random
+    # sample of FEATURED_SAMPLE_SIZE organizations.
+    #
+    # @return [Array(ActiveRecord::Relation, ActiveRecord::Relation)] featured and standard scopes
+    def self.partition(scope)
+      flag = Flipper[FEATURED_FLAG]
+      gates = flag.gate_values
+      return [scope, scope.none] if gates.boolean
+
+      if gates.percentage_of_actors.positive? || gates.percentage_of_time.positive? || gates.groups.any? ||
+          gates.expression
+        ids = scope.order(Arel.sql("RANDOM()")).limit(FEATURED_SAMPLE_SIZE).ids
+        featured_ids = ids.select { |id| flag.enabled?(FeatureFlag::Actor[id]) }
+        return [scope.where(id: featured_ids), scope.where(id: ids - featured_ids)]
+      end
+
+      actor_ids = gates.actors.grep(/\A[1-9]\d*\z/)
+      [scope.where(id: actor_ids), scope.where.not(id: actor_ids)]
     end
 
     def initialize(organization, featured: self.class.featured?(organization))

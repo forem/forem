@@ -89,7 +89,7 @@ class OrganizationSettingsController < ApplicationController
       :location, :company_size, :tech_stack, :email, :story,
       :bg_color_hex, :text_color_hex, :twitter_username, :github_username,
       :cta_button_text, :cta_button_url, :cta_body_markdown,
-      :cover_image, :remove_cover_image, :directory_intro, :related_tag_names,
+      :cover_image, :remove_cover_image, :directory_intro, :related_tag_names, :related_tag_names_shown,
       directory_categories: [],
       social_links: Organization::SOCIAL_LINK_PLATFORMS,
       header_cta: [:text, :url, { links: %i[text url logo_url] }]
@@ -101,6 +101,7 @@ class OrganizationSettingsController < ApplicationController
       permitted.delete(:cover_image)
       permitted.delete(:remove_cover_image)
       permitted.delete(:related_tag_names)
+      permitted.delete(:related_tag_names_shown)
     end
 
     result = permitted.to_h
@@ -112,8 +113,20 @@ class OrganizationSettingsController < ApplicationController
       result["social_links"] = clean_link_fields(result["social_links"]).compact_blank
     end
     result["header_cta"] = clean_header_cta(result["header_cta"]) if result["header_cta"].present?
-    if result.key?("related_tag_names")
-      result["related_tag_names"] = result["related_tag_names"].to_s.split(/[\s,]+/)
+    related_tag_params(result)
+  end
+
+  # The form also sends the tags it showed. When the field is untouched, the tags are left alone,
+  # so a profile save from a page opened before a site admin changed them doesn't undo that change.
+  def related_tag_params(result)
+    shown = result.delete("related_tag_names_shown")
+    return result unless result.key?("related_tag_names")
+
+    names = result["related_tag_names"].to_s.split(/[\s,]+/)
+    if shown && names == shown.to_s.split(/[\s,]+/)
+      result.delete("related_tag_names")
+    else
+      result["related_tag_names"] = names
     end
     result
   end

@@ -247,9 +247,12 @@ class Organization < ApplicationRecord
     self.directory_categories = Array(directory_categories).compact_blank.uniq
   end
 
+  # Posts store a tag's preferred name, so aliases resolve to it before the list is counted.
   def normalize_related_tag_names
-    self.related_tag_names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }
-      .compact_blank.uniq
+    return unless related_tag_names_changed?
+
+    names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }.compact_blank
+    self.related_tag_names = Tag.find_preferred_aliases_for(names).uniq
   end
 
   def related_tag_names_are_valid
@@ -456,8 +459,14 @@ class Organization < ApplicationRecord
     Organizations::SaveArticleWorker.perform_bulk(article_ids)
   end
 
+  # The edge purge waits for the commit, so a request served between the purge and the commit
+  # can't cache the old row again (a hidden organization's related card, say).
   def bust_cache
-    Organizations::BustCacheWorker.perform_async(id, slug)
+    organization_id = id
+    organization_slug = slug
+    ActiveRecord.after_all_transactions_commit do
+      Organizations::BustCacheWorker.perform_async(organization_id, organization_slug)
+    end
     MemoryFirstCache.delete("org_custom_domain:#{id}")
   end
 

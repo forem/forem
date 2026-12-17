@@ -86,6 +86,39 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select).to be_nil
   end
 
+  it "falls back to the Event card when a hidden organization's billboard also names the Event", :aggregate_failures do
+    event = create(:event, published: true, tags_array: ["sentrychallenge"],
+                           start_time: 1.day.ago, end_time: 1.day.from_now)
+    related_card(organization: organization, event: event)
+    organization.update!(related_cards_hidden: true)
+
+    expect(select).to have_attributes(class: Events::RelatedCard, event: event)
+
+    ownerless = related_card(event: event, organization: nil)
+    expect(select).to eq(ownerless)
+  end
+
+  it "ranks a Pro organization first among many matched by a tag, loading only the one it shows",
+     :aggregate_failures do
+    FeatureFlag.add(:org_readme)
+    FeatureFlag.enable(:org_readme, FeatureFlag::Actor[other_organization])
+    create_list(:organization, 3, related_tag_names: ["javascript"])
+    other_organization.update!(related_tag_names: ["javascript"])
+    allow(Organizations::RelatedCard).to receive(:new).and_call_original
+
+    expect(select).to have_attributes(organization: other_organization, featured?: true)
+    expect(Organizations::RelatedCard).to have_received(:new).once
+  end
+
+  it "picks a standard organization matched by a tag next to authors who opt out of sponsors" do
+    FeatureFlag.add(:org_readme)
+    FeatureFlag.enable(:org_readme, FeatureFlag::Actor[other_organization])
+    [organization, other_organization].each { |org| org.update!(related_tag_names: ["javascript"]) }
+    article.user.setting.update!(permit_adjacent_sponsors: false)
+
+    expect(select(for_article: article.reload)).to have_attributes(organization: organization, featured?: false)
+  end
+
   it "ignores billboards in other placement areas" do
     reference(organization)
     create(:billboard, placement_area: "post_sidebar", organization: organization, approved: true, published: true)

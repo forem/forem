@@ -6,6 +6,8 @@ module Admin
     ORG_FEATURES = %w[org_readme org_lead_forms org_dofollow_links org_verification
                       org_related_articles org_article_analytics].freeze
 
+    RELATED_CARDS_HIDDEN_VALUES = { true => true, "true" => true, false => false, "false" => false }.freeze
+
     CREDIT_ACTIONS = {
       add: :add_to,
       remove: :remove_from
@@ -133,11 +135,10 @@ module Admin
 
     def update_related_cards
       org = Organization.find(params[:id])
-      org.assign_attributes(related_cards_params)
-      changes = org.changes.slice("related_tag_names", "related_cards_hidden")
-
-      if org.save
-        log_related_cards_change(org, changes) if changes.any?
+      attributes = related_cards_params
+      if attributes.nil?
+        flash[:danger] = I18n.t("admin.organizations_controller.related_cards_invalid")
+      elsif save_related_cards(org, attributes)
         flash[:notice] = I18n.t("admin.organizations_controller.related_cards_updated")
       else
         flash[:danger] = org.errors_as_sentence
@@ -252,17 +253,39 @@ module Admin
 
     private
 
+    # @return [Hash, nil] the attributes to assign, or nil when either value has an unexpected type
     def related_cards_params
-      permitted = params.permit(:related_tag_names, :related_cards_hidden)
-      permitted[:related_tag_names] = permitted[:related_tag_names].split(/[\s,]+/) if permitted[:related_tag_names]
-      return permitted unless permitted.key?(:related_cards_hidden)
+      attributes = {}
+      if params.key?(:related_tag_names)
+        names = params[:related_tag_names]
+        return unless names.is_a?(String)
 
-      permitted[:related_cards_hidden] = permitted[:related_cards_hidden] == "true"
-      permitted
+        attributes[:related_tag_names] = names.split(/[\s,]+/)
+      end
+      if params.key?(:related_cards_hidden)
+        hidden = RELATED_CARDS_HIDDEN_VALUES[params[:related_cards_hidden]]
+        return if hidden.nil?
+
+        attributes[:related_cards_hidden] = hidden
+      end
+      attributes
+    end
+
+    # Saves the change, its note and its audit entry together, so a failed note or audit insert
+    # undoes the change.
+    def save_related_cards(org, attributes)
+      Organization.transaction do
+        org.assign_attributes(attributes)
+        raise ActiveRecord::Rollback unless org.save
+
+        changes = org.saved_changes.slice("related_tag_names", "related_cards_hidden")
+        log_related_cards_change(org, changes) if changes.any?
+        true
+      end
     end
 
     def log_related_cards_change(org, changes)
-      Note.create(
+      Note.create!(
         author_id: current_user.id,
         noteable_id: org.id,
         noteable_type: "Organization",
