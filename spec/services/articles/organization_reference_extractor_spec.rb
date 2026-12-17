@@ -1,8 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
-  let!(:sentry) { create(:published_article, organization: create(:organization, slug: "sentry")).organization }
-  let!(:strapi) { create(:published_article, organization: create(:organization, slug: "strapi")).organization }
+  # Group setup runs before the per-example subforem reset. Re-fetch the
+  # organizations so slug and verification changes stay local to each example.
+  let_it_be(:sentry, refind: true) do
+    RequestStore.clear!
+    create(:published_article, organization: create(:organization, slug: "sentry")).organization
+  end
+  let_it_be(:strapi, refind: true) do
+    create(:published_article, organization: create(:organization, slug: "strapi")).organization
+  end
   let(:domains) { ["dev.to"] }
 
   def extract(body, organization_id: nil)
@@ -137,7 +145,9 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
   end
 
   describe "plain-text names" do
-    let!(:temporal) { create(:organization, name: "Temporal Technologies", slug: "temporalio", verified: true) }
+    let_it_be(:temporal, refind: true) do
+      create(:organization, name: "Temporal Technologies", slug: "temporalio", verified: true)
+    end
 
     it "finds a verified organization's exact name in the text" do
       expect(extract("We moved our cron jobs to Temporal Technologies last month."))
