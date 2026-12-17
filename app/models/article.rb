@@ -1522,7 +1522,7 @@ class Article < ApplicationRecord
       # are kept.
       if video_source_url_was.present?
         self.video = nil
-        self.video_thumbnail_url = nil if video_thumbnail_url&.include?("image.mux.com")
+        clear_mux_video_thumbnail
       end
       self.video_source_url = nil
       return
@@ -1531,6 +1531,7 @@ class Article < ApplicationRecord
     if video_source_url.include?("youtube.com") || video_source_url.include?("youtu.be")
       begin
         self.video = YoutubeParser.new(video_source_url).call
+        clear_mux_video_thumbnail
         p "Parsed YouTube video URL: #{video}" if Rails.env.development?
       rescue StandardError => e
         Rails.logger.error("Error parsing YouTube video URL: #{e.message}")
@@ -1548,11 +1549,16 @@ class Article < ApplicationRecord
       begin
         parser = TwitchParser.new(video_source_url)
         self.video = parser.call
+        clear_mux_video_thumbnail
         p "Parsed Twitch video URL: #{video}" if Rails.env.development?
       rescue StandardError => e
         Rails.logger.error("Error parsing Twitch video URL: #{e.message}")
       end
     end
+  end
+
+  def clear_mux_video_thumbnail
+    self.video_thumbnail_url = nil if video_thumbnail_url&.include?("image.mux.com")
   end
 
   def extract_url_from_status_title
@@ -2246,11 +2252,16 @@ class Article < ApplicationRecord
       saved_change_to_attribute?(:published_at) ||
       saved_change_to_attribute?(:user_id) || # the image shows the author's name, avatar, and brand color
       saved_change_to_attribute?(:reading_time) || # the image shows the reading time
+      video_thumbnail_removed? || # stored card may be stale after video removal or provider switch
       social_image_quote_changed?
     return unless change
 
     # Enqueue after commit so the worker sees the saved article (and its published state).
     ActiveRecord.after_all_transactions_commit { Images::SocialImageWorker.perform_async(id, self.class.name) }
+  end
+
+  def video_thumbnail_removed?
+    saved_change_to_attribute?(:video_thumbnail_url) && attribute_before_last_save(:video_thumbnail_url).present?
   end
 
   # The generated image quotes the opening of the post, so only body edits that
