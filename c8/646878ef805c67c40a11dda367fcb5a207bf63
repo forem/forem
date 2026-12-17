@@ -1,0 +1,22 @@
+app/controllers/related_cards_controller.rb
+  h_f968154a99632d 9,18-20,26-72
+app/services/billboards/related_card_selector.rb
+  h_f968154a99632d 57,75-79,84-94,96-97
+spec/requests/related_cards_spec.rb
+  h_f968154a99632d 20-23,27-85
+spec/services/billboards/related_card_selector_spec.rb
+  h_f968154a99632d 79-92
+swagger/v1/api_v1.json
+  h_f968154a99632d 2927,10726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8646878ef805c67c40a11dda367fcb5a207bf63",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

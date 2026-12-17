@@ -1,0 +1,26 @@
+app/models/article.rb
+  h_f968154a99632d 2319
+app/services/articles/organization_reference_extractor.rb
+  h_f968154a99632d 14,18-23,25-27,30-31,37-67,69-70,85-98,100,103,105-116,118-119,121,124-126,128-129,137,139,143-172,174,179-182,188-274
+app/workers/articles/backfill_organization_references_worker.rb
+  h_f968154a99632d 18-22
+app/workers/articles/sync_organization_references_worker.rb
+  h_f968154a99632d 9,14-17,20-22,25-31
+spec/lib/data_update_scripts/backfill_article_organization_references_spec.rb
+  h_f968154a99632d 1-12
+spec/services/articles/organization_reference_extractor_spec.rb
+  h_f968154a99632d 27,29-35,51-66,92-108,114-115,120
+spec/workers/articles/sync_organization_references_worker_spec.rb
+  h_f968154a99632d 49-53,55,61-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "78434b573bf838f2f76f86d867e8db47fbcc7622",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
