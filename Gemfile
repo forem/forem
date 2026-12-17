@@ -118,6 +118,7 @@ gem "stripe", "~> 5.55" # Ruby library for the Stripe API
 gem "strong_migrations", "~> 2.8" # Catch unsafe migrations
 gem "terser", "~> 1.1" # Terser is a Ruby wrapper for the terser JavaScript parser and minifier
 gem "twitter", "~> 7.0" # A Ruby interface to the Twitter API
+gem "tzinfo-data", "~> 1.2026" # Time zone data for TZInfo, so legacy zone names browsers send (e.g. Asia/Calcutta) resolve on any host
 gem "validate_url", "~> 1.0" # Library for validating urls in Rails
 gem "vault", "~> 0.20" # Used to store secrets
 gem "warning", "~> 1.3" # Adds custom processing for warnings, including the ability to ignore specific warning messages
