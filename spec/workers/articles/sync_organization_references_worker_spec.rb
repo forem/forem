@@ -28,6 +28,16 @@ RSpec.describe Articles::SyncOrganizationReferencesWorker, type: :worker do
     expect(article.organization_references).to be_empty
   end
 
+  it "rebuilds from the article's current row, so a late sync can't restore stale references" do
+    article = create_article("Thanks @#{organization.slug}")
+    described_class.sync(article.id)
+
+    article.update_columns(published: false)
+    described_class.sync(article.id)
+
+    expect(article.organization_references).to be_empty
+  end
+
   it "keeps no references for unpublished articles" do
     article = create_article("Thanks @#{organization.slug}", factory: :unpublished_article)
 

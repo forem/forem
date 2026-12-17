@@ -12,14 +12,13 @@ module Articles
     def perform(before_id = nil, window_days = DEFAULT_WINDOW_DAYS)
       scope = Article.published.where(published_at: window_days.to_i.days.ago..Time.current)
       scope = scope.where(id: ...before_id) if before_id
-      articles = scope.select(:id, :body_markdown, :organization_id, :published)
-        .order(id: :desc).limit(BATCH_SIZE).to_a
-      return if articles.empty?
+      article_ids = scope.order(id: :desc).limit(BATCH_SIZE).ids
+      return if article_ids.empty?
 
       domains = [Settings::General.app_domain, *Subforem.cached_domains].compact_blank.uniq
-      articles.each { |article| SyncOrganizationReferencesWorker.sync(article, domains: domains) }
+      article_ids.each { |article_id| SyncOrganizationReferencesWorker.sync(article_id, domains: domains) }
 
-      self.class.perform_async(articles.last.id, window_days) if articles.size == BATCH_SIZE
+      self.class.perform_async(article_ids.last, window_days) if article_ids.size == BATCH_SIZE
     end
   end
 end
