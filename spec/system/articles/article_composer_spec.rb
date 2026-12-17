@@ -131,27 +131,13 @@ RSpec.describe "Writing with the article composer", :js do
     expect(scrolled_gap).to be_between(0.25, 1).exclusive
   end
 
-  it "keeps the desktop guide open when switching from preview back to writing", :aggregate_failures do
-    page.current_window.resize_to(1920, 1080)
-    visit new_path
-    fill_in "article_body_markdown", with: "A quick check"
-    click_on "Preview"
-    expect(page).to have_css(".crayons-article__body", text: "A quick check")
-    within(".article-editor__reference") { click_on "Editor guide" }
-    expect(page).to have_css("#editor-guide-close-btn:focus")
-    click_on "Edit", exact: true
-    expect(page).to have_field("article_body_markdown", with: "A quick check")
-    expect(page).to have_css("#editor-guide-sidecar.editor-sidecar--open")
-    find_by_id("editor-guide-close-btn").send_keys(:escape)
-    expect(page).to have_css(".article-editor__reference [aria-controls='editor-guide-sidecar']:focus")
-  ensure
-    page.current_window.resize_to(1200, 800)
-  end
-
-  it "keeps questions editable across panels and sends only on request", :aggregate_failures do
+  it "sends an edited prompt only on request and keeps a failed follow-up for retry", :aggregate_failures do
     stub_const("AI_AVAILABLE", true)
+    follow_up = "Is this link correct?"
     service = instance_double(Ai::EditorHelperService, generate_response: { response: "**Looks good**", history: [] })
     allow(Ai::EditorHelperService).to receive(:new).and_return(service)
+    allow(service).to receive(:generate_response).with(follow_up).and_raise(StandardError, "Service unavailable")
+
     visit new_path
     fill_in "article_body_markdown", with: "Keep this draft"
     expect(page).to have_no_css(".editor-panel")
@@ -169,27 +155,38 @@ RSpec.describe "Writing with the article composer", :js do
     expect(service).to have_received(:generate_response).with("Check my Markdown and embeds please").once
     find_by_id("ai-chat-input").send_keys(:escape)
     expect(page).to have_css("#editor-ai-toggle-btn:focus")
+    expect(page).to have_no_css(".editor-panel")
     expect(page).to have_field("article_body_markdown", with: "Keep this draft")
     expect(user.articles).to be_empty
-  end
 
-  it "preserves the question for retry if the assistant fails" do
-    stub_const("AI_AVAILABLE", true)
-    service = instance_double(Ai::EditorHelperService)
-    allow(Ai::EditorHelperService).to receive(:new).and_return(service)
-    allow(service).to receive(:generate_response).and_raise(StandardError, "Service unavailable")
-    visit new_path
     find_by_id("editor-ai-toggle-btn").click
-    fill_in "ai-chat-input", with: "Is this link correct?"
+    expect(page).to have_field("ai-chat-input", with: "")
+    fill_in "ai-chat-input", with: follow_up
     find_by_id("ai-chat-send").click
     expect(page).to have_css(".message.error", text: "Try sending your message again.")
-    expect(page).to have_field("ai-chat-input", with: "Is this link correct?")
+    expect(service).to have_received(:generate_response).with(follow_up).once
+    expect(page).to have_field("ai-chat-input", with: follow_up)
     expect(page).to have_css("#ai-chat-send:enabled")
+    expect(page).to have_field("article_body_markdown", with: "Keep this draft")
+    expect(user.articles.reload).to be_empty
   end
 
-  it "keeps reference dialogs and formatting available when resizing across breakpoints", :aggregate_failures do
-    page.current_window.resize_to(1440, 900)
+  it "keeps the guide open on edit and reference dialogs usable across breakpoints", :aggregate_failures do
+    page.current_window.resize_to(1920, 1080)
     visit new_path
+    fill_in "article_body_markdown", with: "A quick check"
+    click_on "Preview"
+    expect(page).to have_css(".crayons-article__body", text: "A quick check")
+    within(".article-editor__reference") { click_on "Editor guide" }
+    expect(page).to have_css("#editor-guide-close-btn:focus")
+    click_on "Edit", exact: true
+    expect(page).to have_field("article_body_markdown", with: "A quick check")
+    expect(page).to have_css("#editor-guide-sidecar.editor-sidecar--open")
+    find_by_id("editor-guide-close-btn").send_keys(:escape)
+    expect(page).to have_css(".article-editor__reference [aria-controls='editor-guide-sidecar']:focus")
+    expect(page).to have_no_css(".editor-panel")
+
+    page.current_window.resize_to(1440, 900)
     fill_in "article_body_markdown", with: "Keep this draft"
     expect(page).to have_css(".editor-toolbar [aria-label='Heading']")
     within(".article-editor__reference") { click_on "Markdown" }
