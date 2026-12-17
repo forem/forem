@@ -2,6 +2,21 @@
 en:
   views:
     related_cards:
+      event:
+        details: Event details
+        ends: Ends %{date}
+        join_challenge: Join the challenge
+        labels:
+          challenge: "%{community} Challenges"
+          live_stream: "%{community} Live Events"
+          other: "%{community} Events"
+        types:
+          challenge: Challenge
+          conference: Conference
+          live_stream: Live stream
+          meetup: Meetup
+          other: Event
+          takeover: Takeover
       organization:
         label: Related organization
         latest_from: Latest from %{name}
