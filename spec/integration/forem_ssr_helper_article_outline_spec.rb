@@ -107,9 +107,9 @@ RSpec.describe ForemSsrHelper do
       buttons = all("[data-article-outline] button", count: 2)
       expect(buttons.map { |button| button.text.split.join(" ") }).to eq(["1. Article Outline", "2. Details"])
       expect(page).to have_no_css("nav#article-outline")
-      expect(evaluate_script('document.getElementById("article-outline")?.closest("#article-body") !== null'))
+      expect(evaluate_script('Boolean(document.getElementById("article-outline")?.closest("#article-body"))'))
         .to be(true)
-      expect(evaluate_script('document.getElementsByName("article-outline")[0]?.closest("#article-body") !== null'))
+      expect(evaluate_script('Boolean(document.getElementsByName("article-outline")[0]?.closest("#article-body"))'))
         .to be(true)
     end
   end
