@@ -393,6 +393,13 @@ RSpec.describe "ArticlesShow" do
   context "when billboards are rendered or hidden on an article" do
     before { FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG) }
 
+    # The related slot loads from RelatedCardsController instead of a /bb/<area> URL.
+    def slot_selector(area)
+      return "[data-async-url$=\"/related_card/#{article.id}\"]" if area == Billboard::RELATED_PLACEMENT
+
+      "[data-async-url$=\"/#{area}\"]"
+    end
+
     it "renders the mid-comments billboard only when the first comment has enough children", :aggregate_failures do
       create(:comment, score: 10, commentable: article, user: user, body_markdown: "Good comment")
       first_comment = create(:comment, commentable: article, user: user, score: 100)
@@ -427,7 +434,7 @@ RSpec.describe "ArticlesShow" do
       )
       doc = Nokogiri::HTML(response.body)
       Billboard::POST_PLACEMENTS.each do |area|
-        expect(doc.at_css("[data-async-url$=\"/#{area}\"]")).to be_present
+        expect(doc.at_css(slot_selector(area))).to be_present
       end
 
       hidden = %w[post_fixed_bottom post_body_bottom post_sidebar post_comments_secondary post_comments_mid]
@@ -437,10 +444,10 @@ RSpec.describe "ArticlesShow" do
       expect(response).to have_http_status(:ok)
       doc = Nokogiri::HTML(response.body)
       hidden.each do |area|
-        expect(doc.at_css("[data-async-url$=\"/#{area}\"]")).to be_nil
+        expect(doc.at_css(slot_selector(area))).to be_nil
       end
       (Billboard::POST_PLACEMENTS - hidden).each do |area|
-        expect(doc.at_css("[data-async-url$=\"/#{area}\"]")).to be_present
+        expect(doc.at_css(slot_selector(area))).to be_present
       end
 
       article.update!(hidden_billboard_locations: Billboard::POST_PLACEMENTS)
@@ -449,7 +456,7 @@ RSpec.describe "ArticlesShow" do
       expect(response).to have_http_status(:ok)
       doc = Nokogiri::HTML(response.body)
       Billboard::POST_PLACEMENTS.each do |area|
-        expect(doc.at_css("[data-async-url$=\"/#{area}\"]")).to be_nil
+        expect(doc.at_css(slot_selector(area))).to be_nil
       end
       expect(doc.css(".js-bb-shuffle-group")).to be_empty
     end
@@ -494,7 +501,7 @@ RSpec.describe "ArticlesShow" do
 
       slot = Nokogiri::HTML(response.body).at_css("#article-show-primary-sticky-nav > .sidebar-bb--related")
       expect(slot).to be_present
-      expect(slot["data-async-url"]).to end_with("/bb/post_sidebar_related")
+      expect(slot["data-async-url"]).to end_with("/related_card/#{article.id}")
       expect(slot["data-follow-button-container"]).to eq("true")
     end
   end

@@ -69,8 +69,8 @@ class Billboard < ApplicationRecord
   # (see AgentPages::AdProviders::BillboardProvider and docs/agent_pages.md).
   AGENT_PLACEMENTS = %w[agent_post agent_page].freeze
 
-  # Cards for the organizations and Events an article references or shares tags with, chosen
-  # by Billboards::RelatedCardSelector instead of the general rotation.
+  # The article sidebar's related slot, served by RelatedCardsController through
+  # Billboards::RelatedCardSelector instead of the general rotation.
   RELATED_PLACEMENT = "post_sidebar_related".freeze
 
   HOME_FEED_PLACEMENTS = %w[feed_first feed_second feed_third].freeze
@@ -217,9 +217,8 @@ class Billboard < ApplicationRecord
     )
     return unless active_placement_areas.include?(area.to_s)
 
-    if area.to_s == RELATED_PLACEMENT
-      return Billboards::RelatedCardSelector.call(billboards: self, article: article, user_signed_in: user_signed_in)
-    end
+    # Served by RelatedCardsController, never by the general rotation.
+    return if area.to_s == RELATED_PLACEMENT
 
     permit_adjacent = article ? article.permit_adjacent_sponsors? : true
 

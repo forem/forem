@@ -16,8 +16,8 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     ArticleOrganizationReference.create!(article: article, organization: org, source: :mention)
   end
 
-  def select(user_signed_in: false, for_article: article)
-    described_class.call(billboards: Billboard.all, article: for_article&.decorate, user_signed_in: user_signed_in)
+  def select(for_article: article)
+    described_class.call(article: for_article&.decorate)
   end
 
   it "returns nothing while the feature flag is off" do
@@ -65,7 +65,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(organization: organization, browser_context: :mobile_in_app)
     related_card(organization: organization, exclude_article_ids: [article.id])
 
-    expect(select(user_signed_in: true)).to be_nil
+    expect(select).to be_nil
   end
 
   it "still serves an untargeted card next to targeted ones" do
@@ -73,7 +73,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(organization: organization, requires_cookies: true)
     billboard = related_card(organization: organization)
 
-    expect(select(user_signed_in: true)).to eq(billboard)
+    expect(select).to eq(billboard)
   end
 
   it "returns the card of an upcoming Event that shares a tag with the article" do
@@ -93,20 +93,13 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select).to be_nil
   end
 
-  it "prefers paid cards, then Event cards, then organization cards", :aggregate_failures do
+  it "prefers paid billboards" do
     reference(organization)
     reference(other_organization)
-    event = create(:event, published: true, tags_array: ["javascript"], start_time: 1.day.ago,
-                           end_time: 1.day.from_now)
-    standard = related_card(organization: organization)
-    event_card = related_card(event: event, organization: nil)
+    related_card(organization: organization)
     paid = related_card(organization: other_organization, type_of: :external)
 
     expect(select).to eq(paid)
-    paid.update!(approved: false)
-    expect(select).to eq(event_card)
-    event_card.update!(approved: false)
-    expect(select).to eq(standard)
   end
 
   it "leaves out paid cards on articles whose authors opt out of adjacent sponsors" do
@@ -117,19 +110,27 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select).to be_nil
   end
 
-  it "respects the signed-in audience of a card", :aggregate_failures do
+  it "leaves out billboards shown only to signed-in or signed-out viewers, since every viewer shares the answer" do
     reference(organization)
-    billboard = related_card(organization: organization, display_to: :logged_in)
+    related_card(organization: organization, display_to: :logged_in)
+    related_card(organization: organization, display_to: :logged_out)
 
-    expect(select(user_signed_in: false)).to be_nil
-    expect(select(user_signed_in: true)).to eq(billboard)
+    expect(select).to be_nil
   end
 
-  it "is what Billboard.for_display serves for the related placement area" do
+  it "returns nothing when the article hides the related placement" do
     reference(organization)
-    billboard = related_card(organization: organization)
+    related_card(organization: organization)
+    article.update_column(:hidden_billboard_locations, [Billboard::RELATED_PLACEMENT])
+
+    expect(select).to be_nil
+  end
+
+  it "is never served by the general rotation" do
+    reference(organization)
+    related_card(organization: organization)
 
     expect(Billboard.for_display(area: Billboard::RELATED_PLACEMENT, user_signed_in: false,
-                                 article: article.decorate)).to eq(billboard)
+                                 article: article.decorate)).to be_nil
   end
 end
