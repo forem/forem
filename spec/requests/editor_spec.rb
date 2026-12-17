@@ -94,6 +94,7 @@ RSpec.describe "Editor" do
 
       %i[en fr pt].each do |locale|
         it "renders matching #{locale} labels before and after the editor loads", :aggregate_failures do
+          stub_const("AI_AVAILABLE", true)
           get "/locale/#{locale}/new"
 
           html = Nokogiri::HTML(response.body)
@@ -102,11 +103,26 @@ RSpec.describe "Editor" do
           expect(html.at_css("link[rel='stylesheet'][href*='article_editor']")).to be_present
           expect(html.css("main").size).to eq(1)
           expect(html.at_css("#editor-guide-sidecar div#editor-help-guide")).to be_present
+          expect(html.at_css("#editor-help-guide summary").text).to include(labels.dig("title_tips", "heading"))
+          expect(html.at_css(".editor-panel__links a")["href"]).to eq("/locale/#{locale}/p/editor_guide")
+          expect(html.at_css("#editor-ai-toggle-btn[disabled]")).to be_present
+          expect(html.at_css("#editor-ai-title").text.strip).to eq(labels["assistant"])
+          expect(html.at_css(".editor-chat__welcome p").text).to include(Settings::Community.community_name)
+          expect(html.css(".editor-chat__prompt").size).to eq(3)
           expect(labels["heading"]).to eq(I18n.t("views.editor.create", locale: locale))
           expect(editor.at_css("h1").text).to eq(labels["heading"])
           expect(labels.dig("title_tips", "points")).not_to be_empty
           expect(labels["save_draft"]).to eq(I18n.t("views.editor.composer.save_draft", locale: locale))
         end
+      end
+
+      it "offers front matter help without chat when AI is disabled", :aggregate_failures do
+        stub_const("AI_AVAILABLE", false)
+        user.setting.update!(editor_version: "v1")
+        request_call
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css("#editor-help-guide summary").text).to include("Front matter")
+        expect(html.css("#editor-sidecar, #editor-ai-toggle-btn, .editor-panel__switch")).to be_empty
       end
 
       it "is a successful response" do

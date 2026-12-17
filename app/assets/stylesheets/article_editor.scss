@@ -2,7 +2,8 @@
 
 // Loaded with the article form inside #page-content. The organization page
 // editor and the comment composer share individual controls, not this layout.
-.article-editor {
+.article-editor,
+.editor-panel {
   --editor-accent: var(--link-color);
   --editor-selected: var(--link-bg-hover);
   --editor-muted: var(--base-0);
@@ -27,9 +28,15 @@
   }
 
   :is(button, summary):focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
+  }
+}
+
+.article-editor {
   .article-editor__account:focus-within,
   .crayons-ai-option:focus-within,
-  .crayons-article-form__aside a:focus-visible,
   .article-editor__media label:focus-within {
     outline: 2px solid var(--accent-brand);
     outline-offset: 2px;
@@ -578,6 +585,7 @@
 }
 
 #editor-ai-toggle-btn {
+  transition-property: color, border-color;
   right: Max(1.25rem, calc((100% - 1240px) / 2));
   bottom: 30px;
   height: 44px;
@@ -590,6 +598,10 @@
   color: var(--base-80);
   font-size: var(--fs-s);
 
+  &:focus-visible {
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
+  }
   .crayons-icon {
     width: 19px;
     color: var(--accent-brand);
@@ -811,34 +823,7 @@
   }
 }
 
-// The guide drawer also exposes both references when the help rail is hidden.
-#editor-reference-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--su-2);
-  padding: var(--su-4) var(--su-4) 0;
-  button {
-    display: flex;
-    flex: 1 0 auto;
-    align-items: center;
-    justify-content: center;
-    gap: var(--su-2);
-    min-height: 44px;
-    padding: 0 var(--su-2);
-    background: var(--card-bg);
-    border: 1px solid var(--card-border);
-    border-radius: 9px;
-    color: var(--link-color);
-    cursor: pointer;
-  }
-  .crayons-icon {
-    width: 18px;
-    height: 18px;
-  }
-  .crayons-icon:last-child {
-    display: none;
-  }
-}
+@import 'article_editor_panels';
 
 .article-editor .article-editor__library {
   // Above the mobile guide drawer.

@@ -1,4 +1,5 @@
 import { h, render } from 'preact';
+import { initializeEditorPanels } from '../article-form/editorPanels';
 import { ArticleForm } from '../article-form/articleForm';
 import { EditorLabels } from '../article-form/EditorLabels';
 import { Snackbar } from '../Snackbar';
@@ -85,6 +86,7 @@ function loadForm() {
         </EditorLabels.Provider>,
         createRootFragment(root, root.firstElementChild),
       );
+      initializeEditorPanels(root);
     })
     .catch((error) => {
       delete root.dataset.formInitialized;

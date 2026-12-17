@@ -63,14 +63,14 @@ RSpec.describe "Using the editor" do
   end
 
   describe "using v2 editor", :js do
-    it "renders community branding, toggles the AI Editor Buddy, and publishes an article", :aggregate_failures do
+    it "renders community branding, toggles the writing assistant, and publishes an article", :aggregate_failures do
       stub_const("AI_AVAILABLE", true)
       visit "/new"
       expect(page).to have_css("body[data-loaded='true']")
 
       expect(page).to have_css(".site-logo")
       within(".truncate-at-2") do
-        expect(page).to have_text("DEV(local)")
+        expect(page).to have_text(Settings::Community.community_name)
       end
 
       expect(page).to have_css("#editor-ai-toggle-btn")
@@ -79,11 +79,9 @@ RSpec.describe "Using the editor" do
       expect(page).to have_css("#editor-sidecar.editor-sidecar--open", visible: :visible)
 
       within("#editor-sidecar") do
-        # Assert community name is natively interpolated from the Settings table.
-        community_name = Settings::Community.community_name
-        expect(page).to have_text("#{community_name} Buddy")
-        expect(page).to have_text("Hello! I am your writing assistant. I know #{community_name} Editor guidelines.")
-        expect(page).to have_text("advice on community guidelines and expectations?")
+        expect(page).to have_css("h2", text: "Assistant")
+        expect(page).to have_text("writing guidelines for #{Settings::Community.community_name}.")
+        expect(page).to have_css("#ai-chat-send[aria-label='Send message']:disabled")
       end
 
       find_by_id("editor-ai-close-btn").click

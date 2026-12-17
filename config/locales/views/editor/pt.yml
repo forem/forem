@@ -105,10 +105,42 @@ pt:
           embeds: Incorporações disponíveis
           sessions: Enviar uma sessão de agente de programação
           slices: Inclua a sessão inteira ou um trecho nomeado.
+      guide:
+        writing: Dicas de escrita
+        full: Ler o guia completo do editor
+        frontmatter:
+          heading: Cabeçalho YAML
+          points:
+            - Coloque o título e as tags entre as duas linhas de três traços no início do texto.
+            - "Use published: false para manter a publicação como rascunho."
+        structure:
+          heading: Títulos e acessibilidade
+          points:
+            - "O título do artigo é o título principal. Comece as seções com ## e as subseções com ###."
+            - Descreva o destino de cada link para que ele faça sentido fora de contexto.
+        images:
+          heading: Imagens e texto alternativo
+          points:
+            - Cole ou arraste uma imagem para o artigo. Substitua o texto entre colchetes por uma descrição.
+            - Para um gráfico, inclua a principal conclusão no texto do artigo.
+        troubleshooting:
+          heading: Ajustes de formatação
+          points:
+            - Se a lista recomeçar após uma imagem, recue a imagem para alinhá-la ao texto do item da lista.
+            - Se o artigo virar um bloco de código, confira se você fechou o bloco com uma linha de três crases.
       ai_helper:
-        sidecar_title: "Assistente do %{community_name}"
-        title: "Assistente do %{community_name}"
-        greeting: "Olá! Sou seu assistente de escrita. Conheço as diretrizes do editor do %{community_name}. Precisa de ajuda com markdown, incorporações, formatação ou conselhos sobre as diretrizes e expectativas da comunidade?"
+        title: Como posso ajudar?
+        greeting: Tire dúvidas sobre seu rascunho, Markdown, incorporações ou as diretrizes de escrita de %{community_name}.
+        prompts:
+          - Como posso melhorar meu título?
+          - Confira meu Markdown e minhas incorporações
+          - O que devo conferir antes de publicar?
+        placeholder: Pergunte sobre seu rascunho…
+        send: Enviar mensagem
+        context: Cada mensagem compartilha seu rascunho com a IA.
+        loading: Aguardando resposta
+        error: Nenhuma resposta recebida. Tente enviar sua mensagem novamente.
+        limit: Muitas mensagens. Aguarde um momento e tente novamente.
       video:
         progress:
           heading: "⏳ Transcodificação de Vídeo em Andamento ⏳"
