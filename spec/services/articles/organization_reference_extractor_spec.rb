@@ -54,4 +54,41 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
   it "never references the article's own organization" do
     expect(extract("@sentry and @strapi", organization_id: sentry.id)).to eq(strapi.id => ["mention"])
   end
+
+  describe "plain-text names" do
+    let!(:temporal) { create(:organization, name: "Temporal Technologies", slug: "temporalio", verified: true) }
+
+    it "finds a verified organization's exact name in the text" do
+      expect(extract("We moved our cron jobs to Temporal Technologies last month.")).to eq(temporal.id => ["plain_text"])
+    end
+
+    it "is case-sensitive and ignores names inside code and URLs" do
+      body = "temporal technologies\n\n`Temporal Technologies`\n\n[docs](https://x.io/Temporal Technologies)"
+      expect(extract(body)).to eq({})
+    end
+
+    it "ignores unverified organizations" do
+      temporal.update_column(:verified, false)
+      expect(extract("We use Temporal Technologies.")).to eq({})
+    end
+
+    it "ignores names that are also supported tags" do
+      go = create(:organization, name: "Go", slug: "golang-org", verified: true)
+      create(:tag, name: "rust", supported: true)
+      rust = create(:organization, name: "Rust", slug: "rust-org", verified: true)
+
+      expect(extract("Go and Rust are both fine.").keys).not_to include(go.id, rust.id)
+    end
+
+    it "adds the source to an explicit reference and keeps explicit references within the cap",
+       :aggregate_failures do
+      stub_const("#{described_class}::MAX_ORGANIZATIONS", 2)
+      create(:organization, name: "Extra Corp", slug: "extra-corp", verified: true)
+
+      references = extract("@sentry and @temporalio wrote about Temporal Technologies and Extra Corp.")
+
+      expect(references.keys).to contain_exactly(sentry.id, temporal.id)
+      expect(references[temporal.id]).to eq(%w[mention plain_text])
+    end
+  end
 end
