@@ -1,14 +1,6 @@
 require "rails_helper"
 
 RSpec.describe "Notifications page", :js do
-  # Ahoy persists the click event asynchronously to the navigation Capybara
-  # waits on, so poll for it before asserting; on timeout the count
-  # expectation below reports the miss.
-  def wait_for_ahoy_event
-    deadline = Capybara::Helpers.monotonic_time + Capybara.default_max_wait_time
-    sleep 0.05 until Ahoy::Event.exists? || Capybara::Helpers.monotonic_time >= deadline
-  end
-
   let(:alex) { create(:user, :without_profile) }
   let(:leslie) { create(:user, :without_profile) }
 
@@ -78,7 +70,7 @@ RSpec.describe "Notifications page", :js do
     context "without tracking enabled" do
       before do
         create(:welcome_broadcast)
-        sidekiq_perform_enqueued_jobs do
+        sidekiq_perform_enqueued_jobs(only: Notifications::WelcomeNotificationWorker) do
           Broadcasts::WelcomeNotification::Generator.call(alex.id)
         end
       end
@@ -99,18 +91,27 @@ RSpec.describe "Notifications page", :js do
     context "with tracking enabled" do
       before do
         create(:welcome_broadcast, :with_tracking)
-        sidekiq_perform_enqueued_jobs do
+        sidekiq_perform_enqueued_jobs(only: Notifications::WelcomeNotificationWorker) do
           Broadcasts::WelcomeNotification::Generator.call(alex.id)
         end
       end
 
-      it "tracks events" do
+      it "tracks exactly one welcome notification click", :aggregate_failures do
         visit "/notifications"
-        click_on("the welcome thread")
 
-        expect(page).to have_current_path("/welcome")
-        wait_for_ahoy_event
-        expect(Ahoy::Event.count).to eq(1)
+        # The Ahoy beacon can finish before or after navigation to /welcome.
+        ahoy_status = Queue.new
+        on_request = lambda do |*, payload|
+          ahoy_status << payload[:status] if payload[:controller] == "Ahoy::EventsController"
+        end
+
+        ActiveSupport::Notifications.subscribed(on_request, "process_action.action_controller") do
+          click_on("the welcome thread")
+          expect(page).to have_current_path("/welcome")
+          expect(ahoy_status.pop(timeout: Capybara.default_max_wait_time)).to eq(200)
+        end
+
+        expect(Ahoy::Event.pluck(:name)).to eq(["Clicked Welcome Notification"])
       end
     end
   end
