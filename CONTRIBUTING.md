@@ -31,6 +31,9 @@ Be respectful and assume good intentions. All contributors must follow our
 2. Use the issue template and include clear steps to reproduce, expected
    behavior, and screenshots or logs if possible.
 
+For suspected vulnerabilities, follow [the security policy](SECURITY.md)
+before sharing details publicly.
+
 ### Claim an Issue
 - Comment on the issue to claim it.
 - If you can't finish it, please say so, so someone else can take over.
@@ -56,7 +59,7 @@ Be respectful and assume good intentions. All contributors must follow our
 ## Pull Request Reviews
 
 - A maintainer will review every PR.
-- All checks must pass.
+- Make sure the tests and all required checks pass.
 - Resolve requested changes with code or discussion, then re-request review.
 - Avoid style debates in reviews. Propose linter changes in a separate PR.
 
@@ -67,4 +70,4 @@ squash yourself.
 
 ---
 
-For more detail documentation on our guidelines, check out our [Forem Contribution Guide!](https://developers.forem.com/contributing-guide/forem)
+For more detailed documentation on our guidelines, check out our [Forem Contribution Guide!](https://developers.forem.com/contributing-guide/forem)
