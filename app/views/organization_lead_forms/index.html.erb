@@ -1,19 +1,18 @@
 <% title t("views.organization_settings.lead_forms.heading") %>
 
-<div class="crayons-layout crayons-layout--limited-l pt-7">
-  <div class="flex items-center justify-between mb-6">
-    <h1 class="crayons-title"><%= t("views.organization_settings.lead_forms.heading") %></h1>
-    <a href="/<%= @organization.slug %>/settings" class="crayons-btn crayons-btn--secondary">
+<%= render layout: "organization_settings/layout", locals: { heading: t("views.organization_settings.lead_forms.heading"), current: "leads" } do %>
+  <div class="settings-actions settings-toolbar">
+    <a href="<%= organization_settings_path(@organization.slug) %>" class="crayons-btn crayons-btn--secondary">
       &larr; <%= t("views.organization_settings.lead_forms.back_to_settings") %>
     </a>
   </div>
 
   <%# ── Create new form ── %>
-    <div class="crayons-card crayons-card--content-rows mb-6">
+    <div id="new-lead-form" class="crayons-card crayons-card--content-rows mb-6">
       <h2><%= t("views.organization_settings.lead_forms.create_heading") %></h2>
 
-      <%= form_for OrganizationLeadForm.new, url: organization_lead_forms_path(@organization.slug), html: { class: "grid gap-4" } do |f| %>
-        <% if @lead_form&.errors&.any? %>
+      <%= form_for (@lead_form&.new_record? ? @lead_form : OrganizationLeadForm.new), url: organization_lead_forms_path(@organization.slug), html: { class: "grid gap-4" } do |f| %>
+        <% if @lead_form&.new_record? && @lead_form.errors.any? %>
           <div class="crayons-notice crayons-notice--danger">
             <% @lead_form.errors.full_messages.each do |msg| %>
               <p><%= msg %></p>
@@ -34,7 +33,7 @@
 
         <div class="crayons-field">
           <%= f.label :button_text, t("views.organization_settings.lead_forms.form_button_text"), class: "crayons-field__label" %>
-          <%= f.text_field :button_text, class: "crayons-textfield", value: "Sign Up", maxlength: 40, required: true %>
+          <%= f.text_field :button_text, class: "crayons-textfield", value: f.object.button_text || t("views.settings.navigation.sign_up"), maxlength: 40, required: true %>
         </div>
 
         <button class="crayons-btn w-max" type="submit"><%= t("views.organization_settings.lead_forms.create_button") %></button>
@@ -43,7 +42,7 @@
 
     <%# ── Existing forms ── %>
     <% if @lead_forms.any? %>
-      <div class="crayons-card crayons-card--content-rows">
+      <div id="lead-forms" class="crayons-card crayons-card--content-rows">
         <h2><%= t("views.organization_settings.lead_forms.your_forms") %></h2>
 
         <div class="grid gap-4">
@@ -52,7 +51,7 @@
               <%# ── Inline edit form ── %>
               <div class="crayons-card crayons-card--secondary p-4">
                 <h3 class="crayons-subtitle-2 mb-3"><%= t("views.organization_settings.lead_forms.edit_heading") %></h3>
-                <%= form_for @lead_form, url: update_organization_lead_form_path(@organization.slug, @lead_form), method: :patch, html: { class: "grid gap-4" } do |f| %>
+                <%= form_for @lead_form, url: update_organization_lead_form_path(@organization.slug, @lead_form), method: :patch, html: { class: "grid gap-4" }, namespace: :edit do |f| %>
                   <% if @lead_form.errors.any? %>
                     <div class="crayons-notice crayons-notice--danger">
                       <% @lead_form.errors.full_messages.each do |msg| %>
@@ -76,7 +75,7 @@
                     <%= f.text_field :button_text, class: "crayons-textfield", maxlength: 40, required: true %>
                   </div>
 
-                  <div class="flex gap-2">
+                  <div class="settings-actions">
                     <button class="crayons-btn w-max" type="submit"><%= t("views.organization_settings.lead_forms.save_button") %></button>
                     <a href="<%= organization_lead_forms_path(@organization.slug) %>" class="crayons-btn crayons-btn--secondary w-max">
                       <%= t("views.organization_settings.lead_forms.cancel") %>
@@ -87,9 +86,9 @@
             <% else %>
               <%# ── Display form card ── %>
               <div class="crayons-card crayons-card--secondary p-4">
-                <div class="flex items-start justify-between gap-4">
+                <div class="settings-row">
                   <div class="flex-1">
-                    <div class="flex items-center gap-2 mb-1">
+                    <div class="settings-actions mb-1">
                       <h3 class="crayons-subtitle-2"><%= form.title %></h3>
                       <% if form.active? %>
                         <span class="crayons-tag crayons-tag--monochrome" style="background: var(--accent-success-a10); color: var(--accent-success);">
@@ -105,9 +104,9 @@
                       <p class="color-base-70 fs-s mb-2"><%= form.description %></p>
                     <% end %>
                     <p class="fs-xs color-base-60">
-                      <%= t("views.organization_settings.lead_forms.submissions_count", count: form.lead_submissions.count) %>
+                      <%= t("views.organization_settings.lead_forms.submissions_count", count: @submission_counts.fetch(form.id, 0)) %>
                     </p>
-                    <div class="flex items-center gap-2 mt-1">
+                    <div class="settings-actions mt-1">
                       <code class="crayons-code fs-xs">{% org_lead_form <%= form.id %> %}</code>
                       <button type="button" class="crayons-btn crayons-btn--ghost crayons-btn--s"
                               onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent.trim());
@@ -118,13 +117,13 @@
                     </div>
                   </div>
 
-                  <div class="flex gap-2 shrink-0">
+                  <div class="settings-actions">
                     <a href="<%= edit_organization_lead_form_path(@organization.slug, form) %>"
                        class="crayons-btn crayons-btn--s crayons-btn--secondary">
                       <%= t("views.organization_settings.lead_forms.edit") %>
                     </a>
 
-                    <% if form.lead_submissions.any? %>
+                    <% if @submission_counts.key?(form.id) %>
                       <a href="<%= organization_lead_form_submissions_path(@organization.slug, form, format: :csv) %>"
                          class="crayons-btn crayons-btn--s crayons-btn--secondary">
                         <%= t("views.organization_settings.lead_forms.download_csv") %>
@@ -132,15 +131,15 @@
                     <% end %>
 
                     <%= button_to organization_lead_form_toggle_path(@organization.slug, form),
-                        method: :patch,
-                        class: "crayons-btn crayons-btn--s crayons-btn--secondary" do %>
+                                  method: :patch,
+                                  class: "crayons-btn crayons-btn--s crayons-btn--secondary" do %>
                       <%= form.active? ? t("views.organization_settings.lead_forms.deactivate") : t("views.organization_settings.lead_forms.activate") %>
                     <% end %>
 
                     <%= button_to organization_lead_form_path(@organization.slug, form),
-                        method: :delete,
-                        class: "crayons-btn crayons-btn--s crayons-btn--ghost-danger",
-                        data: { confirm: t("views.organization_settings.lead_forms.confirm_delete") } do %>
+                                  method: :delete,
+                                  class: "crayons-btn crayons-btn--s crayons-btn--ghost-danger",
+                                  data: { confirm: t("views.organization_settings.lead_forms.confirm_delete") } do %>
                       <%= t("views.organization_settings.lead_forms.delete") %>
                     <% end %>
                   </div>
@@ -151,5 +150,4 @@
         </div>
       </div>
     <% end %>
-</div>
-
+<% end %>

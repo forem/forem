@@ -6,13 +6,11 @@ require_relative "../../../../lib/active_support/cache/local_redis_cache_store"
 require_relative "../../../support/local_redis_servers"
 
 RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
-  include_context "with real Redis"
+  include ActiveSupport::Testing::TimeHelpers
+  include_context "with isolated Redis databases"
 
+  # Extra endpoints and socket aliases still get an example-specific directory.
   let(:servers) { LocalRedisServers.new }
-  let(:remote_url) { servers.start("remote") }
-  let(:local_url) { servers.start("local") }
-  let(:remote) { Redis.new(url: remote_url) }
-  let(:local) { Redis.new(url: local_url) }
   let(:l1) { LocalRedis::Cache.new(url: local_url, source_url: remote_url) }
   let(:store) { described_class.new(url: remote_url, local_url: local_url, serializer: :marshal_7_1) }
   let(:vanilla) { ActiveSupport::Cache::RedisCacheStore.new(url: remote_url, serializer: :marshal_7_1) }
@@ -21,8 +19,6 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
 
   after do
     l1.close
-    remote.close
-    local.close
     servers.close
   end
 
@@ -125,14 +121,21 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
   end
 
   it "never extends the hosted TTL and bounds entries with no hosted expiry" do
-    vanilla.write("short", "value", expires_in: 0.2)
-    store.read("short")
-    expect(local.pttl("#{l1.data_prefix}short")).to be <= remote.pttl("short") + 5
+    short_key = "#{l1.data_prefix}short"
+    vanilla.write("short", "value", expires_in: 5)
+    expect(store.read("short")).to eq("value")
+    hosted_ttl = remote.pttl("short")
+    expect(hosted_ttl).to be_between(1, 5_000)
+    expect(local.pttl(short_key)).to be_between(1, hosted_ttl + 5)
+
+    # Redis uses its own clock. Expire both copies after checking their real TTLs.
+    remote.pexpire("short", 0)
+    local.pexpire(short_key, 0)
+    expect(store.read("short")).to be_nil
+
     vanilla.write("forever", "value")
     store.read("forever")
     expect(local.pttl("#{l1.data_prefix}forever")).to be_between(1, 30_000)
-    sleep 0.22
-    expect(store.read("short")).to be_nil
   end
 
   it "applies a configured cap to single and batched fills without extending source TTLs" do
@@ -275,9 +278,9 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
   it "bypasses stale entries when the lease expires and flushes them before re-enabling L1" do
     vanilla.write("a", "old")
     store.read("a")
-    local.pexpire(l1.lease_key, 1)
-    sleep 0.01
+    expect(local.pexpire(l1.lease_key, 0)).to be(true)
     vanilla.write("a", "new")
+    expect(local_value("a")).not_to be_nil
     expect(store.read("a")).to eq("new")
     l1.heartbeat(LocalRedis::Cache.monotonic_time)
     expect(local_value("a")).to be_nil
@@ -329,12 +332,19 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
   end
 
   it "retains fetch race-condition TTL behavior and does not extend local TTL with it" do
-    store.write("race", "old", expires_in: 0.05, race_condition_ttl: 1)
-    expect(store.read("race")).to eq("old")
-    sleep 0.07
-    expect(store.fetch("race", expires_in: 1, race_condition_ttl: 1) { "new" }).to eq("new")
-    expect(vanilla.read("race")).to eq("new")
-    expect(remote.pttl("race")).to be > 1000
+    freeze_time do
+      store.write("race", "old", expires_in: 0.05, race_condition_ttl: 1)
+      expect(store.read("race")).to eq("old")
+      expect(local.pttl("#{l1.data_prefix}race")).to be_between(1, 30_000)
+      travel 0.07, with_usec: true
+      replacement = store.fetch("race", expires_in: 1, race_condition_ttl: 1) do
+        expect(vanilla.read("race")).to eq("old")
+        "new"
+      end
+      expect(replacement).to eq("new")
+      expect(vanilla.read("race")).to eq("new")
+      expect(remote.pttl("race")).to be > 1000
+    end
   end
 
   it "reconnects inherited local and remote pools after a Puma-style worker fork" do

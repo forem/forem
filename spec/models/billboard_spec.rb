@@ -1821,4 +1821,63 @@ RSpec.describe Billboard do
       expect(result).to include("[Mail](mailto:info@example.com)")
     end
   end
+
+  describe ".active_placement_areas" do
+    let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    after do
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    it "caches active placement areas, short-circuits empty slots in for_display, and busts on commit",
+       :aggregate_failures do
+      create(:billboard, placement_area: "sidebar_right", approved: true, published: true)
+      create(:billboard, placement_area: "feed_first", approved: false, published: true)
+
+      expect(described_class.active_placement_areas).to eq(Set["sidebar_right"])
+
+      allow(Billboards::FilteredAdsQuery).to receive(:call).and_call_original
+      expect(described_class.for_display(area: "feed_first", user_signed_in: false)).to be_nil
+      expect(Billboards::FilteredAdsQuery).not_to have_received(:call)
+
+      # Second call within the same request serves from RequestStore without hitting DB
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "display_ads"') }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        expect(described_class.active_placement_areas).to eq(Set["sidebar_right"])
+      end
+      expect(queries).to be_empty
+
+      # Creating an active billboard busts RequestStore and MemoryFirstCache immediately
+      new_bb = create(:billboard, placement_area: "feed_first", approved: true, published: true)
+      expect(described_class.active_placement_areas).to eq(Set["sidebar_right", "feed_first"])
+
+      # Destroying it busts the cache again
+      new_bb.destroy!
+      expect(described_class.active_placement_areas).to eq(Set["sidebar_right"])
+    end
+
+    it "busts active_placement_areas when a governing BillboardCampaign updates expiration",
+       :aggregate_failures do
+      campaign = BillboardCampaign.create!(name: "Expiring Campaign", expires_at: 2.days.from_now)
+      create(:billboard, placement_area: "home_hero", approved: true, published: true, billboard_campaign: campaign)
+
+      expect(described_class.active_placement_areas).to include("home_hero")
+
+      # Simulate a campaign expiring naturally before being extended again
+      campaign.update_column(:expires_at, 1.hour.ago)
+      described_class.bust_active_placement_areas_cache
+      expect(described_class.active_placement_areas).not_to include("home_hero")
+
+      campaign.update!(expires_at: 3.days.from_now)
+      expect(described_class.active_placement_areas).to include("home_hero")
+    end
+  end
 end

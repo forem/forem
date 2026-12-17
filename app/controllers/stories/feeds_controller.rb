@@ -72,8 +72,11 @@ module Stories
     def add_pinned_article
       return if params[:timeframe].present?
 
-      pinned_article = PinnedArticle.get
-      return if pinned_article.nil? || @stories.detect { |story| story.id == pinned_article.id }
+      pinned_id = PinnedArticle.id
+      return if pinned_id.nil? || @stories.any? { |story| story.id == pinned_id }
+
+      pinned_article = Article.published.from_subforem.limited_column_select.find_by(id: pinned_id)
+      return if pinned_article.nil?
 
       @stories.prepend(pinned_article.decorate)
     end

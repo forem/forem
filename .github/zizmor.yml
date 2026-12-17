@@ -1,0 +1,18 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
+  dangerous-triggers:
+    ignore:
+      # /ci labels the PR and runs the base branch's Buildkite script, never the PR checkout.
+      - buildkite.yml:3
+      # The CLA assistant handles signatures from event metadata without checking out PR code.
+      - cla.yml:3
+      - cla.yml:5
+      # The welcome message is static and the job never checks out the contributor's branch.
+      - pr.yml:3
+  archived-uses:
+    ignore:
+      # Keep the pinned CLA assistant until the external signatures workflow is migrated.
+      - cla.yml:25

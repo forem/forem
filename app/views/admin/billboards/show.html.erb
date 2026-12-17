@@ -198,9 +198,17 @@
         </dl>
       </section>
 
-      <section class="admin-bb-panel">
-        <h2 class="admin-bb-panel__title"><%= t("views.admin.billboards.show.recent_events_heading") %></h2>
-        <% if @events.any? %>
+      <section id="recent-events" class="admin-bb-panel" style="scroll-margin-top: var(--header-height)">
+        <h2 id="recent-events-heading" class="admin-bb-panel__title"><%= t("views.admin.billboards.show.recent_events_heading") %></h2>
+        <% if @events_timed_out %>
+          <p class="fs-s color-base-60 m-0"><%= t("views.admin.billboards.kpis.unavailable") %></p>
+        <% elsif @events.nil? %>
+          <div>
+            <%= link_to t("views.admin.billboards.actions.details"),
+                        admin_billboard_path(@billboard, mode: "events", anchor: "recent-events"),
+                        class: "crayons-btn crayons-btn--secondary crayons-btn--s", aria: { describedby: "recent-events-heading" } %>
+          </div>
+        <% elsif @events.any? %>
           <div class="admin-bb-table-wrap">
             <table class="admin-bb-table">
               <thead>

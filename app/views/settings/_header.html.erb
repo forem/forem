@@ -1,0 +1,16 @@
+<%= stylesheet_link_tag "settings_page" %>
+<%= javascript_include_tag "settingsPage", defer: true %>
+<header class="settings-header">
+  <h1>
+    <span><%= t("views.settings.meta.title") %></span>
+    <%= crayons_icon_tag("chevron-right", width: 21, height: 21, aria_hidden: true) %>
+    <%= heading %>
+  </h1>
+  <%= link_to path, class: "settings-identity", title: "@#{handle}", aria: { label: "@#{handle}" } do %>
+    <% if account.profile_image_url.present? %>
+      <img src="<%= optimized_image_url(account.profile_image_url, width: 56) %>" width="28" height="28" alt="" />
+    <% end %>
+    <span class="truncate">@<%= handle %></span>
+    <%= crayons_icon_tag("external-link", width: 16, height: 16, aria_hidden: true) %>
+  <% end %>
+</header>

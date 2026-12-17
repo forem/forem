@@ -7,6 +7,12 @@ fr:
           pending: En attente
           approved: Approuvés
           rejected: Rejetés
+        recommendation_filter:
+          label: "Recommandation de l'IA :"
+          all: Tous
+          human_review: Examen humain
+          auto_unflag: Désignalement automatique
+          confirm_flag: Confirmer le signalement
         expand_all: Tout développer
         collapse_all: Tout réduire
         empty: Aucun recours ne correspond à ce statut.

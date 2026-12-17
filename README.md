@@ -35,6 +35,7 @@ within our community. ❤️
 - [Getting Started](#getting-started)
   - [Installation Documentation](#installation-documentation)
   - [Launching in a Cloud Dev Environment](#launching-in-a-cloud-dev-environment)
+  - [Local Development with Flox](#local-development-with-flox)
 - [Developer Documentation](#developer-documentation)
 - [Deployment with Kamal 2](#deployment-with-kamal-2)
 - [Vulnerability Disclosure](#vulnerability-disclosure)
@@ -43,16 +44,9 @@ within our community. ❤️
 
 
 ## Contributing
-
-We welcome pull requests on any issue, regardless of its current status, if it provides a fix or improvement. While we cannot guarantee that every PR will be merged, we value legitimate suggestions and contributions.
-
-**All pull requests should include appropriate tests.** Our current focus is primarily on backend-related regression tests, while frontend changes may require more extensive user review.
-
-We welcome AI-assisted pull requests but will turn away "slop" — all submissions must maintain high standards of code quality and meaningful utility.
+See our [Contribution Guide](CONTRIBUTING.md) to get started on your contribution to Forem!
 
 > 🤖 **AI Agents:** Check out `AGENTS.md` for more instructions. Forem also synchronizes these rules across `.cursorrules`, `.windsurfrules`, and `.github/copilot-instructions.md` for specific IDEs and environments.
-
-Please also check out the [Contributing to Forem guide](https://developers.forem.com/contributing-guide/forem) for more detailed guidelines.
 
 
 ## Getting Started
@@ -86,6 +80,16 @@ A more complete overview of our stack is available in [our docs](https://develop
 - **GitHub Codespaces:** From your fork, choose **Code → Codespaces → Create codespace**. The repository's devcontainer (`.devcontainer/`) starts PostgreSQL and Redis for you; run `bin/setup` once it opens, then `bin/startup`.
 - **Dev Containers (local):** Open the repository in VS Code with the Dev Containers extension and run `bin/setup`, then `bin/startup`, in its terminal. Without VS Code, run `npx @devcontainers/cli up --workspace-folder .` (it returns to your host shell), then `npx @devcontainers/cli exec --workspace-folder . bin/setup` and `npx @devcontainers/cli exec --workspace-folder . bin/startup`. The devcontainer uses host networking; on Docker Desktop (4.34 or newer) turn on **Settings → Resources → Network → Enable host networking**, or the app will not be reachable at `localhost:3000`. On Linux, PostgreSQL and Redis bind host ports 5432 and 6379, so stop any host PostgreSQL or Redis service on those ports first.
 
+
+### Local Development with Flox
+
+With [Flox](https://flox.dev) installed, one command takes a fresh clone to a running, seeded Forem on macOS or Linux, with no Ruby, Node, PostgreSQL or Redis installed on your machine:
+
+```bash
+git clone https://github.com/forem/forem.git && cd forem && flox activate -s
+```
+
+See [docs/flox.md](docs/flox.md) for prerequisites and day-to-day commands.
 
 
 ## Developer Documentation

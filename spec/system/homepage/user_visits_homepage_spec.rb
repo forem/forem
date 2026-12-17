@@ -1,6 +1,18 @@
 require "rails_helper"
 
 RSpec.describe "User visits a homepage" do
+  def visit_initialized_homepage
+    visit "/"
+    # Broadcasts are rendered after the base data arrives.
+    expect(page).to have_css("body[data-loaded='true'][data-page-initialized='true']", wait: 30)
+  end
+
+  def expect_and_dismiss_announcement
+    expect(page).to have_css(".broadcast-wrapper .broadcast-data", text: "Hello, World!")
+    find(".close-announcement-button").click
+    expect(page).to have_no_css(".broadcast-wrapper .broadcast-data")
+  end
+
   context "when user hasn't logged in" do
     it "shows the sign-in block, tags block, and search link", :aggregate_failures do
       create(:tag, name: "ruby")
@@ -21,6 +33,16 @@ RSpec.describe "User visits a homepage" do
       expect(page).to have_text("Popular Tags")
 
       expect(page).to have_css("link[rel='search'][title='#{community_name}']", visible: :hidden)
+    end
+
+    it "omits inactive announcements and renders and dismisses active announcements", :aggregate_failures, :js do
+      broadcast = create(:announcement_broadcast, active: false)
+      visit_initialized_homepage
+      expect(page).to have_no_css(".broadcast-wrapper .broadcast-data")
+
+      broadcast.update!(active: true)
+      visit_initialized_homepage
+      expect_and_dismiss_announcement
     end
 
     describe "navigation_links" do
@@ -79,29 +101,50 @@ RSpec.describe "User visits a homepage" do
     end
   end
 
-  context "when logged in user" do
-    let(:user) { create(:user) }
+  context "when the user is signed in" do
+    let(:user) { create(:user, saw_onboarding: true) }
 
     before do
       sign_in(user)
     end
 
-    context "when user follows tags" do
-      before do
-        user.follows.create!(followable: create(:tag, name: "ruby"))
-        user.follows.create!(followable: create(:tag, name: "go", hotness_score: 99))
-        user.follows.create!(followable: create(:tag, name: "javascript"), points: 3)
-        user.update!(following_tags_count: 3)
-      end
+    it "orders followed tags, remembers onboarding dismissal and honors announcement preferences",
+       :aggregate_failures, :js do
+      user.follows.create!(followable: create(:tag, name: "ruby"))
+      user.follows.create!(followable: create(:tag, name: "go", hotness_score: 99))
+      user.follows.create!(followable: create(:tag, name: "javascript"), explicit_points: 3)
+      user.update!(following_tags_count: 3)
+      expect(user.setting.display_announcements).to be(true)
+      user.setting.update!(display_announcements: false)
+      create(:announcement_broadcast, active: true)
 
-      it "shows followed tags ordered by weight and name", :aggregate_failures, :js do
-        visit "/"
-        expect(page).to have_css("body[data-loaded='true']")
-        expect(page).to have_text("My Tags")
-        expect(page).to have_css("#sidebar-nav-followed-tags a", text: "#ruby")
-        expect(page).to have_css("#sidebar-nav-followed-tags .c-link--block", count: 3)
-        expect(all("#sidebar-nav-followed-tags .c-link--block").map(&:text).sort).to eq(%w[#javascript #go #ruby].sort)
-      end
+      visit_initialized_homepage
+      wait_for_javascript
+      expect(page).to have_css("body[data-broadcast]")
+      expect(page).to have_no_css(".broadcast-wrapper .broadcast-data")
+
+      expect(page).to have_text("My Tags")
+      expect(page).to have_css("#sidebar-nav-followed-tags a", text: "#ruby")
+      expect(page).to have_css("#sidebar-nav-followed-tags .c-link--block", count: 3)
+      expect(all("#sidebar-nav-followed-tags .c-link--block").map(&:text)).to eq(%w[#javascript #go #ruby])
+
+      expect(page).to have_css(".onboarding-task-card .task-card-action.js-policy-article-create")
+      find(".onboarding-task-card .close").click
+      expect(page).to have_no_css(".onboarding-task-card")
+
+      user.setting.update!(display_announcements: true)
+      visit_initialized_homepage
+      expect(page).to have_no_css(".onboarding-task-card")
+      expect_and_dismiss_announcement
+    end
+
+    it "shows the onboarding card without a create-post action when only admins can post", :aggregate_failures, :js do
+      allow(FeatureFlag).to receive(:enabled?).with(:limit_post_creation_to_admins).and_return(true)
+      visit "/"
+      wait_for_javascript
+
+      expect(page).to have_css(".onboarding-task-card")
+      expect(page).to have_no_css(".onboarding-task-card .task-card-action.js-policy-article-create")
     end
 
     describe "navigation_links" do

@@ -1,6 +1,7 @@
 class FeedConfig < ApplicationRecord
   LOW_IMPRESSION_COUNT = 25
   TOP_POOL_LIMIT = 15
+  FULL_CREDIT_REPEAT_VISITS = 2
   REPEAT_VISIT_SCORE_MULTIPLIER = 1.0
   POWER_USER_REPEAT_VISIT_SCORE_MULTIPLIER = 1.5
 
@@ -199,16 +200,23 @@ class FeedConfig < ApplicationRecord
       "ELSE #{REPEAT_VISIT_SCORE_MULTIPLIER} END"
   end
 
-  def self.record_repeat_visit(config_id)
+  def self.record_repeat_visit(config_id, repeat_number: 1)
+    credit = if repeat_number > FULL_CREDIT_REPEAT_VISITS && FeatureFlag.enabled?(:taper_feed_config_repeat_visits)
+               FULL_CREDIT_REPEAT_VISITS.fdiv(repeat_number)
+             else
+               1.0
+             end
+
     # Use the last measured impression-user denominator, just as the engagement
     # score does. Normal feedback refreshes reconcile it with any new viewers.
     # Both score refreshes and this increment read the counter inside UPDATE so
     # concurrent engagement feedback cannot overwrite newly earned return credit.
     where(id: config_id, archived: false).update_all(
       "feed_repeat_visits_count = feed_repeat_visits_count + 1, " \
+      "feed_repeat_visit_discount = feed_repeat_visit_discount + #{1.0 - credit}, " \
       "feed_success_score = COALESCE(feed_success_score, 0) + " \
       "CASE WHEN feed_impression_users_count > 0 " \
-      "THEN (#{repeat_visit_score_multiplier_sql}) / feed_impression_users_count ELSE 0 END",
+      "THEN #{credit} * (#{repeat_visit_score_multiplier_sql}) / feed_impression_users_count ELSE 0 END",
     )
   end
 
@@ -406,6 +414,7 @@ class FeedConfig < ApplicationRecord
     clone.feed_impressions_count = 0
     clone.feed_impression_users_count = 0
     clone.feed_repeat_visits_count = 0
+    clone.feed_repeat_visit_discount = 0.0
     clone.feed_success_score = 0.0
     clone.archived = false
     clone.tap(&:save)

@@ -75,5 +75,21 @@ RSpec.describe StoryCardHelper do
       stories = [article.decorate]
       expect(helper.render_story_cards(stories, featured: false)).to include(CGI.escapeHTML(article.title))
     end
+
+    it "caches static pin and save SVGs process-wide across view contexts", :aggregate_failures do
+      first_ctx = helper.__send__(:story_card_static_context)
+
+      second_view = ApplicationController.new.view_context
+      allow(second_view).to receive(:inline_svg_tag).and_call_original
+
+      second_ctx = second_view.__send__(:story_card_static_context)
+
+      expect(second_view).not_to have_received(:inline_svg_tag).with("pin.svg", anything)
+      expect(second_view).not_to have_received(:inline_svg_tag).with("small-save.svg", anything)
+      expect(second_view).not_to have_received(:inline_svg_tag).with("small-save-filled.svg", anything)
+      expect(second_ctx[4]).to equal(first_ctx[4])
+      expect(second_ctx[8]).to equal(first_ctx[8])
+      expect(second_ctx[9]).to equal(first_ctx[9])
+    end
   end
 end

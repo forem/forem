@@ -11,7 +11,8 @@ describe('Posts Dashboard', () => {
           content: `This is a test article's contents.`,
           published: true,
         }).then(() => {
-          cy.visitAndWaitForUserSideEffects('/dashboard');
+          cy.visit('/dashboard');
+          cy.get('.dashboard-summary[aria-busy="false"]');
         });
       });
     });

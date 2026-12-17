@@ -21,7 +21,8 @@ RSpec.describe "Restricted survey draft access" do
 
       get edit_admin_survey_path(survey)
       expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("survey_active", "survey_daily_email_distributions")
+      expect(response.body).not_to include("survey[active]")
+      expect(response.body).not_to include("survey_daily_email_distributions")
 
       patch admin_survey_path(survey), params: { survey: { title: "Updated from admin" } }
       expect(response).to redirect_to(admin_surveys_path)
@@ -31,6 +32,7 @@ RSpec.describe "Restricted survey draft access" do
       expect(response).to redirect_to(preview_admin_survey_path(survey))
       follow_redirect!
       expect(response.body).to include("Updated from admin")
+      expect(response.body).not_to include("Edit to Launch")
     end
 
     it "limits the list to owned drafts and denies launch, distribution, and deletion", :aggregate_failures do

@@ -1,7 +1,7 @@
 <% url = source.new_record? ? feeds_sources_path : feeds_source_path(source) %>
 <% method = source.new_record? ? :post : :patch %>
 
-<%= form_with model: source, url: url, method: method, class: "grid gap-4" do |f| %>
+<%= form_with model: source, url: url, method: method, namespace: dom_id(source), class: "dashboard-feed-form" do |f| %>
   <div class="crayons-field">
     <%= f.label :feed_url, t("views.dashboard.feed_imports.sources.url_label"), class: "crayons-field__label" %>
     <%= f.url_field :feed_url, placeholder: t("views.dashboard.feed_imports.sources.url_placeholder"), class: "crayons-textfield", required: source.new_record? %>
@@ -13,13 +13,17 @@
   </div>
 
   <div class="crayons-field">
-    <%= f.label :organization_id, t("views.dashboard.feed_imports.sources.org_label"), class: "crayons-field__label" %>
+    <% if @user_organizations.any? %>
+      <%= f.label :organization_id, t("views.dashboard.feed_imports.sources.org_label"), class: "crayons-field__label" %>
+    <% else %>
+      <span class="crayons-field__label"><%= t("views.dashboard.feed_imports.sources.org_label") %></span>
+    <% end %>
     <p class="crayons-field__description"><%= t("views.dashboard.feed_imports.sources.org_description") %></p>
-    <% if @user_organizations&.any? %>
+    <% if @user_organizations.any? %>
       <%= f.select :organization_id,
-            options_for_select(@user_organizations.map { |org| [org.name, org.id] }, source.organization_id),
-            { include_blank: t("views.dashboard.feed_imports.sources.org_none") },
-            class: "crayons-select" %>
+                   options_for_select(@user_organizations.map { |org| [org.name, org.id] }, source.organization_id),
+                   { include_blank: t("views.dashboard.feed_imports.sources.org_none") },
+                   class: "crayons-select" %>
     <% else %>
       <p class="fs-s color-base-60"><%= t("views.dashboard.feed_imports.sources.org_no_orgs") %></p>
       <%= f.hidden_field :organization_id, value: "" %>
@@ -32,7 +36,8 @@
     <% author_options = [[t("views.dashboard.feed_imports.sources.author_self"), ""]] %>
     <% if @org_members_by_org.present? %>
       <% @org_members_by_org.each do |org_id, members| %>
-        <% org = @user_organizations.find { |o| o.id == org_id } %>
+        <% org = @user_organizations.detect { |o| o.id == org_id } %>
+        <% next unless org %>
         <% members.each do |member| %>
           <% next if member.id == current_user.id %>
           <% author_options << ["#{member.name} (@#{member.username}) — #{org.name}", member.id] %>
@@ -40,9 +45,9 @@
       <% end %>
     <% end %>
     <%= f.select :author_user_id,
-          options_for_select(author_options, source.author_user_id),
-          {},
-          class: "crayons-select" %>
+                 options_for_select(author_options, source.author_user_id),
+                 {},
+                 class: "crayons-select" %>
   </div>
 
   <div class="crayons-field crayons-field--checkbox">
@@ -56,7 +61,7 @@
   </div>
 
   <div class="flex gap-2">
-    <button class="crayons-btn <%= source.persisted? ? 'crayons-btn--s' : 'w-max' %>" type="submit">
+    <button class="crayons-btn <%= source.persisted? ? "crayons-btn--s" : "w-max" %>" type="submit">
       <%= source.new_record? ? t("views.dashboard.feed_imports.sources.submit") : t("views.dashboard.feed_imports.sources.save") %>
     </button>
   </div>
@@ -64,8 +69,8 @@
 
 <% if source.persisted? %>
   <%= button_to t("views.dashboard.feed_imports.sources.delete"),
-        feeds_source_path(source),
-        method: :delete,
-        class: "crayons-btn crayons-btn--s crayons-btn--danger mt-2",
-        data: { confirm: t("views.dashboard.feed_imports.sources.delete_confirm") } %>
+                feeds_source_path(source),
+                method: :delete,
+                class: "crayons-btn crayons-btn--s crayons-btn--danger mt-2",
+                data: { confirm: t("views.dashboard.feed_imports.sources.delete_confirm") } %>
 <% end %>

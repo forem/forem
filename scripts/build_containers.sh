@@ -5,6 +5,9 @@ set -euo pipefail
 : ${CONTAINER_REPO:="quay.io/forem"}
 : ${CONTAINER_APP:=forem}
 
+# Computed once: a build that crosses midnight UTC must push the tag it built.
+BUILD_DATE=$(date +%Y%m%d)
+
 export DOCKER_BUILDKIT=1
 
 CONTAINER_BUILD_PATHS_REGEX='^(Containerfile(\.base)?|Dockerfile|\.dockerignore|\.buildkite/.*|\.github/workflows/buildkite\.yml|scripts/(build_containers|create_buildkite_pr_build|entrypoint|bundle)\.sh|\.ruby-version|Gemfile(\.lock)?|vendor/cache/.*|gems/.*|\.nvmrc|package\.json|yarn\.lock|esbuild\.config\.mjs)$'
@@ -120,7 +123,7 @@ function create_production_containers {
                --cache-from="${CONTAINER_REPO}"/"${CONTAINER_APP}":builder \
                --cache-from="${CONTAINER_REPO}"/"${CONTAINER_APP}":production \
                --build-arg "VCS_REF=${BUILDKITE_COMMIT}" \
-               --tag "${CONTAINER_REPO}"/"${CONTAINER_APP}":$(date +%Y%m%d) \
+               --tag "${CONTAINER_REPO}"/"${CONTAINER_APP}":"${BUILD_DATE}" \
                --tag "${CONTAINER_REPO}"/"${CONTAINER_APP}":production \
                --tag "${CONTAINER_REPO}"/"${CONTAINER_APP}":latest .
 
@@ -153,7 +156,7 @@ function create_production_containers {
   docker push "${CONTAINER_REPO}"/"${CONTAINER_APP}":production
   docker push "${CONTAINER_REPO}"/"${CONTAINER_APP}":testing
   docker push "${CONTAINER_REPO}"/"${CONTAINER_APP}":development
-  docker push "${CONTAINER_REPO}"/"${CONTAINER_APP}":$(date +%Y%m%d)
+  docker push "${CONTAINER_REPO}"/"${CONTAINER_APP}":"${BUILD_DATE}"
   docker push "${CONTAINER_REPO}"/"${CONTAINER_APP}":${BUILDKITE_COMMIT:0:7}
   docker push "${CONTAINER_REPO}"/"${CONTAINER_APP}":latest
 

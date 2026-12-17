@@ -1,0 +1,18 @@
+en:
+  views:
+    manager:
+      organization_notice:
+        title: Organization notice
+        description: Add a notice from the organization without changing the post or closing its discussion.
+        message: Notice (Markdown, required)
+        message_help: Supports Markdown (links, emphasis, inline code, lists), up to 300 characters. Images and embeds are not allowed.
+        placement: Placement (required)
+        placements:
+          body: Before the post body
+          discussion: Above the comment box
+        save: Save organization notice
+        save_error: Fix the errors below to save the organization notice.
+        saved: Organization notice saved.
+        remove: Remove organization notice
+        remove_confirm: "Remove this organization notice from the post?"
+        removed: Organization notice removed.

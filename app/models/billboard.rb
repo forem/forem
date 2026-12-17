@@ -26,6 +26,7 @@ class Billboard < ApplicationRecord
                                post_body_bottom_secondary
                                post_sidebar
                                post_sidebar_secondary
+                               post_sidebar_related
                                post_comments
                                post_comments_secondary
                                post_comments_mid
@@ -50,6 +51,7 @@ class Billboard < ApplicationRecord
                                             "Below the post body (Secondary)",
                                             "Sidebar Right (Individual Post)",
                                             "Sidebar Right (Individual Post, Secondary)",
+                                            "Sidebar Right (Individual Post, Related)",
                                             "Below the comment section",
                                             "Below the comment section (Secondary)",
                                             "Midway through the comment section",
@@ -67,12 +69,17 @@ class Billboard < ApplicationRecord
   # (see AgentPages::AdProviders::BillboardProvider and docs/agent_pages.md).
   AGENT_PLACEMENTS = %w[agent_post agent_page].freeze
 
+  # The article sidebar's related slot, served by RelatedCardsController through
+  # Billboards::RelatedCardSelector instead of the general rotation.
+  RELATED_PLACEMENT = "post_sidebar_related".freeze
+
   HOME_FEED_PLACEMENTS = %w[feed_first feed_second feed_third].freeze
   POST_PLACEMENTS = %w[post_fixed_bottom
                        post_body_bottom
                        post_body_bottom_secondary
                        post_sidebar
                        post_sidebar_secondary
+                       post_sidebar_related
                        post_comments
                        post_comments_secondary
                        post_comments_mid].freeze
@@ -96,6 +103,9 @@ class Billboard < ApplicationRecord
   RANDOM_RANGE_MAX_FALLBACK = 5
   NEW_AND_PRIORITY_RANGE_MAX_FALLBACK = 35
   NEW_ONLY_RANGE_MAX_FALLBACK = 40
+  ACTIVE_PLACEMENT_AREAS_CACHE_KEY = "billboard_active_placement_areas".freeze
+  ACTIVE_PLACEMENT_AREAS_MEMORY_TTL = 30.seconds
+  ACTIVE_PLACEMENT_AREAS_REDIS_TTL = 1.minute
 
   attribute :target_geolocations, :geolocation_array
   enum :display_to, { all: 0, logged_in: 1, logged_out: 2 }, prefix: true
@@ -144,6 +154,7 @@ class Billboard < ApplicationRecord
   after_destroy :bust_billboard_cache, if: -> { approved && published }
   after_destroy :bust_home_page_cache, if: -> { approved && published && HOME_PAGE_PLACEMENTS.include?(placement_area) }
   after_commit :enforce_delivery_limits_if_changed, on: %i[create update]
+  after_commit :bust_active_placement_areas_cache, on: %i[create update destroy]
 
   ACTIVE_CAMPAIGN_SQL =
     "display_ads.billboard_campaign_id IS NULL OR NOT EXISTS (" \
@@ -169,6 +180,33 @@ class Billboard < ApplicationRecord
 
   self.table_name = "display_ads"
 
+  def self.active_placement_areas
+    return fetch_active_placement_areas if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    if RequestStore.store.key?(:billboard_active_placement_areas)
+      return RequestStore.store[:billboard_active_placement_areas]
+    end
+
+    areas = MemoryFirstCache.fetch(
+      ACTIVE_PLACEMENT_AREAS_CACHE_KEY,
+      memory_expires_in: ACTIVE_PLACEMENT_AREAS_MEMORY_TTL,
+      redis_expires_in: ACTIVE_PLACEMENT_AREAS_REDIS_TTL,
+    ) do
+      fetch_active_placement_areas
+    end
+    RequestStore.store[:billboard_active_placement_areas] = areas
+  end
+
+  def self.bust_active_placement_areas_cache
+    RequestStore.store.delete(:billboard_active_placement_areas)
+    MemoryFirstCache.delete(ACTIVE_PLACEMENT_AREAS_CACHE_KEY)
+  end
+
+  def self.fetch_active_placement_areas
+    approved_and_published.distinct.pluck(:placement_area).to_set
+  end
+  private_class_method :fetch_active_placement_areas
+
   def self.for_display(area:, user_signed_in:, user_id: nil, article: nil, user_tags: nil,
                        location: nil, cookies_allowed: false, page_id: nil, user_agent: nil,
                        role_names: nil, prefer_paired_with_billboard_id: nil, fully_cached: false)
@@ -177,6 +215,10 @@ class Billboard < ApplicationRecord
       placement_area: area,
       user_signed_in: user_signed_in,
     )
+    return unless active_placement_areas.include?(area.to_s)
+
+    # Served by RelatedCardsController, never by the general rotation.
+    return if area.to_s == RELATED_PLACEMENT
 
     permit_adjacent = article ? article.permit_adjacent_sponsors? : true
 
@@ -1039,5 +1081,9 @@ class Billboard < ApplicationRecord
     end
 
     check_and_handle_delivery_limits
+  end
+
+  def bust_active_placement_areas_cache
+    self.class.bust_active_placement_areas_cache
   end
 end

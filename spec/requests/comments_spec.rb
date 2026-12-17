@@ -697,8 +697,19 @@ RSpec.describe "Comments" do
                                         hidden_by_commentable_user: true)
       parent_comment.update_column(:hidden_by_commentable_user, true)
 
-      patch "/comments/#{second_comment.id}/unhide", headers: { HTTP_ACCEPT: "application/json" }
+      comment_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        patch "/comments/#{second_comment.id}/unhide", headers: { HTTP_ACCEPT: "application/json" }
+      end
       expect(article.reload.any_comments_hidden).to be(true)
+      expect(comment_queries).to include(a_string_including('SELECT 1 AS one FROM "comments"', "LIMIT"))
+      expect(comment_queries).to all(exclude('SELECT "comments"."hidden_by_commentable_user"'))
 
       patch "/comments/#{parent_comment.id}/unhide", headers: { HTTP_ACCEPT: "application/json" }
       expect(article.reload.any_comments_hidden).to be(false)

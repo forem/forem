@@ -1,71 +1,91 @@
 import { h } from 'preact';
+import PropTypes from 'prop-types';
 import { useState, useEffect } from 'preact/hooks';
+import { createLoader } from '../dashboard/loader';
 import { SingleRepo } from './singleRepo';
 import { request } from '@utilities/http';
 
-export const GithubRepos = () => {
-  const [repos, setRepos] = useState([]);
-  const [error, setError] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+export const GithubRepos = ({ labels }) => {
+  const [repos, setRepos] = useState(null);
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    getGithubRepos();
-  }, []);
+    const lifetime = new AbortController();
+    let message = '';
+    const load = createLoader(lifetime.signal, {
+      setLoading(loading) {
+        if (loading) setError(null);
+      },
+      onError() {
+        setError(message);
+        window.Honeybadger?.notify(new Error(message || labels.error));
+      },
+      async load(signal) {
+        try {
+          const response = await request('/github_repos', {
+            signal,
+            csrfToken: '',
+          });
+          const data = await response.json().catch(() => null);
+          if (!response.ok || !Array.isArray(data)) {
+            throw new Error(
+              data?.error || response.statusText || String(response.status),
+            );
+          }
+          if (!signal.aborted) setRepos(data);
+        } catch (reason) {
+          message = reason instanceof Error ? reason.message : String(reason);
+          throw reason;
+        }
+      },
+    });
+    load();
+    return () => lifetime.abort();
+  }, [attempt, labels]);
 
-  const getGithubRepos = async () => {
-    try {
-      const response = await request('/github_repos');
-      if (response.ok) {
-        const repositories = await response.json();
-        setRepos(repositories);
-      } else {
-        // The server responds with a JSON `error` message (e.g. when the
-        // GitHub token was revoked). `statusText` is empty over HTTP/2, so
-        // only fall back to it, then to the status code.
-        const body = await response.json().catch(() => null);
-        throw new Error(
-          body?.error ||
-            response.statusText ||
-            `Request failed with status ${response.status}`,
-        );
-      }
-    } catch (error) {
-      Honeybadger.notify(error);
-      setError(true);
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  if (error) {
+  if (error !== null) {
     return (
-      <div className="github-repos github-repos-errored" role="alert">
-        An error occurred: {errorMessage}
+      <div className="github-repos-state">
+        <p role="alert">
+          {labels.error} {error}
+        </p>
+        <button
+          type="button"
+          className="crayons-btn crayons-btn--secondary"
+          onClick={() => setAttempt(attempt + 1)}
+        >
+          {labels.retry}
+        </button>
       </div>
     );
   }
-
-  if (repos.length > 0) {
+  if (!repos?.length) {
     return (
-      <div className="github-repos" data-testid="github-repos-list">
-        {repos.map((repo) => (
-          <SingleRepo
-            key={repo.github_id_code}
-            githubIdCode={repo.github_id_code}
-            name={repo.name}
-            fork={repo.fork}
-            featured={repo.featured}
-          />
-        ))}
+      <div
+        role="status"
+        className="github-repos-state"
+        title={repos ? undefined : labels.loading}
+      >
+        {repos ? labels.empty : labels.loading}
       </div>
     );
   }
-
   return (
-    <div
-      title="Loading GitHub repositories"
-      className="github-repos loading-repos"
-    />
+    <div className="github-repos" data-testid="github-repos-list">
+      {repos.map((repo) => (
+        <SingleRepo
+          key={repo.github_id_code}
+          githubIdCode={repo.github_id_code}
+          name={repo.name}
+          fork={repo.fork}
+          featured={Boolean(repo.featured)}
+          labels={labels}
+        />
+      ))}
+    </div>
   );
 };
 
+GithubRepos.propTypes = { labels: PropTypes.object.isRequired };
 GithubRepos.displayName = 'GitHub Repositories Wrapper';

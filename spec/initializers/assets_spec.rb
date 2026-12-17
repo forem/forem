@@ -142,6 +142,8 @@ RSpec.describe "Assets initializer" do # rubocop:disable RSpec/DescribeClass
        :aggregate_failures do
       base_js_erb = Rails.root.join("app/assets/javascripts/base.js.erb").read
       application_layout = Rails.root.join("app/views/layouts/application.html.erb").read
+      ssr_helper = Rails.root.join("app/helpers/forem_ssr_helper.rb").read
+      ssr_layout_rs = Rails.root.join("gems/forem_native/crates/forem_core/src/ssr/layout.rs").read
 
       expect(base_js_erb).not_to include("@honeybadger-io/js/dist/browser/honeybadger.js")
       expect(base_js_erb).not_to include("@sentry/browser")
@@ -151,10 +153,15 @@ RSpec.describe "Assets initializer" do # rubocop:disable RSpec/DescribeClass
       expect(Rails.root.join("app/javascript/packs/honeybadgerClient.js").exist?).to be(true)
       expect(Rails.root.join("app/javascript/packs/commentsPage.js").exist?).to be(true)
 
-      expect(application_layout).to include('meta name="betterstack-errors-script"')
-      expect(application_layout).to include('meta name="honeybadger-script"')
-      expect(application_layout).to include('meta name="comments-page-script"')
-      expect(application_layout).to include('meta name="event-signup-buttons-script"')
+      expect(application_layout).to include("render_native_application_layout")
+      expect(ssr_helper).to include('asset_path("betterstackErrorsClient.js")')
+      expect(ssr_helper).to include('asset_path("honeybadgerClient.js")')
+      expect(ssr_helper).to include('asset_path("commentsPage.js")')
+      expect(ssr_helper).to include('asset_path("eventSignupButtons.js")')
+      expect(ssr_layout_rs).to include('meta name=\"betterstack-errors-script\"')
+      expect(ssr_layout_rs).to include('meta name=\"honeybadger-script\"')
+      expect(ssr_layout_rs).to include('"comments-page-script"')
+      expect(ssr_layout_rs).to include('"event-signup-buttons-script"')
     end
 
     it "removes javascript:build from assets:precompile in production when app/assets/builds has compiled bundles" do

@@ -79,9 +79,16 @@ class ArticleNotice < ApplicationRecord
     parser.catch_xss_attempts(body_markdown)
     @rendered_raw_html = parser.render_plain_markdown
     self.processed_html = parser.evaluate_article_notice_markdown(rendered: @rendered_raw_html)
+    self.processed_html = mark_links_as_user_generated(processed_html) unless site_owned?
   rescue ArgumentError
     @markdown_xss_attempt = true
     self.processed_html = ""
+  end
+
+  def mark_links_as_user_generated(html)
+    fragment = Nokogiri::HTML5.fragment(html)
+    fragment.css("a").each { |link| link["rel"] = (link["rel"].to_s.split | %w[nofollow ugc]).join(" ") }
+    fragment.to_html
   end
 
   def validate_owner_consistency

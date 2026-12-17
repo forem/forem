@@ -20,16 +20,19 @@ module Admin
       polls = @survey.polls
       poll_ids = polls.map(&:id)
 
-      completions_count, unique_respondents_count, last_completed_at =
-        @survey.survey_completions.where(completed_at: date_range).pick(
-          Arel.sql("COUNT(*)"), Arel.sql("COUNT(DISTINCT user_id)"), Arel.sql("MAX(completed_at)")
-        )
+      completions = @survey.survey_completions.where(completed_at: date_range)
+        .group(:billboard_id).order(Arel.sql("COUNT(*) DESC, billboard_id"))
+        .pluck(:billboard_id, Arel.sql("COUNT(*)"), Arel.sql("MAX(completed_at)"))
+      @completions_by_billboard = completions.to_h { |id, count, _| [id, count] }
+      completions_count = @completions_by_billboard.values.sum
+      last_completed_at = completions.map(&:last).max
       poll_skips_counts, poll_text_response_counts, poll_vote_counts = load_poll_counts(poll_ids, date_range)
 
       @survey_stats = {
         polls_count: polls.size,
-        completions_count: completions_count.to_i,
-        unique_respondents_count: unique_respondents_count.to_i,
+        completions_count: completions_count,
+        # A unique index permits only one completion per user and survey.
+        unique_respondents_count: completions_count,
         poll_votes_count: poll_vote_counts.values.sum,
         poll_skips_count: poll_skips_counts.values.sum,
         poll_text_responses_count: poll_text_response_counts.values.sum,
@@ -58,9 +61,16 @@ module Admin
     end
 
     def create
-      attributes = survey_params.merge(draft: FeatureFlag.enabled?(:survey_drafts))
+      draft_enabled = FeatureFlag.enabled?(:survey_drafts)
+      submitted_params = survey_params
+      attributes = submitted_params.merge(draft: draft_enabled)
       @survey = Survey.new
       return head :forbidden unless survey_access.save?(@survey, attributes)
+
+      if params[:editing_draft] == "1" && !draft_enabled
+        no_store
+        return render :conflict, locals: { edits: submitted_params.to_h }, status: :conflict
+      end
 
       @survey.assign_attributes(survey_access.create_attributes(attributes))
 
@@ -80,9 +90,16 @@ module Admin
       saved = @survey.with_lock do
         next :forbidden unless survey_access.save?(@survey, attributes)
 
+        next :conflict if params[:editing_draft] == "1" && !@survey.draft?
+
         @survey.update(attributes)
       end
       return head :forbidden if saved == :forbidden
+
+      if saved == :conflict
+        no_store
+        return render :conflict, locals: { edits: attributes.to_h }, status: :conflict
+      end
 
       if saved
         log_survey_write("survey_update")
@@ -164,7 +181,7 @@ module Admin
     end
 
     def survey_params
-      params.require(:survey).permit(
+      permitted = params.require(:survey).permit(
         :title, :type_of, :active, :display_title, :allow_resubmission,
         :daily_email_distributions, :extra_email_context_paragraph,
         :target_response_count, :target_completion_date,
@@ -173,6 +190,10 @@ module Admin
           { poll_options_attributes: %i[id markdown supplementary_text position _destroy] }
         ]
       )
+      if permitted.key?(:target_response_count) && permitted[:target_response_count].blank?
+        permitted[:target_response_count] = 0
+      end
+      permitted
     end
   end
 end

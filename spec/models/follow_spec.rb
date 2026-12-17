@@ -156,4 +156,15 @@ RSpec.describe Follow do
       # Additional test cases for more edge cases
     end
   end
+
+  describe "database indexes" do
+    it "has a partial index on follower_id for tag follow lookups" do
+      index = described_class.connection.indexes(:follows).detect do |i|
+        i.name == "index_follows_on_follower_id_for_tags"
+      end
+      expect(index).to be_present
+      expect(index.columns).to eq(%w[follower_id])
+      expect(index.where).to include("'ActsAsTaggableOn::Tag'")
+    end
+  end
 end

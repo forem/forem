@@ -49,20 +49,6 @@ class ReactionsController < ApplicationController
     end
   end
 
-  def cached_user_public_comment_reactions(user, comment_ids)
-    cache = Rails.cache.fetch("#{user.cache_key}/public-comment-reactions-#{user.public_reactions_count}",
-                              expires_in: 24.hours) do
-      columns = Reaction.column_names
-      reactable_id_idx = columns.index("reactable_id")
-      user.reactions.public_category.where(reactable_type: "Comment").pluck(*columns).each_with_object({}) do |row, h|
-        h[row[reactable_id_idx]] = columns.zip(row).to_h
-      end
-    end
-    return [] if cache.empty? || comment_ids.empty?
-
-    cache.slice(*comment_ids).values
-  end
-
   private
 
   def article_reactions_json(article_id, user_id)
@@ -88,18 +74,18 @@ class ReactionsController < ApplicationController
   end
 
   def comment_reactions_json(user_id)
+    columns = Reaction.column_names
     comment_rows = Comment
       .where(commentable_id: params[:commentable_id], commentable_type: params[:commentable_type])
       .pluck(:id, :public_reactions_count)
-    reactions = if user_id && comment_rows.any?
-                  viewer = User.select(:id, :updated_at, :public_reactions_count).find_by(id: user_id)
-                  viewer ? cached_user_public_comment_reactions(viewer, comment_rows.map(&:first)) : []
-                else
-                  []
-                end
+    reaction_rows = if user_id && comment_rows.any?
+                      comment_reaction_rows_by_user_id(comment_rows.map(&:first), user_id, columns)
+                    else
+                      []
+                    end
     payload = if native_reactions_serializable?
-                ForemNative.serialize_comment_reactions_json(user_id, Reaction.column_names, reactions, comment_rows)
-              end || legacy_comment_reactions_json(user_id, reactions, comment_rows)
+                ForemNative.serialize_comment_reactions_json(user_id, columns, reaction_rows, comment_rows)
+              end || legacy_comment_reactions_json(user_id, columns, reaction_rows, comment_rows)
     [payload, comment_rows.any?]
   end
 
@@ -109,7 +95,8 @@ class ReactionsController < ApplicationController
       ActiveSupport::JSON::Encoding.time_precision == 3
   end
 
-  def legacy_comment_reactions_json(user_id, reactions, comment_rows)
+  def legacy_comment_reactions_json(user_id, columns, reaction_rows, comment_rows)
+    reactions = reaction_rows.map { |row| columns.zip(row).to_h }
     reaction_counts = comment_rows.map { |cid, count| { id: cid, count: count } }
     {
       current_user: { id: user_id },
@@ -166,6 +153,18 @@ class ReactionsController < ApplicationController
       reactable_type: "Article",
       user_id: user_id,
       category: Reaction.article_reaction_types,
+    ).pluck(*columns)
+  end
+
+  def comment_reaction_rows_by_user_id(comment_ids, user_id, columns)
+    # Scoped lookup on the (user_id, reactable_id, reactable_type, category) unique index;
+    # plucking raw column tuples avoids hydrating ActiveRecord Reaction models or caching
+    # a user's entire lifetime comment reaction history.
+    Reaction.where(
+      user_id: user_id,
+      reactable_id: comment_ids,
+      reactable_type: "Comment",
+      category: Reaction.public_reaction_types,
     ).pluck(*columns)
   end
 

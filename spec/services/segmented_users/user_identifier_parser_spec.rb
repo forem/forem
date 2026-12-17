@@ -1,58 +1,63 @@
 require "rails_helper"
 
 RSpec.describe SegmentedUsers::UserIdentifierParser do
-  let!(:user1) { create(:user, :with_newsletters, username: "alice", email: "alice@example.com") }
-  let!(:user2) { create(:user, :with_newsletters, username: "bob", email: "bob@example.com") }
-  let!(:user3) { create(:user, :with_newsletters, username: "charlie", email: "charlie@example.com") }
-  let!(:suspended_user) { create(:user, :suspended, username: "spammer", email: "spammer@example.com") }
+  # Keep Alice in the database even when only Bob and Charlie should match.
+  let!(:alice) { create_user(:with_newsletters, username: "alice", email: "alice@example.com") }
+  let(:bob) { create_user(:with_newsletters, username: "bob", email: "bob@example.com") }
+  let(:charlie) { create_user(:with_newsletters, username: "charlie", email: "charlie@example.com") }
+  let(:query_creator) { create_user }
+
+  def create_user(*traits, **attributes)
+    create(:user, :without_profile, *traits, profile_image: nil, **attributes)
+  end
 
   describe ".call" do
     it "resolves users by username (with and without @)" do
-      result = described_class.call(raw_input: "@alice, bob")
-      expect(result.valid_users).to contain_exactly(user1, user2)
+      result = described_class.call(raw_input: "@#{bob.username}, #{charlie.username}")
+      expect(result.valid_users).to contain_exactly(bob, charlie)
       expect(result.unresolved_identifiers).to be_empty
     end
 
     it "resolves users by email address" do
-      result = described_class.call(raw_input: "alice@example.com, charlie@example.com")
-      expect(result.valid_users).to contain_exactly(user1, user3)
+      result = described_class.call(raw_input: "#{bob.email}, #{charlie.email}")
+      expect(result.valid_users).to contain_exactly(bob, charlie)
       expect(result.unresolved_identifiers).to be_empty
     end
 
     it "resolves users by ID" do
-      result = described_class.call(raw_input: "#{user1.id}, #{user2.id}")
-      expect(result.valid_users).to contain_exactly(user1, user2)
+      result = described_class.call(raw_input: "#{bob.id}, #{charlie.id}")
+      expect(result.valid_users).to contain_exactly(bob, charlie)
       expect(result.unresolved_identifiers).to be_empty
     end
 
     it "handles mixed inputs with commas, newlines, and semicolons" do
-      raw = "#{user1.id}\n@bob; charlie@example.com"
+      raw = "#{alice.id}\n@#{bob.username}; #{charlie.email}"
       result = described_class.call(raw_input: raw)
-      expect(result.valid_users).to contain_exactly(user1, user2, user3)
+      expect(result.valid_users).to contain_exactly(alice, bob, charlie)
       expect(result.unresolved_identifiers).to be_empty
     end
 
     it "reports unresolved identifiers that do not match any user" do
       result = described_class.call(raw_input: "alice, non_existent_user, unknown@example.com, 999999")
-      expect(result.valid_users).to contain_exactly(user1)
+      expect(result.valid_users).to contain_exactly(alice)
       expect(result.unresolved_identifiers).to contain_exactly("non_existent_user", "unknown@example.com", "999999")
     end
 
     it "identifies and flags ineligible users" do
+      suspended_user = create_user(:suspended, username: "spammer", email: "spammer@example.com")
       result = described_class.call(raw_input: "alice, spammer")
-      expect(result.valid_users).to contain_exactly(user1, suspended_user)
+      expect(result.valid_users).to contain_exactly(alice, suspended_user)
       expect(result.ineligible_users).to contain_exactly(suspended_user)
-      expect(result.eligible_user_ids).to contain_exactly(user1.id)
+      expect(result.eligible_user_ids).to contain_exactly(alice.id)
     end
 
     it "deduplicates repeated identifiers" do
-      result = described_class.call(raw_input: "alice, @alice, alice@example.com, #{user1.id}")
-      expect(result.valid_users).to eq([user1])
+      result = described_class.call(raw_input: "alice, @alice, alice@example.com, #{alice.id}")
+      expect(result.valid_users).to eq([alice])
       expect(result.valid_users.size).to eq(1)
     end
 
     it "resolves users from an active UserQuery" do
-      query_creator = create(:user)
       user_query = create(
         :user_query,
         name: "Active Alice Query",
@@ -60,17 +65,16 @@ RSpec.describe SegmentedUsers::UserIdentifierParser do
         query: "SELECT id FROM users WHERE username = 'alice'",
       )
       result = described_class.call(user_query: user_query)
-      expect(result.valid_users).to contain_exactly(user1)
+      expect(result.valid_users).to contain_exactly(alice)
     end
 
     it "handles space-separated identifiers" do
-      result = described_class.call(raw_input: "alice bob charlie")
-      expect(result.valid_users).to contain_exactly(user1, user2, user3)
+      result = described_class.call(raw_input: "alice #{bob.username} #{charlie.username}")
+      expect(result.valid_users).to contain_exactly(alice, bob, charlie)
       expect(result.unresolved_identifiers).to be_empty
     end
 
     it "captures query_error when user query execution fails" do
-      query_creator = create(:user)
       user_query = create(
         :user_query,
         name: "Broken Query",
@@ -95,28 +99,28 @@ RSpec.describe SegmentedUsers::UserIdentifierParser do
 
     it "skips email resolution when allow_email is false" do
       result = described_class.call(
-        raw_input: "alice@example.com, @bob, #{user3.id}",
+        raw_input: "#{alice.email}, @#{bob.username}, #{charlie.id}",
         allow_email: false,
       )
-      expect(result.valid_users).to contain_exactly(user2, user3)
+      expect(result.valid_users).to contain_exactly(bob, charlie)
       expect(result.unresolved_identifiers).to contain_exactly("alice@example.com")
     end
 
     it "skips unregistered accounts when registered_only is true" do
-      unregistered = create(:user, username: "unreg_member", registered: false)
+      unregistered = create_user(username: "unreg_member", registered: false)
       result = described_class.call(
         raw_input: "alice, #{unregistered.username}, #{unregistered.id}",
         allow_email: false,
         registered_only: true,
       )
-      expect(result.valid_users).to contain_exactly(user1)
+      expect(result.valid_users).to contain_exactly(alice)
       expect(result.unresolved_identifiers).to contain_exactly(unregistered.username, unregistered.id.to_s)
     end
 
     it "treats zero and out-of-range numeric IDs as unresolved instead of raising" do
       huge_id = (2**63).to_s
       result = described_class.call(raw_input: "0, #{huge_id}, alice")
-      expect(result.valid_users).to contain_exactly(user1)
+      expect(result.valid_users).to contain_exactly(alice)
       expect(result.unresolved_identifiers).to contain_exactly("0", huge_id)
     end
   end

@@ -97,19 +97,25 @@ RSpec.describe "Honeybadger initializer" do # rubocop:disable RSpec/DescribeClas
   end
 
   describe "Frontend error tracking gating and Better Stack precedence" do
-    it "gates betterstack-errors-script and honeybadger-script mutually exclusively with Better Stack precedence" do
+    it "gates betterstack-errors-script and honeybadger-script mutually exclusively with Better Stack precedence",
+       :aggregate_failures do
       application_layout = Rails.root.join("app/views/layouts/application.html.erb").read
+      ssr_helper = Rails.root.join("app/helpers/forem_ssr_helper.rb").read
+      ssr_layout_rs = Rails.root.join("gems/forem_native/crates/forem_core/src/ssr/layout.rs").read
       admin_layout = Rails.root.join("app/views/layouts/admin.html.erb").read
       base_js_erb = Rails.root.join("app/assets/javascripts/base.js.erb").read
 
-      expect(application_layout.scan("if betterstack_js_errors_enabled?").size).to eq(2)
-      expect(application_layout.scan("elsif honeybadger_js_enabled?").size).to eq(2)
+      expect(application_layout).to include("render_native_application_layout")
+      expect(ssr_helper).to include(
+        "bs_on = !internal_nav && betterstack_js_errors_enabled?",
+        "hb_on = !internal_nav && !bs_on && honeybadger_js_enabled?",
+      )
+      expect(ssr_layout_rs.scan("if ctx.betterstack_js_enabled {").size).to eq(2)
+      expect(ssr_layout_rs.scan("} else if ctx.honeybadger_js_enabled {").size).to eq(2)
       expect(admin_layout.scan("if betterstack_js_errors_enabled?").size).to eq(2)
       expect(admin_layout.scan("elsif honeybadger_js_enabled?").size).to eq(2)
       expect(base_js_erb).to include(
         "if (document.body && document.body.dataset && document.body.dataset.betterstackErrorsDsn)",
-      )
-      expect(base_js_erb).to include(
         "else if (document.body && document.body.dataset && document.body.dataset.honeybadgerKey)",
       )
     end

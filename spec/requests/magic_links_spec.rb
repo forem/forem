@@ -292,36 +292,69 @@ RSpec.describe "MagicLinks", type: :request do
         expect(response).to redirect_to(new_user_session_path)
       end
 
-      it "confirms the user and redirects to root_path" do
+      it "confirms the user, rotates pre-registered credentials, and redirects to root_path",
+         :aggregate_failures do
+        memory_store = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_store)
+
         freeze_time do
+          attacker_password = "attacker-password-123"
           user = create(
             :user,
-            sign_in_token:          token,
-            sign_in_token_sent_at:  10.minutes.ago,
-            confirmed_at:           nil
+            password: attacker_password,
+            password_confirmation: attacker_password,
+            sign_in_token: token,
+            sign_in_token_sent_at: 10.minutes.ago,
+            confirmed_at: nil,
           )
+          user.update_columns(
+            confirmation_token: "stale-magic-confirm-tok",
+            unconfirmed_email: "stale@example.com",
+            reset_password_token: "stale-reset-tok",
+            unlock_token: "stale-unlock-tok",
+            remember_token: "stale-remember-tok",
+            current_sign_in_at: Time.current,
+          )
+          old_jwt = Authentication::AuthToken.encode_mobile_api(user)
+          old_jwt_payload = JWT.decode(old_jwt, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
 
           get "/magic_links/#{token}"
 
           expect(response).to redirect_to(root_path)
-          expect(user.reload.confirmed_at).to be_within(1.second).of(Time.current)
+          expect(controller.current_user).to eq(user)
+          user.reload
+          expect(user.confirmed_at).to be_within(1.second).of(Time.current)
+          expect(user.valid_password?(attacker_password)).to be(false)
+          expect(user.confirmation_token).to be_nil
+          expect(user.unconfirmed_email).to be_nil
+          expect(user.reset_password_token).to be_nil
+          expect(user.unlock_token).to be_nil
+          expect(user.remember_token).not_to eq("stale-remember-tok")
+          expect(user.remember_me?("stale-remember-tok", Time.current)).to be(false)
+          expect(Authentication::AuthToken.valid_for_user?(old_jwt_payload, user)).to be(false)
         end
       end
 
-      it "does **not** update confirmed_at if it was already present" do
+      it "does **not** update confirmed_at or rotate the password if it was already confirmed",
+         :aggregate_failures do
         freeze_time do
           confirmed_time = 1.day.ago
+          existing_password = "existing-password-123"
           user = create(
             :user,
-            sign_in_token:          token,
-            sign_in_token_sent_at:  10.minutes.ago,
-            confirmed_at:           confirmed_time
+            password: existing_password,
+            password_confirmation: existing_password,
+            sign_in_token: token,
+            sign_in_token_sent_at: 10.minutes.ago,
+            confirmed_at: confirmed_time,
           )
 
           get "/magic_links/#{token}"
 
           expect(response).to redirect_to(root_path)
-          expect(user.reload.confirmed_at).to be_within(1.second).of(confirmed_time)
+          user.reload
+          expect(user.confirmed_at).to be_within(1.second).of(confirmed_time)
+          expect(user.valid_password?(existing_password)).to be(true)
         end
       end
     end

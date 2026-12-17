@@ -249,5 +249,39 @@ RSpec.describe Emails::AhoyLinkDecorator, type: :service do
       expect(anchor.attributes.keys).to eq(["href"])
       expect(params_from(anchor["href"])["ahoy_click"]).to eq("true")
     end
+
+    it "signs on the native path with the primary secret when AhoyEmail.secret_token is a rotated array",
+       :aggregate_failures do
+      original_secret = AhoyEmail.secret_token
+      native_returns = []
+      allow(ForemNative).to receive(:ahoy_decorate_payload).and_wrap_original do |original, *args|
+        res = original.call(*args)
+        native_returns << res
+        res
+      end
+
+      begin
+        AhoyEmail.secret_token = ["rotated_secret_token", original_secret]
+        result = decorate({ "url" => article_url, "external" => "https://example.com/post" })
+        internal_params = params_from(result["url"])
+        external_params = params_from(result["external"])
+
+        expect(native_returns.size).to eq(1)
+        expect(native_returns.first).to be_a(Hash)
+        expect(internal_params["ahoy_click"]).to eq("true")
+        expect(internal_params["s"]).to eq(
+          AhoyEmail::Utils.signature(
+            token: token, campaign: "", url: article_url, secret_token: "rotated_secret_token",
+          ),
+        )
+        expect(external_params["s"]).to eq(
+          AhoyEmail::Utils.signature(
+            token: token, campaign: "", url: "https://example.com/post", secret_token: "rotated_secret_token",
+          ),
+        )
+      ensure
+        AhoyEmail.secret_token = original_secret
+      end
+    end
   end
 end

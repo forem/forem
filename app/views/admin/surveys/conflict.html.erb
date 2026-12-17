@@ -1,0 +1,13 @@
+<div class="crayons-card p-4">
+  <h1 class="fs-4xl fw-bold"><%= t(@survey.persisted? ? "admin.surveys.draft.conflict" : "admin.surveys.draft.create_conflict") %></h1>
+  <%= label_tag :unsaved_edits, t("admin.surveys.draft.recover"), class: "crayons-field__label mt-4" %>
+  <%= text_area_tag :unsaved_edits, JSON.pretty_generate(edits), readonly: true, rows: 16,
+                    class: "crayons-textfield w-100 my-2" %>
+  <% if @survey.persisted? %>
+    <%= link_to t("admin.surveys.draft.open_live"), edit_admin_survey_path(@survey),
+                target: "_blank", rel: "noopener", class: "crayons-btn" %>
+  <% else %>
+    <%= link_to t("admin.surveys.draft.open_new"), new_admin_survey_path,
+                target: "_blank", rel: "noopener", class: "crayons-btn" %>
+  <% end %>
+</div>

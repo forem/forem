@@ -47,13 +47,7 @@ module Api
       if native_serializable_request?
         root_offset, root_limit = pagination_bounds
         if root_offset
-          rows = commentable.comments.order(:id).pluck(*COMMENT_PLUCK_COLUMNS)
-          serialized = serialize_comments_natively(
-            rows,
-            single_root: false,
-            root_offset: root_offset,
-            root_limit: root_limit,
-          )
+          serialized = serialize_index_comments_natively(commentable, root_offset: root_offset, root_limit: root_limit)
           if serialized
             json_body, included_ids = serialized
             set_comment_surrogate_keys(commentable, comment_record_keys(included_ids))
@@ -156,6 +150,47 @@ module Api
 
     def native_serializable_request?
       ForemNative.available? && (request.format.json? || request.format.api_v0? || request.format.api_v1?)
+    end
+
+    def serialize_index_comments_natively(commentable, root_offset:, root_limit:)
+      if root_limit
+        skeleton = commentable.comments.order(:id).pluck(:id, :ancestry)
+        return serialize_comments_natively([], single_root: false, root_offset: 0, root_limit: nil) if skeleton.empty?
+
+        selected_root_ids = selected_paginated_root_ids(skeleton, false, root_offset, root_limit)
+        if selected_root_ids
+          selected_ids, expected_ancestry_by_id = selected_page_skeleton_ids(skeleton, selected_root_ids)
+          if selected_ids.empty?
+            return serialize_comments_natively([], single_root: false, root_offset: 0, root_limit: nil)
+          end
+
+          rows = commentable.comments.where(id: selected_ids).order(:id).pluck(*COMMENT_PLUCK_COLUMNS)
+          if rows.size == selected_ids.size &&
+              rows.all? { |id, ancestry, *_rest| expected_ancestry_by_id[id] == ancestry }
+            return serialize_comments_natively(rows, single_root: false, root_offset: 0, root_limit: nil)
+          end
+        end
+      end
+
+      rows = commentable.comments.order(:id).pluck(*COMMENT_PLUCK_COLUMNS)
+      serialize_comments_natively(
+        rows,
+        single_root: false,
+        root_offset: root_offset,
+        root_limit: root_limit,
+      )
+    end
+
+    def selected_page_skeleton_ids(skeleton, selected_root_ids)
+      selected_ids = []
+      expected_ancestry_by_id = {}
+      skeleton.each do |id, ancestry|
+        next unless row_on_selected_page?(id, ancestry, selected_root_ids)
+
+        selected_ids << id
+        expected_ancestry_by_id[id] = ancestry
+      end
+      [selected_ids, expected_ancestry_by_id]
     end
 
     def serialize_comments_natively(rows, single_root:, root_offset: 0, root_limit: nil)

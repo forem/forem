@@ -17,9 +17,9 @@ const handleCopyPermalink = (closeDropdown) => {
 };
 
 const initializeArticlePageDropdowns = () => {
-  // Gather all dropdown triggers for comment options and profile previews
+  // Gather uninitialized dropdown triggers for comment options and profile previews
   const dropdownTriggers = document.querySelectorAll(
-    'button[id^=comment-dropdown-trigger], button[id^=comment-profile-preview-trigger-], button[id^=toggle-comments-sort-dropdown]',
+    'button[id^=comment-dropdown-trigger]:not([data-initialized]), button[id^=comment-profile-preview-trigger-]:not([data-initialized]), button[id^=toggle-comments-sort-dropdown]:not([data-initialized])',
   );
 
   for (const dropdownTrigger of dropdownTriggers) {
@@ -115,13 +115,27 @@ const checkMutationForProfilePreviewCardPlaceholder = (mutation) => {
 };
 
 const observer = new MutationObserver((mutationsList) => {
+  let hasAddedNodes = false;
+
   mutationsList.forEach((mutation) => {
-    if (mutation.type === 'childList') {
+    if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
+      hasAddedNodes = true;
       checkMutationForProfilePreviewCardPlaceholder(mutation);
-      initializeArticlePageDropdowns();
     }
   });
+
+  if (hasAddedNodes) {
+    initializeArticlePageDropdowns();
+    // Discard mutations caused by injecting report-abuse links during initialization
+    if (typeof observer.takeRecords === 'function') {
+      observer.takeRecords();
+    }
+  }
 });
+
+// Initialize existing dropdowns before observing so injecting report-abuse links
+// does not trigger a storm of self-inflicted MutationObserver callbacks.
+initializeArticlePageDropdowns();
 
 const commentTreesContainer = document.getElementById('comment-trees-container');
 if (commentTreesContainer) {
@@ -144,5 +158,3 @@ window.addEventListener('beforeunload', () => {
   observer.disconnect();
   document.removeEventListener('scroll', dropdownRepositionListener);
 });
-
-initializeArticlePageDropdowns();

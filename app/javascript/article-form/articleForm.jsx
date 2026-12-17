@@ -50,6 +50,8 @@ const LINT_OPTIONS = {
   },
 };
 
+const LOCAL_STORAGE_SAVE_DEBOUNCE_MS = 350;
+
 export class ArticleForm extends Component {
   // Scripts inserted via innerHTML won't execute, so we use this handler to
   // make the Asciinema player work in previews.
@@ -182,6 +184,7 @@ export class ArticleForm extends Component {
     this.coAuthorInvitations = JSON.parse(coAuthorInvitations || '[]');
     organizations = organizations ? JSON.parse(organizations) : null;
     this.url = window.location.href;
+    this.localStoreTimeout = null;
 
     const previousContent =
       JSON.parse(
@@ -267,11 +270,19 @@ export class ArticleForm extends Component {
 
   componentDidMount() {
     window.addEventListener('beforeunload', this.localStoreContent);
+    window.addEventListener('pagehide', this.flushPendingLocalStoreContent);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.syncEditorStateForAssistant();
   }
 
   componentWillUnmount() {
+    this.cancelScheduledLocalStore();
     window.removeEventListener('beforeunload', this.localStoreContent);
+    window.removeEventListener('pagehide', this.flushPendingLocalStoreContent);
+    document.removeEventListener(
+      'visibilitychange',
+      this.handleVisibilityChange,
+    );
     delete window.__foremEditorState;
   }
 
@@ -310,7 +321,35 @@ export class ArticleForm extends Component {
     };
   };
 
+  cancelScheduledLocalStore = () => {
+    if (this.localStoreTimeout !== null) {
+      clearTimeout(this.localStoreTimeout);
+      this.localStoreTimeout = null;
+    }
+  };
+
+  scheduleLocalStoreContent = () => {
+    this.cancelScheduledLocalStore();
+    this.localStoreTimeout = setTimeout(() => {
+      this.localStoreTimeout = null;
+      this.localStoreContent();
+    }, LOCAL_STORAGE_SAVE_DEBOUNCE_MS);
+  };
+
+  flushPendingLocalStoreContent = () => {
+    if (this.localStoreTimeout !== null) {
+      this.localStoreContent();
+    }
+  };
+
+  handleVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      this.flushPendingLocalStoreContent();
+    }
+  };
+
   localStoreContent = () => {
+    this.cancelScheduledLocalStore();
     if (sessionStorage.getItem('isSigningOut') === 'true') {
       sessionStorage.removeItem('isSigningOut');
       return;
@@ -492,9 +531,15 @@ export class ArticleForm extends Component {
   };
 
   removeLocalStorage = () => {
+    this.cancelScheduledLocalStore();
     const { version } = this.state;
     localStorage.removeItem(`editor-${version}-${this.url}`);
     window.removeEventListener('beforeunload', this.localStoreContent);
+    window.removeEventListener('pagehide', this.flushPendingLocalStoreContent);
+    document.removeEventListener(
+      'visibilitychange',
+      this.handleVisibilityChange,
+    );
   };
 
   onPublish = (e) => {
@@ -541,6 +586,8 @@ export class ArticleForm extends Component {
     );
     if (!revert && navigator.userAgent !== 'DEV-Native-ios') return;
 
+    this.cancelScheduledLocalStore();
+
     this.setState({
       // When the formKey prop changes, it causes the <Form /> component to recreate the DOM nodes that it manages.
       // This permits us to reset the defaultValue for the MentionAutocompleteTextArea component without having to change
@@ -586,7 +633,7 @@ export class ArticleForm extends Component {
   };
 
   toggleEdit = () => {
-    this.localStoreContent();
+    this.scheduleLocalStoreContent();
     const { edited } = this.state;
     if (edited) return;
     this.setState({

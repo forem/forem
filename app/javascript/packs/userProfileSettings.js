@@ -1,49 +1,27 @@
-const userSettingForm = document.getElementById('user-profile-form');
-const profileFields = document.querySelectorAll('[id^="profile["]');
+import {
+  mountDashboard as mountPage,
+  listenUntilAbort,
+} from '../dashboard/mount';
 
-export function fieldCharacterLimits() {
-  profileFields.forEach((node) => {
-    const field = document.getElementById(node.id);
-    const fieldValueLength = [...field.value].length; // 😀 counts as 1
-    const fieldCharacterSpan = document.getElementById(
-      field.dataset.characterSpanId,
-    );
-    // TODO: [yheuhtozr] make the entire fraction into one i18n string
-    fieldCharacterSpan.innerHTML = fieldValueLength;
+mountPage('#user-profile-form', (form, signal) => {
+  function count(field) {
+    const id = field.dataset.characterSpanId;
+    const counter = id && document.getElementById(id);
+    if (counter) counter.textContent = [...field.value].length;
+  }
+
+  form.querySelectorAll('[data-character-span-id]').forEach(count);
+  listenUntilAbort(signal, form, 'input', (event) => count(event.target));
+
+  const input = form.querySelector('[id="user[profile_image]"]');
+  const preview = form.querySelector('#user-profile-image-preview');
+  if (!input || !preview) return;
+  const reader = new FileReader();
+  listenUntilAbort(signal, reader, 'load', () => {
+    preview.src = reader.result;
   });
-
-  userSettingForm.addEventListener('keyup', (event) => {
-    if (!event.target.dataset.characterSpanId) {
-      return;
-    }
-
-    document.getElementById(event.target.dataset.characterSpanId).innerHTML = [
-      ...event.target.value,
-    ].length;
+  listenUntilAbort(signal, input, 'change', () => {
+    reader.abort();
+    if (input.files[0]) reader.readAsDataURL(input.files[0]);
   });
-
-  const imageInput = userSettingForm.querySelector('[id="user[profile_image]"');
-
-  const previewPhoto = () => {
-    const file = imageInput.files;
-
-    if (!file) return;
-
-    const fileReader = new FileReader();
-
-    const preview = userSettingForm.querySelector(
-      '#user-profile-image-preview',
-    );
-
-    if (!preview) return;
-
-    fileReader.onload = function (event) {
-      preview.setAttribute('src', event.target.result);
-    };
-    fileReader.readAsDataURL(file[0]);
-  };
-
-  imageInput.addEventListener('change', previewPhoto);
-}
-
-fieldCharacterLimits();
+});

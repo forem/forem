@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -152,6 +152,16 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
     t.index ["article_id", "placement"], name: "index_article_notices_on_article_id_and_placement"
     t.index ["owner_type", "owner_id"], name: "index_article_notices_on_owner"
     t.check_constraint "owner_type IS NULL AND owner_id IS NULL OR (owner_type::text = ANY (ARRAY['Organization'::character varying, 'User'::character varying]::text[])) AND owner_id IS NOT NULL", name: "check_article_notices_owner_consistency"
+  end
+
+  create_table "article_organization_references", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.datetime "created_at", null: false
+    t.bigint "organization_id", null: false
+    t.integer "source", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "organization_id", "source"], name: "index_article_org_refs_on_article_org_and_source", unique: true
+    t.index ["organization_id"], name: "index_article_organization_references_on_organization_id"
   end
 
   create_table "articles", force: :cascade do |t|
@@ -348,6 +358,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
     t.datetime "created_at", precision: nil, null: false
     t.integer "credits_awarded", default: 0, null: false
     t.string "description", null: false
+    t.date "last_weekly_tag_award_on"
     t.string "slug", null: false
     t.string "title", null: false
     t.datetime "updated_at", precision: nil, null: false
@@ -928,6 +939,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
     t.bigint "feed_impression_users_count", default: 0, null: false
     t.bigint "feed_impressions_count", default: 0
     t.integer "feed_lookback_hours", default: 0, null: false
+    t.float "feed_repeat_visit_discount", default: 0.0, null: false
     t.bigint "feed_repeat_visits_count", default: 0, null: false
     t.float "feed_success_score", default: 0.0
     t.float "feed_success_weight", default: 1.0
@@ -1128,6 +1140,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
     t.index ["followable_id", "followable_type"], name: "fk_followables"
     t.index ["followable_type", "followable_id", "blocked", "created_at"], name: "index_follows_on_followable_blocked_and_created_at"
     t.index ["follower_id", "follower_type"], name: "fk_follows"
+    t.index ["follower_id"], name: "index_follows_on_follower_id_for_tags", where: "((followable_type)::text = 'ActsAsTaggableOn::Tag'::text)"
   end
 
   create_table "github_issues", force: :cascade do |t|
@@ -1902,11 +1915,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
   end
 
   create_table "survey_completions", force: :cascade do |t|
+    t.bigint "billboard_id"
     t.datetime "completed_at", null: false
     t.datetime "created_at", null: false
     t.bigint "survey_id", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
+    t.index ["billboard_id"], name: "index_survey_completions_on_billboard_id", where: "(billboard_id IS NOT NULL)"
     t.index ["survey_id"], name: "idx_survey_completions_survey"
     t.index ["survey_id"], name: "index_survey_completions_on_survey_id"
     t.index ["user_id", "survey_id"], name: "idx_survey_completions_user_survey", unique: true
@@ -2390,6 +2405,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
   add_foreign_key "api_secrets", "users", on_delete: :cascade
   add_foreign_key "article_activities", "articles"
   add_foreign_key "article_notices", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "organizations", on_delete: :cascade
   add_foreign_key "articles", "collections", on_delete: :nullify
   add_foreign_key "articles", "events", on_delete: :nullify
   add_foreign_key "articles", "organizations", on_delete: :nullify
@@ -2498,6 +2515,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_193501) do
   add_foreign_key "scheduled_automations", "users"
   add_foreign_key "segmented_users", "audience_segments"
   add_foreign_key "segmented_users", "users"
+  add_foreign_key "survey_completions", "display_ads", column: "billboard_id", on_delete: :nullify, validate: false
   add_foreign_key "survey_completions", "surveys"
   add_foreign_key "survey_completions", "users"
   add_foreign_key "tag_adjustments", "articles", on_delete: :cascade

@@ -6,13 +6,8 @@ require_relative "../../../lib/local_redis/sync"
 require_relative "../../support/local_redis_servers"
 
 RSpec.describe LocalRedis::Sync do
-  include_context "with real Redis"
+  include_context "with isolated Redis databases"
 
-  let(:servers) { LocalRedisServers.new }
-  let(:remote_url) { servers.start("remote") }
-  let(:local_url) { servers.start("local") }
-  let(:remote) { Redis.new(url: remote_url) }
-  let(:local) { Redis.new(url: local_url) }
   let(:store) { ActiveSupport::Cache::LocalRedisCacheStore.new(url: remote_url, local_url: local_url) }
   let(:old_store) { ActiveSupport::Cache::RedisCacheStore.new(url: remote_url) }
   let(:l1) { LocalRedis::Cache.new(url: local_url, source_url: remote_url) }
@@ -27,9 +22,6 @@ RSpec.describe LocalRedis::Sync do
   after do
     thread.kill
     thread.join
-    remote.close
-    local.close
-    servers.close
   end
 
   def wait_until
@@ -45,17 +37,20 @@ RSpec.describe LocalRedis::Sync do
     local.get("#{l1.data_prefix}#{key}")
   end
 
+  def tracking_client_id
+    remote.client(:list).detect { |client| client.fetch("flags").include?("t") }.fetch("id")
+  end
+
   it "handles a large coalesced write burst without losing invalidations or restarting tracking" do
     keys = Array.new(2000) { |index| "burst-#{index}" }
     local.pipelined do |pipeline|
       keys.each { |key| pipeline.set("#{l1.data_prefix}#{key}", "cached", px: 30_000) }
     end
-    tracker = remote.client(:list).detect { |client| client.fetch("flags").include?("t") }.fetch("id")
+    tracker = tracking_client_id
     remote.pipelined { |pipeline| keys.each { |key| pipeline.incr(key) } }
     wait_until { local.mget(*keys.map { |key| "#{l1.data_prefix}#{key}" }).all?(&:nil?) }
     expect(local.get(l1.lease_key)).not_to be_nil
-    current = remote.client(:list).detect { |client| client.fetch("flags").include?("t") }
-    expect(current.fetch("id")).to eq(tracker)
+    expect(tracking_client_id).to eq(tracker)
   end
 
   it "keeps filling and serving a stable key while other keys are written continuously" do
@@ -78,7 +73,9 @@ RSpec.describe LocalRedis::Sync do
     remote_reads = 0
     allow(store.redis).to receive(:then).and_wrap_original do |original, &block|
       remote_reads += 1
-      sleep 0.002 # A realistic hosted round trip, spanning many unrelated writes.
+      # Keep the hosted read in flight across real writes, even on a busy CI host.
+      writes_at_start = writes
+      wait_until { writes - writes_at_start > 10 }
       original.call(&block)
     end
     100.times { expect(store.read("stable")).to eq("value") }
@@ -110,9 +107,9 @@ RSpec.describe LocalRedis::Sync do
       store.read("article")
       local_value("article")
     end
-    remote.pexpire("article", 30)
+    expect(remote.pexpire("article", 30)).to be(true)
     wait_until { local_value("article").nil? }
-    sleep 0.04
+    wait_until { !remote.exists?("article") }
     expect(store.read("article")).to be_nil
     old_store.write("other", "value")
     wait_until do
@@ -125,18 +122,28 @@ RSpec.describe LocalRedis::Sync do
   end
 
   it "drops stale data across a lost tracking connection and resubscribes before warming" do
+    # Hold the daemon in its retry backoff until the read during the gap has finished.
+    backoff = Queue.new
+    resume = Queue.new
+    allow(daemon).to receive(:sleep) do |seconds|
+      backoff << seconds
+      resume.pop
+    end
+
     old_store.write("article", "old")
     wait_until do
       store.read("article")
       local_value("article")
     end
-    tracker = remote.client(:list).detect { |client| client.fetch("flags").include?("t") }
-    tracker_id = tracker.fetch("id")
+    tracker_id = tracking_client_id
     remote.client(:kill, "ID", tracker_id)
-    wait_until { local.get(l1.lease_key).nil? }
+    expect(backoff.pop(timeout: 5)).to eq(1)
+    expect(local.get(l1.lease_key)).to be_nil
     old_store.write("article", "during gap")
     expect(store.read("article")).to eq("during gap")
+    resume << true
     wait_until { local.get(l1.lease_key) }
+    expect(tracking_client_id).not_to eq(tracker_id)
     expect(local_value("article")).to be_nil
     expect(store.read("article")).to eq("during gap")
   end
@@ -144,6 +151,7 @@ RSpec.describe LocalRedis::Sync do
   it "keeps L1 disabled if the provider rejects tracking" do
     thread.kill
     thread.join
+    servers = LocalRedisServers.new
     unsupported_url = servers.start("unsupported", "--rename-command", "CLIENT", "")
     daemon = described_class.new(local_url: local_url, remote_url: unsupported_url)
     unsupported_l1 = LocalRedis::Cache.new(url: local_url, source_url: unsupported_url)
@@ -154,5 +162,6 @@ RSpec.describe LocalRedis::Sync do
     expect(local.get(unsupported_l1.lease_key)).to be_nil
   ensure
     unsupported_l1&.close
+    servers&.close
   end
 end

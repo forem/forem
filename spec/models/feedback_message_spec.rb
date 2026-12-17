@@ -57,6 +57,19 @@ RSpec.describe FeedbackMessage do
         expect(unsafe_report).not_to be_valid
         expect(unsafe_report.errors[:reported_url]).to be_present
       end
+
+      it "allows status-only updates on legacy records with a malformed reported_url" do
+        legacy_report = create(:feedback_message, :abuse_report, reporter: reporter)
+        legacy_report.update_column(:reported_url, "mailto:legacy@example.com")
+
+        expect(legacy_report.update(status: "Invalid")).to be(true)
+        expect(legacy_report.reload.status).to eq("Invalid")
+      end
+
+      it "still rejects changing reported_url to an unsafe URI scheme on update" do
+        expect(abuse_report.update(reported_url: "javascript:alert(1)")).to be(false)
+        expect(abuse_report.errors[:reported_url]).to be_present
+      end
     end
 
     describe "validations for a bug report" do

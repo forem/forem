@@ -31,7 +31,8 @@ module Events
       # Step 1: Any billboard owned by an event that IS currently active, should be approved.
       newly_approved_count = 0
       if active_events.any?
-        Billboard.where(event_id: active_events, approved: false).find_each do |bb|
+        Billboard.where(event_id: active_events, approved: false)
+          .where.not(placement_area: Billboard::RELATED_PLACEMENT).find_each do |bb|
           bb.update!(approved: true)
           newly_approved_count += 1
           # Manually purge the specific billboard cache when activating since being_taken_down is false
@@ -43,7 +44,8 @@ module Events
       # Step 2: Any billboard owned by a broadcast_config event that is NOT currently active AND NOT upcoming, should be unapproved.
       events_to_keep_alive = active_events + upcoming_events
       
-      billboards_to_disable = Billboard.where.not(event_id: nil)
+      # Billboards in the related slot follow the Event's own dates, not its broadcast.
+      billboards_to_disable = Billboard.where.not(event_id: nil).where.not(placement_area: Billboard::RELATED_PLACEMENT)
       billboards_to_disable = billboards_to_disable.where.not(event_id: events_to_keep_alive) if events_to_keep_alive.any?
       
       newly_disabled_count = 0

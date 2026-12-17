@@ -2,19 +2,38 @@
 fr:
   views:
     settings:
+      navigation:
+        prompt: "Rechercher"
+        search: "Rechercher un réglage"
+        section: "Rubrique des paramètres"
+        empty: "Aucun résultat"
+        unsaved: "Modifications non enregistrées"
+        loading: "Chargement des membres…"
+        load_error: "Impossible de charger les membres."
+        retry: "Réessayer"
+        previous: "Membres précédents"
+        next: "Membres suivants"
+        sign_up: "S’inscrire"
       meta:
-        title: Settings
+        title: Paramètres
       account:
+        connections: "Comptes associés"
+        subscription: "Abonnement"
+        manage: "Gérer l’abonnement et la facturation"
+        cancel_subscription: "Résilier l’abonnement"
+        verify: "Saisissez « pleasecancelmyplusplus » pour confirmer"
+        placeholder: "Phrase de confirmation"
+        delete_subscription: "Supprimer l’abonnement"
         connect: Connect %{provider} Account
         reconnect: Reconnecter le compte %{provider}
-        emails: Account emails
-        primary: Primary email
+        emails: Adresses e-mail du compte
+        primary: Adresse principale
         provider_email: "%{provider} email"
         provider_profile: "%{provider} profile settings"
         mlh_sign_in_link: Connectez-vous à MLH
         mlh_sign_in_html: "%{link} avec cette adresse e-mail pour terminer la connexion de votre compte."
         delete:
-          heading: Delete account
+          heading: Supprimer le compte
           desc1: 'Deleting your account will:'
           desc1a: |
             Delete your profile, along with your authentication associations.
@@ -26,7 +45,7 @@ fr:
           provide: provide an email
           submit: Delete Account
         export:
-          heading: Export content
+          heading: Exporter le contenu
           desc: You can request an export of all your content. Currently we only support the export of your posts and comments, if you have any. They will be emailed to your inbox.
           label: Request an export of your content
           include_images_label: Inclure les images de vos articles
@@ -69,16 +88,16 @@ fr:
         twitter: Connect your twitter account as well to complete your identity.
       custom:
         adjacent: Permit Nearby External Sponsors (When publishing)
-        announce: Announcements
+        announce: Annonces
         announce_desc: Announcements inform you on important site-wide information, like updates and events.
         announce_field: Display Announcements (When browsing)
-        appearance: Appearance
+        appearance: Apparence
         basic: Basic markdown
-        content: Content
+        content: Contenu
         editor: Editor Version
         fixed: Fixed to window
-        font: Base Reading Font
-        level: What is your approximate experience level (1-5)?
+        font: Police de lecture
+        level: Quel est votre niveau d’expérience (1 à 5) ?
         level_desc: This will not be displayed on your profile or anywhere publicly. It helps gently determine what content you are shown along with tags you follow etc.
         feed_ai_preference: Contenu IA dans le flux
         feed_ai_preference_desc: "Choisissez comment le contenu déclaré généré par IA apparaîtra dans votre flux."
@@ -86,9 +105,9 @@ fr:
           show_all: Standard (afficher tout le contenu)
           minimize_ai: Réduire le contenu assisté par IA et autonome
           hide_fully_autonomous: Masquer le contenu IA entièrement autonome
-        navbar: Site Navbar
+        navbar: Barre de navigation
         rich: Rich + markdown
-        save: Save
+        save: Enregistrer
         sponsor: Sponsors
         sponsor_desc_html: You have the option to disable billboards from external sponsors. Our wonderful partners help sustain the platform, and we strive to ensure that their presence is constructive and valuable to the community, but you are welcome to make use of this setting if you wish. More details in our <a href="/billboards">billboards FAQ</a>.
         sponsor_field: Display External Sponsors (When browsing)
@@ -96,13 +115,13 @@ fr:
         subforem_reassignment: Relocalisation du contenu
         subforem_reassignment_desc: Lorsque votre contenu est marqué comme hors-sujet pour son sous-forum actuel, il peut être automatiquement déplacé vers un sous-forum plus approprié. Vous pouvez désactiver cette relocalisation automatique si vous préférez garder votre contenu dans son emplacement d'origine.
         subforem_reassignment_field: Désactiver la relocalisation automatique de mon contenu vers d'autres sous-forums
-        theme: Site Theme
+        theme: Thème du site
         themes:
           dark_theme: Thème sombre
           light_theme: Thème clair
           system_theme: Thème du système
-        writing: Writing
-      danger: Danger Zone
+        writing: Rédaction
+      danger: Zone de danger
       destroy:
         heading: Destroy your account
         desc: 'Deleting your account will:'
@@ -113,7 +132,7 @@ fr:
         confirm_html: 'For confirmation, type the words: <code>%{word}</code>'
         ghost_html: If you would like to keep your content under the %{ghost} account, please %{click}
         github: GitHub profile settings
-        submit: Delete account
+        submit: Supprimer le compte
         to_delete: 'To delete your account:'
         twitter: Twitter profile settings
         type: Type in your username
@@ -128,9 +147,17 @@ fr:
           one: '1 error prohibited your profile from being saved:'
           other: "%{count} errors prohibited your profile from being saved:"
       extensions:
+        rss:
+          heading: "Flux RSS"
+          description: "Gérez les importations depuis votre tableau de bord."
+          manage: "Gérer mes flux RSS"
+        preferences:
+          heading: "Préférences de contenu"
+          description: "Quels contenus souhaitez-vous voir plus ou moins souvent sur %{community} ?"
+          label: "Préférences de contenu (texte brut)"
         rss_moved_html: 'Les paramètres de flux RSS ont été déplacés ! Gérez vos flux sur le <a href="%{link}" class="crayons-link">tableau de bord des importations</a>.'
         api:
-          heading: "%{community} API Keys"
+          heading: "Clés API de %{community}"
           desc_html: You can generate personal API keys to use for authentication with the %{community} API.  The API is still in its beta stage. The %{doc} contains further information.
           active:
             heading: Active API keys (never share these!)
@@ -144,7 +171,11 @@ fr:
             submit: Generate API Key
           revoke: Revoke
         comment:
-          heading: Comment templates
+          body: "Commentaire (Markdown)"
+          type: "Type de modèle"
+          personal: "Personnel"
+          trusted_user: "Utilisateur de confiance"
+          heading: Modèles de commentaires
           desc_html: Create and save <strong>comment templates</strong> that you can reuse.
           add: Add new comment template
           confirm: 'Are you sure you want to delete: %{template}?'
@@ -157,6 +188,15 @@ fr:
           saved: Saved templates
           trusted: Trusted user templates
         github:
+          repositories:
+            loading: "Chargement des dépôts GitHub"
+            empty: "Aucun dépôt public trouvé."
+            error: "Impossible de charger les dépôts GitHub."
+            retry: "Réessayer"
+            select: "Sélectionner"
+            remove: "Retirer"
+            fork: "fork"
+            save_error: "Échec de l’enregistrement. Réessayez."
           heading: GitHub
           desc1: Pin your GitHub repositories to your profile.
           desc2: Repositories will disappear from your profile if you remove the OAuth association with GitHub.
@@ -165,20 +205,20 @@ fr:
       cancel_email_change_confirm: "Annuler le changement en attente vers %{email} ? Votre adresse actuelle reste inchangée."
       for_html: Settings for %{name}
       group:
-        user: User
-        Basic: Basic
-        Branding: Branding
+        user: Informations personnelles
+        Basic: À propos de vous
+        Branding: Identité visuelle
         Coding: Coding
         Work: Work
       new_org: Create or Join Organization
       notifications:
-        email: Email notifications
-        general: General notifications
+        email: Notifications par e-mail
+        general: Notifications générales
         general_desc_html: Notifications that only appear on the %{page}.
-        mobile: Mobile notifications
-        moderator: Moderator notifications
+        mobile: Notifications mobiles
+        moderator: Notifications de modération
         page: notifications page
-        save: Save
+        save: Enregistrer
       org:
         admin:
           admin: Admin
@@ -206,19 +246,19 @@ fr:
             submit: Delete "%{name}"
             questions_html: Questions? Email us at %{email} for help.
             unmet: Your organization currently does not meet the above requirements. Please remove all other members and organization posts first.
-          details: Organization details
+          details: Détails de l’organisation
           form:
-            slug: 'Your organization''s URL is: %{slug}'
-            tag_line: Limit of 60 characters
-            summary: Limit of 250 characters
-            location: Limit of 64 characters
-            email: Limit of 64 characters
-            company_size: Enter a number
-            story: Limit of 640 characters
-            tech_stack: Limit of 640 characters
-            cta_body_markdown: 'Limited markdown: _italic_ and **bold** is okay. Links, and headers etc. will not show up. 256 character limit.'
-            cta_button_text: Limit of 20 characters
-            submit: Save
+            slug: "Adresse de votre organisation : %{slug}"
+            tag_line: 60 caractères maximum
+            summary: 250 caractères maximum
+            location: 64 caractères maximum
+            email: 64 caractères maximum
+            company_size: Saisissez un nombre
+            story: 640 caractères maximum
+            tech_stack: 640 caractères maximum
+            cta_body_markdown: "Markdown limité à _italique_ et **gras**. Les liens et les titres ne seront pas affichés. 256 caractères maximum."
+            cta_button_text: 20 caractères maximum
+            submit: Enregistrer
           gen:
             confirm: Are you sure you want to generate a new secret? All outstanding secrets will be invalid.
             text: You should rotate this regularly!
@@ -251,7 +291,7 @@ fr:
             confirm: Are you sure you want to give %{user} admin status?
             title: Make admin
             text: Make admin
-          members: Organization Members
+          members: Membres de l’organisation
           active_members: Membres actifs
           pending_members: Invitations en attente
           pending: En attente
@@ -284,14 +324,14 @@ fr:
           manage: Paramètres
           view_page: Voir la page
         create:
-          heading: Create An Organization
+          heading: Créer une organisation
           notice: You must have your organization's permission to submit this form. Dishonesty may result in a permanent suspension.
           proof: This is just a quick blurb indicating or link that shows that you clearly are associated with this organization.
           required: Starred fields are required
           slug: Your organization URL will be %{url}/{username}
           submit: Create Organization
         join:
-          heading: Join An Organization
+          heading: Rejoindre une organisation
           desc: Provided to you by an org admin
           label: Secret code
           placeholder: "..."
@@ -301,18 +341,12 @@ fr:
           submit: Leave Organization
         divider: OR
       password:
-        heading: Set new password
-        desc_html: |-
-          If your account was created using social account authentication, you may prefer to add an email
-          log in. If you signed up with a social media account, <a href="%{path}">
-          please reset the password</a> for your primary email address (%{email}) in
-          order to enable this. Please note that email login is in addition to social login rather than
-          a replacement for it, so your authenticated social account will continue to be linked to your
-          account.
-        current: Current password
-        confirm: Confirm new password
-        new: Password
-        submit: Set New Password
+        heading: Définir un nouveau mot de passe
+        desc_html: 'Si vous avez utilisé un réseau social pour vous inscrire, <a href="%{path}">réinitialisez votre mot de passe</a> pour vous connecter aussi avec %{email}. Votre compte social restera associé.'
+        current: Mot de passe actuel
+        confirm: Confirmer le nouveau mot de passe
+        new: Nouveau mot de passe
+        submit: Définir le nouveau mot de passe
       previous: There is an existing account authorized with that social account.
       profile_image:
         remove: Supprimer l'image de profil
@@ -325,4 +359,4 @@ fr:
         Billing: Facturation
         Organization: Organisation
         Extensions: Extensions
-      save_profile: Save Profile Information
+      save_profile: Enregistrer le profil

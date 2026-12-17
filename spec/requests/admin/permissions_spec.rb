@@ -195,6 +195,17 @@ RSpec.describe "/admin/permissions" do
       expect(policy).to be_access
       expect(policy).not_to be_full_access
       expect(target_user.administrative_access_to?(resource: Billboard)).to be(false)
+
+      post grant_admin_permissions_path, params: {
+        username: target_user.username,
+        role_name: "single_resource_admin|UserModeration",
+        restricted: "1",
+        allow: %w[mark_spam]
+      }
+      expect(response).to redirect_to(admin_permissions_path)
+      mod_policy = UserModerationPolicy.new(target_user.reload, :user_moderation)
+      expect(mod_policy).to be_mark_spam
+      expect(mod_policy).not_to be_unrestricted
       expect(target_user.administrative_access_to?(resource: Email)).to be(false)
 
       post grant_admin_permissions_path,
@@ -298,11 +309,13 @@ RSpec.describe "/admin/permissions" do
       it "hides protected resource editors and rejects updates to their grants", :aggregate_failures do
         dir_role = target_user.add_role(:single_resource_admin, OrganizationDirectory)
         seg_role = target_user.add_role(:single_resource_admin, AudienceSegment)
+        target_user.add_role(:single_resource_admin, UserModeration)
 
         get admin_permissions_path, params: { search: target_user.username }
         expect(response.body).to include('data-testid="sub-permissions-Billboard"')
         expect(response.body).not_to include('data-testid="sub-permissions-OrganizationDirectory"')
         expect(response.body).not_to include('data-testid="sub-permissions-AudienceSegment"')
+        expect(response.body).not_to include('data-testid="sub-permissions-UserModeration"')
 
         patch sub_permissions_admin_permissions_path,
               params: { user_id: target_user.id, role_name: "single_resource_admin|OrganizationDirectory",
@@ -455,7 +468,9 @@ RSpec.describe "/admin/permissions" do
 
   describe "protected resource admin roles" do
     let(:target_user) { create(:user) }
-    let(:protected_resources) { [OrganizationPageManagement, OrganizationDirectory, SpamReport, AudienceSegment] }
+    let(:protected_resources) do
+      [OrganizationPageManagement, OrganizationDirectory, SpamReport, AudienceSegment, UserModeration]
+    end
     let(:representative_resource) { OrganizationPageManagement }
 
     def protected_role(user, resource)
@@ -607,6 +622,33 @@ RSpec.describe "/admin/permissions" do
         delete revoke_admin_permissions_path,
                params: { user_id: target_user.id, role_name: "single_resource_admin|Event" }
         expect(target_user.reload.single_resource_admin_for?(Event)).to be(false)
+      end
+
+      it "grants and updates restricted Event sub-permissions", :aggregate_failures do
+        post grant_admin_permissions_path,
+             params: {
+               username: target_user.username,
+               role_name: "single_resource_admin|Event",
+               restricted: "1",
+               allow: %w[publish elevate]
+             }
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(target_user.reload.sub_permission?(resource: Event, clause: :publish)).to be(true)
+        expect(target_user.sub_permission?(resource: Event, clause: :elevate)).to be(true)
+        expect(target_user.sub_permission?(resource: Event, clause: :delete)).to be(false)
+        expect(target_user.sub_permission?(resource: Event, clause: :broadcast)).to be(false)
+
+        patch sub_permissions_admin_permissions_path,
+              params: {
+                user_id: target_user.id,
+                role_name: "single_resource_admin|Event",
+                restricted: "1",
+                allow: %w[broadcast view_signups]
+              }
+        expect(response).to redirect_to(admin_permissions_path)
+        expect(target_user.reload.sub_permission?(resource: Event, clause: :publish)).to be(false)
+        expect(target_user.sub_permission?(resource: Event, clause: :broadcast)).to be(true)
+        expect(target_user.sub_permission?(resource: Event, clause: :view_signups)).to be(true)
       end
     end
 

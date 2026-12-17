@@ -1,55 +1,6 @@
 @import 'variables';
 @import 'mixins';
 
-.github-repos {
-  max-height: 400px;
-  overflow-y: auto;
-  background: var(--card-bg);
-  &.loading-repos {
-    height: 400px;
-    background: white;
-    background-size: 50px;
-  }
-  &.github-repos-errored {
-    height: 400px;
-    color: $red;
-    padding: 2rem;
-  }
-  .github-repo-row {
-    background: var(--card-bg);
-    padding: var(--su-3);
-    .github-repo-row-name {
-      align-items: center;
-      display: flex;
-      justify-content: space-between;
-      font-weight: var(--fw-medium);
-
-      .c-indicator {
-        margin-left: 5px;
-      }
-      button {
-        &:disabled {
-          padding: var(--su-2);
-          background: var(--accent-brand);
-          background-size: contain;
-          height: 40px;
-          width: 80px;
-        }
-      }
-      button,
-      &.response-template-row-name {
-        button,
-        a[role='button'] {
-          width: 80px;
-          margin-left: 2.5px;
-          margin-right: 2.5px;
-          text-align: center;
-        }
-      }
-    }
-  }
-}
-
 .signout_confirm-wrapper {
   padding: calc(15% + 50px) 2% 30%;
   text-align: center;

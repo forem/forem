@@ -52,6 +52,18 @@ RSpec.describe Exporter::S3Storage, type: :service do
 
       expect(described_class.email_attachment_max_bytes).to eq(10.megabytes)
     end
+
+    it "keeps the Base64-encoded attachment under Customer.io's 2,548 KB request limit", :aggregate_failures do
+      allow(ForemInstance).to receive(:customerio_enabled?).and_return(true)
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+
+      [nil, "10485760"].each do |configured|
+        allow(ApplicationConfig).to receive(:[]).with("EXPORT_EMAIL_ATTACHMENT_MAX_BYTES").and_return(configured)
+        encoded_bytes = Base64.strict_encode64("x" * described_class.email_attachment_max_bytes).bytesize
+
+        expect(encoded_bytes).to be < (2_548_000 - 100_000)
+      end
+    end
   end
 
   describe ".default_ttl" do

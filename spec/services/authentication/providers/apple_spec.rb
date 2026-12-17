@@ -79,4 +79,30 @@ RSpec.describe Authentication::Providers::Apple, type: :service do
       end
     end
   end
+
+  describe "#user_email" do
+    let(:first_name) { "Ada" }
+    let(:last_name) { "Lovelace" }
+
+    it "returns nil when info.email_verified is explicitly false" do
+      auth_payload.info[:email_verified] = false
+
+      expect(provider.user_email).to be_nil
+      expect(provider.new_user_data[:email]).to be_nil
+    end
+
+    it "returns nil when raw_info.id_info.email_verified is string false" do
+      auth_payload.extra.raw_info[:id_info] = { email_verified: "false" }
+
+      expect(provider.user_email).to be_nil
+      expect(provider.new_user_data[:email]).to be_nil
+    end
+
+    it "returns the email when email_verified is true or omitted" do
+      expect(provider.user_email).to eq(email)
+
+      auth_payload.info[:email_verified] = true
+      expect(provider.user_email).to eq(email)
+    end
+  end
 end
