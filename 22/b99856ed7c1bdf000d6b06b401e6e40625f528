@@ -1,0 +1,14 @@
+spec/requests/organization_directory_spec.rb
+  h_f968154a99632d 19-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "22b99856ed7c1bdf000d6b06b401e6e40625f528",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
