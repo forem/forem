@@ -59,7 +59,8 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
     let!(:temporal) { create(:organization, name: "Temporal Technologies", slug: "temporalio", verified: true) }
 
     it "finds a verified organization's exact name in the text" do
-      expect(extract("We moved our cron jobs to Temporal Technologies last month.")).to eq(temporal.id => ["plain_text"])
+      expect(extract("We moved our cron jobs to Temporal Technologies last month."))
+        .to eq(temporal.id => ["plain_text"])
     end
 
     it "is case-sensitive and ignores names inside code and URLs" do
