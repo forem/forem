@@ -89,4 +89,14 @@ RSpec.describe "Organization related tags in settings" do
     expect(Billboards::RelatedCardSelector.call(article: article.decorate))
       .to have_attributes(organization: organization)
   end
+
+  it "follows an alias chain to the name posts carry" do
+    make_pro
+    create(:tag, name: "ruby")
+    create(:tag, name: "rails", alias_for: "ruby")
+    create(:tag, name: "ror", alias_for: "rails")
+    save_tags("ror")
+
+    expect(organization.reload.related_tag_names).to eq(["ruby"])
+  end
 end

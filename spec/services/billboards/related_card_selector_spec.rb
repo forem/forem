@@ -141,6 +141,14 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
 
     after { Flipper.unregister_groups }
 
+    it "lets the rule read the organization's attributes" do
+      Flipper.register(:related_card_test_verified) { |actor| actor.respond_to?(:verified?) && actor.verified? }
+      Flipper.enable_group(:org_readme, :related_card_test_verified)
+      other_organization.update!(related_tag_names: ["javascript"], verified: true)
+
+      expect(select).to have_attributes(organization: other_organization, featured?: true)
+    end
+
     it "keeps an organization enabled on its own even when the sample misses it" do
       stub_const("Organizations::RelatedCard::FEATURED_SAMPLE_BATCHES", 1)
       create_list(:organization, 3, related_tag_names: ["javascript"])

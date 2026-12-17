@@ -25,8 +25,9 @@ module Organizations
 
     # Splits an organization scope into Pro and other organizations without loading each one.
     # Organizations enabled one by one resolve in SQL. Under any other Flipper rule (a percentage,
-    # a group, an expression) the rest are checked in random batches of FEATURED_SAMPLE_SIZE, at
-    # most FEATURED_SAMPLE_BATCHES of them, until both tiers have a candidate.
+    # a group, an expression) the rest are loaded and checked as organizations, so a rule can read
+    # their attributes, in random batches of FEATURED_SAMPLE_SIZE, at most FEATURED_SAMPLE_BATCHES
+    # of them, until both tiers have a candidate.
     #
     # @return [Array(ActiveRecord::Relation, ActiveRecord::Relation)] featured and standard scopes
     def self.partition(scope)
@@ -49,9 +50,11 @@ module Organizations
     def self.sampled_partition(scope, flag)
       featured_ids = []
       standard_ids = []
-      scope.order(Arel.sql("RANDOM()")).limit(FEATURED_SAMPLE_SIZE * FEATURED_SAMPLE_BATCHES).ids
+      scope.order(Arel.sql("RANDOM()")).limit(FEATURED_SAMPLE_SIZE * FEATURED_SAMPLE_BATCHES)
         .each_slice(FEATURED_SAMPLE_SIZE) do |batch|
-          batch.each { |id| (flag.enabled?(FeatureFlag::Actor[id]) ? featured_ids : standard_ids) << id }
+          batch.each do |organization|
+            (flag.enabled?(FeatureFlag::Actor[organization]) ? featured_ids : standard_ids) << organization.id
+          end
           break if featured_ids.any? && standard_ids.any?
         end
       [featured_ids, standard_ids]

@@ -78,6 +78,7 @@ class Organization < ApplicationRecord
 
   RELATED_TAG_NAMES_MAX = 10
   PRO_RELATED_TAG_NAMES_MAX = 3
+  PREFERRED_TAG_MAX_HOPS = 5
   RELATED_TAG_NAME_REGEXP = /\A[[:alnum:]]{1,30}\z/
 
   DIRECTORY_CATEGORIES = %w[ai_agents cloud_infrastructure data_databases web_frontend devops_platform backend_languages apis_integration security testing_quality mobile open_source education_community developer_tools publication].freeze
@@ -130,12 +131,24 @@ class Organization < ApplicationRecord
   # tags, the way Tags::AliasRetagWorker retags posts. Each row is locked and reread, so a
   # concurrent edit is kept, and saved without validation so an unrelated invalid field can't
   # strand the old name.
+  # Follows alias chains (ror -> rails -> ruby) the way posts' tag lists do, a few hops at most.
+  def self.preferred_tag_names(names)
+    PREFERRED_TAG_MAX_HOPS.times do
+      resolved = Tag.find_preferred_aliases_for(names)
+      break if resolved == names
+
+      names = resolved
+    end
+    names
+  end
+
   def self.replace_related_tag(name, preferred_name)
     where("related_tag_names && ARRAY[?]::varchar[]", [name]).find_each do |organization|
       organization.with_lock do
         next unless organization.related_tag_names.include?(name)
 
         names = organization.related_tag_names.map { |tag| tag == name ? preferred_name : tag }
+        names = preferred_tag_names(names)
         organization.related_tag_names = names.uniq
         organization.save!(validate: false)
       end
@@ -268,7 +281,7 @@ class Organization < ApplicationRecord
     return unless related_tag_names_changed?
 
     names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }.compact_blank
-    self.related_tag_names = Tag.find_preferred_aliases_for(names).uniq
+    self.related_tag_names = self.class.preferred_tag_names(names).uniq
   end
 
   def related_tag_names_are_valid
