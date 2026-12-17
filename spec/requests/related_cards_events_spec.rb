@@ -25,6 +25,7 @@ RSpec.describe "RelatedCards for Events" do
     expect(html.text).to include("#{Settings::Community.community_name} Live Events", "In the Field, w/ AWS",
                                  "Live stream", "Join AWS live for In the Field.", "Event details")
     expect(html.at_css("a.crayons-btn")["href"]).to eq(event.path)
+    expect(html.at_css(".rel-card__date")["aria-hidden"]).to be_nil
     expect(response.headers["Surrogate-Key"].split).to contain_exactly(
       "related-card-#{article.id}", article.record_key, event.record_key
     )

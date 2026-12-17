@@ -5,7 +5,7 @@
 <div class="rel-card">
   <% if event.challenge? %>
     <% if cover_url.present? %>
-      <a href="<%= link %>"><img class="rel-card__cover" src="<%= cover_url %>" alt="" loading="lazy"></a>
+      <a href="<%= link %>" aria-label="<%= event.title %>"><img class="rel-card__cover" src="<%= cover_url %>" alt="" loading="lazy"></a>
     <% end %>
     <a class="rel-card__title" href="<%= link %>"><%= event.title %></a>
     <div class="rel-card__chips">
@@ -16,7 +16,7 @@
     </div>
   <% else %>
     <a href="<%= link %>" class="rel-card__identity">
-      <span class="rel-card__date" aria-hidden="true">
+      <span class="rel-card__date">
         <span class="rel-card__date-month"><%= l(local_start.to_date, format: "%b") %></span>
         <span class="rel-card__date-day"><%= local_start.day %></span>
       </span>
@@ -24,7 +24,7 @@
         <span class="rel-card__name"><%= event.title %></span>
         <span class="rel-card__meta">
           <span class="<%= "rel-card__live" if event.live_stream? %>"><%= t("views.related_cards.event.types.#{event.type_of}", default: t("views.related_cards.event.types.other")) %></span>
-          · <%= local_start.strftime("%a %-l:%M %p %Z") %>
+          · <%= l(local_start, format: "%a %-l:%M %p %Z") %>
         </span>
       </span>
     </a>
