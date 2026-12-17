@@ -1,0 +1,114 @@
+app/models/article.rb
+  h_f968154a99632d 2319
+app/services/articles/organization_reference_extractor.rb
+  h_f968154a99632d 14,18-23,25-27,30-31,37-67,69-70,85-98,100,103,105-116,118-119,121,124-126,128-129,137,139,143-172,174,179-182,188-274
+app/workers/articles/backfill_organization_references_worker.rb
+  h_f968154a99632d 18-22
+app/workers/articles/sync_organization_references_worker.rb
+  h_f968154a99632d 9,14-17,20-22,25-31
+spec/lib/data_update_scripts/backfill_article_organization_references_spec.rb
+  h_f968154a99632d 1-12
+spec/services/articles/organization_reference_extractor_spec.rb
+  h_f968154a99632d 27,29-35,51-66,92-108,114-115,120
+spec/workers/articles/sync_organization_references_worker_spec.rb
+  h_f968154a99632d 49-53,55,61-78
+app/controllers/related_cards_controller.rb
+  h_f968154a99632d 3-4,10,19-21,27-43,44,45-74,80-81,82-83
+app/services/billboards/related_card_selector.rb
+  h_f968154a99632d 3-8,11,12-15,38,43-45,51-60,75,76,80-85,83,86-87,87,88-92,90-91,93-94,94,95,96-97,98-99,100-103,104,105-106,107-108,109-116,128-132,137-144,145-151,152-154,156-157
+spec/requests/related_cards_spec.rb
+  h_f968154a99632d 20,21,22-23,27-85,87-88
+spec/services/billboards/related_card_selector_spec.rb
+  h_f968154a99632d 23-29,47,50-81,86,94,107,115,118-128,129,130-131,137,146,155,163,171,174-179,180,181-185,186,187-188
+swagger/v1/api_v1.json
+  h_f968154a99632d 2927,10726
+app/assets/stylesheets/billboards.scss
+  h_f968154a99632d 350-353,356-496,497,498-573
+app/services/organizations/related_card.rb
+  h_f968154a99632d 1-11,12,13-16,17-43,44-45,46,47,48-51,52-55,56-58,59-60,61-63,64-73,74-79,80-82
+app/views/organizations/_related_card.html.erb
+  h_f968154a99632d 1-7,8,9-15,16,17-20,21,22-55
+app/views/related_cards/_frame.html.erb
+  h_f968154a99632d 1,2-9
+app/views/related_cards/_organization.html.erb
+  h_f968154a99632d 1-6
+config/locales/views/related_cards.en.yml
+  h_f968154a99632d 1-4,5-19,20-27
+config/locales/views/related_cards.fr.yml
+  h_f968154a99632d 1-4,5-19,20-27
+config/locales/views/related_cards.pt.yml
+  h_f968154a99632d 1-4,5-19,20-27
+spec/requests/related_cards_organizations_spec.rb
+  h_f968154a99632d 1-33,34,35-37,35,37,38-39,40-49,50-52,56-63,62-76,64-76,77-81,82-85,86-87,88-101,102-118,119-125,126-127,128,129,130-133,134-143
+app/javascript/packs/__tests__/billboardAfterRenderActions.test.js
+  h_f968154a99632d 80-97
+app/javascript/packs/billboardAfterRenderActions.js
+  h_f968154a99632d 19-21,23,28,31,37-40
+app/services/events/related_card.rb
+  h_f968154a99632d 1-19,20-27,28-30
+app/views/events/_related_card.html.erb
+  h_f968154a99632d 1-7,9-18,20-25,26,28-40
+spec/requests/related_cards_events_spec.rb
+  h_f968154a99632d 1-27,29-31,29,31,32-85,86-97,98-99
+app/views/related_cards/_event.html.erb
+  h_f968154a99632d 1-5
+app/workers/events/manage_broadcast_billboards_worker.rb
+  h_f968154a99632d 34-35,47-48
+app/controllers/admin/organizations_controller.rb
+  h_f968154a99632d 134-147,255-280
+app/controllers/organization_settings_controller.rb
+  h_f968154a99632d 64,92,103,115
+app/models/organization.rb
+  h_f968154a99632d 33-36,38,79-82,88,250-262
+app/views/admin/organizations/show.html.erb
+  h_f968154a99632d 108-134
+app/views/organization_settings/edit.html.erb
+  h_f968154a99632d 224-233
+config/locales/controllers/admin/en.yml
+  h_f968154a99632d 167
+config/locales/controllers/admin/fr.yml
+  h_f968154a99632d 167
+config/locales/controllers/admin/pt.yml
+  h_f968154a99632d 132
+config/locales/models/en.yml
+  h_f968154a99632d 140
+config/locales/models/fr.yml
+  h_f968154a99632d 139
+config/locales/models/pt.yml
+  h_f968154a99632d 139
+config/locales/views/admin/en.yml
+  h_f968154a99632d 662-673
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 653-664
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 579-590
+config/locales/views/organizations/en.yml
+  h_f968154a99632d 5-8
+config/locales/views/organizations/fr.yml
+  h_f968154a99632d 5-8
+config/locales/views/organizations/pt.yml
+  h_f968154a99632d 5-8
+config/routes/admin.rb
+  h_f968154a99632d 131
+db/migrate/20261217030000_add_related_card_settings_to_organizations.rb
+  h_f968154a99632d 1-11
+db/schema.rb
+  h_f968154a99632d 13,1408-1409,1438
+docs/billboards.md
+  h_f968154a99632d 108
+spec/requests/admin/organizations_related_cards_spec.rb
+  h_f968154a99632d 1-51
+spec/requests/organizations_related_tags_spec.rb
+  h_f968154a99632d 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b1cce4c9c793620ccccb4ccc0483e48915a2a889",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
