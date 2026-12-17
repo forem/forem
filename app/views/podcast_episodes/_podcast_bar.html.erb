@@ -1,5 +1,5 @@
 <div class="hidden-audio" id="hidden-audio-<%= episode.slug %>" style="display:none" data-episode="<%= episode.slug %>" data-podcast="<%= podcast.slug %>">
-  <audio id="audio" data-episode="<%= episode.slug %>" data-podcast="<%= podcast.slug %>">
+  <audio id="audio" data-episode="<%= episode.slug %>" data-podcast="<%= podcast.slug %>" data-podcast-title="<%= podcast.title %>">
     <source src="<%= episode.media_url %>" type="audio/mpeg">
     <%= t("views.podcasts.unsupported") %>
   </audio>
