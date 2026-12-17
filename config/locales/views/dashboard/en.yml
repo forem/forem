@@ -241,9 +241,21 @@ en:
         hide_archived: Hide archived
         statuses: Show quickie posts
         full: Show full posts
+        status:
+          aria_label: "Filter posts by status"
+          all: "All"
+          published: "Published"
+          draft: "Drafts"
+          scheduled: "Scheduled"
+          show_all: "Show all posts"
+          empty:
+            published: "No published posts here."
+            draft: "No draft posts here."
+            scheduled: "No scheduled posts here."
         option:
           creation-desc: Recently Created
           published-desc: Recently Published
+          published-asc: Earliest Published
           views-desc: Most Views
           reactions-desc: Most Reactions
           comments-desc: Most Comments

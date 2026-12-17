@@ -21,6 +21,7 @@ class DashboardsController < ApplicationController
   LIMIT_PER_PAGE_MAX = 1000
   ARTICLES_PER_PAGE = 25
   GEM_SECTIONS = %w[received given].freeze
+  POST_FILTERS = %w[published draft scheduled].freeze
   # Dashboard article rows never render article bodies, vectors, or cached author blobs;
   # omit TOASTed/heavy columns to avoid detoasting and transferring them over the wire.
   UNRENDERED_ARTICLE_COLUMNS = %w[
@@ -51,18 +52,13 @@ class DashboardsController < ApplicationController
       return render json: Dashboards::Metrics.new(current_user).overview(articles, own_posts: personal_posts?)
     end
 
-    unless @organization
-      @show_archived = params[:filter].to_s.casecmp?("archived")
-      @has_archived_articles = @show_archived || articles.exists?(archived: true)
-      articles = articles.where(archived: @show_archived)
-    end
+    articles = filter_dashboard_articles(articles)
 
     @query = params[:q].strip.presence if params[:q].is_a?(String)
     articles = articles.where("articles.title ILIKE ?", "%#{Article.sanitize_sql_like(@query)}%") if @query
-    @articles = articles
+    @articles = sort_dashboard_articles(articles)
       .select(Article.column_names - UNRENDERED_ARTICLE_COLUMNS)
       .includes(:collection, :organization)
-      .sorting(params[:sort])
       .page(page_number_param)
       .per(ARTICLES_PER_PAGE)
       .load
@@ -177,6 +173,42 @@ class DashboardsController < ApplicationController
 
   def personal_posts?
     !@organization && @user == current_user && params[:state] != "status"
+  end
+
+  def filter_dashboard_articles(articles)
+    filter = params[:filter].downcase if params[:filter].is_a?(String)
+    unless @organization
+      @show_archived = filter == "archived"
+      @has_archived_articles = @show_archived || articles.exists?(archived: true)
+      articles = articles.where(archived: @show_archived)
+    end
+
+    @post_filter = filter if !@show_archived && POST_FILTERS.include?(filter)
+    return articles unless @post_filter
+
+    articles = articles.where(archived: false) if @organization
+    case @post_filter
+    when "published"
+      articles.published
+    when "draft"
+      articles.unpublished
+    when "scheduled"
+      articles.where(published: true).where("articles.published_at > ?", Time.current)
+    end
+  end
+
+  def sort_dashboard_articles(articles)
+    @sort = params[:sort].presence if params[:sort].is_a?(String)
+    kind, dir = @sort&.split("-")
+    if kind == "published" && @post_filter == "draft"
+      @sort = nil
+    elsif kind == "published"
+      direction = dir == "asc" ? :asc : :desc
+      @sort = "published-#{direction}"
+      return articles.order(published_at: direction) if @post_filter == "scheduled"
+    end
+
+    articles.sorting(@sort)
   end
 
   def load_feed_sources
