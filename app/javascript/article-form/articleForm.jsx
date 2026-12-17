@@ -1,11 +1,7 @@
 import { h, Component } from 'preact';
 import PropTypes from 'prop-types';
 import linkState from 'linkstate';
-import {
-  parseArticleDate,
-  formatHHmm,
-  formatYYYYMMDD,
-} from './dateHelpers';
+import { parseArticleDate, formatHHmm, formatYYYYMMDD } from './dateHelpers';
 import { KeyboardShortcuts } from '../shared/components/useKeyboardShortcuts';
 import { embedGists, loadPostScribe } from '../utilities/gist';
 import { initializePageEmbedFullscreen } from '../utilities/pageEmbedFullscreen';
@@ -15,6 +11,7 @@ import {
   acceptedCoAuthorInvitees,
 } from './actions';
 import { EditorActions, Form, Header, Help, Preview } from './components';
+import { createDraftStorage } from './draftStorage';
 import { Button, Modal } from '@crayons';
 import { locale } from '@utilities/locale';
 import {
@@ -135,6 +132,7 @@ export class ArticleForm extends Component {
   }
 
   static propTypes = {
+    viewerId: PropTypes.string,
     version: PropTypes.string.isRequired,
     article: PropTypes.string.isRequired,
     organizations: PropTypes.string,
@@ -150,6 +148,7 @@ export class ArticleForm extends Component {
   };
 
   static defaultProps = {
+    viewerId: null,
     organizations: '[]',
     aiDisclosureEnabled: false,
     coAuthorInvitationsEnabled: false,
@@ -167,6 +166,7 @@ export class ArticleForm extends Component {
   constructor(props) {
     super(props);
     const {
+      viewerId,
       article,
       version,
       siteLogo,
@@ -183,13 +183,14 @@ export class ArticleForm extends Component {
     this.article = JSON.parse(article);
     this.coAuthorInvitations = JSON.parse(coAuthorInvitations || '[]');
     organizations = organizations ? JSON.parse(organizations) : null;
-    this.url = window.location.href;
+    this.draftStorage = createDraftStorage(
+      version,
+      viewerId,
+      window.location.href,
+    );
     this.localStoreTimeout = null;
 
-    const previousContent =
-      JSON.parse(
-        localStorage.getItem(`editor-${version}-${window.location.href}`),
-      ) || {};
+    const previousContent = this.draftStorage.read();
     const isLocalstorageNewer =
       new Date(previousContent.updatedAt) > new Date(this.article.updated_at);
 
@@ -268,8 +269,10 @@ export class ArticleForm extends Component {
   }
 
   componentDidMount() {
+    this.lastDraft = this.draftFields();
     window.addEventListener('beforeunload', this.localStoreContent);
     window.addEventListener('pagehide', this.flushPendingLocalStoreContent);
+    window.addEventListener('pageshow', this.checkRestoredSession);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.syncEditorStateForAssistant();
   }
@@ -278,6 +281,7 @@ export class ArticleForm extends Component {
     this.cancelScheduledLocalStore();
     window.removeEventListener('beforeunload', this.localStoreContent);
     window.removeEventListener('pagehide', this.flushPendingLocalStoreContent);
+    window.removeEventListener('pageshow', this.checkRestoredSession);
     document.removeEventListener(
       'visibilitychange',
       this.handleVisibilityChange,
@@ -347,27 +351,44 @@ export class ArticleForm extends Component {
     }
   };
 
+  // A browser history snapshot can resume without a document request. Check
+  // the session on that path only, retaining the live draft for the same user.
+  checkRestoredSession = async ({ persisted }) => {
+    const { viewerId } = this.props;
+    if (!persisted || !viewerId || !this.formElement?.isConnected) return;
+
+    try {
+      const response = await fetch('/async_info/base_data', {
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const { user } = await response.json();
+      const viewer = user && JSON.parse(user);
+      if (this.formElement?.isConnected && String(viewer?.id) !== viewerId) {
+        window.location.reload();
+      }
+    } catch {
+      // Stay editable offline. A network failure does not mean a sign-out.
+    }
+  };
+
+  draftFields() {
+    const { title, tagList, mainImage, bodyMarkdown, videoSourceUrl } =
+      this.state;
+    return { title, tagList, mainImage, bodyMarkdown, videoSourceUrl };
+  }
+
   localStoreContent = () => {
     this.cancelScheduledLocalStore();
-    if (sessionStorage.getItem('isSigningOut') === 'true') {
-      sessionStorage.removeItem('isSigningOut');
+    const draft = this.draftFields();
+    // Leaving an unchanged tab must not overwrite a newer tab's draft or
+    // resurrect a draft that was already published elsewhere.
+    if (Object.keys(draft).every((key) => draft[key] === this.lastDraft[key])) {
       return;
     }
-
-    const { version, title, tagList, mainImage, bodyMarkdown, videoSourceUrl } =
-      this.state;
-    const updatedAt = new Date();
-    localStorage.setItem(
-      `editor-${version}-${this.url}`,
-      JSON.stringify({
-        title,
-        tagList,
-        mainImage,
-        bodyMarkdown,
-        videoSourceUrl,
-        updatedAt,
-      }),
-    );
+    if (this.draftStorage.write({ ...draft, updatedAt: new Date() })) {
+      this.lastDraft = draft;
+    }
   };
 
   setCommonProps = ({
@@ -529,10 +550,10 @@ export class ArticleForm extends Component {
 
   removeLocalStorage = () => {
     this.cancelScheduledLocalStore();
-    const { version } = this.state;
-    localStorage.removeItem(`editor-${version}-${this.url}`);
+    this.draftStorage.remove();
     window.removeEventListener('beforeunload', this.localStoreContent);
     window.removeEventListener('pagehide', this.flushPendingLocalStoreContent);
+    window.removeEventListener('pageshow', this.checkRestoredSession);
     document.removeEventListener(
       'visibilitychange',
       this.handleVisibilityChange,

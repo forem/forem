@@ -112,6 +112,105 @@ describe('<ArticleForm />', () => {
     },
   );
 
+  it('keeps drafts at the same URL separate across accounts', () => {
+    const open = (viewerId) =>
+      render(<ArticleForm {...defaultProps} viewerId={viewerId} />);
+    const first = open('42');
+    fireEvent.input(first.getByLabelText('Post body'), {
+      target: { value: 'Private draft' },
+    });
+    window.dispatchEvent(new Event('pagehide'));
+    first.unmount();
+    const other = open('63');
+    expect(other.getByLabelText('Post body').value).toBe('Initial body');
+    other.unmount();
+    expect(open('42').getByLabelText('Post body').value).toBe('Private draft');
+  });
+
+  it('recovers a pre-upgrade draft once without losing the original on a failed write', () => {
+    const saved = JSON.stringify({
+      bodyMarkdown: 'Existing draft',
+      updatedAt: '2025-02-01T00:00:00Z',
+    });
+    localStorage.setItem(storageKey(), saved);
+    setItemSpy.mockImplementationOnce(() => {
+      throw new Error('Quota exceeded');
+    });
+    const first = render(<ArticleForm {...defaultProps} viewerId="42" />);
+    expect(first.getByLabelText('Post body').value).toBe('Existing draft');
+    expect(localStorage.getItem(storageKey())).toBe(saved);
+    first.unmount();
+    const retry = render(<ArticleForm {...defaultProps} viewerId="42" />);
+    expect(retry.getByLabelText('Post body').value).toBe('Existing draft');
+    expect(localStorage.getItem(storageKey())).toBeNull();
+  });
+
+  it('keeps editing and server saves available with corrupt or blocked storage', () => {
+    localStorage.setItem(storageKey(), '{broken');
+    const { getByLabelText, getByText } = render(
+      <ArticleForm {...defaultProps} viewerId="42" />,
+    );
+    expect(getByLabelText('Post body').value).toBe('Initial body');
+    const blocked = () => {
+      throw new Error('Storage blocked');
+    };
+    setItemSpy.mockImplementation(blocked);
+    removeItemSpy.mockImplementation(blocked);
+    fireEvent.input(getByLabelText('Post body'), {
+      target: { value: 'Updated' },
+    });
+    jest.advanceTimersByTime(500);
+    submitArticle.mockImplementation(({ onSuccess }) => onSuccess());
+    fireEvent.click(getByText('Save draft'));
+    expect(submitArticle.mock.calls[0][0].payload.bodyMarkdown).toBe('Updated');
+  });
+
+  it('does not replace another tab’s draft when an unchanged editor unloads', () => {
+    const { getByLabelText } = render(<ArticleForm {...defaultProps} />);
+    const otherDraft = JSON.stringify({ bodyMarkdown: 'A newer version' });
+    localStorage.setItem(storageKey(), otherDraft);
+    window.dispatchEvent(new Event('beforeunload'));
+    expect(localStorage.getItem(storageKey())).toBe(otherDraft);
+
+    fireEvent.input(getByLabelText('Post body'), {
+      target: { value: 'Edited' },
+    });
+    jest.advanceTimersByTime(500);
+    localStorage.removeItem(storageKey());
+    window.dispatchEvent(new Event('beforeunload'));
+    expect(localStorage.getItem(storageKey())).toBeNull();
+  });
+
+  it('only rechecks sessions for connected editors returning from browser history', async () => {
+    const originalFetch = window.fetch;
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ user: JSON.stringify({ id: 42 }) }),
+    });
+    const restore = () =>
+      window.dispatchEvent(
+        Object.assign(new Event('pageshow'), { persisted: true }),
+      );
+    try {
+      const { unmount } = render(
+        <ArticleForm {...defaultProps} viewerId="42" />,
+      );
+      window.dispatchEvent(new Event('pageshow'));
+      expect(window.fetch).not.toHaveBeenCalled();
+      await act(async () => {
+        restore();
+      });
+      expect(window.fetch).toHaveBeenCalledWith('/async_info/base_data', {
+        cache: 'no-store',
+      });
+      unmount();
+      restore();
+      expect(window.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      window.fetch = originalFetch;
+    }
+  });
+
   it('debounces rapid keystrokes into a single localStorage write', () => {
     const { getByLabelText } = render(<ArticleForm {...defaultProps} />);
     const textarea = getByLabelText('Post body');

@@ -69,7 +69,8 @@
        fetch_users_url: organization_members_path(slug: organization.slug, format: :json)
      }
    end %>
-<main id="main-content" class="article-editor"
+<main id="main-content" class="article-editor" data-no-instant
+  data-editor-viewer-id="<%= current_user.id %>"
   data-editor-labels="<%= editor_labels.to_json %>"
   data-article="<%= article.to_json(only: %i[id user_id title cached_tag_list published published_at body_markdown main_image organization_id canonical_url updated_at video_source_url ai_disclosure_level], methods: %i[series all_series co_author_ids_list co_authors_data]) %>"
   data-organizations="<%= serialized_organizations.to_json %>"
@@ -159,9 +160,7 @@
     </div>
     <div class="crayons-article-form__footer color-base-70 fs-s" role="status">
       <span data-editor-loading><%= t("core.loading") %></span>
-      <%# Keep the original query encoding and order for the local draft key. %>
-      <% reload_query = request.query_string.split("&").reject { |param| param.start_with?("i=") }.join("&") %>
-      <a href="<%= [request.path, reload_query.presence].compact.join("?") %>" data-editor-reload data-no-instant class="c-link hidden"><%= editor_labels[:reload] %></a>
+      <a href="<%= request.fullpath %>" data-editor-reload data-no-instant class="c-link"><%= editor_labels[:reload] %></a>
     </div>
   </form>
 </main>

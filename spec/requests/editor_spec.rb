@@ -4,11 +4,61 @@ RSpec.describe "Editor" do
   let(:user) { create(:user, :without_profile, profile_image: nil) }
   let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
+  describe "composer navigation" do
+    before { sign_in user }
+
+    it "does not store editor HTML at the edge or in the browser", :aggregate_failures do
+      [new_path, "/locale/fr/new/css", "/#{user.username}/#{article.slug}/edit"].each do |path|
+        get path
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["X-Accel-Expires"]).to be_nil
+        editor = Nokogiri::HTML(response.body).at_css("main.article-editor[data-no-instant]")
+        expect(editor["data-editor-viewer-id"]).to eq(user.id.to_s)
+      end
+    end
+
+    it "tells an old InstantClick shell to navigate on click without prefetching a draft", :aggregate_failures do
+      ["/new?i=i", "/new/css?prefill=body&i=abc12345", "/#{user.username}/#{article.slug}/edit?i=i"].each do |path|
+        get path, headers: { "Sec-Fetch-Dest" => "empty" }
+        expect(response).to have_http_status(:no_content)
+        expect(response.body).to be_empty
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      end
+    end
+
+    it "still serves an ordinary request without the InstantClick parameter" do
+      get new_path, headers: { "Sec-Fetch-Dest" => "empty" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("data-editor-labels")
+    end
+
+    it "does not need fetch metadata to recognize an old internal request" do
+      get "/new?i=abcd1234", headers: { "Accept" => "*/*" }
+      expect(response).to have_http_status(:no_content)
+      expect(response.body).to be_empty
+    end
+
+    it "handles an older browser opening an internal link as a document" do
+      get "/new?i=i&prefill=hello", headers: { "Accept" => "text/html,application/xhtml+xml" }
+      expect(response).to redirect_to("/new?prefill=hello")
+    end
+  end
+
   describe "GET /new" do
     subject(:request_call) { get new_path }
 
     context "when not authenticated" do
       it { is_expected.to eq(200) }
+
+      it "defers the sign-in prompt to the regular visit" do
+        get "/new?prefill=hello&i=i", headers: { "Sec-Fetch-Mode" => "cors" }
+        expect(response).to have_http_status(:no_content)
+        get "/new?prefill=hello"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("data-editor-viewer-id")
+      end
 
       it "keeps composer assets and data off the registration page" do
         request_call
@@ -20,8 +70,10 @@ RSpec.describe "Editor" do
     context "when authenticated and authorized" do
       before { login_as user }
 
-      it "reloads the full editor while preserving the original prefill query" do
-        get "/new?prefill=hello%20there&i=abcd1234&tag=css"
+      it "reloads a bookmarked internal URL while preserving the original prefill query" do
+        get "/new?prefill=hello%20there&i=abcd1234&tag=css", headers: { "Sec-Fetch-Mode" => "navigate" }
+        expect(response).to redirect_to("/new?prefill=hello%20there&tag=css")
+        follow_redirect!
 
         editor = Nokogiri::HTML(response.body)
         expect(editor.at_css("[data-editor-reload]")["href"]).to eq("/new?prefill=hello%20there&tag=css")
@@ -37,6 +89,7 @@ RSpec.describe "Editor" do
         expect(shell.at_css("#article_publish_under_org[disabled]")).to be_present
         expect(shell.at_css("#cover-image-input[disabled]")).to be_present
         expect(shell.css("button:not([disabled])")).to be_empty
+        expect(shell.at_css("a[data-editor-reload][data-no-instant]:not(.hidden)")).to be_present
       end
 
       %i[en fr pt].each do |locale|

@@ -23,6 +23,8 @@ function loadForm() {
     return;
   }
   root.dataset.formInitialized = 'true';
+  // Leave the server's recovery link usable even if the pack never downloads.
+  root.querySelector('[data-editor-reload]')?.classList.add('hidden');
 
   // The Snackbar for the article page
   const snackZone = document.getElementById('snack-zone');
@@ -37,6 +39,12 @@ function loadForm() {
         // InstantClick can restore this same node on Back.
         delete root.dataset.formInitialized;
         return;
+      }
+      const { editorViewerId } = root.dataset;
+      // Article ownership can differ from the viewer (e.g. organization edits).
+      // Never bind an old shell's account to a different viewer's editor.
+      if (editorViewerId && editorViewerId !== String(currentUser?.id)) {
+        throw new Error('Editor session changed while loading');
       }
       window.currentUser = currentUser;
       window.csrfToken = csrfToken;
@@ -60,6 +68,7 @@ function loadForm() {
           value={JSON.parse(root.dataset.editorLabels || '{}')}
         >
           <ArticleForm
+            viewerId={editorViewerId}
             article={article}
             organizations={organizations}
             version={version}

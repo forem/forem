@@ -23,7 +23,7 @@ describe('articleForm pack', () => {
       <main data-article="{}" data-version="v2">
         <form aria-busy="true">
           <span data-editor-loading>Loading</span>
-          <a data-editor-reload class="hidden">Reload</a>
+          <a data-editor-reload>Reload</a>
         </form>
       </main>`;
   });
@@ -103,6 +103,27 @@ describe('articleForm pack', () => {
     await import('../articleForm');
     await flush();
     expect(mockArticleForm).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for matching account data without confusing the viewer with the author', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const root = document.querySelector('main');
+    root.dataset.editorViewerId = '42';
+    root.dataset.article = JSON.stringify({ user_id: 4 });
+    mockGetUserDataAndCsrfToken
+      .mockResolvedValueOnce({ currentUser: { id: 4 }, csrfToken: 'old' })
+      .mockResolvedValueOnce({ currentUser: { id: 42 }, csrfToken: 'new' });
+    await import('../articleForm');
+    await flush();
+    expect(mockArticleForm).not.toHaveBeenCalled();
+    expect(window.csrfToken).toBeUndefined();
+    expect(root.querySelector('[data-editor-reload]')).toBeVisible();
+
+    document.dispatchEvent(new CustomEvent('forem:userDataLoaded'));
+    await flush();
+    expect(mockArticleForm).toHaveBeenCalledTimes(1);
+    expect(mockArticleForm.mock.calls[0][0].viewerId).toBe('42');
+    expect(window.csrfToken).toBe('new');
   });
 
   it('does not initialize a different page after navigation', async () => {

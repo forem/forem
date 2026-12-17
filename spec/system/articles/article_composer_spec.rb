@@ -8,6 +8,52 @@ RSpec.describe "Writing with the article composer", :js do
     sign_in user
   end
 
+  it "opens a fresh editor from the feed and recovers typing after Back and Forward", :aggregate_failures do
+    visit root_path
+    expect(page).to have_link(href: "/new")
+    page.execute_script("window.oldFeedShell = true")
+    first("a[href='/new']").click
+    field = find("#article-form #article_body_markdown", wait: 20)
+    expect(page.evaluate_script("!!window.oldFeedShell")).to be(false)
+    expect(page).to have_css("#page-content-inner[data-internal-nav='false']")
+    field.send_keys("Last keystroke")
+    page.go_back
+    expect(page).to have_current_path(root_path)
+    page.go_forward
+    expect(page).to have_field("article_body_markdown", with: "Last keystroke", wait: 20)
+    expect(page).to have_css("#article-form", count: 1)
+  end
+
+  it "falls back to a document when an old shell preloads the editor", :aggregate_failures do
+    visit root_path
+    expect(page).to have_link(href: "/new")
+    page.execute_script(<<~JS)
+      window.oldFeedShell = true;
+      (function() {
+        const target = location.origin + '/new?prefill=An%20old%20link&tag=css#write';
+        InstantClick.preload(target);
+        InstantClick.display(target);
+      })();
+    JS
+    expect(page).to have_field("article_body_markdown", with: "An old link", wait: 20)
+    expect(page.evaluate_script("!!window.oldFeedShell")).to be(false)
+    expect(page.evaluate_script("location.search + location.hash")).to eq("?prefill=An%20old%20link&tag=css#write")
+  end
+
+  it "reloads a browser history snapshot after switching accounts", :aggregate_failures do
+    other_user = create(:user, profile_image: nil, created_at: 1.week.ago)
+    other_user.setting.update!(editor_version: "v2")
+    visit new_path
+    find("#article-form #article_body_markdown", wait: 20).send_keys("First account draft")
+    sign_in other_user
+    page.execute_script('window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))')
+    expect(page).to have_css("[data-editor-viewer-id='#{other_user.id}'] #article-form", wait: 20)
+    expect(page).to have_field("article_body_markdown", with: "")
+    sign_in user
+    visit new_path
+    expect(page).to have_field("article_body_markdown", with: "First account draft", wait: 20)
+  end
+
   it "preserves the draft and organization across previews and saves without publishing", :aggregate_failures do
     organization = create(:organization)
     create(:organization_membership, user: user, organization: organization)
