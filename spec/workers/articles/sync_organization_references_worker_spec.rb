@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Articles::SyncOrganizationReferencesWorker, type: :worker do
-  let(:organization) { create(:organization) }
+  let(:organization) { create(:organization, articles_count: 1) }
 
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 

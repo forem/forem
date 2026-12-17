@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
-  let!(:sentry) { create(:organization, slug: "sentry") }
-  let!(:strapi) { create(:organization, slug: "strapi") }
+  let!(:sentry) { create(:organization, slug: "sentry", articles_count: 1) }
+  let!(:strapi) { create(:organization, slug: "strapi", articles_count: 1) }
   let(:domains) { ["dev.to"] }
 
   def extract(body, organization_id: nil)
@@ -24,19 +24,40 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
     expect(extract(body)).to eq(sentry.id => ["link"], strapi.id => ["link"])
   end
 
-  it "finds relative links and reference-style relative links to the organization's page", :aggregate_failures do
-    expect(extract("See [Sentry](/sentry) for more.")).to eq(sentry.id => ["link"])
-    expect(extract("See [Sentry][org] for more.\n\n[org]: /sentry")).to eq(sentry.id => ["link"])
+  it "ignores relative links, which cross-posts copy from the author's own site", :aggregate_failures do
+    expect(extract("See [Sentry](/sentry) for more.")).to eq({})
+    expect(extract("See [Sentry][org] for more.\n\n[org]: /sentry")).to eq({})
+  end
+
+  it "ignores links to other pages under an organization's slug" do
+    expect(extract("Upload it at https://dev.to/sentry/new or https://dev.to/strapi/settings/billing")).to eq({})
   end
 
   it "resolves legacy organization slugs with current-slug precedence", :aggregate_failures do
     strapi.update!(slug: "strapi-new")
     expect(extract("{% org strapi %}")).to eq(strapi.id => ["embed"])
-    expect(extract("See [old](/strapi)")).to eq(strapi.id => ["link"])
+    expect(extract("See [old](https://dev.to/strapi)")).to eq(strapi.id => ["link"])
   end
 
   it "finds @slug mentions" do
     expect(extract("Thanks to @sentry for the traces.")).to eq(sentry.id => ["mention"])
+  end
+
+  it "ignores email domains, npm scopes and CSS at-rules written like mentions", :aggregate_failures do
+    keyframes = create(:organization, slug: "keyframes", articles_count: 1)
+
+    expect(extract("Use your @sentry.io address, not a personal @strapi.com one.")).to eq({})
+    expect(extract("Install @sentry/node and @strapi/strapi.")).to eq({})
+    expect(extract("The steam rises with CSS @keyframes.").keys).not_to include(keyframes.id)
+    expect(extract("Thanks to @sentry.")).to eq(sentry.id => ["mention"])
+  end
+
+  it "ignores unverified organizations without posts, and keeps verified ones", :aggregate_failures do
+    sentry.update_column(:articles_count, 0)
+    expect(extract("Thanks to @sentry")).to eq({})
+
+    sentry.update_column(:verified, true)
+    expect(extract("Thanks to @sentry")).to eq(sentry.id => ["mention"])
   end
 
   it "records every way an organization is referenced" do

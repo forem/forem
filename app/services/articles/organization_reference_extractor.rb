@@ -1,8 +1,14 @@
 module Articles
-  # Finds the organizations an article points readers at: an organization embed, a link to the
-  # organization's page or posts on this Forem, an @slug mention, or, for verified organizations,
-  # the organization's name written out in the text. Users and organizations share one slug
-  # namespace, so a slug names at most one organization.
+  # Finds the organizations an article points readers at: an organization embed, a full URL to the
+  # organization's page or one of its posts on this Forem, an @slug mention, or, for verified
+  # organizations, the organization's name written out in the text. Users and organizations share
+  # one slug namespace, so a slug names at most one organization.
+  #
+  # Relative links are ignored because cross-posted Markdown keeps links into the author's own
+  # site ("/pricing", "/go/vendor"). "@slug.tld" is an email domain, "@scope/package" an npm package and
+  # "@keyframes" a CSS at-rule, so none of them is a mention.
+  # Only verified organizations and organizations with posts are referenced, so placeholder and
+  # squatted slugs ("username", "gmail") never earn a card.
   #
   # Name matches are exact and case-sensitive ("Sentry", not "sentry"), skip code, and ignore
   # names that are also a supported tag ("Go", "Rust"), which read as topics rather than as the
@@ -14,9 +20,9 @@ module Articles
     MAX_EXPLICIT_SLUGS = 500
     SLUG = "[a-z0-9_-]{2,40}".freeze
     EMBED_REGEX = %r{\{%\s*(?:organization|org)\s+(?:\S*/)?(#{SLUG})\s*%\}}i
-    MENTION_REGEX = %r{(?<![\w@/.`-])@(#{SLUG})(?![a-z0-9_-])}i
-    RELATIVE_LINK_REGEX = %r{\]\(\s*<?/(#{SLUG})(?![a-z0-9_-])}i
-    REFERENCE_LINK_REGEX = %r{^\s{0,3}\[[^\]]+\]:\s*<?/(#{SLUG})(?![a-z0-9_-])}i
+    MENTION_REGEX = %r{(?<![\w@/.`-])@(#{SLUG})(?![a-z0-9_-])(?![./][a-z])}i
+    NON_MENTION_SLUGS = %w[apply charset container font-face import keyframes layer media namespace page property
+                           supports tailwind].freeze
     OPENING_BACKTICK_FENCE = /\A {0,3}(`{3,})[^`]*\z/
     OPENING_TILDE_FENCE = /\A {0,3}(~{3,})/
     INDENTED_CODE_LINE = /\A(?: {4,}|\t)(?![-*+]\s|\d+\.\s)/
@@ -91,19 +97,18 @@ module Articles
     end
 
     def extract_slugs_by_source(text)
-      link_slugs = (@domains.empty? ? [] : text.scan(absolute_link_regex).flatten) +
-        text.scan(RELATIVE_LINK_REGEX).flatten +
-        text.scan(REFERENCE_LINK_REGEX).flatten
+      link_slugs = @domains.empty? ? [] : text.scan(absolute_link_regex).flatten
 
       {
         "embed" => text.scan(EMBED_REGEX).flatten,
         "link" => link_slugs,
-        "mention" => text.scan(MENTION_REGEX).flatten
+        "mention" => text.scan(MENTION_REGEX).flatten.reject { |slug| NON_MENTION_SLUGS.include?(slug.downcase) }
       }.transform_values { |slugs| slugs.map(&:downcase).uniq }
     end
 
     def resolve_organization_ids(slugs)
-      scope = @article.organization_id ? Organization.where.not(id: @article.organization_id) : Organization.all
+      scope = Organization.where(verified: true).or(Organization.where(articles_count: 1..))
+      scope = scope.where.not(id: @article.organization_id) if @article.organization_id
       resolved = scope.where(slug: slugs).pluck(:slug, :id).to_h
 
       %i[old_slug old_old_slug].each do |column|
@@ -276,7 +281,7 @@ module Articles
 
     def absolute_link_regex
       hosts = @domains.map { |domain| Regexp.escape(domain) }.join("|")
-      %r{https?://(?:www\.)?(?:#{hosts})/(#{SLUG})(?![a-z0-9_-])}i
+      %r{https?://(?:www\.)?(?:#{hosts})/(#{SLUG})(?:/[a-z0-9_-]*-[a-z0-9]+)?/?(?![\w/-])}i
     end
   end
 end
