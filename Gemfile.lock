@@ -92,11 +92,11 @@ GEM
       zeitwerk (>= 2.4, < 3.0)
     addressable (2.9.0)
       public_suffix (>= 2.0.2, < 8.0)
-    ahoy_email (4.0.0)
-      actionmailer (>= 7.2)
-      addressable (>= 2.8)
-      nokogiri (>= 1.15)
-      safely_block (>= 0.5)
+    ahoy_email (2.2.0)
+      actionmailer (>= 6.1)
+      addressable (>= 2.3.2)
+      nokogiri
+      safely_block (>= 0.4)
     ahoy_matey (5.5.0)
       activesupport (>= 7.2)
       cgi
@@ -1147,7 +1147,7 @@ DEPENDENCIES
   acts-as-taggable-on (~> 13.0)
   acts_as_follower!
   addressable (~> 2.8)
-  ahoy_email (~> 4.0)
+  ahoy_email (~> 2.2.0)
   ahoy_matey (~> 5.5)
   algoliasearch-rails (~> 2.3)
   amazing_print (~> 2.0)
