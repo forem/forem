@@ -537,6 +537,25 @@ RSpec.describe "Api::V1::Articles" do
         end
       end
 
+      it "uses video_thumbnail_url ahead of stored social_image for coverless video posts and matches Jbuilder",
+         :aggregate_failures do
+        video_thumb = "https://image.mux.com/abc123/thumbnail.webp"
+        video_article = create(:article, published: true, featured: true, with_main_image: false)
+        video_article.update_columns(
+          main_image: nil,
+          social_image: "https://example.com/old-card.png",
+          video_thumbnail_url: video_thumb,
+        )
+
+        get api_article_path(video_article.id), headers: headers
+        native_body = response.body
+        expect(response.parsed_body["social_image"]).to include(video_thumb)
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+        get api_article_path(video_article.id), headers: headers
+        expect(response.body).to eq(native_body)
+      end
+
       it "skips FlareTag.tags_by_id when no article on the page has a configured flare tag", :aggregate_failures do
         stub_flare_tag
         allow(ENV).to receive(:[]).and_call_original
