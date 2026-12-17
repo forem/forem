@@ -2924,6 +2924,7 @@
                       "post_body_bottom_secondary",
                       "post_sidebar",
                       "post_sidebar_secondary",
+                      "post_sidebar_related",
                       "post_comments",
                       "post_comments_secondary",
                       "post_comments_mid",
@@ -3688,7 +3689,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.",
+        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **status**: Filter by `published` or `draft` (`draft` requires Event admin access).\n- **q**: Case-insensitive search across title, `event_name_slug`, and `event_variation_slug`.\n- **organization_id**: Filter by host organization ID.\n- **elevated** / **priority_elevation**: Filter by homepage sidebar elevation flags.\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.\n- **page** / **per_page**: Optional pagination parameters.",
         "operationId": "getEvents",
         "parameters": [
           {
@@ -3706,6 +3707,55 @@
                 "meetup",
                 "conference"
               ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by publication status (`published` or `draft`; `draft` requires admin access).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published",
+                "draft"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search events by title or slugs.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter events by host organization ID.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "elevated",
+            "in": "query",
+            "required": false,
+            "description": "Filter by homepage sidebar elevation.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "priority_elevation",
+            "in": "query",
+            "required": false,
+            "description": "Filter by priority homepage sidebar elevation.",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -3746,6 +3796,26 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Pagination page number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "description": "Page size when paginating.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
           }
         ],
         "responses": {
@@ -3769,7 +3839,7 @@
         "tags": [
           "events"
         ],
-        "description": "Create a new event. Requires administrator privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to link hierarchy relationships atomically.\n\nSuccessful writes log `api_event_create` with the actor and target ids in the admin API audit log.",
+        "description": "Create a new event. Requires administrator or Event resource admin privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to link hierarchy relationships atomically.\n\nRestricted Event resource admins can create unpublished drafts by default. Privileged attributes require the corresponding sub-permissions: `publish`, `elevate`, `broadcast`, or `manage_embed_pages`.\n\nSuccessful writes log `api_event_create` with the actor and target ids in the admin API audit log.",
         "operationId": "createEvent",
         "parameters": [
 
@@ -3784,6 +3854,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Missing required Event sub-permissions"
           }
         },
         "requestBody": {
@@ -3807,7 +3880,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.",
+        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.\nEvent administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).",
         "operationId": "getEventById",
         "parameters": [
           {
@@ -3838,7 +3911,7 @@
         "tags": [
           "events"
         ],
-        "description": "Update an existing event. Requires administrator privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to synchronize hierarchy relationships atomically.\n\nSuccessful writes log `api_event_update` with the actor and target ids in the admin API audit log.",
+        "description": "Update an existing event. Requires administrator or Event resource admin privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to synchronize hierarchy relationships atomically, or `remove_cover_image` / `remove_banner_image` to clear uploaded media.\n\nRestricted Event resource admins can edit unpublished drafts and unpublish live events (`published: false` with no other edits); publishing, editing published events, enabling elevation, configuring or editing active broadcasts, and setting page delegation require the matching sub-permissions (`publish`, `elevate`, `broadcast`, `manage_embed_pages`).\n\nSuccessful writes log `api_event_update` with the actor and target ids in the admin API audit log.",
         "operationId": "updateEvent",
         "parameters": [
           {
@@ -3879,7 +3952,7 @@
         "tags": [
           "events"
         ],
-        "description": "Delete an event. Requires administrator privileges.\n\nSuccessful writes log `api_event_destroy` with the actor and target ids in the admin API audit log.",
+        "description": "Delete an event. Requires administrator privileges or an Event resource admin grant with the `delete` sub-permission.\n\nSuccessful writes log `api_event_destroy` with the actor and target ids in the admin API audit log.",
         "operationId": "deleteEvent",
         "parameters": [
           {
@@ -3895,6 +3968,172 @@
         "responses": {
           "204": {
             "description": "Event deleted"
+          }
+        }
+      }
+    },
+    "/api/events/{id}/fork": {
+      "post": {
+        "summary": "Fork an event into a new draft",
+        "tags": [
+          "events"
+        ],
+        "description": "Clone an existing event (including tags and parent memberships) into a new draft event. Optionally pass `event` overrides in the request body.\nPrivileged fields from the source event are cleared automatically when the caller lacks the corresponding sub-permissions.\n\nSuccessful writes log `api_event_fork` in the admin API audit log.",
+        "operationId": "forkEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the source event to fork.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Event forked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventInput"
+              }
+            }
+          },
+          "description": "Optional overrides for the forked event."
+        }
+      }
+    },
+    "/api/events/{id}/end_broadcast": {
+      "patch": {
+        "summary": "Manually end an active event broadcast",
+        "tags": [
+          "events"
+        ],
+        "description": "Set `broadcast_ended_at` to the current timestamp and enqueue `Events::ManageBroadcastBillboardsWorker` to deactivate broadcast billboards.\nRequires administrator privileges or an Event resource admin grant with the `broadcast` sub-permission.\n\nSuccessful writes log `api_event_end_broadcast` in the admin API audit log.",
+        "operationId": "endEventBroadcast",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Broadcast ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/{id}/signups": {
+      "get": {
+        "summary": "Retrieve signups for an event",
+        "tags": [
+          "events"
+        ],
+        "description": "Retrieve paginated signups and reminder notification status for an event.\nRequires administrator privileges or an Event resource admin grant with the `view_signups` sub-permission.",
+        "operationId": "getEventSignups",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "description": "Results per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated event signups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventSignupsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/{id}/billboards": {
+      "get": {
+        "summary": "Retrieve generated billboards for an event",
+        "tags": [
+          "events"
+        ],
+        "description": "Retrieve broadcast billboards generated for an event.\nRequires administrator or Event resource admin privileges.",
+        "operationId": "getEventBillboards",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event broadcast billboards",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventBillboard"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -3939,7 +4178,7 @@
         "tags": [
           "events"
         ],
-        "description": "Attach an existing event as a sub-event of the given parent event. Requires administrator privileges.\nEnforces self-reference, duplicate, cycle, and maximum depth safeguards.\n\nSuccessful writes log `api_event_membership_create` in the admin API audit log.",
+        "description": "Attach an existing event as a sub-event of the given parent event. Requires administrator or Event resource admin privileges (and the `publish` sub-permission when the parent event is published).\nEnforces self-reference, duplicate, cycle, and maximum depth safeguards.\n\nSuccessful writes log `api_event_membership_create` in the admin API audit log.",
         "operationId": "createEventMembership",
         "parameters": [
           {
@@ -3982,7 +4221,7 @@
         "tags": [
           "events"
         ],
-        "description": "Update ordering, track/role label, or featured flag on a sub-event membership. Requires administrator privileges.\n\nSuccessful writes log `api_event_membership_update` in the admin API audit log.",
+        "description": "Update ordering, track/role label, or featured flag on a sub-event membership. Requires administrator or Event resource admin privileges (and the `publish` sub-permission when the parent event is published).\n\nSuccessful writes log `api_event_membership_update` in the admin API audit log.",
         "operationId": "updateEventMembership",
         "parameters": [
           {
@@ -4032,7 +4271,7 @@
         "tags": [
           "events"
         ],
-        "description": "Remove the membership link between a parent event and a sub-event without deleting either event. Requires administrator privileges.\n\nSuccessful writes log `api_event_membership_destroy` in the admin API audit log.",
+        "description": "Remove the membership link between a parent event and a sub-event without deleting either event. Requires administrator or Event resource admin privileges (and the `publish` sub-permission when the parent event is published).\n\nSuccessful writes log `api_event_membership_destroy` in the admin API audit log.",
         "operationId": "deleteEventMembership",
         "parameters": [
           {
@@ -4058,6 +4297,428 @@
           "204": {
             "description": "Event membership deleted"
           }
+        }
+      }
+    },
+    "/api/events/{event_id}/memberships/{id}/reorder": {
+      "patch": {
+        "summary": "Reorder a sub-event membership up or down",
+        "tags": [
+          "events"
+        ],
+        "description": "Atomically move a sub-event membership one slot `up` or `down` within its parent event. Requires administrator or Event resource admin privileges (and the `publish` sub-permission when the parent event is published).\n\nSuccessful writes log `api_event_membership_reorder` in the admin API audit log.",
+        "operationId": "reorderEventMembership",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the parent event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event membership.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated event memberships schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventMembershipsResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "up",
+                      "down"
+                    ]
+                  }
+                },
+                "required": [
+                  "direction"
+                ]
+              }
+            }
+          },
+          "description": "Reorder direction (`up` or `down`)."
+        }
+      }
+    },
+    "/api/events/{event_id}/pages": {
+      "get": {
+        "summary": "Retrieve pages owned by an event",
+        "tags": [
+          "events"
+        ],
+        "security": [
+
+        ],
+        "description": "Retrieve markdown/showcase pages for a published event, or filter by `kind=embed` / `kind=all`\nwhen authenticated as an Event administrator.",
+        "operationId": "getEventPages",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Filter kind (`markdown`, `embed`, or `all`; `embed` and `all` require admin access).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "markdown",
+                "embed",
+                "all"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of event pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventPage"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a page for an event",
+        "tags": [
+          "events"
+        ],
+        "description": "Create a markdown page, optional showcase (`readme`) page (`kind=showcase`), or sandboxed `embed_html` page (`kind=embed` or `template=embed_html`) scoped to the event.\nRequires Event admin privileges. Mutating pages on a published event requires the `publish` sub-permission; creating `embed_html` pages requires `manage_embed_pages`.\n\nSuccessful writes log `api_event_page_create` in the admin API audit log.",
+        "operationId": "createEventPage",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Optional page kind (`showcase` or `embed`).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "showcase",
+                "embed"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Event page created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventPageInput"
+              }
+            }
+          },
+          "description": "Event page attributes."
+        }
+      }
+    },
+    "/api/events/{event_id}/pages/preview": {
+      "post": {
+        "summary": "Preview markdown or sandboxed embed HTML for an event page",
+        "tags": [
+          "events"
+        ],
+        "description": "Render a preview of `body_markdown` or sandboxed `body_html`\n(`body_html` requires the `manage_embed_pages` sub-permission).",
+        "operationId": "previewEventPage",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rendered preview HTML",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "processed_html": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "body_markdown": {
+                    "type": "string"
+                  },
+                  "body_html": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "description": "Markdown or HTML body to preview."
+        }
+      }
+    },
+    "/api/events/{event_id}/pages/{id}": {
+      "get": {
+        "summary": "Retrieve a single event page",
+        "tags": [
+          "events"
+        ],
+        "security": [
+
+        ],
+        "description": "Retrieve a single page belonging to an event.\nDraft event pages and `embed_html` pages require Event admin access.",
+        "operationId": "getEventPage",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event page.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requested event page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update an event page",
+        "tags": [
+          "events"
+        ],
+        "description": "Update an event page. Requires Event admin privileges (plus `publish` when the event is published and `manage_embed_pages` for `embed_html` pages).\n\nSuccessful writes log `api_event_page_update` in the admin API audit log.",
+        "operationId": "updateEventPage",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event page.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event page updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventPageInput"
+              }
+            }
+          },
+          "description": "Updated event page attributes."
+        }
+      },
+      "delete": {
+        "summary": "Delete an event page",
+        "tags": [
+          "events"
+        ],
+        "description": "Delete an event page. Requires Event admin privileges (plus `publish` when the event is published and `manage_embed_pages` for `embed_html` pages).\n\nSuccessful writes log `api_event_page_destroy` in the admin API audit log.",
+        "operationId": "deleteEventPage",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event page.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Event page deleted"
+          }
+        }
+      }
+    },
+    "/api/events/{event_id}/pages/{id}/reorder": {
+      "patch": {
+        "summary": "Reorder a custom event markdown page up or down",
+        "tags": [
+          "events"
+        ],
+        "description": "Move a non-showcase markdown page one slot `up` or `down`. Requires Event admin privileges (plus `publish` when the event is published).\n\nSuccessful writes log `api_event_page_reorder` in the admin API audit log.",
+        "operationId": "reorderEventPage",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID of the event page.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reordered list of event markdown pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventPage"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "up",
+                      "down"
+                    ]
+                  }
+                },
+                "required": [
+                  "direction"
+                ]
+              }
+            }
+          },
+          "description": "Reorder direction (`up` or `down`)."
         }
       }
     },
@@ -10062,6 +10723,7 @@
               "post_body_bottom_secondary",
               "post_sidebar",
               "post_sidebar_secondary",
+              "post_sidebar_related",
               "post_comments",
               "post_comments_secondary",
               "post_comments_mid",
@@ -11669,6 +12331,11 @@
             "type": "string",
             "nullable": true
           },
+          "body_markdown": {
+            "type": "string",
+            "nullable": true,
+            "description": "Markdown page body; included on single-event responses for Event administrators."
+          },
           "full_details": {
             "type": "string",
             "nullable": true,
@@ -11731,6 +12398,9 @@
               "global_broadcast"
             ]
           },
+          "manual_broadcast_end": {
+            "type": "boolean"
+          },
           "broadcast_ended_at": {
             "type": "string",
             "format": "date-time",
@@ -11750,6 +12420,9 @@
             "type": "integer",
             "format": "int64",
             "nullable": true
+          },
+          "delegate_to_page": {
+            "type": "boolean"
           },
           "data": {
             "type": "object",
@@ -11793,6 +12466,18 @@
           },
           "schedule": {
             "$ref": "#/components/schemas/EventScheduleSummary"
+          },
+          "pages_count": {
+            "type": "integer"
+          },
+          "billboards_count": {
+            "type": "integer"
+          },
+          "tagged_articles_count": {
+            "type": "integer"
+          },
+          "signups_count": {
+            "type": "integer"
           },
           "created_at": {
             "type": "string",
@@ -11866,6 +12551,27 @@
                 "type": "boolean",
                 "default": false
               },
+              "broadcast_config": {
+                "type": "string",
+                "enum": [
+                  "no_broadcast",
+                  "tagged_broadcast",
+                  "global_broadcast"
+                ]
+              },
+              "manual_broadcast_end": {
+                "type": "boolean",
+                "default": false
+              },
+              "page_id": {
+                "type": "integer",
+                "format": "int64",
+                "nullable": true
+              },
+              "delegate_to_page": {
+                "type": "boolean",
+                "default": false
+              },
               "bg_color_hex": {
                 "type": "string",
                 "nullable": true
@@ -11899,11 +12605,17 @@
                 "nullable": true,
                 "description": "Social sharing (og:image) and event card image upload (1200x630, 1.91:1; multipart/form-data)."
               },
+              "remove_cover_image": {
+                "type": "boolean"
+              },
               "banner_image": {
                 "type": "string",
                 "format": "binary",
                 "nullable": true,
                 "description": "Wide page banner image upload (1600x320, 5:1; multipart/form-data)."
+              },
+              "remove_banner_image": {
+                "type": "boolean"
               },
               "tag_list": {
                 "type": "string",
@@ -11965,6 +12677,282 @@
         "required": [
           "event"
         ]
+      },
+      "EventSignupUser": {
+        "description": "Public profile summary for a user who signed up for an event",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "username": {
+            "type": "string"
+          },
+          "profile_image": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "username"
+        ]
+      },
+      "EventSignup": {
+        "description": "An individual event signup record",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notified_1_day_before": {
+            "type": "boolean"
+          },
+          "notified_1_hour_before": {
+            "type": "boolean"
+          },
+          "user": {
+            "$ref": "#/components/schemas/EventSignupUser",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "created_at",
+          "notified_1_day_before",
+          "notified_1_hour_before"
+        ]
+      },
+      "EventSignupsResponse": {
+        "description": "Paginated list of event signups",
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_count": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "signups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSignup"
+            }
+          }
+        },
+        "required": [
+          "event_id",
+          "total_count",
+          "page",
+          "per_page",
+          "signups"
+        ]
+      },
+      "EventBillboard": {
+        "description": "Broadcast billboard generated for an event",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placement_area": {
+            "type": "string"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "render_mode": {
+            "type": "string"
+          },
+          "isolate_content": {
+            "type": "boolean"
+          },
+          "template": {
+            "type": "string",
+            "nullable": true
+          },
+          "special_behavior": {
+            "type": "string",
+            "nullable": true
+          },
+          "processed_html": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "event_id",
+          "name",
+          "placement_area",
+          "approved",
+          "published",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "EventPage": {
+        "description": "Custom markdown, showcase (readme), or sandboxed embed_html page owned by an event",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "slug_suffix": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "body_markdown": {
+            "type": "string",
+            "nullable": true
+          },
+          "body_html": {
+            "type": "string",
+            "nullable": true
+          },
+          "processed_html": {
+            "type": "string",
+            "nullable": true
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "contained",
+              "full_within_layout",
+              "nav_bar_included",
+              "json",
+              "css",
+              "txt",
+              "embed_html"
+            ]
+          },
+          "event_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "show_in_navigation": {
+            "type": "boolean"
+          },
+          "is_showcase": {
+            "type": "boolean"
+          },
+          "is_embed": {
+            "type": "boolean"
+          },
+          "embed_url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "slug_suffix",
+          "path",
+          "description",
+          "template",
+          "event_id",
+          "position",
+          "show_in_navigation",
+          "is_showcase",
+          "is_embed"
+        ]
+      },
+      "EventPageInput": {
+        "description": "Parameters to create or update an event page",
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "slug_suffix": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "body_markdown": {
+                "type": "string"
+              },
+              "body_html": {
+                "type": "string"
+              },
+              "show_in_navigation": {
+                "type": "boolean"
+              },
+              "position": {
+                "type": "integer"
+              },
+              "template": {
+                "type": "string",
+                "enum": [
+                  "full_within_layout",
+                  "embed_html"
+                ]
+              }
+            }
+          }
+        }
       },
       "ArticleNotice": {
         "type": "object",

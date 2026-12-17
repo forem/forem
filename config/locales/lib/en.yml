@@ -352,6 +352,7 @@ en:
         feedback_message: Restricted grants cannot browse moderation queues, send emails, or add notes. Only checked actions are allowed.
         flag_appeal: Restricted grants cannot browse the appeals queue. Only checked resolution actions are allowed, and automated approvals cannot override human moderator bans.
         billboard: Always permitted even when restricted — create and edit unapproved drafts, delete unapproved drafts, and unpublish or unapprove live billboards.
+        event: Always permitted even when restricted — view events and drafts, create and edit unpublished drafts (including draft pages and hierarchy), fork events as drafts, and unpublish live events.
         survey: Restricted access does not include launching, distributing, deleting, or reading responses.
       clause_descriptions:
         audience_segment:
@@ -382,6 +383,13 @@ en:
           approve: Mark billboards as approved for display.
           modify_approved: Edit attributes of or delete billboards that are already approved.
           publish: Set billboards live so they appear to members.
+        event:
+          publish: Publish events so they are publicly visible, and edit already-published events (including their pages and hierarchy).
+          delete: Permanently delete events along with their associated pages, billboards, signups, and memberships.
+          elevate: Highlight events in the homepage sidebar via Elevated or Priority Elevation flags.
+          broadcast: Configure site-wide or tagged billboard broadcasts, edit events with active broadcasts, enable manual broadcast end, and trigger End Broadcast.
+          manage_embed_pages: Create, edit, delete, and preview sandboxed HTML embed pages for events, and configure legacy Page delegation.
+          view_signups: View event signup and attendee lists in Admin and via the API.
       clauses:
         audience_segment:
           manage_own_drafts: manage your own audience drafts
@@ -411,6 +419,13 @@ en:
           approve: approve billboards
           modify_approved: change or delete approved billboards and Event billboards
           publish: publish billboards
+        event:
+          publish: publish and edit published events
+          delete: delete events
+          elevate: elevate events in the homepage sidebar
+          broadcast: manage event broadcasts and auto-generated billboards
+          manage_embed_pages: manage event embed HTML pages and page delegation
+          view_signups: view event signups
       errors:
         malformed: The %{resource} sub-permissions are not in a recognized format.
         missing: 'Your %{resource} admin access does not include: %{clauses}.'

@@ -337,7 +337,16 @@ module Authentication
     end
 
     def update_user(user)
-      return user if user.spam_or_suspended?
+      reclaiming = reclaim_unconfirmed_user?(user)
+      if reclaiming
+        user.lock!
+        reclaiming = reclaim_unconfirmed_user?(user)
+      end
+
+      if user.spam_or_suspended?
+        reset_unconfirmed_credentials!(user) if reclaiming
+        return user
+      end
 
       user.tap do |model|
         model.unlock_access! if model.access_locked?
@@ -352,12 +361,59 @@ module Authentication
           model.assign_attributes(provider.existing_user_data)
         end
 
+        if reclaiming
+          reset_unconfirmed_credentials!(model)
+          confirm_reclaimed_user!(model)
+        end
+
         resolve_colliding_provider_username(model)
         ensure_profile_image(model)
         update_profile_updated_at(model)
 
         model.set_remember_fields
       end
+    end
+
+    # When a signed-out OAuth login proves ownership of an email belonging to an
+    # existing unconfirmed account, treat it as an ownership transfer rather than
+    # a profile update so pre-registered passwords and tokens cannot survive.
+    def reclaim_unconfirmed_user?(user)
+      current_user.nil? && !user.confirmed? && matching_provider_email?(user)
+    end
+
+    def matching_provider_email?(user)
+      normalized_user_email.present? &&
+        user.email.present? &&
+        user.email.strip.downcase == normalized_user_email
+    end
+
+    def reset_unconfirmed_credentials!(user)
+      password = Devise.friendly_token(32)
+      user.assign_attributes(
+        password: password,
+        password_confirmation: password,
+        confirmation_token: nil,
+        confirmation_sent_at: nil,
+        unconfirmed_email: nil,
+        reset_password_token: nil,
+        reset_password_sent_at: nil,
+        sign_in_token: nil,
+        sign_in_token_sent_at: nil,
+        unlock_token: nil,
+        remember_token: nil,
+        remember_created_at: nil,
+      )
+    end
+
+    def confirm_reclaimed_user!(user)
+      user.skip_confirmation!
+      user.skip_reconfirmation!
+      return unless user.invited_to_sign_up?
+
+      user.accept_invitation
+      user.registered = true
+      user.registered_at ||= Time.current
+      user.name = provider.payload.info.name.to_s.strip[0, 100].presence || user.username if user.name.blank?
     end
 
     def update_profile_updated_at(user)

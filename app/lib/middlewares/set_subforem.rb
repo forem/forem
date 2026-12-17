@@ -100,10 +100,10 @@ module Middlewares
       header
     end
 
-    # A passed_domain with invalid UTF-8 can't name a subforem (and raises in String#blank?), so ignore it.
+    # A non-String or invalid-UTF-8 passed_domain can't name a subforem, so ignore it.
     def valid_passed_domain(request)
       passed_domain = request.GET["passed_domain"]
-      return if passed_domain.is_a?(String) && !passed_domain.valid_encoding?
+      return unless passed_domain.is_a?(String) && passed_domain.valid_encoding?
 
       passed_domain
     end

@@ -198,11 +198,6 @@ Rails.application.routes.draw do
 
       scope module: :v0, constraints: ApiConstraints.new(version: 0, default: true) do
         post "/auth/mobile_exchange", to: "mobile_auth#create"
-        resources :events, only: %i[index show create update destroy] do
-          resources :memberships,
-                    only: %i[index create update destroy],
-                    controller: "event_memberships"
-        end
         draw :api
       end
     end
@@ -462,6 +457,7 @@ Rails.application.routes.draw do
     get "/#{ENV.fetch('BILLBOARD_URL_COMPONENT', 'bb')}/:placement_area", to: "billboards#show", as: :billboard
     # temporary keeping both routes while transitioning (renaming) display_ads => billboards
     get "/display_ads/:placement_area", to: "billboards#show"
+    get "/related_card/:article_id", to: "related_cards#show", as: :related_card
 
     # Settings
     post "users/join_org", to: "users#join_org"

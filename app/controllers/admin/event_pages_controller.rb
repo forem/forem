@@ -5,6 +5,8 @@ module Admin
 
     layout "admin"
 
+    helper_method :event_policy
+
     before_action :set_event
     before_action :set_page, only: %i[edit update destroy reorder]
     before_action :validate_reorder_direction, only: :reorder
@@ -27,10 +29,16 @@ module Admin
               else
                 @event.pages.build(template: "full_within_layout")
               end
+      missing = page_missing_sub_permissions(@page, embed_html: @page.embed_html?)
+      return render_missing_sub_permissions(missing) if missing.any?
+
       render_embed_editor if @page.embed_html?
     end
 
     def edit
+      missing = page_missing_sub_permissions(@page)
+      return render_missing_sub_permissions(missing) if missing.any?
+
       render_embed_editor if @page.embed_html?
     end
 
@@ -40,9 +48,11 @@ module Admin
       else
         build_markdown_page
       end
+      saved, missing = save_event_page_with_authorization(embed_html: creating_embed_page?)
+      return render_missing_sub_permissions(missing) if missing.any?
       return render_page_errors if @page.errors.any?
 
-      if save_event_page
+      if saved
         return render_saved_embed if @page.embed_html? && request.format.json?
 
         flash[:success] = I18n.t("views.admin.event_pages.created")
@@ -53,14 +63,17 @@ module Admin
     end
 
     def update
+      requesting_embed = @page.embed_html? || params.dig(:page, :template) == Page::EMBED_HTML_TEMPLATE
       if @page.embed_html?
         assign_embed_page_updates
       else
         assign_markdown_page_updates
       end
+      saved, missing = save_event_page_with_authorization(embed_html: requesting_embed)
+      return render_missing_sub_permissions(missing) if missing.any?
       return render_page_errors if @page.errors.any?
 
-      if save_event_page
+      if saved
         Pages::BustCacheWorker.perform_async(@page.slug, nil, nil, @event.id)
         return render_saved_embed if @page.embed_html? && request.format.json?
 
@@ -72,13 +85,29 @@ module Admin
     end
 
     def destroy
-      @page.destroy!
+      missing = []
+      Page.transaction do
+        @event.reload(lock: "FOR SHARE")
+        missing = page_missing_sub_permissions(@page)
+        @page.destroy! if missing.empty?
+      end
+      return render_missing_sub_permissions(missing) if missing.any?
+
       flash[:success] = I18n.t("views.admin.event_pages.deleted")
       redirect_to admin_event_pages_path(@event)
     end
 
     def reorder
-      if reorder_page(params[:direction].to_s)
+      missing = []
+      reordered = false
+      Page.transaction do
+        @event.reload(lock: "FOR SHARE")
+        missing = page_missing_sub_permissions(@page)
+        reordered = reorder_page(params[:direction].to_s) if missing.empty?
+      end
+      return render_missing_sub_permissions(missing) if missing.any?
+
+      if reordered
         Pages::BustCacheWorker.perform_async(@page.slug, nil, nil, @event.id)
         flash[:success] = I18n.t("views.admin.event_pages.reordered")
       end
@@ -87,6 +116,13 @@ module Admin
     end
 
     def preview
+      if params.key?(:body_html)
+        missing = EventPolicy.new(current_user, @event).missing_sub_permissions(:preview_embed_html)
+        if missing.any?
+          return render json: { error: SubPermissions.missing_message(Event, missing) }, status: :forbidden
+        end
+      end
+
       render_page_preview(source: @event.organization)
     end
 
@@ -97,6 +133,27 @@ module Admin
     end
 
     private
+
+    def event_policy
+      @event_policy ||= EventPolicy.new(current_user, @event)
+    end
+
+    def page_missing_sub_permissions(page, embed_html: false)
+      EventPolicy.new(current_user, @event).missing_sub_permissions(
+        :manage_page,
+        page: page,
+        embed_html: embed_html,
+      )
+    end
+
+    def render_missing_sub_permissions(missing)
+      message = SubPermissions.missing_message(Event, missing)
+      if request.format.json?
+        render json: { error: message }, status: :forbidden
+      else
+        render plain: message, status: :forbidden
+      end
+    end
 
     def embed_editor_options
       {
@@ -118,14 +175,28 @@ module Admin
       @page = @event.pages.find(params[:id])
     end
 
-    def save_event_page
-      return @page.save unless @page.new_record? || @page.slug_changed?
+    def save_event_page_with_authorization(embed_html:)
+      missing = []
+      saved = false
+      needs_slug_lock = @page.new_record? || @page.slug_changed?
+      restricted_admin = !current_user.any_admin? &&
+        !SubPermissions.unrestricted_grant?(user: current_user, resource: @event)
 
-      Page.transaction do
-        @event.reload(lock: "FOR SHARE")
-        sync_page_slug_with_committed_event
-        @page.save
+      if needs_slug_lock || restricted_admin
+        Page.transaction do
+          @event.reload(lock: "FOR SHARE")
+          missing = page_missing_sub_permissions(@page, embed_html: embed_html)
+          next if missing.any?
+          next if @page.errors.any?
+
+          sync_page_slug_with_committed_event if needs_slug_lock
+          saved = @page.save
+        end
+      else
+        saved = @page.errors.empty? && @page.save
       end
+
+      [saved, missing]
     end
 
     def sync_page_slug_with_committed_event

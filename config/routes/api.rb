@@ -85,6 +85,32 @@ resources :surveys, only: %i[index show create update destroy], param: :id_or_sl
   end
 end
 
+resources :events, only: %i[index show create update destroy] do
+  member do
+    patch :end_broadcast
+    post :fork
+    get :signups
+    get :billboards
+  end
+  resources :memberships,
+            only: %i[index create update destroy],
+            controller: "event_memberships" do
+    member do
+      patch :reorder
+    end
+  end
+  resources :pages,
+            only: %i[index show create update destroy],
+            controller: "event_pages" do
+    member do
+      patch :reorder
+    end
+    collection do
+      post :preview
+    end
+  end
+end
+
 resource :instance, only: %i[show]
 
 constraints(RailsEnvConstraint.new(allowed_envs: %w[test])) do

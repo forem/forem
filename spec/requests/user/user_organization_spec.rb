@@ -1,15 +1,30 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "UserOrganization" do
-  let(:user)          { create(:user) }
-  let(:organization)  { create(:organization, secret: SecureRandom.hex(50)) }
+  # Re-fetch the user after each rollback to avoid carrying cached associations between examples.
+  let_it_be(:user, refind: true) do
+    # Group setup runs before the per-example subforem reset.
+    RequestStore.clear!
+    create(:user)
+  end
+
+  let(:organization) { create(:organization, secret: SecureRandom.hex(50)) }
+  let(:other_user) { create(:user) }
+  let(:membership_params) { { user_id: other_user.id, organization_id: organization.id } }
+  let(:org_params) { build(:organization).attributes }
+
+  before { sign_in user }
+
+  def add_membership(member, role)
+    # The membership factory disables the model's after_create callback globally.
+    organization.organization_memberships.create!(user: member, type_of_user: role)
+  end
 
   context "when joining an org" do
-    before { sign_in user }
-
     it "creates an organization_membership association" do
       post "/users/join_org", params: { org_secret: organization.secret }
-      org_membership = OrganizationMembership.first
+      org_membership = organization.organization_memberships.sole
       expect(org_membership.persisted?).to be true
       expect(org_membership.user).to eq user
       expect(org_membership.organization).to eq organization
@@ -34,12 +49,10 @@ RSpec.describe "UserOrganization" do
   end
 
   context "when creating a new org" do
-    let(:org_params) { build(:organization).attributes }
     let(:rate_limiter) { RateLimitChecker.new(user) }
     let(:create_org) { post "/organizations", params: { organization: org_params } }
 
     before do
-      sign_in user
       org_params["profile_image"] = Rack::Test::UploadedFile.new(
         Rails.root.join("app/assets/images/android-icon-36x36.png"), "image/jpeg"
       )
@@ -47,19 +60,16 @@ RSpec.describe "UserOrganization" do
       allow(rate_limiter).to receive(:limit_by_action).and_return(false)
     end
 
-    it "creates the correct organization_membership association" do
+    it "creates an admin membership and redirects to the new organization settings page", :aggregate_failures do
       create_org
-      org_membership = OrganizationMembership.first
+      new_org = Organization.find_by!(slug: org_params["slug"])
+      org_membership = new_org.organization_memberships.sole
       expect(org_membership.persisted?).to be true
       expect(org_membership.user).to eq user
-      expect(org_membership.organization).to eq Organization.last
+      expect(org_membership.organization).to eq new_org
       expect(org_membership.type_of_user).to eq "admin"
-    end
-
-    it "redirects to the proper org settings page" do
-      create_org
       expect(response).to have_http_status :found
-      expect(response.redirect_url).to include "/#{Organization.last.slug}/settings"
+      expect(response.redirect_url).to include "/#{new_org.slug}/settings"
     end
 
     it "returns a too_many_requests response if the rate limit is reached" do
@@ -74,187 +84,137 @@ RSpec.describe "UserOrganization" do
   end
 
   it "returns error if profile image file name is too long" do
-    sign_in user
-    org_params = build(:organization).attributes
     image = fixture_file_upload("800x600.png", "image/png")
     allow(image).to receive(:original_filename).and_return("#{'a_very_long_filename' * 15}.png")
     org_params["profile_image"] = image
-    allow(Organization).to receive(:new).and_return(organization)
 
     post "/organizations", params: { organization: org_params }
     expect(response.body).to include("filename too long")
   end
 
   it "returns error if profile image is not a file" do
-    sign_in user
-    org_params = build(:organization).attributes
-    image = "A String"
-    org_params["profile_image"] = image
-    allow(Organization).to receive(:new).and_return(organization)
+    org_params["profile_image"] = "A String"
 
     post "/organizations", params: { organization: org_params }
     expect(response.body).to include("invalid file type")
   end
 
-  context "when leaving an org" do
-    let(:org_member) { create(:user, :org_member) }
+  it "removes the membership when leaving an organization" do
+    add_membership(user, "member")
 
-    before { sign_in org_member }
+    post "/users/leave_org/#{organization.id}"
 
-    it "leaves org and deletes the member's organization membership" do
-      org_id = org_member.organizations.first.id
-      post "/users/leave_org/#{org_id}"
-      expect(OrganizationMembership.exists?(user_id: org_member.id, organization_id: org_id)).to be false
-    end
+    expect(OrganizationMembership.exists?(user: user, organization: organization)).to be false
   end
 
   context "when adding an org admin" do
-    let(:org_admin) { create(:user, :org_admin) }
-    let(:org_member) { create(:user, :org_member) }
-    let(:org_id) { org_admin.organizations.first.id }
-    let(:user2) { create(:user) }
+    it "promotes the existing membership and grants admin access", :aggregate_failures do
+      add_membership(user, "admin")
+      membership = add_membership(other_user, "member")
 
-    def add_org_admin
-      org_admin
-      create(:organization_membership, user_id: user2.id, organization_id: org_id)
-      sign_in org_admin
-      post "/users/add_org_admin", params: { user_id: user2.id, organization_id: org_id }
+      post "/users/add_org_admin", params: membership_params
+
+      expect(other_user.org_admin?(organization)).to be(true)
+      expect(membership.reload).to be_persisted
+      expect(membership.user_id).to eq(other_user.id)
+      expect(membership.organization_id).to eq(organization.id)
+      expect(membership.type_of_user).to eq("admin")
     end
 
-    it "adds org admin" do
-      org = org_admin.organizations.first
-      add_org_admin
-      expect(user2.org_admin?(org)).to be(true)
+    it "denies a regular member trying to promote a nonmember" do
+      add_membership(user, "member")
+
+      expect { post "/users/add_org_admin", params: membership_params }.to raise_error Pundit::NotAuthorizedError
     end
 
-    it "creates the org_membership association" do
-      add_org_admin
-      org_membership = OrganizationMembership.last
-      expect(org_membership.persisted?).to be true
-      expect(org_membership.user_id).to eq user2.id
-      expect(org_membership.organization_id).to eq org_id
-      expect(org_membership.type_of_user).to eq "admin"
+    it "denies a regular member trying to promote another active member", :aggregate_failures do
+      add_membership(user, "member")
+      membership = add_membership(other_user, "member")
+
+      expect { post "/users/add_org_admin", params: membership_params }.to raise_error Pundit::NotAuthorizedError
+      expect(membership.reload.type_of_user).to eq("member")
     end
 
-    it "raises not_authorized if user is not org_admin" do
-      org_member_org_id = org_member.organizations.first.id
-      sign_in org_member
-      expect { post "/users/add_org_admin", params: { user_id: user2.id, organization_id: org_member_org_id } }
-        .to raise_error Pundit::NotAuthorizedError
-    end
+    it "denies promotion of a pending invitee", :aggregate_failures do
+      add_membership(user, "admin")
+      pending_membership = add_membership(other_user, "pending")
 
-    it "raises not_authorized when target user only has a pending invitation" do
-      pending_membership = create(:organization_membership, user_id: user2.id, organization_id: org_id,
-                                                            type_of_user: "pending")
-      sign_in org_admin
-      expect { post "/users/add_org_admin", params: { user_id: user2.id, organization_id: org_id } }
-        .to raise_error Pundit::NotAuthorizedError
+      expect { post "/users/add_org_admin", params: membership_params }.to raise_error Pundit::NotAuthorizedError
       expect(pending_membership.reload.type_of_user).to eq("pending")
     end
   end
 
   context "when removing an org admin" do
-    let(:org_admin) { create(:user, :org_admin) }
-    let(:org_id) { org_admin.organizations.first.id }
-    let(:second_org_admin) { create(:user, :org_admin) }
+    it "revokes admin access and demotes the existing membership", :aggregate_failures do
+      add_membership(user, "admin")
+      membership = add_membership(other_user, "admin")
 
-    before do
-      second_org_admin.organization_memberships.update_all(organization_id: org_id)
-      sign_in org_admin
+      post "/users/remove_org_admin", params: membership_params
+
+      expect(other_user.org_admin?(organization.id)).to be false
+      expect(membership.reload.type_of_user).to eq("member")
     end
 
-    it "removes org admin" do
-      post "/users/remove_org_admin", params: { user_id: second_org_admin.id, organization_id: org_id }
-      expect(second_org_admin.org_admin?(org_id)).to be false
-    end
+    it "denies a regular member trying to demote an admin", :aggregate_failures do
+      add_membership(user, "member")
+      membership = add_membership(other_user, "admin")
 
-    it "updates the correct org_membership association to a member level" do
-      org_membership = second_org_admin.organization_memberships.first
-      post "/users/remove_org_admin", params: { user_id: second_org_admin.id, organization_id: org_id }
-      expect(org_membership.reload.type_of_user).to eq "member"
-    end
-
-    it "remove_org_admin raises if user not org_admin" do
-      org_admin.organization_memberships.update_all(type_of_user: "member")
-      expect { post "/users/remove_org_admin", params: { user_id: second_org_admin.id, organization_id: org_id } }
-        .to raise_error Pundit::NotAuthorizedError
+      expect { post "/users/remove_org_admin", params: membership_params }.to raise_error Pundit::NotAuthorizedError
+      expect(membership.reload.type_of_user).to eq("admin")
     end
   end
 
   context "when deleting an organization" do
-    let(:org_admin) { create(:user, :org_admin) }
-    let(:org_member) { create(:user, :org_member) }
-    let(:user) { create(:user) }
-
     context "when signed in as org_admin" do
-      let(:org) { org_admin.organizations.first }
-      let(:org_id) { org_admin.organizations.first.id }
+      before { add_membership(user, "admin") }
 
-      before do
-        sign_in org_admin
-      end
-
-      it "deletes the organization" do
-        sidekiq_assert_enqueued_with(job: Organizations::DeleteWorker, args: [org_id, org_admin.id, true]) do
-          delete organization_path(org_id)
+      it "schedules deletion and redirects to settings with a notice", :aggregate_failures do
+        sidekiq_assert_enqueued_with(job: Organizations::DeleteWorker, args: [organization.id, user.id, true]) do
+          delete organization_path(organization.id)
         end
+
+        notice_text = "Your organization: \"#{organization.name}\" deletion is scheduled. " \
+                      "You'll be notified when it's deleted."
+        expect(flash[:settings_notice]).to include(notice_text)
+        expect(response).to redirect_to(user_settings_path(:organization))
       end
 
       it "does not delete the organization if the organization has an article associated to it" do
-        create(:article, user: org_admin, organization_id: org_id)
+        create(:article, user: user, organization: organization)
         sidekiq_assert_not_enqueued_with(job: Organizations::DeleteWorker) do
-          delete organization_path(org_id)
+          delete organization_path(organization.id)
         end
       end
 
       it "does not delete the organization if the organization has more than one member" do
-        create(:organization_membership, user: user, organization_id: org_id, type_of_user: "member")
+        add_membership(other_user, "member")
         sidekiq_assert_not_enqueued_with(job: Organizations::DeleteWorker) do
-          delete organization_path(org_id)
+          delete organization_path(organization.id)
         end
       end
 
       it "does not delete the organization if the organization has credits" do
-        Credit.add_to(org, 1)
+        Credit.add_to(organization, 1)
         sidekiq_assert_not_enqueued_with(job: Organizations::DeleteWorker) do
-          delete organization_path(org_id)
+          delete organization_path(organization.id)
         end
-      end
-
-      it "has the correct flash after deleting an org" do
-        delete organization_path(org_id)
-        notice_text = "Your organization: \"#{org.name}\" deletion is scheduled. You'll be notified when it's deleted."
-        expect(flash[:settings_notice]).to include(notice_text)
-      end
-
-      it "redirects after scheduling deleting an org" do
-        delete organization_path(org_id)
-        expect(response).to redirect_to(user_settings_path(:organization))
       end
     end
 
-    it "does not delete the organization if the user is only an org member" do
-      org_id = org_member.organizations.first.id
-      sign_in org_member
+    it "refuses deletion by a member and redirects to settings with an error", :aggregate_failures do
+      add_membership(user, "member")
       sidekiq_assert_not_enqueued_with(job: Organizations::DeleteWorker) do
-        delete organization_path(org_id)
+        delete organization_path(organization.id)
       end
+
+      expect(flash[:error]).to include("Your organization was not deleted")
+      expect(response).to redirect_to(user_settings_path(:organization))
     end
 
     it "does not delete the organization if the user is not a part of the org" do
-      org = create(:organization)
-      sign_in user
       sidekiq_assert_not_enqueued_with(job: Organizations::DeleteWorker) do
-        delete organization_path(org.id)
+        delete organization_path(organization.id)
       end
-    end
-
-    it "redirects correctly when not scheduling" do
-      org_id = org_member.organizations.first.id
-      sign_in org_member
-      delete organization_path(org_id)
-      expect(flash[:error]).to include("Your organization was not deleted")
-      expect(response).to redirect_to(user_settings_path(:organization))
     end
   end
 end

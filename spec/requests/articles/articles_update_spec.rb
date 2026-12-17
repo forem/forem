@@ -334,6 +334,19 @@ RSpec.describe "ArticlesUpdate" do
       put "/articles/#{article.id}", params: { article: attributes.merge(timezone: "Europe/Moscow") }
       expect(article.reload.published_at).to eq(published_at)
     end
+
+    it "keeps the scheduled time when saved again from a legacy timezone name" do
+      scheduled_at = 3.days.from_now.beginning_of_minute
+      article.update_column(:published_at, scheduled_at)
+      # the editor shows the scheduled time in the browser's zone and sends it back unchanged
+      local = scheduled_at.in_time_zone("Asia/Kolkata")
+      put "/articles/#{article.id}", params: {
+        article: attributes.merge(published: true, timezone: "Asia/Calcutta",
+                                  published_at_date: local.strftime("%Y-%m-%d"),
+                                  published_at_time: local.strftime("%H:%M"))
+      }
+      expect(article.reload.published_at).to eq(scheduled_at)
+    end
   end
 
   context "when setting published_at in editor v1" do

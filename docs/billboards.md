@@ -94,7 +94,7 @@ flowchart LR
 
 ## 3. Placement Areas & Placement Config
 
-### All 24 Allowed Placement Areas
+### All 25 Allowed Placement Areas
 
 | Group | Placement Areas (`placement_area`) | Notes |
 | --- | --- | --- |
@@ -105,6 +105,7 @@ flowchart LR
 | **Fixed-Bottom Popovers** | `post_fixed_bottom`, `page_fixed_bottom` | Slide-up bottom drawer; supports `special_behavior: "persistent"` with `minimized_body_markdown`. `post_fixed_bottom` is automatically suppressed in embedded IDE/mobile webviews and `?context=digest`. |
 | **Post Body Bottom** | `post_body_bottom`, `post_body_bottom_secondary` | Below article body; automatically shows a **Read More** fold if `processed_html_final.size > 750` (excluding surveys). |
 | **Post Sidebar** | `post_sidebar`, `post_sidebar_secondary` | Primary & secondary slots are randomized per page load via `.js-bb-shuffle-group`. |
+| **Post Sidebar (Related)** | `post_sidebar_related` | Under the author card, loaded from `/related_card/:article_id` (`RelatedCardsController`), never from the general rotation. Shows a card for an organization the post references (`ArticleOrganizationReference`) or an upcoming Event sharing a tag with it, picked by `Billboards::RelatedCardSelector`. A billboard made here for a matching organization or Event wins (paid first); it must show to everyone, so `display_to`, audience segments, roles, geolocation, cookie requirements, browser context, pages, survey exclusions and tags make it ineligible. The response is edge-cached per article for 10 minutes. Rendered only while the `post_sidebar_related` feature flag is on. |
 | **Post Comments** | `post_comments`, `post_comments_secondary`, `post_comments_mid` | Below or midway through comments. |
 | **Digest Emails** | `digest_first`, `digest_second` | Rendered inside `digest_mailer/digest_email.html.erb` (plain email HTML; no Shadow DOM). |
 | **External Embed** | `external_feed` | Bare HTML for third-party sites in `BILLBOARD_EMBED_ORIGINS` (`Access-Control-Allow-Origin: *`, `data-context-type="embed"`, never wrapped in Shadow DOM). |

@@ -92,6 +92,12 @@ en:
       deleted: Email has been deleted!
       updated: Email has been updated!
       wrong: Something went wrong with deleting the Email.
+    events_controller:
+      created: Event created successfully.
+      updated: Event updated successfully.
+      destroyed: Event destroyed successfully.
+      broadcast_ended: Broadcast manually ended. Billboards are being deactivated locally.
+      broadcast_end_failed: Failed to end broadcast.
     user_queries_controller:
       created: User query was successfully created.
       updated: User query was successfully updated.

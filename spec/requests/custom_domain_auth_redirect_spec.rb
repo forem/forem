@@ -209,23 +209,45 @@ RSpec.describe "Custom Domain Iframe Auth Redirect", type: :request do
     end
   end
 
-  describe "CORS and CSP for custom organization domains" do
-    it "allows custom organization domain in CORS headers for AuthPassController" do
-      token = JWT.encode({ user_id: user.id, exp: 5.minutes.from_now.to_i }, Rails.application.secret_key_base)
+  describe "CORS, CSP, and token isolation for custom organization domains" do
+    it "does not allow custom organization domain in CORS headers or token_login" do
+      token = Authentication::AuthToken.encode_auth_pass(user, target_origin: "http://forem.com")
 
-      post "/auth_pass/token_login",
+      post "http://forem.com/auth_pass/token_login",
            params: { token: token }.to_json,
            headers: { "Origin" => "https://blog.mlh.com", "Content-Type" => "application/json" }
 
-      expect(response.headers["Access-Control-Allow-Origin"]).to eq("https://blog.mlh.com")
-      expect(response.headers["Access-Control-Allow-Credentials"]).to eq("true")
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.headers["Access-Control-Allow-Origin"]).to be_nil
+      expect(response.headers["Access-Control-Allow-Credentials"]).to be_nil
+      expect(response.cookies["remember_user_token"]).to be_nil
     end
 
-    it "sets dynamic per-request CSP frame-ancestors for valid custom domain on iframe endpoint" do
-      get "http://forem.com/auth_pass/iframe?passed_domain=https://blog.mlh.com"
+    it "rejects token_login requests sent directly to a custom organization domain host" do
+      token = Authentication::AuthToken.encode_auth_pass(user, target_origin: "http://blog.mlh.com")
+
+      post "http://blog.mlh.com/auth_pass/token_login",
+           params: { token: token }.to_json,
+           headers: { "Origin" => "http://blog.mlh.com", "Content-Type" => "application/json" }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.cookies["remember_user_token"]).to be_nil
+    end
+
+    it "sets dynamic per-request CSP frame-ancestors and emits only authenticated status without tokens" do
+      sign_in user
+
+      get "http://forem.com/auth_pass/iframe?passed_domain=https://blog.mlh.com",
+          headers: { "Origin" => "https://blog.mlh.com", "User-Agent" => "ForemWebView/1" }
 
       expect(response).to have_http_status(:ok)
       expect(response.headers["Content-Security-Policy"]).to eq("frame-ancestors 'self' https://blog.mlh.com")
+      expect(response.headers["Access-Control-Allow-Origin"]).to be_nil
+      expect(response.headers["Access-Control-Allow-Credentials"]).to be_nil
+      expect(response.body).to include("authenticated: true")
+      expect(response.body).to include('window.parent.postMessage(data, "https://blog.mlh.com")')
+      expect(response.body).not_to include("token:")
+      expect(response.body).not_to include("mobileToken:")
     end
 
     it "does not include unauthorized origin in dynamic CSP on iframe endpoint" do
