@@ -1,0 +1,12 @@
+---
+pt:
+  views:
+    related_cards:
+      organization:
+        label: Organização relacionada
+        latest_from: Últimas de %{name}
+        open_source_project: Projeto de código aberto
+        posts:
+          one: "%{count} publicação"
+          other: "%{count} publicações"
+        view_page: Ver página

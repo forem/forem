@@ -1,0 +1,6 @@
+<% cache card.cache_key, expires_in: Organizations::RelatedCard::CACHE_EXPIRY do %>
+  <%= render layout: "related_cards/frame",
+             locals: { label: t("views.related_cards.organization.label"), promoted: card.featured? } do %>
+    <%= render "organizations/related_card", card: card %>
+  <% end %>
+<% end %>
