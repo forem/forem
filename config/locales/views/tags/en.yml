@@ -10,11 +10,23 @@ en:
       heading:
         default: Tags
         search_results: Search results for %{q}
+      empty: No tags are available yet.
       search:
         aria_labels:
           search_input: Tag search term
           submit: Search tags
+        clear: Clear search
+        no_results: 'No tags match "%{q}".'
         placeholder: Search for tag
+        results_count:
+          one: 1 matching tag
+          other: "%{count} matching tags"
+        results_count_overflow: "%{count}+ matching tags"
+      sort:
+        alphabetical: A–Z
+        aria_label: Sort tags
+        popular: Most posts
+        trending: Trending
       edit:
         meta:
           title: Edit %{tag}
