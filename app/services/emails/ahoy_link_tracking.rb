@@ -53,8 +53,14 @@ module Emails
     ALLOWED_EXTERNAL_URL_OPTION_KEYS = [:host, :protocol, :port, "host", "protocol", "port"].freeze
     ALLOWED_HTTP_SCHEMES = %w[http https].freeze
 
+    def signing_secret_token
+      token = AhoyEmail.secret_token
+      token = token.first if token.is_a?(Array)
+      token if token.is_a?(String) && token.present?
+    end
+
     def native_signing_available?
-      return false if AhoyEmail.secret_token.blank?
+      return false unless signing_secret_token
 
       loc = AhoyEmail::Utils.method(:signature).source_location
       loc.is_a?(Array) && loc[0].to_s.end_with?("/ahoy_email/utils.rb")
@@ -110,8 +116,9 @@ module Emails
     end
 
     def signature(href, token:, campaign:)
-      if native_signing_available?
-        native = ForemNative.ahoy_signature(AhoyEmail.secret_token, token.to_s, campaign.to_s, href.to_s)
+      secret = signing_secret_token
+      if secret && native_signing_available?
+        native = ForemNative.ahoy_signature(secret, token.to_s, campaign.to_s, href.to_s)
         return native if native
       end
 
@@ -128,9 +135,10 @@ module Emails
     # and the controller verifies the signature against that twice-decoded
     # value.
     def internal_url(uri, href, token:, campaign:)
-      if native_signing_available? && href.instance_of?(String) && uri&.host.present?
+      secret = signing_secret_token
+      if secret && native_signing_available? && href.instance_of?(String) && uri&.host.present?
         native = ForemNative.ahoy_decorate_url(
-          href, uri.host, token.to_s, campaign&.to_s, AhoyEmail.secret_token, nil
+          href, uri.host, token.to_s, campaign&.to_s, secret, nil
         )
         return native if native.is_a?(String)
       end
@@ -164,9 +172,10 @@ module Emails
     # protocol + APP_DOMAIN, e.g. "https://dev.to"; ActionDispatch normalizes a
     # host carrying its own scheme, so this still builds a well-formed URL.
     def external_url(href, token:, campaign:, url_options: {})
-      if native_signing_available? && href.instance_of?(String) && (base = external_base_url(url_options))
+      secret = signing_secret_token
+      if secret && native_signing_available? && href.instance_of?(String) && (base = external_base_url(url_options))
         native = ForemNative.ahoy_decorate_url(
-          href, "", token.to_s, campaign&.to_s, AhoyEmail.secret_token, base
+          href, "", token.to_s, campaign&.to_s, secret, base
         )
         return native if native.is_a?(String)
       end
