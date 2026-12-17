@@ -6,8 +6,9 @@ module Billboards
   #
   # An admin-made billboard in the post_sidebar_related placement area for a matching
   # organization or Event wins, paid (external) ones first. Otherwise the slot shows a card
-  # rendered from a referenced organization (Organizations::RelatedCard), featured (Pro)
-  # organizations first. Ties are broken at random.
+  # rendered from the record: a featured (Pro) organization's card, then an Event's card
+  # (Events::RelatedCard), then a standard organization's card (Organizations::RelatedCard).
+  # Ties are broken at random.
   #
   # The answer is shared by every viewer of the article, so a billboard is only eligible when it
   # shows to everyone: no display_to restriction, audience segment, roles, geolocation, cookie
@@ -30,12 +31,12 @@ module Billboards
       @now = now
     end
 
-    # @return [Billboard, Organizations::RelatedCard, nil]
+    # @return [Billboard, Organizations::RelatedCard, Events::RelatedCard, nil]
     def call
       return unless @article && self.class.enabled?
       return if @article.billboard_location_hidden?(Billboard::RELATED_PLACEMENT)
 
-      billboard || organization_card
+      billboard || featured_organization_card || event_card || standard_organization_card
     end
 
     private
@@ -61,13 +62,27 @@ module Billboards
       scope.order(RANK_SQL, Arel.sql("RANDOM()")).first
     end
 
-    def organization_card
-      return if organization_ids.empty?
+    def organization_cards
+      @organization_cards ||= Organization.where(id: organization_ids).map do |organization|
+        Organizations::RelatedCard.new(organization)
+      end
+    end
 
-      cards = Organization.where(id: organization_ids).map { |org| Organizations::RelatedCard.new(org) }
-      cards.reject!(&:featured?) unless @article.permit_adjacent_sponsors?
-      featured, standard = cards.partition(&:featured?)
-      featured.sample || standard.sample
+    def featured_organization_card
+      return unless @article.permit_adjacent_sponsors?
+
+      organization_cards.select(&:featured?).sample
+    end
+
+    def standard_organization_card
+      organization_cards.reject(&:featured?).sample
+    end
+
+    def event_card
+      return if event_ids.empty?
+
+      event = Event.find_by(id: event_ids.sample)
+      Events::RelatedCard.new(event) if event
     end
 
     def referenced_organization_ids

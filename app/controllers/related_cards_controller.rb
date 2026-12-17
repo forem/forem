@@ -78,6 +78,8 @@ class RelatedCardsController < ApplicationController
       render "billboards/show", layout: false
     when Organizations::RelatedCard
       render partial: "related_cards/organization", locals: { card: card }
+    when Events::RelatedCard
+      render partial: "related_cards/event", locals: { card: card }
     else
       render plain: ""
     end
