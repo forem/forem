@@ -31,6 +31,16 @@ RSpec.describe "/admin/content_manager/organizations related cards" do
     expect(flash[:danger]).to be_present
   end
 
+  it "rejects a bare hash but still accepts a deliberate clear", :aggregate_failures do
+    organization.update!(related_tag_names: ["tracing"])
+    patch update_related_cards_admin_organization_path(organization), params: { related_tag_names: "#" }
+    expect(flash[:danger]).to be_present
+    expect(organization.reload.related_tag_names).to eq(["tracing"])
+
+    patch update_related_cards_admin_organization_path(organization), params: { related_tag_names: "" }
+    expect(organization.reload.related_tag_names).to be_empty
+  end
+
   it "hides and shows the organization's related cards without touching its tags", :aggregate_failures do
     organization.update!(related_tag_names: ["tracing"])
 

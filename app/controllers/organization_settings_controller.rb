@@ -104,7 +104,7 @@ class OrganizationSettingsController < ApplicationController
       permitted.delete(:related_tag_names_shown)
     end
 
-    result = permitted.to_h
+    result = related_tag_params(permitted.to_h)
     result.transform_values! do |value|
       value.instance_of?(String) ? ActionController::Base.helpers.strip_tags(value) : value
     end
@@ -113,7 +113,7 @@ class OrganizationSettingsController < ApplicationController
       result["social_links"] = clean_link_fields(result["social_links"]).compact_blank
     end
     result["header_cta"] = clean_header_cta(result["header_cta"]) if result["header_cta"].present?
-    related_tag_params(result)
+    result
   end
 
   # The form also sends the tags it showed. When the field is untouched, the tags are left alone,
@@ -122,8 +122,8 @@ class OrganizationSettingsController < ApplicationController
     shown = result.delete("related_tag_names_shown")
     return result unless result.key?("related_tag_names")
 
-    names = result["related_tag_names"].to_s.split(/[\s,]+/)
-    if shown && names == shown.to_s.split(/[\s,]+/)
+    names = Organization.parse_related_tag_names(result["related_tag_names"])
+    if shown && names == Organization.parse_related_tag_names(shown)
       result.delete("related_tag_names")
     else
       result["related_tag_names"] = names

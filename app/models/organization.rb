@@ -127,11 +127,12 @@ class Organization < ApplicationRecord
   alias_attribute :old_old_username, :old_old_slug
   alias_attribute :website_url, :url
 
-  # Rewrites a tag that just became an alias to its preferred name in every organization's related
-  # tags, the way Tags::AliasRetagWorker retags posts. Each row is locked and reread, so a
-  # concurrent edit is kept, and saved without validation so an unrelated invalid field can't
-  # strand the old name.
-  # Follows alias chains (ror -> rails -> ruby) the way posts' tag lists do, a few hops at most.
+  def self.parse_related_tag_names(value)
+    return [] if value.to_s.blank?
+
+    value.to_s.tr(",", " ").split.presence || [value]
+  end
+
   def self.preferred_tag_names(names)
     PREFERRED_TAG_MAX_HOPS.times do
       resolved = Tag.find_preferred_aliases_for(names)
@@ -142,6 +143,10 @@ class Organization < ApplicationRecord
     names
   end
 
+  # Rewrites a tag that just became an alias to its preferred name in every organization's related
+  # tags, the way Tags::AliasRetagWorker retags posts. Each row is locked and reread, so a
+  # concurrent edit is kept, and saved without validation so an unrelated invalid field can't
+  # strand the old name.
   def self.replace_related_tag(name, preferred_name)
     where("related_tag_names && ARRAY[?]::varchar[]", [name]).find_each do |organization|
       organization.with_lock do
@@ -280,7 +285,9 @@ class Organization < ApplicationRecord
   def normalize_related_tag_names
     return unless related_tag_names_changed?
 
-    names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }.compact_blank
+    names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }
+    return if names.any?(&:empty?)
+
     self.related_tag_names = self.class.preferred_tag_names(names).uniq
   end
 

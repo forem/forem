@@ -35,6 +35,18 @@ RSpec.describe "Organization related tags in settings" do
     expect(response.body).to include("can have at most 3 tags")
   end
 
+  it "keeps saved tags when a submitted tag has no valid name", :aggregate_failures do
+    make_pro
+    organization.update!(related_tag_names: ["tracing"])
+
+    ["#", "<bad>", "ruby, #", ",,,"].each do |input|
+      save_tags(input)
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML(response.body).at_css("#organization_related_tag_names")["value"]).to eq(input)
+      expect(organization.reload.related_tag_names).to eq(["tracing"])
+    end
+  end
+
   it "keeps a longer list a site admin set while the organization edits other fields" do
     make_pro
     organization.update!(related_tag_names: %w[one two three four five])
@@ -98,5 +110,10 @@ RSpec.describe "Organization related tags in settings" do
     save_tags("ror")
 
     expect(organization.reload.related_tag_names).to eq(["ruby"])
+
+    FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
+    article = create(:article, tags: "ror").reload
+    expect(Billboards::RelatedCardSelector.call(article: article.decorate))
+      .to have_attributes(organization: organization)
   end
 end
