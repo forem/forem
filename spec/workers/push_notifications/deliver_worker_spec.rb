@@ -21,35 +21,35 @@ RSpec.describe PushNotifications::DeliverWorker, type: :worker do
     end
 
     it "serializes concurrent perform calls with PUSH_MUTEX so Rpush.push never overlaps" do
-      active_count = 0
-      max_concurrent = 0
-      state_mutex = Mutex.new
-      entered = Queue.new
+      mutex = described_class::PUSH_MUTEX
+      threads = []
+      events = Queue.new
       release = Queue.new
 
-      allow(Rpush).to receive(:push) do
-        state_mutex.synchronize do
-          active_count += 1
-          max_concurrent = [max_concurrent, active_count].max
-        end
-        entered << true
-        release.pop
-      ensure
-        state_mutex.synchronize { active_count -= 1 }
+      # Observe the second worker reaching the busy mutex without replacing the lock.
+      allow(mutex).to receive(:synchronize).and_wrap_original do |synchronize, &block|
+        events << :contended if mutex.locked?
+        synchronize.call(&block)
       end
 
-      t1 = Thread.new { described_class.new.perform }
-      entered.pop
-      t2 = Thread.new { described_class.new.perform }
-      # Give t2 a moment to block on PUSH_MUTEX while t1 holds it
-      sleep 0.02
-      release << true
-      entered.pop
-      release << true
-      [t1, t2].each(&:join)
+      allow(Rpush).to receive(:push) do
+        events << (mutex.owned? ? :entered : :unlocked)
+        release.pop
+        events << :leaving
+      end
 
-      expect(max_concurrent).to eq(1)
+      threads << Thread.new { described_class.new.perform }
+      expect(events.pop(timeout: 5)).to eq(:entered)
+      threads << Thread.new { described_class.new.perform }
+      expect(events.pop(timeout: 5)).to eq(:contended)
+
+      release.close
+      expect(Array.new(3) { events.pop(timeout: 5) }).to eq(%i[leaving entered leaving])
+      threads.each { |thread| expect(thread.join(5)).to eq(thread) }
       expect(Rpush).to have_received(:push).twice
+    ensure
+      release.close
+      threads.each { |thread| thread.kill.join if thread.alive? }
     end
 
     it "configures until_and_while_executing lock with client :log and server :reschedule conflict handling" do
