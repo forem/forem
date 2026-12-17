@@ -7,6 +7,7 @@ import {
 } from '../dateHelpers';
 import { Options } from './Options';
 import { AiDisclosureModal } from './AiDisclosureModal';
+import { WritingStats } from './WritingStats';
 import { ButtonNew as Button } from '@crayons';
 import { locale } from '@utilities/locale';
 import RobotIcon from '@images/robot.svg';
@@ -199,6 +200,8 @@ export const EditorActions = ({
           </Button>
         )}
       </div>
+
+      <WritingStats markdown={passedData.bodyMarkdown} />
     </div>
   );
 };

@@ -77,6 +77,12 @@ pt:
     article_form_co_author_invitation_accepted: Aceito
     article_form_co_author_invitation_edit: Editar %{name}
     article_form_co_author_invitation_remove: Remover %{name}
+    article_form_word_count:
+      one: "%{words} palavra"
+      other: "%{words} palavras"
+    article_form_reading_time:
+      one: "%{count} min de leitura"
+      other: "%{count} min de leitura"
     comments_preview: Visualizar
     comments_continue_editing: Continuar editando
     survey_enter_response: Digite sua resposta aqui...

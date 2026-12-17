@@ -77,6 +77,12 @@ en:
     article_form_co_author_invitation_accepted: Accepted
     article_form_co_author_invitation_edit: Edit %{name}
     article_form_co_author_invitation_remove: Remove %{name}
+    article_form_word_count:
+      one: "%{words} word"
+      other: "%{words} words"
+    article_form_reading_time:
+      one: "%{count} min read"
+      other: "%{count} min read"
     comments_preview: Preview
     comments_continue_editing: Continue editing
     survey_enter_response: Enter your response here...
