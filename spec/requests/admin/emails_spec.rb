@@ -18,6 +18,26 @@ RSpec.describe "/admin/emails" do
       get admin_emails_path
       expect(response.body).to include("First Email", "Second Email")
     end
+
+    it "preloads event, user_query, and audience_segment with trimmed columns" do
+      event = create(:event, title: "Launch Event")
+      user_query = create(:user_query, name: "Active Devs", created_by: admin_user)
+      create(:email, subject: "Event Mail", event: event)
+      create(:email, subject: "Query Mail", user_query: user_query)
+      create(:segmented_user, audience_segment: audience_segment, user: admin_user)
+      create(:email, subject: "Segment Mail", audience_segment: audience_segment)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get admin_emails_path
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Event: Launch Event", "Active Devs")
+      expect(queries.none? { |sql| sql.include?('"events".*') }).to be(true)
+      expect(queries.none? { |sql| sql.include?('"user_queries".*') }).to be(true)
+    end
   end
 
   describe "GET /admin/emails/new" do
@@ -56,6 +76,71 @@ RSpec.describe "/admin/emails" do
       doc = Nokogiri::HTML(response.body)
       option = doc.at_css("select#audience_segment_select option[value='#{auto_segment.id}']")
       expect(option&.text).to include(auto_segment.display_name)
+    end
+
+    it "offers reviewed manual audiences but not drafts, including by direct link" do
+      draft = create(:audience_segment, review_state: :draft)
+      approved = create(:audience_segment, review_state: :draft)
+      approved.segmented_users.create!(user: admin_user)
+      approved.approve!(review_token: approved.reload.review_token)
+
+      get new_admin_email_path
+      options = Nokogiri::HTML(response.body).css("#audience_segment_select option").pluck("value")
+      expect(options).to include(approved.id.to_s)
+      expect(options).not_to include(draft.id.to_s)
+
+      get new_admin_email_path(audience_segment_id: draft.id)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).not_to include("audience_segment_select")
+    end
+
+    it "does not open or submit a broadcast form for a deleted audience draft" do
+      deleted_id = create(:audience_segment, review_state: :draft).destroy!.id
+
+      get new_admin_email_path(audience_segment_id: deleted_id)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).not_to include("audience_segment_select")
+
+      expect do
+        post admin_emails_path, params: { email: { subject: "Audience", body: "Body", status: "active",
+                                                   audience_segment_id: deleted_id } }
+      end.not_to change(Email, :count)
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "rejects negative, malformed, and out-of-range audience_segment_id values", :aggregate_failures do
+      ["-1", "invalid", "0", (2**63).to_s].each do |invalid_id|
+        get new_admin_email_path(audience_segment_id: invalid_id)
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).not_to include("audience_segment_select")
+      end
+    end
+
+    it "uses cached system segment counts and trimmed event/user_query columns" do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      auto_segment = create(:audience_segment, type_of: :trusted, name: nil)
+      auto_segment.segmented_users.create!(user: admin_user)
+      create(:event, title: "Summit Event")
+      create(:user_query, name: "Power Users", created_by: admin_user)
+
+      # Warm the system segment counts cache
+      get new_admin_email_path
+      expect(response).to have_http_status(:ok)
+      expect(memory_store.read(AudienceSegment::SYSTEM_USER_COUNTS_CACHE_KEY)).to include(auto_segment.id => 1)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get new_admin_email_path
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("#{auto_segment.display_name} (1 user)")
+      expect(queries.none? { |sql| sql.include?('"events".*') }).to be(true)
+      expect(queries.none? { |sql| sql.include?('"user_queries".*') }).to be(true)
+      expect(queries.none? { |sql| sql.include?("segmented_users") && sql.include?("GROUP BY") }).to be(true)
     end
   end
 
@@ -112,6 +197,17 @@ RSpec.describe "/admin/emails" do
     end
 
     context "with invalid parameters" do
+      it "does not create a broadcast when given a draft audience" do
+        draft = create(:audience_segment, review_state: :draft)
+        draft.segmented_users.create!(user: admin_user)
+
+        expect do
+          post admin_emails_path, params: { email: { subject: "Draft", body: "Body", status: "active",
+                                                     audience_segment_id: draft.id } }
+        end.not_to change(Email, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+
       it "does not create a new email and re-renders the new template" do
         invalid_attributes = {
           email: {
@@ -203,6 +299,27 @@ RSpec.describe "/admin/emails" do
       email = create(:email, audience_segment: auto_segment)
       get admin_email_path(email)
       expect(response.body).to include(auto_segment.display_name)
+    end
+
+    it "reuses cached system segment user counts when showing an email targeting a system segment" do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      auto_segment = create(:audience_segment, type_of: :trusted, name: nil)
+      email = create(:email, audience_segment: auto_segment)
+
+      # Warm the cache
+      get admin_email_path(email)
+      expect(response).to have_http_status(:ok)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("segmented_users") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get admin_email_path(email)
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(queries).to be_empty
     end
   end
 

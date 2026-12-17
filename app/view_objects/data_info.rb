@@ -25,12 +25,16 @@ module DataInfo
   #   > DataInfo.to_json(object: User.first, name: "Duane \"The Rock\" Johnson", id: 1, style: "full")
   #   => "{\"user_id\":1,\"className\":\"User\",\"style\":\"full\",\"name\":\"Duane \\\"The Rock\\\" Johnson\"}"
   def self.to_json(object:, id: object.id, class_name: object.class_name, name: object.name, **kwargs)
-    kwargs.merge(
+    payload = kwargs.merge(
       {
         id: id,
         className: class_name,
         name: name
       },
-    ).to_json
+    )
+    ForemNative.encode_json(
+      payload,
+      escape_html_entities: ActiveSupport::JSON::Encoding.escape_html_entities_in_json,
+    ) || payload.to_json
   end
 end

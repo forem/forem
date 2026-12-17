@@ -1,4 +1,8 @@
 class OrganizationPolicy < ApplicationPolicy
+  def article_analytics?
+    part_of_org? && FeatureFlag.enabled?(:org_article_analytics, FeatureFlag::Actor[record])
+  end
+
   def create?
     !user.spam_or_suspended?
   end
@@ -9,6 +13,10 @@ class OrganizationPolicy < ApplicationPolicy
 
   def destroy?
     user.super_admin? || (user.org_admin?(record) && record.destroyable?)
+  end
+
+  def admin_delete?
+    user.super_admin?
   end
 
   def leave_org?
@@ -31,5 +39,16 @@ class OrganizationPolicy < ApplicationPolicy
 
   # The analytics? policy method is also on the UserPolicy.  This exists specifically to allow for
   # "duck-typing" on the tests.
-  alias analytics? part_of_org?
+  def analytics?
+    user.super_admin? || part_of_org?
+  end
+
+  def article_reactions?
+    (user.super_admin? || admin_of_org?) &&
+      FeatureFlag.enabled?(:org_article_reactions, FeatureFlag::Actor[record])
+  end
+
+  def related_articles?
+    part_of_org? && FeatureFlag.enabled?(:org_related_articles, FeatureFlag::Actor[record])
+  end
 end

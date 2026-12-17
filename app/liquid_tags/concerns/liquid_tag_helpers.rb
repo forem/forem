@@ -38,11 +38,23 @@ module LiquidTagHelpers
     renderer = Redcarpet::Render::HTMLRouge.new(hard_wrap: true, filter_html: false)
     parsed_content = Redcarpet::Markdown.new(renderer, Constants::Redcarpet::CONFIG).render(markdown)
 
+    sanitized = ForemNative.sanitize_html_allowlist(parsed_content, allowed_tags, allowed_attributes)
+    return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
     ActionController::Base.helpers.sanitize(
       parsed_content,
       tags: allowed_tags,
       attributes: allowed_attributes,
     )
+  end
+
+  def sanitize_block_content(html)
+    return if html.nil?
+
+    sanitized = ForemNative.sanitize_embed_friendly_markdown(html.to_s)
+    return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
+    ActionController::Base.helpers.sanitize(html, scrubber: DetailsTag::EmbedFriendlyScrubber.new)
   end
 
   def validate_url!(url, option_name = "url", allow_blank: true)

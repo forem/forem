@@ -92,6 +92,17 @@ fr:
         heading: "%{series} Series' Articles"
         back: Back to %{user}'s Series
         empty: This series doesn't have any articles
+        parts_count:
+          one: "%{count} partie"
+          other: "%{count} parties"
+        total_reading_time:
+          one: "%{count} min de lecture au total"
+          other: "%{count} min de lecture au total"
+        start_reading: Commencer la lecture
+        sort:
+          aria_label: Trier les articles de la série
+          oldest: Plus anciens d'abord
+          newest: Plus récents d'abord
     stats:
       meta:
         title: Stats for Your Article
@@ -112,8 +123,16 @@ fr:
         views: Views
       reactions_history: "Historique des réactions"
       by: par
+      gem: Pépite
       top_contributors:
         heading: Meilleurs participants
+      status:
+        unpublished: Dépublié
+      unpublished_description: "Cet article est actuellement dépublié. Affichage de l'activité historique lorsqu'il était en ligne."
+      never_published:
+        draft_heading: "Cet article n'a jamais été publié"
+        scheduled_heading: "Cet article n'a pas encore été publié"
+        description: "Les statistiques apparaîtront ici une fois cet article mis en ligne."
     sticky:
       joined: Rejoint
       default_cta: Learn more

@@ -6,7 +6,9 @@ class ArticlePolicy < ApplicationPolicy
   end
 
   def self.is_root_subforem?
-    RequestStore.store[:subforem_id].present? && RequestStore.store[:subforem_id] == RequestStore.store[:root_subforem_id]
+    !Subforem.disabled_by_env? &&
+      RequestStore.store[:subforem_id].present? &&
+      RequestStore.store[:subforem_id] == RequestStore.store[:root_subforem_id]
   end
 
   # @param query [Symbol]
@@ -73,6 +75,17 @@ class ArticlePolicy < ApplicationPolicy
     update? && record.published? && !record.scheduled?
   end
 
+  def manage_site_notice?
+    user.present? && user.any_admin? && !user.spam_or_suspended? &&
+      record.published? && record.published_at? && !record.scheduled?
+  end
+
+  def manage_organization_notice?
+    return false unless record.organization_id? && record.published? && record.published_at? && !record.scheduled?
+
+    user.present? && !user.spam_or_suspended? && user_org_admin?
+  end
+
   def stats?
     require_user!
     user_author? || user_super_admin? || user_org_admin?
@@ -92,6 +105,16 @@ class ArticlePolicy < ApplicationPolicy
     return false unless @record.published?
 
     elevated_user?
+  end
+
+  def admin_mark_as_spam?
+    require_user!
+    elevated_user? && !@record.marked_as_spam?
+  end
+
+  def admin_unmark_as_spam?
+    require_user!
+    elevated_user? && @record.marked_as_spam?
   end
 
   def allow_tag_adjustment?

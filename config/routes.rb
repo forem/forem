@@ -33,6 +33,7 @@ Rails.application.routes.draw do
     post "email_clicks", to: "email_clicks#create"
   end
 
+  get "/up", to: "rails/health#show", as: :rails_health_check
   get "/r/mobile", to: "deep_links#mobile"
   get "/.well-known/apple-app-site-association", to: "deep_links#aasa"
   get "/a/:code", to: "articles#short_link", as: :article_short, constraints: { code: /[0-9a-pA-P]+/ }
@@ -83,6 +84,8 @@ Rails.application.routes.draw do
 
         get "/users/search", to: "users#search"
 
+        resources :related_articles, only: :index
+
         post "/reactions", to: "reactions#create"
         post "/reactions/toggle", to: "reactions#toggle"
 
@@ -98,7 +101,10 @@ Rails.application.routes.draw do
           put "unpublish", on: :member
         end
 
+        resources :billboard_campaigns, only: %i[index show create update]
+
         resources :segments, controller: "audience_segments", only: %i[index show create destroy] do
+          put "approve", on: :member
           get "users", on: :member
           put "add_users", on: :member
           put "remove_users", on: :member
@@ -124,13 +130,18 @@ Rails.application.routes.draw do
           end
         end
 
-        resources :feedback_messages, only: :update
+        resources :feedback_messages, only: %i[create update]
+        resources :flag_appeals, only: :update
 
         resources :images, only: :create do
           post :generate, on: :collection
         end
 
         resources :organizations, only: %i[index create update destroy]
+        patch "/organizations/:id/page_management", to: "organization_page_management#update"
+        patch "/organizations/:id/directory", to: "organization_directory#update"
+        get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
+        get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"
 
         scope("/users/:id") do
           constraints(role: /suspend|suspended|limited|spam|trusted|base_subscriber/) do
@@ -153,6 +164,10 @@ Rails.application.routes.draw do
 
         resources :articles, only: [] do
           get :semantic_search, on: :collection
+          resources :notices,
+                    only: %i[index show create update destroy],
+                    controller: "article_notices",
+                    constraints: { article_id: /\d+/, id: /\d+/ }
         end
 
         namespace :admin do
@@ -183,7 +198,6 @@ Rails.application.routes.draw do
 
       scope module: :v0, constraints: ApiConstraints.new(version: 0, default: true) do
         post "/auth/mobile_exchange", to: "mobile_auth#create"
-        resources :events, only: %i[index show create update destroy]
         draw :api
       end
     end
@@ -205,11 +219,19 @@ Rails.application.routes.draw do
     resources :messages, only: [:create]
     resources :articles, only: %i[update create destroy] do
       patch "/admin_unpublish", to: "articles#admin_unpublish"
+      patch "/admin_mark_as_spam", to: "articles#admin_mark_as_spam"
+      patch "/admin_unmark_as_spam", to: "articles#admin_unmark_as_spam"
       patch "/admin_featured_toggle", to: "articles#admin_featured_toggle"
     end
     resources :events, only: %i[index]
+    get "/meetups", to: "events#meetups", as: :meetups
+    get "/conferences", to: "events#conferences", as: :conferences
     get "/calendar", to: "calendar#index"
     get "events/:event_name_slug/:event_variation_slug", to: "events#show", as: :event
+    get "events/:event_name_slug/:event_variation_slug/p/:page_suffix", to: "events#show", as: :event_custom_page
+    get "events/:event_name_slug/:event_variation_slug/embed/:slug_suffix",
+        to: "organization_embeds#show",
+        as: :event_embed_page
     get "events/:event_name_slug/:event_variation_slug/signup_status", to: "event_signups#status",
                                                                        as: :event_signup_status
     post "events/:event_name_slug/:event_variation_slug/signup", to: "event_signups#create", as: :event_signup
@@ -249,6 +271,8 @@ Rails.application.routes.draw do
     get "/appeal", to: "flag_appeals#new", as: :appeal
     post "/appeal", to: "flag_appeals#create"
     get "/appeal/success", to: "flag_appeals#show", as: :appeal_success
+    get "/orgs/:slug/preview", to: "organization_directory#preview", as: :organization_directory_preview
+    get "/orgs", to: "organization_directory#index", as: :organization_directory
     resources :organizations, only: %i[update create destroy]
     resources :follows, only: %i[show create] do
       collection do
@@ -270,6 +294,12 @@ Rails.application.routes.draw do
     resources :notifications, only: [:index]
     resources :co_author_invitations, only: [] do
       get :candidates, on: :collection, defaults: { format: :json }
+      member do
+        patch :accept
+        patch :decline
+      end
+    end
+    resources :organization_invitations, only: [] do
       member do
         patch :accept
         patch :decline
@@ -322,6 +352,7 @@ Rails.application.routes.draw do
     resources :page_views, only: %i[create update]
     resources :insights, only: %i[create]
     resources :feed_events, only: %i[create]
+    resources :feed_config_visits, only: %i[create]
     resources :credits, only: %i[index new create] do
       get "purchase", on: :collection, to: "credits#new"
     end
@@ -426,6 +457,7 @@ Rails.application.routes.draw do
     get "/#{ENV.fetch('BILLBOARD_URL_COMPONENT', 'bb')}/:placement_area", to: "billboards#show", as: :billboard
     # temporary keeping both routes while transitioning (renaming) display_ads => billboards
     get "/display_ads/:placement_area", to: "billboards#show"
+    get "/related_card/:article_id", to: "related_cards#show", as: :related_card
 
     # Settings
     post "users/join_org", to: "users#join_org"
@@ -434,6 +466,7 @@ Rails.application.routes.draw do
     post "users/remove_org_admin", to: "users#remove_org_admin"
     post "users/remove_from_org", to: "users#remove_from_org"
     delete "users/remove_identity", to: "users#remove_identity"
+    delete "users/email_change", to: "users#cancel_email_change", as: :cancel_email_change
     post "users/request_destroy", to: "users#request_destroy", as: :user_request_destroy
     get "users/confirm_destroy/:token", to: "users#confirm_destroy", as: :user_confirm_destroy
     delete "users/full_delete", to: "users#full_delete", as: :user_full_delete
@@ -564,8 +597,16 @@ Rails.application.routes.draw do
     get "dashboard/following_organizations", to: "dashboards#following_organizations"
     get "dashboard/following_podcasts", to: "dashboards#following_podcasts"
     get "dashboard/hidden_tags", to: "dashboards#hidden_tags"
+    get "dashboard/gems", to: "dashboards#gems", as: :dashboard_gems
     get "dashboard/feed_imports", to: "dashboards#feed_imports"
     get "/dashboard/subscriptions", to: "dashboards#subscriptions"
+    scope "/dashboard", as: :dashboard do
+      resources :embed_pages, controller: "user_embed_pages", only: %i[index new create edit update destroy] do
+        collection do
+          post :preview
+        end
+      end
+    end
     get "/dashboard/:which", to: "dashboards#followers", constraints: { which: /user_followers/ }
     get "/dashboard/:which/:org_id", to: "dashboards#show",
                                      constraints: {
@@ -586,7 +627,17 @@ Rails.application.routes.draw do
       post "dev_tools/sign_in_as", to: "dev_tools#sign_in_as"
     end
 
+    article_subpaths = %w[
+      comments moderate admin mod actions_panel manage edit
+      delete_confirm discussion_lock_confirm discussion_unlock_confirm stats
+    ].freeze
+    embed_route_constraint = lambda do |req|
+      req.GET["mode"] == "embed" || article_subpaths.exclude?(req.path_parameters[:slug_suffix])
+    end
     get "/embed/:embeddable", to: "liquid_embeds#show", as: "liquid_embed"
+    get "/:org_slug/embed/:slug_suffix", to: "organization_embeds#show",
+                                         as: :organization_embed_page,
+                                         constraints: embed_route_constraint
 
     # serviceworkers
     get "/serviceworker", to: "service_worker#index"
@@ -651,6 +702,9 @@ Rails.application.routes.draw do
     get "/:username/:slug/mod", to: "moderations#article"
     get "/:username/:slug/actions_panel", to: "moderations#actions_panel"
     get "/:username/:slug/manage", to: "articles#manage", as: :article_manage
+    patch "/:username/:slug/manage/organization_notice",
+          to: "articles#save_organization_notice", as: :article_manage_organization_notice
+    delete "/:username/:slug/manage/organization_notice", to: "articles#remove_organization_notice"
     get "/:username/:slug/edit", to: "articles#edit"
     get "/:username/:slug/delete_confirm", to: "articles#delete_confirm"
     get "/:username/:slug/discussion_lock_confirm", to: "articles#discussion_lock_confirm"

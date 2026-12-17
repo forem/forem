@@ -11,8 +11,22 @@ class Event < ApplicationRecord
   has_many :event_signups, dependent: :destroy
   has_many :signed_up_users, through: :event_signups, source: :user
   has_many :emails, dependent: :nullify
+  has_many :pages, inverse_of: :event, dependent: :destroy
+  has_many :articles, dependent: :nullify
+  has_many :child_event_memberships,
+           class_name: "EventMembership",
+           foreign_key: :parent_event_id,
+           inverse_of: :parent_event,
+           dependent: :destroy
+  has_many :sub_events, through: :child_event_memberships, source: :child_event
+  has_many :parent_event_memberships,
+           class_name: "EventMembership",
+           foreign_key: :child_event_id,
+           inverse_of: :child_event,
+           dependent: :destroy
+  has_many :parent_events, through: :parent_event_memberships, source: :parent_event
 
-  enum :type_of, { live_stream: 0, takeover: 1, other: 2, challenge: 3 }
+  enum :type_of, { live_stream: 0, takeover: 1, other: 2, challenge: 3, meetup: 4, conference: 5 }
   enum :broadcast_config, { no_broadcast: 0, tagged_broadcast: 1, global_broadcast: 2 }
 
   validates :title, presence: true
@@ -29,17 +43,45 @@ class Event < ApplicationRecord
   validates :bg_color_hex,
             format: { with: /\A#[0-9a-fA-F]{6}\z/, message: "must be a valid 6-digit hex color (e.g. #3B49DF)" },
             allow_blank: true
+  validate :validate_owned_page_slug_sync,
+           on: :update,
+           if: -> { event_name_slug_changed? || event_variation_slug_changed? }
 
   before_validation :set_default_bg_color_hex
+  before_validation :sync_elevation_flags
   before_save :format_stream_urls
   before_save :evaluate_markdown, if: :body_markdown_changed?
+  after_update :sync_owned_page_slugs,
+               if: -> { saved_change_to_event_name_slug? || saved_change_to_event_variation_slug? }
+  before_destroy :capture_owned_page_fallback_paths, prepend: true
   after_commit :ensure_broadcast_billboards_and_workers, on: %i[create update]
   after_commit :bust_upcoming_events_cache, on: %i[create update destroy]
+  after_commit :bust_active_broadcast_events_cache, on: %i[create update destroy]
+  after_commit :purge_event_edge_cache, on: %i[update destroy]
 
   scope :published, -> { where(published: true) }
   scope :elevated, -> { where(elevated: true) }
+  scope :priority_elevated, -> { where(priority_elevation: true) }
+  scope :top_level, -> { where.not(id: EventMembership.select(:child_event_id)) }
+  scope :top_level_published, lambda {
+    where.not(
+      id: EventMembership.joins(:parent_event)
+                         .where(parent_event: { published: true })
+                         .select(:child_event_id),
+    )
+  }
+  scope :top_level_active_published, lambda { |at = Time.current|
+    where.not(
+      id: EventMembership.joins(:parent_event)
+                         .where(parent_event: { published: true, end_time: at.. })
+                         .select(:child_event_id),
+    )
+  }
 
   DEFAULT_HEX_COLORS = ["#3B49DF", "#0D9488", "#7C3AED", "#DB2777", "#D97706"].freeze
+  ACTIVE_BROADCAST_EVENTS_CACHE_KEY = "active_broadcast_events".freeze
+  ACTIVE_BROADCAST_EVENTS_MEMORY_TTL = 15.seconds
+  ACTIVE_BROADCAST_EVENTS_REDIS_TTL = 30.seconds
 
   # Challenges a post enters: published challenges running at `at` whose every
   # tag the post carries. Recurring series (weekend challenges) reuse the same
@@ -54,16 +96,42 @@ class Event < ApplicationRecord
   end
 
   def self.active_broadcast_events
-    Rails.cache.fetch("active_broadcast_events", expires_in: 30.seconds) do
-      published
-        .where.not(broadcast_config: "no_broadcast")
-        .where("start_time <= ? AND end_time >= ?", 15.minutes.from_now, 5.minutes.ago)
-        .select(:id, :broadcast_config, :start_time, :end_time, :tags_array)
-        .to_a
+    return fetch_active_broadcast_events if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    if RequestStore.store.key?(:active_broadcast_events)
+      return RequestStore.store[:active_broadcast_events]
     end
+
+    events = MemoryFirstCache.fetch(
+      ACTIVE_BROADCAST_EVENTS_CACHE_KEY,
+      memory_expires_in: ACTIVE_BROADCAST_EVENTS_MEMORY_TTL,
+      redis_expires_in: ACTIVE_BROADCAST_EVENTS_REDIS_TTL,
+    ) do
+      fetch_active_broadcast_events
+    end
+    RequestStore.store[:active_broadcast_events] = events
   end
 
+  def self.bust_active_broadcast_events_cache
+    RequestStore.store.delete(:active_broadcast_events)
+    MemoryFirstCache.delete(ACTIVE_BROADCAST_EVENTS_CACHE_KEY)
+  end
+
+  def self.youtube_live_chat_url?(url)
+    url.to_s.strip.match?(%r{\Ahttps?://(?:www\.)?youtube\.com/live_chat\b}i)
+  end
+
+  def self.fetch_active_broadcast_events
+    published
+      .where.not(broadcast_config: "no_broadcast")
+      .where("start_time <= ? AND end_time >= ?", 15.minutes.from_now, 5.minutes.ago)
+      .select(:id, :broadcast_config, :start_time, :end_time, :tags_array)
+      .to_a
+  end
+  private_class_method :fetch_active_broadcast_events
+
   mount_uploader :cover_image, EventCoverImageUploader
+  mount_uploader :banner_image, EventBannerImageUploader
 
   def set_default_bg_color_hex
     return if bg_color_hex.present?
@@ -108,6 +176,10 @@ class Event < ApplicationRecord
     end
   end
 
+  def banner_image_url
+    banner_image.presence&.url || data&.dig("banner_image_url").presence
+  end
+
   # Keep the rendered page body out of the public events API responses.
   def serializable_hash(options = nil)
     options = (options || {}).dup
@@ -120,11 +192,50 @@ class Event < ApplicationRecord
   def body_html
     return processed_html.html_safe if body_markdown.present? && processed_html.present? # rubocop:disable Rails/OutputSafety
 
-    ActionController::Base.helpers.simple_format(description)
+    ForemNative.simple_format_html(description)&.html_safe || # rubocop:disable Rails/OutputSafety
+      ActionController::Base.helpers.simple_format(description)
+  end
+
+  def path
+    "/events/#{event_name_slug}/#{event_variation_slug}"
   end
 
   def live?(at = Time.current)
     start_time.present? && end_time.present? && start_time <= at && end_time >= at
+  end
+
+  def started?(at = Time.current)
+    start_time.present? && start_time <= at
+  end
+
+  def upcoming?(at = Time.current)
+    start_time.present? && start_time > at
+  end
+
+  def ended?(at = Time.current)
+    end_time.present? && end_time < at
+  end
+
+  def stream_embed_url(at: Time.current, forced_live: false)
+    return primary_stream_url if primary_stream_url.blank? || forced_live || !ended?(at)
+
+    primary_stream_url.gsub(/([?&])autoplay=1\b/, '\1autoplay=0')
+  end
+
+  def articles_visible?(at = Time.current)
+    allow_articles? && started?(at)
+  end
+
+  def accepting_articles?(at: Time.current, as_admin: false)
+    return false unless allow_articles?
+
+    as_admin || (published? && live?(at))
+  end
+
+  def visible_articles(at = Time.current)
+    return Article.none unless articles_visible?(at)
+
+    articles.published
   end
 
   def formatted_date_range
@@ -142,6 +253,12 @@ class Event < ApplicationRecord
     end
   end
 
+  # The zone that the event's dates are shown in, from data["time_zone"]
+  # (for example "America/Los_Angeles").  Falls back to the app time zone.
+  def time_zone
+    ActiveSupport::TimeZone[data&.dig("time_zone").to_s] || Time.zone
+  end
+
   def location_display
     data&.dig("location") || data&.dig(:location) || "Everywhere, Worldwide"
   end
@@ -157,6 +274,10 @@ class Event < ApplicationRecord
       "CHALLENGE"
     when "takeover"
       "TAKEOVER"
+    when "meetup"
+      "MEETUP"
+    when "conference"
+      "CONFERENCE"
     else
       "EVENT"
     end
@@ -187,7 +308,164 @@ class Event < ApplicationRecord
     }
   end
 
+  def ordered_pages
+    pages.non_embed_html.order(:position, :created_at, :id)
+  end
+
+  def ordered_embed_pages
+    pages.embed_html.order(:created_at, :id)
+  end
+
+  def main_page
+    pages.non_embed_html.find_by(slug: page_slug_for(Page::SHOWCASE_SLUG_SUFFIX))
+  end
+  alias showcase_page main_page
+
+  def readme_page?
+    main_page.present?
+  end
+
+  def navigation_pages
+    ordered_pages.where(show_in_navigation: true)
+  end
+
+  def page_slug_prefix
+    "events/#{event_name_slug}/#{event_variation_slug}"
+  end
+
+  def page_slug_for(suffix)
+    "#{page_slug_prefix}/#{suffix}"
+  end
+
+  def embed_page_slug_for(suffix)
+    "#{page_slug_prefix}/embed/#{suffix}"
+  end
+
+  def sub_event_schedule(include_drafts: false, at: Time.current, memberships: nil)
+    Events::SubEventSchedule.new(self, include_drafts: include_drafts, at: at, memberships: memberships)
+  end
+
+  def ancestor_event_ids
+    return [] if id.blank?
+
+    EventMembership.ancestor_depths_for(id).keys
+  end
+
+  def descendant_event_ids
+    return [] if id.blank?
+
+    EventMembership.descendant_depths_for(id).keys
+  end
+
+  def purge_hierarchy_edge_cache!
+    EdgeCache::PurgeByKeyWorker.perform_async(record_key, event_edge_cache_fallback_paths)
+    bust_upcoming_events_cache if elevated?
+  end
+
   private
+
+  def sync_elevation_flags
+    if elevated_changed? && !elevated?
+      self.priority_elevation = false
+    elsif priority_elevation? && !elevated?
+      self.elevated = true
+    end
+  end
+
+  def validate_owned_page_slug_sync
+    return if errors[:event_name_slug].any? || errors[:event_variation_slug].any?
+
+    old_name = event_name_slug_was || event_name_slug
+    old_var = event_variation_slug_was || event_variation_slug
+    old_prefix = "events/#{old_name}/#{old_var}/"
+    new_prefix = "#{page_slug_prefix}/"
+    return if old_prefix == new_prefix
+
+    owned_pages_with_slug_prefix(old_prefix).find_each do |owned_page|
+      owned_page.association(:event).target = self
+      owned_page.slug = "#{new_prefix}#{owned_page.slug.delete_prefix(old_prefix)}"
+      next if owned_page.valid?
+
+      errors.add(:base, owned_page.errors.full_messages.to_sentence)
+      break
+    end
+  end
+
+  def sync_owned_page_slugs
+    old_name = saved_change_to_event_name_slug&.first || event_name_slug
+    old_var = saved_change_to_event_variation_slug&.first || event_variation_slug
+    old_prefix = "events/#{old_name}/#{old_var}/"
+    new_prefix = "#{page_slug_prefix}/"
+    return if old_prefix == new_prefix
+
+    owned_pages_with_slug_prefix(old_prefix).find_each do |owned_page|
+      owned_page.association(:event).target = self
+      new_slug = "#{new_prefix}#{owned_page.slug.delete_prefix(old_prefix)}"
+      next if owned_page.update(slug: new_slug)
+
+      errors.add(:base, owned_page.errors.full_messages.to_sentence)
+      raise ActiveRecord::Rollback
+    end
+  rescue ActiveRecord::RecordNotUnique
+    errors.add(:base, I18n.t("models.event.owned_page_slug_taken"))
+    raise ActiveRecord::Rollback
+  end
+
+  def owned_pages_with_slug_prefix(prefix)
+    escaped_prefix = ActiveRecord::Base.sanitize_sql_like(prefix)
+    pages.where("slug LIKE ?", "#{escaped_prefix}%")
+  end
+
+  def capture_owned_page_fallback_paths
+    @destroyed_owned_page_fallback_paths = owned_page_fallback_paths_for(path)
+  end
+
+  def purge_event_edge_cache
+    return unless destroyed? || previous_changes.except("updated_at").any?
+
+    EdgeCache::PurgeByKeyWorker.perform_async(record_key, event_edge_cache_fallback_paths)
+    return if destroyed?
+
+    parent_events.find_each(&:purge_hierarchy_edge_cache!)
+  end
+
+  def event_edge_cache_fallback_paths
+    current_base = path
+    paths = [current_base]
+
+    if destroyed?
+      paths.concat(Array(@destroyed_owned_page_fallback_paths))
+    else
+      old_base = previous_event_base_path
+      paths << old_base if old_base
+      owned_pages_snapshot = pages.pluck(:slug, :template)
+      paths.concat(owned_page_fallback_paths_for(current_base, owned_pages_snapshot))
+      paths.concat(owned_page_fallback_paths_for(old_base, owned_pages_snapshot)) if old_base
+    end
+
+    paths.uniq
+  end
+
+  def previous_event_base_path
+    return unless previous_changes.key?("event_name_slug") || previous_changes.key?("event_variation_slug")
+
+    old_name = previous_changes.dig("event_name_slug", 0) || event_name_slug
+    old_var = previous_changes.dig("event_variation_slug", 0) || event_variation_slug
+    "/events/#{old_name}/#{old_var}"
+  end
+
+  def owned_page_fallback_paths_for(base_path, rows = pages.pluck(:slug, :template))
+    rows.filter_map do |page_slug, template|
+      suffix = page_slug.to_s.split("/").last
+      next if suffix.blank?
+
+      if template == Page::EMBED_HTML_TEMPLATE
+        "#{base_path}/embed/#{suffix}?mode=embed"
+      else
+        "#{base_path}/p/#{suffix}"
+      end
+    end
+  end
 
   def evaluate_markdown
     if body_markdown.blank?
@@ -210,6 +488,16 @@ class Event < ApplicationRecord
     errors.add(:end_time, "must be after the start time")
   end
 
+  def format_youtube_stream_urls(video_id, app_domain)
+    if ended?
+      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=0"
+      data.delete("chat_url") if self.class.youtube_live_chat_url?(data["chat_url"])
+    else
+      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=1"
+      data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
+    end
+  end
+
   def format_stream_urls
     return if primary_stream_url.blank?
 
@@ -221,9 +509,7 @@ class Event < ApplicationRecord
       primary_stream_url.match(/\A([a-zA-Z0-9_-]{11})\z/)
 
     if youtube_match
-      video_id = youtube_match[1]
-      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=1"
-      self.data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
+      format_youtube_stream_urls(youtube_match[1], app_domain)
     elsif primary_stream_url.match?(/twitch\.tv/i)
       channel_name = nil
       match = if primary_stream_url.include?("channel=")
@@ -311,5 +597,9 @@ class Event < ApplicationRecord
 
   def bust_upcoming_events_cache
     Rails.cache.delete("upcoming_elevated_events")
+  end
+
+  def bust_active_broadcast_events_cache
+    self.class.bust_active_broadcast_events_cache
   end
 end

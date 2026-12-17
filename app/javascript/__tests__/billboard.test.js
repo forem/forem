@@ -336,6 +336,46 @@ describe('executeBBScripts', () => {
     expect(middleChild.tagName).toBe('SCRIPT');
     expect(middleChild.textContent).toBe('window.someGlobalVar = "executed";');
   });
+
+  test('rewrites hardcoded Twitch parent domain on live stream billboard iframes after script execution', () => {
+    container.innerHTML = `
+      <div id="player-container-post-101"></div>
+      <script>
+        (function() {
+          const pc = document.getElementById("player-container-post-101");
+          const iframe = document.createElement("iframe");
+          iframe.src = "https://player.twitch.tv/?channel=mlh&parent=dev.to&autoplay=true&muted=true";
+          pc.appendChild(iframe);
+        })();
+      </script>
+    `;
+
+    executeBBScripts(container);
+
+    const iframe = container.querySelector('#player-container-post-101 iframe');
+    expect(iframe).not.toBeNull();
+    expect(new URL(iframe.getAttribute('src')).searchParams.getAll('parent')).toEqual([
+      window.location.hostname,
+    ]);
+  });
+
+  test('rewrites hardcoded Twitch parent domain when an already-cached countdown billboard inserts its iframe later', async () => {
+    container.innerHTML = '<div id="player-container-feed-202"></div>';
+
+    executeBBScripts(container);
+
+    const pc = container.querySelector('#player-container-feed-202');
+    const iframe = document.createElement('iframe');
+    iframe.src =
+      'https://player.twitch.tv/?channel=mlh&parent=dev.to&autoplay=true&muted=true';
+    pc.appendChild(iframe);
+
+    await Promise.resolve();
+
+    expect(new URL(iframe.getAttribute('src')).searchParams.getAll('parent')).toEqual([
+      window.location.hostname,
+    ]);
+  });
 });
 
 describe('shuffleBillboardGroups', () => {

@@ -1,0 +1,52 @@
+<% title t("views.dashboard.embed_pages.heading") %>
+
+<main id="main-content" class="crayons-layout crayons-layout--2-cols dashboard">
+  <%= render "dashboards/header_and_action", page_title: t("views.dashboard.embed_pages.heading"), dashboard_state: "embed_pages" %>
+  <div class="crayons-layout__content dashboard-sections" id="user-dashboard">
+    <section class="dashboard-panel dashboard-section">
+      <h2><%= t("views.dashboard.embed_pages.section_heading") %></h2>
+      <p><%= t("views.dashboard.embed_pages.section_description") %></p>
+      <div class="dashboard-embed-actions">
+        <% if @embed_pages.any? %>
+          <%= link_to t("views.embed_editor.open"), edit_dashboard_embed_page_path(@embed_pages.first), data: { no_instant: true }, class: "crayons-btn" %>
+        <% end %>
+        <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary" %>
+      </div>
+    </section>
+
+    <% if @embed_pages.any? %>
+      <div class="dashboard-embeds">
+        <% @embed_pages.each do |embed_page| %>
+          <% embed_url = URL.url("/#{current_user.username}/embed/#{embed_page.slug.split('/').last}") %>
+          <section class="dashboard-panel dashboard-section dashboard-embed" data-testid="user-embed-page">
+            <header class="dashboard-section__header">
+              <h2><%= embed_page.title %></h2>
+              <span class="dashboard-badge"><%= t("views.organization_settings.pages.embed_only_badge") %></span>
+            </header>
+            <p><%= embed_page.description %></p>
+            <code>{% embed <%= embed_url %> %}</code>
+            <div class="dashboard-embed-actions">
+              <button type="button" class="dashboard-action dashboard-action--edit" data-copy-embed
+                      data-copied="<%= t("views.dashboard.embed_pages.copied") %>"
+                      data-error="<%= t("views.dashboard.embed_pages.copy_error") %>">
+                <%= crayons_icon_tag("copy", width: 16, height: 16, aria_hidden: true) %>
+                <span role="status"><%= t("views.organization_settings.lead_forms.copy_embed") %></span>
+              </button>
+              <%= link_to t("views.organization_settings.pages.edit"), edit_dashboard_embed_page_path(embed_page), data: { no_instant: true }, class: "dashboard-action" %>
+              <%= button_to t("views.organization_settings.lead_forms.delete"), dashboard_embed_page_path(embed_page),
+                            method: :delete, data: { confirm: t("views.dashboard.embed_pages.confirm_delete") }, class: "dashboard-action dashboard-action--danger" %>
+            </div>
+            <p hidden role="alert"></p>
+          </section>
+        <% end %>
+      </div>
+      <%= javascript_include_tag "dashboardEmbeds", defer: true %>
+    <% else %>
+      <div class="dashboard-panel dashboard-empty">
+        <%= crayons_icon_tag("code", width: 36, height: 36, aria_hidden: true) %>
+        <p><%= t("views.dashboard.embed_pages.empty") %></p>
+        <%= link_to t("views.dashboard.embed_pages.new_button"), new_dashboard_embed_page_path, data: { no_instant: true }, class: "crayons-btn" %>
+      </div>
+    <% end %>
+  </div>
+</main>

@@ -157,6 +157,16 @@ RSpec.describe ReactionHandler, type: :service do
       end
     end
 
+    context "when the category is not a known reaction category" do
+      let(:category) { "not_a_category" }
+
+      it "returns a failed result instead of raising", :aggregate_failures do
+        expect(result).not_to be_success
+        expect(result.reaction).not_to be_persisted
+        expect(result.errors_as_sentence).to include("Category")
+      end
+    end
+
     context "when the reactable is a comment" do
       let(:user) { moderator }
       let(:comment) { create(:comment, commentable: article, user: article.user) }
@@ -225,6 +235,30 @@ RSpec.describe ReactionHandler, type: :service do
           expect(result).to be_success
           expect(result.action).to eq("create")
         end
+      end
+
+      it "reuses current_user and skips loading the article author or organization when notification is skipped",
+         :aggregate_failures do
+        org = create(:organization)
+        org_article = create(:article, organization: org, with_tags: false, with_main_image: false)
+        bookmark_params = { reactable_id: org_article.id, reactable_type: "Article", category: "readinglist" }
+        user
+
+        queries = []
+        callback = lambda do |_name, _start, _finish, _id, payload|
+          queries << payload[:sql] unless payload[:name] == "SCHEMA"
+        end
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          res = described_class.new(bookmark_params, current_user: user).toggle
+          expect(res.reaction.association(:user)).to be_loaded
+          expect(res.reaction.user).to equal(user)
+          expect(res.reaction.reactable.association(:user)).not_to be_loaded
+          expect(res.reaction.reactable.association(:organization)).not_to be_loaded
+        end
+
+        expect(queries.grep(/\ASELECT "users"\.\* FROM "users"/i)).to be_empty
+        expect(queries.grep(/\ASELECT "organizations"\.\* FROM "organizations"/i)).to be_empty
+        expect(queries.grep(/super_moderator/i)).to be_empty
       end
     end
 

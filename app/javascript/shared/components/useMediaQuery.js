@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useMemo } from 'preact/hooks';
 
 /**
  * Pre-defined breakpoints for width.
@@ -6,6 +6,7 @@ import { useState, useEffect } from 'preact/hooks';
  * Note: These were copied from _import.scss.
  */
 export const BREAKPOINTS = Object.freeze({
+  ExtraSmall: 480,
   Small: 640,
   Medium: 768,
   Large: 1024,
@@ -33,7 +34,9 @@ export const BREAKPOINTS = Object.freeze({
  * }
  */
 export const useMediaQuery = (query) => {
-  const mediaQuery = window.matchMedia(query);
+  // A parent can re-render during the same resize that crosses a child's
+  // breakpoint. Keep the child's listener alive until its query changes.
+  const mediaQuery = useMemo(() => window.matchMedia(query), [query]);
 
   const [match, setMatch] = useState(!!mediaQuery.matches);
 
@@ -42,9 +45,10 @@ export const useMediaQuery = (query) => {
       setMatch(!!mediaQuery.matches);
     };
     mediaQuery.addListener(handler);
+    handler();
 
     return () => mediaQuery.removeListener(handler);
-  });
+  }, [mediaQuery]);
 
   return match;
 };

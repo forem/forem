@@ -1,8 +1,15 @@
 class AnalyticsService
   DEFAULT_REACTION_TOTALS = {
     total: 0, like: 0, readinglist: 0, unicorn: 0,
-    exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 0
+    exploding_head: 0, raised_hands: 0, fire: 0, gem: 0, unique_reactors: 0
   }.freeze
+
+  REACTION_WEIGHT = 1
+  COMMENT_WEIGHT = 6
+  GEM_WEIGHT = 8
+
+  NATIVE_UNIQUE_REACTORS_MARKER = ',"unique_reactors":'.freeze
+  NATIVE_ZERO_GEMS_MARKER = ',"gem":0,"unique_reactors":'.freeze
 
   # When a date range exceeds this many days the older portion is bucketed by
   # week instead of by day to keep payload size and chart point count bounded.
@@ -65,6 +72,53 @@ class AnalyticsService
     Rails.cache.fetch(cache_key, expires_in: 1.minute) { grouped_by_day_from_raw }
   end
 
+  # Streams grouped_by_day directly to JSON via ForemNative when activities cover
+  # the scope, avoiding intermediate per-bucket Ruby Hash allocations.
+  def grouped_by_day_json
+    return "{}" unless start_date && end_date
+
+    fast = grouped_by_day_json_from_activities
+    return fast if fast
+
+    encode_json_payload(grouped_by_day)
+  end
+
+  # Streams the complete /api/analytics/dashboard payload in a single pass over
+  # raw article_activities JSONB columns, computing historical buckets, all-time
+  # totals, and top referrers simultaneously.
+  def dashboard_json(top_referrers: 20)
+    contributors = nil
+    engagement = nil
+
+    if start_date && end_date && (columns = scoped_activity_json_columns)
+      follows_stats = calculate_follows_stats_per_day(follow_data)
+      follows_total = follow_data.size
+      contributors = top_contributors
+      engagement = follower_engagement
+      native_json = ForemNative.analytics_dashboard_json(
+        columns,
+        follows_by_iso: follows_stats,
+        follows_total: follows_total,
+        window: bucket_window_payload,
+        top_referrers: top_referrers,
+        top_contributors_json: encode_json_payload(contributors),
+        follower_engagement_json: encode_json_payload(engagement),
+        start_date_floor_iso: start_date_floor.iso8601,
+      )
+      return splice_gems_into_json(native_json, include_totals: true) if native_json
+    end
+
+    data = {
+      historical: grouped_by_day,
+      totals: totals(ignore_date_range: true),
+      referrers: referrers(top: top_referrers),
+      top_contributors: contributors || top_contributors,
+      follower_engagement: engagement || follower_engagement,
+      start_date_floor: start_date_floor.iso8601
+    }
+    encode_json_payload(data)
+  end
+
   # Returns the list of referrers
   def referrers(top: 20)
     if (fast = referrers_from_activities(top: top))
@@ -84,39 +138,17 @@ class AnalyticsService
   end
 
   # Returns top contributors who engaged with the user/org's articles
-  # via reactions (excl. bookmarks) and comments, excluding self-interactions.
-  # Comments are weighted 6x, reactions 1x.
+  # via reactions (excl. bookmarks), comments, and gems, excluding self-interactions.
+  # Gems are weighted 8x, comments 6x, reactions 1x.
   def top_contributors(limit: 20)
     return [] if article_ids.empty?
 
-    # Reactions (excl readinglist/self) → weight 1
-    reactions_sql = Reaction.for_analytics
-      .where(reactable_id: article_ids, reactable_type: "Article")
-      .where.not(category: "readinglist")
-      .where.not(user_id: author_ids)
-    reactions_sql = reactions_sql.where(created_at: start_date..end_date) if start_date && end_date
-    reactions_query = reactions_sql
-      .select("user_id, COUNT(*) AS reactions_count, 0 AS comments_count, COUNT(*) AS score")
-      .group(:user_id)
-
-    # Comments (excl self, score > 0) → weight 6
-    # Comments carry more weight than reactions because they require
-    # significantly more effort and drive meaningful discussion.
-    comments_sql = Comment
-      .where(commentable_id: article_ids, commentable_type: "Article")
-      .where("score > 0")
-      .where.not(user_id: author_ids)
-    comments_sql = comments_sql.where(created_at: start_date..end_date) if start_date && end_date
-    comments_query = comments_sql
-      .select("user_id, 0 AS reactions_count, COUNT(*) AS comments_count, COUNT(*) * 6 AS score")
-      .group(:user_id)
-
-    # UNION and aggregate
-    union_sql = "(#{reactions_query.to_sql} UNION ALL #{comments_query.to_sql})"
+    union_sql = "(#{top_contributor_queries.map(&:to_sql).join(' UNION ALL ')})"
 
     rows = ActiveRecord::Base.connection.select_all(
       "SELECT user_id, SUM(reactions_count)::int AS reactions_count, " \
-      "SUM(comments_count)::int AS comments_count, SUM(score)::int AS score " \
+      "SUM(comments_count)::int AS comments_count, SUM(gems_count)::int AS gems_count, " \
+      "SUM(score)::int AS score " \
       "FROM #{union_sql} AS combined " \
       "GROUP BY user_id ORDER BY score DESC, user_id ASC LIMIT #{limit.to_i}",
     )
@@ -135,12 +167,13 @@ class AnalyticsService
         profile_image: user.profile_image_90,
         reactions_count: row["reactions_count"],
         comments_count: row["comments_count"],
+        gems_count: row["gems_count"],
         score: row["score"]
       }
     end
   end
 
-  # Returns what percentage of followers engaged (reacted or commented)
+  # Returns what percentage of followers engaged (reacted, commented, or gemmed)
   # with the user/org's articles in the given period.
   def follower_engagement
     follower_scope = Follow
@@ -151,7 +184,7 @@ class AnalyticsService
     return { total_followers: 0, engaged_followers: 0, ratio: 0.0 } if total_followers.zero?
     return { total_followers: total_followers, engaged_followers: 0, ratio: 0.0 } if article_ids.empty?
 
-    # First collect the distinct user_ids who reacted or commented in the period,
+    # First collect the distinct user_ids who reacted, commented, or gemmed in the period,
     # then check which of those engaged users are non-blocked followers via the
     # unique (followable_id, followable_type, follower_id, follower_type) index.
     reacting_scope = Reaction.for_analytics
@@ -164,7 +197,20 @@ class AnalyticsService
       .where("score > 0")
     commenting_scope = commenting_scope.where(created_at: start_date..end_date) if start_date && end_date
 
-    engaged_users_sql = "#{reacting_scope.select(:user_id).to_sql} UNION #{commenting_scope.select(:user_id).to_sql}"
+    gemming_scope = Article
+      .where(id: article_ids)
+      .where.not(favorited_by_user_id: nil)
+    if start_date && end_date
+      gemming_scope = gemming_scope.where(
+        "COALESCE(favorited_at, published_at) BETWEEN ? AND ?", start_date, end_date
+      )
+    end
+
+    engaged_users_sql = [
+      reacting_scope.select(:user_id).to_sql,
+      commenting_scope.select(:user_id).to_sql,
+      gemming_scope.select("favorited_by_user_id AS user_id").to_sql,
+    ].join(" UNION ")
     engaged_count = follower_scope
       .where(follower_type: "User")
       .where("follower_id IN (#{engaged_users_sql})")
@@ -212,22 +258,83 @@ class AnalyticsService
   end
 
   def load_article_scope
-    @article_data = Article.published.from_subforem.where("#{user_or_org.class.name.downcase}_id" => user_or_org.id)
+    owner_scope = Article.from_subforem.where("#{user_or_org.class.name.downcase}_id" => user_or_org.id)
     if @article_id
-      @article_data = @article_data.where(id: @article_id)
-      row = @article_data.pick(:id, :user_id, :published_at)
+      @article_data = owner_scope.where(id: @article_id)
+      article = @article_data.select(
+        :id, :user_id, :published, :published_at, :created_at,
+        :nth_published_by_author, :page_views_count, :reactions_count, :comments_count,
+        :favorited_by_user_id, :favorited_at
+      ).first
 
-      # check article_id is published and belongs to the user/org
-      raise ArgumentError, I18n.t("services.analytics_service.no_stats") unless row
+      # check article_id belongs to the user/org
+      raise ArgumentError, I18n.t("services.analytics_service.no_stats") unless article
 
-      id, user_id, published_at = row
-      @article_ids = [id]
-      @author_ids = [user_id]
-      @article_published_at = published_at
+      @article_ids = [article.id]
+      @author_ids = [article.user_id]
+      @article_published_at = article.ever_published? ? article.published_at : nil
+      @article_created_at = article.created_at
+      @gem_entries = build_gem_entries([[article.favorited_by_user_id, article.favorited_at || @article_published_at]])
     else
-      @article_ids = @article_data.ids
-      @author_ids = user_or_org.is_a?(User) ? [user_or_org.id] : @article_data.distinct.pluck(:user_id)
+      @article_data = owner_scope.ever_published
+      rows = @article_data.pluck(:id, :user_id, :published_at, :favorited_by_user_id, :favorited_at)
+      @article_ids = rows.map(&:first)
+      @author_ids = user_or_org.is_a?(User) ? [user_or_org.id] : rows.filter_map { |r| r[1] }.uniq
+      @gem_entries = build_gem_entries(rows.map { |r| [r[3], r[4] || r[2]] })
     end
+  end
+
+  def build_gem_entries(pairs)
+    pairs.each_with_object([]) do |(uid, raw_at), acc|
+      next unless uid && raw_at
+
+      utc_time = raw_at.utc
+      acc << [uid, utc_time.to_date.iso8601, utc_time]
+    end
+  end
+
+  def top_contributor_queries
+    reactions_sql = Reaction.for_analytics
+      .where(reactable_id: article_ids, reactable_type: "Article")
+      .where.not(category: "readinglist")
+      .where.not(user_id: author_ids)
+    reactions_sql = reactions_sql.where(created_at: start_date..end_date) if start_date && end_date
+    reactions_query = reactions_sql
+      .select(
+        "user_id, COUNT(*) AS reactions_count, 0 AS comments_count, 0 AS gems_count, " \
+        "COUNT(*) * #{REACTION_WEIGHT} AS score",
+      )
+      .group(:user_id)
+
+    comments_sql = Comment
+      .where(commentable_id: article_ids, commentable_type: "Article")
+      .where("score > 0")
+      .where.not(user_id: author_ids)
+    comments_sql = comments_sql.where(created_at: start_date..end_date) if start_date && end_date
+    comments_query = comments_sql
+      .select(
+        "user_id, 0 AS reactions_count, COUNT(*) AS comments_count, 0 AS gems_count, " \
+        "COUNT(*) * #{COMMENT_WEIGHT} AS score",
+      )
+      .group(:user_id)
+
+    gems_sql = Article
+      .where(id: article_ids)
+      .where.not(favorited_by_user_id: nil)
+      .where.not(favorited_by_user_id: author_ids)
+    if start_date && end_date
+      gems_sql = gems_sql.where(
+        "COALESCE(favorited_at, published_at) BETWEEN ? AND ?", start_date, end_date
+      )
+    end
+    gems_query = gems_sql
+      .select(
+        "favorited_by_user_id AS user_id, 0 AS reactions_count, 0 AS comments_count, " \
+        "COUNT(*) AS gems_count, COUNT(*) * #{GEM_WEIGHT} AS score",
+      )
+      .group(:favorited_by_user_id)
+
+    [reactions_query, comments_query, gems_query]
   end
 
   def resolve_date_bounds
@@ -240,8 +347,14 @@ class AnalyticsService
   end
 
   def calculate_reactions_totals(scope = reaction_data)
-    # NOTE: the order of the keys needs to be the same as the one of the counts
-    keys = %i[total like readinglist unicorn exploding_head raised_hands fire unique_reactors]
+    gems = gems_for_scope(scope)
+    gem_uids = gems.map(&:first).uniq
+    distinct_sql = if gem_uids.empty?
+                     "COUNT(DISTINCT user_id)"
+                   else
+                     "COUNT(DISTINCT user_id) FILTER (WHERE user_id NOT IN (#{gem_uids.map(&:to_i).join(',')}))"
+                   end
+
     counts = scope.pick(
       Arel.sql("COUNT(*)"),
       Arel.sql("COUNT(*) FILTER (WHERE category = 'like')"),
@@ -250,16 +363,22 @@ class AnalyticsService
       Arel.sql("COUNT(*) FILTER (WHERE category = 'exploding_head')"),
       Arel.sql("COUNT(*) FILTER (WHERE category = 'raised_hands')"),
       Arel.sql("COUNT(*) FILTER (WHERE category = 'fire')"),
-      Arel.sql("COUNT(DISTINCT user_id)"),
+      Arel.sql(distinct_sql),
     )
 
-    if counts
-      # this transforms the counts, eg. [1, 0, 1, 0, ...]
-      # in a hash, eg. {total: 1, like: 0, readinglist: 1, unicorn: 0, ...}
-      keys.zip(counts).to_h
-    else
-      DEFAULT_REACTION_TOTALS
-    end
+    return DEFAULT_REACTION_TOTALS unless counts
+
+    {
+      total: counts[0] + gems.size,
+      like: counts[1],
+      readinglist: counts[2],
+      unicorn: counts[3],
+      exploding_head: counts[4],
+      raised_hands: counts[5],
+      fire: counts[6],
+      gem: gems.size,
+      unique_reactors: counts[7] + gem_uids.size
+    }
   end
 
   def calculate_page_views_totals(scope = page_view_data)
@@ -291,9 +410,28 @@ class AnalyticsService
   end
 
   def calculate_reactions_stats_per_day(reaction_data)
-    # we issue one single query that contains all requested aggregates
-    # and that groups them by date
-    reactions = reaction_data.select(
+    gem_buckets = gem_reactor_buckets_for_range
+    reactions = select_reactions_per_bucket(reaction_data, gem_buckets)
+
+    hash = reactions.each_with_object({}) do |reaction, out|
+      iso = reaction.date.iso8601
+      out[iso] = build_reaction_day_stats(reaction, gem_buckets.delete(iso))
+    end
+
+    gem_buckets.each do |iso, gem_bucket|
+      hash[iso] = DEFAULT_REACTION_TOTALS.merge(
+        total: gem_bucket[:count],
+        gem: gem_bucket[:count],
+        unique_reactors: gem_bucket[:uids].uniq.size,
+      )
+    end
+
+    hash
+  end
+
+  def select_reactions_per_bucket(reaction_data, gem_buckets)
+    gem_uids = gem_buckets.values.flat_map { |b| b[:uids] }.uniq
+    select_columns = [
       Arel.sql(bucket_sql).as("date"),
       Arel.sql("COUNT(*)").as("total"),
       Arel.sql("COUNT(*) FILTER (WHERE category = 'like')").as("like"),
@@ -303,22 +441,34 @@ class AnalyticsService
       Arel.sql("COUNT(*) FILTER (WHERE category = 'raised_hands')").as("raised_hands"),
       Arel.sql("COUNT(*) FILTER (WHERE category = 'fire')").as("fire"),
       Arel.sql("COUNT(DISTINCT user_id)").as("unique_reactors"),
-    ).group(bucket_sql)
-
-    # this transforms the collection of pseudo Reaction objects previously selected
-    # in a hash with all reaction category counts plus unique reactors
-    reactions.each_with_object({}) do |reaction, hash|
-      hash[reaction.date.iso8601] = {
-        total: reaction.total,
-        like: reaction.like,
-        readinglist: reaction.readinglist,
-        unicorn: reaction.unicorn,
-        exploding_head: reaction.exploding_head,
-        raised_hands: reaction.raised_hands,
-        fire: reaction.fire,
-        unique_reactors: reaction.unique_reactors
-      }
+    ]
+    if gem_uids.any?
+      overlap_sql = "ARRAY_AGG(DISTINCT user_id) FILTER (WHERE user_id IN (#{gem_uids.map(&:to_i).join(',')}))"
+      select_columns << Arel.sql(overlap_sql).as("gem_overlap_ids")
     end
+
+    reaction_data.select(*select_columns).group(bucket_sql)
+  end
+
+  def build_reaction_day_stats(reaction, gem_bucket)
+    gem_count = gem_bucket ? gem_bucket[:count] : 0
+    extra_gem_reactors = if gem_bucket
+                           (gem_bucket[:uids].uniq - Array(reaction.gem_overlap_ids)).size
+                         else
+                           0
+                         end
+
+    {
+      total: reaction.total + gem_count,
+      like: reaction.like,
+      readinglist: reaction.readinglist,
+      unicorn: reaction.unicorn,
+      exploding_head: reaction.exploding_head,
+      raised_hands: reaction.raised_hands,
+      fire: reaction.fire,
+      gem: gem_count,
+      unique_reactors: reaction.unique_reactors + extra_gem_reactors
+    }
   end
 
   def calculate_page_views_stats_per_day(page_view_data)
@@ -345,17 +495,13 @@ class AnalyticsService
 
   def stats_per_day(date, comments_stats:, follows_stats:, reactions_stats:, page_views_stats:)
     # we need these defaults because SQL doesn't return any data for dates that don't have any
-    default_reactions_stats = {
-      total: 0, like: 0, readinglist: 0, unicorn: 0,
-      exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 0
-    }
     default_page_views_stats = { total: 0, average_read_time_in_seconds: 0, total_read_time_in_seconds: 0 }
     iso_date = date.iso8601
 
     {
       comments: { total: comments_stats[iso_date] || 0 },
       follows: { total: follows_stats[iso_date] || 0 },
-      reactions: reactions_stats[iso_date] || default_reactions_stats,
+      reactions: reactions_stats[iso_date] || DEFAULT_REACTION_TOTALS.dup,
       page_views: page_views_stats[iso_date] || default_page_views_stats
     }
   end
@@ -389,6 +535,40 @@ class AnalyticsService
   # explicitly: "single article stats should use the activity table if it's
   # available but fall back to the current system if it isn't".
   def grouped_by_day_from_activities
+    columns = scoped_activity_json_columns
+    return if columns.nil?
+
+    pv_jsons, rx_jsons, cm_jsons, = columns
+    follows_stats_per_day = calculate_follows_stats_per_day(follow_data)
+    win_start, win_end, weekly, weekly_start, cutoff = bucket_window_payload
+
+    native = ForemNative.analytics_aggregate_grouped_by_day(
+      pv_jsons, rx_jsons, cm_jsons, follows_stats_per_day,
+      start_iso: win_start, end_iso: win_end,
+      weekly_bucketing: weekly, weekly_start_iso: weekly_start, cutoff_iso: cutoff
+    )
+    return attach_gems_to_grouped_hash(native) if native
+
+    legacy_grouped_by_day_from_activities(follows_stats_per_day)
+  end
+
+  def grouped_by_day_json_from_activities
+    columns = scoped_activity_json_columns
+    return if columns.nil?
+
+    pv_jsons, rx_jsons, cm_jsons, = columns
+    follows_stats_per_day = calculate_follows_stats_per_day(follow_data)
+    win_start, win_end, weekly, weekly_start, cutoff = bucket_window_payload
+
+    json = ForemNative.analytics_grouped_by_day_json(
+      pv_jsons, rx_jsons, cm_jsons, follows_stats_per_day,
+      start_iso: win_start, end_iso: win_end,
+      weekly_bucketing: weekly, weekly_start_iso: weekly_start, cutoff_iso: cutoff
+    )
+    splice_gems_into_json(json) if json
+  end
+
+  def legacy_grouped_by_day_from_activities(follows_stats_per_day)
     activities = scoped_activities
     return if activities.nil?
 
@@ -397,8 +577,6 @@ class AnalyticsService
     pv_raw = aggregate_page_view_counters(activities)
     rx_raw = aggregate_reaction_counters(activities)
     cm_raw = aggregate_comment_counters(activities)
-
-    follows_stats_per_day = calculate_follows_stats_per_day(follow_data)
 
     stats = {}
     bucket_dates.each do |date|
@@ -417,6 +595,34 @@ class AnalyticsService
   # Returns a totals hash matching #totals using only article_activity rows.
   # Returns nil if the cache doesn't yet cover all in-scope articles.
   def totals_from_activities(ignore_date_range: false)
+    columns = scoped_activity_json_columns
+    return if columns.nil?
+
+    pv_jsons, rx_jsons, cm_jsons, = columns
+    range_start = ignore_date_range ? nil : start_iso
+    range_end = ignore_date_range ? nil : end_iso
+
+    if (agg = ForemNative.analytics_aggregate_totals(pv_jsons, rx_jsons, cm_jsons,
+                                                     start_iso: range_start, end_iso: range_end))
+      return {
+        comments: { total: agg[0] },
+        follows: { total: follow_data.size },
+        reactions: {
+          total: agg[1], like: agg[2], readinglist: agg[3], unicorn: agg[4],
+          exploding_head: agg[5], raised_hands: agg[6], fire: agg[7],
+          gem: gems_count_for_iso_range(ignore_date_range: ignore_date_range),
+          unique_reactors: agg[8]
+        },
+        page_views: {
+          total: agg[9], average_read_time_in_seconds: agg[10], total_read_time_in_seconds: agg[11]
+        }
+      }
+    end
+
+    legacy_totals_from_activities(ignore_date_range: ignore_date_range)
+  end
+
+  def legacy_totals_from_activities(ignore_date_range: false)
     activities = scoped_activities
     return if activities.nil?
 
@@ -437,6 +643,19 @@ class AnalyticsService
 
   # Returns referrers in the same shape as #referrers using activity rows.
   def referrers_from_activities(top: 20)
+    columns = scoped_activity_json_columns
+    return if columns.nil?
+
+    ref_jsons = columns[3]
+    if (ranked = ForemNative.analytics_aggregate_referrers(ref_jsons, start_iso: start_iso,
+                                                                      end_iso: end_iso, top: top))
+      return { domains: ranked.map { |domain, count| { domain: domain, count: count } } }
+    end
+
+    legacy_referrers_from_activities(top: top)
+  end
+
+  def legacy_referrers_from_activities(top: 20)
     activities = scoped_activities
     return if activities.nil?
 
@@ -452,30 +671,92 @@ class AnalyticsService
     { domains: domains }
   end
 
-  # Loads the ArticleActivity rows for the request scope, or returns nil and
-  # enqueues lazy backfill jobs if any are missing. Result is memoized so the
-  # totals/referrers/grouped_by_day fast paths share one DB load.
-  def scoped_activities
-    return @scoped_activities if defined?(@scoped_activities)
+  # Fetches raw JSONB text columns directly via `pluck` so Rust can scan them in
+  # a single pass without instantiating ActiveRecord models or running Ruby's
+  # JSONB deserializer across every article's daily history. Enqueues lazy
+  # backfill jobs if any in-scope articles are missing. Result is memoized so
+  # totals/referrers/grouped_by_day/dashboard share one DB load.
+  def scoped_activity_json_columns
+    return @scoped_activity_json_columns if defined?(@scoped_activity_json_columns)
 
     if article_ids.empty?
-      @scoped_activities = nil
+      @scoped_activity_json_columns = nil
       return
     end
 
-    activities = ArticleActivity.where(article_id: article_ids).index_by(&:article_id)
-    missing = article_ids - activities.keys
+    # Each `::text` cast is aliased so `pluck` does not map the result column back
+    # onto the model's `jsonb` attribute type (which would deserialize it to a Hash).
+    rows = ArticleActivity.where(article_id: article_ids).pluck(
+      :article_id,
+      Arel.sql("daily_page_views::text AS daily_page_views_json"),
+      Arel.sql("daily_reactions::text AS daily_reactions_json"),
+      Arel.sql("daily_comments::text AS daily_comments_json"),
+      Arel.sql("daily_referrers::text AS daily_referrers_json"),
+    )
+    present_ids = rows.map(&:first)
+    missing = article_ids - present_ids
     if missing.any?
       # Enqueue a single batch backfill rather than one job per article so
       # that owners with thousands of articles don't spike the queue on a
       # cold dashboard load. The current request still falls back to the
       # raw-table path; the cache is warm on the next visit.
       Articles::BackfillActivitiesWorker.perform_async(missing.sort)
+      @scoped_activity_json_columns = nil
+      return
+    end
+
+    pv_jsons = Array.new(rows.length)
+    rx_jsons = Array.new(rows.length)
+    cm_jsons = Array.new(rows.length)
+    ref_jsons = Array.new(rows.length)
+    rows.each_with_index do |(_, pv, rx, cm, ref), idx|
+      pv_jsons[idx] = pv || "{}"
+      rx_jsons[idx] = rx || "{}"
+      cm_jsons[idx] = cm || "{}"
+      ref_jsons[idx] = ref || "{}"
+    end
+
+    if @gem_entries.any?
+      pv_jsons << "{}"
+      rx_jsons << build_gems_activity_json
+      cm_jsons << "{}"
+      ref_jsons << "{}"
+    end
+
+    @scoped_activity_json_columns = [pv_jsons, rx_jsons, cm_jsons, ref_jsons]
+  end
+
+  # Hydrates Ruby hashes from `scoped_activity_json_columns` only when an
+  # out-of-domain input falls back to the legacy Ruby aggregation path.
+  def scoped_activities
+    return @scoped_activities if defined?(@scoped_activities)
+
+    columns = scoped_activity_json_columns
+    if columns.nil?
       @scoped_activities = nil
       return
     end
 
-    @scoped_activities = activities.values
+    pv_jsons, rx_jsons, cm_jsons, ref_jsons = columns
+    @scoped_activities = pv_jsons.each_index.map do |i|
+      {
+        daily_page_views: JSON.parse(pv_jsons[i]),
+        daily_reactions: JSON.parse(rx_jsons[i]),
+        daily_comments: JSON.parse(cm_jsons[i]),
+        daily_referrers: JSON.parse(ref_jsons[i])
+      }
+    end
+  end
+
+  def bucket_window_payload
+    weekly = weekly_bucketing?
+    weekly_start_iso = weekly ? start_date.to_date.beginning_of_week.iso8601 : nil
+    cutoff_iso = weekly ? (end_date - DAILY_HISTORY_DAYS.days).to_date.iso8601 : nil
+    [start_iso, end_iso, weekly, weekly_start_iso, cutoff_iso]
+  end
+
+  def encode_json_payload(data)
+    ForemNative.encode_json(data) || data.to_json
   end
 
   def iso_in_range?(iso)
@@ -515,7 +796,7 @@ class AnalyticsService
 
     out = Hash.new do |h, k|
       h[k] = { "total" => 0, "like" => 0, "readinglist" => 0, "unicorn" => 0,
-               "exploding_head" => 0, "raised_hands" => 0, "fire" => 0,
+               "exploding_head" => 0, "raised_hands" => 0, "fire" => 0, "gem" => 0,
                "reactor_ids" => [] }
     end
     activities.each do |a|
@@ -523,6 +804,7 @@ class AnalyticsService
         next if !ignore_date_range && !iso_in_range?(iso)
 
         ArticleActivity::REACTION_CATEGORIES.each { |c| out[iso][c] += raw[c].to_i }
+        out[iso]["gem"] += raw["gem"].to_i
         out[iso]["total"] += raw["total"].to_i
         out[iso]["reactor_ids"].concat(Array(raw["reactor_ids"]))
       end
@@ -566,7 +848,7 @@ class AnalyticsService
 
   def sum_reaction_bucket(rx_map, iso_dates)
     base = { total: 0, like: 0, readinglist: 0, unicorn: 0,
-             exploding_head: 0, raised_hands: 0, fire: 0, unique_reactors: 0 }
+             exploding_head: 0, raised_hands: 0, fire: 0, gem: 0, unique_reactors: 0 }
     reactor_set = Set.new
     iso_dates.each do |d|
       sub = rx_map[d]
@@ -574,10 +856,93 @@ class AnalyticsService
 
       base[:total] += sub["total"].to_i
       ArticleActivity::REACTION_CATEGORIES.each { |c| base[c.to_sym] += sub[c].to_i }
+      base[:gem] += sub["gem"].to_i
       Array(sub["reactor_ids"]).each { |uid| reactor_set << uid }
     end
     base[:unique_reactors] = reactor_set.size
     base
+  end
+
+  def gems_for_scope(scope)
+    if scope.equal?(unscoped_reaction_data) || !(start_date && end_date)
+      @gem_entries
+    else
+      @gem_entries.select { |_, _, at| at >= start_date && at <= end_date }
+    end
+  end
+
+  def gems_count_for_iso_range(ignore_date_range: false)
+    return @gem_entries.size if ignore_date_range
+
+    @gem_entries.count { |_, iso, _| iso_in_range?(iso) }
+  end
+
+  def build_gems_activity_json
+    by_iso = Hash.new { |h, k| h[k] = { "total" => 0, "gem" => 0, "reactor_ids" => [] } }
+    @gem_entries.each do |uid, iso, _at|
+      day = by_iso[iso]
+      day["total"] += 1
+      day["gem"] += 1
+      day["reactor_ids"] << uid
+    end
+    encode_json_payload(by_iso)
+  end
+
+  def gem_counts_by_bucket
+    return {} if @gem_entries.empty?
+
+    counts = Hash.new(0)
+    @gem_entries.each do |_uid, iso, _at|
+      next unless iso_in_range?(iso)
+
+      counts[bucket_key_for_iso(iso)] += 1
+    end
+    counts
+  end
+
+  def gem_reactor_buckets_for_range
+    return {} if @gem_entries.empty?
+
+    buckets = Hash.new { |h, k| h[k] = { count: 0, uids: [] } }
+    @gem_entries.each do |uid, iso, at|
+      next if start_date && end_date && (at < start_date || at > end_date)
+
+      entry = buckets[bucket_key_for_iso(iso)]
+      entry[:count] += 1
+      entry[:uids] << uid
+    end
+    buckets
+  end
+
+  def bucket_key_for_iso(iso)
+    return iso unless weekly_bucketing?
+
+    cutoff_iso = (end_date - DAILY_HISTORY_DAYS.days).to_date.iso8601
+    iso < cutoff_iso ? Date.iso8601(iso).beginning_of_week.iso8601 : iso
+  end
+
+  def attach_gems_to_grouped_hash(grouped)
+    counts = gem_counts_by_bucket
+    grouped.each do |iso, day|
+      rx = day[:reactions]
+      unique_reactors = rx.delete(:unique_reactors)
+      rx[:gem] = counts[iso] || 0
+      rx[:unique_reactors] = unique_reactors
+    end
+  end
+
+  def splice_gems_into_json(json, include_totals: false)
+    if @gem_entries.empty?
+      return ForemNative.gsub_literal(json, NATIVE_UNIQUE_REACTORS_MARKER, NATIVE_ZERO_GEMS_MARKER)
+    end
+
+    by_bucket = gem_counts_by_bucket
+    counts = bucket_dates.map { |date| by_bucket[date.iso8601] || 0 }
+    counts << @gem_entries.size if include_totals
+    idx = -1
+    json.gsub(NATIVE_UNIQUE_REACTORS_MARKER) do
+      ",\"gem\":#{counts.fetch(idx += 1, 0)},\"unique_reactors\":"
+    end
   end
 
   def sum_page_view_bucket(pv_map, iso_dates)
@@ -625,15 +990,29 @@ class AnalyticsService
   end
 
   def scope_floor_at
-    return article_published_at if article_id && article_published_at
+    return article_floor_at if article_id && article_floor_at
 
     owner_registered_at
+  end
+
+  def article_floor_at
+    article_published_at || article_created_at
   end
 
   def article_published_at
     return @article_published_at if defined?(@article_published_at)
 
-    @article_published_at = Article.where(id: article_id).pick(:published_at)
+    article = Article.select(
+      :id, :published, :published_at, :nth_published_by_author,
+      :page_views_count, :reactions_count, :comments_count
+    ).find_by(id: article_id)
+    @article_published_at = article&.ever_published? ? article.published_at : nil
+  end
+
+  def article_created_at
+    return @article_created_at if defined?(@article_created_at)
+
+    @article_created_at = Article.where(id: article_id).pick(:created_at)
   end
 
   # SQL expression used to bucket created_at into either a daily date or the
@@ -642,8 +1021,8 @@ class AnalyticsService
   # a date in either branch so AR transforms the result with `&:iso8601`.
   def bucket_sql
     if weekly_bucketing?
-      cutoff = end_date - DAILY_HISTORY_DAYS.days
-      cutoff_literal = ActiveRecord::Base.connection.quote(cutoff)
+      cutoff_date = (end_date - DAILY_HISTORY_DAYS.days).to_date
+      cutoff_literal = ActiveRecord::Base.connection.quote(cutoff_date)
       "CASE WHEN created_at >= #{cutoff_literal} " \
         "THEN DATE(created_at) " \
         "ELSE DATE_TRUNC('week', created_at)::date END"

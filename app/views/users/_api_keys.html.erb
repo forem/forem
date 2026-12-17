@@ -30,15 +30,16 @@
     <% end %>
   </div>
 
-  <% unless @user.api_secrets.empty? %>
+  <% secrets = @user.api_secrets.order(created_at: :desc) %>
+  <% if secrets.present? %>
     <div>
       <h3><%= t("views.settings.extensions.api.active.heading") %></h3>
 
-      <% @user.api_secrets.order(created_at: :desc).each do |api_secret| %>
+      <% secrets.each do |api_secret| %>
         <details class=" p-4 mt-2 crayons-card crayons-card--secondary ">
           <summary class=" title fw-medium "><%= api_secret.description %></summary>
-          <div class=" flex pt-2 ">
-            <div class=" flex-1 pl-4 ">
+          <div class="settings-row pt-2">
+            <div class="flex-1">
               <p class=" ff-monospace "><%= api_secret.secret %></p>
               <p class=" fs-s "><%== t("views.settings.extensions.api.active.created", time: tag.time(api_secret.created_at.to_s, datetime: api_secret.created_at.rfc3339)) %></p>
             </div>

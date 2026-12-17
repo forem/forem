@@ -1,11 +1,10 @@
 class UsersController < ApplicationController
   before_action :set_no_cache_header
-  before_action :check_suspended, only: %i[update update_password]
+  before_action :check_suspended, only: %i[update update_password cancel_email_change]
   before_action :set_user,
                 only: %i[update update_password request_destroy full_delete remove_identity]
   after_action :verify_authorized,
                except: %i[index signout_confirm add_org_admin remove_org_admin remove_from_org confirm_destroy]
-  before_action :initialize_stripe, only: %i[edit]
 
   def index
     @users = sidebar_suggestions || User.none
@@ -33,7 +32,6 @@ class UsersController < ApplicationController
       return redirect_to sign_up_path
     end
     set_user
-    set_users_setting_and_notification_setting
     set_current_tab(params["tab"] || "profile")
     handle_settings_tab
   end
@@ -51,7 +49,12 @@ class UsersController < ApplicationController
       notice = I18n.t("users_controller.updated_profile")
       if @user.export_requested?
         notice += I18n.t("users_controller.send_export")
-        ExportContentWorker.perform_async(@user.id, @user.email)
+        include_images = ActiveModel::Type::Boolean.new.cast(params.dig(:user, :export_include_images)) || false
+        if include_images
+          ExportContentWorker.perform_async(@user.id, @user.email, true)
+        else
+          ExportContentWorker.perform_async(@user.id, @user.email)
+        end
       end
       if @user.setting.experience_level.present?
         cookies.permanent[:user_experience_level] = @user.setting.experience_level.to_s
@@ -107,7 +110,7 @@ class UsersController < ApplicationController
       redirect_to sign_up_path and return
     end
 
-    destroy_token = Rails.cache.read("user-destroy-token-#{@user.id}")
+    destroy_token = Rails.cache.read("user-destroy-token-#{@user.id}", local_cache: false)
 
     if destroy_token.blank?
       flash[:settings_notice] = I18n.t("users_controller.token_expired")
@@ -124,6 +127,7 @@ class UsersController < ApplicationController
     set_current_tab("account")
     if @user.email?
       Users::DeleteWorker.perform_async(@user.id)
+      Authentication::AuthToken.revoke_for_user!(@user.id)
       sign_out @user
       flash[:global_notice] = I18n.t("users_controller.deletion_scheduled")
       redirect_to new_user_registration_path
@@ -193,11 +197,11 @@ class UsersController < ApplicationController
   def add_org_admin
     adminable = User.find(params[:user_id])
     org = Organization.find_by(id: params[:organization_id])
+    membership = OrganizationMembership.active.find_by(user_id: adminable.id, organization_id: org&.id)
 
-    not_authorized unless current_user.org_admin?(org) && OrganizationMembership.exists?(user: adminable,
-                                                                                         organization: org)
+    not_authorized unless current_user.org_admin?(org) && membership
 
-    OrganizationMembership.find_by(user_id: adminable.id, organization_id: org.id).update(type_of_user: "admin")
+    membership.update(type_of_user: "admin")
     flash[:settings_notice] = I18n.t("users_controller.added_admin", name: adminable.name)
     redirect_to organization_settings_path(org.slug)
   end
@@ -220,17 +224,43 @@ class UsersController < ApplicationController
 
     not_authorized unless current_user.org_admin?(org) && removable_org_membership
 
-    removable_org_membership.delete
+    # destroy (not delete) so a withdrawn invitation's notification is cleaned up too
+    removable_org_membership.destroy
     flash[:settings_notice] = I18n.t("users_controller.removed_member", name: removable.name)
     redirect_to organization_settings_path(org.slug)
   end
 
   def signout_confirm; end
 
+  def cancel_email_change
+    unless current_user
+      skip_authorization
+      redirect_to sign_up_path
+      return
+    end
+
+    set_user
+    set_current_tab("profile")
+    cancelled_email = @user.cancel_pending_email_change!
+    if cancelled_email
+      Note.create(
+        noteable: @user,
+        reason: "email_change_cancelled",
+        content: "User cancelled pending email change to #{cancelled_email}",
+      )
+      flash[:settings_notice] = t("users_controller.email_change_cancelled")
+    else
+      flash[:settings_notice] = t("users_controller.no_pending_email_change")
+    end
+    redirect_to user_settings_path(@tab)
+  end
+
   def handle_settings_tab
     case @tab
-    when "profile"
-      handle_integrations_tab
+    when "customization"
+      @users_setting = @user.setting
+    when "notifications"
+      @users_notification_setting = @user.notification_setting
     when "organization"
       handle_organization_tab
     when "billing"
@@ -238,7 +268,7 @@ class UsersController < ApplicationController
     when "response-templates"
       handle_response_templates_tab
     when "extensions"
-      handle_integrations_tab
+      @github_repositories_show = @user.authenticated_through?(:github)
       handle_response_templates_tab
     else
       not_found unless @tab.in?(Constants::Settings::TAB_LIST.map { |t| t.downcase.tr(" ", "-") })
@@ -267,7 +297,11 @@ class UsersController < ApplicationController
   end
 
   def toggle_spam
-    authorize @current_user
+    if request.put?
+      authorize(:user_moderation, :mark_spam?)
+    else
+      authorize @current_user
+    end
 
     @target_user = User.find_by(id: params[:id])
     error_not_found and return unless @target_user
@@ -275,13 +309,22 @@ class UsersController < ApplicationController
     begin
       case request.method_symbol
       when :put
-        manager = Moderator::ManageActivityAndRoles.new(admin: @current_user, user: @target_user, user_params: {})
-        manager.handle_user_status("Spam", "Mark as Spam from user profile")
-        Audit::Logger.log(:moderator, @current_user, {
-                            "action" => "add_spam_role_to_user",
-                            "controller" => params[:controller],
-                            "target_user_id" => @target_user.id
-                          })
+        result = Users::MarkAsSpam.call(
+          actor: @current_user,
+          target_user: @target_user,
+          note: "Mark as Spam from user profile",
+          audit_channel: :moderator,
+          audit_payload: {
+            "action" => "add_spam_role_to_user",
+            "controller" => params[:controller],
+            "target_user_id" => @target_user.id
+          },
+          enforce_rate_limit: :delegated,
+        )
+        if result.status == :unprocessable_entity
+          render json: { error: result.error, status: 422 }, status: :unprocessable_entity
+          return
+        end
       when :delete
         manager = Moderator::ManageActivityAndRoles.new(admin: @current_user, user: @target_user, user_params: {})
         manager.handle_user_status("Good standing", "Set in good standing from user profile")
@@ -294,6 +337,8 @@ class UsersController < ApplicationController
         render json, status: :method_not_allowed
       end
       head :no_content
+    rescue Pundit::NotAuthorizedError, RateLimitChecker::LimitReached
+      raise
     rescue StandardError => e
       Rails.logger.error("Failed to toggle spam status for user #{params[:id]}: #{e.message}")
       respond_to do |format|
@@ -310,22 +355,20 @@ class UsersController < ApplicationController
     @organization = Organization.new
   end
 
-  def handle_integrations_tab
-    @github_repositories_show = current_user.authenticated_through?(:github)
-  end
-
   def handle_billing_tab
     stripe_code = current_user.stripe_id_code
-    return if stripe_code == "special"
+    return if stripe_code.blank? || stripe_code == "special"
 
-    @customer = Payments::Customer.get(stripe_code) if stripe_code.present?
+    initialize_stripe
+    @customer = Payments::Customer.get(stripe_code)
   end
 
   def handle_response_templates_tab
     @personal_response_templates = current_user.response_templates
-    @trusted_response_templates = policy_scope(ResponseTemplate).where(type_of: "mod_comment")
-    @response_template = policy_scope(ResponseTemplate).find_by(id: params[:id]) ||
-      ResponseTemplate.new
+    templates = policy_scope(ResponseTemplate)
+    @trusted_response_templates = templates.where(type_of: "mod_comment")
+    selected = templates.find_by(id: params[:id]) if params[:id].present?
+    @response_template = selected || ResponseTemplate.new
   end
 
   def set_user
@@ -346,7 +389,7 @@ class UsersController < ApplicationController
   end
 
   def destroy_request_in_progress?
-    Rails.cache.exist?("user-destroy-token-#{@user.id}")
+    Rails.cache.exist?("user-destroy-token-#{@user.id}", local_cache: false)
   end
 
   def import_articles_from_feed(user)

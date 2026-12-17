@@ -7,6 +7,7 @@ module Surveys
     def perform(survey_id)
       survey = Survey.find_by(id: survey_id)
       return unless survey
+      return if survey.draft?
       return unless survey.extra_email_context_paragraph.blank?
       return if survey.title.blank?
       return if survey.polls.reject(&:marked_for_destruction?).empty?

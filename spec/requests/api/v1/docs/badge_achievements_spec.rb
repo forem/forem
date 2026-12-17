@@ -35,7 +35,7 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
     path "/api/badge_achievements" do
       post "Create a badge achievement" do
         tags "badge_achievements"
-        description "Award a badge to a user. Requires administrator privileges.  Successful writes log `api_badge_achievement_create` with the actor and target ids in the admin API audit log.
+        description "Award a badge to a user. Requires administrator privileges or a restricted BadgeAchievement `award` sub-permission. Restricted `award` grants cannot list or revoke achievements. Successful writes log `api_badge_achievement_create` with the actor and target ids in the admin API audit log.
 
 ### Integration Tips:
 - **user_id**: The numeric ID of the user receiving the badge.
@@ -97,6 +97,26 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
           add_examples
           run_test!
         end
+
+        response "429", "Too Many Requests" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:rate_limited_user) { create(:user) }
+          let(:rate_limited_badge) { create(:badge) }
+          let(:achievement_params) { { badge_achievement: { user_id: rate_limited_user.id, badge_id: rate_limited_badge.id } } }
+
+          before do
+            allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+            allow(Settings::RateLimit).to receive(:api_badge_achievement_creation).and_return(0)
+          end
+
+          run_test!
+        end
+
+        response "401", "Unauthorized" do
+          let(:"api-key") { create(:api_secret).secret }
+          let(:achievement_params) { { badge_achievement: { user_id: create(:user).id, badge_id: create(:badge).id } } }
+          run_test!
+        end
       end
     end
   end
@@ -126,7 +146,7 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
     path "/api/badge_achievements/{id}" do
       delete "Delete a badge achievement" do
         tags "badge_achievements"
-        description "Revoke a badge award by deleting the badge achievement. Requires administrator privileges.  Successful writes log `api_badge_achievement_destroy` with the actor and target ids in the admin API audit log."
+        description "Revoke a badge award by deleting the badge achievement. Requires administrator privileges or a restricted BadgeAchievement `revoke` sub-permission. Successful writes log `api_badge_achievement_destroy` with the actor and target ids in the admin API audit log."
         produces "application/json"
         parameter name: :id, in: :path, required: true,
                   description: "Badge achievement unique ID to delete.",
@@ -136,6 +156,12 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
           let(:"api-key") { admin_api_secret.secret }
           let(:id) { achievement.id }
           add_examples
+          run_test!
+        end
+
+        response "401", "Unauthorized" do
+          let(:"api-key") { create(:api_secret).secret }
+          let(:id) { achievement.id }
           run_test!
         end
       end

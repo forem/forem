@@ -82,6 +82,10 @@
       width: auto;
     }
   }
+  #header-cta-menu {
+    min-width: min(280px, calc(100vw - 2 * var(--su-4)));
+    max-width: min(360px, calc(100vw - 2 * var(--su-4)));
+  }
   .org-header-brand-line {
     height: 3px;
     background: var(--profile-brand-color);
@@ -124,7 +128,7 @@
               <%= sanitize @organization.header_cta["text"] %>
               <%= crayons_icon_tag("chevron-down", class: "ml-1", title: t("views.organizations.header_cta.expand")) %>
             </button>
-            <div id="header-cta-menu" class="crayons-dropdown p-4 right-0 top-100 mt-1" style="min-width: 280px; display: none;">
+            <div id="header-cta-menu" class="crayons-dropdown p-4 left-0 m:left-auto m:right-0 top-100 mt-1" style="display: none;">
               <div class="grid gap-2">
                 <% @organization.header_cta["links"].each do |link| %>
                   <a href="<%= link["url"] %>" target="_blank" rel="noopener noreferrer"
@@ -258,7 +262,7 @@
       org_pages = @organization.ordered_pages.to_a
       showcase_page = @organization.main_page
       showcase_title = showcase_page.title.presence || t("views.organizations.showcase")
-      custom_pages = org_pages.reject { |page| page == showcase_page }
+      custom_pages = org_pages.reject { |page| page == showcase_page || !page.show_in_navigation? }
       
       showcase_path = is_custom_domain ? "/" : "/#{@organization.slug}"
       all_posts_path = is_custom_domain ? "/?mode=all-posts" : "/#{@organization.slug}?mode=all-posts"

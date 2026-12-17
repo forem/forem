@@ -1,0 +1,40 @@
+<% link = event_link_target(event) %>
+<% local_start = event.start_time.in_time_zone(event.time_zone) %>
+<% local_end = event.end_time.in_time_zone(event.time_zone) %>
+<% cover_url = event.challenge? ? event_card_image_url(event, width: 640) : nil %>
+<div class="rel-card">
+  <% if event.challenge? %>
+    <% if cover_url.present? %>
+      <a href="<%= link %>" aria-label="<%= event.title %>"><img class="rel-card__cover" src="<%= cover_url %>" alt="" loading="lazy"></a>
+    <% end %>
+    <a class="rel-card__title" href="<%= link %>"><%= event.title %></a>
+    <div class="rel-card__chips">
+      <span class="rel-card__chip"><%= t("views.related_cards.event.ends", date: l(local_end.to_date, format: "%b %-d")) %></span>
+      <% if event.tags_array.any? %>
+        <span class="rel-card__chip">#<%= event.tags_array.first %></span>
+      <% end %>
+    </div>
+  <% else %>
+    <a href="<%= link %>" class="rel-card__identity">
+      <span class="rel-card__date">
+        <span class="rel-card__date-month"><%= l(local_start.to_date, format: "%b") %></span>
+        <span class="rel-card__date-day"><%= local_start.day %></span>
+      </span>
+      <span class="rel-card__who">
+        <span class="rel-card__name"><%= event.title %></span>
+        <span class="rel-card__meta">
+          <span class="<%= "rel-card__live" if event.live_stream? %>"><%= t("views.related_cards.event.types.#{event.type_of}", default: t("views.related_cards.event.types.other")) %></span>
+          · <%= l(local_start, format: "%a %-l:%M %p %Z") %>
+        </span>
+      </span>
+    </a>
+  <% end %>
+  <% if event.description.present? %>
+    <p class="rel-card__summary"><%= event.description %></p>
+  <% end %>
+  <div class="rel-card__actions rel-card__actions--single">
+    <a class="crayons-btn" href="<%= link %>">
+      <%= event.challenge? ? t("views.related_cards.event.join_challenge") : t("views.related_cards.event.details") %>
+    </a>
+  </div>
+</div>

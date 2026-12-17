@@ -99,4 +99,54 @@ RSpec.describe Notifications::NewMention::Send, type: :service do
     described_class.call(mention)
     expect(PushNotifications::Send).not_to have_received(:call)
   end
+
+  context "when running under UTC with ForemNative" do
+    around do |example|
+      Time.use_zone("UTC") { example.run }
+    end
+
+    it "persists identical json_data via native SQL and legacy Notification.create for article and comment mentions",
+       :aggregate_failures do
+      allow(Notifications).to receive(:mention_insert_sql).and_call_original
+      described_class.call(mention)
+      expect(Notifications).to have_received(:mention_insert_sql)
+      native_article_json = Notification.find_by!(notifiable: mention, user_id: user.id).json_data
+
+      Notification.delete_all
+      allow(Notifications).to receive(:mention_insert_sql).and_return(nil)
+      described_class.call(mention)
+      legacy_article_json = Notification.find_by!(notifiable: mention, user_id: user.id).json_data
+      expect(native_article_json).to eq(legacy_article_json)
+
+      comment = create(:comment, commentable: article, body_markdown: "Hello @#{user.username} & **friends**!")
+      comment_mention = create(:mention, mentionable: comment, user: user)
+      allow(Notifications).to receive(:mention_insert_sql).and_call_original
+      described_class.call(comment_mention)
+      native_comment_json = Notification.find_by!(notifiable: comment_mention, user_id: user.id).json_data
+
+      Notification.delete_all
+      allow(Notifications).to receive(:mention_insert_sql).and_return(nil)
+      described_class.call(comment_mention)
+      legacy_comment_json = Notification.find_by!(notifiable: comment_mention, user_id: user.id).json_data
+      expect(native_comment_json).to eq(legacy_comment_json)
+    end
+
+    it "sends identical plain-text mobile push body via ForemNative.full_sanitize and strip_tags fallback",
+       :aggregate_failures do
+      user.notification_setting.update!(mobile_mention_notifications: true)
+      article.update_column(:processed_html, '<p>Hey <a href="/u">@dev</a> &amp; <b>team</b>!</p>')
+      bodies = []
+      allow(PushNotifications::Send).to receive(:call) { |**kwargs| bodies << kwargs[:body] }
+
+      described_class.call(mention)
+
+      Notification.delete_all
+      allow(ForemNative).to receive(:full_sanitize).and_return(nil)
+      described_class.call(mention)
+
+      expect(bodies.size).to eq(2)
+      expect(bodies.first).to eq(bodies.second)
+      expect(bodies.first).to include("Hey @dev &amp; team!")
+    end
+  end
 end

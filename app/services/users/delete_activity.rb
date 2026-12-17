@@ -12,6 +12,7 @@ module Users
       user.blocker_blocks.delete_all
       user.blocked_blocks.delete_all
       user.authored_notes.delete_all
+      user.article_notices.find_each(&:destroy!) if user.article_notices.exists?
       user.billboard_events.delete_all
       delete_in_batches(user.email_messages)
       user.html_variants.delete_all

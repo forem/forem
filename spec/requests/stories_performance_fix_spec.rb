@@ -1,77 +1,86 @@
 require "rails_helper"
 
-RSpec.describe "StoriesPerformanceFix", type: :request do
+RSpec.describe "StoriesPerformanceFix" do
   let(:user) { create(:user) }
+
+  def create(name, *traits, **options)
+    return super(:user, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
 
   describe "GET /:username/:slug (article show with collection)" do
     let(:collection) { create(:collection, user: user) }
     let(:article) do
-      create(:article, user: user, published: true, collection: collection,
-             cached_tag_list: "ruby, rails", main_image: "https://example.com/image.png")
-    end
-    let!(:other_collection_articles) do
-      create_list(:article, 3, user: user, published: true, collection: collection,
-                  cached_tag_list: "ruby", main_image: "https://example.com/other.png")
+      create(:article, user: user, published: true, with_collection: collection,
+                       cached_tag_list: "ruby, rails", main_image: "https://example.com/image.png")
     end
 
-    before do
-      # Create articles to trigger sticky nav suggestions
-      create_list(:article, 3, user: user, published: true, cached_tag_list: "ruby")
-      career_articles = create_list(:article, 3, published: true, cached_tag_list: "career",
-                                                 score: 50, comment_score: 20)
-      career_articles.each { |a| a.update_columns(published_at: 1.day.ago) }
-    end
+    it "renders collection navigation, user stickies (GetUserStickies), and trending stickies (SuggestStickies) " \
+       "without MissingAttributeError", :aggregate_failures do
+      other_collection_article = create(
+        :article, user: user, published: true, with_collection: collection,
+                  cached_tag_list: "ruby", main_image: "https://example.com/other.png"
+      )
+      career_article = create(
+        :article, user: create(:user, :without_profile), published: true,
+                  cached_tag_list: "career", score: 50, comment_score: 20
+      )
+      career_article.update_columns(published_at: 1.day.ago)
 
-    it "renders the article show page with collection without MissingAttributeError" do
-      # The collection partial uses: id, path, title, slug, published_at, crossposted_at,
-      # user_id, organization_id, cached_tag_list, subforem_id, main_image
+      # Collection partial uses: id, path, title, slug, published_at, crossposted_at,
+      # user_id, organization_id, cached_tag_list, subforem_id, main_image.
+      # GetUserStickies uses: id, path, title, cached_tag_list, organization_id, user_id, subforem_id.
       get article.path
       follow_redirect! if response.status == 301
       expect(response).to have_http_status(:ok)
-    end
+      expect(response.body).to include("series-switcher", other_collection_article.title)
+      expect(response.body).to include("More from")
 
-    it "renders sticky nav with user stickies (GetUserStickies)" do
-      # GetUserStickies uses: id, path, title, cached_tag_list, organization_id, user_id, subforem_id
+      # Remove the other same-author article so GetUserStickies returns empty and SuggestStickies runs.
+      # SuggestStickies uses: id, path, title, cached_tag_list, cached_user, organization_id, user_id.
+      other_collection_article.destroy!
       get article.path
       follow_redirect! if response.status == 301
       expect(response).to have_http_status(:ok)
-    end
-
-    it "renders sticky nav with trending articles (SuggestStickies) when no user stickies" do
-      # Remove all same-author articles so GetUserStickies returns empty
-      user.articles.where.not(id: article.id).destroy_all
-      # SuggestStickies uses: id, path, title, cached_tag_list, cached_user, organization_id, user_id
-      get article.path
-      follow_redirect! if response.status == 301
-      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Trending on", career_article.title)
     end
   end
 
   describe "GET /:username (user profile with articles)" do
-    let!(:articles) do
-      create_list(:article, 3, user: user, published: true, cached_tag_list: "ruby",
-                  main_image: "https://example.com/image.png")
-    end
+    it "renders profile stories, pinned articles, reading time, and preloaded context notes without loading " \
+       "processed_html", :aggregate_failures do
+      unpinned_article = create(
+        :article, user: user, published: true, cached_tag_list: "ruby",
+                  main_image: "https://example.com/image.png"
+      )
+      pinned_article = create(
+        :article, user: user, published: true, cached_tag_list: "ruby",
+                  main_image: "https://example.com/image.png"
+      )
+      create(:profile_pin, profile: user, pinnable: pinned_article)
+      create(:context_note, article: unpinned_article, content: "first note")
+      create(:context_note, article: unpinned_article, content: "second note")
+      create(:context_note, article: pinned_article, content: "pinned note")
 
-    it "renders user profile page without MissingAttributeError" do
+      story_queries = []
+      context_note_queries = 0
+      counter = lambda do |_name, _start, _finish, _id, payload|
+        sql = payload[:sql]
+        story_queries << sql if sql.start_with?('SELECT "articles"."path", "articles"."title"')
+        context_note_queries += 1 if sql.include?('"context_notes"')
+      end
+
       # minimal_feed_column_select provides: path, title, id, published, comments_count,
       # public_reactions_count, cached_tag_list, main_image, main_image_background_hex_color,
       # updated_at, slug, video, user_id, organization_id, video_source_url, video_code,
       # video_thumbnail_url, video_closed_caption_track_url, cached_user, cached_organization,
       # published_at, crossposted_at, description, reading_time, video_duration_in_seconds,
       # score, last_comment_at, main_image_height, type_of, edited_at, subforem_id
-      get "/#{user.username}"
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "does not load processed_html for profile stories", :aggregate_failures do
-      create(:profile_pin, profile: user, pinnable: articles.first)
-      story_queries = []
-      counter = lambda do |_name, _start, _finish, _id, payload|
-        sql = payload[:sql]
-        story_queries << sql if sql.start_with?("SELECT \"articles\".\"path\", \"articles\".\"title\"")
-      end
-
       ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
         get "/#{user.username}"
       end
@@ -79,76 +88,26 @@ RSpec.describe "StoriesPerformanceFix", type: :request do
       expect(response).to have_http_status(:ok)
       expect(story_queries.size).to eq(2)
       expect(story_queries).to all(exclude("processed_html"))
-      articles.each { |article| expect(response.body).to include(article.title) }
-    end
-
-    it "renders all article titles on the profile page" do
-      get "/#{user.username}"
-      expect(response).to have_http_status(:ok)
-      articles.each do |a|
-        expect(response.body).to include(a.title)
-      end
-    end
-
-    it "renders article reading time without MissingAttributeError" do
-      get "/#{user.username}"
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("min read")
-    end
-
-    context "with context notes" do
-      before do
-        create(:context_note, article: articles.first, content: "first note")
-        create(:context_note, article: articles.first, content: "second note")
-        create(:context_note, article: articles.last, content: "pinned note")
-        create(:profile_pin, profile: user, pinnable: articles.last)
-      end
-
-      it "preloads context notes in one query and renders each article's first note", :aggregate_failures do
-        context_note_queries = 0
-        counter = lambda do |_name, _start, _finish, _id, payload|
-          context_note_queries += 1 if payload[:sql].include?("\"context_notes\"")
-        end
-
-        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
-          get "/#{user.username}"
-        end
-
-        expect(response).to have_http_status(:ok)
-        expect(context_note_queries).to eq(1)
-        expect(response.body).to include("first note")
-        expect(response.body).to include("pinned note")
-        expect(response.body).not_to include("second note")
-      end
-    end
-
-    context "with pinned articles" do
-      let!(:pin) { create(:profile_pin, profile: user, pinnable: articles.first) }
-
-      it "renders pinned articles without MissingAttributeError" do
-        get "/#{user.username}"
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Pinned")
-        expect(response.body).to include(articles.first.title)
-      end
+      expect(context_note_queries).to eq(1)
+      expect(response.body).to include(
+        unpinned_article.title, pinned_article.title, "min read", "Pinned", "first note", "pinned note"
+      )
+      expect(response.body).not_to include("second note")
     end
   end
 
   describe "GET /:org_slug (organization profile with articles)" do
     let(:org) { create(:organization) }
-    let!(:org_membership) { create(:organization_membership, user: user, organization: org) }
-    let!(:org_articles) do
-      create_list(:article, 3, organization: org, user: user, published: true,
-                  cached_tag_list: "devops", main_image: "https://example.com/org.png")
-    end
 
-    it "renders organization profile page without MissingAttributeError" do
-      get "/#{org.slug}"
-      expect(response).to have_http_status(:ok)
-    end
+    it "renders organization profile page and article cards with all required columns", :aggregate_failures do
+      create(:organization_membership, user: user, organization: org)
+      org_articles = Array.new(2) do
+        create(:article, organization: org, user: user, published: true,
+                         cached_tag_list: "devops", main_image: "https://example.com/org.png")
+      end
 
-    it "renders org article cards with all required columns" do
       get "/#{org.slug}"
+
       expect(response).to have_http_status(:ok)
       org_articles.each do |a|
         expect(response.body).to include(a.title)

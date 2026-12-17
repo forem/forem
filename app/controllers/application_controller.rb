@@ -33,6 +33,7 @@ class ApplicationController < ActionController::Base
   include ValidRequest
   include Pundit::Authorization
   include CachingHeaders
+  include AgentPageRenderable
   include ImageUploads
   include DevelopmentDependencyChecks if Rails.env.development?
   include Devise::Controllers::Rememberable
@@ -84,6 +85,13 @@ class ApplicationController < ActionController::Base
   ].freeze
   private_constant :CONTENT_CHANGE_PATHS
 
+  CONTENT_CHANGE_SURROGATE_KEYS = %w[
+    tags
+    onboarding-slideshow
+    main_app_home_page
+  ].freeze
+  private_constant :CONTENT_CHANGE_SURROGATE_KEYS
+
   # @!scope class
   # @!attribute [w] api_action
   #   If set to true, all actions on the class (and subclasses) will be considered "api_actions"
@@ -107,7 +115,7 @@ class ApplicationController < ActionController::Base
   def verify_private_forem
     return if controller_name.in?(PUBLIC_CONTROLLERS)
     return if self.class.module_parent.to_s == "Admin"
-    return if user_signed_in? || Settings::UserExperience.public
+    return if Settings::UserExperience.public || user_signed_in?
 
     if api_action?
       authenticate!
@@ -123,7 +131,12 @@ class ApplicationController < ActionController::Base
   #
   # @raise [ActiveRecord::RecordNotFound] when called
   def not_found
-    if request.env["forem.custom_domain_org"].present?
+    if (org = request.env["forem.custom_domain_org"]).present?
+      # These redirects inherit the action's edge-cache headers. Tag them with the org key, which
+      # EdgeCache::BustArticle purges whenever an org article changes, so a redirect cached while a
+      # post was a draft (or before it existed) doesn't outlive its publication.
+      set_surrogate_key_header(org.record_key)
+
       redirect_rule = RequestRedirect.find_by(
         request_domain: request.host&.downcase,
         original_url: request.fullpath
@@ -159,9 +172,15 @@ class ApplicationController < ActionController::Base
   # stop Fastly from caching it: an edge-cached 404 without Vary: Accept is served to browsers
   # requesting the same URL, and carries no surrogate key for a purge to clear it.
   def respond_with_missing_template
+    add_vary_header("Accept")
+    render_private_not_found
+  end
+
+  # Renders a 404 directly with `Cache-Control: private, no-store` instead of raising
+  # ActiveRecord::RecordNotFound so Fastly never caches a per-viewer denial across users.
+  def render_private_not_found
     unset_cache_control_headers
     response.headers["Cache-Control"] = "private, no-store"
-    add_vary_header("Accept")
 
     if request.format.html?
       render file: Rails.public_path.join("404.html"), layout: false, status: :not_found, content_type: "text/html"
@@ -259,6 +278,8 @@ class ApplicationController < ActionController::Base
   end
 
   def should_redirect_to_subforem?(article)
+    return false if Subforem.disabled_by_env?
+
     subforem_not_same = article.subforem_id.present? && article.subforem_id != RequestStore.store[:subforem_id]
     subforem_not_default_and_no_subforem_id = article.subforem_id.blank? &&
       RequestStore.store[:subforem_id].present? &&
@@ -267,11 +288,13 @@ class ApplicationController < ActionController::Base
   end
 
   def redirect_page_if_different_subforem
+    return if Subforem.disabled_by_env?
     return unless @page.subforem_id.present? &&
       RequestStore.store[:subforem_id].present? &&
       @page.subforem_id != RequestStore.store[:subforem_id]
 
-    redirect_to URL.page(@page), allow_other_host: true, status: :moved_permanently
+    target_url = embedded_view? ? "#{URL.page(@page)}?mode=embed" : URL.page(@page)
+    redirect_to target_url, allow_other_host: true, status: :moved_permanently
   end
 
   def respond_with_request_for_authentication
@@ -349,6 +372,11 @@ class ApplicationController < ActionController::Base
   end
   helper_method :internal_navigation?
 
+  def embedded_view?
+    params[:mode] == "embed"
+  end
+  helper_method :embedded_view?
+
   def feed_style_preference
     Settings::UserExperience.feed_style
   end
@@ -413,8 +441,8 @@ class ApplicationController < ActionController::Base
 
   def remember_cookie_sync
     # Set remember cookie token in case not properly set.
-    if user_signed_in? &&
-        cookies[:remember_user_token].blank?
+    if cookies[:remember_user_token].blank? &&
+        user_signed_in?
       current_user.remember_me = true
       current_user.remember_me!
       remember_me(current_user)
@@ -431,15 +459,15 @@ class ApplicationController < ActionController::Base
   end
 
   def current_user_by_token
-    auth_header = request.headers["Authorization"]
-    return unless auth_header.present? && auth_header.start_with?("Bearer ")
+    token = Authentication::AuthToken.extract_bearer_token(request.headers["Authorization"])
+    return unless token
 
-    token = auth_header.split(" ").last
     payload = decode_auth_token(token)
     return unless payload && payload["user_id"]
+    return if payload["purpose"] == Authentication::AuthToken::AUTH_PASS_PURPOSE
 
     user = User.find_by(id: payload["user_id"])
-    return unless user
+    return unless user && Authentication::AuthToken.valid_for_user?(payload, user)
 
     @current_user = user
     @token_authenticated = true
@@ -450,11 +478,11 @@ class ApplicationController < ActionController::Base
   end
 
   def decode_auth_token(token)
-    JWT.decode(token, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
-  rescue JWT::ExpiredSignature
-    nil
-  rescue StandardError
-    nil
+    native = ForemNative.verify_hs256_jwt(token, Rails.application.secret_key_base, Time.now.to_i)
+    return if native == false
+    return native if native
+
+    legacy_decode_auth_token(token)
   end
 
   def client_geolocation
@@ -490,7 +518,7 @@ class ApplicationController < ActionController::Base
   end
 
   def bust_content_change_caches
-    EdgeCache::Bust.call(CONTENT_CHANGE_PATHS)
+    EdgeCache::PurgeByKey.call(CONTENT_CHANGE_SURROGATE_KEYS, fallback_paths: CONTENT_CHANGE_PATHS)
     Settings::General.admin_action_taken_at = Time.current # Used as cache key
   end
 
@@ -501,6 +529,12 @@ class ApplicationController < ActionController::Base
   helper_method :feature_flag_enabled?
 
   private
+
+  # Page number from the query string. Array and hash values (`page[]=1`) are not
+  # numbers, so they fall back to the first page instead of raising on `to_i`.
+  def page_number_param
+    params[:page].is_a?(String) ? params[:page].to_i : 1
+  end
 
   def redirect_custom_domain_non_profile_pages
     org = custom_domain_org
@@ -518,8 +552,56 @@ class ApplicationController < ActionController::Base
 
     main_app_domain = Settings::General.app_domain
     if main_app_domain.present? && request.host&.downcase != main_app_domain.downcase
+      if request.path == "/enter"
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Surrogate-Control"] = "no-store"
+
+        enter_redirect_url = custom_domain_enter_redirect_url(org, main_app_domain) ||
+          "#{request.protocol}#{main_app_domain}#{request.fullpath}"
+        return redirect_to enter_redirect_url, allow_other_host: true, status: :found
+      end
+
       redirect_to "#{request.protocol}#{main_app_domain}#{request.fullpath}", allow_other_host: true, status: :moved_permanently
     end
+  end
+
+  def custom_domain_enter_redirect_url(org, main_app_domain)
+    return if params[:redirect_uri].present? || request.referer.blank?
+
+    referer_uri = URI.parse(request.referer)
+    return unless referer_uri.host&.downcase == request.host&.downcase
+
+    referer_path = referer_uri.path.presence || "/"
+    first_segment = referer_path.split("/")[1]
+    return if OrgCustomDomainConstraint.platform_path?(first_segment, referer_path)
+
+    redirect_uri = OrgCustomDomainConstraint.main_app_path(
+      org,
+      path: referer_path,
+      query: OrgCustomDomainConstraint.allowed_redirect_query(referer_uri.query),
+      page_suffix: custom_domain_clean_page_suffix(org, referer_path),
+    )
+    return if redirect_uri.blank?
+
+    target_uri = URI.parse("#{request.protocol}#{main_app_domain}#{request.fullpath}")
+    query_params = Rack::Utils.parse_nested_query(target_uri.query)
+    query_params["redirect_uri"] = redirect_uri
+    target_uri.query = query_params.to_query
+    target_uri.to_s
+  rescue URI::InvalidURIError, Rack::Utils::ParameterTypeError, Rack::Utils::InvalidParameterError
+    nil
+  end
+
+  def custom_domain_clean_page_suffix(org, referer_path)
+    segments = referer_path.split("/").compact_blank
+    return unless segments.length == 1
+    return unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[org])
+
+    slug = segments.first
+    return if org.articles.exists?(slug: slug)
+    return slug if org.pages.non_embed_html.exists?(slug: "#{org.slug}/#{slug}")
+
+    nil
   end
 
   def custom_domain_org
@@ -535,7 +617,8 @@ class ApplicationController < ActionController::Base
       new_host = host.sub(/^www\./i, "")
       redirect_to("#{request.protocol}#{new_host}#{request.fullpath}", allow_other_host: true,
                                                                        status: :moved_permanently)
-    elsif host.end_with?(".#{RequestStore.store[:root_subforem_domain]}") &&
+    elsif RequestStore.store[:root_subforem_domain].present? &&
+        host.end_with?(".#{RequestStore.store[:root_subforem_domain]}") &&
         RequestStore.store[:subforem_id].blank?
       # Check memory-first cache to avoid redirecting custom organization domains
       cache_key = "org_custom_domain_id:#{host}"
@@ -572,7 +655,8 @@ class ApplicationController < ActionController::Base
     is_custom_org_domain = org_id.present? && org_id != "not_found"
     return if is_custom_org_domain
 
-    is_subforem_subdomain = host.end_with?(".#{RequestStore.store[:root_subforem_domain]}")
+    is_subforem_subdomain = RequestStore.store[:root_subforem_domain].present? &&
+      host.end_with?(".#{RequestStore.store[:root_subforem_domain]}")
     is_registered_subforem = RequestStore.store[:subforem_id].present? &&
       RequestStore.store[:subforem_id] != RequestStore.store[:default_subforem_id]
 
@@ -591,6 +675,7 @@ class ApplicationController < ActionController::Base
   def set_unauthenticated_session_expiry
     # If the user is unauthenticated, expire their session quickly to save Redis memory.
     # Authenticated users use the default `expire_after` defined in config/initializers/session_store.rb
+    return if request.session_options[:skip]
     return if user_signed_in?
 
     configured_ttl = ApplicationConfig["ANONYMOUS_SESSION_EXPIRY_SECONDS"]
@@ -601,6 +686,14 @@ class ApplicationController < ActionController::Base
                   end
 
     request.session_options[:expire_after] = ttl_seconds
+  end
+
+  def legacy_decode_auth_token(token)
+    JWT.decode(token, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
+  rescue JWT::ExpiredSignature
+    nil
+  rescue StandardError
+    nil
   end
 
   def set_session_domain

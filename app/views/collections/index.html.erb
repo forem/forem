@@ -15,7 +15,8 @@
       <% @collections.each do |collection| %>
         <div class="crayons-card branded-4 p-4 m:p-6 m:pt-4 flex flex-col relative">
           <h3 class="mb-2">
-            <%= collection_link(collection, class: "crayons-link") %>
+            <%= collection_link(collection, size: @collection_article_counts.fetch(collection.id, 0),
+                                            class: "crayons-link") %>
           </h3>
         </div>
       <% end %>

@@ -1,5 +1,5 @@
 import { webcrypto } from 'crypto';
-import { FeedTracker } from '../packs/feedEvents';
+import { FeedTracker, observeFeedElements } from '../packs/feedEvents';
 
 describe('feed impression delivery', () => {
   let tracker;
@@ -22,6 +22,7 @@ describe('feed impression delivery', () => {
     originalBeacon = navigator.sendBeacon;
     window.IntersectionObserver = jest.fn(() => ({
       observe: jest.fn(),
+      unobserve: jest.fn(),
       disconnect: jest.fn(),
     }));
     window.fetch = jest.fn().mockResolvedValue({ ok: true });
@@ -349,5 +350,88 @@ describe('feed impression delivery', () => {
     jest.advanceTimersByTime(2500);
     await tracker.submitEventsBatch();
     expect(tracker.nextAttemptAt - Date.now()).toBe(5000);
+  });
+
+  it('unobserves cards once their impression has been recorded', () => {
+    see();
+    expect(tracker.observer.unobserve).toHaveBeenCalledWith(post);
+  });
+
+  it('observes only newly appended cards during infinite scroll without disconnecting existing cards', () => {
+    delete window.mainFeedTracker;
+    document.body.innerHTML = `
+      <div
+        id="index-container"
+        data-feed-category-click="click"
+        data-feed-category-impression="impression"
+        data-feed-context-type="home"
+        data-feed-config-id="42"
+      >
+        <div id="rendered-article-feed">
+          <article data-feed-content-id="101"></article>
+          <article data-feed-content-id="102"></article>
+        </div>
+      </div>
+    `;
+
+    observeFeedElements();
+    const { observer } = window.mainFeedTracker;
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
+    expect(observer.observe).toHaveBeenCalledTimes(2);
+    expect(
+      document.querySelector('[data-feed-content-id="101"]').dataset
+        .feedPosition,
+    ).toBe('1');
+    expect(
+      document.querySelector('[data-feed-content-id="102"]').dataset
+        .feedPosition,
+    ).toBe('2');
+
+    // Append page 2 and pass the newly appended container
+    const page2 = document.createElement('div');
+    page2.classList.add('paged-stories');
+    page2.innerHTML =
+      '<article data-feed-content-id="103"></article><article data-feed-content-id="104"></article>';
+    document.getElementById('rendered-article-feed').appendChild(page2);
+
+    observeFeedElements(page2);
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
+    expect(observer.observe).toHaveBeenCalledTimes(4);
+    expect(
+      document.querySelector('[data-feed-content-id="103"]').dataset
+        .feedPosition,
+    ).toBe('3');
+    expect(
+      document.querySelector('[data-feed-content-id="104"]').dataset
+        .feedPosition,
+    ).toBe('4');
+
+    // Append page 3 and call without a container arg (mixed-cache fallback)
+    const page3 = document.createElement('div');
+    page3.classList.add('paged-stories');
+    page3.innerHTML = '<article data-feed-content-id="105"></article>';
+    document.getElementById('rendered-article-feed').appendChild(page3);
+
+    observeFeedElements();
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
+    expect(observer.observe).toHaveBeenCalledTimes(5);
+    expect(
+      document.querySelector('[data-feed-content-id="105"]').dataset
+        .feedPosition,
+    ).toBe('5');
+
+    // Replace feed items in place (tab switch): triggers full re-init at position 1
+    document.getElementById('rendered-article-feed').innerHTML =
+      '<article data-feed-content-id="201"></article>';
+    observeFeedElements();
+    expect(observer.disconnect).toHaveBeenCalledTimes(2);
+    expect(observer.observe).toHaveBeenCalledTimes(6);
+    expect(
+      document.querySelector('[data-feed-content-id="201"]').dataset
+        .feedPosition,
+    ).toBe('1');
+
+    clearInterval(window.mainFeedTracker.processInterval);
+    delete window.mainFeedTracker;
   });
 });

@@ -16,7 +16,7 @@ class NotificationsController < ApplicationController
     # this might not be forever true but it's good enough for now
     if params[:offset]
       num = 30
-      notified_at_offset = Notification.find(params[:offset])&.notified_at
+      notified_at_offset = Notification.select(:notified_at).find(params[:offset])&.notified_at
     else
       num = @initial_page_size
     end
@@ -28,25 +28,27 @@ class NotificationsController < ApplicationController
                      else
                        @user.notifications
                      end
-    @notifications = @notifications.from_subforem.order(notified_at: :desc)
+    # Wrap `notified_at` in an expression so high-volume accounts in `pg_stats.most_common_vals`
+    # use the `user_id`/`organization_id` B-tree indexes + `Sort` rather than an unbounded
+    # backward walk across the 4.76 GB global `index_notifications_on_notified_at` index.
+    @notifications = @notifications.from_subforem.order(
+      Arel.sql("(notifications.notified_at + INTERVAL '0 seconds') DESC"),
+    )
 
     # if offset based pagination is invoked by the frontend code, we filter out all earlier ones
-    @notifications = @notifications.where("notified_at < ?", notified_at_offset) if notified_at_offset
+    if notified_at_offset
+      @notifications = @notifications.where(
+        "(notifications.notified_at + INTERVAL '0 seconds') < ?", notified_at_offset
+      )
+    end
 
     @notifications = @notifications.limit(num)
 
     @notifications = NotificationDecorator.decorate_collection(@notifications)
 
-    # Only the ids are needed (as cache-key parts), so avoid hydrating full rows
-    # (comments carry body_markdown, processed_html and semantic_embedding).
-    # Order by `(id + 0) DESC` so high-volume accounts in `pg_stats.most_common_vals` use the
-    # `user_id` B-tree indexes + `Sort` (trading a bounded scan/sort of the user's own rows
-    # against an unbounded multi-second backward walk across the full `reactions_pkey` /
-    # `comments_pkey` table on `LIMIT 1` when they haven't reacted or commented recently).
-    @last_user_reaction = @user.reactions.order(Arel.sql("reactions.id + 0 DESC")).pick(:id)
-    @last_user_comment = @user.comments.order(Arel.sql("comments.id + 0 DESC")).pick(:id)
+    @last_user_reaction, @last_user_comment = latest_activity_ids
 
-    @organizations = @user.member_organizations if @user.organizations
+    @organizations = @user.member_organizations.select(:id, :name) if @user.organizations
     @selected_organization = Organization.find(params[:org_id]) if params[:org_id].present?
 
     # The first call, the one coming from the browser URL bar will render the "index" view, which renders
@@ -69,6 +71,14 @@ class NotificationsController < ApplicationController
 
   private
 
+  # Fetch both cache-key components in one round trip. Keep + 0 inside MAX so
+  # PostgreSQL avoids a backward primary-key scan for users with no recent activity.
+  def latest_activity_ids
+    reaction_id = @user.reactions.select("MAX(reactions.id + 0)").to_sql
+    comment_id = @user.comments.select("MAX(comments.id + 0)").to_sql
+    ApplicationRecord.connection.select_rows("SELECT (#{reaction_id}), (#{comment_id})").first
+  end
+
   def user_to_view
     if params[:username] && current_user.super_admin?
       User.find_by(username: params[:username])
@@ -81,7 +91,7 @@ class NotificationsController < ApplicationController
     if params[:filter].to_s.casecmp("posts").zero?
       @user.notifications.for_published_articles
     elsif params[:filter].to_s.casecmp("comments").zero?
-      @user.notifications.for_comments.or(@user.notifications.for_mentions)
+      @user.notifications.for_comments_and_mentions
     else
       @user.notifications
     end
@@ -91,7 +101,7 @@ class NotificationsController < ApplicationController
     org_id = params[:org_id]
 
     if params[:filter].to_s.casecmp("comments").zero?
-      Notification.for_organization_comments(org_id).or(Notification.for_organization_mentions(org_id))
+      Notification.for_organization_comments_and_mentions(org_id)
     else
       Notification.for_organization(org_id)
     end

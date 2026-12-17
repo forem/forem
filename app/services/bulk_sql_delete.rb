@@ -2,17 +2,14 @@ class BulkSqlDelete
   STATEMENT_TIMEOUT = ENV.fetch("STATEMENT_TIMEOUT_BULK_DELETE", 10_000).to_i.seconds / 1_000.to_f
 
   def self.delete_in_batches(sql)
+    timeout_ms = (STATEMENT_TIMEOUT.to_f * 1000).to_i
+
     ActiveRecord::Base.connection_pool.with_connection do |connection|
       perform_and_log(sql) do
-        unless Rails.env.test?
-          connection.begin_db_transaction
-        end
-        result = ApplicationRecord.with_statement_timeout STATEMENT_TIMEOUT, connection: connection do
+        connection.transaction(requires_new: true) do
+          connection.execute("SET LOCAL statement_timeout = #{timeout_ms}")
           connection.exec_delete(sql)
         end
-        connection.commit_db_transaction unless Rails.env.test?
-
-        result
       end
     end
   end

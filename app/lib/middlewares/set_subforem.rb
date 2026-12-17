@@ -18,7 +18,12 @@ module Middlewares
       
       # Cache the current subforem's domain for URL generation
       if RequestStore.store[:subforem_id].present?
-        RequestStore.store[:subforem_domain] = Subforem.cached_id_to_domain_hash[RequestStore.store[:subforem_id]]
+        RequestStore.store[:subforem_domain] =
+          if RequestStore.store[:subforem_id] == RequestStore.store[:default_subforem_id] || Subforem.disabled_by_env?
+            RequestStore.store[:default_subforem_domain]
+          else
+            Subforem.cached_id_to_domain_hash[RequestStore.store[:subforem_id]]
+          end
       end
 
       # Call Rails (or next middleware) to get the response
@@ -40,11 +45,13 @@ module Middlewares
 
           if subdomain
             # Remove your session cookie (or any other cookie) from subdomain
-            Rack::Utils.delete_cookie_header!(
-              headers,
-              ApplicationConfig["SESSION_KEY"],
-              domain: request.host
-            )
+            if ApplicationConfig["SESSION_KEY"].present?
+              Rack::Utils.delete_cookie_header!(
+                headers,
+                ApplicationConfig["SESSION_KEY"],
+                domain: request.host,
+              )
+            end
 
             # Also remove 'remember_user_token' or other cookies if needed
             Rack::Utils.delete_cookie_header!(
@@ -59,11 +66,9 @@ module Middlewares
       end
 
       # Set Content-Security-Policy header to allow embedding in iframes for all subforems
-      headers.delete("X-Frame-Options")
       unless headers["Content-Security-Policy"]&.include?("frame-ancestors")
-        allowed_domains = (Subforem.cached_all_domains + [Settings::General.app_domain]).compact.uniq
-        csp_value = "frame-ancestors " + allowed_domains.map { |d| "https://#{d}" }.join(" ")
-        headers["Content-Security-Policy"] = csp_value
+        headers.delete("X-Frame-Options")
+        headers["Content-Security-Policy"] = frame_ancestors_csp_header
       end
 
       [status, headers, body]
@@ -71,10 +76,34 @@ module Middlewares
 
     private
 
-    # A passed_domain with invalid UTF-8 can't name a subforem (and raises in String#blank?), so ignore it.
+    def frame_ancestors_csp_header
+      subforem_domains = Subforem.cached_all_domains
+      app_domain = Settings::General.app_domain
+      include_self = Rails.env.development?
+
+      cached = @frame_ancestors_cache
+      if cached && cached[0] == subforem_domains && cached[1] == app_domain && cached[2] == include_self
+        return cached[3]
+      end
+
+      allowed_domains = (subforem_domains + [app_domain]).compact.uniq
+      origins = allowed_domains.map { |d| "https://#{d}" }
+      origins.unshift("'self'") if include_self
+      header = -"frame-ancestors #{origins.join(' ')}"
+
+      @frame_ancestors_cache = [
+        subforem_domains.dup.freeze,
+        app_domain&.dup.freeze,
+        include_self,
+        header,
+      ].freeze
+      header
+    end
+
+    # A non-String or invalid-UTF-8 passed_domain can't name a subforem, so ignore it.
     def valid_passed_domain(request)
       passed_domain = request.GET["passed_domain"]
-      return if passed_domain.is_a?(String) && !passed_domain.valid_encoding?
+      return unless passed_domain.is_a?(String) && passed_domain.valid_encoding?
 
       passed_domain
     end

@@ -1,0 +1,5 @@
+---
+pt:
+  views:
+    article_notices:
+      heading: "Aviso de %{owner_name}"

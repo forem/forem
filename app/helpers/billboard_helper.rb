@@ -6,8 +6,14 @@ module BillboardHelper
     Billboard::ALLOWED_PLACEMENT_AREAS_HUMAN_READABLE.zip(Billboard::ALLOWED_PLACEMENT_AREAS)
   end
 
+  def post_billboard_placement_area_options
+    Billboard::POST_PLACEMENTS.map do |area|
+      [Billboard.human_readable_placement_area(area), area]
+    end
+  end
+
   def automatic_audience_segments_options_array
-    AudienceSegment.not_manual.pluck(:id, :type_of)
+    AudienceSegment.targetable.not_manual.pluck(:id, :type_of)
       .map { |(id, type)| [AudienceSegment.human_readable_description_for(type), id] }
   end
 
@@ -15,8 +21,22 @@ module BillboardHelper
     segment = billboard.audience_segment
     # This should never happen
     raise ArgumentError, "Billboard must have a target audience segment to build option for" if segment.blank?
+    return [] if segment.draft?
 
     [[AudienceSegment.human_readable_description_for(segment.type_of), segment.id]]
+  end
+
+  def billboard_audience_options(billboard, approved_options)
+    selected = billboard.audience_segment_id
+    approved_list = Array(approved_options)
+    groups = [[t("views.admin.billboards.audience.automatic"), automatic_audience_segments_options_array]]
+    if approved_list.any?
+      groups << [t("views.admin.billboards.audience.approved"), approved_list, { id: "approved-audience-options" }]
+    end
+    options = grouped_options_for_select(groups, selected)
+    return options if billboard.targetable_audience?
+
+    options_for_select([[t("models.audience_segment.unavailable_for_targeting"), selected]], selected) + options
   end
 
   # Determines whether the area provided as a parameter is a targeted tag placement on the feed
@@ -45,6 +65,30 @@ module BillboardHelper
       article_billboard_path(username: article.username, slug: article.slug, placement_area: placement_area)
     else
       billboard_path(page_id: page_id, placement_area: placement_area)
+    end
+  end
+
+  def billboard_shadow_isolated?(billboard, allow_embed_passthrough: true)
+    return false unless billboard&.raw? && billboard&.isolate_content?
+    return false if allow_embed_passthrough && billboard.agent_placement?
+    return false if allow_embed_passthrough && Billboard::EMBEDDED_PLACEMENTS.include?(billboard.placement_area)
+
+    true
+  end
+
+  def billboard_body_html(billboard, html = billboard.processed_html_final, allow_embed_passthrough: true)
+    return "".html_safe if html.blank?
+
+    if billboard_shadow_isolated?(billboard, allow_embed_passthrough: allow_embed_passthrough)
+      Billboards::ShadowDomWrapper.call(
+        html,
+        billboard_id: billboard.id,
+        template: billboard.template,
+      )
+    else
+      # rubocop:disable Rails/OutputSafety
+      html.html_safe
+      # rubocop:enable Rails/OutputSafety
     end
   end
 

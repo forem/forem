@@ -1,100 +1,36 @@
-<header class="crayons-page-header block">
-    <%= render "flag_appeals/suspended_notice" %>
-    <h1 class="crayons-title"><%= page_title %></h1>
-    <div id="dashboard-mobile-sidebar-wrapper">
-      <div class="block m:hidden pt-3">
-        <select class="crayons-select"></select>
-      </div>
-    </div>
-    <%= render "analytics" if params[:action] == "show" %>
-  </header>
-
-  <div class="crayons-layout__sidebar-left">
-    <div id="dashboard-main-sidebar-wrapper">
-      <nav class="hidden m:block" aria-label="Dashboards">
-        <ul class="list-none p-0">
-          <li>
-            <a class="crayons-link crayons-link--block <%= "crayons-link--current" if params[:action] == "show" && (params[:which] == "organization" || params[:which].blank?) %>" href="/dashboard">
-              <%= t("views.dashboard.actions.posts") %>
-            </a>
-          </li>
-      
-          <li>
-            <a class="crayons-link crayons-link--block <%= "crayons-link--current" if params[:action] == "series" %>" href="<%= user_series_path(current_user.username) %>">
-              <%= t("views.dashboard.actions.series") %>
-            </a>
-          </li>
-      
-          <li>
-            <a class="crayons-link crayons-link--block <%= "crayons-link--current" if params[:action] == "followers" %>" href="/dashboard/user_followers">
-              <%= t("views.dashboard.actions.followers") %>
-            </a>
-          </li>
-      
-          <li>
-            <a class="crayons-link crayons-link--block js-following-tags-link <%= "crayons-link--current" if params[:action] == "following_tags" %>" href="/dashboard/following_tags">
-              <%= t("views.dashboard.actions.following_tags") %>
-            </a>
-          </li>
-      
-          <li>
-            <a class="crayons-link crayons-link--block <%= "crayons-link--current" if params[:action] == "following_users" %>" href="/dashboard/following_users">
-              <%= t("views.dashboard.actions.following_users") %>
-            </a>
-          </li>
-      
-          <li>
-            <a class="crayons-link crayons-link--block <%= "crayons-link--current" if params[:action] == "following_organizations" %>" href="/dashboard/following_organizations">
-              <%= t("views.dashboard.actions.following_orgs") %>
-            </a>
-          </li>
-      
-
-          <li>
-            <a class="crayons-link crayons-link--block" href="/dashboard/analytics">
-              <%= t("views.dashboard.actions.analytics") %>
-            </a>
-          </li>
-      
-          <li>
-            <a class="crayons-link crayons-link--block <%= "crayons-link--current" if params[:action] == "feed_imports" %>" href="/dashboard/feed_imports">
-              <%= t("views.dashboard.actions.feed_imports") %>
-            </a>
-          </li>
-
-          <li>
-            <a class="crayons-link crayons-link--block js-hidden-tags-link <%= "crayons-link--current" if params[:action] == "hidden_tags" %>" href="/dashboard/hidden_tags">
-              <%= t("views.dashboard.actions.hidden_tags") %>
-            </a>
-          </li>
-
-          <li>
-            <a class="crayons-link crayons-link--block" href="<%= agent_sessions_path %>">
-              <%= t("views.dashboard.actions.agent_sessions") %>
-            </a>
-          </li>
-        </ul>
-      </nav>
-    </div>
+<% state = local_assigns.fetch(:dashboard_state, action_name) %>
+<% section = dashboard_section(state) %>
+<%= stylesheet_link_tag "dashboard_page" %>
+<%= javascript_include_tag "dashboard", defer: true %>
+<header class="dashboard-header" data-dashboard-url="<%= dashboard_metrics_path(state, user: @user, organization: @organization) %>">
+  <%= render "flag_appeals/suspended_notice" %>
+  <div class="dashboard-header__line">
+    <% if %i[posts embed_pages].include?(section) %>
+      <h1><%= page_title %></h1>
+    <% else %>
+      <h1 class="dashboard-header__section" aria-label="<%= page_title %>">
+        <span><%= t("views.dashboard.heading") %></span>
+        <%= crayons_icon_tag("chevron-right", width: 22, height: 22, aria_hidden: true) %>
+        <%= t("views.dashboard.actions.#{section}") %>
+      </h1>
+    <% end %>
+    <% organizations = @user == current_user ? dashboard_organizations : @user.admin_organizations if state == "show" %>
+    <% if organizations.present? %>
+      <label class="dashboard-account">
+        <%= crayons_icon_tag(@organization ? "organization" : "user-line", width: 18, height: 18, aria_hidden: true) %>
+        <select id="dashboard_author" class="crayons-select" aria-label="<%= t("views.dashboard.posts.account") %>">
+          <option value="<%= dashboard_path %>"><%= t("views.dashboard.posts.personal") %></option>
+          <% organizations.each do |org| %>
+            <%= tag.option t("views.dashboard.posts.org", name: org.name, num: dashboard_count_label(org.articles_count)),
+                           value: "/dashboard/organization/#{org.id}", selected: @organization == org %>
+          <% end %>
+        </select>
+      </label>
+    <% end %>
   </div>
-
-  <script>
-    fetch('/dashboard/sidebar?state=<%= params[:action] %>&which=<%= params[:which] %>')
-      .then(response => response.text())
-      .then(html => {
-        document.getElementById('dashboard-main-sidebar-wrapper').innerHTML = html;
-      });
-    window.fetch('/dashboard/sidebar?type_of=mobile&state=<%= params[:action] %>&which=<%= params[:which] %>')
-      .then(response => response.text())
-      .then(html => {
-        document.getElementById('dashboard-mobile-sidebar-wrapper').innerHTML = html;
-        let navtrigger = document.getElementById('mobile_nav_dashboard');
-        if (navtrigger) {
-          navtrigger.addEventListener('change', (event) => {
-            let url = event.target.value;
-            InstantClick.preload(url);
-            InstantClick.display(url);
-          });
-        }
-      });
-  </script>
+  <%= render "dashboards/actions_mobile", section: section %>
+  <%= render "dashboards/counts_error", navigation_only: true unless section == :posts %>
+</header>
+<aside class="crayons-layout__sidebar-left hidden m:block">
+  <%= render "dashboards/actions", section: section %>
+</aside>

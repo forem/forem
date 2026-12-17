@@ -1,0 +1,17 @@
+<% prefix = assistant ? "editor-ai" : "editor-guide" %>
+<div class="editor-panel__header">
+  <h2 id="<%= prefix %>-title">
+    <%= crayons_icon_tag(assistant ? "editor-spark" : "book", aria_hidden: true) %>
+    <%= assistant ? labels[:assistant] : labels[:guide] %>
+  </h2>
+  <% if ::AI_AVAILABLE %>
+    <% switch_label = assistant ? labels[:guide] : labels[:assistant] %>
+    <button type="button" class="editor-panel__switch" aria-label="<%= switch_label %>" title="<%= switch_label %>" aria-controls="<%= assistant ? "editor-guide-sidecar" : "editor-sidecar" %>">
+      <%= crayons_icon_tag(assistant ? "book" : "editor-spark", aria_hidden: true) %>
+      <span><%= switch_label %></span>
+    </button>
+  <% end %>
+  <button type="button" id="<%= prefix %>-close-btn" class="editor-panel__close" aria-label="<%= t("views.editor.close.icon") %>">
+    <%= crayons_icon_tag(:x, aria_hidden: true) %>
+  </button>
+</div>

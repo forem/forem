@@ -4,8 +4,8 @@ RSpec.describe "Admin manages reports" do
   let(:admin) { create(:user, :super_admin) }
 
   def clear_search_boxes
-    fill_in "q_reporter_username_cont", with: ""
-    fill_in "q_reported_url_cont", with: ""
+    fill_in "q_reporter_username_i_cont", with: ""
+    fill_in "q_reported_url_i_cont", with: ""
   end
 
   before do
@@ -32,8 +32,8 @@ RSpec.describe "Admin manages reports" do
       clear_search_boxes
     end
 
-    it "searches reports" do
-      fill_in "q_reporter_username_cont", with: user.username.to_s
+    it "searches reports case-insensitively" do
+      fill_in "q_reporter_username_i_cont", with: user.username.to_s.upcase
       click_button "Search"
 
       expect(page).to have_css("#edit_feedback_message_#{feedback_message.id}")
@@ -41,9 +41,10 @@ RSpec.describe "Admin manages reports" do
 
       clear_search_boxes
 
-      fill_in "q_reported_url_cont", with: feedback_message3.reported_url.to_s
+      fill_in "q_reported_url_i_cont", with: feedback_message3.reported_url.to_s.upcase
       click_button "Search"
       expect(page).to have_css("#edit_feedback_message_#{feedback_message3.id}")
+      expect(page).to have_no_css("#edit_feedback_message_#{feedback_message.id}")
     end
 
     it "sorts results" do

@@ -14,7 +14,7 @@ module Moderator
     end
 
     def banish
-      BanishedUser.create(username: user.username, banished_by: admin)
+      record_banished_usernames
       user.remove_from_mailchimp_newsletters if user.email?
       remove_profile_info
       # The role grant inside handle_user_status would emit user_suspended;
@@ -39,6 +39,12 @@ module Moderator
 
     private
 
+    def record_banished_usernames
+      Users::SuspendedUsername.usernames_for(user).map(&:downcase).uniq.each do |username|
+        BanishedUser.create(username: username, banished_by: admin)
+      end
+    end
+
     def reassign_and_bust_username
       new_name = "spam_#{rand(1_000_000)}"
       new_username = "spam_#{rand(1_000_000)}"
@@ -48,7 +54,7 @@ module Moderator
       end
       user.update_columns(name: new_name, username: new_username, old_username: user.username,
                           profile_updated_at: Time.current)
-      EdgeCache::Bust.call("/#{user.old_username}")
+      EdgeCache::BustUser.call(user)
     end
 
     def remove_profile_info

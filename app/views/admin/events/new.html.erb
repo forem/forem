@@ -1,4 +1,4 @@
-<div class="crayons-card p-6">
-  <h1 class="crayons-title mb-4">New Event</h1>
+<div class="admin-events-page">
+  <%= render "header", title: t("views.admin.events.new"), back_path: admin_events_path, back_label: t("views.admin.events.form.back_to_events") %>
   <%= render "form", event: @event %>
 </div>

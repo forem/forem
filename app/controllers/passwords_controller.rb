@@ -11,7 +11,17 @@ class PasswordsController < Devise::PasswordsController
   def update
     super do |resource|
       if resource.errors.empty? && resource.confirmed_at.blank?
-        resource.update_column(:confirmed_at, Time.current)
+        resource.update_columns(
+          confirmed_at: Time.current,
+          confirmation_token: nil,
+          confirmation_sent_at: nil,
+          unconfirmed_email: nil,
+          sign_in_token: nil,
+          sign_in_token_sent_at: nil,
+          unlock_token: nil,
+          remember_token: nil,
+          remember_created_at: nil,
+        )
         resource.track!("user_updated")
       end
     end

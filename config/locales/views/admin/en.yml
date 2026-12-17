@@ -17,6 +17,7 @@ en:
             below_minimum_score: Below minimum indexing score and not featured
             below_minimum_date: Published before minimum index date
             negative_score: Negative score
+            marked_as_spam: "Marked as spam"
             unknown: Unknown
       comments:
         flags:
@@ -176,6 +177,8 @@ en:
           heading: Export %{user}'s data
           desc1_html: Choose between sending the exported data to either your Admin contact email, %{contact}, or to %{user}'s %{user_email} directly.
           desc2: Exported data includes a user's posts and comments.
+          include_images_label: Include images from posts
+          include_images_desc: Also download and bundle images embedded in the user's posts and cover images (up to %{limit_mb} MB). Depending on storage configuration, the export will be delivered as an email attachment or via a temporary download link.
           user_email: user email
           to_admin: Export to Admin
           to_user: Export to User
@@ -237,6 +240,8 @@ en:
             desc: "%{user} has requested to change their email to %{email}."
             confirm: Confirm new email
             confirm_dialog: "Are you sure you want to confirm this email change to %{email}?"
+            cancel: Cancel email change
+            cancel_dialog: "Cancel the pending change to %{email}? Their current email stays the same."
           not_verified:
             subtitle: Email not verified
             desc: "%{user}'s email hasn't been verified yet."
@@ -319,6 +324,7 @@ en:
               restricted_liquid_tag: Restricted Liquid Tag
               single_resource_admin: Single Resource Admin
               resource_admin_article: Article Admin
+              resource_admin_audience_segment: Audience Segment Admin
               resource_admin_badge: Badge Admin
               resource_admin_badge_achievement: Badge Achievement Admin
               resource_admin_broadcast: Broadcast Admin
@@ -335,6 +341,10 @@ en:
               resource_admin_event: Event Admin
               resource_admin_survey: Survey Admin
               resource_admin_organization: Organization Admin
+              resource_admin_organization_directory: "Organization Directory Admin"
+              resource_admin_organization_page_management: Organization Page Management Admin
+              resource_admin_spam_report: "Spam Report Admin"
+              resource_admin_user_moderation: "User Moderation Admin"
               resource_admin_podcast: Podcast Admin
               resource_admin_navigation_link: Navigation Link Admin
               resource_admin_request_redirect: Request Redirect Admin
@@ -498,6 +508,7 @@ en:
           Super Admin: Super Admin
           Resource Admin: Resource Admin
           "Resource Admin: Article": "Resource Admin: Article"
+          "Resource Admin: AudienceSegment": "Audience Segment Admin"
           "Resource Admin: Badge": "Resource Admin: Badge"
           "Resource Admin: BadgeAchievement": "Resource Admin: BadgeAchievement"
           "Resource Admin: Broadcast": "Resource Admin: Broadcast"
@@ -514,6 +525,10 @@ en:
           "Resource Admin: Event": "Resource Admin: Event"
           "Resource Admin: Survey": "Resource Admin: Survey"
           "Resource Admin: Organization": "Resource Admin: Organization"
+          "Resource Admin: OrganizationDirectory": "Organization Directory Admin"
+          "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
+          "Resource Admin: SpamReport": "Spam Report Admin"
+          "Resource Admin: UserModeration": "User Moderation Admin"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"
@@ -670,9 +685,21 @@ en:
             enable: Enable Dofollow
             disable: Disable Dofollow
             enabled_notice: Dofollow links are enabled for this organization's readme page.
+          related_articles:
+            label: Related Articles API
+            description: When enabled, members of this organization can call the related articles API to find public community writing about their technology.
+            enable: Enable Related Articles
+            disable: Disable Related Articles
+            enabled_notice: The related articles API is enabled for this organization.
+          article_analytics:
+            label: Article Analytics API
+            description: When enabled, members of this organization can export their own articles' performance through the analytics API.
+            enable: Enable Article Analytics
+            disable: Disable Article Analytics
+            enabled_notice: The article analytics API is enabled for this organization.
         bulk_add_users:
           heading: Bulk Add Members
-          description: "Add multiple users to this organization at once. Enter a comma-separated list of usernames (with or without @ and spaces). Existing members will be skipped."
+          description: "Add multiple users to this organization at once. Enter a comma-separated list of usernames (with or without @ and spaces). To make existing members admins, choose Admin; existing roles are never lowered, so choosing Member leaves current admins as admins."
           usernames_label: Usernames
           usernames_placeholder: "username1, @username2, username3"
           role_label: Role
@@ -748,9 +775,219 @@ en:
           threshold: "Threshold"
           default: "default"
       events:
+        fields:
+          title_example: Open Source Summit 2027
+          slug_hint: Use lowercase letters, numbers and dashes, like open-source.
+          variation_hint: Identify the edition or session, like 2027 or keynote.
+          description: Description
+          description_hint: Summarize the event in one or two sentences for social previews and billboards. This also appears on the page when the body is blank.
+          tags_hint: Separate tags with commas. The first tag determines which community posts appear.
+          location_hint: A venue, city or online meeting place.
+          format_hint: Use a short label like In person, Online or Hybrid.
+          body: Page body (Markdown)
+          body_hint: Supports Markdown and Liquid tags. Leave blank to use the description.
+          details_hint: Share the full agenda, speaker bios, rules or FAQs with API clients. This field does not appear on the public event page.
+          stream_hint: YouTube, Twitch and StreamYard links become embed URLs when saved.
+          chat: Chat embed URL
+          chat_hint: Optional link to a YouTube or Twitch live chat.
+          billboard: Billboard broadcast
+          broadcast_hint: Choose who sees the event billboard.
+          no_broadcast: No broadcast
+          tagged_broadcast: Match event tags
+          global_broadcast: Everyone
+          follow_tags: Tags to follow on challenge signup
+          follow_hint: People who join automatically follow these comma-separated tags.
+          published_hint: Make the event public. Leave unchecked to save an admin-only draft.
+          elevated_hint: Highlight the event in the home page sidebar.
+          manual: End broadcast manually
+          manual_hint: Keep billboards active past the event end time until you stop them.
+          target: Destination page
+          target_hint: Choose an existing page for the redirect.
+          no_target: No redirect
+          delegate: Redirect to page
+          delegate_hint: Send visitors directly to the selected page.
+          remove_parent: Remove %{title}
+        create: Create event
+        update: Save changes
+        errors:
+          one: 1 error prohibited this event from being saved
+          other: "%{count} errors prohibited this event from being saved"
+        basics: Basics
+        branding: Branding
+        parents: Parents
+        content: Content
+        publishing: Publishing
+        event_name_slug: Event name slug
+        event_variation_slug: Event variation slug
+        tags: Tags
+        host: Host organization
+        timing: Schedule and broadcast
+        broadcast: Broadcast
+        manual_end: Manual end
+        closed: Closed
+        waiting: Waiting for a manual stop
+        starts: Start time
+        ends: End time
+        automatic: Automatic
+        custom: Custom
+        stream_data: Stream and event data
+        stream_url: Primary stream URL
+        full_details: API and agent context
+        no_details: No additional details provided.
+        billboards: Generated billboards
+        end_broadcast: End Broadcast
+        end_confirm: End this broadcast and remove all active billboards?
+        test_stream: Test stream transition
+        display_area: Display area
+        billboard_settings: Admin settings
+        broadcast_live: Broadcasting now
+        broadcast_scheduled: Scheduled to go live with the event
+        broadcast_off: Unpublished
+        no_billboards: No billboards yet. Check the broadcast settings or wait for generation to finish.
+        email_signups: Email all signups
+        deleted_user: Deleted user
+        role_for: Track or role for %{title}
+        edit_short: Edit
+        preview_short: View
+        menu: Admin menu
+        heading: Events
+        new: New event
+        edit: Edit event
+        edit_title: Edit %{title}
+        directory: View directory
+        preview: View event
+        preview_title: View %{title}
+        manage_title: Manage %{title}
+        delete: Delete
+        delete_confirm: Delete %{title}?
+        sections: Event sections
+        view: List layout
+        title: Title
+        type: Type
+        status_label: Status
+        actions: Actions
+        schedule: Schedule
         fork: "Fork"
         fork_event: "Fork Event"
+        status:
+          published: "Published"
+          draft: "Draft"
+        index:
+          subtitle: "Manage conferences, livestreams, challenges, and nested sub-events."
+          total_events: "total events"
+          matching_events: "matching events"
+          top_level_events: "top-level events"
+          hierarchy_links: "parent–child links"
+          search_placeholder: "Search title or slug..."
+          search_label: "Search events by title or slug"
+          filter_by_type: "Filter events by type"
+          filter_by_status: "Filter events by status"
+          all_types: "All types"
+          all_statuses: "All statuses"
+          filter: "Filter"
+          reset: "Reset"
+          collapse_all: "Collapse All"
+          expand_all: "Expand All"
+          hierarchy_view: "Hierarchy"
+          flat_view: "Flat"
+          no_matching_events: "No events match the current filters."
+          toggle_sub_events: "Toggle sub-events for %{title}"
+          sub_event_live: "Sub-event LIVE"
+          sub_events_count:
+            one: "1 sub-event"
+            other: "%{count} sub-events"
+          nested_collapsed:
+            one: "+1 nested (view event)"
+            other: "+%{count} nested (view event)"
+          featured: "Featured"
+          priority_elevated: "Priority Elevated"
+          shared_parents:
+            one: "In 1 parent"
+            other: "Shared in %{count} parents"
+          sub_event_badge: "Sub-event"
+          pages_count:
+            one: "1 page"
+            other: "%{count} pages"
+          add_sub_event: "+ Sub-event"
+          manage: "Manage"
+          more_actions: "More actions"
+        form:
+          back_to_events: "All Events"
+          back_to_event: "Back to Event"
+          public_url_label: "Public URL"
+          host_organization: "Host Organization ID"
+          host_organization_description: "Optional organization ID hosting this event (links to /<org_slug> on the event page)."
+          host_organization_placeholder: "Organization ID (e.g. 42)"
+          current_organization: "Currently linked: %{name} (/%{slug})"
+          allow_articles: "Allow Articles"
+          allow_articles_description: "Allow articles to be tagged directly to this event and displayed on the event page once the event starts."
+          priority_elevation: "Priority Elevation"
+          priority_elevation_description: "Gives this event preference for the five spots in the elevated homepage sidebar. A live stream that is currently playing is shown first; the other events are listed by start time, soonest first. Automatically enables Elevated."
+          time_zone: "Display Time Zone"
+          time_zone_description: "Optional IANA zone (e.g. 'America/New_York', 'UTC')."
+          registration_url: "External Registration URL"
+          registration_url_description: "Optional link for conference/meetup registration."
+          website_url: "Event Website URL"
+          website_url_description: "Optional external website link."
+          banner_image: "Wide Page Banner Image"
+          banner_image_description: "Ultra-wide hero header image for conference/event pages (1600×320, 5:1 aspect ratio). Distinct from the social sharing card."
+          banner_image_preview_alt: "Wide page banner preview"
+          banner_image_empty: "No wide banner uploaded — event page will use a clean solid header"
+          remove_banner_image: "Remove current banner image"
+          banner_image_url_fallback: "External Banner Image URL (optional fallback)"
+          external_banner_configured: "External banner URL configured:"
+          social_image: "Social & Card Image"
+          social_image_description: "Standard OpenGraph social card (og:image) and /events directory thumbnail (1200×630, 1.91:1 aspect ratio)."
+          social_image_preview_alt: "Social and card image preview"
+          social_image_empty: "No social image uploaded yet"
+          remove_social_image: "Remove current social image"
+          brand_accent_color: "Brand Accent Color"
+          brand_accent_color_description: "6-digit hex color used for the top brand line, navigation dot, and fallback card styling."
+          brand_color_picker_aria: "Brand color picker"
+          brand_color_preset_aria: "Set brand color to %{color}"
+          parent_events: "Parent Events (Optional)"
+          parent_events_description: "Assign this event as a sub-event of one or more parent events (e.g. a live stream session belonging to a conference)."
+          search_parent_events: "Filter available parent events..."
+          no_parent_events_available: "No eligible parent events available yet."
+          selected_parents_count: "Selected (%{count})"
+          selected_parents_label: "Selected"
+          top_level_hint: "None — standalone top-level event"
+          advanced_delegation: "Advanced: Page Delegation"
+          cancel: "Cancel"
+          sections:
+            basics: "Basics & Identity"
+            basics_subtitle: "Title, event type, URL slugs, host organization, and discovery tags."
+            schedule: "Schedule & Location"
+            schedule_subtitle: "Event timing in UTC, display time zone, venue, and external links."
+            branding: "Visual Branding & Media"
+            branding_subtitle: "Configure distinct wide page banners (5:1) and social sharing cards (1200×630), plus your brand accent color."
+            content: "Page Content & Agent Context"
+            content_subtitle: "Public Markdown body and optional full-text context for API and agent integrations."
+            publishing: "Livestream, Broadcast & Publishing"
+            publishing_subtitle: "Stream player URL, site-wide billboard broadcast behavior, and publication visibility."
         show:
+          back_to_events: "All Events"
+          manage_button: "Manage Dashboard"
+          media_heading: "Branding & Media"
+          edit_media: "Edit Media"
+          banner_image: "Wide Page Banner"
+          social_image: "Social & Card Image"
+          not_configured: "Not configured"
+          using_site_default_social: "Not configured (falls back to site default social image)"
+          jump_overview: "Overview"
+          jump_hierarchy: "Hierarchy"
+          jump_pages: "Pages"
+          jump_billboards: "Billboards"
+          jump_signups: "Signups"
+          allow_articles: "Allow Articles"
+          sidebar_elevation: "Sidebar Elevation"
+          priority_elevated: "Priority Elevated"
+          elevated: "Elevated"
+          enabled: "Enabled"
+          disabled: "Disabled"
+          tagged_articles_count:
+            one: "1 tagged article"
+            other: "%{count} tagged articles"
           signups_title: "Event Signups"
           no_signups: "No signups for this event yet."
           headers:
@@ -761,8 +998,60 @@ en:
             day_before: "1 Day Before"
             hour_before: "1 Hour Before"
             none: "None"
+      event_memberships:
+        heading: "Event Hierarchy (Parent & Sub-Events)"
+        subtitle: "Attach sub-events like livestreams, workshops, or challenges. Live sub-events are automatically promoted in the hero."
+        create_sub_event: "+ Create New Sub-Event"
+        belongs_to_heading: "Belongs To (Parent Events)"
+        view_parent: "View Parent"
+        sub_events_heading: "Scheduled Sub-Events"
+        detach: "Detach"
+        detach_confirm: "Detach this sub-event from the parent? Both events will remain intact."
+        headers:
+          order: "Order"
+          sub_event: "Sub-Event"
+          schedule: "Schedule"
+          membership_settings: "Track / Role & Featured"
+          actions: "Actions"
+        move_up: "Move up"
+        move_down: "Move down"
+        role_placeholder: "e.g. Keynote, Track A"
+        save: "Save"
+        no_sub_events: "No sub-events attached yet. Attach an existing event below or create a new sub-event."
+        attach_existing: "Attach Existing Event as Sub-Event"
+        filter_candidates_placeholder: "Filter events to attach..."
+        select_event: "Event"
+        choose_event_prompt: "Choose an event..."
+        role_label: "Track / Role (Optional)"
+        attach_button: "Attach Sub-Event"
+        child_not_found: "Could not find the selected sub-event."
+        created: "Attached '%{title}' as a sub-event."
+        updated: "Sub-event membership updated."
+        destroyed: "Detached '%{title}' from parent event."
+        reordered: "Sub-event order updated."
+      event_pages:
+        heading: Event Pages
+        manage_pages: Manage Pages
+        pages_button: Pages
+        back_to_event: Back to event
+        new_page: Create new page
+        new_showcase: Create Showcase / README
+        your_pages: Your Pages
+        order_help: Use the arrows to set the order of custom event tabs. If a Showcase / README page exists, it stays pinned first.
+        showcase: Showcase
+        showcase_slug_help: The Showcase / README page uses the readme slug and renders as the default landing view for this event, while the standard event view remains accessible as a tab.
+        show_in_navigation: Show in event navigation tabs
+        navigation_hint: Hidden pages remain accessible at their direct URL.
+        no_pages: No pages created for this event yet.
+        embed_section_description: Create sandboxed HTML widgets and interactive embeds scoped to this event. They can be embedded into any event page or article using the Liquid embed tag.
+        markdown_placeholder: "Use Markdown and Liquid tags to compose your event page.\n\nExample:\n## Schedule\n\n- 10:00 AM — Opening Keynote\n\n{% embed https://example.com/events/my-event/2026/embed/schedule %}"
+        created: Event page created successfully.
+        updated: Event page updated successfully.
+        deleted: Event page deleted successfully.
+        reordered: Event page order updated.
       billboard_placement_area_configs:
         index:
+          subtitle: Configure delivery rates, caching, visibility, and selection strategy weights per placement slot.
           visibility: Visibility
           hidden_by_default: Hidden by default
           visible: Visible
@@ -774,3 +1063,7 @@ en:
           hidden_by_default_desc_html: Billboards are still delivered to this placement area but render hidden, and record no impressions, until frontend logic reveals them with %{reveal_call}. Rendered billboards carry %{placement_attribute}.
           fully_cached: Fully cached
           fully_cached_desc: Serve one cached response per visitor location for this placement area, shared by every article and page and by signed-in visitors too, using the cache expiry above. Only billboards that don't target tags, articles, pages, audience segments, roles, survey completions or browser types are shown here. Articles whose authors opt out of nearby sponsors keep the standard behavior. Only affects billboards loaded separately from the page, not ones rendered into it (such as the home page sidebar).
+      settings:
+        data_exports:
+          heading: Data Exports
+          export_images_max_size_mb_label: Maximum bundled post images size (MB)

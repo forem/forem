@@ -1,0 +1,59 @@
+<script>
+  (function() {
+    function closeEditorGuide(guideSidecar) {
+      guideSidecar.classList.add('hidden');
+      guideSidecar.classList.remove('editor-sidecar--open');
+      // The phone-sized toolbar closes its overflow menu when opening the guide.
+      const trigger = document.querySelector('[aria-controls="editor-guide-sidecar"]');
+      const button = trigger && trigger.getClientRects().length ? trigger : document.getElementById('overflow-menu-button');
+      if (button) button.focus();
+    }
+
+    function initializeEditorGuideSidecar() {
+      const guideSidecar = document.getElementById('editor-guide-sidecar');
+      const guideCloseBtn = document.getElementById('editor-guide-close-btn');
+
+      if (guideSidecar && guideCloseBtn && !guideCloseBtn.dataset.editorGuideInitialized) {
+        guideCloseBtn.dataset.editorGuideInitialized = 'true';
+        guideCloseBtn.addEventListener('click', function(e) {
+          e.preventDefault();
+          closeEditorGuide(guideSidecar);
+        });
+      }
+    }
+
+    if (!window.__editorGuideListenerAttached) {
+      window.__editorGuideListenerAttached = true;
+      document.addEventListener('toggle-editor-guide', function() {
+        const guideSidecar = document.getElementById('editor-guide-sidecar');
+        if (guideSidecar) {
+          guideSidecar.classList.toggle('hidden');
+          guideSidecar.classList.toggle('editor-sidecar--open');
+          if (!guideSidecar.classList.contains('hidden')) {
+            document.getElementById('editor-guide-close-btn')?.focus();
+          }
+        }
+      });
+
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && !e.target.closest?.('#overflow-menu, .article-editor__library')) {
+          const guideSidecar = document.getElementById('editor-guide-sidecar');
+          if (guideSidecar && !guideSidecar.classList.contains('hidden')) {
+            closeEditorGuide(guideSidecar);
+          }
+        }
+      });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initializeEditorGuideSidecar);
+    } else {
+      initializeEditorGuideSidecar();
+    }
+
+    if (typeof InstantClick !== 'undefined' && !window.__editorGuideInstantClickAttached) {
+      window.__editorGuideInstantClickAttached = true;
+      InstantClick.on('change', initializeEditorGuideSidecar);
+    }
+  })();
+</script>

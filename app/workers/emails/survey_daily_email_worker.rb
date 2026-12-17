@@ -8,7 +8,7 @@ module Emails
     sidekiq_options queue: :low_priority, retry: 5, lock: :until_and_while_executing
 
     def perform
-      Survey.where(active: true).find_each do |survey|
+      Survey.where(active: true, draft: false).find_each do |survey|
         process_survey(survey)
       end
     end

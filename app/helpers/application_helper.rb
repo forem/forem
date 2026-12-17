@@ -1,4 +1,7 @@
 module ApplicationHelper
+  include StoryCardHelper
+  include ForemSsrHelper
+
   LARGE_USERBASE_THRESHOLD = 1000
 
   # @return [Hash<String, String>] the key is the timeframe name and the corresponding is the
@@ -19,6 +22,26 @@ module ApplicationHelper
   #         status.
   def user_logged_in_status
     user_signed_in? ? "logged-in" : "logged-out"
+  end
+
+  def betterstack_js_errors_dsn
+    ApplicationConfig["BETTER_STACK_JS_ERRORS_DSN"].presence
+  end
+
+  def betterstack_js_errors_enabled?
+    betterstack_js_errors_dsn.present?
+  end
+
+  def betterstack_js_errors_environment
+    ApplicationConfig["SENTRY_ENVIRONMENT"].presence
+  end
+
+  def honeybadger_js_api_key
+    ApplicationConfig["HONEYBADGER_JS_API_KEY"].presence
+  end
+
+  def honeybadger_js_enabled?
+    !betterstack_js_errors_enabled? && honeybadger_js_api_key.present?
   end
 
   # Provides a string for HTML data attributes; comprised of the response's Rails controller name
@@ -210,6 +233,8 @@ module ApplicationHelper
   # JSON-LD embeds the rendered article and comment HTML, so ActiveSupport's whole-document
   # HTML-entity escaping passes are a measurable share of signed-out article renders.
   def structured_data_json(data)
+    return data.json if data.is_a?(ForemNative::PreEncodedJson)
+
     native_structured_data_json(data) || legacy_structured_data_json(data)
   end
 
@@ -217,26 +242,41 @@ module ApplicationHelper
     org&.bg_color_hex ? org.bg_color_hex : "#ffffff"
   end
 
+  def org_accent_on_white(color)
+    return color if color.blank?
+
+    expanded = expand_shorthand_hex(color)
+    return expanded unless Color::Accessibility.new(expanded).low_contrast?
+
+    # Even white becomes #737373 at 45% brightness, which clears 4.5:1 on white.
+    Color::CompareHex.new([expanded]).brightness(0.45)
+  rescue Color::Accessibility::InvalidColorError
+    color
+  end
+
   def org_brand_style(user)
-    hex = Color::CompareHex.new([user_colors(user)[:bg]])
-    "--accent-brand: #{hex.brightness(1)}; " \
-    "--accent-brand-darker: #{hex.brightness(0.8)}; " \
-    "--accent-brand-lighter: #{hex.brightness(1.35)}; " \
-    "--accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
-    "--accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
-    "--accent-brand-lighter-rgb: #{hex.brightness(1.35, only_values: true)}; " \
-    "--button-primary-bg: #{hex.brightness(1)}; " \
-    "--button-primary-bg-hover: #{hex.brightness(0.8)}; " \
-    "--link-branded-color: #{hex.brightness(1)}; " \
-    "--link-branded-color-hover: #{hex.brightness(0.8)};"
+    raw_bg = expand_shorthand_hex(user_colors(user)[:bg])
+    light_bg = org_accent_on_white(raw_bg)
+    style = org_brand_css_vars(Color::CompareHex.new([light_bg]))
+    return style if light_bg == raw_bg
+
+    "#{style} #{org_dark_brand_css_vars(Color::CompareHex.new([raw_bg]))}"
   end
 
   def sanitize_rendered_markdown(processed_html)
+    return if processed_html.nil?
+
+    sanitized = ForemNative.sanitize_rendered_markdown(processed_html.to_s)
+    return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
     ActionController::Base.helpers.sanitize processed_html,
                                             scrubber: RenderedMarkdownScrubber.new
   end
 
   def sanitized_sidebar(text)
+    sanitized = ForemNative.sanitized_sidebar(text)
+    return sanitized.html_safe if sanitized # rubocop:disable Rails/OutputSafety
+
     ActionController::Base.helpers.sanitize simple_format(text),
                                             tags: MarkdownProcessor::AllowedTags::SIDEBAR
   end
@@ -347,12 +387,14 @@ module ApplicationHelper
   end
 
   def root_unless_default_subforem
+    return if Subforem.disabled_by_env?
+
     if RequestStore.store[:subforem_id].present? && (RequestStore.store[:subforem_id] == RequestStore.store[:default_subforem_id])
       # Domain string instead of a record to avoid an uncached query on every logged-out render;
       # URL.url accepts either.
       Subforem.cached_default_domain
     elsif RequestStore.store[:subforem_id].present?
-      Subforem.where(root: true).first
+      Subforem.cached_root_domain
     end
   end
 
@@ -366,7 +408,8 @@ module ApplicationHelper
   end
 
   def is_root_subforem?
-    RequestStore.store[:subforem_id].present? &&
+    !Subforem.disabled_by_env? &&
+      RequestStore.store[:subforem_id].present? &&
       RequestStore.store[:subforem_id] == RequestStore.store[:root_subforem_id]
   end
 
@@ -426,9 +469,11 @@ module ApplicationHelper
   end
 
   def constructed_full_url(path, subforem_id)
-    return path unless subforem_id.present?
+    return path if Subforem.disabled_by_env? || subforem_id.blank?
 
     domain = Subforem.cached_id_to_domain_hash[subforem_id]
+    return path if domain.blank?
+
     "#{URL.protocol}#{domain}#{path}"
   end
 
@@ -503,35 +548,8 @@ module ApplicationHelper
   end
 
   def render_tag_link(tag, filled: false, monochrome: false, classes: "", path_suffix: nil)
-    tag_name =
-      if tag.respond_to?(:accessible_name)
-        tag.accessible_name
-      elsif tag.respond_to?(:name)
-        tag.name
-      else
-        tag.to_s
-      end
-    tag_route =
-      if tag.respond_to?(:name)
-        tag.name
-      else
-        tag.to_s
-      end
-    color = tag_colors(tag)[:background].presence || Settings::UserExperience.primary_brand_color_hex
-    color_faded = Color::CompareHex.new([color]).opacity(0.1)
-    label = safe_join([content_tag(:span, "#", class: "crayons-tag__prefix"), tag_name])
-
-    options = {
-      class: "crayons-tag #{'crayons-tag--filled' if filled} #{'crayons-tag--monochrome' if monochrome} #{classes}",
-      style: "
-        --tag-bg: #{color_faded};
-        --tag-prefix: #{color};
-        --tag-bg-hover: #{color_faded};
-        --tag-prefix-hover: #{color};
-      "
-    }
-
-    link_to(label, tag_path(tag_route) + path_suffix.to_s, options)
+    native_render_tag_link(tag, filled: filled, monochrome: monochrome, classes: classes, path_suffix: path_suffix) ||
+      legacy_render_tag_link(tag, filled: filled, monochrome: monochrome, classes: classes, path_suffix: path_suffix)
   end
 
   def creator_settings_form?
@@ -568,6 +586,22 @@ module ApplicationHelper
     end
   end
 
+  # Caches low-cardinality, self-invalidating layout fragments in L1 in-process memory
+  # backed by L2 Rails.cache, reusing Rails' digest-versioned fragment cache key.
+  def memory_first_fragment_cache(name, memory_expires_in: MemoryFirstCache::DEFAULT_MEMORY_EXPIRES_IN,
+                                  redis_expires_in: nil, &block)
+    return yield unless controller.perform_caching
+
+    key = ActiveSupport::Cache.expand_cache_key(
+      controller.combined_fragment_cache_key(cache_fragment_name(name)),
+    )
+    fragment = MemoryFirstCache.fetch(
+      key, memory_expires_in: memory_expires_in, redis_expires_in: redis_expires_in, return_type: :string
+    ) { capture(&block).to_s }
+    safe_concat(fragment)
+    nil
+  end
+
   def header_link(path)
     if request.env["forem.custom_domain_org"].present?
       URL.url(path)
@@ -577,29 +611,48 @@ module ApplicationHelper
   end
 
   def header_sign_up_link(path)
-    if request.env["forem.custom_domain_org"].present?
-      URL.url(path)
+    if (custom_org = request.env["forem.custom_domain_org"]).present?
+      main_app_path = OrgCustomDomainConstraint.main_app_path(
+        custom_org,
+        path: request.path,
+        query: OrgCustomDomainConstraint.allowed_redirect_query(request.query_string),
+        page_suffix: request.env["forem.custom_domain_page_suffix"],
+      )
+      return URL.url(path) if main_app_path.blank?
+
+      uri = URI.parse(URL.url(path))
+      query_params = Rack::Utils.parse_nested_query(uri.query)
+      query_params["redirect_uri"] ||= main_app_path
+      uri.query = query_params.to_query
+      uri.to_s
     else
       subforem_aware_sign_up_url(path)
     end
+  rescue URI::InvalidURIError, Rack::Utils::ParameterTypeError, Rack::Utils::InvalidParameterError
+    URL.url(path)
   end
 
-  def custom_domain_main_app_url(custom_org)
+  # Rendered inside the shared 24h `footer-and-signup-modal` fragment cache
+  # (keyed by host and subforem, not request.path). On custom domains, keep the
+  # link relative so the cached fragment stays path-independent and clicks go
+  # through ApplicationController#redirect_custom_domain_non_profile_pages with
+  # the browser's same-origin Referer (which also stays fresh after InstantClick).
+  def signup_modal_sign_up_link(path)
+    return path if request.env["forem.custom_domain_org"].present?
+
+    subforem_aware_sign_up_url(path)
+  end
+
+  def custom_domain_main_app_url(custom_org, page_suffix: nil)
     return unless custom_org.present?
 
-    path = request.path.to_s
-    query = request.query_string.present? ? "?#{request.query_string}" : ""
-    main_path = if path == "/" || path.blank?
-                  "/#{custom_org.slug}"
-                elsif path.start_with?("/p/")
-                  "/#{custom_org.slug}#{path}"
-                elsif path.start_with?("/#{custom_org.slug}/") || path == "/#{custom_org.slug}"
-                  path
-                else
-                  "/#{custom_org.slug}#{path.start_with?('/') ? path : "/#{path}"}"
-                end
-
-    URL.url("#{main_path}#{query}")
+    main_path = OrgCustomDomainConstraint.main_app_path(
+      custom_org,
+      path: request.path,
+      query: request.query_string,
+      page_suffix: page_suffix,
+    )
+    URL.url(main_path)
   end
 
   def main_stylesheets_fingerprint
@@ -614,6 +667,83 @@ module ApplicationHelper
   end
 
   private
+
+  def native_render_tag_link(tag, filled: false, monochrome: false, classes: "", path_suffix: nil)
+    return unless defined?(ForemNative) && ForemNative.respond_to?(:render_tag_link)
+    return if sub_uri_script_name_present?
+
+    tag_name, tag_route = resolve_tag_name_and_route(tag)
+    bg_hex = if tag.instance_of?(String) && (cached = preloaded_tag_colors[tag])
+               cached[:background]
+             else
+               tag_colors(tag)[:background]
+             end
+    color = bg_hex.presence || Settings::UserExperience.primary_brand_color_hex
+    ForemNative.render_tag_link(
+      tag_name,
+      tag_route,
+      color,
+      filled: filled,
+      monochrome: monochrome,
+      classes: classes,
+      path_suffix: path_suffix.nil? ? "" : path_suffix,
+    )&.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  def resolve_tag_name_and_route(tag)
+    return [tag, tag] if tag.instance_of?(String)
+
+    tag_name = if tag.respond_to?(:accessible_name)
+                 tag.accessible_name
+               elsif tag.respond_to?(:name)
+                 tag.name
+               else
+                 tag.to_s
+               end
+    tag_route = tag.respond_to?(:name) ? tag.name : tag.to_s
+    [tag_name, tag_route]
+  end
+
+  def sub_uri_script_name_present?
+    return true if respond_to?(:request) && request && !request.script_name.empty?
+    if respond_to?(:controller) && controller
+      return controller.default_url_options[:script_name].present?
+    end
+
+    respond_to?(:url_options) && url_options[:script_name].present?
+  end
+
+  def legacy_render_tag_link(tag, filled: false, monochrome: false, classes: "", path_suffix: nil)
+    tag_name =
+      if tag.respond_to?(:accessible_name)
+        tag.accessible_name
+      elsif tag.respond_to?(:name)
+        tag.name
+      else
+        tag.to_s
+      end
+    tag_route =
+      if tag.respond_to?(:name)
+        tag.name
+      else
+        tag.to_s
+      end
+    color = tag_colors(tag)[:background].presence || Settings::UserExperience.primary_brand_color_hex
+    color_faded = Color::CompareHex.new([color]).opacity(0.1)
+    label = safe_join([content_tag(:span, "#", class: "crayons-tag__prefix"), tag_name])
+
+    options = {
+      class: "crayons-tag #{'crayons-tag--filled' if filled} #{'crayons-tag--monochrome' if monochrome} #{classes}",
+      style: "
+        --tag-bg: #{color_faded};
+        --tag-prefix: #{color};
+        --tag-bg-hover: #{color_faded};
+        --tag-prefix-hover: #{color};
+      "
+    }
+
+    link_to(label, tag_path(tag_route) + path_suffix.to_s, options)
+  end
 
   # ForemNative mirrors ActiveSupport's default JSONGemEncoder, so only use it while that encoder
   # is in place. It returns nil for Floats, Times, SafeBuffers, and other values needing as_json.
@@ -660,5 +790,39 @@ module ApplicationHelper
       .to_h { |name, bg, text| [name, { background: bg, color: text }] }
     tag_names.index_with { |name| found[name] || DEFAULT_TAG_COLORS.dup }
   end
-end
 
+  def expand_shorthand_hex(color)
+    return color if color.blank?
+
+    stripped = color.to_s.strip
+    return stripped.gsub(/[[:xdigit:]]/) { |digit| digit * 2 } if stripped.match?(/\A#[[:xdigit:]]{3}\z/)
+    return stripped if stripped.match?(/\A#[[:xdigit:]]{6}\z/)
+
+    color
+  end
+
+  def org_brand_css_vars(hex)
+    "--accent-brand: #{hex.brightness(1)}; " \
+      "--accent-brand-darker: #{hex.brightness(0.8)}; " \
+      "--accent-brand-lighter: #{hex.brightness(1.35)}; " \
+      "--accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
+      "--accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
+      "--accent-brand-lighter-rgb: #{hex.brightness(1.35, only_values: true)}; " \
+      "--button-primary-bg: #{hex.brightness(1)}; " \
+      "--button-primary-bg-hover: #{hex.brightness(0.8)}; " \
+      "--link-branded-color: #{hex.brightness(1)}; " \
+      "--link-branded-color-hover: #{hex.brightness(0.8)};"
+  end
+
+  def org_dark_brand_css_vars(hex)
+    lighter_amount = hex.brightness(1.35).length == 7 ? 1.35 : 1
+    "--org-dark-accent-brand: #{hex.brightness(1)}; " \
+      "--org-dark-accent-brand-darker: #{hex.brightness(0.8)}; " \
+      "--org-dark-accent-brand-lighter: #{hex.brightness(lighter_amount)}; " \
+      "--org-dark-accent-brand-rgb: #{hex.brightness(1, only_values: true)}; " \
+      "--org-dark-accent-brand-darker-rgb: #{hex.brightness(0.8, only_values: true)}; " \
+      "--org-dark-accent-brand-lighter-rgb: #{hex.brightness(lighter_amount, only_values: true)}; " \
+      "--org-dark-link-branded-color: #{hex.brightness(1)}; " \
+      "--org-dark-link-branded-color-hover: #{hex.brightness(0.8)};"
+  end
+end

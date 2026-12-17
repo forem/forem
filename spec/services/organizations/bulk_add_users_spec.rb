@@ -93,6 +93,63 @@ RSpec.describe Organizations::BulkAddUsers do
       end
     end
 
+    context "when existing members are added with a higher role" do
+      it "upgrades members to admin without creating new memberships", :aggregate_failures do
+        create(:organization_membership, organization: organization, user: user1, type_of_user: "member")
+        create(:organization_membership, organization: organization, user: user2, type_of_user: "admin")
+
+        input = "@#{user1.username}, #{user2.username}, #{user3.username}"
+        expect do
+          result = described_class.call(organization: organization, usernames: input, role: "admin")
+          expect(result.added_users).to eq([user3.username])
+          expect(result.updated_users).to eq([user1.username])
+          expect(result.already_members).to eq([user2.username])
+        end.to change { organization.organization_memberships.count }.by(1)
+
+        expect(organization.organization_memberships.find_by(user: user1).type_of_user).to eq("admin")
+      end
+
+      it "never downgrades an existing admin", :aggregate_failures do
+        create(:organization_membership, organization: organization, user: user1, type_of_user: "admin")
+
+        result = described_class.call(organization: organization, usernames: user1.username, role: "member")
+
+        expect(result.updated_users).to be_empty
+        expect(result.already_members).to eq([user1.username])
+        expect(organization.organization_memberships.find_by(user: user1).type_of_user).to eq("admin")
+      end
+
+      it "upgrades guests to member" do
+        create(:organization_membership, organization: organization, user: user1, type_of_user: "guest")
+
+        result = described_class.call(organization: organization, usernames: user1.username)
+
+        expect(result.updated_users).to eq([user1.username])
+      end
+
+      it "does not downgrade a membership promoted concurrently before update", :aggregate_failures do
+        membership = create(:organization_membership, organization: organization, user: user1, type_of_user: "guest")
+        promoted = false
+
+        callback = lambda do |*, payload|
+          next if promoted || payload[:name] == "SCHEMA"
+          next unless payload[:sql].include?('FROM "organization_memberships"') && payload[:sql].exclude?("FOR UPDATE")
+
+          promoted = true
+          OrganizationMembership.where(id: membership.id).update_all(type_of_user: "admin")
+        end
+
+        result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          described_class.call(organization: organization, usernames: user1.username, role: "member")
+        end
+
+        expect(promoted).to be(true)
+        expect(result.updated_users).to be_empty
+        expect(result.already_members).to eq([user1.username])
+        expect(membership.reload.type_of_user).to eq("admin")
+      end
+    end
+
     context "when handling mixed valid, existing, and non-existent usernames" do
       before do
         create(:organization_membership, organization: organization, user: user1, type_of_user: "member")

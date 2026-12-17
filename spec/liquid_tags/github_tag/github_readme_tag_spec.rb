@@ -21,6 +21,12 @@ RSpec.describe GithubTag::GithubReadmeTag, type: :liquid_tag, vcr: true do
       end.to raise_error(StandardError)
     end
 
+    it "rejects a blank github tag with the invalid input message" do
+      expect do
+        generate_tag("")
+      end.to raise_error(StandardError, I18n.t("liquid_tags.github_tag.github_readme_tag.invalid_github_repository"))
+    end
+
     it "rejects invalid GitHub repository URL" do
       expect do
         generate_tag("https://github.com/repository")

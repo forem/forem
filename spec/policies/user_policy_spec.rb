@@ -3,7 +3,30 @@ require "rails_helper"
 RSpec.describe UserPolicy, type: :policy do
   subject { described_class.new(user, other_user) }
 
-  let(:other_user) { create(:user) }
+  let(:other_user) { build_stubbed(:user, profile_image: nil) }
+
+  def build(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
+  def insert_articles(target_user, count, published:)
+    now = Time.current
+    published_at = published ? now - 1.minute : nil
+    rows = Array.new(count) do
+      { user_id: target_user.id, published: published, published_at: published_at, created_at: now, updated_at: now }
+    end
+    Article.insert_all!(rows)
+  end
+
+  def insert_comments(target_user, count, deleted:)
+    now = Time.current
+    rows = Array.new(count) do
+      { user_id: target_user.id, deleted: deleted, created_at: now, updated_at: now }
+    end
+    Comment.insert_all!(rows)
+  end
 
   context "when user is not signed-in" do
     let(:user) { nil }
@@ -21,7 +44,7 @@ RSpec.describe UserPolicy, type: :policy do
     it { is_expected.to permit_actions(permitted_actions) }
 
     context "with suspended status" do
-      before { user.add_role(:suspended) }
+      let(:other_user) { build(:user, :suspended) }
 
       it { is_expected.to forbid_actions(%i[join_org moderation_routes update]) }
     end
@@ -34,7 +57,7 @@ RSpec.describe UserPolicy, type: :policy do
   end
 
   context "when user is not trusted" do
-    let(:user) { build_stubbed(:user) }
+    let(:user) { build_stubbed(:user, profile_image: nil) }
 
     it { is_expected.to forbid_actions(%i[moderation_routes]) }
   end
@@ -54,19 +77,21 @@ RSpec.describe UserPolicy, type: :policy do
     end
 
     it "forbids admin_delete when target user has reached the published activity threshold" do
-      create_list(:article, 3, user: other_user, published: true)
-      create_list(:comment, 2, user: other_user, deleted: false)
+      target = create(:user, :without_profile, profile_image: nil)
+      insert_articles(target, 3, published: true)
+      insert_comments(target, 2, deleted: false)
 
-      expect(described_class.new(user, other_user)).to forbid_action(:admin_delete)
+      expect(described_class.new(user, target)).to forbid_action(:admin_delete)
     end
 
     it "permits admin_delete when unpublished drafts and deleted comments do not reach the published threshold" do
-      create_list(:article, 2, user: other_user, published: true)
-      create_list(:article, 4, user: other_user, published: false)
-      create_list(:comment, 2, user: other_user, deleted: false)
-      create_list(:comment, 3, user: other_user, deleted: true)
+      target = create(:user, :without_profile, profile_image: nil)
+      insert_articles(target, 2, published: true)
+      insert_articles(target, 4, published: false)
+      insert_comments(target, 2, deleted: false)
+      insert_comments(target, 3, deleted: true)
 
-      expect(described_class.new(user, other_user)).to permit_action(:admin_delete)
+      expect(described_class.new(user, target)).to permit_action(:admin_delete)
     end
   end
 
@@ -80,9 +105,10 @@ RSpec.describe UserPolicy, type: :policy do
     end
 
     it "permits admin_delete even when target user exceeds the published activity threshold or is an admin" do
-      create_list(:article, 5, user: other_user, published: true)
+      target = create(:user, :without_profile, profile_image: nil)
+      insert_articles(target, 5, published: true)
 
-      expect(described_class.new(user, other_user)).to permit_action(:admin_delete)
+      expect(described_class.new(user, target)).to permit_action(:admin_delete)
       expect(described_class.new(user, build(:user, :admin))).to permit_action(:admin_delete)
     end
   end

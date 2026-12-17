@@ -1,0 +1,4 @@
+<nav class="admin-pagination my-4 flex gap-2 fs-s items-center" aria-label="Pagination">
+  <%= link_to_previous_page @tags, t("views.pagination.aria_previous"), class: "c-link c-link--block" %>
+  <%= link_to_next_page @tags, t("views.pagination.aria_next"), class: "c-link c-link--block" %>
+</nav>

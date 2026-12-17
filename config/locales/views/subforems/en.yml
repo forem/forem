@@ -223,6 +223,7 @@ en:
             label: Social Image
             description: "Optional image for social media sharing (recommended: 1200x630px)."
             current_image: Current social image
+            remove: Remove social image
           create_button: Create Page
           update_button: Update Page
           cancel_button: Cancel

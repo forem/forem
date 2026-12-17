@@ -32,13 +32,16 @@ RSpec.describe Moderator::BanishUser, type: :service do
     end
   end
 
-  it "updates username, clears profile, and add BanishedUser record", :aggregate_failures do
+  it "updates username, clears profile, busts user cache keys, and adds BanishedUser record", :aggregate_failures do
     original_username = user.username
+    allow(EdgeCache::BustUser).to receive(:call).and_call_original
     sidekiq_perform_enqueued_jobs do
       described_class.call(user: user, admin: admin)
     end
 
     expect(user.username).to include "spam_"
+    expect(user.old_username).to eq(original_username)
+    expect(EdgeCache::BustUser).to have_received(:call).with(user).at_least(:once)
     expect(user.profile.summary).to be_blank
     expect(user.profile.location).to be_blank
     expect(user.profile.website_url).to be_blank
@@ -47,6 +50,28 @@ RSpec.describe Moderator::BanishUser, type: :service do
     expect(user.twitter_username).to be_blank
     expect(user.facebook_username).to be_blank
     expect(BanishedUser.exists?(username: original_username)).to be true
+  end
+
+  it "also records synthetic Google and Apple provider usernames without banishing bare Apple first names",
+     :aggregate_failures do
+    oauth_user = create(
+      :user,
+      username: "ada_lovelace",
+      google_oauth2_username: "Ada_Lovelace_a1b2c3d4e5f6",
+      apple_username: "ada_lovelace_f6e5d4c3b2a1",
+    )
+    bare_apple_user = create(:user, username: "grace_hopper", apple_username: "grace")
+
+    sidekiq_perform_enqueued_jobs do
+      described_class.call(user: oauth_user, admin: admin)
+      described_class.call(user: bare_apple_user, admin: admin)
+    end
+
+    expect(BanishedUser.exists?(username: "ada_lovelace")).to be(true)
+    expect(BanishedUser.exists?(username: "ada_lovelace_a1b2c3d4e5f6")).to be(true)
+    expect(BanishedUser.exists?(username: "ada_lovelace_f6e5d4c3b2a1")).to be(true)
+    expect(BanishedUser.exists?(username: "grace_hopper")).to be(true)
+    expect(BanishedUser.exists?(username: "grace")).to be(false)
   end
 
   it "removes everything", :aggregate_failures do

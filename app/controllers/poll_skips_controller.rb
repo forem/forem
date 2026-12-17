@@ -1,27 +1,21 @@
 class PollSkipsController < ApplicationController
   before_action :authenticate_user!, only: %i[create]
 
-  POLL_SKIPS_PERMITTED_PARAMS = %i[poll_id session_start].freeze
+  POLL_SKIPS_PERMITTED_PARAMS = %i[poll_id session_start billboard_id].freeze
 
   def create
-    poll = Poll.find(poll_skips_params[:poll_id])
+    poll = Poll.find_by(id: poll_skips_params[:poll_id])
+    return head :not_found if !poll || poll.survey&.draft?
+
     session_start = poll_skips_params[:session_start]&.to_i || 0
 
-    # Check if this poll belongs to a survey and if resubmission is allowed
-    if poll.survey.present? && !poll.survey.can_user_submit?(current_user)
-      render json: {
-        voting_data: poll.voting_data,
-        poll_id: poll.id,
-        user_vote_poll_option_id: nil,
-        voted: false
-      }
-      return
+    SurveyCompletionService.record_response(
+      user: current_user, poll: poll, session_start: session_start,
+      billboard_id: poll_skips_params[:billboard_id]
+    ) do
+      record_poll_skip!(poll: poll, session_start: session_start)
+      true
     end
-
-    record_poll_skip!(poll: poll, session_start: session_start)
-
-    # Check if this skip completes a survey
-    SurveyCompletionService.check_and_mark_completion(user: current_user, poll: poll)
 
     render json: {
       voting_data: poll.voting_data,
@@ -35,6 +29,8 @@ class PollSkipsController < ApplicationController
                          poll_id: poll_skips_params[:poll_id],
                          action: "poll_skip_create",
                        })
+    return head :service_unavailable if poll&.survey_id
+
     render json: {
       voting_data: { votes_count: 0, votes_distribution: [] },
       poll_id: poll_skips_params[:poll_id]&.to_i,

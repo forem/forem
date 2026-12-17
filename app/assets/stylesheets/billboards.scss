@@ -9,6 +9,86 @@
   display: none !important;
 }
 
+// Contain on-site billboard slots, plain-template billboards, and billboard
+// media at zero specificity (:where) so intrinsic HTML width/height attributes,
+// wide raw markup, floats, or positioned elements cannot blow out CSS Grid
+// columns or paint outside their slot, while yielding to any explicit class or
+// inline style and leaving embedded placements untouched.
+:where(
+  .bb-shuffle-group,
+  .crayons-article-sticky,
+  .crayons-layout__comments-billboard,
+  .js-bb-c,
+  .js-billboard-container,
+  .new-bb-container,
+  .sidebar-bb,
+  .below-post-bb,
+  .feed-bb-c
+) {
+  min-width: 0;
+  max-width: 100%;
+
+  > :where(*) {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+:where([data-display-unit]:not([data-context-type='embed'])) {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+:where(.crayons-bb--plain) {
+  display: flow-root;
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:where(.text-styles--billboard) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:where(.billboard-shadow-host) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  isolation: isolate;
+  contain: layout style;
+}
+
+:where(
+  .crayons-bb--plain,
+  .text-styles--billboard:not(.popover-billboard__content)
+) {
+  overflow-x: clip;
+  overflow-clip-margin: 4px;
+}
+
+:where([data-display-unit]:not([data-context-type='embed']))
+  :where(img, video, canvas, iframe) {
+  max-width: 100%;
+}
+
+// Only reset height when a non-empty width attribute provides an aspect ratio
+// (such as FastImage dimensions from prefix_all_images) or when no height
+// attribute was set, preserving height-only badges (e.g. badge.svg height="20")
+// and height-only <video> tags.
+:where([data-display-unit]:not([data-context-type='embed']))
+  :where(
+    img[width]:not([width='']),
+    video[width]:not([width='']),
+    img:not([height]),
+    video:not([height]),
+    img[height=''],
+    video[height='']
+  ) {
+  height: auto;
+}
+
 // Collapse an empty primary/secondary slot so its padding and grid gap
 // don't leave stray whitespace when only one placement returns a billboard.
 // A slot whose billboard is still hidden by its placement counts as empty.
@@ -264,5 +344,230 @@ body[data-side-nav-visible='true']:not(.hidden-shell) {
 
   &:has([data-display-unit]) {
     margin-top: 50px;
+  }
+}
+
+// The related slot sits inside the article's primary sticky grid, so keep an empty or hidden
+// slot from adding a grid gap when no organization or Event matches (or sponsors are hidden).
+.sidebar-bb--related:not(:has([data-display-unit], .rel-card)),
+.sidebar-bb--related:has(.rel-card-frame.hidden) {
+  display: none;
+}
+
+// The frame around a related card rendered from an organization or Event, matching a
+// sidebar billboard's card and header.
+.rel-card-frame {
+  padding: var(--su-4);
+
+  .rel-card-frame__header {
+    display: flex;
+    align-items: center;
+    margin-bottom: var(--su-3);
+  }
+}
+
+// Cards in the related slot (RelatedCardsController), rendered from an organization or Event.
+.rel-card {
+  color: var(--card-color);
+  font-size: var(--fs-base);
+  line-height: var(--lh-base);
+
+  p {
+    margin: 0;
+  }
+
+  .rel-card__band {
+    height: 4px;
+    margin-bottom: var(--su-3);
+    border-radius: var(--radius);
+  }
+
+  .rel-card__identity {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--su-3);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .rel-card__logo {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    margin: 0;
+    border-radius: var(--radius);
+    background: var(--card-secondary-bg);
+  }
+
+  .rel-card__who {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .rel-card__name {
+    display: block;
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-bold);
+    line-height: var(--lh-tight);
+    color: var(--card-color);
+  }
+
+  .rel-card__meta {
+    display: block;
+    font-size: var(--fs-s);
+    color: var(--card-color-tertiary);
+  }
+
+  .rel-card__tagline {
+    font-size: var(--fs-base);
+    font-weight: var(--fw-bold);
+    margin-top: var(--su-3);
+  }
+
+  .rel-card__summary {
+    font-size: var(--fs-s);
+    color: var(--card-color-secondary);
+    margin-top: var(--su-2);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  .rel-card__repo {
+    display: flex;
+    align-items: center;
+    gap: var(--su-2);
+    margin-top: var(--su-3);
+    padding: var(--su-2) var(--su-3);
+    border: 1px solid var(--card-secondary-border);
+    border-radius: var(--radius);
+    background: var(--card-secondary-bg);
+    color: var(--card-color);
+    font-size: var(--fs-s);
+    text-decoration: none;
+  }
+
+  .rel-card__heading {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-bold);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--card-color-tertiary);
+    margin-top: var(--su-4);
+  }
+
+  .rel-card__posts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .rel-card__posts li {
+    margin: 0;
+    padding: var(--su-2) 0;
+    border-top: 1px solid var(--card-secondary-border);
+    font-size: var(--fs-s);
+    line-height: var(--lh-tight);
+  }
+
+  .rel-card__posts li:first-child {
+    border-top: 0;
+  }
+
+  .rel-card__posts a {
+    color: var(--card-color);
+    text-decoration: none;
+  }
+
+  .rel-card__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--su-2);
+    margin-top: var(--su-4);
+  }
+
+  .rel-card__actions > * {
+    width: 100%;
+    justify-content: center;
+    text-decoration: none;
+  }
+
+  .rel-card__cover {
+    display: block;
+    width: 100%;
+    aspect-ratio: 2 / 1;
+    object-fit: cover;
+    margin-bottom: var(--su-3);
+    border-radius: var(--radius);
+  }
+
+  .rel-card__title {
+    display: block;
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-bold);
+    line-height: var(--lh-tight);
+    color: var(--card-color);
+    text-decoration: none;
+  }
+
+  .rel-card__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--su-2);
+    margin-top: var(--su-2);
+  }
+
+  .rel-card__chip {
+    padding: var(--su-1) var(--su-2);
+    border-radius: var(--radius);
+    background: var(--card-secondary-bg);
+    color: var(--card-color-secondary);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+  }
+
+  .rel-card__date {
+    flex: none;
+    width: 48px;
+    overflow: hidden;
+    border: 1px solid var(--card-secondary-border);
+    border-radius: var(--radius);
+    text-align: center;
+    background: var(--card-bg);
+  }
+
+  .rel-card__date-month {
+    display: block;
+    padding: 2px 0;
+    background: var(--accent-danger);
+    color: var(--base-inverted);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-bold);
+    text-transform: uppercase;
+  }
+
+  .rel-card__date-day {
+    display: block;
+    padding: 2px 0;
+    font-size: var(--fs-l);
+    font-weight: var(--fw-bold);
+    color: var(--card-color);
+  }
+
+  .rel-card__live::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: var(--su-1);
+    border-radius: 50%;
+    background: var(--accent-danger);
+  }
+
+  .rel-card__actions--single {
+    grid-template-columns: 1fr;
   }
 }

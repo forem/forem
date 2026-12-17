@@ -60,6 +60,21 @@ module Authorizer
       has_any_role?(*ANY_ADMIN_ROLES)
     end
 
+    # @see SubPermissions
+    def sub_permission?(resource:, clause:)
+      resource_type = SubPermissions.resource_type_for(resource)
+      unless SubPermissions.clauses_for(resource_type).include?(clause.to_s)
+        raise ArgumentError, "unknown #{resource_type} sub-permission: #{clause}"
+      end
+      if Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES.include?(resource_type)
+        return true if super_admin?
+      else
+        return true if any_admin?
+      end
+
+      SubPermissions.grants_allow?(user: user, resource: resource, clauses: [clause])
+    end
+
     def auditable?
       trusted? || tag_moderator? || any_admin?
     end

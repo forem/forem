@@ -56,6 +56,10 @@
             <div class="mt-2">
               <%= image_tag @page.social_image.url, alt: t("views.subforems.pages.form.social_image.current_image"), style: "max-width: 200px" %>
             </div>
+            <div class="crayons-field crayons-field--checkbox mt-2">
+              <%= form.check_box :remove_social_image, class: "crayons-checkbox" %>
+              <%= form.label :remove_social_image, t("views.subforems.pages.form.social_image.remove"), class: "crayons-field__label" %>
+            </div>
           <% end %>
           <p class="crayons-field__description"><%= t("views.subforems.pages.form.social_image.description") %></p>
         </div>

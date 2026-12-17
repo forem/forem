@@ -144,6 +144,26 @@ RSpec.describe Settings::General do
       end
     end
 
+    describe ".limit_comment_creation_to_admins" do
+      it "defaults to false and toggles cleanly", :aggregate_failures do
+        expect(described_class.limit_comment_creation_to_admins).to be(false)
+
+        described_class.limit_comment_creation_to_admins = true
+        expect(described_class.limit_comment_creation_to_admins).to be(true)
+        expect(described_class.limit_comment_creation_to_admins?).to be(true)
+
+        described_class.limit_comment_creation_to_admins = false
+        expect(described_class.limit_comment_creation_to_admins).to be(false)
+      end
+
+      it "keeps subforem settings independent", :aggregate_failures do
+        described_class.set_limit_comment_creation_to_admins(true, subforem_id: 101)
+
+        expect(described_class.limit_comment_creation_to_admins(subforem_id: 101)).to be(true)
+        expect(described_class.limit_comment_creation_to_admins(subforem_id: 202)).to be(false)
+      end
+    end
+
     describe "validating :appeal_auto_unflag_threshold" do
       it "defaults to 1.01" do
         expect(described_class.appeal_auto_unflag_threshold).to eq(1.01)
@@ -262,6 +282,39 @@ RSpec.describe Settings::General do
         it "does not affect the global (nil) subforem values" do
           expect(described_class.resized_logo(subforem_id: nil)).to be_nil
           expect(described_class.resized_logo_aspect_ratio(subforem_id: nil)).to be_nil
+        end
+      end
+    end
+
+    describe ".export_images_max_size_mb" do
+      it "defaults to 500 MB and exposes the byte limit", :aggregate_failures do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("EXPORT_IMAGES_MAX_SIZE_MB").and_return(nil)
+
+        expect(described_class.export_images_max_size_mb).to eq(500)
+        expect(described_class.export_images_max_size_bytes).to eq(500.megabytes)
+      end
+
+      it "uses EXPORT_IMAGES_MAX_SIZE_MB when configured as a positive integer and clamps to max",
+         :aggregate_failures do
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("EXPORT_IMAGES_MAX_SIZE_MB").and_return("250")
+        expect(described_class.export_images_max_size_mb).to eq(250)
+
+        allow(ApplicationConfig).to receive(:[]).with("EXPORT_IMAGES_MAX_SIZE_MB").and_return("999999")
+        expect(described_class.export_images_max_size_mb).to eq(described_class::MAX_EXPORT_IMAGES_MAX_SIZE_MB)
+      end
+
+      it "persists globally across subforem contexts", :aggregate_failures do
+        described_class.set_export_images_max_size_mb(750, subforem_id: 99)
+
+        expect(described_class.export_images_max_size_mb(subforem_id: nil)).to eq(750)
+        expect(described_class.export_images_max_size_mb(subforem_id: 99)).to eq(750)
+      end
+
+      it "rejects non-positive, oversized, and non-integer values", :aggregate_failures do
+        [0, -10, described_class::MAX_EXPORT_IMAGES_MAX_SIZE_MB + 1, "abc", "1.5", ""].each do |invalid|
+          expect { described_class.export_images_max_size_mb = invalid }.to raise_error(ActiveRecord::RecordInvalid)
         end
       end
     end

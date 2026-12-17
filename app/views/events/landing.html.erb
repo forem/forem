@@ -1,0 +1,17 @@
+<% canonical_path = @event_type == "meetup" ? meetups_path : conferences_path %>
+<% in_range_page = @past_page > 1 && @past_page <= @past_total_pages %>
+<% page_path = in_range_page ? "#{canonical_path}?page=#{@past_page}" : canonical_path %>
+<% content_for :title, t("views.events.landings.#{@event_type}.meta.title") %>
+<%= content_for :page_meta do %>
+  <link rel="canonical" href="<%= app_url(page_path) %>" />
+  <meta name="description" content="<%= t("views.events.landings.#{@event_type}.meta.description") %>">
+  <meta property="og:title" content="<%= t("views.events.landings.#{@event_type}.meta.title") %>" />
+  <meta property="og:description" content="<%= t("views.events.landings.#{@event_type}.meta.description") %>" />
+  <meta property="og:url" content="<%= app_url(page_path) %>" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="<%= Settings::General.main_social_image %>" />
+  <meta name="twitter:image:src" content="<%= Settings::General.main_social_image %>">
+  <meta name="twitter:card" content="summary_large_image">
+<% end %>
+
+<%= render "directory", active: @event_type, canonical_path: canonical_path %>

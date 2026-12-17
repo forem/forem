@@ -5,6 +5,7 @@ pt:
       meta:
         title: Calendário
       heading: Calendário
+      day_heading: "%A, %-d de %B"
       range:
         from: De
         to: Até
@@ -20,7 +21,8 @@ pt:
         - Qui
         - Sex
         - Sáb
-      hint: Clique em um dia de início e depois em um dia de fim para definir um período.
+      hint: Selecione um dia, arraste entre dias ou informe um intervalo.
+      full_month: Ver mês inteiro
       legend:
         selected: Selecionado
         today: Hoje

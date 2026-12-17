@@ -19,6 +19,53 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
     let(:request) { get admin_badges_path }
   end
 
+  describe "GET /admin/content_manager/badge_achievements" do
+    let(:user) { create(:user) }
+    let(:other_user) { create(:user) }
+    let!(:older_achievement) { create(:badge_achievement, user: user, badge: badge) }
+    let!(:newer_achievement) do
+      create(:badge_achievement, user: other_user, badge: create(:badge, title: "Second Badge"))
+    end
+
+    before do
+      sign_in admin
+    end
+
+    it "orders badge achievements by id descending, trims heavy columns, and avoids exact count queries" do
+      queries = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
+        next if payload[:name] == "SCHEMA" || payload[:cached]
+
+        queries << payload[:sql]
+      end
+
+      begin
+        get admin_badge_achievements_path
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      expect(response).to have_http_status(:ok)
+      newer_pos = response.body.index(newer_achievement.user.username)
+      older_pos = response.body.index(older_achievement.user.username)
+      expect(newer_pos).to be < older_pos
+
+      badge_achievement_queries = queries.grep(/FROM "badge_achievements"/i)
+      expect(badge_achievement_queries.size).to eq(1)
+      expect(badge_achievement_queries.first).to include('ORDER BY "badge_achievements"."id" DESC')
+      expect(badge_achievement_queries.first).not_to include("rewarding_context_message")
+      expect(badge_achievement_queries).to all(exclude("COUNT("))
+    end
+
+    it "filters badge achievements by user_id_eq" do
+      get admin_badge_achievements_path, params: { q: { user_id_eq: user.id } }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(user.username)
+      expect(response.body).not_to include(other_user.username)
+    end
+  end
+
   describe "POST /admin/content_manager/badge_achievements/award_badges" do
     let(:user) { create(:user) }
     let(:user2) { create(:user) }
@@ -152,6 +199,73 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
       expect do
         delete admin_badge_achievement_path(badge_achievement.id)
       end.to change(BadgeAchievement, :count).by(-1)
+    end
+  end
+
+  describe "restricted BadgeAchievement sub-permission UI parity" do
+    let(:target_user) { create(:user) }
+    let!(:existing_achievement) { create(:badge_achievement, user: target_user, badge: badge) }
+
+    def grant_restricted(*clauses)
+      create(:user).tap do |u|
+        u.add_role(:single_resource_admin, BadgeAchievement)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "BadgeAchievement",
+          sub_permissions: SubPermissions.build(allow: clauses),
+        )
+      end
+    end
+
+    it "allows award-only grants to award badges while blocking index and destroy", :aggregate_failures do
+      award_bot = grant_restricted("award")
+      allow(BadgeAchievements::BadgeAwardWorker).to receive(:perform_async)
+      sign_in award_bot
+
+      expect { get admin_badge_achievements_path }.to raise_error(Pundit::NotAuthorizedError)
+      expect { delete admin_badge_achievement_path(existing_achievement.id) }.to raise_error(Pundit::NotAuthorizedError)
+
+      Audit::Subscribe.listen(:moderator)
+      begin
+        post admin_badge_achievements_award_badges_path, params: {
+          badge: badge.slug,
+          usernames: target_user.username,
+          message_markdown: "challenge winner"
+        }
+        expect(response).to redirect_to(admin_badge_achievements_award_badges_path)
+        expect(BadgeAchievements::BadgeAwardWorker).to have_received(:perform_async).once
+        audit = AuditLog.find_by(user_id: award_bot.id, slug: "admin_badge_achievement_award_queued")
+        expect(audit).to be_present
+        expect(audit.data).to include("badge_slug" => badge.slug, "recipient_count" => 1)
+        expect(audit.data.keys).not_to include("message_markdown")
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
+    end
+
+    it "allows revoke-only grants to destroy achievements while blocking index and award", :aggregate_failures do
+      revoke_bot = grant_restricted("revoke")
+      sign_in revoke_bot
+
+      expect { get admin_badge_achievements_path }.to raise_error(Pundit::NotAuthorizedError)
+      expect { get admin_badge_achievements_award_badges_path }.to raise_error(Pundit::NotAuthorizedError)
+      expect do
+        post admin_badge_achievements_award_badges_path, params: {
+          badge: badge.slug,
+          usernames: target_user.username
+        }
+      end.to raise_error(Pundit::NotAuthorizedError)
+
+      Audit::Subscribe.listen(:moderator)
+      begin
+        expect do
+          delete admin_badge_achievement_path(existing_achievement.id)
+        end.to change(BadgeAchievement, :count).by(-1)
+        expect(response).to have_http_status(:ok)
+        expect(AuditLog.where(user_id: revoke_bot.id, slug: "admin_badge_achievement_destroy").count).to eq(1)
+      ensure
+        Audit::Subscribe.forget(:moderator)
+      end
     end
   end
 end

@@ -1,13 +1,13 @@
 require "rails_helper"
 
 RSpec.describe CoAuthorInvitations::Sync, type: :service do
-  let(:author) { create(:user) }
-  let(:article) { create(:article, user: author) }
-  let(:follower) { create(:user) }
-  let(:other_follower) { create(:user) }
+  let(:author) { create(:user, :without_profile, profile_image: nil) }
+  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let(:follower) { create_follower }
+  let(:other_follower) { create_follower }
 
-  before do
-    [follower, other_follower].each { |user| user.follow(author) }
+  def create_follower
+    create(:user, :without_profile, profile_image: nil).tap { |user| user.follow(author) }
   end
 
   def sync(invitee_ids, for_article: article)
@@ -23,7 +23,8 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
   end
 
   it "works for an article that is saved in between #prepare and #apply" do
-    new_article = build(:article, user: author)
+    other_follower # Keep an eligible follower outside the submitted list.
+    new_article = build(:article, user: author, with_tags: false, with_main_image: false)
 
     sync([follower.id], for_article: new_article)
 
@@ -63,7 +64,7 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
   end
 
   it "can swap a co-author when the list is already at the limit" do
-    invitees = create_list(:user, CoAuthorInvitation::MAX_PER_ARTICLE)
+    invitees = create_list(:user, CoAuthorInvitation::MAX_PER_ARTICLE, :without_profile, profile_image: nil)
     invitees.each { |invitee| create(:co_author_invitation, article: article, user: invitee) }
 
     sync(invitees.drop(1).map(&:id) + [follower.id])
@@ -116,8 +117,10 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
   end
 
   describe "#prepare" do
+    let(:stranger) { create(:user, :without_profile, profile_image: nil) }
+
     it "rejects users who don't follow the author", :aggregate_failures do
-      stranger = create(:user)
+      follower # The author has a follower, but the invitee is a different user.
       result = described_class.new(article, [stranger.id])
 
       expect(result.prepare).to be(false)
@@ -132,19 +135,21 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
       expect(result.errors).to include("@#{follower.username} declined your invitation to co-author this post.")
     end
 
-    it "rejects more than the maximum number of invitees" do
-      invitees = create_list(:user, CoAuthorInvitation::MAX_PER_ARTICLE + 1)
-      invitees.each { |invitee| invitee.follow(author) }
+    it "rejects more than the maximum number of invitees", :aggregate_failures do
+      limit = CoAuthorInvitation::MAX_PER_ARTICLE
+      invitees = Array.new(limit + 1) { create_follower }
       result = described_class.new(article, invitees.map(&:id))
 
       expect(result.prepare).to be(false)
+      expect(result.errors).to eq([I18n.t("models.co_author_invitation.too_many", count: limit)])
     end
 
-    it "rejects new invitations on an organization post" do
+    it "rejects new invitations on an organization post", :aggregate_failures do
       article.organization = create(:organization)
       result = described_class.new(article, [follower.id])
 
       expect(result.prepare).to be(false)
+      expect(result.errors).to include("Co-author invitations are only available on personal posts.")
     end
 
     it "rejects keeping existing invitations on an organization post", :aggregate_failures do
@@ -159,7 +164,7 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
     it "does not touch the database when the list is invalid", :aggregate_failures do
       invitation = create(:co_author_invitation, :accepted, article: article, user: follower)
       article.reload
-      result = described_class.new(article, [create(:user).id])
+      result = described_class.new(article, [stranger.id])
 
       expect(result.prepare).to be(false)
       expect(article.co_author_ids).to eq([follower.id])

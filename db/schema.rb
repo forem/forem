@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -140,6 +140,30 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["article_id"], name: "index_article_activities_on_article_id", unique: true
   end
 
+  create_table "article_notices", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.text "body_markdown", null: false
+    t.datetime "created_at", null: false
+    t.bigint "owner_id"
+    t.string "owner_type"
+    t.string "placement", null: false
+    t.text "processed_html", null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "placement"], name: "index_article_notices_on_article_id_and_placement"
+    t.index ["owner_type", "owner_id"], name: "index_article_notices_on_owner"
+    t.check_constraint "owner_type IS NULL AND owner_id IS NULL OR (owner_type::text = ANY (ARRAY['Organization'::character varying, 'User'::character varying]::text[])) AND owner_id IS NOT NULL", name: "check_article_notices_owner_consistency"
+  end
+
+  create_table "article_organization_references", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.datetime "created_at", null: false
+    t.bigint "organization_id", null: false
+    t.integer "source", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "organization_id", "source"], name: "index_article_org_refs_on_article_org_and_source", unique: true
+    t.index ["organization_id"], name: "index_article_organization_references_on_organization_id"
+  end
+
   create_table "articles", force: :cascade do |t|
     t.integer "ai_disclosure_level", default: 0, null: false
     t.text "ai_summary"
@@ -148,6 +172,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.boolean "any_comments_hidden", default: false
     t.boolean "approved", default: false
     t.boolean "archived", default: false
+    t.integer "article_notices_count", default: 0, null: false
     t.integer "automod_label", default: 0, null: false
     t.integer "baseline_score", default: 0, null: false
     t.text "body_html"
@@ -172,6 +197,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.integer "displayed_comments_count"
     t.datetime "edited_at", precision: nil
     t.boolean "email_digest_eligible", default: true
+    t.bigint "event_id"
     t.float "experience_level_rating", default: 5.0
     t.float "experience_level_rating_distribution", default: 5.0
     t.datetime "favorited_at"
@@ -181,6 +207,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.integer "feed_impressions_count", default: 0
     t.string "feed_source_url"
     t.float "feed_success_score", default: 0.0, null: false
+    t.jsonb "hidden_billboard_locations", default: [], null: false
     t.integer "hotness_score", default: 0
     t.string "language"
     t.datetime "last_comment_at", precision: nil, default: "2017-01-01 05:00:00"
@@ -189,6 +216,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.string "main_image_background_hex_color", default: "#dddddd"
     t.boolean "main_image_from_frontmatter", default: false
     t.integer "main_image_height", default: 420
+    t.datetime "marked_as_spam_at"
     t.integer "max_score", default: 0
     t.integer "nth_published_by_author", default: 0
     t.integer "organic_page_views_count", default: 0
@@ -242,6 +270,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["collection_id"], name: "index_articles_on_collection_id"
     t.index ["comment_score"], name: "index_articles_on_comment_score"
     t.index ["comments_count"], name: "index_articles_on_comments_count"
+    t.index ["event_id", "published", "hotness_score", "published_at"], name: "index_articles_on_event_id_published_hotness_published_at", order: { hotness_score: :desc, published_at: :desc }, where: "(event_id IS NOT NULL)"
     t.index ["favorited_by_user_id"], name: "index_articles_on_favorited_by_user_id"
     t.index ["featured", "published", "published_at"], name: "index_articles_on_featured_published_published_at", order: { published_at: :desc }, where: "(published = true)"
     t.index ["feed_source_url"], name: "index_articles_on_feed_source_url", unique: true, where: "(published IS TRUE)"
@@ -280,9 +309,15 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.check_constraint "public_reactions_count >= 0", name: "check_articles_public_reactions_count_non_negative"
   end
 
+  add_check_constraint "articles", "marked_as_spam_at IS NULL OR published = false", name: "check_articles_marked_as_spam_unpublished", validate: false
+
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.bigint "draft_author_id"
+    t.bigint "members_count", default: 0, null: false
+    t.bigint "membership_revision", default: 0, null: false
     t.string "name"
+    t.integer "review_state", default: 0, null: false
     t.integer "type_of"
     t.datetime "updated_at", null: false
   end
@@ -297,6 +332,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.bigint "user_id"
     t.index ["created_at"], name: "index_audit_logs_on_created_at_brin", using: :brin
     t.index ["data"], name: "index_audit_logs_on_data", using: :gin
+    t.index "((data ->> 'target_user_id'::text))", name: "index_audit_logs_on_unpublish_all_target_user_id", where: "((slug)::text = ANY ((ARRAY['api_user_unpublish'::character varying, 'unpublish_all_articles'::character varying])::text[]))"
     t.index ["user_id"], name: "index_audit_logs_on_user_id"
   end
 
@@ -312,6 +348,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.bigint "user_id", null: false
     t.index ["rewarder_id"], name: "index_badge_achievements_on_rewarder_id", where: "(rewarder_id IS NOT NULL)"
     t.index ["user_id", "badge_id"], name: "index_badge_achievements_on_user_id_and_badge_id"
+    t.index ["user_id", "id", "badge_id"], name: "index_badge_achievements_on_user_id_id_desc_and_badge_id", order: { id: :desc }
   end
 
   create_table "badges", force: :cascade do |t|
@@ -321,6 +358,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "created_at", precision: nil, null: false
     t.integer "credits_awarded", default: 0, null: false
     t.string "description", null: false
+    t.date "last_weekly_tag_award_on"
     t.string "slug", null: false
     t.string "title", null: false
     t.datetime "updated_at", precision: nil, null: false
@@ -335,6 +373,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.string "username"
     t.index ["banished_by_id"], name: "index_banished_users_on_banished_by_id"
     t.index ["username"], name: "index_banished_users_on_username", unique: true
+  end
+
+  create_table "billboard_campaigns", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.float "delivery_throttle_rate", default: 1.0, null: false
+    t.datetime "expires_at"
+    t.integer "ideal_daily_impressions", default: 0, null: false
+    t.integer "max_clicks_count", default: 0, null: false
+    t.integer "max_impressions_count", default: 0, null: false
+    t.string "name", null: false
+    t.bigint "organization_id"
+    t.datetime "updated_at", null: false
+    t.index ["ideal_daily_impressions"], name: "idx_billboard_campaigns_on_ideal_daily_impressions", where: "(ideal_daily_impressions > 0)"
+    t.index ["organization_id"], name: "index_billboard_campaigns_on_organization_id"
   end
 
   create_table "billboard_placement_area_configs", force: :cascade do |t|
@@ -530,6 +582,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["favorited_by_user_id"], name: "index_comments_on_favorited_by_user_id"
     t.index ["hidden_by_commentable_user"], name: "index_comments_on_hidden_by_commentable_user", where: "(hidden_by_commentable_user = false)"
     t.index ["id"], name: "index_comments_negative_public_reactions_count", where: "(public_reactions_count < 0)"
+    t.index ["public_reactions_count", "user_id"], name: "index_comments_on_public_reactions_count_for_beloved", where: "(public_reactions_count >= 25)"
     t.index ["score"], name: "index_comments_on_score"
     t.index ["semantic_embedding"], name: "index_comments_on_semantic_embedding", opclass: :vector_cosine_ops, using: :hnsw
     t.index ["user_id"], name: "index_comments_on_user_id"
@@ -687,6 +740,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   create_table "display_ads", force: :cascade do |t|
     t.boolean "approved", default: false
     t.integer "audience_segment_id"
+    t.bigint "billboard_campaign_id"
     t.text "body_markdown"
     t.integer "browser_context", default: 0, null: false
     t.string "cached_tag_list"
@@ -707,6 +761,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "expires_at"
     t.integer "impressions_count", default: 0
     t.integer "include_subforem_ids", default: [], array: true
+    t.boolean "isolate_content", default: false, null: false
+    t.integer "max_clicks_count", default: 0, null: false
+    t.integer "max_impressions_count", default: 0, null: false
     t.text "minimized_body_markdown"
     t.text "minimized_processed_html"
     t.string "name"
@@ -730,6 +787,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.integer "type_of", default: 0, null: false
     t.datetime "updated_at", precision: nil, null: false
     t.float "weight", default: 1.0, null: false
+    t.index ["billboard_campaign_id"], name: "index_display_ads_on_billboard_campaign_id"
     t.index ["cached_tag_list"], name: "index_display_ads_on_cached_tag_list", opclass: :gin_trgm_ops, using: :gin
     t.index ["event_id"], name: "index_display_ads_on_event_id"
     t.index ["exclude_article_ids"], name: "index_display_ads_on_exclude_article_ids", using: :gin
@@ -781,6 +839,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["user_query_id"], name: "index_emails_on_user_query_id"
   end
 
+  create_table "event_memberships", force: :cascade do |t|
+    t.bigint "child_event_id", null: false
+    t.datetime "created_at", null: false
+    t.boolean "featured", default: false, null: false
+    t.bigint "parent_event_id", null: false
+    t.integer "position", default: 0, null: false
+    t.string "role", limit: 64
+    t.datetime "updated_at", null: false
+    t.index ["child_event_id", "parent_event_id"], name: "index_event_memberships_on_child_and_parent"
+    t.index ["parent_event_id", "child_event_id"], name: "index_event_memberships_on_parent_and_child", unique: true
+    t.index ["parent_event_id", "position", "id"], name: "index_event_memberships_on_parent_position_id"
+    t.check_constraint "parent_event_id <> child_event_id", name: "event_memberships_no_self_reference"
+  end
+
   create_table "event_signups", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.bigint "event_id", null: false
@@ -796,6 +868,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   end
 
   create_table "events", force: :cascade do |t|
+    t.boolean "allow_articles", default: false, null: false
+    t.string "banner_image"
     t.string "bg_color_hex"
     t.text "body_markdown"
     t.integer "broadcast_config", default: 0
@@ -815,6 +889,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.bigint "organization_id"
     t.bigint "page_id"
     t.string "primary_stream_url"
+    t.boolean "priority_elevation", default: false, null: false
     t.text "processed_html"
     t.boolean "published", default: false
     t.datetime "start_time", null: false
@@ -833,6 +908,21 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.check_constraint "broadcast_config IS NOT NULL", name: "events_broadcast_config_null"
   end
 
+  create_table "feed_config_assignments", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.datetime "expires_at"
+    t.bigint "feed_config_id"
+    t.datetime "last_rewarded_at"
+    t.integer "repeat_visits_count", default: 0, null: false
+    t.bigint "subforem_id"
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.index ["feed_config_id"], name: "index_feed_config_assignments_on_feed_config_id"
+    t.index ["subforem_id"], name: "index_feed_config_assignments_on_subforem_id"
+    t.index ["user_id", "subforem_id"], name: "index_feed_config_assignments_on_user_id_and_subforem_id", unique: true, where: "(subforem_id IS NOT NULL)"
+    t.index ["user_id"], name: "index_feed_config_assignments_on_unscoped_user", unique: true, where: "(subforem_id IS NULL)"
+  end
+
   create_table "feed_configs", force: :cascade do |t|
     t.float "ai_disclosure_matching_weight", default: 0.0, null: false
     t.integer "all_time_tag_count_max", default: 0
@@ -846,8 +936,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "created_at", null: false
     t.float "favorited_weight", default: 0.0, null: false
     t.float "featured_weight", default: 0.0, null: false
+    t.bigint "feed_impression_users_count", default: 0, null: false
     t.bigint "feed_impressions_count", default: 0
     t.integer "feed_lookback_hours", default: 0, null: false
+    t.float "feed_repeat_visit_discount", default: 0.0, null: false
+    t.bigint "feed_repeat_visits_count", default: 0, null: false
     t.float "feed_success_score", default: 0.0
     t.float "feed_success_weight", default: 1.0
     t.float "follow_status_weight", default: 0.0, null: false
@@ -878,6 +971,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "updated_at", null: false
     t.float "user_follow_weight", default: 1.0
     t.index ["feed_success_score"], name: "index_feed_configs_on_active_feed_success_score", order: :desc, where: "(archived = false)"
+    t.index ["targeting_bucket", "feed_success_score"], name: "index_feed_configs_on_active_bucket_and_success_score", order: :desc, where: "(archived = false)"
   end
 
   create_table "feed_event_receipts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1046,6 +1140,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["followable_id", "followable_type"], name: "fk_followables"
     t.index ["followable_type", "followable_id", "blocked", "created_at"], name: "index_follows_on_followable_blocked_and_created_at"
     t.index ["follower_id", "follower_type"], name: "fk_follows"
+    t.index ["follower_id"], name: "index_follows_on_follower_id_for_tags", where: "((followable_type)::text = 'ActsAsTaggableOn::Tag'::text)"
   end
 
   create_table "github_issues", force: :cascade do |t|
@@ -1174,6 +1269,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "user_id"
     t.index ["mentionable_id", "mentionable_type"], name: "index_mentions_on_mentionable_id_and_mentionable_type"
+    t.index ["mentionable_type", "created_at", "mentionable_id"], name: "index_mentions_on_mentionable_type_created_at_mentionable_id"
     t.index ["user_id", "mentionable_id", "mentionable_type"], name: "index_mentions_on_user_id_and_mentionable_id_mentionable_type", unique: true
   end
 
@@ -1201,6 +1297,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.string "noteable_type"
     t.string "reason"
     t.datetime "updated_at", precision: nil, null: false
+    t.index ["author_id"], name: "index_notes_on_author_id", where: "(author_id IS NOT NULL)"
+    t.index ["noteable_type", "noteable_id", "created_at"], name: "index_notes_on_noteable_type_noteable_id_and_created_at", order: { created_at: :desc }
   end
 
   create_table "notification_subscriptions", force: :cascade do |t|
@@ -1211,6 +1309,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "user_id", null: false
     t.index ["notifiable_id", "notifiable_type", "config"], name: "index_notification_subscriptions_on_notifiable_and_config"
+    t.index ["user_id", "id"], name: "index_notification_subscriptions_on_user_id_and_id"
     t.index ["user_id", "notifiable_type", "notifiable_id"], name: "idx_notification_subs_on_user_id_notifiable_type_notifiable_id", unique: true
   end
 
@@ -1233,6 +1332,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["notified_at"], name: "index_notifications_on_notified_at"
     t.index ["organization_id", "notifiable_id", "notifiable_type", "action"], name: "index_notifications_on_org_notifiable_and_action_not_null", unique: true, where: "(action IS NOT NULL)"
     t.index ["organization_id", "notifiable_id", "notifiable_type"], name: "index_notifications_on_org_notifiable_action_is_null", unique: true, where: "(action IS NULL)"
+    t.index ["organization_id"], name: "index_notifications_on_organization_id", where: "(organization_id IS NOT NULL)"
     t.index ["subforem_id"], name: "index_notifications_on_subforem_id"
     t.index ["user_id", "notifiable_id", "notifiable_type", "action"], name: "index_notifications_on_user_notifiable_and_action_not_null", unique: true, where: "(action IS NOT NULL)"
     t.index ["user_id", "notifiable_id", "notifiable_type"], name: "index_notifications_on_user_notifiable_action_is_null", unique: true, where: "(action IS NULL)"
@@ -1267,6 +1367,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.string "type_of_user", null: false
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "user_id", null: false
+    t.index ["organization_id", "type_of_user"], name: "index_org_memberships_on_org_id_and_type_of_user"
     t.index ["invitation_token"], name: "index_organization_memberships_on_invitation_token", unique: true
     t.index ["user_id", "organization_id"], name: "index_organization_memberships_on_user_id_and_organization_id", unique: true
   end
@@ -1285,6 +1386,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.text "cta_processed_html"
     t.boolean "currently_paused_promotional_billboards", default: false, null: false
     t.string "custom_domain"
+    t.string "directory_categories", default: [], null: false, array: true
+    t.boolean "directory_featured"
+    t.string "directory_intro"
+    t.integer "directory_priority", default: 0, null: false
     t.string "email"
     t.boolean "fully_trusted", default: false, null: false
     t.string "github_username"
@@ -1321,8 +1426,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.string "verification_url"
     t.boolean "verified", default: false, null: false
     t.datetime "verified_at"
+    t.index "directory_priority DESC, lower((name)::text), id", name: "index_organizations_on_directory_order"
     t.index ["currently_paused_promotional_billboards"], name: "idx_orgs_on_currently_paused_promo_billboards"
     t.index ["custom_domain"], name: "index_organizations_on_custom_domain", unique: true, where: "((custom_domain IS NOT NULL) AND ((custom_domain)::text <> ''::text))"
+    t.index ["directory_categories"], name: "index_organizations_on_directory_categories", using: :gin
     t.index ["ideal_daily_promoted_billboard_impressions"], name: "idx_orgs_on_ideal_daily_promoted_bb_impressions"
     t.index ["old_old_slug"], name: "index_organizations_on_old_old_slug"
     t.index ["old_slug"], name: "index_organizations_on_old_slug"
@@ -1373,6 +1480,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.text "body_markdown"
     t.datetime "created_at", precision: nil, null: false
     t.string "description"
+    t.bigint "event_id"
     t.boolean "is_top_level_path", default: false
     t.boolean "landing_page", default: false, null: false
     t.bigint "organization_id"
@@ -1380,6 +1488,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.integer "position", default: 0, null: false
     t.text "processed_html"
     t.string "redirect_to_url"
+    t.boolean "show_in_navigation", default: true, null: false
     t.string "slug"
     t.string "social_image"
     t.bigint "subforem_id"
@@ -1387,10 +1496,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.jsonb "template_data", default: {}
     t.string "title"
     t.datetime "updated_at", precision: nil, null: false
+    t.bigint "user_id"
+    t.index ["event_id"], name: "index_pages_on_event_id"
     t.index ["organization_id"], name: "index_pages_on_organization_id"
     t.index ["page_template_id"], name: "index_pages_on_page_template_id"
     t.index ["slug", "subforem_id"], name: "index_pages_on_slug_and_subforem_id", unique: true
     t.index ["subforem_id"], name: "index_pages_on_subforem_id"
+    t.index ["user_id"], name: "index_pages_on_user_id"
   end
 
   create_table "pghero_query_stats", force: :cascade do |t|
@@ -1443,6 +1555,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["guid"], name: "index_podcast_episodes_on_guid", unique: true
     t.index ["media_url"], name: "index_podcast_episodes_on_media_url", unique: true
     t.index ["podcast_id"], name: "index_podcast_episodes_on_podcast_id"
+    t.index ["published_at"], name: "index_podcast_episodes_on_published_at", order: :desc
     t.index ["title"], name: "index_podcast_episodes_on_title"
     t.index ["website_url"], name: "index_podcast_episodes_on_website_url"
   end
@@ -1622,8 +1735,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["points"], name: "index_reactions_on_points"
     t.index ["reactable_id", "reactable_type", "created_at"], name: "index_reactions_on_reactable_and_created_at"
     t.index ["reactable_id", "reactable_type"], name: "index_reactions_on_reactable_id_and_reactable_type"
+    t.index ["reactable_id", "reactable_type", "category"], name: "index_reactions_on_reactable_id_type_and_category"
     t.index ["reactable_type"], name: "index_reactions_on_reactable_type"
     t.index ["status"], name: "index_reactions_on_status"
+    t.index ["user_id", "created_at"], name: "index_reactions_on_user_id_created_at_for_readinglist", order: { created_at: :desc }, where: "((category)::text = 'readinglist'::text)"
     t.index ["user_id", "reactable_id", "reactable_type", "category"], name: "index_reactions_on_user_id_reactable_id_reactable_type_category", unique: true
   end
 
@@ -1800,11 +1915,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   end
 
   create_table "survey_completions", force: :cascade do |t|
+    t.bigint "billboard_id"
     t.datetime "completed_at", null: false
     t.datetime "created_at", null: false
     t.bigint "survey_id", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
+    t.index ["billboard_id"], name: "index_survey_completions_on_billboard_id", where: "(billboard_id IS NOT NULL)"
     t.index ["survey_id"], name: "idx_survey_completions_survey"
     t.index ["survey_id"], name: "index_survey_completions_on_survey_id"
     t.index ["user_id", "survey_id"], name: "idx_survey_completions_user_survey", unique: true
@@ -1818,6 +1935,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "created_at", null: false
     t.integer "daily_email_distributions", default: 0
     t.boolean "display_title", default: true
+    t.boolean "draft", default: false, null: false
+    t.bigint "draft_author_id"
     t.integer "emails_sent_count", default: 0, null: false
     t.text "extra_email_context_paragraph"
     t.string "old_old_slug"
@@ -1844,6 +1963,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.string "tag_name"
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "user_id"
+    t.index ["article_id"], name: "index_tag_adjustments_on_article_id"
   end
 
   create_table "tag_subforem_relationships", force: :cascade do |t|
@@ -1999,6 +2119,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.datetime "created_at", precision: nil, null: false
     t.datetime "updated_at", precision: nil, null: false
     t.index ["blocked_id", "blocker_id"], name: "index_user_blocks_on_blocked_id_and_blocker_id", unique: true
+    t.index ["blocker_id", "blocked_id"], name: "index_user_blocks_on_blocker_id_and_blocked_id"
   end
 
   create_table "user_languages", force: :cascade do |t|
@@ -2154,6 +2275,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["base_email_eligible"], name: "index_users_on_base_email_eligible", where: "(base_email_eligible = true)"
     t.index ["confirmation_token"], name: "index_users_on_confirmation_token", unique: true
     t.index ["created_at"], name: "index_users_on_created_at"
+    t.index ["created_at"], name: "index_users_on_created_at_where_unregistered", order: :desc, where: "(registered = false)"
     t.index ["current_subscriber_status"], name: "index_users_on_current_subscriber_status"
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["facebook_username"], name: "index_users_on_facebook_username"
@@ -2170,8 +2292,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
     t.index ["onboarding_subforem_id"], name: "index_users_on_onboarding_subforem_id"
     t.index ["reset_password_token"], name: "index_users_on_reset_password_token", unique: true
     t.index ["score"], name: "index_users_on_score"
+    t.index ["sign_in_token"], name: "index_users_on_sign_in_token", where: "(sign_in_token IS NOT NULL)"
     t.index ["twitter_username"], name: "index_users_on_twitter_username", unique: true
     t.index ["type_of"], name: "index_users_on_type_of"
+    t.index ["unconfirmed_email"], name: "index_users_on_unconfirmed_email", where: "(unconfirmed_email IS NOT NULL)"
     t.index ["username"], name: "index_users_on_username", unique: true
     t.check_constraint "username IS NOT NULL", name: "users_username_not_null"
   end
@@ -2210,6 +2334,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   create_table "users_roles", id: false, force: :cascade do |t|
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.bigint "role_id"
+    t.jsonb "sub_permissions"
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.bigint "user_id"
     t.index ["role_id"], name: "index_users_roles_on_role_id"
@@ -2279,7 +2404,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   add_foreign_key "ai_audits", "users", column: "affected_user_id"
   add_foreign_key "api_secrets", "users", on_delete: :cascade
   add_foreign_key "article_activities", "articles"
+  add_foreign_key "article_notices", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "organizations", on_delete: :cascade
   add_foreign_key "articles", "collections", on_delete: :nullify
+  add_foreign_key "articles", "events", on_delete: :nullify
   add_foreign_key "articles", "organizations", on_delete: :nullify
   add_foreign_key "articles", "users", column: "favorited_by_user_id", on_delete: :nullify
   add_foreign_key "articles", "users", on_delete: :cascade
@@ -2288,6 +2417,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   add_foreign_key "badge_achievements", "users"
   add_foreign_key "badge_achievements", "users", column: "rewarder_id", on_delete: :nullify
   add_foreign_key "banished_users", "users", column: "banished_by_id", on_delete: :nullify
+  add_foreign_key "billboard_campaigns", "organizations", on_delete: :nullify
   add_foreign_key "classified_listings", "classified_listing_categories"
   add_foreign_key "classified_listings", "organizations", on_delete: :cascade
   add_foreign_key "classified_listings", "users", on_delete: :cascade
@@ -2311,16 +2441,22 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   add_foreign_key "discussion_locks", "users", column: "locking_user_id"
   add_foreign_key "display_ad_events", "display_ads", on_delete: :cascade
   add_foreign_key "display_ad_events", "users", on_delete: :cascade
+  add_foreign_key "display_ads", "billboard_campaigns", on_delete: :nullify
   add_foreign_key "display_ads", "events"
   add_foreign_key "display_ads", "organizations", on_delete: :cascade
   add_foreign_key "email_authorizations", "users", on_delete: :cascade
   add_foreign_key "emails", "audience_segments"
   add_foreign_key "emails", "user_queries"
+  add_foreign_key "event_memberships", "events", column: "child_event_id", on_delete: :cascade
+  add_foreign_key "event_memberships", "events", column: "parent_event_id", on_delete: :cascade
   add_foreign_key "event_signups", "events"
   add_foreign_key "event_signups", "users"
   add_foreign_key "events", "organizations"
   add_foreign_key "events", "pages", on_delete: :restrict
   add_foreign_key "events", "users"
+  add_foreign_key "feed_config_assignments", "feed_configs", on_delete: :nullify
+  add_foreign_key "feed_config_assignments", "subforems", on_delete: :cascade
+  add_foreign_key "feed_config_assignments", "users", on_delete: :cascade
   add_foreign_key "feed_events", "articles", on_delete: :cascade
   add_foreign_key "feed_events", "users", on_delete: :nullify
   add_foreign_key "feed_import_items", "articles", on_delete: :nullify
@@ -2351,7 +2487,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   add_foreign_key "organization_memberships", "users", on_delete: :cascade
   add_foreign_key "page_views", "articles", on_delete: :cascade
   add_foreign_key "page_views", "users", on_delete: :nullify
+  add_foreign_key "pages", "events", on_delete: :cascade
   add_foreign_key "pages", "organizations", on_delete: :nullify
+  add_foreign_key "pages", "users", on_delete: :cascade
   add_foreign_key "podcast_episode_appearances", "podcast_episodes"
   add_foreign_key "podcast_episode_appearances", "users"
   add_foreign_key "podcast_episodes", "podcasts", on_delete: :cascade
@@ -2377,6 +2515,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_10_30_120000) do
   add_foreign_key "scheduled_automations", "users"
   add_foreign_key "segmented_users", "audience_segments"
   add_foreign_key "segmented_users", "users"
+  add_foreign_key "survey_completions", "display_ads", column: "billboard_id", on_delete: :nullify, validate: false
   add_foreign_key "survey_completions", "surveys"
   add_foreign_key "survey_completions", "users"
   add_foreign_key "tag_adjustments", "articles", on_delete: :cascade
@@ -2427,6 +2566,42 @@ NEW.reading_list_document :=
       )
     )
   ), 'D');
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_added_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:insert).
+      for_each(:statement).
+      new_as(:added) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count + batch.size, membership_revision = membership_revision + 1
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM added
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_removed_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:delete).
+      for_each(:statement).
+      old_as(:removed) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count - batch.size, membership_revision = membership_revision + 1
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM removed
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
     SQL_ACTIONS
   end
 

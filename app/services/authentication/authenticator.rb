@@ -12,6 +12,14 @@ module Authentication
   # 2. update an existing user and align it to its authentication identity
   # 3. return the current user if a user is given (already logged in scenario)
   class Authenticator
+    MAX_RETRIES = 1
+    SYNTHETIC_USERNAME_FIELDS = %i[
+      apple_username
+      facebook_username
+      google_oauth2_username
+    ].freeze
+    private_constant :SYNTHETIC_USERNAME_FIELDS
+
     # @api public
     #
     # @see #initialize method for parameters
@@ -35,6 +43,17 @@ module Authentication
 
     # @api private
     def call
+      with_uniqueness_retry { authenticate! }
+    rescue StandardError => e
+      # Notify DataDog if something goes wrong in the transaction,
+      # and then ensure that we re-raise and bubble up the error.
+      ForemStatsClient.increment("identity.errors", tags: ["error:#{e.class}", "message:#{e.message}"])
+      raise e
+    end
+
+    private
+
+    def authenticate!
       identity = Identity.build_from_omniauth(provider)
       guard_against_spam_from!(identity: identity)
 
@@ -50,16 +69,17 @@ module Authentication
       new_mlh_identity = false
       id_provider, authed_user = nil
 
-      ActiveRecord::Base.transaction do
+      ActiveRecord::Base.transaction(requires_new: true) do
         user = proper_user(identity)
         verify_expected_user!(user)
 
+        first_user = Settings::General.waiting_on_first_user
         user = if user.nil?
                  find_or_create_user!
                else
                  update_user(user)
                end
-        user.set_initial_roles!
+        user.set_initial_roles!(first_user: first_user)
 
         identity.user = user if identity.user_id.blank?
         new_identity = identity.new_record?
@@ -68,8 +88,6 @@ module Authentication
         log_to_datadog = new_identity && successful_save
         id_provider = identity.provider
 
-        flag_spam_user(user) if account_less_than_a_week_old?(user, identity)
-
         # A newly linked mlh identity puts the MLH Core user id (its uid) into
         # User#trackable_payload, so surface a user_updated to the DEV → Core
         # sync — which keys off profile_updated_at.
@@ -77,6 +95,7 @@ module Authentication
         user.profile_updated_at = Time.current if new_mlh_identity
 
         user.save!
+        flag_spam_user(user) if account_less_than_a_week_old?(user, identity)
         authed_user = user
       end
 
@@ -89,14 +108,7 @@ module Authentication
 
       # Return the successfully-authed used from the transaction.
       authed_user
-    rescue StandardError => e
-      # Notify DataDog if something goes wrong in the transaction,
-      # and then ensure that we re-raise and bubble up the error.
-      ForemStatsClient.increment("identity.errors", tags: ["error:#{e.class}", "message:#{e.message}"])
-      raise e
     end
-
-    private
 
     def guard_against_spam_from!(identity:)
       domain = identity.email.split("@")[-1]
@@ -178,12 +190,12 @@ module Authentication
 
       raise ::Authentication::Errors::Ineligible if candidate.spam_or_suspended?
 
-      raise ::Authentication::Errors::AccountSwitchConfirmation.new(candidate)
+      raise ::Authentication::Errors::AccountSwitchConfirmation, candidate
     end
 
     def verified_email_user
-      email = provider.user_email
-      return nil if email.blank?
+      email = normalized_user_email
+      return if email.blank?
 
       user = User.find_by(email: email)
       user&.confirmed? ? user : nil
@@ -203,10 +215,38 @@ module Authentication
       elsif identity.user
         Rails.logger.debug { "Identity user found: #{identity.user.id}" }
         identity.user
-      elsif provider.user_email.present?
-        user = User.find_by(email: provider.user_email)
+      elsif normalized_user_email.present?
+        user = User.find_by(email: normalized_user_email)
         Rails.logger.debug { "User found by email: #{user&.id}" }
         user
+      end
+    end
+
+    def normalized_user_email
+      provider.user_email.to_s.strip.downcase.presence
+    end
+
+    def with_uniqueness_retry
+      retries = 0
+      begin
+        yield
+      rescue ActiveRecord::RecordNotUnique
+        raise unless retries < MAX_RETRIES
+
+        retries += 1
+        retry
+      rescue ActiveRecord::RecordInvalid => e
+        raise unless retries < MAX_RETRIES && uniqueness_error?(e)
+
+        retries += 1
+        retry
+      end
+    end
+
+    def uniqueness_error?(error)
+      taken_message = I18n.t("validators.cross_model_slug_validator.is_taken")
+      error.record&.errors&.details&.values&.flatten&.any? do |detail|
+        detail[:error] == :taken || detail[:error] == taken_message
       end
     end
 
@@ -215,15 +255,10 @@ module Authentication
       suspended_user = Users::SuspendedUsername.previously_suspended?(username)
       raise ::Authentication::Errors::PreviouslySuspended if suspended_user
 
-      existing_user = User.find_by(
-        provider.user_username_field => username,
-      )
-      return existing_user if existing_user && provider.user_username_field != :apple_username
-
       User.new.tap do |user|
         user.assign_attributes(normalize_user_data(provider.new_user_data))
         ensure_profile_image(user)
-        user.apple_username = available_apple_username(user.apple_username) if existing_user
+        resolve_colliding_provider_username(user)
         user.assign_attributes(default_user_fields)
         user.onboarding_subforem_id = RequestStore.store[:subforem_id] if RequestStore.store[:subforem_id].present?
 
@@ -250,12 +285,41 @@ module Authentication
       user.profile_image = Images::ProfileImageGenerator.call
     end
 
-    def available_apple_username(base_username)
+    # Resolve collisions on provider username columns so signup and subsequent
+    # sign-ins succeed without hitting unique indexes or overwriting another
+    # account's handle. Synthetic columns (Apple/Facebook/Google) truncate and
+    # are disambiguated with a numeric suffix; external handles preserve their
+    # previous value or stay unset until available.
+    def resolve_colliding_provider_username(user)
+      field = provider.user_username_field
+      return if user.persisted? && !user.will_save_change_to_attribute?(field)
+
+      provider_username = user.public_send(field).presence
+      return unless provider_username && provider_username_taken?(user, field, provider_username)
+
+      replacement = colliding_provider_username_replacement(user, field, provider_username)
+      user.public_send(:"#{field}=", replacement)
+    end
+
+    def colliding_provider_username_replacement(user, field, provider_username)
+      previous_username = user.persisted? ? user.attribute_in_database(field) : nil
+      return previous_username if previous_username.present?
+      return available_provider_username(field, provider_username) if SYNTHETIC_USERNAME_FIELDS.include?(field)
+
+      nil
+    end
+
+    def provider_username_taken?(user, field, provider_username)
+      scope = user.persisted? ? User.where.not(id: user.id) : User.all
+      scope.exists?(field => provider_username)
+    end
+
+    def available_provider_username(field, base_username)
       suffix = 1
       loop do
         suffix_str = "_#{suffix}"
         candidate = "#{base_username[0...(25 - suffix_str.length)]}#{suffix_str}"
-        return candidate unless User.exists?(apple_username: candidate)
+        return candidate unless User.exists?(field => candidate)
 
         suffix += 1
       end
@@ -273,7 +337,16 @@ module Authentication
     end
 
     def update_user(user)
-      return user if user.spam_or_suspended?
+      reclaiming = reclaim_unconfirmed_user?(user)
+      if reclaiming
+        user.lock!
+        reclaiming = reclaim_unconfirmed_user?(user)
+      end
+
+      if user.spam_or_suspended?
+        reset_unconfirmed_credentials!(user) if reclaiming
+        return user
+      end
 
       user.tap do |model|
         model.unlock_access! if model.access_locked?
@@ -288,11 +361,59 @@ module Authentication
           model.assign_attributes(provider.existing_user_data)
         end
 
+        if reclaiming
+          reset_unconfirmed_credentials!(model)
+          confirm_reclaimed_user!(model)
+        end
+
+        resolve_colliding_provider_username(model)
         ensure_profile_image(model)
         update_profile_updated_at(model)
 
         model.set_remember_fields
       end
+    end
+
+    # When a signed-out OAuth login proves ownership of an email belonging to an
+    # existing unconfirmed account, treat it as an ownership transfer rather than
+    # a profile update so pre-registered passwords and tokens cannot survive.
+    def reclaim_unconfirmed_user?(user)
+      current_user.nil? && !user.confirmed? && matching_provider_email?(user)
+    end
+
+    def matching_provider_email?(user)
+      normalized_user_email.present? &&
+        user.email.present? &&
+        user.email.strip.downcase == normalized_user_email
+    end
+
+    def reset_unconfirmed_credentials!(user)
+      password = Devise.friendly_token(32)
+      user.assign_attributes(
+        password: password,
+        password_confirmation: password,
+        confirmation_token: nil,
+        confirmation_sent_at: nil,
+        unconfirmed_email: nil,
+        reset_password_token: nil,
+        reset_password_sent_at: nil,
+        sign_in_token: nil,
+        sign_in_token_sent_at: nil,
+        unlock_token: nil,
+        remember_token: nil,
+        remember_created_at: nil,
+      )
+    end
+
+    def confirm_reclaimed_user!(user)
+      user.skip_confirmation!
+      user.skip_reconfirmation!
+      return unless user.invited_to_sign_up?
+
+      user.accept_invitation
+      user.registered = true
+      user.registered_at ||= Time.current
+      user.name = provider.payload.info.name.to_s.strip[0, 100].presence || user.username if user.name.blank?
     end
 
     def update_profile_updated_at(user)

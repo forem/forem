@@ -2,7 +2,7 @@
 name: "[Core Team Only]: New Approved Feature"
 about: This template is for Core Team only. For general feature requests, please use the Feature request template.
 title: ''
-labels: ''
+labels: 'internal team only'
 assignees: ''
 
 ---

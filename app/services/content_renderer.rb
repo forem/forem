@@ -22,7 +22,7 @@ class ContentRenderer
   # @param link_attributes [Hash] options passed further to RedCarpet::Render::HTMLRouge, example: { rel: "nofollow"}
   # @param prefix_images_options [Hash] options for Html::Parser#prefix_all_images
   # @return [ContentRenderer::Result]
-  def process(link_attributes: {},
+  def process(link_attributes: {}, raise_liquid_errors: false,
               prefix_images_options: { width: 800, synchronous_detail_detection: false })
     if prefix_images_options[:synchronous_detail_detection] && ApplicationConfig["AWS_BUCKET_NAME"].present? && FeatureFlag.enabled?(:store_images) # rubocop:disable Layout/LineLength
       markdown_text = input
@@ -31,9 +31,8 @@ class ContentRenderer
       markdown_urls = markdown_text.scan(markdown_pattern).flatten
       html_urls = markdown_text.scan(html_pattern).flatten
       all_urls = markdown_urls + html_urls
-      stored_image_url = "https://#{ApplicationConfig['AWS_BUCKET_NAME']}.s3.amazonaws.com"
-      filtered_urls = all_urls.reject { |url| url.include?(stored_image_url) }
-      filtered_urls.uniq.each do |url|
+      filtered_urls = ArticleImageUploader.normalize_external_image_urls(all_urls)
+      filtered_urls.each do |url|
         MediaStore.where(original_url: url).first_or_create
       rescue StandardError => e
         Rails.logger.error("Error storing images: #{e.message}")
@@ -42,7 +41,7 @@ class ContentRenderer
     fixed = fixer.call(input)
     processed = processor.new(fixed, source: source, user: user)
 
-    processed_html = processed.finalize(link_attributes: link_attributes,
+    processed_html = processed.finalize(link_attributes: link_attributes, raise_liquid_errors: raise_liquid_errors,
                                         prefix_images_options: prefix_images_options)
 
     Result.new(front_matter: nil, processed_html: processed_html, reading_time: 0)

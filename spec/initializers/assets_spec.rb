@@ -130,6 +130,40 @@ RSpec.describe "Assets initializer" do # rubocop:disable RSpec/DescribeClass
       expect(esbuild_config).to include('ignore: ["**/*.test.*", "**/__tests__/**"]')
     end
 
+    it "configures esbuild tree-shaking plugin and avoids DateRangePicker barrel re-export" do
+      esbuild_config = Rails.root.join("esbuild.config.mjs").read
+      form_elements_barrel = Rails.root.join("app/javascript/crayons/formElements/index.js").read
+
+      expect(esbuild_config).to include("treeShakePlugin()")
+      expect(form_elements_barrel).not_to include("DateRangePicker")
+    end
+
+    it "keeps base.js lean by loading frontend error clients, commentsPage, and eventSignupButtons on demand",
+       :aggregate_failures do
+      base_js_erb = Rails.root.join("app/assets/javascripts/base.js.erb").read
+      application_layout = Rails.root.join("app/views/layouts/application.html.erb").read
+      ssr_helper = Rails.root.join("app/helpers/forem_ssr_helper.rb").read
+      ssr_layout_rs = Rails.root.join("gems/forem_native/crates/forem_core/src/ssr/layout.rs").read
+
+      expect(base_js_erb).not_to include("@honeybadger-io/js/dist/browser/honeybadger.js")
+      expect(base_js_erb).not_to include("@sentry/browser")
+      expect(base_js_erb).not_to include("//= require i18n")
+      expect(Rails.root.join("app/assets/javascripts/initializers/initializeCommentsPage.js.erb").exist?).to be(false)
+      expect(Rails.root.join("app/javascript/packs/betterstackErrorsClient.js").exist?).to be(true)
+      expect(Rails.root.join("app/javascript/packs/honeybadgerClient.js").exist?).to be(true)
+      expect(Rails.root.join("app/javascript/packs/commentsPage.js").exist?).to be(true)
+
+      expect(application_layout).to include("render_native_application_layout")
+      expect(ssr_helper).to include('asset_path("betterstackErrorsClient.js")')
+      expect(ssr_helper).to include('asset_path("honeybadgerClient.js")')
+      expect(ssr_helper).to include('asset_path("commentsPage.js")')
+      expect(ssr_helper).to include('asset_path("eventSignupButtons.js")')
+      expect(ssr_layout_rs).to include('meta name=\"betterstack-errors-script\"')
+      expect(ssr_layout_rs).to include('meta name=\"honeybadger-script\"')
+      expect(ssr_layout_rs).to include('"comments-page-script"')
+      expect(ssr_layout_rs).to include('"event-signup-buttons-script"')
+    end
+
     it "removes javascript:build from assets:precompile in production when app/assets/builds has compiled bundles" do
       Rails.application.load_tasks unless Rake::Task.task_defined?("assets:precompile")
       task = Rake::Task["assets:precompile"]

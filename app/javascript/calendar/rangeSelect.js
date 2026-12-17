@@ -30,8 +30,37 @@ function clearPaint(grid) {
     .forEach((cell) => cell.classList.remove('calendar__day--in-range'));
 }
 
+function labelDays(grid) {
+  // Grid dates are calendar days. Formatting them in the browser's time zone
+  // would announce the previous day to people west of UTC.
+  const formatter = new Intl.DateTimeFormat(
+    document.documentElement.lang || undefined,
+    {
+      dateStyle: 'full',
+      timeZone: 'UTC',
+    },
+  );
+  grid.querySelectorAll('[data-calendar-day]').forEach((cell) => {
+    const labels = [formatter.format(new Date(cell.dataset.calendarDay))];
+    if (cell.classList.contains('calendar__day--today')) {
+      cell.setAttribute('aria-current', 'date');
+    }
+    if (cell.classList.contains('calendar__day--selected')) {
+      labels.push(grid.dataset.selectedLabel);
+    }
+    if (cell.classList.contains('calendar__day--has-event')) {
+      labels.push(grid.dataset.hasEventsLabel);
+    }
+    cell.setAttribute('aria-label', labels.filter(Boolean).join(', '));
+  });
+}
+
 export function initCalendarDragSelect(grid) {
-  if (!grid) return;
+  if (!grid || grid.dataset.initialized === 'true') return;
+  grid.dataset.initialized = 'true';
+  labelDays(grid);
+  if (!grid.setPointerCapture) return;
+
   const typeOf = grid.dataset.typeOf || '';
   let anchor = null;
 
@@ -39,14 +68,21 @@ export function initCalendarDragSelect(grid) {
   // skipped to allow vertical scrolling, but mouse/pen pointer types can drag-select.
   // We resolve the cell under coordinates in case the pointer moves outside the target.
   const dayFromPoint = (event) =>
-    dayFromElement(document.elementFromPoint(event.clientX, event.clientY), grid);
+    dayFromElement(
+      document.elementFromPoint(event.clientX, event.clientY),
+      grid,
+    );
 
   grid.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary) return; // ignore secondary touches / non-primary buttons
-    if (event.pointerType === 'touch') return; // let touch devices scroll normally
+    if (!event.isPrimary || event.button !== 0 || event.pointerType === 'touch')
+      return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
     const day = dayFromElement(event.target, grid);
     if (!day) return;
-    event.preventDefault(); // suppress the link nav + native scroll; pointerup drives nav
+    // Capture on this grid so listeners disappear with it on InstantClick navigation.
+    grid.setPointerCapture(event.pointerId);
+    event.preventDefault();
     anchor = day;
     paintRange(grid, anchor, anchor);
   });
@@ -57,9 +93,10 @@ export function initCalendarDragSelect(grid) {
     if (day) paintRange(grid, anchor, day);
   });
 
-  document.addEventListener('pointerup', (event) => {
+  grid.addEventListener('pointerup', (event) => {
     if (!anchor) return;
-    const day = dayFromPoint(event) || dayFromElement(event.target, grid) || anchor;
+    const day =
+      dayFromPoint(event) || dayFromElement(event.target, grid) || anchor;
     const [min, max] = orderedRange(anchor, day);
     anchor = null;
     clearPaint(grid);
@@ -68,7 +105,7 @@ export function initCalendarDragSelect(grid) {
 
   // A pointer released outside the window (or a cancelled touch) must not leave
   // a stuck drag painting the grid.
-  document.addEventListener('pointercancel', () => {
+  grid.addEventListener('lostpointercapture', () => {
     if (!anchor) return;
     anchor = null;
     clearPaint(grid);

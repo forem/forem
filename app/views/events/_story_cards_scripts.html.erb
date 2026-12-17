@@ -1,0 +1,6 @@
+<% if articles.present? %>
+  <%= javascript_include_tag "feedPreviewCards", "localizeArticleDates", defer: true %>
+  <% if user_signed_in? %>
+    <%= javascript_include_tag "articleModerationTools", defer: true %>
+  <% end %>
+<% end %>

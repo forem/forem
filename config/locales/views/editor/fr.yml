@@ -1,6 +1,42 @@
 ---
 fr:
   views:
+    embed_editor:
+      heading: "Éditeur de pages intégrées"
+      open: "Ouvrir l’éditeur"
+      untitled: "Page sans titre"
+      view: "Disposition de l’éditeur"
+      code: "Code"
+      split: "Partagé"
+      copy: "Copier la balise"
+      copied: "Copié !"
+      copy_failed: "Sélectionnez et copiez la balise dans le panneau latéral."
+      save: "Enregistrer"
+      unsaved: "Modifications en attente"
+      saving: "Enregistrement…"
+      saved: "Enregistré"
+      save_failed: "Échec de l’enregistrement. Vos modifications sont toujours dans l’éditeur."
+      pages: "Pages"
+      new_page: "Créer"
+      filter: "Filtrer les pages"
+      no_matches: "Aucune page trouvée"
+      details: "Détails de la page"
+      optional: "Facultatif"
+      blank: "Effacer le modèle"
+      find: "Rechercher dans le code"
+      previous: "Résultat précédent"
+      next: "Résultat suivant"
+      close: "Fermer la recherche"
+      keyboard: "Échap puis Tab pour quitter l’éditeur"
+      cursor: "Lig. %{line}, Col. %{column}"
+      live: "En direct"
+      width: "Largeur de l’aperçu"
+      fit: "Ajuster"
+      sandbox: "Isolé"
+      updating: "Actualisation…"
+      stale: "À actualiser"
+      palette: "Palette de couleurs"
+      shuffle: "Nouvelle palette"
     editor:
       meta:
         title: Éditer la publication
@@ -20,10 +56,91 @@ fr:
       modes: Voir les modes de publication
       new_title: Nouveau titre de publication ici...
       preview: Aperçu
+      composer:
+        personal: Personnel
+        reload: Recharger l’éditeur
+        add_image: Ajouter une image
+        change_cover: Modifier la couverture
+        generate: Générer une image
+        remove: Retirer
+        reference: Aide rapide
+        liquid: Intégrations et Liquid
+        guide: Guide de l’éditeur
+        assistant: Assistant
+        upload: Importer une image
+        save_draft: Enregistrer le brouillon
+        draft: Brouillon
+        revert: Annuler les modifications
+        revert_short: Annuler
+        options: Options avancées
+        options_label: Options avancées de l’article
+        disclosure: Utilisation de l’IA
+        ai_options: Options de déclaration de l’IA
+        scheduled: Planifié
+        canonical: URL canonique
+        title_tips:
+          heading: Choisir un titre
+          points:
+            - Dites ce que les lecteurs apprendront ou quel problème vous avez résolu.
+            - Nommez l’outil ou la technique qu’ils pourraient rechercher.
+        tag_tips:
+          heading: Choisir des tags
+          points:
+            - Ajoutez jusqu’à quatre tags séparés par des virgules.
+            - Privilégiez les tags existants liés à votre sujet et vérifiez leurs consignes de publication.
+        publishing_tips:
+          heading: Avant de publier
+          points:
+            - Vérifiez les liens, les images et les exemples de code dans l’aperçu.
+            - Ajoutez une image de couverture pour le fil et les réseaux sociaux.
+            - Invitez vos lecteurs à poser une question ou à partager leur expérience.
+        basic:
+          heading: Éditeur Markdown simple
+          description: Définissez le titre, les tags et le statut de publication dans
+          settings: Changer d’éditeur dans les paramètres
+        formatting:
+          heading: Mise en forme
+          syntax: Syntaxe Markdown courante
+          drag: Collez ou déposez des images dans le texte de votre publication.
+          embeds: Intégrations compatibles
+          sessions: Importer une session d’agent de programmation
+          slices: Insérez la session entière ou un extrait nommé.
+      guide:
+        writing: Conseils de rédaction
+        full: Lire le guide complet de l’éditeur
+        frontmatter:
+          heading: En-tête YAML
+          points:
+            - Placez le titre et les tags entre les deux lignes de trois tirets au début du texte.
+            - "Utilisez published: false pour conserver le brouillon."
+        structure:
+          heading: Titres et accessibilité
+          points:
+            - "Le titre de l’article est le titre principal. Commencez les sections par ## et les sous-sections par ###."
+            - Décrivez la destination de chaque lien pour qu’il soit compréhensible hors contexte.
+        images:
+          heading: Images et texte alternatif
+          points:
+            - Collez ou déposez une image dans votre article. Remplacez le texte entre crochets par une description.
+            - Pour un graphique, indiquez le résultat principal dans le texte de l’article.
+        troubleshooting:
+          heading: Problèmes de mise en forme
+          points:
+            - Si une liste recommence après une image, alignez l’image sur le texte de l’élément de liste.
+            - Si votre article se transforme en bloc de code, vérifiez que vous l’avez fermé avec trois accents graves.
       ai_helper:
-        sidecar_title: "Assistant %{community_name}"
-        title: "Assistant %{community_name}"
-        greeting: "Bonjour ! Je suis votre assistant de rédaction. Je connais les consignes de l’éditeur %{community_name}. Besoin d’aide avec le markdown, les intégrations, la mise en forme, ou de conseils sur les règles et les attentes de la communauté ?"
+        title: Comment puis-je vous aider ?
+        greeting: Posez vos questions sur votre brouillon, le Markdown, les intégrations ou les consignes de rédaction de %{community_name}.
+        prompts:
+          - Comment améliorer mon titre ?
+          - Vérifie mon Markdown et mes intégrations
+          - Que vérifier avant de publier ?
+        placeholder: Une question sur votre brouillon ?
+        send: Envoyer le message
+        context: Chaque message partage votre brouillon avec l’IA.
+        loading: En attente de réponse
+        error: Aucune réponse reçue. Essayez de renvoyer votre message.
+        limit: Trop de messages. Patientez un instant et réessayez.
       video:
         progress:
           heading: "⏳ Transcodage Vidéo en Cours ⏳"

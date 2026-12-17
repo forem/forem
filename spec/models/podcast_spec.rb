@@ -15,6 +15,24 @@ RSpec.describe Podcast do
         podcast.save
       end
     end
+
+    it "enqueues cache busts for both the new and previous slug when slug changes" do
+      existing = create(:podcast, slug: "oldpodslug")
+      allow(Podcasts::BustCacheWorker).to receive(:perform_async)
+
+      existing.update!(slug: "newpodslug")
+
+      expect(Podcasts::BustCacheWorker).to have_received(:perform_async).with("newpodslug")
+      expect(Podcasts::BustCacheWorker).to have_received(:perform_async).with("oldpodslug")
+    end
+
+    it "triggers cache busting on destroy" do
+      existing = create(:podcast, slug: "destroypod")
+
+      sidekiq_assert_enqueued_with(job: Podcasts::BustCacheWorker, args: ["destroypod"]) do
+        existing.destroy
+      end
+    end
   end
 
   describe "validations" do
@@ -184,6 +202,16 @@ RSpec.describe Podcast do
     it "determines existing episode by website_url" do
       episode = create(:podcast_episode, podcast: podcast, website_url: "https://litealloy.ru")
       expect(podcast.existing_episode(item)).to eq(episode)
+    end
+
+    it "doesn't match an episode with the same title from another podcast" do
+      create(:podcast_episode, podcast: create(:podcast), title: "lightalloy's podcast")
+      expect(podcast.existing_episode(item)).to be_nil
+    end
+
+    it "doesn't match an episode with the same website_url from another podcast" do
+      create(:podcast_episode, podcast: create(:podcast), website_url: "https://litealloy.ru")
+      expect(podcast.existing_episode(item)).to be_nil
     end
 
     it "doesn't determine existing episode if episode link is empty" do

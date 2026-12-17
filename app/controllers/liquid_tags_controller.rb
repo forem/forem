@@ -5,7 +5,7 @@ class LiquidTagsController < ApplicationController
 
   def index
     custom_tags = Liquid::Template.tags.filter_map do |name, tag|
-      name unless tag.match?(FILTER_REGEX)
+      name unless tag.to_s.match?(FILTER_REGEX)
     end.sort
 
     render json: { liquid_tags: custom_tags }

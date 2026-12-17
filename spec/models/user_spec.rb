@@ -31,6 +31,38 @@ RSpec.describe User do
   let(:other_user) { create(:user) }
   let(:org) { create(:organization) }
 
+  # Most User model specs do not exercise profile creation, CarrierWave avatars,
+  # or article tags/main images; omit them by default unless explicitly requested.
+  def create(name, *traits, **options)
+    if name == :user
+      options[:profile_image] = nil unless options.key?(:profile_image)
+      unless options.key?(:_skip_creating_profile) || traits.include?(:without_profile)
+        traits = [:without_profile, *traits]
+      end
+      return super(:user, *traits, **options)
+    end
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super
+  end
+
+  def build(name, *traits, **options)
+    if name == :user && !options.key?(:profile_image)
+      return super(:user, *traits, profile_image: nil, **options)
+    end
+
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if %i[user article].include?(name)
+
+    super
+  end
+
   before do
     omniauth_mock_providers_payload
     allow(ENV).to receive(:[]).and_call_original
@@ -63,13 +95,15 @@ RSpec.describe User do
     end
 
     it "tracks only its own user id" do
-      user = create(:user)
+      user = build_stubbed(:user)
       expect(user.trackable_user_ids).to eq([user.id])
     end
 
-    it "ships a curated payload of identity, registration, confirmation, email consent, and Core-link state" do
+    it "ships a curated JSON-safe payload with unsubscribe/footer links and nil mlh_user_id", :aggregate_failures do
       user = create(:user)
-      expect(user.trackable_payload.keys).to contain_exactly(
+      payload = user.trackable_payload
+
+      expect(payload.keys).to contain_exactly(
         "id", "username", "email", "name", "registered_at", "confirmed_at", "email_newsletter",
         "email_digest_periodic", "email_comment_notifications", "email_follower_notifications",
         "email_mention_notifications", "email_unread_notifications", "email_badge_notifications",
@@ -77,6 +111,23 @@ RSpec.describe User do
         "mlh_user_id",
         "signed_up_with_html", "unsubscribe_url", "notification_settings_url"
       )
+      expect(payload.keys).to all(be_a(String))
+      expect(payload["mlh_user_id"]).to be_nil
+
+      url = payload["unsubscribe_url"]
+      token = Rack::Utils.parse_query(URI.parse(url).query)["ut"]
+      verified = Rails.application.message_verifier(:unsubscribe).verify(token).with_indifferent_access
+      expect(URI.parse(url).path).to eq("/email_subscriptions/unsubscribe")
+      expect(verified[:user_id]).to eq(user.id)
+      expect(verified[:email_type]).to eq("email_newsletter")
+      expect(Time.zone.parse(verified[:expires_at])).to be > Time.current
+
+      # Production sets Rails.application.routes.default_url_options to the protocol alone.
+      allow(Rails.application.routes).to receive(:default_url_options).and_return({ protocol: "https" })
+      prod_payload = user.trackable_payload
+      expect(prod_payload["signed_up_with_html"]).to be_present
+      expect(prod_payload["unsubscribe_url"]).to include("/email_subscriptions/unsubscribe?ut=")
+      expect(prod_payload["notification_settings_url"]).to end_with("/settings/notifications")
     end
 
     # Core maps each of these onto its own Customer.io subscription topic, and
@@ -117,54 +168,17 @@ RSpec.describe User do
       )
     end
 
-    it "carries a one-click unsubscribe url that the unsubscribe controller accepts" do
-      user = create(:user)
-
-      url = user.trackable_payload["unsubscribe_url"]
-      token = Rack::Utils.parse_query(URI.parse(url).query)["ut"]
-      verified = Rails.application.message_verifier(:unsubscribe).verify(token).with_indifferent_access
-
-      expect(URI.parse(url).path).to eq("/email_subscriptions/unsubscribe")
-      expect(verified[:user_id]).to eq(user.id)
-      expect(verified[:email_type]).to eq("email_newsletter")
-      expect(Time.zone.parse(verified[:expires_at])).to be > Time.current
-    end
-
-    # Production sets Rails.application.routes.default_url_options to the
-    # protocol alone, while test and development both set a host there. Relying
-    # on the ambient default therefore passes locally and blanks every key in
-    # production, which is exactly what happened -- so pin the production shape.
-    it "still builds the footer when only a protocol is configured, as in production" do
-      user = create(:user)
-      allow(Rails.application.routes).to receive(:default_url_options).and_return({ protocol: "https" })
-
-      payload = user.trackable_payload
-
-      expect(payload["signed_up_with_html"]).to be_present
-      expect(payload["unsubscribe_url"]).to include("/email_subscriptions/unsubscribe?ut=")
-      expect(payload["notification_settings_url"]).to end_with("/settings/notifications")
-    end
-
-    it "points the footer at the user's onboarding subforem" do
-      subforem = create(:subforem, domain: "onboarding.example.com")
-      user = create(:user, onboarding_subforem_id: subforem.id)
-
-      payload = user.trackable_payload
-
-      expect(URI.parse(payload["unsubscribe_url"]).host).to eq("onboarding.example.com")
-      expect(payload["notification_settings_url"]).to end_with("/settings/notifications")
-    end
-
-    # signed_up_with resolves the community name from try(:subforem_id), so the
-    # copy has to follow the same subforem as the URLs beside it rather than
-    # falling back to the default community.
-    it "names the user's own subforem community in the signed-up-with copy" do
+    it "points the footer and signed-up-with copy at the user's onboarding subforem", :aggregate_failures do
       subforem = create(:subforem, domain: "onboarding.example.com")
       user = create(:user, onboarding_subforem_id: subforem.id)
       allow(Settings::Community).to receive(:community_name)
         .with(subforem_id: subforem.id).and_return("Onboarding Community")
 
-      expect(user.trackable_payload["signed_up_with_html"]).to include("Onboarding Community")
+      payload = user.trackable_payload
+
+      expect(URI.parse(payload["unsubscribe_url"]).host).to eq("onboarding.example.com")
+      expect(payload["notification_settings_url"]).to end_with("/settings/notifications")
+      expect(payload["signed_up_with_html"]).to include("Onboarding Community")
     end
 
     it "reflects registration, confirmation, and email consent state in the payload" do
@@ -196,18 +210,6 @@ RSpec.describe User do
       create(:identity, user: user, provider: "mlh", uid: "424242")
 
       expect(user.trackable_payload["mlh_user_id"]).to eq("424242")
-    end
-
-    it "leaves mlh_user_id nil when the user has no mlh identity" do
-      user = create(:user)
-      expect(user.trackable_payload["mlh_user_id"]).to be_nil
-    end
-
-    # Sidekiq.strict_args! (raise-mode outside production) rejects symbol keys in
-    # job arguments, so the payload must be JSON-safe.
-    it "uses JSON-safe string keys in the payload" do
-      user = create(:user)
-      expect(user.trackable_payload.keys).to all(be_a(String))
     end
 
     it "emits user_created on registration when sync is enabled" do
@@ -353,6 +355,64 @@ RSpec.describe User do
       end
     end
 
+    describe "#request_customerio_profile" do
+      # The throttle needs a real cache; the suite default is :null_store.
+      before do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      end
+
+      it "asks Core once per interval" do
+        user = create(:user)
+        enable_sync(actor: user)
+        2.times { user.request_customerio_profile }
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "asks again once the interval has passed" do
+        user = create(:user)
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        Timecop.travel(described_class::CUSTOMERIO_PROFILE_REQUEST_INTERVAL.from_now + 1.minute) do
+          user.request_customerio_profile
+        end
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything).twice
+      end
+
+      it "keeps the slot free while the sync is off for the user" do
+        user = create(:user)
+        user.request_customerio_profile
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "reports a failed enqueue without raising and asks again on the next send" do
+        user = create(:user)
+        enable_sync(actor: user)
+        allow(Trackable::DispatchWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+        allow(Rails.error).to receive(:report)
+        expect { user.request_customerio_profile }.not_to raise_error
+        expect(Rails.error).to have_received(:report).with(an_instance_of(Redis::CannotConnectError))
+
+        allow(Trackable::DispatchWorker).to receive(:perform_async)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).twice
+      end
+
+      it "does not ask for spam or suspended users" do
+        user = create(:user)
+        enable_sync(actor: user)
+        described_class.skip_trackable_events { user.add_role(:spam) }
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything)
+      end
+    end
+
     it "does not emit any sync events for bot accounts" do
       enable_sync
       create(:user, type_of: :community_bot)
@@ -439,6 +499,108 @@ RSpec.describe User do
           .with(anything, "user_suspended", anything, anything, anything)
       end
     end
+
+    describe "Core trust role events" do
+      let(:user) { create(:user) }
+
+      before { enable_sync(actor: user) }
+
+      def roles_updated_with(roles)
+        have_received(:perform_async)
+          .with(anything, "user_roles_updated", [user.id], hash_including("dev_roles" => roles), anything)
+      end
+
+      it "emits the whole set of trust roles when one is added" do
+        user.add_role(:trusted)
+        user.add_role(:base_subscriber)
+
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[trusted])
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[base_subscriber trusted])
+      end
+
+      it "emits when a trust role is removed" do
+        user.add_role(:community_leader_level_1)
+        user.remove_role(:community_leader_level_1)
+
+        expect(Trackable::DispatchWorker).to roles_updated_with([])
+      end
+
+      it "emits once for a tag moderator of several tags, when the first is added" do
+        user.add_role(:tag_moderator, create(:tag))
+        user.add_role(:tag_moderator, create(:tag))
+
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[tag_moderator]).once
+      end
+
+      it "stamps each reading with when it was taken" do
+        user.add_role(:base_subscriber)
+
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, hash_including("dev_roles_read_at" => String), anything)
+      end
+
+      it "emits only once the surrounding transaction commits" do
+        described_class.transaction do
+          user.add_role(:trusted)
+          expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+            .with(anything, "user_roles_updated", anything, anything, anything)
+        end
+
+        expect(Trackable::DispatchWorker).to roles_updated_with(%w[trusted])
+      end
+
+      it "does not emit a change that rolls back" do
+        described_class.transaction do
+          user.add_role(:trusted)
+          raise ActiveRecord::Rollback
+        end
+
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything)
+      end
+
+      it "stamps a reading taken before a revocation earlier than the revocation's, even when it is sent later" do
+        user.add_role(:base_subscriber)
+        stale = user.core_trust_roles_snapshot
+        user.remove_role(:base_subscriber)
+        user.track_core_trust_roles!(stale)
+
+        readings = []
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything).exactly(3).times do |*args|
+            readings << args[3].slice("dev_roles", "dev_roles_read_at")
+          end
+        revocation, late = readings.last(2)
+        expect([revocation["dev_roles"], late["dev_roles"]]).to eq([[], %w[base_subscriber]])
+        expect(Time.zone.parse(late["dev_roles_read_at"])).to be < Time.zone.parse(revocation["dev_roles_read_at"])
+      end
+
+      it "takes a fresh reading even with the query cache on" do
+        first, second = described_class.cache { Array.new(2) { user.core_trust_roles_snapshot.first } }
+
+        expect(second).to be > first
+      end
+
+      it "emits nothing when the user is deleted before the change commits" do
+        described_class.transaction do
+          user.add_role(:trusted)
+          user.destroy!
+        end
+
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything)
+      end
+
+      it "does not emit for a role the user already has or one Core does not count" do
+        user.add_role(:base_subscriber)
+        user.add_role(:base_subscriber)
+        user.add_role(:warned)
+        user.remove_role(:super_moderator)
+
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_roles_updated", anything, anything, anything).once
+      end
+    end
   end
 
   describe "delegations" do
@@ -467,7 +629,7 @@ RSpec.describe User do
 
   describe "validations" do
     describe "builtin validations" do
-      subject { user }
+      subject { described_class.new }
 
       it { is_expected.to have_one(:profile).dependent(:delete) }
       it { is_expected.to have_one(:notification_setting).dependent(:delete) }
@@ -690,11 +852,15 @@ RSpec.describe User do
 
         it { is_expected.to validate_uniqueness_of(:username).with_message("has already been taken").case_insensitive }
       end
-      # rubocop:enable RSpec/NestedGroups
 
-      Authentication::Providers.username_fields.each do |username_field|
-        it { is_expected.to validate_uniqueness_of(username_field).allow_nil }
+      context "when validating provider username uniqueness" do
+        subject { user }
+
+        Authentication::Providers.username_fields.each do |username_field|
+          it { is_expected.to validate_uniqueness_of(username_field).allow_nil }
+        end
       end
+      # rubocop:enable RSpec/NestedGroups
     end
 
     it "renders custom error message with value of taken username" do
@@ -708,6 +874,48 @@ RSpec.describe User do
       user = build(:user, username: "readinglist")
       expect(user).not_to be_valid
       expect(user.errors[:username].to_s).to include("reserved")
+    end
+
+    %w[
+      auth forgot-password forgot_password log-in log-out log_in log_out login logout
+      oauth password passwords register registration reset-password reset_password
+      sign-in sign-out sign-up sign_in sign_out sign_up signin signout signup sso support
+    ].each do |username|
+      it "reserves the protected username #{username}" do
+        user = build(:user, username: username)
+
+        expect(user).not_to be_valid
+        expect(user.errors[:username]).to include("is reserved")
+      end
+    end
+
+    it "reserves protected usernames after case normalization" do
+      user = build(:user, username: "LoGiN")
+
+      expect(user).not_to be_valid
+      expect(user.errors[:username]).to include("is reserved")
+    end
+
+    it "rejects changing an existing username to a protected term" do
+      user = create(:user)
+
+      expect(user.update(username: "signup")).to be(false)
+      expect(user.errors[:username]).to include("is reserved")
+    end
+
+    it "allows unrelated updates for existing accounts with protected usernames" do
+      user = create(:user)
+      user.update_column(:username, "login")
+      user.reload
+
+      expect(user.update(name: "Updated Name")).to be(true)
+      expect(user.errors[:username]).to be_empty
+    end
+
+    it "allows usernames that only contain a protected term" do
+      user = build(:user, username: "login_helper")
+
+      expect(user).to be_valid
     end
 
     it "takes organization slug into account" do
@@ -934,9 +1142,29 @@ RSpec.describe User do
         expect(new_user.username).not_to eq(user.username)
       end
 
-      it "assigns signup_cta_variant to state param if new user for #{provider_name}" do
+      it "assigns signup_cta_variant, social username, registered_at, and identity payload for #{provider_name}",
+         :aggregate_failures do
+        mock_username(provider_name, "valid_username")
         new_user = user_from_authorization_service(provider_name, nil, "hey-hey-hey")
+
         expect(new_user.signup_cta_variant).to eq("hey-hey-hey")
+        expect(new_user.registered_at).not_to be_nil
+
+        case provider_name
+        when :apple
+          expect(new_user.username).to match(/\Avalid_username_[a-z]+\z/)
+        when :facebook
+          expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
+        when :mlh
+          expect(new_user.username).to eq("mlh")
+        else
+          expect(new_user.username).to eq("valid_username")
+        end
+
+        identity = new_user.identities.last
+        expect(identity.auth_data_dump.provider).to eq(identity.provider)
       end
 
       it "does not assign signup_cta_variant to non-new users for #{provider_name}" do
@@ -945,48 +1173,22 @@ RSpec.describe User do
         expect(new_user.signup_cta_variant).to be_nil
       end
 
-      it "assigns proper social username based on authentication for #{provider_name}" do
-        mock_username(provider_name, "valid_username")
-        new_user = user_from_authorization_service(provider_name)
-
-        case provider_name
-        when :apple
-          expect(new_user.username).to match(/valid_username_\w+/)
-        when :facebook, :google_oauth2
-          expect(new_user.username).to match(/fname_lname_\S*\z/)
-        when :mlh
-          expect(new_user.username).to eq("mlh")
-        else
-          expect(new_user.username).to eq("valid_username")
-        end
-      end
-
-      it "marks registered_at for newly registered user" do
-        new_user = user_from_authorization_service(provider_name, nil, "navbar_basic")
-        expect(new_user.registered_at).not_to be_nil
-      end
-
       it "assigns modified username if the username is invalid for #{provider_name}" do
         mock_username(provider_name, "invalid.username")
         new_user = user_from_authorization_service(provider_name)
 
         case provider_name
         when :apple
-          expect(new_user.username).to match(/invalidusername_\w+/)
-        when :facebook, :google_oauth2
+          expect(new_user.username).to match(/\Ainvalidusername_[a-z]+\z/)
+        when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
         when :mlh
           expect(new_user.username).to eq("mlh")
         else
           expect(new_user.username).to eq("invalidusername")
         end
-      end
-
-      it "serializes the authentication payload for #{provider_name}" do
-        new_user = user_from_authorization_service(provider_name)
-
-        identity = new_user.identities.last
-        expect(identity.auth_data_dump.provider).to eq(identity.provider)
       end
 
       it "does not allow previously banished users to sign up again for #{provider_name}" do
@@ -997,6 +1199,28 @@ RSpec.describe User do
         expect do
           user_from_authorization_service(provider_name, nil, "navbar_basic")
         end.to raise_error(ActiveRecord::RecordInvalid, /Username has been banished./)
+      end
+    end
+
+    it "blocks pre-PR banished Google users whose display names had extra spaces or punctuation" do
+      OmniAuth.config.mock_auth[:google_oauth2].info.name = "Ada Mary-Jane"
+      legacy_banished_username = provider_username(:google_oauth2).downcase.gsub(/[^0-9a-z_]/, "")
+      create(:banished_user, username: legacy_banished_username)
+
+      expect do
+        user_from_authorization_service(:google_oauth2, nil, "navbar_basic")
+      end.to raise_error(ActiveRecord::RecordInvalid, /Username has been banished./)
+    end
+
+    %i[apple google_oauth2].each do |provider_name|
+      it "blocks deleted suspended #{provider_name} accounts from re-registering" do
+        new_user = user_from_authorization_service(provider_name)
+        new_user.add_role(:suspended)
+        Users::Delete.call(new_user)
+
+        expect do
+          user_from_authorization_service(provider_name)
+        end.to raise_error(Authentication::Errors::PreviouslySuspended)
       end
     end
 
@@ -1021,6 +1245,15 @@ RSpec.describe User do
 
     user.update(username: banished_name)
     expect(user.errors.full_messages).to include("Username has been banished.")
+  end
+
+  it "allows an existing user to change their username when a linked provider username is banished" do
+    banished_name = "alice"
+    user = create(:user, github_username: banished_name, apple_username: banished_name)
+    create(:banished_user, username: banished_name)
+
+    expect(user.update(username: "clean_new_handle")).to be(true)
+    expect(user.reload.username).to eq("clean_new_handle")
   end
 
   describe "#follow and #all_follows" do
@@ -1080,6 +1313,43 @@ RSpec.describe User do
     it "returns empty array if no tags moderated" do
       expect(user.moderator_for_tags).to be_empty
     end
+
+    it "skips the cache when loaded roles hold no Tag-scoped tag_moderator role" do
+      user.add_role(:trusted)
+      user.add_role(:tag_moderator) # global, not Tag-scoped: not counted by the uncached query
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_tags).to eq([]).and eq(loaded.moderator_for_tags_not_cached)
+      expect(Rails.cache).not_to have_received(:fetch).with("user-#{user.id}/moderator_for_tags", anything)
+    end
+
+    it "still lists moderated tags when roles are loaded" do
+      user.add_role(:tag_moderator, tags.first)
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_tags).to eq([tags.first.name])
+    end
+  end
+
+  describe "#moderator_for_subforems" do
+    it "skips the cache when loaded roles hold no Subforem-scoped subforem_moderator role" do
+      user.add_role(:trusted)
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_subforems).to eq([]).and eq(loaded.moderator_for_subforems_not_cached)
+      expect(Rails.cache).not_to have_received(:fetch).with("user-#{user.id}/moderator_for_subforems", anything)
+    end
+
+    it "still lists moderated subforems when roles are loaded" do
+      subforem = create(:subforem, domain: "mods.example.com")
+      user.add_role(:subforem_moderator, subforem)
+      allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
+      loaded = described_class.includes(:roles).find(user.id)
+
+      expect(loaded.moderator_for_subforems).to eq(["mods.example.com"])
+    end
   end
 
   describe "#moderator_for_tags_not_cached" do
@@ -1132,26 +1402,25 @@ RSpec.describe User do
       spam_user.follow(user)
     end
 
-    it "returns the count of non-suspended and non-spam followers using the rails cache" do
-      expect(Rails.cache).to receive(:fetch).with("#{user.cache_key_with_version}/good_standing_followers_count",
-                                                  expires_in: 24.hours).and_call_original
-      expect(user.good_standing_followers_count).to eq(1)
-    end
-
-    it "counts a follower with multiple roles once" do
-      create(:user, :trusted, :tag_moderator).follow(user)
-
-      expect(user.good_standing_followers_count).to eq(2)
-    end
-
-    it "counts follower ids so the follows index can serve the query" do
+    it "caches the count of non-suspended/non-spam followers using follower_id and counts multi-role followers once",
+       :aggregate_failures do
       queries = []
       callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("COUNT(") }
+
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      allow(Rails.cache).to receive(:fetch).with("#{user.cache_key_with_version}/good_standing_followers_count",
+                                                 expires_in: 24.hours).and_call_original
+
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        user.good_standing_followers_count
+        expect(user.good_standing_followers_count).to eq(1)
       end
 
+      expect(Rails.cache).to have_received(:fetch).with("#{user.cache_key_with_version}/good_standing_followers_count",
+                                                        expires_in: 24.hours)
       expect(queries).to include(a_string_including('COUNT("follows"."follower_id")'))
+
+      create(:user, :trusted, :tag_moderator).follow(user)
+      expect(user.good_standing_followers_count).to eq(2)
     end
   end
 
@@ -1220,6 +1489,18 @@ RSpec.describe User do
       expect(user).not_to be_limited
     end
 
+    it "does not add creator roles from a stale first_user value once the grant is claimed", :aggregate_failures do
+      first = create(:user)
+      first.set_initial_roles!(first_user: true)
+      second = create(:user)
+      second.set_initial_roles!(first_user: true)
+
+      expect(first).to be_super_admin
+      expect(second).not_to be_creator
+      expect(second).not_to be_super_admin
+      expect(second).not_to be_trusted
+    end
+
     it "does not add any roles if not waiting on first user" do
       user = create(:user)
       user.set_initial_roles!
@@ -1272,28 +1553,23 @@ RSpec.describe User do
 
   describe "#author_trust_score" do
     it "returns 0 for score < 25" do
-      user.update_column(:score, 10)
-      expect(user.author_trust_score).to eq(0)
+      expect(build_stubbed(:user, score: 10).author_trust_score).to eq(0)
     end
 
     it "returns 1 for score between 25 and 74" do
-      user.update_column(:score, 50)
-      expect(user.author_trust_score).to eq(1)
+      expect(build_stubbed(:user, score: 50).author_trust_score).to eq(1)
     end
 
     it "returns 2 for score between 75 and 174" do
-      user.update_column(:score, 100)
-      expect(user.author_trust_score).to eq(2)
+      expect(build_stubbed(:user, score: 100).author_trust_score).to eq(2)
     end
 
     it "returns 3 for score between 175 and 299" do
-      user.update_column(:score, 200)
-      expect(user.author_trust_score).to eq(3)
+      expect(build_stubbed(:user, score: 200).author_trust_score).to eq(3)
     end
 
     it "returns 4 for score >= 300" do
-      user.update_column(:score, 350)
-      expect(user.author_trust_score).to eq(4)
+      expect(build_stubbed(:user, score: 350).author_trust_score).to eq(4)
     end
   end
 
@@ -1324,12 +1600,12 @@ RSpec.describe User do
     it "syncs base_email_eligible! after calculating score" do
       user.update!(email: "test@example.com", registered: true)
       user.notification_setting.update!(email_newsletter: true)
-      expect(user.base_email_eligible).to eq(true)
+      expect(user.base_email_eligible).to be(true)
 
       user.add_role(:spam)
       user.calculate_score
 
-      expect(user.base_email_eligible).to eq(false)
+      expect(user.base_email_eligible).to be(false)
     end
   end
 
@@ -1384,7 +1660,22 @@ RSpec.describe User do
 
       Articles::Unpublish.call(article2.user, article2)
 
-      expect(user.cached_reading_list_article_ids).to eq([article3.id, article.id])
+      reaction_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        reaction_queries << payload[:sql] if payload[:sql].include?('FROM "reactions"')
+      end
+
+      result = nil
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        result = user.cached_reading_list_article_ids
+      end
+
+      expect(result).to eq([article3.id, article.id])
+      expect(reaction_queries.size).to eq(1)
+      expect(reaction_queries.first).to include('SELECT "reactions"."reactable_id" FROM "reactions"')
+      expect(reaction_queries.first).to include("reactions.created_at + INTERVAL '0 seconds' DESC")
     end
 
     it "uses user_activity.alltime_reading_list_articles if present before falling back to Reaction query" do
@@ -1393,8 +1684,9 @@ RSpec.describe User do
 
       create(:user_activity, user: user, alltime_reading_list_articles: [article1.id, article2.id])
 
-      expect(Reaction).not_to receive(:readinglist_for_user)
+      allow(Reaction).to receive(:readinglist_for_user)
       expect(user.cached_reading_list_article_ids).to contain_exactly(article1.id, article2.id)
+      expect(Reaction).not_to have_received(:readinglist_for_user)
     end
 
     it "limits cached_reading_list_article_ids to at most 1000 items" do
@@ -1403,6 +1695,36 @@ RSpec.describe User do
 
       expect(user.cached_reading_list_article_ids.length).to eq(1000)
       expect(user.cached_reading_list_article_ids).to eq((1..1000).to_a)
+    end
+
+    it "picks only alltime_reading_list_articles without hydrating full user_activities rows" do
+      create(:user_activity, user: user, alltime_reading_list_articles: [42])
+      fresh_user = described_class.find(user.id)
+
+      queries = []
+      callback = ->(_name, _start, _finish, _id, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        expect(fresh_user.cached_reading_list_article_ids).to eq([42])
+      end
+
+      ua_queries = queries.grep(/FROM "user_activities"/)
+      expect(ua_queries.size).to eq(1)
+      expect(ua_queries.first).to include('"user_activities"."alltime_reading_list_articles"')
+      expect(ua_queries.first).not_to include('"user_activities".*')
+      expect(fresh_user.association(:user_activity)).not_to be_loaded
+    end
+
+    it "queries reactions once without hydrating Reaction records and skips articles when empty" do
+      queries = []
+      callback = ->(_name, _start, _finish, _id, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        expect(user.cached_reading_list_article_ids).to eq([])
+      end
+
+      reaction_queries = queries.grep(/FROM "reactions"/)
+      expect(reaction_queries.size).to eq(1)
+      expect(reaction_queries.first).to include("reactions.created_at + INTERVAL '0 seconds' DESC")
+      expect(queries.grep(/FROM "articles"/)).to be_empty
     end
 
     it "has an accurate agent_sessions_count using counter cache" do
@@ -1554,14 +1876,14 @@ RSpec.describe User do
     let(:provider) { Authentication::Providers.available.first }
 
     it "returns false if provider is not known" do
-      expect(user.authenticated_through?(:unknown)).to be(false)
+      expect(build_stubbed(:user).authenticated_through?(:unknown)).to be(false)
     end
 
     it "returns false if provider is not enabled" do
       providers = Authentication::Providers.available - [provider]
       allow(Authentication::Providers).to receive(:enabled).and_return(providers)
 
-      expect(user.authenticated_through?(provider)).to be(false)
+      expect(build_stubbed(:user).authenticated_through?(provider)).to be(false)
     end
 
     it "returns false if the user has no related identity" do
@@ -1599,7 +1921,7 @@ RSpec.describe User do
 
   describe "profiles" do
     it "automatically creates a profile for new users", :aggregate_failures do
-      user = create(:user)
+      user = create(:user, _skip_creating_profile: false)
       expect(user.profile).to be_present
       expect(user.profile).to respond_to(:location)
     end
@@ -1714,8 +2036,9 @@ RSpec.describe User do
 
     context "when only username changes" do
       it "enqueues SocialImageWorker for Profile so only the profile card regenerates" do
-        user.update!(username: "#{user.username}_new")
-        expect(Images::SocialImageWorker).to have_received(:perform_async).with(user.profile.id, "Profile")
+        user_with_profile = create(:user, _skip_creating_profile: false)
+        user_with_profile.update!(username: "#{user_with_profile.username}_new")
+        expect(Images::SocialImageWorker).to have_received(:perform_async).with(user_with_profile.profile.id, "Profile")
       end
     end
 
@@ -1744,6 +2067,50 @@ RSpec.describe User do
       sidekiq_assert_no_enqueued_jobs(only: Users::BustProfileIdentityCacheWorker) do
         user.update!(last_comment_at: Time.current)
       end
+    end
+
+    it "busts the full profile cache and updates the user cache version when a base subscriber role is added",
+       :aggregate_failures do
+      original_updated_at = user.updated_at
+
+      Timecop.travel(1.second.from_now) do
+        sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
+          user.add_role(:base_subscriber)
+        end
+      end
+
+      expect(user.reload.updated_at).to be > original_updated_at
+    end
+
+    it "busts the full profile cache and updates the user cache version when a role is removed",
+       :aggregate_failures do
+      user.add_role(:trusted)
+      user.reload
+      original_updated_at = user.updated_at
+
+      Timecop.travel(1.second.from_now) do
+        sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
+          user.remove_role(:trusted)
+        end
+      end
+
+      expect(user.reload.updated_at).to be > original_updated_at
+    end
+
+    it "does not bust the profile cache or touch the user when a role change rolls back",
+       :aggregate_failures do
+      original_updated_at = user.reload.updated_at
+
+      Timecop.travel(1.second.from_now) do
+        sidekiq_assert_no_enqueued_jobs(only: Users::BustCacheWorker) do
+          described_class.transaction(requires_new: true) do
+            user.add_role(:base_subscriber)
+            raise ActiveRecord::Rollback
+          end
+        end
+      end
+
+      expect(user.reload.updated_at).to eq(original_updated_at)
     end
   end
 
@@ -1814,32 +2181,32 @@ RSpec.describe User do
 
   describe "type_of enum" do
     it "has the correct enum values" do
-      expect(User.type_ofs).to eq({
-                                    "member" => 0,
-                                    "community_bot" => 1,
-                                    "member_bot" => 2
-                                  })
+      expect(described_class.type_ofs).to eq({
+                                               "member" => 0,
+                                               "community_bot" => 1,
+                                               "member_bot" => 2
+                                             })
     end
 
     it "defaults to member" do
-      new_user = User.new
+      new_user = described_class.new
       expect(new_user.type_of).to eq("member")
     end
 
     it "can be set to community_bot" do
-      user.type_of = :community_bot
-      expect(user.type_of).to eq("community_bot")
+      new_user = described_class.new(type_of: :community_bot)
+      expect(new_user.type_of).to eq("community_bot")
     end
 
     it "can be set to member_bot" do
-      user.type_of = :member_bot
-      expect(user.type_of).to eq("member_bot")
+      new_user = described_class.new(type_of: :member_bot)
+      expect(new_user.type_of).to eq("member_bot")
     end
   end
 
   describe "bot methods" do
     context "when user is a community bot" do
-      let(:community_bot) { create(:user, type_of: :community_bot) }
+      let(:community_bot) { build_stubbed(:user, type_of: :community_bot) }
 
       it "returns true for community_bot?" do
         expect(community_bot.community_bot?).to be true
@@ -1855,7 +2222,7 @@ RSpec.describe User do
     end
 
     context "when user is a member bot" do
-      let(:member_bot) { create(:user, type_of: :member_bot) }
+      let(:member_bot) { build_stubbed(:user, type_of: :member_bot) }
 
       it "returns false for community_bot?" do
         expect(member_bot.community_bot?).to be false
@@ -1871,6 +2238,8 @@ RSpec.describe User do
     end
 
     context "when user is a regular member" do
+      let(:user) { build_stubbed(:user) }
+
       it "returns false for community_bot?" do
         expect(user.community_bot?).to be false
       end
@@ -1882,6 +2251,31 @@ RSpec.describe User do
       it "returns false for bot?" do
         expect(user.bot?).to be false
       end
+    end
+  end
+
+  describe "#cancel_pending_email_change!" do
+    it "clears the pending address and confirmation token without changing the current email" do
+      user.update_columns(
+        unconfirmed_email: "pending@example.com",
+        confirmation_token: "pending-token",
+        confirmation_sent_at: Time.current,
+      )
+      original_email = user.email
+
+      expect(user.cancel_pending_email_change!).to eq("pending@example.com")
+
+      user.reload
+      expect(user.email).to eq(original_email)
+      expect(user.unconfirmed_email).to be_nil
+      expect(user.confirmation_token).to be_nil
+      expect(user.confirmation_sent_at).to be_nil
+      expect(user.confirmed_at).to be_present
+    end
+
+    it "returns nil when nothing is pending" do
+      expect(user.cancel_pending_email_change!).to be_nil
+      expect(user.reload.email).to be_present
     end
   end
 
@@ -1929,7 +2323,7 @@ RSpec.describe User do
     end
 
     it "returns only community bots for the specified subforem" do
-      result = User.community_bots_for_subforem(subforem.id)
+      result = described_class.community_bots_for_subforem(subforem.id)
       expect(result).to include(community_bot)
       expect(result).not_to include(member_bot)
       expect(result).not_to include(regular_user)
@@ -2046,6 +2440,42 @@ RSpec.describe User do
     it "sends a confirmation email to an unconfirmed signup" do
       expect { create(:user, confirmed_at: nil) }
         .to have_enqueued_mail(DeviseMailer, :confirmation_instructions)
+    end
+
+    it "short-circuits in memory for an already-confirmed user without checking ForemInstance.smtp_enabled?" do
+      confirmed_user = build(:user, confirmed_at: Time.current)
+
+      expect(confirmed_user.__send__(:confirmation_required?)).to be(false)
+      expect(ForemInstance).not_to have_received(:smtp_enabled?)
+    end
+  end
+
+  describe "#member_of_minimum_indexed_organization?" do
+    let(:indexed_org) { create(:organization, baseline_score: 15) }
+    let(:default_org) { create(:organization, baseline_score: 0) }
+
+    it "returns true when the user is an active member of an organization with baseline_score > 0" do
+      create(:organization_membership, user: user, organization: indexed_org, type_of_user: "member")
+      expect(user.member_of_minimum_indexed_organization?).to be(true)
+    end
+
+    it "returns false when the user's membership in the organization is pending" do
+      create(:organization_membership, user: user, organization: indexed_org, type_of_user: "pending")
+      expect(user.member_of_minimum_indexed_organization?).to be(false)
+    end
+
+    it "returns false when the user belongs only to organizations with baseline_score 0" do
+      create(:organization_membership, user: user, organization: default_org, type_of_user: "member")
+      expect(user.member_of_minimum_indexed_organization?).to be(false)
+    end
+  end
+
+  describe "database indexes" do
+    it "has a partial index on unconfirmed_email for confirmation lookups" do
+      index = described_class.connection.indexes(:users)
+        .detect { |idx| idx.name == "index_users_on_unconfirmed_email" }
+
+      expect(index).to have_attributes(columns: %w[unconfirmed_email], where: "(unconfirmed_email IS NOT NULL)")
     end
   end
 end

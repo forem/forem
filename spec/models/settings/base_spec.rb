@@ -267,6 +267,17 @@ RSpec.describe Settings::Base do
         RequestStore.store[:subforem_id] = "fresh_subforem"
         expect(TestSetting.host).to eq("http://global.example.com")
       end
+
+      it "falls back to default_subforem_id before global setting when specified subforem has no record" do
+        RequestStore.store[:subforem_id] = nil
+        TestSetting.host = "http://global.example.com"
+
+        TestSetting.set_host("http://default-subforem.example.com", subforem_id: "default_subforem")
+        RequestStore.store[:default_subforem_id] = "default_subforem"
+        RequestStore.store[:subforem_id] = "other_subforem"
+
+        expect(TestSetting.host).to eq("http://default-subforem.example.com")
+      end
     end
 
     context "when testing cache invalidation for subforem-specific settings" do
@@ -325,6 +336,111 @@ RSpec.describe Settings::Base do
         TestSetting.clear_cache
 
         expect(memory_cache.read(cache_key)).to be_nil
+      end
+
+      it "coalesces reads onto the default subforem cache key and still clears all subforem keys when disabled by env",
+         :aggregate_failures do
+        default_subforem = create(:subforem, domain: "dev.to")
+        other_subforem = create(:subforem, domain: "other.dev.to")
+        MemoryFirstCache.delete("subforem_default_id")
+        expect(Subforem.cached_default_id).to eq(default_subforem.id)
+
+        TestSetting.set_host("http://default.example.com", subforem_id: default_subforem.id)
+        TestSetting.set_host("http://other.example.com", subforem_id: other_subforem.id)
+
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+        allow(Subforem).to receive(:disabled_by_env?).and_return(true)
+
+        expect(TestSetting.host).to eq("http://default.example.com")
+        expect(TestSetting.host(subforem_id: other_subforem.id)).to eq("http://default.example.com")
+        expect(memory_cache.read("test_setting-#{default_subforem.id}")).to include("host" => "http://default.example.com")
+        expect(memory_cache.read("test_setting-#{other_subforem.id}")).to be_nil
+
+        memory_cache.write("test_setting-#{other_subforem.id}", { "host" => "http://stale.example.com" })
+        TestSetting.clear_cache
+
+        expect(memory_cache.read("test_setting-#{default_subforem.id}")).to be_nil
+        expect(memory_cache.read("test_setting-#{other_subforem.id}")).to be_nil
+      end
+
+      it "serves settings from L1 MemoryFirstCache across requests without hitting Rails.cache or DB",
+         :aggregate_failures do
+        subforem = create(:subforem)
+        TestSetting.set_host("http://cached.example.com", subforem_id: subforem.id)
+
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+        allow(MemoryFirstCache).to receive(:fetch).and_call_original
+
+        expect(TestSetting.host(subforem_id: subforem.id)).to eq("http://cached.example.com")
+        expect(MemoryFirstCache).to have_received(:fetch).with(
+          "test_setting-#{subforem.id}",
+          memory_expires_in: Settings::Base::MEMORY_CACHE_EXPIRY,
+          redis_expires_in: Settings::Base::REDIS_CACHE_EXPIRY,
+        )
+
+        RequestStore.clear!
+        allow(memory_cache).to receive(:read)
+        allow(TestSetting).to receive(:settings_records_for)
+
+        expect(TestSetting.host(subforem_id: subforem.id)).to eq("http://cached.example.com")
+        expect(memory_cache).not_to have_received(:read)
+        expect(TestSetting).not_to have_received(:settings_records_for)
+      end
+
+      it "clears both L1 MemoryFirstCache and L2 Rails.cache when clear_cache is called", :aggregate_failures do
+        subforem = create(:subforem)
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        TestSetting.set_host("http://before.example.com", subforem_id: subforem.id)
+        expect(TestSetting.host(subforem_id: subforem.id)).to eq("http://before.example.com")
+
+        TestSetting.set_host("http://after.example.com", subforem_id: subforem.id)
+        RequestStore.clear!
+
+        expect(TestSetting.host(subforem_id: subforem.id)).to eq("http://after.example.com")
+      end
+
+      it "bypasses L1 MemoryFirstCache for Settings::Authentication", :aggregate_failures do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+        allow(MemoryFirstCache).to receive(:fetch)
+
+        Settings::Authentication.allowed_registration_email_domains = "example.com"
+        RequestStore.clear!
+
+        expect(Settings::Authentication.allowed_registration_email_domains).to eq(["example.com"])
+        expect(MemoryFirstCache).not_to have_received(:fetch)
+      end
+
+      it "bypasses stale L1 MemoryFirstCache when bypass_memory_cache_for_request! is called", :aggregate_failures do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        Settings::General.enable_ai_disclosure = false
+        expect(Settings::General.enable_ai_disclosure).to be(false)
+
+        # Simulate another process updating L2 without clearing this process's L1
+        memory_cache.write("settings/general", { "enable_ai_disclosure" => true })
+
+        described_class.bypass_memory_cache_for_request!
+        expect(Settings::General.enable_ai_disclosure).to be(true)
+      end
+
+      it "isolates L1 cached nested values from in-request mutations", :aggregate_failures do
+        memory_cache = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_cache)
+
+        Settings::General.sidebar_tags = %w[ruby rails]
+        RequestStore.clear!
+
+        tags = Settings::General.sidebar_tags
+        tags << "mutated"
+        RequestStore.clear!
+
+        expect(Settings::General.sidebar_tags).to eq(%w[ruby rails])
       end
     end
   end

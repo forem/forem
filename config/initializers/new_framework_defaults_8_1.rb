@@ -15,9 +15,10 @@
 
 # Controls whether Active Record raises an error when order-dependent finder methods
 # (such as `first` or `last`) are called without an explicit order on relations that
-# lack a fallback order column.
-Rails.application.config.active_record.raise_on_missing_required_finder_order_columns = true
-
+# lack a fallback order column. Only available in Rails 8.1+.
+if Rails.gem_version >= Gem::Version.new("8.1.0.alpha")
+  Rails.application.config.active_record.raise_on_missing_required_finder_order_columns = true
+end
 
 # Controls whether Action Controller relative redirects (e.g. `redirect_to "/path"`)
 # raise an error, warn, or are allowed.

@@ -1,15 +1,12 @@
+import { createLoader } from '../dashboard/loader';
+import { listenUntilAbort, mountDashboard } from '../dashboard/mount';
+import { dashboardNumber, setDashboardNumber, setDashboardText } from '../dashboard/numbers';
 import { callDashboardAPI } from './client';
 import { locale } from '@utilities/locale';
+import { loadApexCharts } from '@utilities/apexChartsLoader';
 
-// Window-level state survives esbuild IIFE re-execution during InstantClick
-// navigation. Without this, each script re-execution creates a new closure scope
-// with empty charts/counter, and the on('change') handler (bound to the first
-// scope) can't reach later scopes' charts — breaking brush/zoom bindings.
-if (!window._analyticsState) {
-  window._analyticsState = { activeCharts: {}, apiGeneration: 0 };
-}
-const activeCharts = window._analyticsState.activeCharts;
-const _state = window._analyticsState;
+const activeCharts = new Map();
+let controls;
 
 function isDarkMode() {
   return document.body.classList.contains('dark-theme');
@@ -40,59 +37,55 @@ function sumBookmarks(data) {
   );
 }
 
-function cardHTML(stat, header) {
-  return `
-    <h4>${header}</h4>
-    <div class="featured-stat">${stat}</div>
-  `;
-}
-
-function readerCardHTML(readers, avgReadTime, header) {
-  let html = `
-    <h4>${header}</h4>
-    <div class="featured-stat">${readers}</div>
-  `;
-  if (avgReadTime > 0) {
-    html += `<p class="color-base-60 fs-s">${locale('core.dashboard_analytics_avg_read_time', { seconds: avgReadTime })}</p>`;
+function writeCard(id, header, value, caption) {
+  const card = document.getElementById(id);
+  const label = document.createElement('div');
+  label.className = 'summary-stats__label';
+  label.textContent = header;
+  const stat = document.createElement('div');
+  stat.className = 'featured-stat';
+  if (card.closest('.dashboard-analytics')) {
+    setDashboardNumber(stat, value, 1_000_000);
+  } else {
+    stat.textContent = dashboardNumber(value);
   }
-  return html;
-}
+  card.replaceChildren(label, stat);
 
-function reactionCardHTML(reactions, uniqueReactors, header) {
-  return `
-    <h4>${header}</h4>
-    <div class="featured-stat">${reactions}</div>
-    <p class="color-base-60 fs-s">${locale('core.dashboard_analytics_unique_reactors', { count: uniqueReactors })}</p>
-  `;
+  if (caption) {
+    const note = document.createElement('p');
+    note.className = 'color-base-60 fs-s';
+    note.textContent = caption;
+    card.appendChild(note);
+  }
 }
 
 function writeCards(data, timeRangeLabel, totals) {
-  const readers = sumAnalytics(data, 'page_views');
-  const totalReactions = sumAnalytics(data, 'reactions');
+  const header = (key) => [locale(key), timeRangeLabel].filter(Boolean).join(' ');
   const bookmarks = sumBookmarks(data);
-  const reactions = totalReactions - bookmarks;
-  const comments = sumAnalytics(data, 'comments');
-  const uniqueReactors = totals ? (totals.reactions.unique_reactors || 0) : 0;
-  const avgReadTime = totals ? (totals.page_views.average_read_time_in_seconds || 0) : 0;
+  const reactions = sumAnalytics(data, 'reactions') - bookmarks;
+  const uniqueReactors = totals?.reactions?.unique_reactors || 0;
+  const avgReadTime = totals?.page_views?.average_read_time_in_seconds || 0;
 
-  const reactionCard = document.getElementById('reactions-card');
-  const commentCard = document.getElementById('comments-card');
-  const readerCard = document.getElementById('readers-card');
-  const bookmarkCard = document.getElementById('bookmarks-card');
-  const followersCard = document.getElementById('followers-card');
-
-  readerCard.innerHTML = readerCardHTML(readers, avgReadTime, `${locale('core.dashboard_analytics_readers')} ${timeRangeLabel}`);
-  reactionCard.innerHTML = reactionCardHTML(reactions, uniqueReactors, `${locale('core.dashboard_analytics_reactions')} ${timeRangeLabel}`);
-  commentCard.innerHTML = cardHTML(comments, `${locale('core.dashboard_analytics_comments')} ${timeRangeLabel}`);
-  bookmarkCard.innerHTML = cardHTML(bookmarks, `${locale('core.dashboard_analytics_bookmarks')} ${timeRangeLabel}`);
-  if (followersCard) {
-    const engagementEl = followersCard.querySelector('.follower-engagement');
-    followersCard.innerHTML = cardHTML(sumAnalytics(data, 'follows'), `${locale('core.dashboard_analytics_followers')} ${timeRangeLabel}`);
-    if (engagementEl) followersCard.appendChild(engagementEl);
+  writeCard(
+    'readers-card',
+    header('core.dashboard_analytics_readers'),
+    sumAnalytics(data, 'page_views'),
+    avgReadTime > 0 && locale('core.dashboard_analytics_avg_read_time', { seconds: avgReadTime }),
+  );
+  writeCard(
+    'reactions-card',
+    header('core.dashboard_analytics_reactions'),
+    reactions,
+    locale('core.dashboard_analytics_unique_reactors', { count: uniqueReactors }),
+  );
+  writeCard('comments-card', header('core.dashboard_analytics_comments'), sumAnalytics(data, 'comments'));
+  writeCard('bookmarks-card', header('core.dashboard_analytics_bookmarks'), bookmarks);
+  if (document.getElementById('followers-card')) {
+    writeCard('followers-card', header('core.dashboard_analytics_followers'), sumAnalytics(data, 'follows'));
   }
 }
 
-function drawChart({ id, chartType = 'line', showPoints = true, labels, series, colors, strokeDashArray, fillOptions, dataLabels, yaxis, isInfinity = false }) {
+async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoints = true, labels, series, colors, strokeDashArray, fillOptions, dataLabels, yaxis, isInfinity = false }) {
   const brushId = `brush-${id}`;
   const mainChartId = `main-${id}`;
 
@@ -139,7 +132,7 @@ function drawChart({ id, chartType = 'line', showPoints = true, labels, series, 
       toolbar: { show: isInfinity, autoSelected: 'zoom' },
       zoom: { enabled: isInfinity },
       animations: {
-        enabled: true,
+        enabled: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         easing: 'easeinout',
         speed: 400,
       },
@@ -184,91 +177,89 @@ function drawChart({ id, chartType = 'line', showPoints = true, labels, series, 
     options.dataLabels = dataLabels;
   }
 
-  import('apexcharts').then(({ default: ApexCharts }) => {
-    // Destroy existing charts (brush first, then main — order matters for ApexCharts registry)
-    if (activeCharts[brushId]) {
-      activeCharts[brushId].destroy();
-      delete activeCharts[brushId];
-    }
-    const existingBrushEl = document.getElementById(brushId);
-    if (existingBrushEl) existingBrushEl.remove();
+  const el = document.getElementById(id);
+  if (!el) return;
 
-    if (activeCharts[id]) {
-      activeCharts[id].destroy();
-      delete activeCharts[id];
-    }
+  // Keep room for the plot on narrow screens. The second readers axis
+  // measures time, and the tooltip still exposes each exact data point.
+  if (el.closest('.dashboard-analytics')) {
+    const counts = Array.isArray(options.yaxis) ? options.yaxis[0] : options.yaxis;
+    counts.labels.formatter = (value) => dashboardNumber(Math.round(value), 10_000);
+    options.tooltip.y = {
+      formatter(value, { seriesIndex }) {
+        if (value == null) return '';
+        const seconds = id === 'readers-chart' && seriesIndex === 1;
+        return seconds ? `${Math.round(value)}s` : dashboardNumber(value);
+      },
+    };
+  }
 
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.innerHTML = '';
-    const chart = new ApexCharts(el, options);
-    activeCharts[id] = chart;
+  el.replaceChildren();
+  const chart = new ApexCharts(el, options);
+  activeCharts.set(el, chart);
+  // Brushes can only bind after the main chart is in the Apex registry.
+  await chart.render();
+  if (signal.aborted || !el.isConnected || !timestamps?.length) return;
 
-    // Render main chart, then brush — brush must bind after main is in the registry
-    chart.render().then(() => {
-      if (!isInfinity || !timestamps || timestamps.length === 0) return;
+  const brushEl = document.createElement('div');
+  brushEl.id = brushId;
+  el.parentNode.insertBefore(brushEl, el.nextSibling);
 
-      const brushEl = document.createElement('div');
-      brushEl.id = brushId;
-      el.parentNode.insertBefore(brushEl, el.nextSibling);
+  const brushOptions = {
+    chart: {
+      type: 'area',
+      height: 100,
+      brush: {
+        target: mainChartId,
+        enabled: true,
+      },
+      selection: {
+        enabled: true,
+        xaxis: { min: selMin, max: selMax },
+      },
+      toolbar: { show: false },
+      animations: { enabled: false },
+    },
+    series: [{ name: chartSeries[0].name, data: chartSeries[0].data }],
+    colors: [colors[0]],
+    xaxis: {
+      type: 'datetime',
+      labels: { datetimeUTC: false, style: { fontSize: '10px' } },
+      axisBorder: { show: false },
+    },
+    yaxis: {
+      min: 0,
+      labels: { show: false },
+    },
+    fill: {
+      type: 'gradient',
+      gradient: { opacityFrom: 0.3, opacityTo: 0.05 },
+    },
+    stroke: { width: 1, curve: 'smooth' },
+    legend: { show: false },
+    dataLabels: { enabled: false },
+    theme: {
+      mode: isDarkMode() ? 'dark' : 'light',
+    },
+    grid: {
+      borderColor: isDarkMode() ? '#333' : '#e7e7e7',
+      padding: { left: 10, right: 10 },
+    },
+  };
 
-      const brushOptions = {
-        chart: {
-          type: 'area',
-          height: 100,
-          brush: {
-            target: mainChartId,
-            enabled: true,
-          },
-          selection: {
-            enabled: true,
-            xaxis: { min: selMin, max: selMax },
-          },
-          toolbar: { show: false },
-          animations: { enabled: false },
-        },
-        series: [{ name: chartSeries[0].name, data: chartSeries[0].data }],
-        colors: [colors[0]],
-        xaxis: {
-          type: 'datetime',
-          labels: { datetimeUTC: false, style: { fontSize: '10px' } },
-          axisBorder: { show: false },
-        },
-        yaxis: {
-          min: 0,
-          labels: { show: false },
-        },
-        fill: {
-          type: 'gradient',
-          gradient: { opacityFrom: 0.3, opacityTo: 0.05 },
-        },
-        stroke: { width: 1, curve: 'smooth' },
-        legend: { show: false },
-        dataLabels: { enabled: false },
-        theme: {
-          mode: isDarkMode() ? 'dark' : 'light',
-        },
-        grid: {
-          borderColor: isDarkMode() ? '#333' : '#e7e7e7',
-          padding: { left: 10, right: 10 },
-        },
-      };
-
-      const brushChart = new ApexCharts(brushEl, brushOptions);
-      brushChart.render();
-      activeCharts[brushId] = brushChart;
-    });
-  });
+  const brushChart = new ApexCharts(brushEl, brushOptions);
+  activeCharts.set(brushEl, brushChart);
+  await brushChart.render();
 }
 
-function drawCharts(data, timeRangeLabel) {
+function drawCharts(ApexCharts, signal, data, isInfinity) {
   const labels = Object.keys(data);
 
   if (labels.length === 0) {
     ['reactions-chart', 'comments-chart', 'readers-chart', 'followers-chart'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
-        el.innerHTML = `<p class="color-base-60 fs-s m-5 text-center">${locale('core.dashboard_analytics_no_data')}</p>`;
+        el.innerHTML = `<p class="analytics-empty color-base-60 fs-s m-5 text-center">${locale('core.dashboard_analytics_no_data')}</p>`;
       }
     });
     return;
@@ -283,7 +274,8 @@ function drawCharts(data, timeRangeLabel) {
   const explodingHeads = parsedData.map((date) => date.reactions.exploding_head);
   const raisedHands = parsedData.map((date) => date.reactions.raised_hands);
   const fires = parsedData.map((date) => date.reactions.fire);
-  // Total excluding bookmarks — bookmarks are shown separately
+  const gems = parsedData.map((date) => date.reactions.gem || 0);
+  // Total excluding bookmarks — bookmarks are shown separately; Gems are included in Total
   const reactionsExclBookmarks = reactions.map((val, i) => val - readingList[i]);
   const readers = parsedData.map((date) => date.page_views.total);
   const avgReadTime = parsedData.map((date) => date.page_views.average_read_time_in_seconds || 0);
@@ -295,18 +287,18 @@ function drawCharts(data, timeRangeLabel) {
   }, []);
 
   // Infinity mode: brush navigator + datetime x-axis
-  const isInfinity = timeRangeLabel === '';
+  const charts = [];
   // When timeRange is "Infinity" we hide the points to avoid over-crowding the UI
   const showPoints = !isInfinity;
 
-  drawChart({
+  charts.push({
     id: 'reactions-chart',
     showPoints,
     labels,
     isInfinity,
-    colors: ['#4bc0c0', '#e56464', '#9d39e9', '#f59e0b', '#10b981', '#ef4444', '#0a85ff'],
-    // dashArray: 0 = solid for first 6 series, 5 = dashed for Bookmarks (last)
-    strokeDashArray: [0, 0, 0, 0, 0, 0, 5],
+    colors: ['#4bc0c0', '#e56464', '#9d39e9', '#f59e0b', '#10b981', '#ef4444', '#ec4899', '#0a85ff'],
+    // dashArray: 0 = solid for first 7 series (including Gems), 5 = dashed for Bookmarks (last)
+    strokeDashArray: [0, 0, 0, 0, 0, 0, 0, 5],
     series: [
       { name: 'Total', data: reactionsExclBookmarks },
       { name: 'Likes', data: likes },
@@ -314,11 +306,12 @@ function drawCharts(data, timeRangeLabel) {
       { name: 'Exploding Heads', data: explodingHeads },
       { name: 'Raised Hands', data: raisedHands },
       { name: 'Fire', data: fires },
+      { name: 'Gems', data: gems },
       { name: 'Bookmarks', data: readingList },
     ],
   });
 
-  drawChart({
+  charts.push({
     id: 'comments-chart',
     showPoints,
     labels,
@@ -327,7 +320,7 @@ function drawCharts(data, timeRangeLabel) {
     series: [{ name: 'Comments', data: comments }],
   });
 
-  drawChart({
+  charts.push({
     id: 'readers-chart',
     showPoints,
     labels,
@@ -353,7 +346,7 @@ function drawCharts(data, timeRangeLabel) {
     ],
   });
 
-  drawChart({
+  charts.push({
     id: 'followers-chart',
     chartType: 'area',
     showPoints: false,
@@ -374,8 +367,8 @@ function drawCharts(data, timeRangeLabel) {
       enabled: true,
       formatter: (val, { dataPointIndex }) => {
         // Show label only when the cumulative total increased (new followers gained)
-        if (dataPointIndex === 0) return val > 0 ? val : '';
-        return cumulativeFollowers[dataPointIndex] !== cumulativeFollowers[dataPointIndex - 1] ? val : '';
+        const previous = cumulativeFollowers[dataPointIndex - 1] || 0;
+        return val !== previous ? dashboardNumber(val, 10_000) : '';
       },
       offsetY: -8,
       style: {
@@ -393,12 +386,13 @@ function drawCharts(data, timeRangeLabel) {
       },
     },
   });
+  return Promise.all(charts.map((options) => renderChart(ApexCharts, signal, options)));
 }
 
-function drawReferrerChart(data) {
+function drawReferrerChart(ApexCharts, data) {
   const MAX_SLICES = 8;
   const referrers = data.domains
-    .map((r) => ({ label: r.domain || 'Other', count: r.count }))
+    .map((r) => ({ label: r.domain?.replace(/[<>]/g, '') || 'Other', count: r.count }))
     .sort((a, b) => b.count - a.count);
 
   if (referrers.length === 0) return;
@@ -420,7 +414,7 @@ function drawReferrerChart(data) {
       type: 'donut',
       height: 300,
       animations: {
-        enabled: true,
+        enabled: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         easing: 'easeinout',
         speed: 400,
       },
@@ -451,56 +445,39 @@ function drawReferrerChart(data) {
     },
   };
 
-  import('apexcharts').then(({ default: ApexCharts }) => {
-    const currentChart = activeCharts['referrers-chart'];
-    if (currentChart) {
-      currentChart.destroy();
-    }
-
-    const el = document.getElementById('referrers-chart');
-    el.innerHTML = '';
-    const chart = new ApexCharts(el, options);
-    chart.render();
-    activeCharts['referrers-chart'] = chart;
-  });
+  const el = document.getElementById('referrers-chart');
+  if (!el) return;
+  el.replaceChildren();
+  const chart = new ApexCharts(el, options);
+  activeCharts.set(el, chart);
+  return chart.render();
 }
 
-function renderReferrers(data) {
+function renderReferrers(ApexCharts, data) {
   const container = document.getElementById('referrers-container');
 
   if (!data.domains || data.domains.length === 0) {
-    container.innerHTML = `<tr><td colspan="2" class="color-base-60 fs-s p-4 text-center">${locale('core.dashboard_analytics_no_referrers')}</td></tr>`;
+    container.innerHTML = `<tr><td colspan="2" class="analytics-empty color-base-60 fs-s p-4 text-center">${locale('core.dashboard_analytics_no_referrers')}</td></tr>`;
     const chartEl = document.getElementById('referrers-chart');
     if (chartEl) chartEl.innerHTML = '';
     return;
   }
 
-  const tableBody = data.domains
-    .filter((referrer) => referrer.domain)
-    .map((referrer) => {
-      return `
-      <tr>
-        <td class="align-left">${referrer.domain}</td>
-        <td class="align-right">${referrer.count}</td>
-      </tr>
-    `;
-    });
-
-  // add referrers with empty domains if present
-  const emptyDomainReferrer = data.domains.filter(
-    (referrer) => !referrer.domain,
-  )[0];
-  if (emptyDomainReferrer) {
-    tableBody.push(`
-      <tr>
-        <td class="align-left">Direct / Unknown</td>
-        <td class="align-right">${emptyDomainReferrer.count}</td>
-      </tr>
-    `);
-  }
-
-  container.innerHTML = tableBody.join('');
-  drawReferrerChart(data);
+  container.replaceChildren();
+  const sorted = data.domains.filter(({ domain }) => domain);
+  const direct = data.domains.find(({ domain }) => !domain);
+  if (direct) sorted.push(direct);
+  sorted.forEach(({ domain, count }) => {
+    const row = container.insertRow();
+    const source = row.insertCell();
+    source.className = 'align-left';
+    source.textContent = domain || 'Direct / Unknown';
+    const views = row.insertCell();
+    views.className = 'align-right';
+    if (container.closest('.dashboard-analytics')) setDashboardNumber(views, count, 1_000_000);
+    else views.textContent = count;
+  });
+  return drawReferrerChart(ApexCharts, data);
 }
 
 function renderTopContributors(data) {
@@ -511,7 +488,7 @@ function renderTopContributors(data) {
 
   if (!data || data.length === 0) {
     const emptyMsg = document.createElement('p');
-    emptyMsg.className = 'color-base-60 fs-s p-4';
+    emptyMsg.className = 'analytics-empty color-base-60 fs-s p-4';
     emptyMsg.textContent = locale('core.top_contributors_empty');
     container.appendChild(emptyMsg);
     return;
@@ -550,36 +527,30 @@ function renderTopContributors(data) {
     nameLink.href = `/${contributor.username}`;
     nameLink.className = 'fw-bold fs-base block truncate color-base-90';
     nameLink.textContent = contributor.name || contributor.username;
+    nameLink.title = nameLink.textContent;
     info.appendChild(nameLink);
 
     const counts = document.createElement('div');
     counts.className = 'flex items-center gap-3 mt-1';
+    if (container.closest('.dashboard-analytics')) counts.classList.add('flex-wrap');
 
-    if (contributor.reactions_count > 0) {
-      const rSpan = document.createElement('span');
-      rSpan.className = 'fs-s color-base-70';
-      const rIcon = document.createElement('span');
-      rIcon.style.color = '#4bc0c0';
-      rIcon.textContent = '\u2764\uFE0F';
-      const rStrong = document.createElement('strong');
-      rStrong.textContent = contributor.reactions_count;
-      rSpan.appendChild(rIcon);
-      rSpan.append(' ', rStrong, ' ', locale('core.top_contributors_reactions'));
-      counts.appendChild(rSpan);
-    }
-
-    if (contributor.comments_count > 0) {
-      const cSpan = document.createElement('span');
-      cSpan.className = 'fs-s color-base-70';
-      const cIcon = document.createElement('span');
-      cIcon.style.color = '#9d39e9';
-      cIcon.textContent = '\uD83D\uDCAC';
-      const cStrong = document.createElement('strong');
-      cStrong.textContent = contributor.comments_count;
-      cSpan.appendChild(cIcon);
-      cSpan.append(' ', cStrong, ' ', locale('core.top_contributors_comments'));
-      counts.appendChild(cSpan);
-    }
+    const badges = [
+      [contributor.gems_count, '💎', 'core.top_contributors_gems'],
+      [contributor.reactions_count, '❤️', 'core.top_contributors_reactions'],
+      [contributor.comments_count, '💬', 'core.top_contributors_comments'],
+    ];
+    badges.forEach(([count, emoji, label]) => {
+      if (!count) return;
+      const badge = document.createElement('span');
+      badge.className = 'fs-s color-base-70';
+      const icon = document.createElement('span');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = emoji;
+      const value = document.createElement('strong');
+      setDashboardNumber(value, count, 100_000);
+      badge.append(icon, ' ', value, ' ', locale(label, { count }));
+      counts.appendChild(badge);
+    });
 
     info.appendChild(counts);
     row.appendChild(info);
@@ -601,7 +572,13 @@ function renderFollowerEngagement(data) {
   p.className = 'follower-engagement color-base-60 fs-s';
   p.appendChild(document.createTextNode(locale('core.follower_engagement_ratio', { ratio: data.ratio })));
   p.appendChild(document.createElement('br'));
-  p.appendChild(document.createTextNode(locale('core.follower_engagement_detail', { engaged: data.engaged_followers, total: data.total_followers })));
+  const detail = document.createElement('span');
+  const format = (threshold) => locale('core.follower_engagement_detail', {
+    engaged: dashboardNumber(data.engaged_followers, threshold),
+    total: dashboardNumber(data.total_followers, threshold),
+  });
+  setDashboardText(detail, format(10_000), format());
+  p.appendChild(detail);
   card.appendChild(p);
 }
 
@@ -621,175 +598,127 @@ function showLoadingPlaceholders() {
       el.innerHTML = '<div class="analytics-loading crayons-scaffold-loading w-100 mx-auto" style="height:200px"></div>';
     }
   });
-}
 
-function removeCardElements() {
-  const el = document.getElementsByClassName('summary-stats')[0];
-  el && el.remove();
-}
-
-function retryButtonHTML() {
-  return '<button type="button" class="crayons-btn crayons-btn--secondary mt-2" data-analytics-retry>Retry</button>';
-}
-
-function bindRetryButtons(root = document) {
-  root.querySelectorAll('[data-analytics-retry]').forEach((btn) => {
-    if (btn.dataset.analyticsRetryBound === 'true') return;
-    btn.dataset.analyticsRetryBound = 'true';
-    btn.addEventListener('click', () => {
-      if (typeof _state.lastDraw === 'function') {
-        _state.lastDraw(_state.lastContext || {});
-      }
-    });
-  });
-}
-
-function showErrorsOnCharts() {
-  const target = ['reactions-chart', 'comments-chart', 'readers-chart', 'followers-chart'];
-  target.forEach((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.outerHTML = `<div class="m-5" id="${id}"><p>Failed to fetch chart data. If this error persists for a minute, you can try to disable adblock etc. on this page or site.</p>${retryButtonHTML()}</div>`;
-  });
-  bindRetryButtons();
-}
-
-function showErrorsOnReferrers() {
-  const chartEl = document.getElementById('referrers-chart');
-  if (chartEl) chartEl.innerHTML = '';
-  const container = document.getElementById('referrers-container');
-  if (container) {
-    // referrers-container is a <tbody>; preserve it and inject a valid table row
-    // so the surrounding <table> markup stays well-formed.
-    container.innerHTML = `<tr><td colspan="2" class="p-5"><p>Failed to fetch referrer data. If this error persists for a minute, you can try to disable adblock etc. on this page or site.</p>${retryButtonHTML()}</td></tr>`;
+  document.getElementById('referrers-container')?.replaceChildren();
+  const contributors = document.getElementById('top-contributors-container');
+  if (contributors) {
+    contributors.innerHTML = '<div class="analytics-loading crayons-scaffold-loading w-100 mx-auto" style="height:150px"></div>';
   }
-  bindRetryButtons();
 }
 
-function callAnalyticsAPI(date, timeRangeLabel, { organizationId, articleId }) {
-  const generation = ++_state.apiGeneration;
-
-  // Destroy existing charts before showing placeholders to clean ApexCharts registry
-  Object.keys(activeCharts).forEach((key) => {
-    activeCharts[key].destroy();
-    delete activeCharts[key];
+function clearCharts() {
+  // Dispose brushes before the charts they reference. Retain the actual DOM
+  // nodes so cleanup also works after InstantClick has swapped the page.
+  Array.from(activeCharts.entries()).reverse().forEach(([el, chart]) => {
+    chart.destroy();
+    if (el.id.startsWith('brush-')) el.remove();
   });
-  document.querySelectorAll('[id^="brush-"]').forEach((el) => el.remove());
-
-  showLoadingPlaceholders();
-
-  // Single bundled request: /api/analytics/dashboard returns all five panels
-  // (historical, totals, referrers, top_contributors, follower_engagement) in
-  // one response. This replaces 5 parallel GETs that systematically tripped
-  // the Rack::Attack api_throttle (3 GET/sec per IP) and caused "Failed to
-  // fetch chart data" errors in production.
-  callDashboardAPI(date, { organizationId, articleId })
-    .then((data) => {
-      if (generation !== _state.apiGeneration) return;
-
-      // Cache the owner's registration floor so subsequent Infinity clicks
-      // can request data starting at the account creation date instead of
-      // the legacy hardcoded 2019-04-01.
-      if (data.start_date_floor) _state.startDateFloor = data.start_date_floor;
-
-      writeCards(data.historical, timeRangeLabel, data.totals);
-      drawCharts(data.historical, timeRangeLabel);
-      renderReferrers(data.referrers);
-
-      if (document.getElementById('top-contributors-container')) {
-        renderTopContributors(data.top_contributors);
-      }
-
-      if (document.getElementById('followers-card')) {
-        renderFollowerEngagement(data.follower_engagement);
-      }
-    })
-    .catch((_err) => {
-      if (generation !== _state.apiGeneration) return;
-      showErrorsOnCharts();
-      showErrorsOnReferrers();
-    });
+  activeCharts.clear();
 }
 
-function drawWeekCharts({ organizationId, articleId }) {
-  _state.lastDraw = drawWeekCharts;
-  _state.lastContext = { organizationId, articleId };
-  resetActive(document.getElementById('week-button'));
-  const oneWeekAgo = new Date();
-  oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
-  callAnalyticsAPI(oneWeekAgo, 'this Week', { organizationId, articleId });
-}
-
-function drawMonthCharts({ organizationId, articleId }) {
-  _state.lastDraw = drawMonthCharts;
-  _state.lastContext = { organizationId, articleId };
-  resetActive(document.getElementById('month-button'));
-  const oneMonthAgo = new Date();
-  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-  callAnalyticsAPI(oneMonthAgo, 'this Month', { organizationId, articleId });
-}
-
-function drawInfinityCharts({ organizationId, articleId }) {
-  _state.lastDraw = drawInfinityCharts;
-  _state.lastContext = { organizationId, articleId };
-  resetActive(document.getElementById('infinity-button'));
-  // Prefer the backend-provided start floor (the owner's registration date)
-  // when we've seen one from a prior dashboard response. Fall back to the
-  // historical 2019-04-01 anchor (when the analytics feature first shipped)
-  // for the first render before the bundled API has responded.
-  const beginningOfTime = _state.startDateFloor
-    ? new Date(_state.startDateFloor)
-    : new Date('2019-04-01');
-  callAnalyticsAPI(beginningOfTime, '', { organizationId, articleId });
+function startDate(button, floor) {
+  const date = new Date();
+  if (button.id === 'infinity-button') return new Date(floor || '2019-04-01');
+  if (button.id === 'month-button') date.setMonth(date.getMonth() - 1);
+  else date.setDate(date.getDate() - 7);
+  return date;
 }
 
 export function destroyCharts() {
-  // Invalidate any in-flight API responses
-  _state.apiGeneration++;
-  // Clear the cached start floor: it's owner-scoped and would otherwise leak
-  // across InstantClick navigation. Without this, clicking Infinity on a new
-  // owner before its first dashboard response lands would send the previous
-  // owner's floor (and the backend only clamps later, never expands earlier).
-  _state.startDateFloor = null;
-  Object.keys(activeCharts).forEach((key) => {
-    activeCharts[key].destroy();
-    delete activeCharts[key];
-  });
-  // Remove dynamically created brush elements
-  document.querySelectorAll('[id^="brush-"]').forEach((el) => el.remove());
+  controls?.abort();
+  clearCharts();
 }
 
-export function initCharts({ organizationId, articleId }) {
-  // Destroy any leftover charts from previous navigation
+export function initCharts(context) {
   destroyCharts();
+  const buttons = Array.from(document.querySelectorAll('.crayons-tabs--analytics button'));
+  if (!buttons.length) return;
+  const error = document.querySelector('[data-analytics-error]');
+  const panels = document.querySelectorAll('[data-analytics-panel]');
+  const dashboard = error.closest('.dashboard-analytics');
+  let selected;
+  let floor;
+  controls = new AbortController();
+  const lifetime = controls.signal;
 
-  const weekButton = document.getElementById('week-button');
-  const monthButton = document.getElementById('month-button');
-  const infinityButton = document.getElementById('infinity-button');
+  const load = createLoader(lifetime, {
+    timeout: 30000,
+    setLoading(loading) {
+      panels.forEach((panel) => {
+        panel.setAttribute('aria-busy', loading);
+        if (loading) panel.hidden = false;
+      });
+      if (loading) {
+        dashboard?.style.removeProperty('--retry-height');
+        error.hidden = true;
+        clearCharts();
+        showLoadingPlaceholders();
+      }
+    },
+    onError() {
+      // Removing all charts at once can scroll a reader back several screens.
+      // Retain only the portion above the bottom of the viewport. The sticky
+      // notice keeps retry within reach, even at the end of a long dashboard.
+      if (dashboard) {
+        const { top, height } = dashboard.getBoundingClientRect();
+        const visible = Math.min(height, Math.max(0, window.innerHeight - top));
+        dashboard.style.setProperty('--retry-height', `${visible}px`);
+      }
+      clearCharts();
+      panels.forEach((panel) => { panel.hidden = true; });
+      error.hidden = false;
+    },
+    async load(signal, button) {
+      // One bundled API call per period. Load the shared chart runtime in
+      // parallel, without splitting the panels into separately throttled GETs.
+      const [data, ApexCharts] = await Promise.all([
+        callDashboardAPI(startDate(button, floor), context, signal),
+        loadApexCharts(),
+      ]);
+      if (signal.aborted || !button.isConnected) return;
+      if (data.start_date_floor) floor = data.start_date_floor;
+      writeCards(data.historical, context.articleId ? button.dataset.period || '' : '', data.totals);
+      renderTopContributors(data.top_contributors);
+      renderFollowerEngagement(data.follower_engagement);
+      await Promise.all([
+        drawCharts(ApexCharts, signal, data.historical, button.id === 'infinity-button'),
+        renderReferrers(ApexCharts, data.referrers),
+      ]);
+    },
+  });
 
-  // Replace elements to remove all old event listeners cleanly
-  const newWeek = weekButton.cloneNode(true);
-  const newMonth = monthButton.cloneNode(true);
-  const newInfinity = infinityButton.cloneNode(true);
-  weekButton.replaceWith(newWeek);
-  monthButton.replaceWith(newMonth);
-  infinityButton.replaceWith(newInfinity);
+  function select(button) {
+    if (button === selected && error.hidden) return;
+    selected = button;
+    resetActive(button);
+    load(button);
+  }
 
-  newWeek.addEventListener(
-    'click',
-    drawWeekCharts.bind(null, { organizationId, articleId }),
-  );
+  buttons.forEach((button) => {
+    listenUntilAbort(lifetime, button, 'click', () => select(button));
+  });
+  listenUntilAbort(lifetime, error.querySelector('[data-analytics-retry]'), 'click', () => {
+    selected.focus({ preventScroll: true });
+    load(selected);
+  });
+  select(buttons.find((button) => button.hasAttribute('aria-current')) || buttons[0]);
+}
 
-  newMonth.addEventListener(
-    'click',
-    drawMonthCharts.bind(null, { organizationId, articleId }),
-  );
+export function getActiveOrganizationId() {
+  return document.querySelector('.analytics-nav a[aria-current="page"]')?.dataset.organizationId || null;
+}
 
-  newInfinity.addEventListener(
-    'click',
-    drawInfinityCharts.bind(null, { organizationId, articleId }),
-  );
-
-  // draw week charts by default
-  drawWeekCharts({ organizationId, articleId });
+// Both entry points use the same mount, including restores from a post's
+// stats to an organization dashboard (and vice versa). Read context afresh.
+export function mountAnalytics() {
+  mountDashboard('[data-analytics-controls]', (_, lifetime) => {
+    const article = document.getElementById('article');
+    if (article) {
+      const { articleId, organizationId } = article.dataset;
+      initCharts({ articleId, organizationId });
+    } else {
+      initCharts({ organizationId: getActiveOrganizationId() });
+    }
+    lifetime.addEventListener('abort', destroyCharts, { once: true });
+  });
 }

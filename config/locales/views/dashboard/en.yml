@@ -2,6 +2,49 @@
 en:
   views:
     dashboard:
+      navigation: "Dashboards"
+      load_error: "Couldn’t load dashboard counts."
+      retry: "Retry"
+      load_more: "Load more"
+      load_more_error: "Couldn’t load more items."
+      retry_counts: "Retry counts"
+      number_format:
+        separator: "."
+        delimiter: ","
+      number_units:
+        thousand: "K"
+        million: "M"
+        billion: "B"
+        trillion: "T"
+      tag_actions:
+        error: "Couldn’t update this tag. Please try again."
+        following: "Following tag: %{tag}"
+        hide: "Hide tag: %{tag}"
+        unhide: "Unhide tag: %{tag}"
+      gems:
+        heading: "Dashboard » Gems"
+        icon: "Gem"
+        balance:
+          unlimited: "You have unlimited gems to give"
+          leader:
+            zero: "You have no gems left to give today"
+            one: "You have 1 gem left to give today"
+            other: "You have %{count} gems left to give today"
+          earned:
+            zero: "You don't have any gems to give right now"
+            one: "You have 1 gem to give"
+            other: "You have %{count} gems to give"
+        explainer:
+          earned: "Every time someone picks one of your posts or comments as a gem, you get a gem of your own to pass on. Gems are rare, so save yours for a post or comment that taught you something, started a great discussion, or made your day. To give one, select the gem icon on it."
+          leader: "As a community leader, your gem allowance refreshes regularly. Save your gems for posts and comments that taught you something, started a great discussion, or made someone's day."
+        give_cta: "Find something to gem"
+        curation_cta: "Open the curation dashboard"
+        sections:
+          label: "Gems"
+          received: "Received"
+          given: "Given"
+          received_empty: "None of your posts or comments have been picked as a gem yet."
+          given_empty: "You haven't given any gems yet."
       meta:
         title: Dashboard - %{site}
       heading: Dashboard
@@ -11,39 +54,62 @@ en:
           followers: Followers (%{num})
           following_tags: Following tags (%{num})
           following_users: Following users (%{num})
-          following_orgs: Following organizations (%{num})
+          following_orgs: Following orgs (%{num})
           following_pods: Following podcasts (%{num})
           hidden_tags: Hidden tags (%{num})
           agent_sessions: Agent Sessions (%{num})
+          embed_pages: Embedded Pages (%{num})
           feed_imports: RSS Import Feeds
         agent_sessions: Agent Sessions
+        embed_pages: Embedded Pages
         posts: Posts
         series: Series
         followers: Followers
         following_tags: Following tags
         following_users: Following users
-        following_orgs: Following organizations
+        following_orgs: Following orgs
         following_pods: Following podcasts
+        gems: "Gems"
         hidden_tags: Hidden tags
         listings: Listings
         analytics: Analytics
-        org_analytics: Organization Analytics
+        org_analytics: Org Analytics
         feed_imports: RSS Import Feeds
         for_org: Analytics for %{org}
         upload: Upload a video
+      embed_pages:
+        copied: "Copied"
+        copy_error: "Copy the selected code manually."
+        heading: Embedded Pages
+        section_heading: Sandboxed Embedded HTML Pages
+        section_description: "Create standalone HTML widgets and interactive demos that can only be rendered inside isolated, cookie-free iframes via {% embed %} or {% page %}."
+        new_button: New Embedded Page
+        new_heading: New Embedded HTML Page
+        edit_heading: Edit Embedded HTML Page
+        slug_help: "Lowercase letters, numbers, and hyphens only. Embed in posts with {% embed <url> %} or set a custom height with {% embed <url> 450 %}."
+        empty: "You haven't created any embedded HTML pages yet."
+        confirm_delete: "Are you sure you want to delete this embedded page? Any posts embedding it will stop rendering it."
+        created: Embedded page created.
+        updated: Embedded page updated.
+        deleted: Embedded page deleted.
       analytics:
+        load_error: "Couldn’t load analytics for this period."
+        this_week: "this week"
+        this_month: "this month"
+        bookmarks_note: "The total excludes bookmarks."
         meta:
           title: Analytics
         heading: Analytics for %{name}
         audience_heading: Your Audience
         back: "Back to Main Dashboard"
         your: Your Dashboard
-        organizations_menu: Organizations
+        organizations_menu: Orgs
         org: "%{org} Analytics Dashboard"
         readers: Readers
         comments: Comments
         reactions: Reactions
         heatmap:
+          inspect_date: "Inspect activity on a date"
           title: Your Daily Activity
           subtitle: "%{count} contributions in the last year"
           subtitle_year: "%{count} contributions in %{year}"
@@ -67,6 +133,9 @@ en:
             longest_streak: Longest streak
             best_day: Best day
       article:
+        archive_error: "Couldn’t update this post. Please try again."
+        coauthors_error: "Couldn’t load co-authors."
+        add_coauthors: "Add up to 4"
         heading:
           text_html: "%{archived}%{title}"
           archived: "[Archived] "
@@ -136,8 +205,8 @@ en:
         heading: Dashboard » Followers
         empty: You don't have any followers yet...
       following_orgs:
-        heading: Dashboard » Following organizations
-        empty: You don't follow any organizations yet...
+        heading: Dashboard » Following orgs
+        empty: You don't follow any orgs yet...
       following_pods:
         heading: Dashboard » Following podcasts
         empty: You don't follow any podcasts yet...
@@ -160,6 +229,13 @@ en:
         meta:
           title: Listings Dashboard
       posts:
+        account: "Post author"
+        search: "Search titles"
+        clear_search: "Clear search"
+        no_results: "No posts match “%{query}”."
+        archive_heading: "Archived posts"
+        status_heading: "Quickie posts"
+        empty_archive: "No archived posts here."
         heading: Posts
         archived: Show archived
         hide_archived: Hide archived
@@ -179,6 +255,9 @@ en:
           new: Write your first post now
           status_desc: You don't have any quickie posts here yet...
       subscriptions:
+        subscriber: "Subscriber"
+        email: "Email"
+        date: "Subscribed"
         meta:
           title: Subscriptions %{title}
         heading: Subscriptions
@@ -187,6 +266,8 @@ en:
           for: for
         empty: You don't have any subscribers for this %{kind} yet...
       feed_imports:
+        view_post: "View"
+        edit_draft: "Edit draft"
         heading: Dashboard » RSS Import Feeds
         empty: Add an RSS feed source below to start importing posts as drafts.
         no_history: No import history yet. Your feed will be checked automatically.
@@ -255,12 +336,12 @@ en:
           url_placeholder: "https://example.com/feed.xml"
           name_label: Name (optional)
           name_placeholder: My Blog
-          org_label: Organization (optional)
-          org_description: Imported articles will be published under this organization.
+          org_label: Org (optional)
+          org_description: Imported articles will be published under this org.
           org_none: None (personal)
-          org_no_orgs: You are not a member of any organizations. Articles will be published under your personal account.
+          org_no_orgs: You are not a member of any orgs. Articles will be published under your personal account.
           author_label: Default Author
-          author_description: When an RSS item's author doesn't match an existing account, the imported article will be attributed to this user. To assign another member, select an organization and ensure you have org admin privileges.
+          author_description: When an RSS item's author doesn't match an existing account, the imported article will be attributed to this user. To assign another member, select an org and ensure you have org admin privileges.
           author_self: Myself (default)
           submit: Add Feed Source
           edit: Edit

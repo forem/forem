@@ -1,0 +1,145 @@
+<% content_for :h1, "#{@event.title} — #{t('views.admin.event_pages.heading')}" %>
+<% can_mutate_pages = !@event.published? || event_policy.can_publish?
+   can_manage_embed_pages = event_policy.can_manage_embed_pages? && can_mutate_pages %>
+
+<div class="admin-events-page">
+  <%= render layout: "admin/events/header", locals: {
+        title: t("views.admin.event_pages.heading"), subtitle: @event.title, back_path: admin_event_path(@event),
+        back_label: t("views.admin.event_pages.back_to_event")
+      } do %>
+    <% if can_mutate_pages %>
+      <% if @showcase_page.nil? %>
+        <%= link_to t("views.admin.event_pages.new_showcase"), new_admin_event_page_path(@event, kind: "showcase"), class: "c-btn c-btn--secondary" %>
+      <% end %>
+      <%= link_to t("views.admin.event_pages.new_page"), new_admin_event_page_path(@event), class: "c-btn c-btn--primary" %>
+    <% end %>
+  <% end %>
+
+  <section id="section-event-markdown-pages">
+    <% if @pages.any? %>
+      <div class="admin-events-panel admin-event-section">
+        <h2><%= t("views.admin.event_pages.your_pages") %></h2>
+        <p class="color-base-70 fs-s mt-1"><%= t("views.admin.event_pages.order_help") %></p>
+        <div class="admin-event-page-rows">
+          <% custom_pages = @pages.reject { |page| page == @showcase_page } %>
+          <% custom_index_map = custom_pages.each_with_index.to_h %>
+          <% ordered_list = [@showcase_page, *custom_pages].compact %>
+          <% ordered_list.each do |page| %>
+            <% is_showcase = page == @showcase_page
+               suffix = page.slug.to_s.split("/").last
+               custom_index = custom_index_map[page]
+               page_url = is_showcase ? event_path(@event.event_name_slug, @event.event_variation_slug) : event_custom_page_path(@event.event_name_slug, @event.event_variation_slug, suffix) %>
+            <div class="admin-event-page-row">
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center flex-wrap gap-2 mb-1">
+                  <h3 class="crayons-subtitle-2 m-0"><%= page.title %></h3>
+                  <% if is_showcase %>
+                    <%= link_to t("views.admin.event_pages.showcase"), page_url, target: "_blank", rel: "noopener", class: "admin-event-chip admin-event-chip--subcount" %>
+                  <% else %>
+                    <%= link_to "/p/#{suffix}", page_url, target: "_blank", rel: "noopener", class: "admin-event-chip admin-event-chip--pages ff-monospace" %>
+                  <% end %>
+                  <% unless is_showcase || page.show_in_navigation? %>
+                    <span class="c-indicator"><%= t("views.organization_settings.pages.hidden_from_tabs") %></span>
+                  <% end %>
+                </div>
+                <p class="fs-s color-base-70 mb-0"><%= page.description %></p>
+              </div>
+
+              <div class="admin-events-actions">
+                <% if is_showcase %>
+                  <span class="color-base-70 fs-s self-center mr-2"><%= t("views.organization_settings.pages.pinned_first") %></span>
+                <% elsif can_mutate_pages %>
+                  <div class="flex gap-1" role="group" aria-label="<%= t("views.organization_settings.pages.reorder", title: page.title) %>">
+                    <%= button_to "↑",
+                                  reorder_admin_event_page_path(@event, page),
+                                  method: :patch,
+                                  params: { direction: "up" },
+                                  class: "c-btn c-btn--sm",
+                                  form: { class: "inline-block" },
+                                  disabled: custom_index&.zero?,
+                                  title: t("views.organization_settings.pages.move_up"),
+                                  aria: { label: t("views.organization_settings.pages.move_up_title", title: page.title) } %>
+                    <%= button_to "↓",
+                                  reorder_admin_event_page_path(@event, page),
+                                  method: :patch,
+                                  params: { direction: "down" },
+                                  class: "c-btn c-btn--sm",
+                                  form: { class: "inline-block" },
+                                  disabled: custom_index == custom_pages.length - 1,
+                                  title: t("views.organization_settings.pages.move_down"),
+                                  aria: { label: t("views.organization_settings.pages.move_down_title", title: page.title) } %>
+                  </div>
+                <% end %>
+                <% if can_mutate_pages %>
+                  <%= link_to t("views.organization_settings.pages.edit"), edit_admin_event_page_path(@event, page), class: "c-btn c-btn--sm" %>
+                  <%= button_to t("views.organization_settings.lead_forms.delete"), admin_event_page_path(@event, page), method: :delete, data: { confirm: t("views.organization_settings.pages.confirm_delete") }, class: "c-btn c-btn--destructive c-btn--sm" %>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+        </div>
+      </div>
+    <% else %>
+      <div class="admin-events-panel admin-events-empty">
+        <p><%= t("views.admin.event_pages.no_pages") %></p>
+      </div>
+    <% end %>
+  </section>
+
+  <%# ── Separate Section: Embed-Only Sandboxed HTML Pages ── %>
+  <section id="section-event-embed-pages">
+    <div class="admin-events-panel admin-event-section">
+      <div class="flex items-start justify-between flex-wrap gap-3">
+        <div class="flex-1">
+          <h2><%= t("views.organization_settings.pages.embed_section_heading") %></h2>
+          <p class="color-base-70 fs-s mt-1 mb-0"><%= t("views.admin.event_pages.embed_section_description") %></p>
+        </div>
+        <% if can_manage_embed_pages %>
+          <div class="flex gap-2 flex-wrap">
+            <% if @embed_pages.any? %>
+              <%= link_to t("views.embed_editor.open"), edit_admin_event_page_path(@event, @embed_pages.first), data: { no_instant: true }, class: "crayons-btn" %>
+            <% end %>
+            <%= link_to t("views.organization_settings.pages.new_embed_page"), new_admin_event_page_path(@event, kind: "embed"), data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary shrink-0" %>
+          </div>
+        <% end %>
+      </div>
+
+      <% if @embed_pages.any? %>
+        <div class="admin-event-page-rows">
+          <% @embed_pages.each do |embed_page| %>
+            <% embed_suffix = embed_page.slug.to_s.split("/").last
+               embed_url = URL.url("/#{@event.embed_page_slug_for(embed_suffix)}") %>
+            <div class="admin-event-page-row">
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 mb-1 flex-wrap">
+                  <h3 class="crayons-subtitle-2 m-0"><%= embed_page.title %></h3>
+                  <span class="crayons-tag crayons-tag--monochrome fs-xs">
+                    <%= t("views.organization_settings.pages.embed_only_badge") %>
+                  </span>
+                </div>
+                <p class="fs-s color-base-70 mb-2"><%= embed_page.description %></p>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <code class="crayons-code fs-xs">{% embed <%= embed_url %> %}</code>
+                  <button type="button" class="crayons-btn crayons-btn--ghost crayons-btn--s"
+                          onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent.trim());
+                                   this.textContent='<%= j t("views.events.stream.link_copied") %>';
+                                   setTimeout(function(){this.textContent='<%= j t("views.organization_settings.lead_forms.copy_embed") %>';}.bind(this), 1500);">
+                    <%= t("views.organization_settings.lead_forms.copy_embed") %>
+                  </button>
+                </div>
+              </div>
+              <% if can_manage_embed_pages %>
+                <div class="admin-events-actions">
+                  <%= link_to t("views.organization_settings.pages.edit"), edit_admin_event_page_path(@event, embed_page), data: { no_instant: true }, class: "c-btn c-btn--sm" %>
+                  <%= button_to t("views.organization_settings.lead_forms.delete"), admin_event_page_path(@event, embed_page), method: :delete, data: { confirm: t("views.organization_settings.pages.confirm_delete") }, class: "c-btn c-btn--destructive c-btn--sm" %>
+                </div>
+              <% end %>
+            </div>
+          <% end %>
+        </div>
+      <% else %>
+        <p class="color-base-70 fs-s mt-3 mb-0"><%= t("views.organization_settings.pages.no_embed_pages") %></p>
+      <% end %>
+    </div>
+  </section>
+</div>

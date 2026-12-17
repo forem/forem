@@ -17,9 +17,8 @@ const MockApexCharts = jest.fn().mockImplementation(() => ({
   destroy: mockDestroy,
 }));
 
-jest.mock('apexcharts', () => ({
-  __esModule: true,
-  default: MockApexCharts,
+jest.mock('@utilities/apexChartsLoader', () => ({
+  loadApexCharts: jest.fn(() => Promise.resolve(MockApexCharts)),
 }));
 
 jest.mock('../client', () => ({
@@ -74,24 +73,28 @@ function bundle(overrides = {}) {
 
 function setupDOM() {
   document.body.innerHTML = `
-    <div class="crayons-tabs crayons-tabs--analytics">
+    <div class="crayons-tabs crayons-tabs--analytics" data-analytics-controls>
       <ul class="crayons-tabs__list">
         <li><button class="crayons-tabs__item crayons-tabs__item--current" id="week-button" aria-current="page">Week</button></li>
         <li><button class="crayons-tabs__item" id="month-button">Month</button></li>
         <li><button class="crayons-tabs__item" id="infinity-button">Infinity</button></li>
       </ul>
     </div>
-    <div class="summary-stats">
+    <div hidden data-analytics-error role="status">
+      Couldn’t load analytics.
+      <button data-analytics-retry>Retry</button>
+    </div>
+    <div class="summary-stats" data-analytics-panel>
       <div><div id="readers-card" class="py-3"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
       <div><div id="reactions-card" class="py-3"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
       <div><div id="comments-card" class="py-3"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
       <div><div id="bookmarks-card" class="py-3"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
       <div><div id="followers-card" class="py-3"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
     </div>
-    <div class="charts-container"><div id="readers-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
-    <div class="charts-container"><div id="reactions-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
-    <div class="charts-container"><div id="comments-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
-    <div class="charts-container"><div id="followers-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
+    <div class="charts-container" data-analytics-panel><div id="readers-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
+    <div class="charts-container" data-analytics-panel><div id="reactions-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
+    <div class="charts-container" data-analytics-panel><div id="comments-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
+    <div class="charts-container" data-analytics-panel><div id="followers-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div></div>
     <div id="referrers-chart"><div class="analytics-loading crayons-scaffold-loading"></div></div>
     <table><tbody id="referrers-container"></tbody></table>
     <div id="top-contributors-container"><div class="analytics-loading crayons-scaffold-loading"></div></div>
@@ -107,7 +110,6 @@ describe('Analytics Dashboard – Brush/Zoom for Infinity', () => {
   const { callDashboardAPI } = require('../client');
 
   beforeEach(() => {
-    window._analyticsState = { activeCharts: {}, apiGeneration: 0 };
     setupDOM();
     MockApexCharts.mockClear();
     mockRender.mockClear();
@@ -119,7 +121,7 @@ describe('Analytics Dashboard – Brush/Zoom for Infinity', () => {
     initCharts({});
     await flushPromises();
 
-    const calls = MockApexCharts.mock.calls;
+    const {calls} = MockApexCharts.mock;
     const mainChartCalls = calls.filter(([, opts]) => opts.chart.type !== 'donut');
 
     mainChartCalls.forEach(([, opts]) => {
@@ -143,7 +145,7 @@ describe('Analytics Dashboard – Brush/Zoom for Infinity', () => {
     document.getElementById('infinity-button').click();
     await flushPromises();
 
-    const calls = MockApexCharts.mock.calls;
+    const {calls} = MockApexCharts.mock;
     const mainCalls = calls.filter(([, opts]) => opts.chart.id && opts.chart.id.startsWith('main-'));
     const brushCalls = calls.filter(([, opts]) => opts.chart.brush && opts.chart.brush.enabled);
 
@@ -249,7 +251,6 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
   const { callDashboardAPI } = require('../client');
 
   beforeEach(() => {
-    window._analyticsState = { activeCharts: {}, apiGeneration: 0 };
     setupDOM();
     MockApexCharts.mockClear();
     mockRender.mockClear();
@@ -311,19 +312,27 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
     expect(document.getElementById('readers-chart').querySelector('.analytics-loading')).toBeNull();
   });
 
-  test('shows error UI on both charts and referrers when the request fails', async () => {
+  test('hides unavailable panels and offers a single retry on failure', async () => {
     callDashboardAPI.mockRejectedValue(new Error('boom'));
-
     initCharts({});
     await flushPromises();
 
-    ['readers-chart', 'reactions-chart', 'comments-chart', 'followers-chart'].forEach((id) => {
-      const el = document.getElementById(id);
-      expect(el.textContent).toContain('Failed to fetch chart data');
+    expect(document.querySelector('[data-analytics-error]').hidden).toBe(false);
+    expect(document.querySelectorAll('[data-analytics-retry]')).toHaveLength(1);
+    document.querySelectorAll('[data-analytics-panel]').forEach((panel) => {
+      expect(panel.hidden).toBe(true);
+      expect(panel.getAttribute('aria-busy')).toBe('false');
     });
+  });
 
-    const referrersContainer = document.getElementById('referrers-container');
-    expect(referrersContainer.textContent).toContain('Failed to fetch referrer data');
+  test('renders referrer domains as text', async () => {
+    const domain = '<b>first.example</b>';
+    callDashboardAPI.mockResolvedValue(bundle({ referrers: { domains: [{ domain, count: 5 }] } }));
+    initCharts({});
+    await flushPromises();
+    const table = document.getElementById('referrers-container');
+    expect(table.textContent).toContain(domain);
+    expect(table.querySelector('b')).toBeNull();
   });
 
   test('top contributors shows empty message when no data', async () => {
@@ -343,7 +352,7 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
       .mockResolvedValueOnce(bundle({ top_contributors: [] }));
 
     initCharts({});
-    // Simulate navigation — second initCharts bumps generation
+    // Simulate navigation — second initCharts cancels the first request
     initCharts({});
     await flushPromises();
 
@@ -434,5 +443,74 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
     expect(document.getElementById('readers-card').innerHTML).toContain('0');
     expect(document.getElementById('reactions-card').innerHTML).toContain('0');
     expect(document.getElementById('comments-card').innerHTML).toContain('0');
+  });
+
+  test('renders Gems series in reactions chart and gem count badge in top contributors', async () => {
+    const dayKey = Object.keys(mockHistoricalData)[0];
+    const historicalWithGem = {
+      [dayKey]: {
+        comments: { total: 1 },
+        reactions: {
+          total: 7, like: 3, readinglist: 1, unicorn: 1,
+          exploding_head: 0, raised_hands: 0, fire: 0, gem: 2,
+        },
+        page_views: { total: 40, average_read_time_in_seconds: 25 },
+        follows: { total: 0 },
+      },
+    };
+    const contributorsWithGem = [
+      {
+        user_id: 9,
+        username: 'curator',
+        name: 'Curator',
+        profile_image: '/img/curator.png',
+        gems_count: 2,
+        reactions_count: 1,
+        comments_count: 0,
+        score: 17,
+      },
+    ];
+
+    callDashboardAPI.mockResolvedValue(bundle({
+      historical: historicalWithGem,
+      top_contributors: contributorsWithGem,
+    }));
+
+    initCharts({});
+    await flushPromises();
+
+    // Total reactions card includes gems (total 7 - readinglist 1 = 6)
+    expect(document.getElementById('reactions-card').innerHTML).toContain('>6<');
+
+    const reactionsChartCall = MockApexCharts.mock.calls.find(
+      ([el]) => el && el.id === 'reactions-chart',
+    );
+    expect(reactionsChartCall).toBeDefined();
+    const seriesNames = reactionsChartCall[1].series.map((s) => s.name);
+    expect(seriesNames).toEqual([
+      'Total', 'Likes', 'Unicorns', 'Exploding Heads', 'Raised Hands', 'Fire', 'Gems', 'Bookmarks',
+    ]);
+    const gemsSeries = reactionsChartCall[1].series.find((s) => s.name === 'Gems');
+    expect(gemsSeries.data).toEqual([2]);
+
+    const topContribContainer = document.getElementById('top-contributors-container');
+    expect(topContribContainer.textContent).toContain('2 top_contributors_gems');
+  });
+
+  test('destroys leftover charts and returns cleanly when stats controls are absent', async () => {
+    callDashboardAPI.mockResolvedValue(bundle());
+    initCharts({ articleId: '10' });
+    await flushPromises();
+    expect(callDashboardAPI).toHaveBeenCalledTimes(1);
+
+    mockDestroy.mockClear();
+    callDashboardAPI.mockClear();
+
+    // Simulate navigating to a never-published draft/scheduled stats page without chart controls
+    document.body.innerHTML = '<a id="article" data-article-id="11">Draft Title</a>';
+
+    expect(() => initCharts({ articleId: '11' })).not.toThrow();
+    expect(mockDestroy).toHaveBeenCalled();
+    expect(callDashboardAPI).not.toHaveBeenCalled();
   });
 });

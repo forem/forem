@@ -20,6 +20,12 @@ RSpec.describe StackblitzTag, type: :liquid_tag do
       expect(liquid.render).to include("<iframe")
     end
 
+    it "rejects a blank stackblitz tag with the invalid input message" do
+      expect do
+        generate_new_liquid("")
+      end.to raise_error(StandardError, I18n.t("liquid_tags.stackblitz_tag.invalid_stackblitz_id"))
+    end
+
     it "rejects invalid stackblitz id" do
       expect do
         generate_new_liquid("https://google.com")

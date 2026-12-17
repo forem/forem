@@ -11,6 +11,15 @@ RSpec.describe "Api::V1::Videos" do
   end
 
   describe "GET /api/videos" do
+    it "treats regular expression characters in the tag param as plain text" do
+      create_article
+
+      get api_videos_path(tag: "("), headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq([])
+    end
+
     it "returns only eligible video articles with the correct json representation and surrogate key",
        :aggregate_failures do
       video_article = create_article

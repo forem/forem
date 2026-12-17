@@ -2,14 +2,15 @@ require "rails_helper"
 
 RSpec.describe "Tags", :proper_status do
   describe "GET /tags" do
-    it "returns proper page and excludes tags with alias", :aggregate_failures do
-      create(:tag, name: "ruby")
-      create(:tag, name: "javascript", alias_for: "")
+    it "returns proper page, excludes tags with alias, and sets Surrogate-Key", :aggregate_failures do
+      ruby_tag = create(:tag, name: "ruby")
+      js_tag = create(:tag, name: "javascript", alias_for: "")
       create(:tag, name: "aliastag", alias_for: "ruby")
 
       get tags_path
       expect(response.body).to include("Tags", "ruby", "javascript")
       expect(response.body).not_to include("aliastag")
+      expect(response.headers["Surrogate-Key"].split).to include("tags", ruby_tag.record_key, js_tag.record_key)
     end
 
     it "searches tags", :aggregate_failures do
@@ -93,10 +94,16 @@ RSpec.describe "Tags", :proper_status do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "allows super admins" do
+    it "allows super admins and prefills black only for uncolored tags", :aggregate_failures do
+      colored_tag = create(:tag, bg_color_hex: "#0000ff")
       sign_in super_admin
+
       get "/t/#{tag}/edit"
       expect(response.body).to include(I18n.t("views.tags.edit.help"))
+      expect(response.body).to include('name="tag[bg_color_hex]" id="tag_bg_color_hex" value="#000000"')
+
+      get "/t/#{colored_tag}/edit"
+      expect(response.body).to include('name="tag[bg_color_hex]" id="tag_bg_color_hex" value="#0000ff"')
     end
 
     context "when user is a tag moderator" do
@@ -132,10 +139,14 @@ RSpec.describe "Tags", :proper_status do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "allows super admins" do
+    it "allows super admins to persist submitted colors", :aggregate_failures do
       sign_in super_admin
       patch "/tag/#{tag.id}", params: valid_params
       expect(response).to redirect_to("/t/#{tag}/edit")
+
+      patch "/tag/#{tag.id}", params: { tag: { text_color_hex: "", bg_color_hex: "#000000" } }
+      expect(response).to redirect_to("/t/#{tag}/edit")
+      expect(tag.reload.bg_color_hex).to eq("#000000")
     end
 
     context "when user is a tag moderator" do

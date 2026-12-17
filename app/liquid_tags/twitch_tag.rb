@@ -1,9 +1,19 @@
 class TwitchTag < LiquidTagBase
   PARTIAL = "liquids/twitch".freeze
-  REGISTRY_REGEXP = %r{https://(?:clips|player|www)\.twitch\.tv/(?:(?:embed\?clip=|\w+/clip/)|(?:\?(?:[^&#]*&(?:amp;)?)*video=|videos/))(?<id>[a-zA-Z0-9-]{,100})(?:&[^$]+)?}
-  VALID_VIDEO_REGEXP = /\A(?<video_id>\d+)\Z/
-  VALID_CLIP_REGEXP = /\A(?<clip_slug>[a-zA-Z0-9-]{,100})\Z/
-  REGEXP_OPTIONS = [VALID_VIDEO_REGEXP, VALID_CLIP_REGEXP, REGISTRY_REGEXP].freeze
+  REGISTRY_REGEXP = %r{
+    \Ahttps?://(?:
+      (?:(?:www|m)\.)?twitch\.tv/(?:videos/\d+|[a-zA-Z0-9_]+/clip/[a-zA-Z0-9_-]+)
+      |
+      # Also matches the bare clips.twitch.tv/embed path, which kind_and_id_for
+      # resolves through the clip query param.
+      clips\.twitch\.tv/(?:embed\?(?:[^&\#]*&(?:amp;)?)*clip=)?[a-zA-Z0-9_-]+
+      |
+      player\.twitch\.tv/\?(?:[^&\#]*&(?:amp;)?)*video=\d+
+    )
+  }x
+  VALID_VIDEO_REGEXP = /\A(?<video_id>\d+)\z/
+  VALID_CLIP_REGEXP = /\A(?<clip_slug>[a-zA-Z0-9_-]{1,100})\z/
+  VALID_TIME_REGEXP = /\A(?=\d)(?:\d+h)?(?:\d+m)?(?:\d+s)?\z/
 
   def initialize(_tag_name, input, _parse_context)
     super
@@ -31,48 +41,76 @@ class TwitchTag < LiquidTagBase
   #
   # The iframe src for a video is different from that for a clip.
   #
-  # In the case of a video_id or clip_slug, this method validates the input
-  # and then returns the appropriate src.
-  #
-  # In the case of a url, this method validates the input, then determines
-  # whether the id contained in the url is a video_id or clip_slug.
-  #
-  # Seeing as the clip_slug regexp would match a video_id, the check
-  # against the video_id regexp occurs first 😅
+  # A bare token is a video id when it is all digits and a clip slug
+  # otherwise. Anything else has to be a Twitch url, which is checked against
+  # REGISTRY_REGEXP and then read with a url parser so the order of the query
+  # params does not matter.
 
   def parsed_input(input)
-    # For player.twitch.tv URLs, parse query params directly to handle any query parameter order
-    begin
-      uri = Addressable::URI.parse(input)
-      if uri&.host == "player.twitch.tv" && %w[http https].include?(uri.scheme)
-        video_id = uri.query_values&.[]("video")
-        return player_url(video_id) if video_id&.match?(VALID_VIDEO_REGEXP)
-      end
-    rescue Addressable::URI::InvalidURIError
-      # fall through to the standard matching below
+    return parsed_token(input) unless input.match?(%r{\Ahttps?://}i)
+
+    raise invalid_input_error unless input.match?(REGISTRY_REGEXP)
+
+    uri = Addressable::URI.parse(input)
+    query = uri.query_values || {}
+    kind, id = kind_and_id_for(uri, query)
+    raise invalid_input_error unless id
+
+    return player_url(id, query["t"] || query["time"]) if kind == :video
+
+    clip_url(id)
+  rescue Addressable::URI::InvalidURIError
+    raise invalid_input_error
+  end
+
+  def parsed_token(input)
+    token = input.split("&")[0].to_s.strip # prevent param injection
+
+    if (match = token.match(VALID_VIDEO_REGEXP))
+      player_url(match[:video_id])
+    elsif (match = token.match(VALID_CLIP_REGEXP))
+      clip_url(match[:clip_slug])
+    else
+      raise invalid_input_error
     end
+  end
 
-    input = input.split("&")[0] # prevent param injection
+  def kind_and_id_for(uri, query)
+    segments = uri.path.to_s.split("/").reject(&:empty?)
 
-    match = pattern_match_for(input, REGEXP_OPTIONS)
-    raise StandardError, I18n.t("liquid_tags.twitch_tag.invalid_twitch_id") unless match
+    case uri.host.to_s.downcase
+    when "player.twitch.tv"
+      [:video, video_id_from(query["video"])]
+    when "clips.twitch.tv"
+      slug = segments.first == "embed" ? query["clip"] : segments.first
+      [:clip, clip_slug_from(slug)]
+    else
+      return [:video, video_id_from(segments[1])] if segments.first == "videos"
 
-    return player_url(match[:video_id]) if match.names.include?("video_id")
-    return clip_url(match[:clip_slug]) if match.names.include?("clip_slug")
-    return player_or_clip_url(match) if match.names.include?("id")
+      [:clip, clip_slug_from(segments[2])]
+    end
+  end
+
+  def video_id_from(value)
+    value if value.to_s.match?(VALID_VIDEO_REGEXP)
+  end
+
+  def clip_slug_from(value)
+    value if value.to_s.match?(VALID_CLIP_REGEXP)
+  end
+
+  def invalid_input_error
+    StandardError.new(I18n.t("liquid_tags.twitch_tag.invalid_twitch_id"))
   end
 
   def clip_url(id)
     "https://clips.twitch.tv/embed?clip=#{id}&parent=#{parent_url}&autoplay=false"
   end
 
-  def player_url(id)
-    "https://player.twitch.tv/?video=#{id}&parent=#{parent_url}&autoplay=false"
-  end
-
-  def player_or_clip_url(match)
-    return player_url(match[:id]) if match[:id].match?(VALID_VIDEO_REGEXP)
-    return clip_url(match[:id]) if match[:id].match?(VALID_CLIP_REGEXP)
+  def player_url(id, time = nil)
+    url = "https://player.twitch.tv/?video=#{id}&parent=#{parent_url}&autoplay=false"
+    url += "&time=#{time}" if time.to_s.match?(VALID_TIME_REGEXP)
+    url
   end
 
   def parent_url

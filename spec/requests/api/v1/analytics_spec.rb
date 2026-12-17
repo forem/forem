@@ -4,103 +4,109 @@ RSpec.describe "Api::V1::Analytics" do
   let(:api_secret) { create(:api_secret, user: create(:user, :without_profile, profile_image: nil)) }
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => api_secret.secret } }
 
-  describe "GET /api/analytics/totals" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "totals"
+  # The shared "authorization examples" omit the v1 Accept header, so they route to
+  # Api::V0::AnalyticsController and already run per endpoint in spec/requests/api/v0/analytics_spec.rb.
+  # Here the v1 routes are exercised directly, with one set of fixtures.
+  describe "authorization across GET /api/analytics/:endpoint" do
+    let(:v1_accept) { { "Accept" => "application/vnd.forem.api-v1+json" } }
+    let(:endpoints) do
+      {
+        "totals" => "", "historical" => "&start=2019-03-29", "past_day" => "", "referrers" => "",
+        "top_contributors" => "", "follower_engagement" => "", "dashboard" => "&start=2019-03-29"
+      }
+    end
+
+    def expect_v1_status(endpoint, query, status, api_key: nil)
+      request_headers = api_key ? v1_accept.merge("api-key" => api_key) : v1_accept
+      get "/api/analytics/#{endpoint}?#{query}", headers: request_headers
+      expect(response).to have_http_status(status), "#{endpoint}?#{query} returned #{response.status}"
+      expect(response.media_type).to eq("application/json"), "#{endpoint}?#{query} was not JSON"
+      expect(response.parsed_body).to include("error" => "unauthorized") if status == :unauthorized && api_key
+    end
+
+    it "authorizes users, organization members, and article owners on every v1 endpoint", :aggregate_failures do
+      user = create(:user, :without_profile, profile_image: nil)
+      org = create(:organization)
+      org_member = create(:user, :without_profile, profile_image: nil)
+      create(:organization_membership, user: org_member, organization: org, type_of_user: "member")
+      other_org = create(:organization)
+      article = create(:article, user: user, organization: org, with_tags: false, with_main_image: false)
+      user_key = create(:api_secret, user: user).secret
+      member_key = create(:api_secret, user: org_member).secret
+
+      # The authentication and organization filters are controller-wide before_actions.
+      params = endpoints["historical"]
+      expect_v1_status("historical", "article_id=#{article.id}#{params}", :unauthorized)
+      expect_v1_status("historical", params, :unauthorized, api_key: "abadskajdlsak")
+      expect_v1_status("historical", "organization_id=#{org.id}#{params}", :unauthorized, api_key: user_key)
+      expect_v1_status("historical", "organization_id=#{other_org.id}#{params}", :unauthorized, api_key: member_key)
+
+      endpoints.each do |endpoint, endpoint_params|
+        expect_v1_status(endpoint, endpoint_params.delete_prefix("&"), :unauthorized)
+        expect_v1_status(endpoint, endpoint_params, :ok, api_key: user_key)
+        expect_v1_status(endpoint, "organization_id=#{org.id}#{endpoint_params}", :ok, api_key: member_key)
+      end
+
+      sign_in user
+      endpoints.each do |endpoint, endpoint_params|
+        expect_v1_status(endpoint, "article_id=#{article.id}#{endpoint_params}", :ok)
+      end
+
+      sign_in org_member
+      endpoints.each do |endpoint, endpoint_params|
+        expect_v1_status(endpoint, "article_id=#{article.id}#{endpoint_params}&organization_id=#{org.id}", :ok)
+      end
+    end
   end
 
   describe "GET /api/analytics/historical" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "historical", "&start=2019-03-29"
+    it "fails with 422 when start is missing or has an incorrect format", :aggregate_failures do
+      get "/api/analytics/historical", headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error"]).to eq("Required 'start' parameter is missing")
 
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/historical", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-
-    context "when the start parameter is not included" do
-      before { get "/api/analytics/historical", headers: headers }
-
-      it "fails with an unprocessable entity HTTP error and renders the error message", :aggregate_failures do
-        expect(response).to have_http_status(:unprocessable_entity)
-        error_message = "Required 'start' parameter is missing"
-        expect(response.parsed_body["error"]).to eq(error_message)
-      end
-    end
-
-    context "when the start parameter has the incorrect format" do
-      before { get "/api/analytics/historical?start=2019/2/2", headers: headers }
-
-      it "fails with an unprocessable entity HTTP error and renders the error message", :aggregate_failures do
-        expect(response).to have_http_status(:unprocessable_entity)
-        error_message = "Date parameters 'start' or 'end' must be in the format of 'yyyy-mm-dd'"
-        expect(response.parsed_body["error"]).to eq(error_message)
-      end
-    end
-  end
-
-  describe "GET /api/analytics/past_day" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "past_day"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/past_day", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-  end
-
-  describe "GET /api/analytics/referrers" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "referrers"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/referrers", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-  end
-
-  describe "GET /api/analytics/top_contributors" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "top_contributors"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/top_contributors", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-  end
-
-  describe "GET /api/analytics/follower_engagement" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "follower_engagement"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/follower_engagement", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
+      get "/api/analytics/historical?start=2019/2/2", headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error"]).to eq(
+        "Date parameters 'start' or 'end' must be in the format of 'yyyy-mm-dd'",
+      )
     end
   end
 
   describe "GET /api/analytics/dashboard" do
-    include_examples "GET /api/analytics/:endpoint authorization examples", "dashboard", "&start=2019-03-29"
-
-    it "returns 401 when unauthenticated" do
-      get "/api/analytics/dashboard", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
-      expect(response).to have_http_status(:unauthorized)
-    end
-
     context "when authenticated" do
       let(:user) { create(:user, :without_profile, profile_image: nil) }
       let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
 
       before { sign_in user }
 
-      it "returns all five panels in a single response" do
-        get "/api/analytics/dashboard?start=2019-03-29", headers: v1_headers
+      it "returns all five panels with no-store headers, defaults start to registration date, and validates dates",
+         :aggregate_failures do
+        allow(Rails.cache).to receive(:fetch).and_call_original
 
+        get "/api/analytics/dashboard?start=2019-03-29", headers: v1_headers
         expect(response).to have_http_status(:ok)
+        expect(response.headers["Cache-Control"]).to include("no-store")
         expect(response.parsed_body.keys).to match_array(
           %w[historical totals referrers top_contributors follower_engagement start_date_floor],
         )
-      end
 
-      it "defaults start to the owner registration date when omitted" do
+        get "/api/analytics/dashboard?start=2019-03-29", headers: v1_headers
+        expect(Rails.cache).not_to have_received(:fetch).with(
+          a_string_starting_with("analytics-dashboard-v3-"),
+          anything,
+        )
+        expect(Rails.cache).not_to have_received(:fetch).with(
+          a_string_starting_with("analytics-for-dates-v3-"),
+          anything,
+        )
+
         get "/api/analytics/dashboard", headers: v1_headers
-
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["start_date_floor"]).to eq(user.registered_at.to_date.iso8601)
+
+        get "/api/analytics/dashboard?start=2019/3/29", headers: v1_headers
+        expect(response).to have_http_status(:unprocessable_entity)
       end
 
       it "uses the article's published_at as start_date_floor when article_id is set" do
@@ -113,6 +119,8 @@ RSpec.describe "Api::V1::Analytics" do
           :past,
           user: user,
           published: true,
+          with_tags: false,
+          with_main_image: false,
           past_published_at: user.registered_at - 2.years,
         )
 
@@ -122,32 +130,67 @@ RSpec.describe "Api::V1::Analytics" do
         expect(response.parsed_body["start_date_floor"]).to eq(article.published_at.to_date.iso8601)
       end
 
-      it "rejects requests with malformed date parameters" do
-        get "/api/analytics/dashboard?start=2019/3/29", headers: v1_headers
+      it "allows super_admins to fetch per-article analytics for another user's or organization's post",
+         :aggregate_failures do
+        other_author = create(:user, :without_profile, profile_image: nil)
+        other_article = create(
+          :article,
+          user: other_author,
+          published: true,
+          with_tags: false,
+          with_main_image: false,
+        )
+        other_article.update_columns(page_views_count: 42)
 
+        org = create(:organization)
+        org_article = create(
+          :article,
+          user: other_author,
+          organization: org,
+          published: true,
+          with_tags: false,
+          with_main_image: false,
+        )
+        org_article.update_columns(page_views_count: 19)
+
+        # Non-super-admin cannot fetch another user's article analytics
+        get "/api/analytics/dashboard?article_id=#{other_article.id}", headers: v1_headers
         expect(response).to have_http_status(:unprocessable_entity)
+
+        user.add_role(:super_admin)
+
+        get "/api/analytics/dashboard?article_id=#{other_article.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(42)
+
+        get "/api/analytics/dashboard?article_id=#{org_article.id}&organization_id=#{org.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(19)
       end
 
-      it "sets a no-store Cache-Control header so the dashboard always reflects fresh activity" do
-        get "/api/analytics/dashboard?start=2019-03-29", headers: v1_headers
-
-        expect(response.headers["Cache-Control"]).to include("no-store")
-      end
-
-      it "does not server-side memoize the dashboard payload (always reads live from ArticleActivity)" do
-        allow(Rails.cache).to receive(:fetch).and_call_original
-
-        get "/api/analytics/dashboard?start=2019-03-29", headers: v1_headers
-        get "/api/analytics/dashboard?start=2019-03-29", headers: v1_headers
-
-        expect(Rails.cache).not_to have_received(:fetch).with(
-          a_string_starting_with("analytics-dashboard-v3-"),
-          anything,
+      it "loads dashboard analytics for previously published unpublished articles and drafts", :aggregate_failures do
+        unpublished = create(
+          :article,
+          :past,
+          user: user,
+          published: true,
+          with_tags: false,
+          with_main_image: false,
+          past_published_at: 5.days.ago,
         )
-        expect(Rails.cache).not_to have_received(:fetch).with(
-          a_string_starting_with("analytics-for-dates-v3-"),
-          anything,
-        )
+        create(:page_view, article: unpublished, counts_for_number_of_views: 25)
+        unpublished.update_columns(published: false, page_views_count: 25)
+
+        get "/api/analytics/dashboard?article_id=#{unpublished.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(25)
+        expect(response.parsed_body["start_date_floor"]).to eq(unpublished.published_at.to_date.iso8601)
+
+        draft = create(:unpublished_article, user: user)
+        get "/api/analytics/dashboard?article_id=#{draft.id}", headers: v1_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.dig("totals", "page_views", "total")).to eq(0)
+        expect(response.parsed_body["start_date_floor"]).to eq(draft.created_at.to_date.iso8601)
       end
 
       it "loads ArticleActivity rows only once per dashboard request and returns all-time totals" do
@@ -156,6 +199,8 @@ RSpec.describe "Api::V1::Analytics" do
           :past,
           user: user,
           published: true,
+          with_tags: false,
+          with_main_image: false,
           past_published_at: Time.zone.parse("2019-01-01"),
         )
         ArticleActivity.create!(
@@ -195,48 +240,34 @@ RSpec.describe "Api::V1::Analytics" do
     let(:user) { create(:user, :without_profile, profile_image: nil) }
     let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
 
-    it "returns 401 when unauthenticated" do
+    it "rejects unauthenticated requests and authenticates with a valid API key", :aggregate_failures do
       get "/api/analytics/heatmap", headers: v1_headers
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "returns 200 with a session cookie" do
-      sign_in user
-      get "/api/analytics/heatmap", headers: v1_headers
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "returns 200 with a valid api key" do
       api_secret = create(:api_secret, user: user)
       get "/api/analytics/heatmap", headers: v1_headers.merge("api-key" => api_secret.secret)
       expect(response).to have_http_status(:ok)
     end
 
-    it "returns the expected JSON shape and Cache-Control: no-store" do
+    it "returns the expected JSON shape, honors the end param, and rejects malformed dates for a session user",
+       :aggregate_failures do
       sign_in user
       get "/api/analytics/heatmap", headers: v1_headers
 
+      expect(response).to have_http_status(:ok)
       expect(response.headers["Cache-Control"]).to eq("no-store")
       body = response.parsed_body
       expect(body.keys).to match_array(%w[start_date end_date days totals max])
       expect(body["days"].length).to eq(365)
       expect(body["totals"].keys).to match_array(%w[articles comments reactions total])
-    end
 
-    it "honors the end query param so users can browse past years" do
-      sign_in user
       get "/api/analytics/heatmap", params: { end: "2024-12-31" }, headers: v1_headers
-
       expect(response).to have_http_status(:ok)
       body = response.parsed_body
       expect(body["end_date"]).to eq("2024-12-31")
       expect(body["start_date"]).to eq("2024-01-02")
-    end
 
-    it "returns 422 for a malformed end param" do
-      sign_in user
       get "/api/analytics/heatmap", params: { end: "not-a-date" }, headers: v1_headers
-
       expect(response).to have_http_status(:unprocessable_entity)
     end
   end

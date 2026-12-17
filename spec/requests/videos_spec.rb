@@ -7,6 +7,12 @@ RSpec.describe "Videos" do
   before { allow(Settings::General).to receive(:enable_video_upload).and_return(true) }
 
   describe "GET /videos" do
+    it "treats a non-scalar page param as the first page" do
+      get "/videos", params: { page: [2] }
+
+      expect(response).to have_http_status(:ok)
+    end
+
     it "shows the video page and only includes articles with video", :aggregate_failures do
       not_video_article = create(:article, user: authorized_user)
       video_article     = create(:article, user: authorized_user)

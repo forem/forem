@@ -9,6 +9,7 @@ require "simplecov_json_formatter"
 if ENV["CI"]
   SimpleCov.formatter = SimpleCov::Formatter::JSONFormatter
 end
+SimpleCov.start("rails") unless ENV["COVERAGE"] == "false"
 KnapsackPro::Adapters::RSpecAdapter.bind
 KnapsackPro::Hooks::Queue.before_queue do |_queue_id|
   SimpleCov.command_name("rspec_ci_node_#{KnapsackPro::Config::Env.ci_node_index}")
@@ -108,9 +109,9 @@ rescue StandardError
   {}.freeze
 end
 
-GEMINI_STUB_RESPONSE_BODY = {
-  "embedding" => { "values" => Array.new(768, 0.0) },
-  "candidates" => [{ "content" => { "parts" => [{ "text" => "mocked text" }] } }]
+OPENROUTER_STUB_RESPONSE_BODY = {
+  "data" => [{ "embedding" => Array.new(768, 0.0) }],
+  "choices" => [{ "message" => { "content" => "mocked text" } }]
 }.to_json.freeze
 
 RSpec.configure do |config|
@@ -150,7 +151,9 @@ RSpec.configure do |config|
 
   config.extend WithModel
 
-  config.after(:each, type: :system) do
+  config.around(:each, type: :system) do |example|
+    example.run
+  ensure
     Warden::Manager._on_request.clear
   end
 
@@ -279,8 +282,8 @@ RSpec.configure do |config|
     stub_request(:post, /insights.algolia.io/)
       .to_return(status: 200, body: "", headers: {})
 
-    stub_request(:post, /generativelanguage.googleapis.com/)
-      .to_return(status: 200, body: GEMINI_STUB_RESPONSE_BODY, headers: { "Content-Type" => "application/json" })
+    stub_request(:post, %r{\Ahttps://openrouter\.ai/api/})
+      .to_return(status: 200, body: OPENROUTER_STUB_RESPONSE_BODY, headers: { "Content-Type" => "application/json" })
 
     stub_request(:any, /robohash.org/)
       .with(headers:

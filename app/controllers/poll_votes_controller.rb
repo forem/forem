@@ -1,10 +1,15 @@
 class PollVotesController < ApplicationController
   before_action :authenticate_user!, only: %i[create]
 
-  POLL_VOTES_PERMITTED_PARMS = [:poll_option_id, :session_start, { poll_option_ids: [] }].freeze
+  POLL_VOTES_PERMITTED_PARMS = [:poll_option_id, :session_start, :billboard_id, { poll_option_ids: [] }].freeze
 
   def show
-    @poll = Poll.find(params[:id]) # Querying the poll instead of the poll vote
+    @poll = Poll.find_by(id: params[:id])
+    if !@poll || @poll.survey&.draft?
+      no_store
+      return head :not_found
+    end
+
     @poll_vote = @poll.poll_votes.where(user_id: current_user).first
     @poll_skip = @poll.poll_skips.where(user_id: current_user).first if @poll_vote.blank?
     render json: { voting_data: @poll.voting_data,
@@ -15,23 +20,19 @@ class PollVotesController < ApplicationController
 
   def create
     option_id = poll_vote_params[:poll_option_id] || Array(poll_vote_params[:poll_option_ids]).first
-    poll_option = PollOption.find(option_id)
-    poll = poll_option.poll
+    poll_option = PollOption.find_by(id: option_id)
+    poll = poll_option&.poll
+    return head :not_found if !poll || poll.survey&.draft?
+
     session_start = poll_vote_params[:session_start]&.to_i || 0
 
-    # Check if this poll belongs to a survey and if submission is allowed
-    if poll.survey.present? && !poll.survey.can_user_submit?(current_user)
-      render json: { voting_data: poll.voting_data,
-                     poll_id: poll.id,
-                     user_vote_poll_option_id: poll_option.id,
-                     voted: true }
-      return
+    SurveyCompletionService.record_response(
+      user: current_user, poll: poll, session_start: session_start,
+      billboard_id: poll_vote_params[:billboard_id]
+    ) do
+      record_poll_vote!(poll: poll, poll_option: poll_option, session_start: session_start)
+      true
     end
-
-    record_poll_vote!(poll: poll, poll_option: poll_option, session_start: session_start)
-
-    # Check if this vote completes a survey
-    SurveyCompletionService.check_and_mark_completion(user: current_user, poll: poll)
 
     render json: { voting_data: poll.reload.voting_data,
                    poll_id: poll.id,
@@ -43,6 +44,8 @@ class PollVotesController < ApplicationController
                          poll_option_id: poll_vote_params[:poll_option_id],
                          action: "poll_vote_create",
                        })
+    return head :service_unavailable if poll&.survey_id
+
     render json: { voting_data: { votes_count: 0, votes_distribution: [] },
                    poll_id: poll&.id || poll_vote_params[:poll_option_id],
                    user_vote_poll_option_id: poll_vote_params[:poll_option_id].to_i,

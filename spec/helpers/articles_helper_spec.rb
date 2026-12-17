@@ -196,4 +196,76 @@ describe ArticlesHelper do
       expect(helper.should_show_updated_on?(article)).to be false
     end
   end
+
+  describe "#stack_mobile_article_actions?" do
+    it "returns false for short author names without an organization" do
+      user = build(:user, name: "a" * ArticlesHelper::MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH)
+      expect(helper.stack_mobile_article_actions?(user, nil)).to be false
+    end
+
+    it "returns true when the author name exceeds the inline threshold" do
+      user = build(:user, name: "a" * (ArticlesHelper::MOBILE_INLINE_AUTHOR_NAME_MAX_LENGTH + 1))
+      expect(helper.stack_mobile_article_actions?(user, nil)).to be true
+    end
+
+    it "returns true when an organization is present even for a short author name" do
+      user = build(:user, name: "Ada")
+      organization = build(:organization)
+      expect(helper.stack_mobile_article_actions?(user, organization)).to be true
+    end
+  end
+
+  describe "#feed_item_descriptions" do
+    let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+
+    before { allow(Rails).to receive(:cache).and_return(memory_store) }
+
+    it "uses ForemNative without Nokogiri and skips caching blank bodies" do
+      plain = build(:article, id: 101, processed_html: "<p>Hello &amp; world</p>")
+      panel = build(:article, id: 102, processed_html: '<div class="highlight__panel">x</div><p>Code</p>')
+      blank_article = build(:article, id: 104, processed_html: nil)
+
+      allow(Nokogiri::HTML).to receive(:fragment).and_call_original
+      allow(memory_store).to receive(:write_multi).and_call_original
+      allow(memory_store).to receive(:write)
+
+      descriptions = helper.feed_item_descriptions([plain, panel, blank_article],
+                                                   scrubber: FeedMarkdownScrubber.new)
+
+      plain_key = "rss_feed_description/v1/#{Digest::MD5.hexdigest(plain.processed_html)}"
+      panel_key = "rss_feed_description/v1/#{Digest::MD5.hexdigest(panel.processed_html)}"
+      expect(descriptions).to eq(101 => "<p>Hello &amp; world</p>", 102 => "<p>Code</p>", 104 => "")
+      expect(memory_store).to have_received(:write_multi).with(
+        { plain_key => "<p>Hello &amp; world</p>", panel_key => "<p>Code</p>" },
+        hash_including(expires_in: 6.hours),
+      ).once
+      expect(memory_store).not_to have_received(:write)
+      expect(Nokogiri::HTML).not_to have_received(:fragment)
+    end
+
+    it "reuses cached descriptions across duplicate bodies while sanitizing only misses" do
+      warm_html = "<p>Cached body</p>"
+      new_html = "<p>Fresh &mdash; body</p>"
+      helper.feed_item_descriptions([build(:article, id: 105, processed_html: warm_html)],
+                                    scrubber: FeedMarkdownScrubber.new)
+
+      allow(helper).to receive(:sanitize).and_call_original
+      allow(memory_store).to receive(:write_multi).and_call_original
+
+      first_cached = build(:article, id: 106, processed_html: warm_html)
+      second_cached = build(:article, id: 107, processed_html: warm_html)
+      uncached = build(:article, id: 108, processed_html: new_html)
+
+      descriptions = helper.feed_item_descriptions([first_cached, second_cached, uncached],
+                                                   scrubber: FeedMarkdownScrubber.new)
+
+      new_key = "rss_feed_description/v1/#{Digest::MD5.hexdigest(new_html)}"
+      expected_new = "<p>Fresh — body</p>"
+      expect(descriptions).to eq(106 => warm_html, 107 => warm_html, 108 => expected_new)
+      expect(helper).to have_received(:sanitize).once
+      expect(helper).to have_received(:sanitize).with(new_html, scrubber: kind_of(FeedMarkdownScrubber)).once
+      expect(memory_store).to have_received(:write_multi).with({ new_key => expected_new },
+                                                               hash_including(expires_in: 6.hours)).once
+    end
+  end
 end

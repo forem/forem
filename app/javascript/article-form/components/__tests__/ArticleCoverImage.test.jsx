@@ -14,6 +14,15 @@ global.fetch = fetch;
 
 const windowNavigator = window.navigator;
 const windowWebkit = window.webkit;
+const originalMatchMedia = window.matchMedia;
+
+const stubMobileViewport = () => {
+  window.matchMedia.mockImplementation((query) => ({
+    matches: query === '(max-width: 767px)',
+    addListener: jest.fn(),
+    removeListener: jest.fn(),
+  }));
+};
 
 const stubNativeIOSCapabilities = () => {
   Object.defineProperty(window, 'navigator', {
@@ -41,12 +50,17 @@ const resetNativeIOSCapabilities = () => {
 
 describe('<ArticleCoverImage />', () => {
   beforeEach(() => {
+    window.matchMedia = jest.fn(() => ({
+      matches: false,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+    }));
     // Mock window.currentUser
     global.window.currentUser = {};
   });
 
   afterEach(() => {
-    // Clean up
+    window.matchMedia = originalMatchMedia;
     delete global.window.currentUser;
   });
 
@@ -61,11 +75,29 @@ describe('<ArticleCoverImage />', () => {
     expect(results).toHaveNoViolations();
   });
 
+  it('offers to change an existing cover on a phone', () => {
+    stubMobileViewport();
+    const { getByTestId, getByRole } = render(
+      <ArticleCoverImage
+        mainImage="/cover.jpg"
+        onMainImageUrlChange={jest.fn()}
+        coverImageHeight="420"
+        coverImageCrop="no_crop"
+        aiAvailable={false}
+      />,
+    );
+    const changeCover = getByTestId('mobile-cover-image-btn');
+    expect(changeCover).toHaveTextContent('Change');
+    fireEvent.click(changeCover);
+    expect(getByRole('dialog', { name: 'Change Cover' })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Upload Image' })).toBeInTheDocument();
+  });
+
   it('displays an upload input when there is no main image', () => {
     const { getByLabelText } = render(
       <ArticleCoverImage mainImage="" onMainImageUrlChange={jest.fn()} />,
     );
-    const uploadInput = getByLabelText(/add a cover image/i);
+    const uploadInput = getByLabelText(/upload cover image/i);
     expect(uploadInput.getAttribute('type')).toEqual('file');
   });
 
@@ -112,7 +144,7 @@ describe('<ArticleCoverImage />', () => {
         );
 
       expect(queryByText(/uploading.../i)).not.toBeInTheDocument();
-      expect(queryByLabelText('Add a cover image')).not.toBeInTheDocument();
+      expect(queryByLabelText(/upload cover image/i)).not.toBeInTheDocument();
       expect(getByRole('img', { name: 'Post cover' })).toBeInTheDocument();
       expect(getByLabelText('Change', { exact: false })).toBeInTheDocument();
 
@@ -210,6 +242,25 @@ describe('<ArticleCoverImage />', () => {
   describe('AI image generation', () => {
     beforeEach(() => {
       fetch.resetMocks();
+    });
+
+    it('opens the prompt through the mobile cover picker without starting an upload', () => {
+      stubMobileViewport();
+      const { getByTestId, queryByTestId, getByRole } = render(
+        <ArticleCoverImage
+          mainImage=""
+          onMainImageUrlChange={jest.fn()}
+          coverImageHeight="420"
+          coverImageCrop="no_crop"
+          aiAvailable
+        />,
+      );
+
+      fireEvent.click(getByTestId('mobile-cover-image-btn'));
+      fireEvent.click(getByRole('button', { name: 'Generate Image' }));
+      expect(queryByTestId('image-options-modal')).not.toBeInTheDocument();
+      expect(getByTestId('ai-prompt-modal')).toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('opens the AI prompt modal when generate button is clicked', async () => {
@@ -325,6 +376,53 @@ describe('<ArticleCoverImage />', () => {
       // Wait for error
       const errorMessage = await findByText(/generation failed/i);
       expect(errorMessage).toBeInTheDocument();
+    });
+
+    it('shows the server error from a failed response in the modal and keeps the prompt', async () => {
+      const refusal =
+        "This prompt can't be turned into an image. Try describing it differently.";
+      fetch.mockResponseOnce(JSON.stringify({ error: refusal }), { status: 422 });
+
+      const { getByTestId, findByTestId } = render(
+        <ArticleCoverImage
+          mainImage=""
+          onMainImageUrlChange={jest.fn()}
+          coverImageHeight="420"
+          coverImageCrop="no_crop"
+          aiAvailable={true}
+        />,
+      );
+
+      fireEvent.click(getByTestId('generate-ai-image-btn'));
+      const promptInput = await findByTestId('ai-prompt-input');
+      fireEvent.input(promptInput, { target: { value: 'A cat' } });
+      fireEvent.click(getByTestId('generate-submit-btn'));
+
+      const error = await findByTestId('ai-prompt-error');
+      expect(error).toHaveTextContent(refusal);
+      expect(getByTestId('ai-prompt-input')).toHaveValue('A cat');
+    });
+
+    it('falls back to a generic message when a failed response is not JSON', async () => {
+      fetch.mockResponseOnce('<html>Application Error</html>', { status: 503 });
+
+      const { getByTestId, findByTestId } = render(
+        <ArticleCoverImage
+          mainImage=""
+          onMainImageUrlChange={jest.fn()}
+          coverImageHeight="420"
+          coverImageCrop="no_crop"
+          aiAvailable={true}
+        />,
+      );
+
+      fireEvent.click(getByTestId('generate-ai-image-btn'));
+      const promptInput = await findByTestId('ai-prompt-input');
+      fireEvent.input(promptInput, { target: { value: 'A cat' } });
+      fireEvent.click(getByTestId('generate-submit-btn'));
+
+      const error = await findByTestId('ai-prompt-error');
+      expect(error).toHaveTextContent('An error occurred, please try again later');
     });
 
     it('can close the AI prompt modal', async () => {

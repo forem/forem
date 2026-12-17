@@ -414,6 +414,15 @@ pt:
         mention:
           title: Mention title
           description: Mention description
+        mention_antispam:
+          title: Mention antispam title
+          description: Mention antispam description
+        mention_hourly:
+          title: Mention hourly title
+          description: Mention hourly description
+        mention_antispam_hourly:
+          title: Mention antispam hourly title
+          description: Mention antispam hourly description
         organization:
           title: Organization title
           description: Organization description
@@ -483,11 +492,11 @@ pt:
       title_text: "%{title} - %{timeframe}"
     articles_helper:
       logo: "%{service_name} logo"
-      most_comments: Most Comments
-      most_reactions: Most Reactions
-      most_views: Most Views
-      recently_created: Recently Created
-      recently_published: Recently Published
+      most_comments: Mais comentários
+      most_reactions: Mais reações
+      most_views: Mais vistos
+      recently_created: Criação recente
+      recently_published: Publicação recente
     authentication_helper:
       any_of_those: any of those
       email_password: Email & Password
@@ -545,13 +554,19 @@ pt:
       day:
         one: day
         other: days
-      general: How many %{thing} can a new member (%{timeframe} or less) create within
-        any 5 minute period?
+      general: Quantos %{thing} um novo membro (%{timeframe} ou menos) pode criar dentro
+        da janela de criação para novos membros?
       published:
         title: Limit number of posts created
-        description: How many posts can someone create within any 30 second period?
+        description: "Quantos posts alguém pode criar dentro da janela de criação de posts?"
       antispam:
         title: Limit number of posts created by a new member
+      published_window:
+        title: "Janela de criação de posts (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de criação de posts é contado (30 por padrão). Máximo de 86400 (24 horas)."
+      antispam_window:
+        title: "Janela de criação de posts para novos membros (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de posts para novos membros é contado (300 por padrão). Máximo de 86400 (24 horas)."
       update:
         title: Limit number of updates to a post
         description: How many updates can someone make within any 30 second period?
@@ -568,6 +583,52 @@ pt:
         title: Janela de envio de imagens da API (segundos)
         description: Duração da janela, em segundos, para o limite de envio de imagens
           pela API (por exemplo, 3600 para uma hora).
+      api_spam_report_creation:
+        title: Limitar o número de denúncias de spam enviadas pela API
+        description: Quantas novas denúncias de spam um relator de API pode enviar
+          dentro da janela de denúncias de spam da API? Novas tentativas duplicadas não
+          contam para esse limite. Defina como 0 para desativar novas denúncias de spam
+          pela API.
+      api_spam_report_creation_window:
+        title: Janela de denúncias de spam da API (segundos)
+        description: Duração da janela, em segundos, para o limite de denúncias de
+          spam pela API (por exemplo, 3600 para uma hora).
+      api_badge_achievement_creation:
+        title: Limitar o número de badges atribuídos pela API
+        description: Quantos novos badges uma conta de API pode atribuir dentro da
+          janela de atribuição de badges da API? Conflitos duplicados (409) não contam
+          para esse limite. Defina como 0 para desativar.
+      api_badge_achievement_creation_window:
+        title: Janela de atribuição de badges da API (segundos)
+        description: Duração da janela, em segundos, para o limite de atribuição de
+          badges pela API (por exemplo, 3600 para uma hora).
+      api_feedback_message_resolution:
+        title: Limitar o número de denúncias de abuso resolvidas pela API
+        description: Quantas denúncias de abuso uma conta de API pode resolver dentro
+          da janela de resolução da API? Retentativas idempotentes não contam para esse
+          limite. Defina como 0 para desativar.
+      api_feedback_message_resolution_window:
+        title: Janela de resolução de denúncias de abuso da API (segundos)
+        description: Duração da janela, em segundos, para o limite de resolução de
+          denúncias de abuso pela API (por exemplo, 3600 para uma hora).
+      api_flag_appeal_resolution:
+        title: Limitar o número de recursos resolvidos pela API
+        description: Quantos recursos de sinalização uma conta de API pode resolver
+          dentro da janela de resolução de recursos da API? Retentativas idempotentes
+          não contam para esse limite. Defina como 0 para desativar.
+      api_flag_appeal_resolution_window:
+        title: Janela de resolução de recursos da API (segundos)
+        description: Duração da janela, em segundos, para o limite de resolução de
+          recursos pela API (por exemplo, 3600 para uma hora).
+      api_user_spam_marking:
+        title: Limitar o número de usuários marcados como spam pela API
+        description: Quantos usuários uma conta de API pode marcar como spam dentro
+          da janela de marcação de spam pela API? Retentativas idempotentes não contam
+          para esse limite. Defina como 0 para desativar.
+      api_user_spam_marking_window:
+        title: Janela de marcação de spam de usuários pela API (segundos)
+        description: Duração da janela, em segundos, para o limite de marcação de spam
+          de usuários pela API (por exemplo, 3600 para uma hora).
       api_generation:
         title: Limitar o número de imagens de IA geradas pela API
         description: Quantas imagens de IA alguém pode gerar pela API dentro da janela
@@ -577,6 +638,15 @@ pt:
         title: Janela de geração de imagens de IA da API (segundos)
         description: Duração da janela, em segundos, para o limite de geração de imagens
           de IA pela API (por exemplo, 86400 para um dia).
+      agent_session_presign:
+        title: Limitar o número de URLs de envio de sessões de agente
+        description: Quantas URLs pré-assinadas de envio de sessões de agente alguém pode
+          solicitar dentro da janela de envio de sessões de agente? Defina como 0 para desativar
+          o envio de transcrições brutas.
+      agent_session_presign_window:
+        title: Janela de envio de sessões de agente (segundos)
+        description: Duração da janela, em segundos, para o limite de URLs de envio de sessões
+          de agente (por exemplo, 3600 para uma hora).
       user:
         title: Limit number of changes someone can make to their account
         description: How many changes can someone make to their user account within
@@ -596,13 +666,28 @@ pt:
         description: Quantos recursos de moderação alguém pode enviar em qualquer período de 5 minutos?
       comment:
         title: Limit number of comments created
-        description: How many comments can someone create within any 30 second period?
+        description: "Quantos comentários alguém pode criar dentro da janela de criação de comentários?"
       comment_antispam:
         title: Limit number of comments created by a new member
+      comment_window:
+        title: "Janela de criação de comentários (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de criação de comentários é contado (30 por padrão). Máximo de 86400 (24 horas)."
+      comment_antispam_window:
+        title: "Janela de criação de comentários para novos membros (segundos)"
+        description: "Duração da janela, em segundos, sobre a qual o limite de comentários para novos membros é contado (300 por padrão). Máximo de 86400 (24 horas)."
       mention:
         title: Limit number of @-mentions in a post or comment
         description: How many times can someone @-mention other users in a post or
           comment?
+      mention_antispam:
+        title: Limitar o número de @-menções em um post ou comentário por um membro novo ou de baixa confiança
+        description: Quantos outros usuários um membro novo ou de baixa confiança pode @-mencionar em um post ou comentário?
+      mention_hourly:
+        title: Limitar o número de @-menções por hora
+        description: Quantos outros usuários um membro estabelecido pode @-mencionar em qualquer período de 1 hora?
+      mention_antispam_hourly:
+        title: Limitar o número de @-menções por hora por um membro novo ou de baixa confiança
+        description: Quantos outros usuários um membro novo ou de baixa confiança pode @-mencionar em qualquer período de 1 hora?
       listing:
         title: Limit number of listings created
         description: How many listings can someone create within any 1 minute period?

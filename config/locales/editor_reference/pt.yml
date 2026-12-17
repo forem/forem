@@ -1,0 +1,194 @@
+pt:
+  editor_reference:
+    labels:
+      search: "Buscar sintaxe, tags e serviços"
+      clear: "Limpar busca"
+      copy: "Copiar"
+      copied: "Copiado"
+      select: "Selecione e copie o código manualmente."
+      results: "Resultados"
+      empty: "Nenhum resultado"
+      tip: "Tente um símbolo como **, uma tag como details ou um serviço como GitHub."
+      all: "Tudo"
+      markdown: "Markdown"
+      embeds: "Incorporações e Liquid"
+      provider: "Troque o exemplo pela sua URL pública no mesmo formato."
+      variants: "Outros formatos"
+      vimeo: "Leitores podem compartilhar a URL de um vídeo não listado. Mantenha o código de privacidade na URL."
+      github: "Use um repositório, issue, pull request ou comentário. Para ocultar o README, use a tag github com no-readme após a URL."
+      gist: "Use a URL da página do Gist. Para mostrar um arquivo, use a tag gist e adicione file=demo.rb após a URL."
+    groups:
+      text: "Texto e links"
+      structure: "Estrutura"
+      code: "Código e HTML"
+      media: "Mídia"
+      basics: "Prévias de URL"
+      services: "Serviços"
+      community: "Comunidade"
+      blocks: "Blocos"
+    entries:
+      emphasis:
+        title: "Negrito, itálico e tachado"
+        description: "Use ** ou __ para negrito e * ou _ para itálico. Encoste os sinais nas palavras. Os sublinhados de variable_names ficam visíveis."
+      headings:
+        title: "Títulos"
+        description: "Comece com ## porque o título do post já é de nível 1. Deixe um espaço após os sinais. Avance um nível por vez até ######."
+      paragraphs:
+        title: "Quebras de linha e parágrafos"
+        description: "Enter inicia outra linha. Deixe uma linha em branco entre parágrafos e ao redor de listas, tabelas, blocos de código e incorporações."
+      links:
+        title: "Links"
+        description: "Coloque o destino logo após o rótulo. URLs avulsas viram links. Cole uma URL sobre o texto selecionado para criar um link."
+      references:
+        title: "Links de referência"
+        description: "Dê um nome à URL para reutilizá-la. Coloque a definição em uma linha própria após uma linha em branco."
+      anchors:
+        title: "Sumário e âncoras"
+        description: "Crie uma âncora exclusiva por seção. Repita o nome exato no link após #."
+      mentions:
+        title: "Menções"
+        description: "Use o nome de usuário. A pessoa pode receber uma notificação quando você publicar. Use código em linha para mostrar o nome sem link."
+      escape:
+        title: "Escapar pontuação"
+        description: "Use uma barra invertida antes da pontuação Markdown para exibir o símbolo. Para exemplos maiores, use código em linha ou em bloco."
+      shortcuts:
+        title: "Atalhos de teclado e sublinhado"
+        description: "Selecione o texto. Segure Ctrl (⌘ no Mac) e use B para negrito, I para itálico, U para sublinhar, Shift+X para tachar, K para link ou Shift+K para incorporar. Use Ctrl ou ⌘ com Shift+P para a prévia."
+      lists:
+        title: "Marcadores e sublistas"
+        description: "Inicie cada item com -, * ou + e um espaço. Recue subitens com quatro espaços. O limite de recuo é de 16 espaços."
+      numbered:
+        title: "Listas numeradas"
+        description: "Recue imagens e parágrafos complementares com quatro espaços para manter a numeração."
+      tables:
+        title: "Tabelas e alinhamento"
+        description: "Separe o cabeçalho com traços. Use dois-pontos à esquerda, dos dois lados ou à direita para alinhar. Use \\| para mostrar uma barra na célula."
+      blockquote:
+        title: "Citações"
+        description: "Inicie cada linha citada com >, inclusive as linhas vazias entre parágrafos. Dê crédito à fonte fora da citação."
+      alerts:
+        title: "Alertas e avisos"
+        description: "Inicie uma citação com [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] ou [!CAUTION] em linha própria. Continue a citação na linha seguinte."
+      footnotes:
+        title: "Notas de rodapé"
+        description: "Repita o mesmo identificador no texto e na definição. Separe as definições do corpo com uma linha em branco no final."
+      divider:
+        title: "Linha horizontal"
+        description: "Use três asteriscos em uma linha entre linhas em branco para separar seções sem confundir com o cabeçalho YAML."
+      yaml:
+        title: "Metadados YAML · Markdown básico"
+        description: "Somente em Markdown básico, coloque os metadados no início entre linhas de três traços. Use aspas em títulos com pontuação. No editor avançado, use os campos de título, tags e opções."
+      inline:
+        title: "Código em linha"
+        description: "Use crases para comandos ou identificadores. Use duas de cada lado se o trecho já contiver uma crase."
+      fences:
+        title: "Blocos de código e realce de sintaxe"
+        description: "Abra com três crases ou tils e indique a linguagem, como ruby, bash, diff ou python. Feche em outra linha com o mesmo sinal. Use quatro crases para mostrar três."
+      mermaid:
+        title: "Diagramas Mermaid"
+        description: "Marque o bloco com mermaid. Experimente flowchart, sequenceDiagram, classDiagram, stateDiagram-v2 ou erDiagram e confira a prévia."
+      literal:
+        title: "Exibir Liquid como texto"
+        description: "Mostre a sintaxe em código em linha ou em bloco. Um bloco raw também protege expressões Liquid. Feche com endraw."
+      html:
+        title: "HTML em linha"
+        description: "Use kbd para teclas, sub e sup para índices e expoentes e mark para destaque. O HTML é filtrado. Use incorporações para conteúdo interativo."
+      notes:
+        title: "Comentários do autor"
+        description: "Comentários HTML ocultam uma nota no artigo renderizado. Quem tiver acesso ao código-fonte ainda poderá lê-la."
+      images:
+        title: "Imagens, texto alternativo e legendas"
+        description: "Cole, arraste ou envie uma imagem. Descreva a mensagem dela entre colchetes. Adicione figcaption logo abaixo para uma legenda visível. Use um arquivo hospedado em vez de URI data."
+      video:
+        title: "Vídeos em loop"
+        description: "Use um arquivo de vídeo direto para uma demonstração em loop sem som. Para YouTube ou Vimeo, consulte as incorporações."
+      linked_image:
+        title: "Imagens clicáveis"
+        description: "Envolva a imagem inteira em um link. Descreva o destino no texto alternativo e teste o link na prévia."
+      embed:
+        title: "Incorporar uma URL"
+        description: "Coloque uma URL pública na tag em uma linha própria. Substitua o exemplo e confira a prévia. Caminhos locais como /autor/slug também funcionam. Busque o serviço para ver o formato."
+      minimal:
+        title: "Prévia compacta"
+        description: "Adicione minimal para um cartão Open Graph. Artigos locais mantêm seu cartão. URLs sem player próprio usam metadados disponíveis. Se o site bloquear prévias, use um link Markdown."
+      neon:
+        title: "Neon"
+        description: "Abra o ambiente SQL integrado sem precisar de URL."
+      gitpitch:
+        title: "GitPitch"
+        description: "URL antiga de apresentação. Verifique a disponibilidade antes de compartilhar."
+      parler:
+        title: "Parler"
+        description: "Use a URL direta do MP3 do Parler."
+      link:
+        title: "Cartão de artigo"
+        description: "Use o caminho ou a URL completa de um post publicado aqui. O alias post aceita o mesmo caminho de autor ou organização."
+      user:
+        title: "Perfil de usuário"
+        description: "Use o nome de usuário sem @ para mostrar o cartão do perfil."
+      organization:
+        title: "Organização"
+        description: "Use o identificador na URL da organização. A forma curta é org."
+      tag:
+        title: "Cartão de tag"
+        description: "Use o nome da tag sem #."
+      comment:
+        title: "Comentário"
+        description: "Copie o ID após /comment/ ou use a URL completa do comentário. O alias devcomment também funciona."
+      podcast:
+        title: "Episódio de podcast"
+        description: "Copie os identificadores do programa e do episódio da URL local de um episódio publicado."
+      event:
+        title: "Evento"
+        description: "Use o ID numérico, a URL ou o par evento/edição de um evento publicado."
+      page:
+        title: "Página interativa"
+        description: "Use embed ou page para uma página local incorporável. Escolha landscape (400px), portrait (900px), height=150–2000 (padrão 600) ou auto para páginas isoladas. Use frameless para ocultar a borda."
+      agent_session:
+        title: "Sessão de agente de programação"
+        description: "Use apenas o ID ou slug para a transcrição inteira. Acrescente um trecho nomeado ou um intervalo inclusivo como 0..10. Revise os dados privados."
+      feed:
+        title: "Feed de artigos"
+        description: "Filtre por org, tag ou tags separadas por vírgulas. Use limit de 1 a 30 (padrão 8). Ordene por recent, reactions, comments ou score. Outros filtros incluem min_reactions, min_comments e since (30d ou YYYY-MM-DD)."
+      survey:
+        title: "Pesquisa"
+        description: "Use o ID numérico de uma pesquisa publicada. Rascunhos não estão disponíveis."
+      poll:
+        title: "Enquete · administração"
+        description: "Administradores podem exibir uma enquete pelo ID, exceto se a pesquisa for um rascunho."
+      subscription:
+        title: "Inscrição · acesso restrito"
+        description: "Exige permissão para usar a tag de inscrição. Inclua o texto do convite na tag."
+      details:
+        title: "Detalhes expansíveis e spoilers"
+        description: "Escreva um resumo após details. O texto abre ao clicar. Use também spoiler com endspoiler ou collapsible com endcollapsible. O conteúdo oculto é público."
+      katex:
+        title: "Equações com KaTeX"
+        description: "Coloque TeX em um bloco katex. Adicione inline à abertura para uma equação na frase. Feche com endkatex."
+      card:
+        title: "Cartão de conteúdo"
+        description: "Envolva um trecho curto de Markdown para destacá-lo. Deixe linhas em branco ao redor do conteúdo."
+      cta:
+        title: "Botão de ação"
+        description: "Informe uma URL HTTP ou HTTPS completa e um rótulo de texto simples com até 128 caracteres."
+      heading:
+        title: "Título estilizado"
+        description: "Inclua o texto do título. Use level=1/2/3, align=left/center, spacing=default/compact/tight, border=default/none e eyebrow para uma linha acima do título."
+      row:
+        title: "Linhas e colunas"
+        description: "Coloque blocos col diretamente em row sem opções na linha. Defina span de 1 a 4 e background como default ou subtle."
+      features:
+        title: "Grade de recursos"
+        description: "Dê um title a cada feature dentro de features. Em icon, use um emoji ou um destes nomes."
+      quotes:
+        title: "Depoimentos e avaliações"
+        description: "Cada quote exige author. Adicione role, source, rating (1–5), image ou link. Use URLs completas para os dois últimos. Agrupe blocos em quotes."
+      offer:
+        title: "Oferta"
+        description: "Descreva a oferta entre as tags. Se quiser, use link para o destino e button para o rótulo."
+      slides:
+        title: "Slides e carrosséis"
+        description: "Escolha o modo default ou carousel. Cada slide em slides exige uma URL em image, video ou link. Adicione alt e title quando útil. Feche apenas o bloco externo."
+      runkit:
+        title: "RunKit · antigo"
+        description: "Blocos runkit e endrunkit exibem código estático. Use um bloco JavaScript para novos exemplos."

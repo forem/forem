@@ -62,6 +62,23 @@
         <%= t("views.moderations.actions.unpublish") %>
       </button>
     <% end %>
+    <% if policy(@moderatable).admin_mark_as_spam? %>
+      <button
+        class="c-btn c-btn--secondary c-btn--destructive w-100 mb-4 <%= is_mod_center == "true" ? "hidden" : "" %>"
+        id="mark-article-spam-btn"
+        data-article-id="<%= @moderatable.id %>"
+        data-modal-title="<%= t("views.moderations.actions.mark_spam_post.title") %>"
+        data-modal-content-selector="#mark-spam-post-modal">
+        <%= t("views.moderations.actions.mark_as_spam") %>
+      </button>
+    <% elsif policy(@moderatable).admin_unmark_as_spam? %>
+      <button
+        class="c-btn c-btn--secondary w-100 mb-4 <%= is_mod_center == "true" ? "hidden" : "" %>"
+        id="unmark-article-spam-btn"
+        data-article-id="<%= @moderatable.id %>">
+        <%= t("views.moderations.actions.unmark_as_spam") %>
+      </button>
+    <% end %>
     <% if policy(@moderatable).toggle_featured_status? %>
       <button
         class="c-btn c-btn--primary w-100"

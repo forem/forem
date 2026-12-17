@@ -107,28 +107,14 @@ RSpec.describe OrgTeamTag, type: :liquid_tag do
       user
     end
 
-    it "shows only admins with role=admins" do
-      liquid = parse_tag("#{organization.slug} role=admins")
-      rendered = liquid.render
-      expect(rendered).to include(admin_user.username)
-      expect(rendered).not_to include(member_user.username)
-      expect(rendered).not_to include(guest_user.username)
-    end
+    it "does not expose membership roles through filtering" do
+      %w[admins members all].each do |role|
+        rendered = parse_tag("#{organization.slug} role=#{role}").render
 
-    it "shows only members (non-admin, non-guest) with role=members" do
-      liquid = parse_tag("#{organization.slug} role=members")
-      rendered = liquid.render
-      expect(rendered).to include(member_user.username)
-      expect(rendered).not_to include(admin_user.username)
-      expect(rendered).not_to include(guest_user.username)
-    end
-
-    it "shows all active users with role=all" do
-      liquid = parse_tag("#{organization.slug} role=all")
-      rendered = liquid.render
-      expect(rendered).to include(admin_user.username)
-      expect(rendered).to include(member_user.username)
-      expect(rendered).to include(guest_user.username)
+        expect(rendered).to include(admin_user.username)
+        expect(rendered).to include(member_user.username)
+        expect(rendered).to include(guest_user.username)
+      end
     end
 
     it "defaults to all active users" do
@@ -147,18 +133,17 @@ RSpec.describe OrgTeamTag, type: :liquid_tag do
   end
 
   describe "combined options" do
-    it "applies role and limit together" do
-      3.times do
-        user = create(:user)
-        create(:organization_membership, organization: organization, user: user, type_of_user: "admin")
-      end
-      user = create(:user)
-      create(:organization_membership, organization: organization, user: user, type_of_user: "member")
+    it "applies limit without filtering by role even when a non-admin sorts first" do
+      member = create(:user, badge_achievements_count: 10)
+      create(:organization_membership, organization: organization, user: member, type_of_user: "member")
+      admin = create(:user, badge_achievements_count: 1)
+      create(:organization_membership, organization: organization, user: admin, type_of_user: "admin")
 
-      liquid = parse_tag("#{organization.slug} role=admins limit=2")
+      liquid = parse_tag("#{organization.slug} role=admins limit=1")
       rendered = liquid.render
-      expect(rendered_user_pics(rendered)).to eq(2)
-      expect(rendered).not_to include(user.username)
+      expect(rendered_user_pics(rendered)).to eq(1)
+      expect(rendered).to include(member.username)
+      expect(rendered).not_to include(admin.username)
     end
   end
 

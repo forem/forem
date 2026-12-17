@@ -2,46 +2,114 @@
 fr:
   views:
     dashboard:
+      navigation: "Tableaux de bord"
+      load_error: "Impossible de charger les chiffres du tableau de bord."
+      retry: "Réessayer"
+      load_more: "Afficher la suite"
+      load_more_error: "Impossible de charger la suite."
+      retry_counts: "Recharger les totaux"
+      number_format:
+        separator: ","
+        delimiter: " "
+      number_units:
+        thousand: " k"
+        million: " M"
+        billion: " Md"
+        trillion: " Bn"
+      tag_actions:
+        error: "Impossible de mettre à jour ce tag. Veuillez réessayer."
+        following: "Tag suivi : %{tag}"
+        hide: "Masquer le tag : %{tag}"
+        unhide: "Afficher le tag : %{tag}"
+      gems:
+        heading: "Tableau de bord » Pépites"
+        icon: "Pépite"
+        balance:
+          unlimited: "Vous disposez de pépites illimitées à offrir"
+          leader:
+            zero: "Vous n'avez plus de pépites à offrir aujourd'hui"
+            one: "Il vous reste 1 pépite à offrir aujourd'hui"
+            other: "Il vous reste %{count} pépites à offrir aujourd'hui"
+          earned:
+            zero: "Vous n'avez pas de pépite à offrir pour le moment"
+            one: "Vous avez 1 pépite à offrir"
+            other: "Vous avez %{count} pépites à offrir"
+        explainer:
+          earned: "Chaque fois que quelqu'un choisit l'un de vos articles ou commentaires comme pépite, vous recevez une pépite à transmettre. Les pépites sont rares : gardez les vôtres pour un article ou un commentaire qui vous a appris quelque chose, a lancé une belle discussion ou a illuminé votre journée. Pour en offrir une, sélectionnez l'icône de pépite."
+          leader: "En tant que leader de la communauté, votre quota de pépites est renouvelé régulièrement. Gardez vos pépites pour les articles et commentaires qui apprennent quelque chose, lancent une belle discussion ou illuminent la journée de quelqu'un."
+        give_cta: "Trouver une pépite à offrir"
+        curation_cta: "Ouvrir le tableau de curation"
+        sections:
+          label: "Pépites"
+          received: "Reçues"
+          given: "Offertes"
+          received_empty: "Aucun de vos articles ou commentaires n'a encore été choisi comme pépite."
+          given_empty: "Vous n'avez encore offert aucune pépite."
       meta:
-        title: Dashboard - %{site}
+        title: Tableau de bord - %{site}
       heading: Tableau de bord
       actions:
         mobile:
           posts: Publications (%{num})
-          followers: Suiveurs (%{num})
-          following_tags: Following tags (%{num})
-          following_users: Following users (%{num})
-          following_orgs: Following organizations (%{num})
-          following_pods: Following podcasts (%{num})
-          hidden_tags: Hidden tags (%{num})
+          followers: Abonnés (%{num})
+          following_tags: Tags suivis (%{num})
+          following_users: Utilisateurs suivis (%{num})
+          following_orgs: Organisations suivies (%{num})
+          following_pods: Podcasts suivis (%{num})
+          hidden_tags: Tags masqués (%{num})
+          agent_sessions: Sessions d'agent (%{num})
+          embed_pages: Pages intégrées (%{num})
           feed_imports: Importations de flux RSS
+        agent_sessions: Sessions d'agent
+        embed_pages: Pages intégrées
         posts: Publications
         series: Séries
-        followers: Suiveurs
-        following_tags: Following tags
-        following_users: Following users
-        following_orgs: Following organizations
-        following_pods: Following podcasts
-        hidden_tags: Hidden tags
+        followers: Abonnés
+        following_tags: Tags suivis
+        following_users: Utilisateurs suivis
+        following_orgs: Organisations suivies
+        following_pods: Podcasts suivis
+        gems: "Pépites"
+        hidden_tags: Tags masqués
         listings: Annonces
         analytics: Analytique
         org_analytics: Analytique d'organisation
         feed_imports: Importations de flux RSS
-        for_org: Analytics for %{org}
+        for_org: Statistiques de %{org}
         upload: Charger une vidéo
+      embed_pages:
+        copied: "Copié"
+        copy_error: "Copiez le code sélectionné manuellement."
+        heading: Pages intégrées
+        section_heading: Pages HTML intégrées isolées (sandbox)
+        section_description: "Créez des widgets HTML autonomes et des démos interactives affichés uniquement dans des iframes isolées sans cookies via {% embed %} ou {% page %}."
+        new_button: Nouvelle page intégrée
+        new_heading: Nouvelle page HTML intégrée
+        edit_heading: Modifier la page HTML intégrée
+        slug_help: "Lettres minuscules, chiffres et tirets uniquement. Intégrez-la dans vos articles avec {% embed <url> %} ou ajustez la hauteur avec {% embed <url> 450 %}."
+        empty: "Vous n'avez pas encore créé de page HTML intégrée."
+        confirm_delete: "Voulez-vous vraiment supprimer cette page intégrée ? Les articles qui l'intègrent ne l'afficheront plus."
+        created: Page intégrée créée.
+        updated: Page intégrée mise à jour.
+        deleted: Page intégrée supprimée.
       analytics:
+        load_error: "Impossible de charger les statistiques pour cette période."
+        this_week: "cette semaine"
+        this_month: "ce mois-ci"
+        bookmarks_note: "Le total exclut les favoris."
         meta:
-          title: Analytics
-        heading: Analytics Dashboard for %{name}
+          title: Statistiques
+        heading: Statistiques de %{name}
         audience_heading: Votre audience
-        back: "Back to Main Dashboard"
-        your: Your Dashboard
+        back: "Retour au tableau de bord"
+        your: Votre tableau de bord
         organizations_menu: Organisations
-        org: "%{org} Analytics Dashboard"
+        org: "Statistiques de %{org}"
         readers: Lecteurs
         comments: Commentaires
         reactions: Réactions
         heatmap:
+          inspect_date: "Voir l’activité à une date précise"
           title: Votre activité quotidienne
           subtitle: "%{count} contributions au cours de l'année écoulée"
           subtitle_year: "%{count} contributions en %{year}"
@@ -65,125 +133,141 @@ fr:
             longest_streak: Plus longue série
             best_day: Meilleur jour
       article:
+        archive_error: "Impossible de modifier cette publication. Veuillez réessayer."
+        coauthors_error: "Impossible de charger les coauteurs."
+        add_coauthors: "Ajouter jusqu’à 4 personnes"
         heading:
           text_html: "%{archived}%{title}"
-          archived: "[Archived] "
-        archived: Archived
-        published: 'Published:'
-        published_html: 'Published: %{date}'
-        edited: 'Edited:'
-        edited_html: 'Edited: %{date}'
-        series: 'Series:'
-        series_html: "<strong>Series:</strong> %{series}"
-        draft: Draft
-        scheduled: Scheduled
-        scheduled_at: 'Scheduled:'
+          archived: "[Archivé] "
+        archived: Archivé
+        published: 'Publié le'
+        published_html: 'Publié le %{date}'
+        edited: 'Modifié le'
+        edited_html: 'Modifié le %{date}'
+        series: 'Série'
+        series_html: "<strong>Série</strong> %{series}"
+        draft: Brouillon
+        scheduled: Planifié
+        scheduled_at: 'Prévu le'
+        language: Langue
         reactions:
-          title: Reactions
-          icon: Reactions
+          title: Réactions
+          icon: Réactions
           text_html:
-            one: "%{num} reaction"
-            other: "%{num} reactions"
+            one: "%{num} réaction"
+            other: "%{num} réactions"
         comments:
-          title: Comments
-          icon: Comments
+          title: Commentaires
+          icon: Commentaires
           text_html:
-            one: "%{num} comment"
-            other: "%{num} comments"
+            one: "%{num} commentaire"
+            other: "%{num} commentaires"
         views:
-          title: Views
-          icon: Views
+          title: Vues
+          icon: Vues
           lt_25: "< 25"
           text_html:
-            one: "%{scale} view"
-            other: "%{scale} views"
-          u_25: under 25
+            one: "%{scale} vue"
+            other: "%{scale} vues"
+          u_25: moins de 25
         subscriptions:
-          title: Subscriptions
-          icon: Data
-          number: Subscriptions (%{num})
-        delete: Delete
-        unpin: Unpin
+          title: Abonnements
+          icon: Données
+          number: Abonnements (%{num})
+        delete: Supprimer
+        unpin: Détacher
         pin:
-          title: Pin to profile
-          button: Pin to profile
-          text: Pin
+          title: Épingler au profil
+          button: Épingler au profil
+          text: Épingler
         manage:
-          aria_label: 'Manage post: %{title}'
-          text: Manage
-        lock: Lock discussion
-        unlock: Unlock discussion
+          aria_label: 'Gérer la publication « %{title} »'
+          text: Gérer
+        lock: Verrouiller la discussion
+        unlock: Déverrouiller la discussion
         edit:
-          aria_label: 'Edit post: %{title}'
-          text: Edit
+          aria_label: 'Modifier la publication « %{title} »'
+          text: Modifier
         more:
-          title: 'More options for post: %{title}'
-          icon: More...
-        stats: Stats
-        archive: Archive post
-        unarchive: Unarchive post
-        author: Author
-        co_authors: Co-authors
-        series_author_change_warning: No author changes allowed for series posts.
-        icon: Details
-        author_is: 'AUTHOR: '
-        save: Save
-        submit: Submit author change
+          title: 'Plus d’options pour « %{title} »'
+          icon: Plus…
+        stats: Statistiques
+        archive: Archiver la publication
+        unarchive: Désarchiver la publication
+        author: Auteur
+        co_authors: Coauteurs
+        series_author_change_warning: Impossible de modifier l’auteur d’une publication faisant partie d’une série.
+        icon: Détails
+        author_is: 'AUTEUR '
+        save: Enregistrer
+        submit: Changer d’auteur
       followers:
-        heading: Tableau de bord » Suiveurs
+        heading: Tableau de bord » Abonnés
         empty: Vous n'avez pas encore d'abonnés...
       following_orgs:
-        heading: Dashboard » Following organizations
-        empty: You don't follow any organizations yet...
+        heading: Tableau de bord » Organisations suivies
+        empty: Vous ne suivez encore aucune organisation.
       following_pods:
-        heading: Dashboard » Following podcasts
-        empty: You don't follow any podcasts yet...
+        heading: Tableau de bord » Podcasts suivis
+        empty: Vous ne suivez encore aucun podcast.
       following_tags:
-        heading: Dashboard » Following tags
-        empty_html: "<span>Follow tags to personalize your feed. You can explore popular tags <a href=%{link}>here</a></span>."
+        heading: Tableau de bord » Tags suivis
+        empty_html: "<span>Suivez des tags pour personnaliser votre fil. Découvrez les <a href=%{link}>tags populaires</a></span>."
       following_users:
         heading: Tableau de bord » Utilisateurs suivis
         empty: Vous ne suivez aucun utilisateur...
       hidden_tags:
-        heading: Dashboard » Hidden tags
-        empty_html: "<span>You don't have any hidden tags...</span>"
+        heading: Tableau de bord » Tags masqués
+        empty_html: "<span>Vous n’avez aucun tag masqué.</span>"
       tags:
-        following_button: Following
+        following_button: Suivi
         options:
           icon: Options
-          hide: Hide tag
-        unhide_button: Unhide
+          hide: Masquer le tag
+        unhide_button: Afficher
       listings:
         meta:
-          title: Listings Dashboard
+          title: Tableau de bord des annonces
       posts:
+        account: "Auteur des publications"
+        search: "Par titre"
+        clear_search: "Effacer la recherche"
+        no_results: "Aucune publication ne correspond à « %{query} »."
+        archive_heading: "Publications archivées"
+        status_heading: "Publications rapides"
+        empty_archive: "Aucune publication archivée ici."
         heading: Publications
-        archived: Show archived
-        hide_archived: Hide archived
-        statuses: Show quickie posts
-        full: Show full posts
+        archived: Afficher les archives
+        hide_archived: Masquer les archives
+        statuses: Publications rapides
+        full: Publications complètes
         option:
-          creation-desc: Recently Created
-          published-desc: Recently Published
-          views-desc: Most Views
-          reactions-desc: Most Reactions
-          comments-desc: Most Comments
-          aria_label: Sort By
+          creation-desc: Création récente
+          published-desc: Publication récente
+          views-desc: Les plus vues
+          reactions-desc: Le plus de réactions
+          comments-desc: Les plus commentées
+          aria_label: Trier par
         org: "%{name} (%{num})"
-        personal: Personal
+        personal: Personnel
         empty:
           desc: C'est ici que vous pouvez gérer vos messages, mais vous n'avez encore rien écrit.
           new: Écrivez votre premier message maintenant
           status_desc: Vous n'avez pas encore de messages rapides ici...
       subscriptions:
+        subscriber: "Abonné"
+        email: "E-mail"
+        date: "Inscription"
         meta:
-          title: Subscriptions %{title}
-        heading: Subscriptions
+          title: Abonnements %{title}
+        heading: Abonnements
         subhead:
           text_html: "%{for} %{source}"
-          for: for
-        empty: You don't have any subscribers for this %{kind} yet...
+          for: pour
+        empty: Aucun abonnement à ce contenu (%{kind}) pour le moment.
       feed_imports:
+        view_post: "Voir"
+        edit_draft: "Modifier le brouillon"
         heading: Tableau de bord » Importations de flux RSS
         empty: Ajoutez une source de flux RSS ci-dessous pour commencer à importer des articles comme brouillons.
         no_history: Pas encore d'historique d'importation. Votre flux sera vérifié automatiquement.
@@ -284,8 +368,9 @@ fr:
           placeholder: Collez le XML RSS/Atom ici...
           submit: Importer depuis le XML
       summary:
-        reactions: Total post reactions
-        views: Total post views
+        reactions: Total des réactions
+        views: Total des vues
+        comments: Total des commentaires
         listings: Listings created
         credits: Credits available
         lt_500: "< 500"

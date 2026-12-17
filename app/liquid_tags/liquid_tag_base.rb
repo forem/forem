@@ -58,7 +58,7 @@ class LiquidTagBase < Liquid::Tag
 
   def pattern_match_for(input, regex_options)
     regex_options
-      .filter_map { |regex| input.match(regex) }
+      .filter_map { |regex| input.to_s.match(regex) }
       .first
   end
 

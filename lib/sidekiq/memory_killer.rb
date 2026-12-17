@@ -9,15 +9,18 @@ module Sidekiq
     @mutex = Mutex.new
     @terminating = false
     @last_checked_at = 0.0
+    # Job class per worker thread, so the kill log can name what was running.
+    @in_flight = Concurrent::Map.new
 
     class << self
       attr_accessor :terminating, :last_checked_at
-      attr_reader :mutex
+      attr_reader :mutex, :in_flight
 
       def reset_state!
         @mutex.synchronize do
           @terminating = false
           @last_checked_at = 0.0
+          @in_flight.clear
         end
       end
     end
@@ -33,10 +36,12 @@ module Sidekiq
       @terminating = false
     end
 
-    def call(_worker, _job, _queue)
+    def call(_worker, job, _queue)
+      self.class.in_flight[Thread.current] = job["wrapped"] || job["class"]
       yield
     ensure
       check_and_kill! if @enabled && !terminating?
+      self.class.in_flight.delete(Thread.current)
     end
 
     private
@@ -80,8 +85,10 @@ module Sidekiq
       return unless should_signal
 
       rss_mb = (rss_kb / 1024.0).round(2)
-      ::Rails.logger.warn(
+      # Logged at error level so it reaches log drains that only keep errors.
+      ::Rails.logger.error(
         "SidekiqMemoryKiller: Memory usage #{rss_mb}MB (RSS + Swap) exceeds max #{@max_rss_mb}MB. " \
+        "Jobs in progress: #{self.class.in_flight.values.sort.join(', ')}. " \
         "Sending SIGTERM to PID #{::Process.pid}.",
       )
       # Send SIGTERM to the current process to gracefully shut down Sidekiq.

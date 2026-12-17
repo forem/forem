@@ -16,7 +16,7 @@ module Emails
       return if ForemInstance.customerio_email_cutover?
 
       email = Email.find_by(id: email_id)
-      return unless email
+      return unless email&.targetable_audience?
 
       batch_timeout_ms = ENV.fetch("EMAIL_BATCH_STATEMENT_TIMEOUT", 60_000).to_i
 

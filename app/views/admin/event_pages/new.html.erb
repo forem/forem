@@ -1,0 +1,8 @@
+<% page_heading = t("views.organization_settings.pages.new_page") %>
+<% content_for :h1, "#{@event.title} — #{page_heading}" %>
+
+<div class="admin-events-page">
+  <%= render "admin/events/header", title: page_heading, subtitle: @event.title,
+                                    back_path: admin_event_pages_path(@event), back_label: t("views.organization_settings.pages.back_to_pages") %>
+  <%= render "form", url: admin_event_pages_path(@event), method: :post, is_new: true %>
+</div>

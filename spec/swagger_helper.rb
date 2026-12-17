@@ -333,6 +333,8 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               body_markdown: { type: :string, description: "The text (in markdown) of the ad (required)",
                                nullable: true },
               body_json: { type: :string, description: "For JSON pages, the JSON body", nullable: true },
+              body_html: { type: :string, nullable: true,
+                           description: "Raw HTML. For embed_html organization pages, the sandboxed HTML document" },
               is_top_level_path: { type: :boolean,
                                    description: "If true, the page is available at '/{slug}' instead of '/page/{slug}', use with caution" },
               social_image: { type: :object, nullable: true },
@@ -340,9 +342,17 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                 type: :integer, format: :int64, nullable: true,
                 description: "The ID of the organization the page belongs to, if any"
               },
+              event_id: {
+                type: :integer, format: :int64, nullable: true,
+                description: "The ID of the event the page belongs to, if any"
+              },
               position: {
                 type: :integer, format: :int32,
                 description: "Display order position for organization pages"
+              },
+              show_in_navigation: {
+                type: :boolean, default: true,
+                description: "Whether the page appears in organization tabs. Defaults to true. Only non-Showcase organization pages can set false. Hidden pages remain public at their URL and through the API."
               },
               template: {
                 type: :string, enum: Page::TEMPLATE_OPTIONS, default: "contained",
@@ -509,7 +519,7 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                                      nullable: true,
                                      description: "Articles this ad should *not* appear on (blank means no articles are disallowed, and this ad can appear next to any/all articles). Comma-separated list of integer Article IDs" }, # rubocop:disable Layout/LineLength
               audience_segment_id: { type: :integer,
-                                     description: "Specifies a specific audience segment who will see this billboard" },
+                                     description: "ID of an existing segment available for targeting. Draft segments are not accepted." },
               audience_segment_type: { type: :string,
                                        enum: AudienceSegment.type_ofs.keys,
                                        description: "Specifies a group of users who will see this billboard (must match audience_segment_id if both provided)" },
@@ -518,6 +528,10 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                                      description: "Locations to show this billboard in (blank means it will be shown in all locations). Specified as a comma-separated list or array of ISO 3166-2 country and optionally region codes)" },
               display_to: { type: :string, enum: Billboard.display_tos.keys, default: "all",
                             description: "Potentially limits visitors to whom the ad is visible" },
+              render_mode: { type: :string, enum: Billboard.render_modes.keys, default: "forem_markdown",
+                             description: "Controls whether body_markdown is rendered as Forem Markdown or raw HTML" },
+              isolate_content: { type: :boolean, default: false,
+                                 description: "When true for raw billboards, wraps content in an open Shadow DOM and scoped JS sandbox" },
               type_of: { type: :string, enum: Billboard.type_ofs.keys, default: "in_house",
                          description: <<~DESCRIBE
                            Types of the billboards:
@@ -529,12 +543,37 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
             },
             required: %w[name body_markdown placement_area]
           },
+          BillboardCampaign: {
+            description: "Groups billboards that share delivery caps, an end date, and ideal daily impression pacing",
+            type: :object,
+            properties: {
+              id: { type: :integer, description: "The ID of the BillboardCampaign" },
+              name: { type: :string, description: "The campaign name (required)" },
+              organization_id: { type: :integer, nullable: true,
+                                 description: "Optional organization that owns the campaign" },
+              expires_at: { type: :string, format: :"date-time", nullable: true,
+                            description: "Timestamp when the campaign expires and its billboards are taken down" },
+              max_impressions_count: { type: :integer,
+                                       description: "Total impression cap across the campaign's billboards (0 means no cap)" },
+              max_clicks_count: { type: :integer,
+                                  description: "Total click cap across the campaign's billboards (0 means no cap)" },
+              ideal_daily_impressions: { type: :integer,
+                                         description: "Target daily impressions for automated 10-minute titration (0 disables pacing)" },
+              delivery_throttle_rate: { type: :number,
+                                        description: "Current automated pass-through delivery rate (0.0 to 1.0) managed by the titration worker" },
+              created_at: { type: :string, format: :"date-time" },
+              updated_at: { type: :string, format: :"date-time" }
+            },
+            required: %w[name]
+          },
           Segment: {
             description: "A manually managed audience segment",
             type: "object",
             properties: {
               id: { type: :integer, description: "The ID of the segment" },
               type_of: { type: :string, enum: ["manual"], default: "manual", description: "Marks the segment as manually managed (other types are internal)" },
+              name: { type: :string, nullable: true },
+              review_state: { type: :string, enum: %w[legacy draft approved], description: "Drafts cannot be used for targeting. Approved segments are read-only." },
               user_count: { type: :integer, description: "The current number of users in the segment" }
             }
           },
@@ -633,6 +672,7 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               slug: { type: :string },
               survey_type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category" },
               active: { type: :boolean, nullable: true, description: "Whether the survey is currently active" },
+              draft: { type: :boolean, description: "Whether this is a private, never-launched draft" },
               display_title: { type: :boolean, description: "Whether to show the title to respondents" },
               allow_resubmission: { type: :boolean, description: "Whether users can submit multiple times" },
               daily_email_distributions: { type: :integer, format: :int32, description: "Daily email distributions count" },
@@ -642,7 +682,7 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               created_at: { type: :string, format: "date-time" },
               updated_at: { type: :string, format: "date-time" }
             },
-            required: %w[type_of id title slug survey_type_of display_title allow_resubmission created_at updated_at]
+            required: %w[type_of id title slug survey_type_of draft display_title allow_resubmission created_at updated_at]
           },
           SurveyWithPolls: {
             description: "Representation of a survey including its polls and poll options",
@@ -671,7 +711,11 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   title: { type: :string, description: "Title of the survey" },
                   survey_type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category" },
                   type_of: { type: :string, enum: Survey.type_ofs.keys, description: "Survey category (alias of survey_type_of)" },
-                  active: { type: :boolean, description: "Whether the survey is active" },
+                  active: { type: :boolean, description: "Whether the survey is active. Updating a draft to active launches it." },
+                  draft: {
+                    type: :boolean,
+                    description: "Create only. Requires survey drafts to be enabled. Keeps the new survey private and inactive."
+                  },
                   display_title: { type: :boolean, description: "Whether to show the title to respondents" },
                   allow_resubmission: { type: :boolean, description: "Whether users can submit multiple times" },
                   daily_email_distributions: { type: :integer, format: :int32, description: "Daily email distributions count" },
@@ -897,6 +941,115 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
             },
             required: %w[id domain root name description logo_image_url cover_image_url]
           },
+          EventSummary: {
+            description: "Compact event summary with hierarchy membership metadata",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              membership_id: { type: :integer, format: :int64 },
+              title: { type: :string },
+              event_name_slug: { type: :string },
+              event_variation_slug: { type: :string },
+              path: { type: :string },
+              description: { type: :string, nullable: true },
+              type_of: { type: :string, enum: %w[live_stream takeover other challenge meetup conference] },
+              start_time: { type: :string, format: "date-time" },
+              end_time: { type: :string, format: "date-time" },
+              published: { type: :boolean },
+              primary_stream_url: { type: :string, nullable: true },
+              bg_color_hex: { type: :string, nullable: true },
+              cover_image_url: { type: :string, nullable: true },
+              banner_image_url: { type: :string, nullable: true },
+              status: { type: :string, enum: %w[live upcoming ended] },
+              position: { type: :integer },
+              role: { type: :string, nullable: true },
+              featured: { type: :boolean }
+            },
+            required: %w[id title event_name_slug event_variation_slug path type_of start_time end_time published status]
+          },
+          EventScheduleSummary: {
+            description: "Live and upcoming sub-event schedule summary for a parent event",
+            type: :object,
+            properties: {
+              hero_state: { type: :string, enum: %w[live upcoming past empty] },
+              hero_sub_event: { "$ref": "#/components/schemas/EventSummary", nullable: true },
+              live_count: { type: :integer },
+              upcoming_count: { type: :integer },
+              past_count: { type: :integer },
+              total_count: { type: :integer }
+            },
+            required: %w[hero_state live_count upcoming_count past_count total_count]
+          },
+          EventMembership: {
+            description: "Many-to-many parent/child relationship between two events",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              parent_event_id: { type: :integer, format: :int64 },
+              child_event_id: { type: :integer, format: :int64 },
+              position: { type: :integer },
+              role: { type: :string, nullable: true },
+              featured: { type: :boolean },
+              created_at: { type: :string, format: "date-time" },
+              updated_at: { type: :string, format: "date-time" },
+              child_event: {
+                type: :object,
+                nullable: true,
+                properties: {
+                  id: { type: :integer, format: :int64 },
+                  title: { type: :string },
+                  event_name_slug: { type: :string },
+                  event_variation_slug: { type: :string },
+                  path: { type: :string },
+                  description: { type: :string, nullable: true },
+                  type_of: { type: :string, enum: %w[live_stream takeover other challenge meetup conference] },
+                  start_time: { type: :string, format: "date-time" },
+                  end_time: { type: :string, format: "date-time" },
+                  published: { type: :boolean },
+                  primary_stream_url: { type: :string, nullable: true },
+                  bg_color_hex: { type: :string, nullable: true },
+                  cover_image_url: { type: :string, nullable: true },
+                  banner_image_url: { type: :string, nullable: true },
+                  status: { type: :string, enum: %w[live upcoming ended] }
+                }
+              }
+            },
+            required: %w[id parent_event_id child_event_id position featured created_at updated_at]
+          },
+          EventMembershipInput: {
+            description: "Parameters to attach or update a sub-event membership",
+            type: :object,
+            properties: {
+              event_membership: {
+                type: :object,
+                properties: {
+                  child_event_id: { type: :integer, format: :int64 },
+                  position: {
+                    type: :integer,
+                    description: "Ordering index within the parent event. On POST, omitting position appends after existing sub-events; on PATCH, omitting position preserves the existing order."
+                  },
+                  role: { type: :string, nullable: true, maxLength: 64 },
+                  featured: { type: :boolean, default: false }
+                }
+              }
+            },
+            required: %w[event_membership]
+          },
+          EventMembershipsResponse: {
+            description: "Full hierarchy and categorized sub-event schedule for an event",
+            type: :object,
+            properties: {
+              event_id: { type: :integer, format: :int64 },
+              hero_state: { type: :string, enum: %w[live upcoming past empty] },
+              hero_sub_event: { "$ref": "#/components/schemas/EventSummary", nullable: true },
+              live_sub_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
+              upcoming_sub_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
+              past_sub_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
+              sub_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
+              parent_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } }
+            },
+            required: %w[event_id hero_state live_sub_events upcoming_sub_events past_sub_events sub_events parent_events]
+          },
           Event: {
             description: "Representation of an event",
             type: :object,
@@ -906,21 +1059,42 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               event_name_slug: { type: :string },
               event_variation_slug: { type: :string },
               description: { type: :string, nullable: true },
+              body_markdown: {
+                type: :string,
+                nullable: true,
+                description: "Markdown page body; included on single-event responses for Event administrators."
+              },
               full_details: { type: :string, nullable: true, description: "Full text dump of all event details, intended for agent and API consumption." },
-              type_of: { type: :string, enum: %w[live_stream takeover other challenge] },
+              type_of: { type: :string, enum: %w[live_stream takeover other challenge meetup conference] },
               start_time: { type: :string, format: "date-time" },
               end_time: { type: :string, format: "date-time" },
               published: { type: :boolean },
+              elevated: { type: :boolean },
+              priority_elevation: { type: :boolean },
+              allow_articles: { type: :boolean },
               primary_stream_url: { type: :string, nullable: true },
               bg_color_hex: { type: :string, nullable: true },
+              banner_image_url: { type: :string, nullable: true, description: "Wide page banner image URL (1600x320, 5:1)." },
+              social_image_url: { type: :string, nullable: true, description: "Social sharing (og:image) and event card image URL (1200x630, 1.91:1)." },
               broadcast_config: { type: :string, enum: %w[no_broadcast tagged_broadcast global_broadcast] },
+              manual_broadcast_end: { type: :boolean },
               broadcast_ended_at: { type: :string, format: "date-time", nullable: true },
               user_id: { type: :integer, format: :int64, nullable: true },
               organization_id: { type: :integer, format: :int64, nullable: true },
               page_id: { type: :integer, format: :int64, nullable: true },
+              delegate_to_page: { type: :boolean },
               data: { type: :object, nullable: true },
               tags_array: { type: :array, items: { type: :string } },
               cached_tag_list: { type: :string, nullable: true },
+              parent_event_ids: { type: :array, items: { type: :integer, format: :int64 } },
+              sub_event_ids: { type: :array, items: { type: :integer, format: :int64 } },
+              parent_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
+              sub_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
+              schedule: { "$ref": "#/components/schemas/EventScheduleSummary" },
+              pages_count: { type: :integer },
+              billboards_count: { type: :integer },
+              tagged_articles_count: { type: :integer },
+              signups_count: { type: :integer },
               created_at: { type: :string, format: "date-time" },
               updated_at: { type: :string, format: "date-time" }
             },
@@ -937,20 +1111,202 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   event_name_slug: { type: :string },
                   event_variation_slug: { type: :string },
                   description: { type: :string, nullable: true },
+                  body_markdown: { type: :string, nullable: true },
                   full_details: { type: :string, nullable: true, description: "Full text dump of all event details." },
                   primary_stream_url: { type: :string, nullable: true },
                   published: { type: :boolean, default: false },
+                  elevated: { type: :boolean, default: false },
+                  priority_elevation: {
+                    type: :boolean,
+                    default: false,
+                    description: "Prioritize this event first (chronologically) in the elevated homepage sidebar section. Setting this to true also marks the event as elevated."
+                  },
+                  allow_articles: { type: :boolean, default: false },
+                  broadcast_config: { type: :string, enum: %w[no_broadcast tagged_broadcast global_broadcast] },
+                  manual_broadcast_end: { type: :boolean, default: false },
+                  page_id: { type: :integer, format: :int64, nullable: true },
+                  delegate_to_page: { type: :boolean, default: false },
+                  bg_color_hex: { type: :string, nullable: true },
                   start_time: { type: :string, format: "date-time" },
                   end_time: { type: :string, format: "date-time" },
-                  type_of: { type: :string, enum: %w[live_stream takeover other challenge] },
+                  type_of: { type: :string, enum: %w[live_stream takeover other challenge meetup conference] },
                   organization_id: { type: :integer, nullable: true },
+                  cover_image: {
+                    type: :string,
+                    format: :binary,
+                    nullable: true,
+                    description: "Social sharing (og:image) and event card image upload (1200x630, 1.91:1; multipart/form-data)."
+                  },
+                  remove_cover_image: { type: :boolean },
+                  banner_image: {
+                    type: :string,
+                    format: :binary,
+                    nullable: true,
+                    description: "Wide page banner image upload (1600x320, 5:1; multipart/form-data)."
+                  },
+                  remove_banner_image: { type: :boolean },
                   tag_list: { type: :string, nullable: true },
+                  parent_event_ids: { type: :array, items: { type: :integer, format: :int64 } },
+                  sub_event_ids: { type: :array, items: { type: :integer, format: :int64 } },
+                  sub_event_memberships: {
+                    type: :array,
+                    items: {
+                      type: :object,
+                      properties: {
+                        child_event_id: { type: :integer, format: :int64 },
+                        position: { type: :integer },
+                        role: { type: :string, nullable: true },
+                        featured: { type: :boolean }
+                      },
+                      required: %w[child_event_id]
+                    }
+                  },
                   data: { type: :object, nullable: true }
                 },
                 required: %w[title event_name_slug event_variation_slug start_time end_time]
               }
             },
             required: %w[event]
+          },
+          EventSignupUser: {
+            description: "Public profile summary for a user who signed up for an event",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              name: { type: :string, nullable: true },
+              username: { type: :string },
+              profile_image: { type: :string, nullable: true }
+            },
+            required: %w[id username]
+          },
+          EventSignup: {
+            description: "An individual event signup record",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              user_id: { type: :integer, format: :int64 },
+              created_at: { type: :string, format: "date-time" },
+              notified_1_day_before: { type: :boolean },
+              notified_1_hour_before: { type: :boolean },
+              user: { "$ref": "#/components/schemas/EventSignupUser", nullable: true }
+            },
+            required: %w[id user_id created_at notified_1_day_before notified_1_hour_before]
+          },
+          EventSignupsResponse: {
+            description: "Paginated list of event signups",
+            type: :object,
+            properties: {
+              event_id: { type: :integer, format: :int64 },
+              total_count: { type: :integer },
+              page: { type: :integer },
+              per_page: { type: :integer },
+              signups: { type: :array, items: { "$ref": "#/components/schemas/EventSignup" } }
+            },
+            required: %w[event_id total_count page per_page signups]
+          },
+          EventBillboard: {
+            description: "Broadcast billboard generated for an event",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              event_id: { type: :integer, format: :int64 },
+              name: { type: :string },
+              placement_area: { type: :string },
+              approved: { type: :boolean },
+              published: { type: :boolean },
+              render_mode: { type: :string },
+              isolate_content: { type: :boolean },
+              template: { type: :string, nullable: true },
+              special_behavior: { type: :string, nullable: true },
+              processed_html: { type: :string, nullable: true },
+              created_at: { type: :string, format: "date-time" },
+              updated_at: { type: :string, format: "date-time" }
+            },
+            required: %w[id event_id name placement_area approved published created_at updated_at]
+          },
+          EventPage: {
+            description: "Custom markdown, showcase (readme), or sandboxed embed_html page owned by an event",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              title: { type: :string },
+              slug: { type: :string },
+              slug_suffix: { type: :string },
+              path: { type: :string },
+              description: { type: :string },
+              body_markdown: { type: :string, nullable: true },
+              body_html: { type: :string, nullable: true },
+              processed_html: { type: :string, nullable: true },
+              template: { type: :string, enum: Page::TEMPLATE_OPTIONS },
+              event_id: { type: :integer, format: :int64 },
+              position: { type: :integer },
+              show_in_navigation: { type: :boolean },
+              is_showcase: { type: :boolean },
+              is_embed: { type: :boolean },
+              embed_url: { type: :string, nullable: true }
+            },
+            required: %w[id title slug slug_suffix path description template event_id position show_in_navigation is_showcase is_embed]
+          },
+          EventPageInput: {
+            description: "Parameters to create or update an event page",
+            type: :object,
+            properties: {
+              page: {
+                type: :object,
+                properties: {
+                  title: { type: :string },
+                  slug_suffix: { type: :string },
+                  description: { type: :string },
+                  body_markdown: { type: :string },
+                  body_html: { type: :string },
+                  show_in_navigation: { type: :boolean },
+                  position: { type: :integer },
+                  template: { type: :string, enum: %w[full_within_layout embed_html] }
+                }
+              }
+            }
+          },
+          ArticleNotice: {
+            type: :object,
+            properties: {
+              type_of: { type: :string, enum: ["article_notice"] },
+              id: { type: :integer, format: :int64 },
+              article_id: { type: :integer, format: :int64 },
+              owner_type: { type: :string, enum: %w[site organization user] },
+              owner_id: { type: :integer, format: :int64, nullable: true },
+              owner_name: { type: :string },
+              placement: { type: :string, enum: %w[body discussion] },
+              body_markdown: { type: :string, maxLength: 300 },
+              processed_html: { type: :string },
+              created_at: { type: :string, format: "date-time" },
+              updated_at: { type: :string, format: "date-time" }
+            },
+            required: %w[
+              type_of id article_id owner_type owner_id owner_name
+              placement body_markdown processed_html created_at updated_at
+            ]
+          },
+          ArticleNoticeInput: {
+            type: :object,
+            properties: {
+              article_notice: {
+                type: :object,
+                properties: {
+                  body_markdown: {
+                    type: :string,
+                    maxLength: 300,
+                    description: "Notice content in Markdown (up to 300 characters; links, emphasis, inline code, and lists allowed; images and embeds are forbidden)."
+                  },
+                  placement: {
+                    type: :string,
+                    enum: %w[body discussion],
+                    description: "Where the notice renders: 'body' (before post body) or 'discussion' (above comment box)."
+                  }
+                },
+                required: %w[body_markdown placement]
+              }
+            },
+            required: %w[article_notice]
           }
         }
       }

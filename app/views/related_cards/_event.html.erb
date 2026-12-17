@@ -1,0 +1,5 @@
+<% cache card.cache_key, expires_in: Events::RelatedCard::CACHE_EXPIRY do %>
+  <%= render layout: "related_cards/frame", locals: { label: card.label, promoted: false } do %>
+    <%= render "events/related_card", event: card.event %>
+  <% end %>
+<% end %>

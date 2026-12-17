@@ -48,7 +48,7 @@ class JsFiddleTag < LiquidTagBase
   end
 
   def valid_link?(link)
-    link_no_space = link.delete(" ")
+    link_no_space = link.to_s.delete(" ")
     (link_no_space =~ REGISTRY_REGEXP)&.zero?
   end
 end

@@ -26,18 +26,18 @@
             <% if org_membership.user == @user && org_membership.type_of_user == "admin" %>
             <!-- TODO: ? -->
             <% elsif org_membership.user != @user && org_membership.type_of_user == "admin" %>
-              <%= form_tag "/users/remove_org_admin", onsubmit: "return confirm('#{t('views.settings.org.admin.revoke.confirm', user: org_membership.user.name)}');" do %>
+              <%= form_tag "/users/remove_org_admin", onsubmit: "return confirm('#{j t('views.settings.org.admin.revoke.confirm', user: org_membership.user.name)}');" do %>
                 <%= hidden_field_tag "user_id", org_membership.user_id %>
                 <%= hidden_field_tag "organization_id", @organization.id %>
                 <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.revoke.title") %>" type="submit"><%= t("views.settings.org.admin.revoke.text") %></button>
               <% end %>
             <% else %>
-              <%= form_tag "/users/add_org_admin", onsubmit: "return confirm('#{t('views.settings.org.admin.make.confirm', user: org_membership.user.name)}');" do %>
+              <%= form_tag "/users/add_org_admin", onsubmit: "return confirm('#{j t('views.settings.org.admin.make.confirm', user: org_membership.user.name)}');" do %>
                 <%= hidden_field_tag "user_id", org_membership.user_id %>
                 <%= hidden_field_tag "organization_id", @organization.id %>
                 <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.make.title") %>" type="submit"><%= t("views.settings.org.admin.make.text") %></button>
               <% end %>
-              <%= form_tag "/users/remove_from_org", onsubmit: "return confirm('#{t('views.settings.org.admin.remove.confirm', user: org_membership.user.name)}');" do %>
+              <%= form_tag "/users/remove_from_org", onsubmit: "return confirm('#{j t('views.settings.org.admin.remove.confirm', user: org_membership.user.name)}');" do %>
                 <%= hidden_field_tag "user_id", org_membership.user_id %>
                 <%= hidden_field_tag "organization_id", @organization.id %>
                 <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.remove.title") %>" type="submit"><%= t("views.settings.org.admin.remove.text") %></button>
@@ -59,7 +59,7 @@
             <span class="c-indicator c-indicator--warning"><%= t("views.settings.org.admin.pending") %></span>
           </p>
           <div class="flex">
-            <%= form_tag "/users/remove_from_org", onsubmit: "return confirm('#{t('views.settings.org.admin.remove.confirm', user: org_membership.user.name)}');" do %>
+            <%= form_tag "/users/remove_from_org", onsubmit: "return confirm('#{j t('views.settings.org.admin.remove.confirm', user: org_membership.user.name)}');" do %>
               <%= hidden_field_tag "user_id", org_membership.user_id %>
               <%= hidden_field_tag "organization_id", @organization.id %>
               <button class="crayons-btn crayons-btn--secondary ml-2" title="<%= t("views.settings.org.admin.cancel_invite.title") %>" type="submit"><%= t("views.settings.org.admin.cancel_invite.text") %></button>
@@ -129,7 +129,18 @@
       <div class="crayons-field mb-4">
         <%= label_tag "settings-org-secret", t("views.settings.org.admin.secret_code"), class: "crayons-field__label" %>
         <div class="flex gap-2">
-          <input type="text" class="crayons-textfield ff-monospace ff-s fw-medium" autocomplete="off" id="settings-org-secret" value="<%= @organization.secret %>" readonly aria-label="<%= t("views.settings.org.admin.copy.input.aria_label") %>">
+          <input type="password" class="crayons-textfield ff-monospace ff-s fw-medium" autocomplete="off" id="settings-org-secret" value="<%= @organization.secret %>" readonly aria-label="<%= t("views.settings.org.admin.copy.input.aria_label") %>">
+          <button
+            id="settings-org-secret-visibility-btn"
+            type="button"
+            class="crayons-btn crayons-btn--secondary crayons-btn--icon"
+            aria-label="<%= t("views.settings.org.admin.secret_visibility.show") %>"
+            aria-pressed="false"
+            data-show-label="<%= t("views.settings.org.admin.secret_visibility.show") %>"
+            data-hide-label="<%= t("views.settings.org.admin.secret_visibility.hide") %>">
+            <%= crayons_icon_tag(:eye, class: "js-org-secret-eye", aria_hidden: true, title: t("views.settings.org.admin.secret_visibility.show")) %>
+            <%= crayons_icon_tag("eye-off", class: "hidden js-org-secret-eye-off", aria_hidden: true, title: t("views.settings.org.admin.secret_visibility.hide")) %>
+          </button>
           <button id="settings-org-secret-copy-btn" aria-label="<%= t("views.settings.org.admin.copy.button.aria_label") %>" class="crayons-btn crayons-btn--secondary" type="button">
             <%= crayons_icon_tag(:copy, title: t("views.settings.org.admin.copy.icon"), aria_hidden: true, class: "mr-1") %>
             <span class="hidden s:inline-block"><%= t("views.settings.org.admin.copy.button.text") %></span>
@@ -139,7 +150,7 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <%= form_tag "/organizations/generate_new_secret", onsubmit: "return confirm('#{t('views.settings.org.admin.gen.confirm')}');" do %>
+        <%= form_tag "/organizations/generate_new_secret", onsubmit: "return confirm('#{j t('views.settings.org.admin.gen.confirm')}');" do %>
           <%= hidden_field_tag "organization[id]", @organization.id %>
           <button type="submit" class="crayons-btn crayons-btn--secondary"><%= t("views.settings.org.admin.gen.submit") %></button>
         <% end %>
@@ -262,7 +273,7 @@
         <%= t("views.settings.org.admin.delete.desc_html") %>
       </p>
       <% if @org_organization_memberships.size === 1 && @organization.articles_count.zero? %>
-        <% onsubmit = "return confirm('#{t('views.settings.org.admin.delete.confirm', name: @organization.name)}');" %>
+        <% onsubmit = "return confirm('#{j t('views.settings.org.admin.delete.confirm', name: @organization.name)}');" %>
         <%= form_tag organization_path(@organization.id), method: :delete, onsubmit: onsubmit do %>
           <button class="crayons-btn crayons-btn--danger crayons-btn--icon-left" type="submit">
             <%= t("views.settings.org.admin.delete.submit", name: @organization.name) %>

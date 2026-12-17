@@ -2,7 +2,9 @@ module Admin
   class OrganizationsController < Admin::ApplicationController
     layout "admin"
     PER_PAGE_MAX = 50
-    ORG_FEATURES = %w[org_readme org_lead_forms org_dofollow_links org_verification].freeze
+    INDEX_COLUMNS = %i[id name twitter_username github_username url created_at].freeze
+    ORG_FEATURES = %w[org_readme org_lead_forms org_dofollow_links org_verification
+                      org_related_articles org_article_analytics].freeze
 
     CREDIT_ACTIONS = {
       add: :add_to,
@@ -10,16 +12,21 @@ module Admin
     }.with_indifferent_access.freeze
 
     def index
-      @organizations = Organization.page(params[:page]).per(PER_PAGE_MAX)
+      @organizations = Organization.select(INDEX_COLUMNS).page(params[:page]).per(PER_PAGE_MAX)
       @organizations = if params[:search].present?
                          @organizations.simple_name_match(params[:search].presence)
                        else
-                         @organizations.order("created_at DESC")
+                         @organizations.order(created_at: :desc)
                        end
+      @organizations = @organizations.without_count
     end
 
     def show
       @organization = Organization.find(params[:id])
+      @org_flags = Flipper.new(FeatureFlag.uncached.adapter).tap do |flipper|
+        flipper.memoize = true
+        flipper.preload(ORG_FEATURES.map(&:to_sym))
+      end
     end
 
     def update_org_credits
@@ -214,15 +221,19 @@ module Admin
     end
 
     def destroy
-      organization = Organization.find_by(id: params[:id])
-      Organizations::DeleteWorker.perform_async(organization.id, current_user.id, false)
+      organization = Organization.find(params[:id])
+      authorize(organization, :admin_delete?)
 
-      flash[:settings_notice] =
-        I18n.t("admin.organizations_controller.deletion_scheduled", organization_name: organization.name)
-      redirect_to admin_organization_url(params[:id])
-    rescue StandardError => e
-      flash[:error] = I18n.t("admin.organizations_controller.error", organization_name: organization.name, error: e)
-      redirect_to user_settings_path(:organization, id: organization.id)
+      begin
+        Organizations::DeleteWorker.perform_async(organization.id, current_user.id, false)
+
+        flash[:success] =
+          I18n.t("admin.organizations_controller.deletion_scheduled", organization_name: organization.name)
+        redirect_to admin_organizations_path
+      rescue StandardError => e
+        flash[:error] = I18n.t("admin.organizations_controller.error", organization_name: organization.name, error: e)
+        redirect_to admin_organization_path(organization)
+      end
     end
 
     private
@@ -248,12 +259,24 @@ module Admin
         )
       end
 
+      if result.updated_users.any?
+        Note.create(
+          author_id: current_user.id,
+          noteable_id: org.id,
+          noteable_type: "Organization",
+          reason: "misc_note",
+          content: "Bulk changed #{result.updated_users.size} existing member(s) to #{result.role}: " \
+                   "#{result.updated_users.join(', ')}",
+        )
+      end
+
       Audit::Logger.log(:moderator, current_user, {
                           "action" => params[:action],
                           "controller" => params[:controller],
                           "target_organization_id" => org.id,
                           "role" => result.role,
                           "added_users" => result.added_users,
+                          "updated_users" => result.updated_users,
                           "already_members" => result.already_members,
                           "not_found" => result.not_found,
                           "failed_users" => result.failed_users
@@ -267,7 +290,7 @@ module Admin
       end
 
       messages = bulk_add_result_messages(result)
-      if result.added_users.any?
+      if result.added_users.any? || result.updated_users.any?
         flash[:notice] = messages.join(" ")
       else
         flash[:error] = messages.join(" ")
@@ -279,6 +302,12 @@ module Admin
       if result.added_users.any?
         messages << I18n.t("admin.organizations_controller.bulk_add_users.added",
                            count: result.added_users.size, usernames: result.added_users.join(", "))
+      end
+      if result.updated_users.any?
+        role_label = I18n.t("views.admin.organizations.bulk_add_users.roles.#{result.role}", default: result.role)
+        messages << I18n.t("admin.organizations_controller.bulk_add_users.updated",
+                           count: result.updated_users.size, role: role_label,
+                           usernames: result.updated_users.join(", "))
       end
       if result.already_members.any?
         messages << I18n.t("admin.organizations_controller.bulk_add_users.already_members",

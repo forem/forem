@@ -1,0 +1,36 @@
+pt:
+  views:
+    admin:
+      audience_segments:
+        own_drafts: Meus rascunhos de público
+        no_drafts: Você não tem rascunhos de público.
+        editor_description: Prepare este rascunho para a revisão da equipe. Você pode alterar seus membros até a aprovação. A lista de membros não é exibida aqui.
+        draft_name: Nome do rascunho
+        save_name: Salvar nome
+        membership: Alterar membros
+        batch_help: Insira até %{count} nomes de usuário ou IDs de usuário por vez, separados por vírgulas ou espaços. Use a API para lotes maiores.
+        add_members_label: Membros a adicionar
+        remove_members_label: Membros a remover
+        add_members: Adicionar membros
+        remove_members: Remover membros
+        new_draft: Novo rascunho de público
+        create_draft: Criar rascunho
+        draft_author: "Autor do rascunho: @%{username}"
+        draft_notice: O rascunho só poderá ser usado para direcionar e-mails e outdoors após a aprovação da lista de membros.
+        initial_members: Crie o rascunho e depois adicione os membros em lotes pela API de segmentos.
+        back: Todos os segmentos de público
+        review_description: Recarregue esta página após qualquer alteração de membros pela API para manter o token de aprovação atualizado. Mantenha-a aberta enquanto revisa os membros pela API e aprove somente quando o nome e a lista de membros estiverem prontos para serem bloqueados.
+        approved_description: Este público está aprovado para e-mails e outdoors. O nome e a lista de membros não podem mais ser alterados.
+        read_api: "Consulte uma página de membros por vez com uma chave autorizada da API Forem v1 e o cabeçalho Accept: application/vnd.forem.api-v1+json."
+        prepare: Adicionar ou remover membros pela API
+        write_api: Envie os valores de user_ids em lotes pequenos para o endpoint correspondente. Para excluir um rascunho, remova todos os membros primeiro.
+        approve: Aprovar público
+        edit_name: Editar nome
+        delete_empty: Excluir rascunho vazio
+        compose_email: Escrever e-mail
+        states:
+          draft: Rascunho
+          approved: Aprovado
+        member_count:
+          one: "%{total} membro"
+          other: "%{total} membros"

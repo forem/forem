@@ -16,7 +16,7 @@ RSpec.describe "Api::V1::Docs::Users" do
       { "iss" => "https://issuer.example.test", "aud" => "https://community.example.test", "sub" => "core-1",
         "iat" => Time.current.to_i, "nbf" => Time.current.to_i, "exp" => 30.seconds.from_now.to_i,
         "jti" => SecureRandom.uuid, "https://issuer.example.test/claims/user_id" => user.id.to_s },
-      OpenSSL::PKey::RSA.generate(2048), "RS256", { kid: "k1", typ: "at+jwt" }
+      DelegatedAccessTestKeys.primary_key, "RS256", { kid: "k1", typ: "at+jwt" }
     )
   end
   let(:article) { create(:article, user: banned_user, published: true) }
@@ -631,7 +631,9 @@ RSpec.describe "Api::V1::Docs::Users" do
     path "/api/admin/users/identities/bulk" do
       post "Bulk link identities (Admin)" do
         tags "users", "admin"
-        description "Bulk link OAuth identities across multiple users. Requires Super Admin credentials."
+        description "Bulk link OAuth identities across multiple users (up to 1,000 entries per request). " \
+                    "Entries with a blank, NUL-containing, or > 2,000-byte uid are reported per-entry with " \
+                    "status \"invalid\" without aborting the rest of the batch. Requires Super Admin credentials."
         consumes "application/json"
         produces "application/json"
         parameter name: :bulk_params, in: :body,
@@ -646,7 +648,10 @@ RSpec.describe "Api::V1::Docs::Users" do
                           type: :object,
                           properties: {
                             user_id: { type: :integer },
-                            uid: { type: :string }
+                            uid: {
+                              type: :string,
+                              description: "Provider UID (non-blank UTF-8 without NUL bytes, at most 2,000 bytes)."
+                            }
                           },
                           required: %w[user_id uid]
                         }

@@ -5,11 +5,13 @@ on:
 jobs:
   pull_request_comment:
     name: Notify third-party contributor
+    permissions:
+      pull-requests: write
     if: github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Add comment to PR if coming from third-party fork
-        uses: mshick/add-pr-comment@v3
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
         with:
           message: |
             Thank you for opening this PR! We appreciate you!

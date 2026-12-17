@@ -8,13 +8,12 @@ RSpec.describe "Search", :proper_status do
       sign_in authorized_user
     end
 
-    it "returns nothing if there is no name parameter" do
+    it "returns nothing without a name parameter and finds a tag by a partial name", :aggregate_failures do
+      tag = create(:tag, name: "elixir")
+
       get search_tags_path
       expect(response.parsed_body["result"]).to be_empty
-    end
 
-    it "finds a tag by a partial name" do
-      tag = create(:tag, name: "elixir")
       get search_tags_path(name: "eli")
       expect(response.parsed_body["result"].first).to include("name" => tag.name)
     end
@@ -25,39 +24,48 @@ RSpec.describe "Search", :proper_status do
       sign_in authorized_user
     end
 
-    it "returns nothing if there is no username parameter" do
+    # Ranking, context, and per-field matching are covered in spec/services/search/username_spec.rb.
+    it "returns nothing without a username parameter and finds users by partial username or name",
+       :aggregate_failures do
+      by_username = create(:user, :without_profile, profile_image: nil, username: "Sloan")
+      by_name = create(:user, :without_profile, profile_image: nil, username: "mascot_bot", name: "Sloan")
+
       get search_usernames_path
       expect(response.parsed_body["result"]).to be_empty
-    end
 
-    it "finds a username by a partial username" do
-      user = create(:user, :without_profile, profile_image: nil, username: "Sloan")
       get search_usernames_path(username: "slo")
-      expect(response.parsed_body["result"].first).to include("username" => user.username)
-    end
-
-    it "finds a username by a partial name" do
-      user = create(:user, :without_profile, profile_image: nil, name: "Sloan")
-      get search_usernames_path(username: "slo")
-      expect(response.parsed_body["result"].first).to include("username" => user.username)
+      expect(response.parsed_body["result"].pluck("username"))
+        .to include(by_username.username, by_name.username)
     end
   end
 
   describe "GET /search/feed_content" do
     let(:homepage_params) { { class_name: "Article", sort_by: "published_at", sort_direction: "desc" } }
 
-    it "does not call Homepage::FetchArticles when class_name is Article with a search term", :aggregate_failures do
+    it "routes blank-class and keyword article searches to Search::Article, not Homepage::FetchArticles",
+       :aggregate_failures do
       allow(Homepage::FetchArticles).to receive(:call)
+      allow(Search::Article).to receive(:search_documents)
+
       get search_feed_content_path
-      expect(Homepage::FetchArticles).not_to have_received(:call)
+      get search_feed_content_path(class_name: "Article")
       get search_feed_content_path(class_name: "Article", search_fields: "keyword")
+
       expect(Homepage::FetchArticles).not_to have_received(:call)
+      expect(Search::Article).to have_received(:search_documents).exactly(3).times
     end
 
-    it "returns the correct keys", :aggregate_failures do
-      create(:article, user: authorized_user, with_tags: false)
-      get search_feed_content_path(homepage_params)
-      expect(response.parsed_body["result"]).to be_present
+    it "pages through articles with the same published_at without repeats or gaps" do
+      published_at = 1.day.ago
+      articles = create_list(:article, 3, with_tags: false)
+      articles.each { |article| article.update_columns(published_at: published_at) }
+
+      paged_ids = (0..2).flat_map do |page|
+        get search_feed_content_path(homepage_params.merge(page: page, per_page: 2))
+        response.parsed_body["result"].pluck("id")
+      end
+
+      expect(paged_ids).to eq(articles.map(&:id).sort.reverse)
     end
 
     it "returns empty result without querying articles when page exceeds MAX_PAGE" do
@@ -71,8 +79,48 @@ RSpec.describe "Search", :proper_status do
       expect(Search::Article).not_to have_received(:search_documents)
     end
 
-    it "parses published_at correctly", :aggregate_failures do
+    it "ignores non-scalar page and per_page params instead of raising NoMethodError", :aggregate_failures do
+      allow(Homepage::FetchArticles).to receive(:call).and_return([])
+
+      get search_feed_content_path(homepage_params.merge(page: { nested: "1" }, per_page: { nested: "10" }))
+
+      expect(response).to have_http_status(:ok)
+      expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(page: nil, per_page: nil))
+
+      get search_feed_content_path(homepage_params.merge(page: ["1"], per_page: ["10"]))
+
+      expect(response).to have_http_status(:ok)
+      expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(page: nil, per_page: nil)).twice
+
+      get search_feed_content_path(homepage_params.merge(page: "2", per_page: { nested: "10" }))
+
+      expect(response).to have_http_status(:ok)
+      expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(page: 2, per_page: nil))
+    end
+
+    it "ignores non-scalar sort_direction params instead of raising NoMethodError", :aggregate_failures do
+      allow(Homepage::FetchArticles).to receive(:call).and_return([])
+
+      get search_feed_content_path(homepage_params.merge(sort_direction: { nested: "desc" }))
+
+      expect(response).to have_http_status(:ok)
+      expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(sort_direction: nil))
+
+      get search_feed_content_path(homepage_params.merge(sort_direction: ["desc"]))
+
+      expect(response).to have_http_status(:ok)
+      expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(sort_direction: nil)).twice
+
+      get search_feed_content_path(homepage_params.merge(sort_direction: "ASC"))
+
+      expect(response).to have_http_status(:ok)
+      expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(sort_direction: "ASC"))
+    end
+
+    it "returns homepage articles and parses published_at correctly", :aggregate_failures do
       article = create(:article, user: authorized_user, with_tags: false)
+      get search_feed_content_path(homepage_params)
+      expect(response.parsed_body["result"]).to be_present
       get search_feed_content_path(homepage_params.merge(published_at: { gte: article.published_at.iso8601 }))
       expect(response.parsed_body["result"].first["id"]).to eq(article.id)
       datetime = article.published_at + 1.minute
@@ -80,37 +128,167 @@ RSpec.describe "Search", :proper_status do
       expect(response.parsed_body["result"]).to be_empty
     end
 
-    it "supports the user_id parameter" do
+    it "forwards the user_id, organization_id, and tag_names parameters to Homepage::FetchArticles",
+       :aggregate_failures do
       allow(Homepage::FetchArticles).to receive(:call)
+
       get search_feed_content_path(homepage_params.merge(user_id: 1))
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(user_id: "1"))
-    end
 
-    it "supports the organization_id parameter" do
-      allow(Homepage::FetchArticles).to receive(:call)
       get search_feed_content_path(homepage_params.merge(organization_id: 1))
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(organization_id: "1"))
-    end
 
-    it "supports the tag_names parameter" do
-      allow(Homepage::FetchArticles).to receive(:call)
       get search_feed_content_path(homepage_params.merge(tag_names: %i[ruby]))
       expect(Homepage::FetchArticles).to have_received(:call).with(hash_including(tags: %w[ruby]))
     end
 
+    context "when filtering low-score posts and spam authors" do
+      let(:spam_user) { create(:user, :spam, :without_profile, profile_image: nil) }
+      let(:org) { create(:organization) }
+
+      it "returns negative-score posts on profile scroll and excludes spam authors", :aggregate_failures do
+        low_score_article = create(:article, user: authorized_user, with_tags: false, score: -295)
+        normal_article = create(:article, user: authorized_user, with_tags: false, score: 5)
+        create(:article, user: spam_user, with_tags: false, score: -500)
+        create(:article, user: spam_user, with_tags: false, score: 10)
+
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          expect(ForemNative.available?).to be(true)
+          allow(ForemNative).to receive(:serialize_homepage_articles_json).and_call_original
+
+          get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
+          expect(response).to have_http_status(:ok)
+          native_body = response.body
+          expect(response.parsed_body["result"].pluck("id")).to contain_exactly(low_score_article.id, normal_article.id)
+          expect(ForemNative).to have_received(:serialize_homepage_articles_json).once
+
+          get search_feed_content_path(homepage_params.merge(user_id: spam_user.id))
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"]).to be_empty
+
+          allow(ForemNative).to receive(:available?).and_return(false)
+
+          get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
+          expect(response.body).to eq(native_body)
+
+          get search_feed_content_path(homepage_params.merge(user_id: spam_user.id))
+          expect(response.parsed_body["result"]).to be_empty
+        end
+      end
+
+      it "returns non-spam negative-score posts on organization scroll and excludes spam members",
+         :aggregate_failures do
+        member_low_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: -295)
+        member_normal_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: 5)
+        create(:article, user: spam_user, organization: org, with_tags: false, score: -500)
+        create(:article, user: spam_user, organization: org, with_tags: false, score: 10)
+
+        get search_feed_content_path(homepage_params.merge(organization_id: org.id))
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          member_low_article.id, member_normal_article.id
+        )
+      end
+
+      it "returns negative-score posts on My posts search while excluding spam authors and global low-score posts",
+         :aggregate_failures do
+        low_article = create(
+          :article, user: authorized_user, with_tags: false, title: "Personal Retrospective Notes", score: -295
+        )
+        normal_article = create(
+          :article, user: authorized_user, with_tags: false, title: "Personal Retrospective Guide", score: 5
+        )
+        create(:article, user: spam_user, with_tags: false, title: "Personal Retrospective Spam", score: 10)
+
+        get search_feed_content_path(
+          class_name: "Article", user_id: authorized_user.id, search_fields: "Retrospective",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(low_article.id, normal_article.id)
+
+        get search_feed_content_path(class_name: "Article", user_id: authorized_user.id)
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(low_article.id, normal_article.id)
+
+        get search_feed_content_path(class_name: "Article", user_id: spam_user.id, search_fields: "Retrospective")
+        expect(response.parsed_body["result"]).to be_empty
+
+        get search_feed_content_path(class_name: "Article", search_fields: "Retrospective")
+        expect(response.parsed_body["result"].pluck("id")).to include(normal_article.id)
+        expect(response.parsed_body["result"].pluck("id")).not_to include(low_article.id)
+      end
+
+      it "keeps score >= 0 on shared, tag, tagged-profile, and non-scalar or blank profile requests",
+         :aggregate_failures do
+        positive_article = create(
+          :article, user: authorized_user, organization: org, tags: "ruby", score: 0
+        )
+        negative_article = create(
+          :article, user: authorized_user, organization: org, tags: "ruby", score: -1
+        )
+
+        [
+          homepage_params,
+          homepage_params.merge(tag_names: ["ruby"]),
+          homepage_params.merge(user_id: authorized_user.id, tag_names: ["ruby"]),
+          homepage_params.merge(organization_id: org.id, tag_names: ["ruby"]),
+          homepage_params.merge(user_id: "   "),
+          homepage_params.merge(user_id: [authorized_user.id]),
+          homepage_params.merge(organization_id: [org.id]),
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          ids = response.parsed_body["result"].pluck("id")
+          expect(ids).to include(positive_article.id)
+          expect(ids).not_to include(negative_article.id)
+        end
+      end
+
+      it "keeps score >= 0 for tagged Search::Article requests while leaving global keyword matching unchanged",
+         :aggregate_failures do
+        positive_article = create(
+          :article, user: authorized_user, title: "Guide for Ruby", tags: "ruby", score: 0
+        )
+        negative_article = create(
+          :article, user: authorized_user, title: "Guide for Ruby Low Score", tags: "ruby", score: -1
+        )
+        untagged_global_match = create(
+          :article, user: authorized_user, title: "Guide for Ruby Untagged", with_tags: false, score: 5
+        )
+
+        # Tagged "My posts" keyword search (e.g. `guide #ruby`) and unsorted tagged user requests
+        [
+          { class_name: "Article", user_id: authorized_user.id, tag_names: ["ruby"], search_fields: "Guide ruby" },
+          { class_name: "Article", user_id: authorized_user.id, tag_names: ["ruby"] },
+          { user_id: authorized_user.id, tag_names: ["ruby"] },
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          ids = response.parsed_body["result"].pluck("id")
+          expect(ids).to include(positive_article.id)
+          expect(ids).not_to include(negative_article.id)
+        end
+
+        # Same keyword search without tags still returns negative-score posts for My posts
+        get search_feed_content_path(
+          class_name: "Article", user_id: authorized_user.id, search_fields: "Guide ruby",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          positive_article.id, negative_article.id, untagged_global_match.id
+        )
+
+        # Global keyword search with tag_names still matches untagged title/body hits and excludes negative scores
+        get search_feed_content_path(
+          class_name: "Article", tag_names: ["ruby"], search_fields: "Guide ruby",
+        )
+        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+          positive_article.id, untagged_global_match.id
+        )
+      end
+    end
+
     context "when searching for articles" do
-      it "calls Search::Article without a class_name" do
-        allow(Search::Article).to receive(:search_documents)
-        get search_feed_content_path
-        expect(Search::Article).to have_received(:search_documents)
-      end
-
-      it "calls Search::Article with class_name=Article" do
-        allow(Search::Article).to receive(:search_documents)
-        get search_feed_content_path(class_name: "Article")
-        expect(Search::Article).to have_received(:search_documents)
-      end
-
       it "supports the search params and nullifies invalid sort directions", :aggregate_failures do
         allow(Search::Article).to receive(:search_documents).and_call_original
         article = create(:article, user: authorized_user, with_tags: false)
@@ -130,57 +308,173 @@ RSpec.describe "Search", :proper_status do
           .to have_received(:search_documents)
           .with(hash_including(sort_direction: nil))
       end
-    end
 
-    context "when searching for comments" do
-      it "returns the correct keys and supports the search params for comments", :aggregate_failures do
-        article = create(:article, user: authorized_user, with_tags: false)
-        comment = create(:comment, user: authorized_user, commentable: article, body_markdown: "Ruby on Rails rocks!")
-        get search_feed_content_path(
-          search_fields: "rails",
-          class_name: "Comment",
-          page: 0,
-          per_page: 1,
-        )
-        expect(response.parsed_body["result"].first).to include("body_text" => comment.body_markdown)
+      it "matches the Ruby fallback bit-for-bit on homepage and Postgres article search feeds", :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          expect(ForemNative.available?).to be(true)
+          native_results = []
+          allow(ForemNative).to receive(:serialize_homepage_articles_json).and_wrap_original do |m, *args|
+            m.call(*args).tap { |res| native_results << res }
+          end
+
+          org = create(:organization)
+          flare_tag = create(:tag, name: "ama", bg_color_hex: "#f3f3f3", text_color_hex: "#cccccc")
+          article = create(
+            :article,
+            user: authorized_user,
+            organization: org,
+            tags: flare_tag.name,
+            title: "Rust <Native> & Rails Feed",
+            video_thumbnail_url: "https://example.com/thumb.jpg",
+          )
+          create(:reaction, reactable: article, category: "like")
+
+          get search_feed_content_path(homepage_params)
+          expect(response).to have_http_status(:ok)
+          homepage_native_body = response.body
+          homepage_media_type = response.media_type
+          homepage_cache_control = response.headers["Cache-Control"]
+
+          get search_feed_content_path(
+            class_name: "Article", search_fields: "Rust", sort_by: :published_at, sort_direction: :desc,
+          )
+          expect(response).to have_http_status(:ok)
+          search_native_body = response.body
+
+          expect(native_results.length).to eq(2)
+          expect(native_results).to all(be_a(String))
+
+          allow(ForemNative).to receive(:available?).and_return(false)
+
+          get search_feed_content_path(homepage_params)
+          expect(response.media_type).to eq(homepage_media_type)
+          expect(response.headers["Cache-Control"]).to eq(homepage_cache_control)
+          expect(response.body).to eq(homepage_native_body)
+
+          get search_feed_content_path(
+            class_name: "Article", search_fields: "Rust", sort_by: :published_at, sort_direction: :desc,
+          )
+          expect(response.body).to eq(search_native_body)
+        end
       end
     end
 
-    context "when using searching for users" do
-      it "returns the correct keys and supports the search params", :aggregate_failures do
-        authorized_user
-        get search_feed_content_path(
-          class_name: "User", page: 0, per_page: 1, search_fields: authorized_user.name,
-          sort_by: :created_at, sort_direction: :desc
-        )
-        expect(response.parsed_body["result"].first["id"]).to eq(authorized_user.id)
-      end
+    it "returns the correct keys for paginated comment, user, podcast episode, and tag searches",
+       :aggregate_failures do
+      article = create(:article, user: authorized_user, with_tags: false)
+      comment = create(:comment, user: authorized_user, commentable: article, body_markdown: "Ruby on Rails rocks!")
+      podcast_episode = create(:podcast_episode, body: "DHH talks about how Ruby on Rails rocks!")
+      tag = create(:tag, name: "webdev")
+
+      get search_feed_content_path(search_fields: "rails", class_name: "Comment", page: 0, per_page: 1)
+      expect(response.parsed_body["result"].first).to include("body_text" => comment.body_markdown)
+
+      get search_feed_content_path(
+        class_name: "User", page: 0, per_page: 1, search_fields: authorized_user.name,
+        sort_by: :created_at, sort_direction: :desc
+      )
+      expect(response.parsed_body["result"].first["id"]).to eq(authorized_user.id)
+
+      get search_feed_content_path(search_fields: "rails", class_name: "PodcastEpisode", page: 0, per_page: 1)
+      expect(response.parsed_body["result"].first).to include("body_text" => podcast_episode.body_text)
+
+      get search_feed_content_path(search_fields: "web", class_name: "Tag", page: 0, per_page: 1)
+      expect(response.parsed_body["result"].first).to include("name" => tag.name)
     end
 
-    context "when using searching for podcasts" do
-      it "returns the correct keys and supports the search params for podcasts", :aggregate_failures do
-        podcast_episode = create(:podcast_episode, body: "DHH talks about how Ruby on Rails rocks!")
-        get search_feed_content_path(
-          search_fields: "rails",
-          class_name: "PodcastEpisode",
-          page: 0,
-          per_page: 1,
-        )
-        expect(response.parsed_body["result"].first).to include("body_text" => podcast_episode.body_text)
-      end
-    end
+    it "matches the Ruby serializer fallback bit-for-bit across all search entity types", :aggregate_failures do
+      sign_in authorized_user
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("DESYNC_TIMEZONE").and_return("true")
+      Time.use_zone("UTC") do
+        expect(ForemNative.available?).to be(true)
 
-    context "when using searching for tags" do
-      let!(:tag) { create(:tag, name: "webdev") }
+        other_user = create(:user, username: "rustacean_match", name: "Rust <Dev>")
+        article = create(:article, user: authorized_user, with_tags: false, title: "Rust <Native> & Search")
+        article.update_columns(cached_tag_list: "rust, ruby")
+        other_article = create(:article, user: other_user, with_tags: false, title: "Other User Reading List")
+        create(:reaction, category: :readinglist, reactable: article, user: authorized_user)
+        create(:reaction, category: :readinglist, reactable: other_article, user: other_user)
+        visible_comment = create(:comment, user: authorized_user, commentable: article,
+                                           body_markdown: "Rails & Rust rocks!")
+        hidden_comment = create(:comment, user: authorized_user, commentable: article,
+                                          body_markdown: "Hidden Rails & Rust secret",
+                                          hidden_by_commentable_user: true)
+        org = create(:organization, name: "Forem <Org>")
+        episode = create(:podcast_episode, title: "Rust Episode", body: "Discussing Rails & Rust")
+        tag = create(:tag, name: "rustlang", supported: true, short_summary: "Systems <lang>")
 
-      it "returns the correct keys and supports the search params for tags", :aggregate_failures do
-        get search_feed_content_path(
-          search_fields: "web",
-          class_name: "Tag",
-          page: 0,
-          per_page: 1,
-        )
-        expect(response.parsed_body["result"].first).to include("name" => tag.name)
+        native_methods = %i[
+          serialize_search_reading_list_json
+          serialize_search_comments_json
+          serialize_search_organizations_json
+          serialize_search_podcast_episodes_json
+          serialize_search_tags_json
+          serialize_search_users_json
+          serialize_search_usernames_json
+        ]
+        native_returns = Hash.new { |h, k| h[k] = [] }
+        native_methods.each do |method_name|
+          allow(ForemNative).to receive(method_name).and_wrap_original do |original, *args, **kwargs|
+            result = original.call(*args, **kwargs)
+            native_returns[method_name] << result
+            result
+          end
+        end
+
+        requests = [
+          [search_reactions_path, :serialize_search_reading_list_json],
+          [search_tags_path(name: "rust"), :serialize_search_tags_json],
+          [search_usernames_path(username: "rustacean_match"), :serialize_search_usernames_json],
+          [search_feed_content_path(class_name: "Comment", page: 0, per_page: 10), :serialize_search_comments_json],
+          [search_feed_content_path(class_name: "Comment", search_fields: "rails", page: 0, per_page: 10),
+           :serialize_search_comments_json],
+          [search_feed_content_path(class_name: "Organization", search_fields: org.name, page: 0, per_page: 10),
+           :serialize_search_organizations_json],
+          [search_feed_content_path(class_name: "PodcastEpisode", search_fields: "rails", page: 0, per_page: 10),
+           :serialize_search_podcast_episodes_json],
+          [search_feed_content_path(class_name: "Tag", search_fields: "rust", page: 0, per_page: 10),
+           :serialize_search_tags_json],
+          [search_feed_content_path(class_name: "User", search_fields: authorized_user.name, page: 0, per_page: 10),
+           :serialize_search_users_json],
+        ]
+
+        native_bodies = requests.map do |path, _method_name|
+          get path
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"]).not_to be_empty, "expected non-empty result for #{path}"
+          response.body
+        end
+
+        native_methods.each do |method_name|
+          expect(native_returns[method_name]).not_to be_empty, "expected #{method_name} to be called"
+          expect(native_returns[method_name]).to all(be_a(String)), "expected #{method_name} to return String"
+        end
+
+        # Verify positive inclusion and negative isolation on native responses.
+        expect(native_bodies[0]).to include("Rust \\u003cNative\\u003e \\u0026 Search")
+        expect(native_bodies[0]).not_to include("Other User Reading List")
+        expect(native_bodies[1]).to include(tag.name)
+        expect(native_bodies[2]).to include(other_user.username)
+        expect(native_bodies[3]).to include(visible_comment.body_markdown.gsub("&", "\\u0026"))
+        expect(native_bodies[3]).not_to include("comment_#{hidden_comment.id}")
+        expect(native_bodies[3]).not_to include("Hidden")
+        expect(native_bodies[4]).not_to include("Hidden")
+        expect(native_bodies[5]).to include(org.slug)
+        expect(native_bodies[6]).to include(episode.title)
+        expect(native_bodies[7]).to include(tag.name)
+        expect(native_bodies[8]).to include(authorized_user.username)
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+
+        requests.each_with_index do |(path, _method_name), idx|
+          get path
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to eq(native_bodies[idx]), "mismatch for #{path}"
+        end
       end
     end
   end

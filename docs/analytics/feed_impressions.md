@@ -1,5 +1,115 @@
 # Feed impression accounting
 
+## Sticky home-feed configurations and return credit
+
+The configured feed assigns a member a home-feed configuration per subforem.
+Each first-page Discover request, including preloads, randomly chooses between
+that assignment and ordinary configuration selection. Assignments begin on the
+first sticky selection and expire at a fixed time; visits never extend them.
+Other feed strategies, explicit configuration previews, sidebar feeds, tag feeds,
+and pagination retain ordinary selection and receive no visibility token.
+
+The User Experience admin settings control:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `feed_config_sticky_hours` | 60 | Assignment lifetime in hours; 0 disables stickiness. |
+| `feed_config_sticky_percentage` | 50 | Chance of using the assigned config on each eligible load; 0 disables stickiness. |
+| `feed_config_repeat_visit_minutes` | 30 | Minimum elapsed time between credited visible visits. |
+
+A nonempty sticky response carries `X-Feed-Visit-Token`. This signed proof binds
+its user, host, subforem, config, and exact assignment expiry. It is outside shared
+article fragment caches; signed-in responses are private and no-store. Discover
+preloading remains enabled, and consuming a preload preserves the proof header.
+Fetching or preloading alone never earns credit or starts the reward cooldown.
+
+After the feed renders, the browser acknowledges it with
+`POST /feed_config_visits`, using `visit_token`, a UUID `event_id`, session/JWT
+authentication, and CSRF protection for browser sessions. A background-loaded
+feed waits until visible. Visibility changes, window focus, and `pageshow`
+(including browser-history restores) report later visits while that rendered
+feed remains current and connected. Continuously leaving a tab open produces no
+periodic credit. Unmounting stops tracking and cancels retries; stale fetch
+responses cannot reactivate tracking for a previous tab or route.
+
+The first visible acknowledgement starts the cooldown without credit. Further
+eligible acknowledgements increment `feed_repeat_visits_count`, with one rolling
+cooldown shared across tabs and devices. Each assignment window allows at most 20
+repeat credits, excluding the initial display and the expiry instant. Selection
+on the ordinary branch earns no return credit. Once an assignment reaches 20
+repeat credits, further visits return 204 without credit until the assignment
+window finishes and rotates.
+
+The server validates ownership, scope, signature, expiry, and active config under
+an assignment row lock. Receipt reservation, cooldown, counter, and score share a
+transaction. Accepted and cooldown-suppressed IDs use the existing
+`feed_event_receipts` table, so even a late delivery retry cannot become a new
+visit. Replays cannot inflate rewards, and scoring failures roll back receipts.
+The endpoint limits admission to 60 requests per minute per authenticated user
+and respects `disable_browser_feed_events`. Disabled, stale, or unauthenticated
+proofs return 204; valid acknowledgements return 200 with `X-Feed-Visit-Wait` in
+seconds. Malformed payloads return 400, and admission exhaustion returns 429 with
+Retry-After. The client uses the server's relative cooldown to avoid dependence
+on synchronized clocks.
+
+Delivery has one pending event with a stable UUID, a ten-second timeout, at most
+six attempts, and bounded backoff that honors Retry-After, including the deadline
+on the final failed attempt before another visit can be sent. Pending events pause
+while offline, hidden, or detached and resume when appropriate. Permanent errors
+stop tracking that rendered feed. Delivery remains best effort: page replacement,
+retry exhaustion, or disabled JavaScript can lose an acknowledgement. An old
+rendered feed's proof stops earning credit when its assignment expires; another
+feed load is needed to receive a new assignment and proof.
+
+By default, each return earns one unboosted first-position click. With
+`taper_feed_config_repeat_visits` enabled, the first two returns per assignment
+still earn full credit. Return `n` after that earns `2 / n` clicks: the fourth earns 0.5, the
+twentieth earns 0.1. The `feed_power_user` multiplier of 1.5 applies after this
+discount. At equal engagement and reach, four returns split evenly between two
+members now outweigh five returns from one member. A new assignment starts at
+full credit even if the member draws the same config again.
+
+The dashboard still counts every qualifying return. `feed_repeat_visit_discount`
+accumulates the uncredited fraction of each return before the bucket multiplier.
+Existing returns keep their credit: past assignment windows are not retained,
+so the discount starts at zero rather than estimating historical visits.
+
+The raw count, discount and immediate score increment share one atomic update.
+Engagement refreshes read both counters inside SQL so they preserve concurrent
+returns. The score is `(engagement + (returns - discount) * multiplier) / distinct
+impression users`. Returns before the first measured impression enter the score
+on the next refresh with a nonzero denominator. Neither article scores nor
+impression totals change. Automated and admin clones reset both counters.
+
+### Activating tapered returns
+
+1. Leave `taper_feed_config_repeat_visits` off. Apply
+   `20261214194200_add_repeat_visit_discount_to_feed_configs.rb` and deploy the
+   discount-aware code to all web and worker processes. Returns still earn full
+   credit and advance the assignment counter during the rollout.
+2. Drain all old processes before enabling the flag globally in Admin → Feature
+   Flags. Old refreshes ignore discounts and old clones can inherit them. The
+   first return after activation uses its actual number in the current assignment.
+3. To stop tapering, disable the flag but keep the discount-aware code deployed.
+   Refreshes must continue to honor past discounts. If activation happened early,
+   clear any inherited discount on affected fresh clones before they earn their
+   own discounts and refresh affected scores with the upgraded code.
+
+Automatic archival and new assignments coordinate through config row locks and
+recheck eligibility after waiting, preserving newly committed assignments.
+Automatic archival preserves configs with unexpired assignments so its two-day
+age threshold cannot truncate a 60-hour assignment. Manual archival or deletion
+invalidates proofs immediately; subsequent loads select a replacement. Assignment
+rows are reused per user/subforem, with user/subforem deletion cascading to them.
+
+Apply `20261102120000_add_sticky_feed_config_assignments.rb` and
+`20261102120001_add_indexes_to_feed_config_assignments.rb` before deploying the
+server, then serve the new browser bundle. The schema changes are transactional;
+the concurrent indexes are installed separately. Both unique indexes must exist
+before assignments are enabled. Older clients can receive sticky
+selections but do not acknowledge visibility or earn return credit. No API-versioned
+routes or public article JSON fields change.
+
 ## Metric contract
 
 The home-feed chart sums `feed_events.counts_for` where `category = 0` and

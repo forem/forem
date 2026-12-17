@@ -1,0 +1,34 @@
+<% content_for :admin_sidebar_controls do %>
+  <button type="button" hidden class="admin-events-menu" data-sidebar-target="menuToggle"
+          data-action="sidebar#toggleMenu" aria-expanded="false">
+    <%= t("views.admin.events.menu") %>
+    <%= crayons_icon_tag("chevron-down", width: 18, height: 18, aria_hidden: true) %>
+  </button>
+<% end %>
+<header class="admin-events-header">
+  <div class="admin-events-header__main">
+    <% if local_assigns[:back_path] %>
+      <%= link_to back_path, class: "admin-events-back" do %>
+        <%= crayons_icon_tag("chevron-left", width: 16, height: 16, aria_hidden: true) %>
+        <%= back_label %>
+      <% end %>
+    <% end %>
+    <h1><%= title %></h1>
+    <% if local_assigns[:subtitle].present? %>
+      <p><%= subtitle %></p>
+    <% end %>
+    <% if local_assigns[:event] %>
+      <div class="admin-events-header__meta">
+        <%= render "admin/events/status", event: event %>
+        <% if event.live? %>
+          <span class="admin-event-chip admin-event-chip--live"><%= t("views.events.gathering.live") %></span>
+        <% end %>
+        <span><%= sidebar_event_type_label(event) %></span>
+        <code><%= event.path %></code>
+      </div>
+    <% end %>
+  </div>
+  <% if block_given? %>
+    <div class="admin-events-actions"><%= yield %></div>
+  <% end %>
+</header>

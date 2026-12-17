@@ -1,22 +1,21 @@
-unless ENV["COVERAGE"] == "false"
-  SimpleCov.coverage_dir("coverage/simplecov")
-  SimpleCov.start "rails" do
-    add_filter "/spec/"
-    add_filter "/app/controllers/admin/"
-    add_filter "/app/lib/black_box/"
-    add_filter "/app/views/admin/"
+SimpleCov.configure do
+  coverage_dir("coverage/simplecov")
 
-    enable_coverage :branch
+  skip "/spec/"
+  skip "/app/controllers/admin/"
+  skip "/app/lib/black_box/"
+  skip "/app/views/admin/"
 
-    add_group "Decorators", "app/decorators"
-    add_group "Errors", "app/errors"
-    add_group "Liquid tags", "app/liquid_tags"
-    add_group "Policies", "app/policies"
-    add_group "Queries", "app/queries"
-    add_group "Sanitizers", "app/sanitizers"
-    add_group "Serializers", "app/serializers"
-    add_group "Services", "app/services"
-    add_group "Uploaders", "app/uploaders"
-    add_group "View objects", "app/view_objects"
-  end
+  enable_coverage :branch
+
+  group "Decorators", "app/decorators"
+  group "Errors", "app/errors"
+  group "Liquid tags", "app/liquid_tags"
+  group "Policies", "app/policies"
+  group "Queries", "app/queries"
+  group "Sanitizers", "app/sanitizers"
+  group "Serializers", "app/serializers"
+  group "Services", "app/services"
+  group "Uploaders", "app/uploaders"
+  group "View objects", "app/view_objects"
 end

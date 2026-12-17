@@ -29,11 +29,13 @@ class DetailsTag < Liquid::Block
   end
 
   def render(_context)
-    content = Nokogiri::HTML.parse(super)
-    parsed_content = sanitize(
-      content.xpath("//html/body").inner_html,
-      scrubber: EmbedFriendlyScrubber.new,
-    )
+    body_html = Nokogiri::HTML.parse(super).xpath("//html/body").inner_html
+    sanitized = ForemNative.sanitize_embed_friendly_markdown(body_html)
+    parsed_content = if sanitized
+                       sanitized.html_safe # rubocop:disable Rails/OutputSafety
+                     else
+                       sanitize(body_html, scrubber: EmbedFriendlyScrubber.new)
+                     end
 
     ApplicationController.render(
       partial: PARTIAL,

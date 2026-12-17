@@ -2,6 +2,10 @@ import { toggleFlagUserModal } from '../packs/toggleUserFlagModal';
 import { toggleSuspendUserModal } from '../packs/toggleUserSuspensionModal';
 import { toggleUnpublishPostModal } from '../packs/unpublishPostModal';
 import { toggleUnpublishAllPostsModal } from '../packs/modals/unpublishAllPosts';
+import {
+  toggleMarkSpamPostModal,
+  unmarkSpamPost,
+} from '../packs/modals/markSpamPost';
 import { postReactions } from './services/reactions';
 import { request } from '@utilities/http';
 
@@ -527,6 +531,14 @@ export function addModActionsListeners() {
   document
     .getElementById('unpublish-article-btn')
     ?.addEventListener('click', toggleUnpublishPostModal);
+
+  document
+    .getElementById('mark-article-spam-btn')
+    ?.addEventListener('click', toggleMarkSpamPostModal);
+
+  document
+    .getElementById('unmark-article-spam-btn')
+    ?.addEventListener('click', unmarkSpamPost);
 }
 
 export function initializeActionsPanel() {

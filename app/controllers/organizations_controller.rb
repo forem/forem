@@ -106,11 +106,14 @@ class OrganizationsController < ApplicationController
       end
       return
     end
-    @members = @organization.active_users
-
     respond_to do |format|
-      format.json { render json: @members.to_json(only: %i[id name username]) }
-      format.html
+      format.json do
+        @members = @organization.active_users.select(:id, :name, :username)
+        render json: @members.to_json(only: %i[id name username])
+      end
+      format.html do
+        @members = @organization.active_users
+      end
     end
   end
 
@@ -183,7 +186,8 @@ class OrganizationsController < ApplicationController
       # Create pending membership for regular organizations
       membership = @organization.organization_memberships.create!(
         user: @user,
-        type_of_user: "pending"
+        type_of_user: "pending",
+        invited_by: current_user
       )
 
       # Send invitation email

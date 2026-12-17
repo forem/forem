@@ -7,18 +7,18 @@ require "sidekiq/transaction_safe_rescue"
 require "sidekiq/throttled"
 require "sidekiq/memory_killer"
 require "sidekiq/request_store_middleware"
+require "sidekiq/boot_memory_trimmer"
 
 module Sidekiq
   module Cron
     class Job
       def not_past_scheduled_time?(current_time)
         last_cron_time = parsed_cron.previous_time(current_time).utc
-        # @mstruve/@sre: method monkey patched to increase time we look back for
-        # unrun scheduled jobs from 60 to 120. Heroku takes 60 seconds to restart
-        # sidekiq workers, we need to ensure any job scheduled during that down time
-        # is run once Sidekiq boots back up
+        # Monkey-patched to look back longer than sidekiq-cron's default 60s so
+        # multi-minute Sidekiq restarts or deploys across a cron boundary (e.g.
+        # weekly badge awards at 11:00 UTC) still enqueue missed jobs on boot.
         # https://github.com/ondrejbartas/sidekiq-cron/blob/074a87546f16122c1f508bb2805b9951588f2510/lib/sidekiq/cron/job.rb#L593
-        return false if (current_time.to_i - last_cron_time.to_i) > ENV.fetch("CRON_LOOKBACK_TIME", 60).to_i
+        return false if (current_time.to_i - last_cron_time.to_i) > ENV.fetch("CRON_LOOKBACK_TIME", 300).to_i
 
         true
       end
@@ -52,7 +52,13 @@ Sidekiq.configure_server do |config|
   # Adjust Sidekiq's internal concurrency
   config.concurrency = sidekiq_concurrency if config.respond_to?(:concurrency=)
 
+  # Keep web-only code (controllers, policies, serializers) autoloadable but out of the boot-time
+  # eager load. This runs during initializers, before Rails eager loads the app.
+  Sidekiq::BootMemoryTrimmer.skip_eager_loading_web_only_code!
+
   config.on(:startup) do
+    Sidekiq::BootMemoryTrimmer.release_bootsnap_load_path_cache!
+
     # Disconnect the default Rails pool (which booted at 5 from RAILS_MAX_THREADS)
     ActiveRecord::Base.connection_pool.disconnect!
 
@@ -69,12 +75,9 @@ Sidekiq.configure_server do |config|
     Rails.logger.info("Sidekiq DB Pool re-established with size: #{sidekiq_concurrency}")
   end
 
-  # @mstruve/@sre: sidekiq-cron still uses the removed poll_interval
-  # to determine how often to poll for jobs so we should manually set it
-  # https://github.com/ondrejbartas/sidekiq-cron/issues/254
-  # Sidekiq default is 5, we don't need it quite that often but would like it more than
-  # every 30 seconds which the gem defaults to
-  config[:poll_interval] = 10
+  # sidekiq-cron 1.12+ reads `config[:cron_poll_interval]` (defaulting to 30s) rather than
+  # the legacy `config[:poll_interval]`. Poll every 10s so cron jobs fire promptly after restarts.
+  config[:cron_poll_interval] = 10
 
   # On Heroku this configuration is overridden and Sidekiq will point at the redis
   # instance given by the ENV variable REDIS_PROVIDER

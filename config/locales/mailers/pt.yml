@@ -27,6 +27,33 @@ pt:
       new_reply: "%{name} respondeu ao seu %{type}"
       feedback: Obrigado pelo seu relatório no %{community}
       export: A exportação do seu conteúdo está pronta
+      export_email:
+        heading: Seu conteúdo foi exportado.
+        attached_intro: Por favor, verifique o arquivo em anexo.
+        download_intro: Seu pacote de exportação está pronto para download no link abaixo.
+        download_cta: Baixar sua exportação
+        download_expires:
+          one: Este link de download expirará em %{count} dia.
+          other: Este link de download expirará em %{count} dias.
+        download_expires_hours:
+          one: Este link de download expirará em %{count} hora.
+          other: Este link de download expirará em %{count} horas.
+        download_expires_minutes:
+          one: Este link de download expirará em %{count} minuto.
+          other: Este link de download expirará em %{count} minutos.
+        download_expires_seconds:
+          one: Este link de download expirará em %{count} segundo.
+          other: Este link de download expirará em %{count} segundos.
+        images_included:
+          zero: Nenhuma imagem de publicação foi incluída na sua exportação (veja images/manifest.json no arquivo para detalhes).
+          one: "%{count} imagem de publicação foi incluída na sua exportação na pasta images/ (veja images/manifest.json para o mapeamento de URL para arquivo)."
+          other: "%{count} imagens de publicações foram incluídas na sua exportação na pasta images/ (veja images/manifest.json para o mapeamento de URL para arquivo)."
+        images_limit_reached:
+          one: "Sua exportação atingiu o limite configurado de %{limit_mb} MB para imagens, portanto %{count} imagem adicional foi ignorada. Veja images/manifest.json no arquivo para detalhes."
+          other: "Sua exportação atingiu o limite configurado de %{limit_mb} MB para imagens, portanto %{count} imagens adicionais foram ignoradas. Veja images/manifest.json no arquivo para detalhes."
+        images_failed:
+          one: "%{count} imagem não pôde ser baixada. Veja images/manifest.json no arquivo para detalhes."
+          other: "%{count} imagens não puderam ser baixadas. Veja images/manifest.json no arquivo para detalhes."
       unread_notifications:
         one: "🔥 Você tem %{count} notificação não lida no %{community}"
         other: "🔥 Você tem %{count} notificações não lidas no %{community}"
@@ -39,14 +66,14 @@ pt:
         comment_heading: Seu comentário é uma joia!
         untitled: um post
         greeting: "Olá %{name},"
-        article_intro: Os curadores da comunidade escolheram seu post, "%{title}", como joia.
-        comment_intro: Os curadores da comunidade escolheram seu comentário em "%{title}" como joia.
-        why: Joias são raras. Os curadores têm poucas para dar e as guardam para posts e comentários que ensinam algo novo, começam uma ótima discussão ou deixam o dia de alguém um pouco melhor. O seu se destacou, e uma joia ajuda mais pessoas no %{community} a encontrá-lo. Isso é muito importante, então obrigado!
+        article_intro: "Alguém da comunidade escolheu seu post, \"%{title}\", como joia."
+        comment_intro: "Alguém da comunidade escolheu seu comentário em \"%{title}\" como joia."
+        why: "Joias são raras. Cada pessoa tem poucas para dar e as guarda para posts e comentários que ensinam algo novo, começam uma ótima discussão ou deixam o dia de alguém um pouco melhor. O seu se destacou, e uma joia ajuda mais pessoas no %{community} a encontrá-lo. Isso é muito importante, então obrigado!"
         view_article: Ver seu post
         view_comment: Ver seu comentário
-        pay_forward_heading: Você tem uma joia para dar
-        pay_forward: Cada joia que você recebe lhe dá uma joia para passar adiante. Quando encontrar um post ou comentário no %{community} que merece mais carinho, selecione o ícone de joia para escolhê-lo. Espalhe o amor!
-        pay_forward_cta: Encontrar algo para dar uma joia
+        pay_forward_heading: "Você também ganhou uma joia para dar"
+        pay_forward: "Como seu trabalho foi escolhido como joia, você ganhou uma joia para passar adiante. Quando encontrar um post ou comentário no %{community} que te ensinou algo ou melhorou seu dia, selecione o ícone de joia para escolhê-lo. Seu painel mostra quantas joias você tem para dar e todas as que você recebeu."
+        pay_forward_cta: "Ver suas joias"
         sign_off: Obrigado por tornar o %{community} melhor,
         team: Equipe %{community}
     verification_mailer:

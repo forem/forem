@@ -5,40 +5,57 @@
 /* eslint-disable no-unused-vars */
 
 function initializeReadingListIcons() {
-  setReadingListButtonsState();
-  addReadingListCountToHomePage();
+  var user = userData();
+  setReadingListButtonsState(user);
+  addReadingListCountToHomePage(user);
 }
 
 // set SAVE or SAVED articles buttons
-function setReadingListButtonsState() {
+function setReadingListButtonsState(user) {
+  var currentUser = user === undefined ? userData() : user;
+  var readingListIds =
+    currentUser && Array.isArray(currentUser.reading_list_ids)
+      ? new Set(currentUser.reading_list_ids)
+      : null;
   var readingListButtons = document.querySelectorAll(
     '.bookmark-button:not([data-initial-feed])',
   );
-  Array.from(readingListButtons).forEach(highlightButton);
+  Array.from(readingListButtons).forEach(function (button) {
+    highlightButton(button, readingListIds);
+  });
 }
 
 // private
 
-function highlightButton(button) {
-  var user = userData();
+function highlightButton(button, readingListIds) {
+  var ids = readingListIds;
+  if (ids === undefined) {
+    var user = userData();
+    ids =
+      user && Array.isArray(user.reading_list_ids)
+        ? new Set(user.reading_list_ids)
+        : null;
+  }
   var buttonIdInt = parseInt(button.dataset.reactableId, 10);
-  if (user && user.reading_list_ids && user.reading_list_ids.indexOf(buttonIdInt) > -1) {
+  if (ids && ids.has(buttonIdInt)) {
     button.classList.add('selected');
   } else {
     button.classList.remove('selected');
   }
-  button.addEventListener('click', reactToReadingListButtonClick);
-  button.dataset.saveInitialized = true;
+  if (!button.dataset.saveInitialized) {
+    button.addEventListener('click', reactToReadingListButtonClick);
+    button.dataset.saveInitialized = true;
+  }
 }
 
-function addReadingListCountToHomePage() {
-  const user = userData();
+function addReadingListCountToHomePage(user) {
+  const currentUser = user === undefined ? userData() : user;
   const readingListContainers = document.querySelectorAll(
     '.js-reading-list-count',
   );
-  if (user && user.reading_list_ids && readingListContainers) {
+  if (currentUser && currentUser.reading_list_ids && readingListContainers) {
     readingListContainers.forEach(function (e) {
-      const count = user.reading_list_ids.length;
+      const count = currentUser.reading_list_ids.length;
       let readingListCount = '';
       if (count > 999) {
         readingListCount = '999+';

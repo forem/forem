@@ -1,6 +1,6 @@
 class LoomTag < LiquidTagBase
   PARTIAL = "liquids/loom".freeze
-  REGISTRY_REGEXP = %r{https://(?:www\.)?loom\.com/(?:share|embed)/(?<video_id>[a-zA-Z0-9]+)(?:\?[\w=-]+)?$}
+  REGISTRY_REGEXP = %r{https://(?:www\.)?loom\.com/(?:share|embed)/(?<video_id>[a-zA-Z0-9]+)(?:\?[\w=&.%-]+)?$}
 
   def initialize(_tag_name, input, _parse_context)
     super

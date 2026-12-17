@@ -4,6 +4,8 @@ class SurveysController < ApplicationController
   before_action :authenticate_user!, only: [:votes]
 
   rescue_from ActiveRecord::RecordNotFound do
+    # Fastly honors private but ignores no-store alone.
+    response.headers["Cache-Control"] = "private, no-store"
     render file: Rails.root.join("public/404.html"), layout: false, status: :not_found
   end
 
@@ -77,7 +79,7 @@ class SurveysController < ApplicationController
               Survey.find_by(old_slug: params[:slug]) ||
               Survey.find_by(old_old_slug: params[:slug])
 
-    raise ActiveRecord::RecordNotFound unless @survey
+    raise ActiveRecord::RecordNotFound if !@survey || @survey.draft?
 
     if @survey.slug != params[:slug]
       redirect_to survey_path(slug: @survey.slug), status: :moved_permanently and return
@@ -87,6 +89,6 @@ class SurveysController < ApplicationController
   end
 
   def set_survey_by_id
-    @survey = Survey.find(params[:id])
+    @survey = Survey.where(draft: false).find(params[:id])
   end
 end

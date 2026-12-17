@@ -57,52 +57,21 @@ RSpec.describe "Authenticating with Apple", vcr: { cassette_name: "fastly_sloan"
         OmniAuth.config.on_failure = OmniauthHelpers.const_get(:OMNIAUTH_DEFAULT_FAILURE_HANDLER)
       end
 
-      it "does not create a new user" do
+      # Per-error-class telemetry tags and error reporting (CallbackError,
+      # OAuth::Unauthorized, nil error, etc.) are covered at the request layer in
+      # spec/requests/omniauth_callbacks_failure_spec.rb.
+      it "does not create a new user or log in and notifies Datadog", :aggregate_failures do
+        omniauth_setup_authentication_error(nil, params)
+
         expect do
           visit sign_up_path
           click_on(sign_in_link, match: :first)
         end.not_to change(User, :count)
-      end
 
-      it "notifies Datadog about a callback error" do
-        error = OmniAuth::Strategies::OAuth2::CallbackError.new(
-          "Callback error", "Error reason", "https://example.com/error"
-        )
+        expect(page).to have_current_path("/users/sign_in")
+        expect(page).to have_button(sign_in_link)
 
-        omniauth_setup_authentication_error(error)
-
-        visit sign_up_path
-        click_on(sign_in_link, match: :first)
-
-        args = omniauth_failure_args(error, "apple", "{}")
-        expect(ForemStatsClient).to have_received(:increment).with(
-          "omniauth.failure", *args
-        )
-      end
-
-      it "notifies Datadog about an OAuth unauthorized error" do
-        request = double
-        allow(request).to receive_messages(code: 401, message: "unauthorized")
-        error = OAuth::Unauthorized.new(request)
-        omniauth_setup_authentication_error(error)
-
-        visit sign_up_path
-        click_on(sign_in_link, match: :first)
-
-        args = omniauth_failure_args(error, "apple", "{}")
-        expect(ForemStatsClient).to have_received(:increment).with(
-          "omniauth.failure", *args
-        )
-      end
-
-      it "notifies Datadog even with no OmniAuth error present" do
-        error = nil
-        omniauth_setup_authentication_error(error)
-
-        visit sign_up_path
-        click_on(sign_in_link, match: :first)
-
-        args = omniauth_failure_args(error, "apple", "{}")
+        args = omniauth_failure_args(nil, "apple", params)
         expect(ForemStatsClient).to have_received(:increment).with(
           "omniauth.failure", *args
         )

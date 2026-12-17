@@ -1,0 +1,244 @@
+<% enabled_agents = AgentPages::Config.enabled_user_agents %>
+<% fastly_configured = ApplicationConfig["FASTLY_API_KEY"].present? && ApplicationConfig["FASTLY_SERVICE_ID"].present? %>
+<%= form_for(Settings::General.new,
+             url: admin_settings_general_settings_path,
+             html: { data: {
+               action: "submit->config#updateConfigurationSettings",
+               testid: "agentPagesForm"
+             } }) do |f| %>
+  <details class="crayons-card" id="agent-pages-section">
+    <summary class="crayons-subtitle-2 p-6">
+      Agent Pages &amp; Agent Billboards
+      <span class="fs-xs fw-normal color-base-60 ml-2">
+        (<%= Settings::General.agent_pages_enabled ? "#{enabled_agents.size} built-in / #{AgentPages::Config.custom_user_agents.size} custom active" : "Off" %>)
+      </span>
+    </summary>
+
+    <div class="p-6 pt-0">
+      <div class="crayons-notice crayons-notice--info mb-4">
+        <p class="m-0">
+          Serve clean, vendor-agnostic Markdown (or slim HTML) pages to selected AI agents on canonical URLs without affecting human visitors, search engines, or existing Fastly caches.
+          Saving changes automatically syncs active routing tokens to the <code><%= AgentPages::Config::DICTIONARY_NAME %></code> Fastly Edge Dictionary
+          (Fastly API: <strong><%= fastly_configured ? "configured" : "not configured (origin-only mode)" %></strong>).
+        </p>
+        <p class="mt-2 mb-0 fs-s">
+          Preview on any public page anytime with <code>?agent_view=1</code> (Markdown), <code>?agent_view=md</code> (<code>text/markdown</code>), <code>?agent_view=html</code> (slim HTML), or test a billboard with <code>?agent_view=1&amp;bb_test_id=ID</code>.
+          <%= link_to "Manage Agent Post Billboards", admin_billboards_path(placement_area: "agent_post"), class: "c-link ml-2" %>
+          &middot;
+          <%= link_to "Manage Agent Page Billboards", admin_billboards_path(placement_area: "agent_page"), class: "c-link" %>
+          &middot;
+          <%= link_to "Placement Area Configs", admin_billboard_placement_area_configs_path, class: "c-link" %>
+        </p>
+      </div>
+
+      <fieldset class="grid gap-4 mb-6">
+        <legend class="crayons-subtitle-3 mb-2">Rollout Controls</legend>
+
+        <div class="crayons-field crayons-field--checkbox">
+          <%= f.check_box :agent_pages_enabled, checked: Settings::General.agent_pages_enabled, class: "crayons-checkbox" %>
+          <div class="mt-0">
+            <%= admin_config_label :agent_pages_enabled, "Enable Agent Pages for selected User-Agents" %>
+            <%= admin_config_description Constants::Settings::General.details[:agent_pages_enabled][:description] %>
+          </div>
+        </div>
+
+        <div class="crayons-field crayons-field--checkbox">
+          <%= f.check_box :agent_pages_preview_enabled, checked: Settings::General.agent_pages_preview_enabled, class: "crayons-checkbox" %>
+          <div class="mt-0">
+            <%= admin_config_label :agent_pages_preview_enabled, "Enable ?agent_view= preview parameter" %>
+            <%= admin_config_description Constants::Settings::General.details[:agent_pages_preview_enabled][:description] %>
+          </div>
+        </div>
+
+        <div class="crayons-field">
+          <%= admin_config_label :agent_pages_allowed_path_prefixes, "Allowed path prefixes (optional phased rollout)" %>
+          <%= admin_config_description Constants::Settings::General.details[:agent_pages_allowed_path_prefixes][:description] %>
+          <%= f.text_field :agent_pages_allowed_path_prefixes,
+                           class: "crayons-textfield",
+                           value: Settings::General.agent_pages_allowed_path_prefixes.join(", "),
+                           placeholder: Constants::Settings::General.details[:agent_pages_allowed_path_prefixes][:placeholder] %>
+        </div>
+      </fieldset>
+
+      <fieldset class="grid gap-4 mb-6" id="agent-pages-registry-fieldset">
+        <legend class="crayons-subtitle-3 mb-2">Enabled AI Agents (Roll Out Agent by Agent)</legend>
+        <%= admin_config_description Constants::Settings::General.details[:agent_pages_enabled_user_agents][:description] %>
+
+        <%# Ensures unchecking every box still submits the key so the stored list clears to [] %>
+        <%= hidden_field_tag "settings_general[agent_pages_enabled_user_agents][]", "" %>
+
+        <div class="flex flex-wrap gap-2 mb-2">
+          <button type="button" class="crayons-btn crayons-btn--s crayons-btn--secondary" data-agent-select="user-triggered">
+            Select User-Triggered Only
+          </button>
+          <button type="button" class="crayons-btn crayons-btn--s crayons-btn--secondary" data-agent-select="all">
+            Select All (Unblocked)
+          </button>
+          <button type="button" class="crayons-btn crayons-btn--s crayons-btn--outlined" data-agent-select="none">
+            Clear All
+          </button>
+        </div>
+
+        <div class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));">
+          <% AgentPages::AgentRegistry.grouped_by_operator.each do |operator, entries| %>
+            <div class="crayons-card crayons-card--secondary p-3">
+              <div class="fw-bold fs-s mb-2"><%= operator %></div>
+              <div class="flex flex-col gap-2">
+                <% entries.each do |entry| %>
+                  <% checkbox_id = "settings_general_agent_pages_enabled_user_agents_#{entry.token.parameterize(separator: '_')}" %>
+                  <label class="flex items-start gap-2 fs-s cursor-pointer" for="<%= checkbox_id %>">
+                    <%= check_box_tag "settings_general[agent_pages_enabled_user_agents][]",
+                                      entry.token,
+                                      enabled_agents.include?(entry.token),
+                                      id: checkbox_id,
+                                      class: "crayons-checkbox mt-1",
+                                      data: {
+                                        agent_checkbox: true,
+                                        agent_type: entry.agent_type,
+                                        blocked_by_bad_bot: entry.blocked_by_bad_bot_vcl
+                                      } %>
+                    <span>
+                      <code><%= entry.token %></code>
+                      <span class="fs-xs color-base-60">(<%= entry.agent_type %>)</span>
+                      <% if entry.exact? %>
+                        <span class="fs-xs color-base-60">exact "Google"</span>
+                      <% end %>
+                      <% if entry.html_default? %>
+                        <span class="fs-xs color-accent-brand">HTML default</span>
+                      <% end %>
+                      <% if entry.blocked_by_bad_bot_vcl %>
+                        <span class="fs-xs color-accent-danger">blocked in bad_bot_detection.vcl</span>
+                      <% end %>
+                    </span>
+                  </label>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+        </div>
+
+        <div class="crayons-field mt-2">
+          <%= admin_config_label :agent_pages_custom_user_agents, "Custom User-Agent tokens (optional)" %>
+          <%= admin_config_description Constants::Settings::General.details[:agent_pages_custom_user_agents][:description] %>
+          <%= f.text_field :agent_pages_custom_user_agents,
+                           class: "crayons-textfield",
+                           value: Settings::General.agent_pages_custom_user_agents.join(", "),
+                           placeholder: Constants::Settings::General.details[:agent_pages_custom_user_agents][:placeholder] %>
+        </div>
+
+        <div class="crayons-field">
+          <%= admin_config_label :agent_pages_html_user_agents, "Slim HTML default agents" %>
+          <%= admin_config_description Constants::Settings::General.details[:agent_pages_html_user_agents][:description] %>
+          <%= f.text_field :agent_pages_html_user_agents,
+                           class: "crayons-textfield",
+                           value: Settings::General.agent_pages_html_user_agents.join(", "),
+                           placeholder: Constants::Settings::General.details[:agent_pages_html_user_agents][:placeholder] %>
+        </div>
+      </fieldset>
+
+      <fieldset class="grid gap-4 mb-6">
+        <legend class="crayons-subtitle-3 mb-2">Agent Billboards &amp; Ad Delivery</legend>
+
+        <div class="crayons-field">
+          <%= admin_config_label :agent_pages_ad_mode, "Agent ad delivery mode" %>
+          <%= admin_config_description Constants::Settings::General.details[:agent_pages_ad_mode][:description] %>
+          <%= select_tag "settings_general[agent_pages_ad_mode]",
+                         options_for_select(
+                           [
+                             ["Native Forem Billboards only (Default)", "billboards_only"],
+                             ["Native Billboards first, fallback to External Provider", "billboards_first"],
+                             ["External Provider first, fallback to Native Billboards", "external_first"],
+                             ["External Provider only", "external_only"],
+                             ["Disabled (serve ad-free agent pages)", "none"],
+                           ],
+                           Settings::General.agent_pages_ad_mode,
+                         ),
+                         id: "settings_general_agent_pages_ad_mode",
+                         class: "crayons-select" %>
+        </div>
+
+        <div class="crayons-field">
+          <%= admin_config_label :agent_pages_billboard_insert_after_paragraph, "Insert inline billboard after paragraph" %>
+          <%= admin_config_description Constants::Settings::General.details[:agent_pages_billboard_insert_after_paragraph][:description] %>
+          <%= f.number_field :agent_pages_billboard_insert_after_paragraph,
+                             class: "crayons-textfield",
+                             value: Settings::General.agent_pages_billboard_insert_after_paragraph,
+                             min: 0, max: 50, step: 1 %>
+        </div>
+      </fieldset>
+
+      <details class="crayons-card crayons-card--secondary p-4 mb-4">
+        <summary class="fw-bold fs-s cursor-pointer">External Agent Ad Decision Provider (Optional, Vendor-Agnostic)</summary>
+        <div class="grid gap-4 mt-4">
+          <ul class="fs-xs color-base-70 m-0 pl-4">
+            <li><code>AGENT_PAGES_EXTERNAL_API_KEY</code>: <%= AgentPages::Config.external_api_key.present? ? "configured" : "not set" %> (header: <code><%= AgentPages::Config.external_api_auth_header %></code>)</li>
+            <li><code>AGENT_PAGES_FETCHER_KEY</code>: <%= AgentPages::Config.fetcher_key.present? ? "configured" : "not set" %> (header: <code><%= AgentPages::Config.fetcher_auth_header %></code>)</li>
+          </ul>
+
+          <div class="crayons-field">
+            <%= admin_config_label :agent_pages_external_provider_name, "External provider label" %>
+            <%= admin_config_description Constants::Settings::General.details[:agent_pages_external_provider_name][:description] %>
+            <%= f.text_field :agent_pages_external_provider_name,
+                             class: "crayons-textfield",
+                             value: Settings::General.agent_pages_external_provider_name,
+                             placeholder: Constants::Settings::General.details[:agent_pages_external_provider_name][:placeholder] %>
+          </div>
+
+          <div class="crayons-field">
+            <%= admin_config_label :agent_pages_external_decision_url, "External decision endpoint URL (HTTPS)" %>
+            <%= admin_config_description Constants::Settings::General.details[:agent_pages_external_decision_url][:description] %>
+            <%= f.url_field :agent_pages_external_decision_url,
+                            class: "crayons-textfield",
+                            value: Settings::General.agent_pages_external_decision_url,
+                            placeholder: Constants::Settings::General.details[:agent_pages_external_decision_url][:placeholder] %>
+          </div>
+
+          <div class="crayons-field">
+            <%= admin_config_label :agent_pages_external_confirm_url, "External impression confirmation URL (HTTPS, optional)" %>
+            <%= admin_config_description Constants::Settings::General.details[:agent_pages_external_confirm_url][:description] %>
+            <%= f.url_field :agent_pages_external_confirm_url,
+                            class: "crayons-textfield",
+                            value: Settings::General.agent_pages_external_confirm_url,
+                            placeholder: Constants::Settings::General.details[:agent_pages_external_confirm_url][:placeholder] %>
+          </div>
+
+          <div class="crayons-field">
+            <%= admin_config_label :agent_pages_external_decision_timeout_ms, "External decision timeout (ms)" %>
+            <%= admin_config_description Constants::Settings::General.details[:agent_pages_external_decision_timeout_ms][:description] %>
+            <%= f.number_field :agent_pages_external_decision_timeout_ms,
+                               class: "crayons-textfield",
+                               value: Settings::General.agent_pages_external_decision_timeout_ms,
+                               min: 25, max: 2000, step: 25 %>
+          </div>
+        </div>
+      </details>
+
+      <%= render "update_setting_button", f: f %>
+    </div>
+  </details>
+<% end %>
+
+<script>
+  (function() {
+    var fieldset = document.getElementById('agent-pages-registry-fieldset');
+    if (!fieldset || fieldset.dataset.initialized === 'true') return;
+    fieldset.dataset.initialized = 'true';
+
+    fieldset.addEventListener('click', function(event) {
+      var btn = event.target.closest('[data-agent-select]');
+      if (!btn) return;
+      var mode = btn.getAttribute('data-agent-select');
+      var boxes = fieldset.querySelectorAll('input[data-agent-checkbox="true"]');
+      boxes.forEach(function(box) {
+        if (mode === 'none') {
+          box.checked = false;
+        } else if (mode === 'all') {
+          box.checked = box.getAttribute('data-blocked-by-bad-bot') !== 'true';
+        } else if (mode === 'user-triggered') {
+          box.checked = box.getAttribute('data-agent-type') === 'user-triggered' &&
+                        box.getAttribute('data-blocked-by-bad-bot') !== 'true';
+        }
+      });
+    });
+  })();
+</script>

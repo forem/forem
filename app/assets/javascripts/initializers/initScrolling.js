@@ -1,22 +1,12 @@
-/* global insertAfter, insertArticles, buildArticleHTML, nextPage:writable, fetching:writable, done:writable, InstantClick */
+/* global insertAfter, formatAllTimeElements, buildArticleHTML, nextPage:writable, fetching:writable, done:writable, InstantClick */
 
-// The purpose of initScrolling is to start paginating the page once you reach the bottom of the page.
-// It does this for majority of the views on the dashboard page as well as the home feed.
+// Infinite scrolling for article feeds and video collections.
 
 var client;
-/**
- *
- * @param {String} el is an HTML element that contains the container that we want to append items to. It contains id: indexContainer.
- * @param {String} endpoint is the relative URL of the endpoint to call to get the data
- * @param {Function} insertCallback is a function from the return of the callback function (insertNext). The function is passed the data as an argument to build the HTML.
- * @returns nil but calls the insertCallback (i.e. the insertEntries function) with the data as an argument to update the HTML. It also handles the loading spinner.
- */
+
 function fetchNext(el, endpoint, insertCallback, suffix) {
   var indexParams = JSON.parse(el.dataset.params);
-  // I change the name of the param from "action" to "controller_action" prior to the fetch because Rails ignores the
-  // "action" param in the corresponding endpoint controller because it is a reserved word in Rails. Based on the above
-  // I thought it would be safe to do the param name update for now until we can refactor this file and change the coupled architecture.
-  // "action" renamed to "controller_action" is the name of the action from the originating server side request e.g. hidden_tags in the dashboard_controller.
+  // Rails reserves action, so retain the original controller action separately.
   const updatedIndexParams = {};
   if (indexParams['action']) {
     delete Object.assign(updatedIndexParams, indexParams, {
@@ -55,239 +45,140 @@ function fetchNext(el, endpoint, insertCallback, suffix) {
     });
 }
 
-/**
- *
- * @param {*} params are the dataset params on an wrapping container like 'index-container'. It contains the action and the elID.
- * The elID is the id of the element that we are appending to.
- * The action like 'following_tags' is the action that we are taking.
- * @param {*} buildCallback is the callback function (the buildFollowsHTML function) that will be called after the data is fetched.
- * It will be passed the data as an argument, and insert the HTML into the DOM.
- * @returns a function that will be called after the data is fetched from the caller.
- */
-function insertNext(params, buildCallback) {
-  return function insertEntries(entries = []) {
-    var indexContainer = document.getElementById('index-container');
-    var containerAction =
-      JSON.parse(indexContainer.dataset.params).action || null;
-    var action = params.action || null;
-    var matchingAction = action === containerAction;
-    var list = document.getElementById(params.listId || 'sublist');
-    var newFollowersHTML = '';
-    entries.forEach(function insertAnEntry(entry) {
-      let existingEl = document.getElementById(
-        (params.elId || 'element') + '-' + entry.id,
-      );
-      if (!existingEl) {
-        var newHTML = buildCallback(entry);
-        newFollowersHTML += newHTML;
+function escapeScrollHTML(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getScrollBaseOrigin() {
+  if (
+    typeof window !== 'undefined' &&
+    window.location &&
+    window.location.origin &&
+    window.location.origin !== 'null'
+  ) {
+    return window.location.origin;
+  }
+
+  return 'https://forem.invalid';
+}
+
+function safeScrollPath(value, fallback = '#') {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed || (!trimmed.startsWith('/') && !/^https?:\/\//i.test(trimmed))) {
+    return fallback;
+  }
+
+  try {
+    const baseOrigin = getScrollBaseOrigin();
+    const parsed = new URL(trimmed, baseOrigin);
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      parsed.origin === baseOrigin
+    ) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  } catch (e) {
+    return fallback;
+  }
+
+  return fallback;
+}
+
+function safeScrollUrl(value, fallback = '') {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed || (!trimmed.startsWith('/') && !/^https?:\/\//i.test(trimmed))) {
+    return fallback;
+  }
+
+  try {
+    const baseOrigin = getScrollBaseOrigin();
+    const parsed = new URL(trimmed, baseOrigin);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return fallback;
+    }
+
+    if (trimmed.startsWith('/')) {
+      if (parsed.origin !== baseOrigin) {
+        return fallback;
       }
-    });
-
-    var followList = document.getElementById('following-wrapper');
-    if (followList && matchingAction) {
-      followList.insertAdjacentHTML('beforeend', newFollowersHTML);
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
     }
-    if (nextPage > 0) {
-      fetching = false;
-    }
-  };
-}
 
-/**
- * Constructs the HTML for a follows entry using the data from the follows entries object.
- *
- * @param {*} follows is the entries for the follows that we are building HTML for.
- * @returns an HTML block for the follows.
- */
-function buildFollowsHTML(follows) {
-  return (
-    '<div class="crayons-card p-4 m:p-6 flex s:grid single-article" id="follows-' +
-    follows.id +
-    '">' +
-    '<a href="' +
-    follows.path +
-    '" class="crayons-avatar crayons-avatar--2xl s:mb-2 s:mx-auto">' +
-    '<img alt="@' +
-    follows.username +
-    ' profile image" class="crayons-avatar__image" src="' +
-    follows.profile_image +
-    '" />' +
-    '</a>' +
-    '<div class="pl-4 s:pl-0 self-center">' +
-    '<h3 class="s:mb-1 p-0">' +
-    '<a href="' +
-    follows.path +
-    '">' +
-    follows.name +
-    '</a>' +
-    '</h3>' +
-    '<p class="s:mb-4">' +
-    '<a href="' +
-    follows.path +
-    '" class="crayons-link crayons-link--secondary">' +
-    '@' +
-    follows.username +
-    '</a>' +
-    '</p>' +
-    '</div>' +
-    '</div>'
-  );
-}
-
-/**
- * Constructs the HTML for a tag entry using the data from the tag object.
- * @param {*} tag is the entry for which we are building HTML for.
- * @returns an HTML block for a tag follow.
- */
-function buildTagsHTML(tag) {
-  let followingButtonContainer = '';
-  let unhideButtonContainer = '';
-
-  if (tag.explicit_points < 0) {
-    unhideButtonContainer = `<div>
-        <button class="c-btn c-btn--primary c-btn--destructive unhide-button">Unhide</button>
-      </div>`;
+    return parsed.href;
+  } catch (e) {
+    return fallback;
   }
-
-  if (tag.explicit_points >= 0) {
-    followingButtonContainer = `<div class="flex justify-between">
-      <div>
-        <button class="crayons-btn crayons-btn--outlined follow-button" aria-label="Following tag:${tag.name}">Following</button>
-      </div>
-      <div class="dropdown-trigger-container relative">
-        <button type="button" aria-label="Unhide tag: ${tag.name}" class="c-btn c-btn--icon-alone dropdown-trigger" id="options-dropdown-trigger-${tag.tag_id}" aria-haspopup="true" aria-expanded="false" aria-controls="options-dropdown">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" class="crayons-icon" role="img" aria-labelledby="arimcllskwkmbfpxyu52b8vzin20raon"><title id="arimcllskwkmbfpxyu52b8vzin20raon">Options</title><path fill-rule="evenodd" clip-rule="evenodd" d="M7 12a2 2 0 11-4 0 2 2 0 014 0zm7 0a2 2 0 11-4 0 2 2 0 014 0zm5 2a2 2 0 100-4 2 2 0 000 4z"></path></svg>
-        </button>
-        <div class="crayons-dropdown right-0 left-0 s:left-auto" id="options-dropdown-${tag.tag_id}">
-          <ul class="p-0">
-            <li>
-              <button type="button" class="hide-button c-btn w-100 align-left flex items-center" aria-label="Hide tag: ${tag.name}">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" class="crayons-icon" role="img" aria-labelledby="avelns726vzvmu4rpqxq8olxhll9obh"><title id="avelns726vzvmu4rpqxq8olxhll9obh">Hide tag</title>
-                  <path d="M17.882 19.297A10.95 10.95 0 0 1 12 21c-5.392 0-9.878-3.88-10.82-9a10.982 10.982 0 0 1 3.34-6.066L1.393 2.808l1.415-1.415 19.799 19.8-1.415 1.414-3.31-3.31zM5.935 7.35A8.965 8.965 0 0 0 3.223 12a9.006 9.006 0 0 0 13.2 5.838l-2.027-2.028A4.5 4.5 0 0 1 8.19 9.604L5.935 7.35zm6.979 6.978-3.242-3.242a2.5 2.5 0 0 0 3.24 3.241l.002.001zm7.893 2.264-1.431-1.43a8.936 8.936 0 0 0 1.4-3.162A9.006 9.006 0 0 0 9.553 5.338L7.974 3.76A10.99 10.99 0 0 1 12 3c5.392 0 9.878 3.88 10.819 9a10.949 10.949 0 0 1-2.012 4.592zm-9.084-9.084a4.5 4.5 0 0 1 4.769 4.77l-4.77-4.77z"></path>
-                </svg>
-                <span class="ml-2">Hide tag</span>
-              </button>
-            </li>
-          </ul>
-        </div>
-      </div>
-    </div>`;
-  }
-
-  let short_summary = '';
-  if (tag.short_summary) {
-    short_summary = `<p class="mb-6 fs-s color-base-70 truncate-at-3">${tag.short_summary}</p>`;
-  }
-
-  // TODO: remove the data-follow-id and the data-tag-id in the child components
-  return `
-  <div class="dashboard__tag__container crayons-card p-3 pt-2 m:p-5 m:pt-4 relative flex flex-col single-article break-word content-center" id="follows-${
-    tag.id
-  }" data-follow-id="${tag.id}" data-tag-id="${tag.tag_id}">
-    <div class="mb-1 flex items-center justify-between">
-      <h4 class="-ml-2">
-      <a href="/t/${tag.name}" class="crayons-tag crayons-tag--l">
-        <span class="crayons-tag__prefix">#</span>${tag.name}
-      </a>
-      </h4>
-      <div class="fs-xs color-base-60">${tag.taggings_count.toLocaleString()} posts</div>
-    </div>
-    ${short_summary}
-
-    ${unhideButtonContainer}
-    ${followingButtonContainer}
-  </div>`;
-}
-
-/**
- * Fetches the next page for the given element.
- *
- * @param {*} el is the element that we are fetching the next page for.
- * @returns nil but carries out actions to fetch, build and insert the HTML into the DOM for the next page
- */
-function fetchNextFollowingPage(el) {
-  var indexParams = JSON.parse(el.dataset.params);
-  var action = indexParams.action;
-  if (action.includes('users')) {
-    fetchNext(
-      el,
-      '/followings/users',
-      insertNext({ elId: 'follows', action }, buildFollowsHTML),
-    );
-  } else if (action.includes('podcasts')) {
-    fetchNext(
-      el,
-      '/followings/podcasts',
-      insertNext({ elId: 'follows', action }, buildFollowsHTML),
-    );
-  } else if (action.includes('organizations')) {
-    fetchNext(
-      el,
-      '/followings/organizations',
-      insertNext({ elId: 'follows', action }, buildFollowsHTML),
-    );
-  } else if (action.includes('hidden_tags')) {
-    fetchNext(
-      el,
-      '/followings/tags',
-      insertNext({ elId: 'follows', action }, buildTagsHTML),
-    );
-  } else {
-    // This "else" accounts for `followings_tags`, it would make more sense to explicitly check for
-    // the condition rather than have a catch-all else statement. Hence, we need to double check
-    // what cases the catch-all cover and then move it into an explicit condition.
-    fetchNext(
-      el,
-      '/followings/tags',
-      insertNext({ elId: 'follows', action }, buildTagsHTML),
-    );
-  }
-}
-
-function fetchNextFollowersPage(el) {
-  fetchNext(
-    el,
-    '/api/followers/users',
-    insertNext({ elId: 'follows' }, buildFollowsHTML),
-  );
 }
 
 function buildVideoArticleHTML(videoArticle) {
-  const allowedHostnames = ["youtube.com", "www.youtube.com"];
+  const allowedHostnames = ['youtube.com', 'www.youtube.com'];
+  const allowedProtocols = ['https:', 'http:'];
   let videoUrl;
   try {
     videoUrl = new URL(videoArticle.video);
   } catch (e) {
     videoUrl = null;
   }
-  if (videoUrl && allowedHostnames.includes(videoUrl.hostname)) {
-    return `<a href="${videoArticle.path}" id="video-article-${videoArticle.id}" class="crayons-card media-card">
+
+  const safeId = escapeScrollHTML(videoArticle.id);
+  const safePath = escapeScrollHTML(safeScrollPath(videoArticle.path));
+  const safeTitle = escapeScrollHTML(videoArticle.title);
+  const safeUserName = escapeScrollHTML(
+    videoArticle.user && videoArticle.user.name,
+  );
+
+  if (
+    videoUrl &&
+    allowedProtocols.includes(videoUrl.protocol) &&
+    allowedHostnames.includes(videoUrl.hostname)
+  ) {
+    const safeVideoSrc = escapeScrollHTML(videoUrl.href);
+    return `<a href="${safePath}" id="video-article-${safeId}" class="crayons-card media-card">
       <div class="crayons-article__cover" style="width:100%; aspect-ratio:16/9; position:relative;">
         <iframe
-          src="${videoArticle.video}"
+          src="${safeVideoSrc}"
           style="border:0; position:absolute; top:0; left:0; width:100%; height:100%;"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowfullscreen
-          title="${videoArticle.title}"
+          title="${safeTitle}"
         ></iframe>
       </div>
       <div class="media-card__content">
-        <h2 class="fs-base mb-2 fw-medium">${videoArticle.title}</h2>
+        <h2 class="fs-base mb-2 fw-medium">${safeTitle}</h2>
         <small class="fs-s">
-          ${videoArticle.user.name}
+          ${safeUserName}
         </small>
       </div>
     </a>`;
   } else {
-    return `<a href="${videoArticle.path}" id="video-article-${videoArticle.id}" class="crayons-card media-card">
+    const safeThumbnailUrl = escapeScrollHTML(
+      safeScrollUrl(videoArticle.video_thumbnail_url, ''),
+    );
+    const safeDuration = escapeScrollHTML(
+      videoArticle.video_duration_in_minutes,
+    );
+    return `<a href="${safePath}" id="video-article-${safeId}" class="crayons-card media-card">
       <div class="media-card__artwork">
-        <img src="${videoArticle.video_thumbnail_url}" class="w-100 object-cover block aspect-16-9 h-auto" width="320" height="180" alt="${videoArticle.title}" loading="lazy">
-        <span class="media-card__artwork__badge">${videoArticle.video_duration_in_minutes}</span>
+        <img src="${safeThumbnailUrl}" class="w-100 object-cover block aspect-16-9 h-auto" width="320" height="180" alt="${safeTitle}" loading="lazy">
+        <span class="media-card__artwork__badge">${safeDuration}</span>
       </div>
       <div class="media-card__content">
-        <h2 class="fs-base mb-2 fw-medium">${videoArticle.title}</h2>
+        <h2 class="fs-base mb-2 fw-medium">${safeTitle}</h2>
         <small class="fs-s">
-          ${videoArticle.user.name}
+          ${safeUserName}
         </small>
       </div>
     </a>`;
@@ -332,6 +223,7 @@ function insertArticles(articles) {
   if (el) {
     el.outerHTML = '';
   }
+  var replacedExisting = false;
   articles.forEach(function insertAnArticle(article) {
     var existingEl = document.getElementById('article-link-' + article.id);
     if (
@@ -352,11 +244,10 @@ function insertArticles(articles) {
         article,
         currentUserId,
       );
+      replacedExisting = true;
     } else if (!existingEl) {
       var newHTML = buildArticleHTML(article, currentUserId);
       newArticlesHTML += newHTML;
-      initializeReadingListIcons();
-      initializeFavoritedMarkers();
     }
   });
   var distanceFromBottom =
@@ -404,7 +295,7 @@ function insertArticles(articles) {
   }
 
   if (window.observeFeedElements && articles.length > 0) {
-    window.observeFeedElements();
+    window.observeFeedElements(replacedExisting ? null : newNode);
   }
   if (nextPage > 0) {
     fetching = false;
@@ -427,8 +318,9 @@ function paginate(tag, params, requiresApproval) {
   if (homeEl.dataset.feed === 'base-feed') {
     searchHash.class_name = 'Article';
     const isHomePageFeed = window.location.pathname == '/';
-    if (isHomePageFeed && userData()) {
-      const hidden_tags = JSON.parse(userData().followed_tags).reduce(function (
+    const currentUser = isHomePageFeed ? userData() : null;
+    if (currentUser) {
+      const hidden_tags = JSON.parse(currentUser.followed_tags).reduce(function (
         array,
         tag,
       ) {
@@ -519,16 +411,6 @@ function fetchNextPageIfNearBottom() {
     fetchCallback = function fetch() {
       const tag = JSON.parse(indexContainer.dataset.params).tag || '';
       fetchNextVideoPage(indexContainer, tag);
-    };
-  } else if (indexWhich === 'followers') {
-    scrollableElem = document.getElementById('user-dashboard');
-    fetchCallback = function fetch() {
-      fetchNextFollowersPage(indexContainer);
-    };
-  } else if (indexWhich === 'following') {
-    scrollableElem = document.getElementById('user-dashboard');
-    fetchCallback = function fetch() {
-      fetchNextFollowingPage(indexContainer);
     };
   } else {
     scrollableElem =

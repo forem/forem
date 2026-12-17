@@ -9,15 +9,14 @@ RSpec.describe Trends::GenerateCoverImageWorker, type: :worker do
     let(:generation_result) { Ai::ImageGenerator::GenerationResult.new(url: "https://example.com/image.png") }
 
     before do
-      allow(ENV).to receive(:[]).and_call_original
-      allow(ENV).to receive(:[]).with("GEMINI_API_KEY").and_return("dummy_api_key")
+      stub_const("Ai::Base::DEFAULT_KEY", "dummy_api_key")
       allow(Ai::ImageGenerator).to receive(:new).and_return(image_generator)
       allow(image_generator).to receive(:generate).and_return(generation_result)
     end
 
-    context "when GEMINI_API_KEY is not present" do
+    context "when OPENROUTER_API_KEY is not present" do
       before do
-        allow(ENV).to receive(:[]).with("GEMINI_API_KEY").and_return(nil)
+        stub_const("Ai::Base::DEFAULT_KEY", nil)
       end
 
       it "does not generate cover image" do

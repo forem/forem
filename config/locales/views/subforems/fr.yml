@@ -223,6 +223,7 @@ fr:
             label: Image Sociale
             description: "Image optionnelle pour le partage sur les réseaux sociaux (recommandé : 1200x630px)."
             current_image: Image sociale actuelle
+            remove: Supprimer l'image sociale
           create_button: Créer une Page
           update_button: Mettre à Jour la Page
           cancel_button: Annuler

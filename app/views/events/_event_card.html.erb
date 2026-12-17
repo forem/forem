@@ -1,0 +1,63 @@
+<% host = event.organization || event.user
+   summary = @sub_event_summaries[event.id]
+   parent = @parent_events_by_child_id&.dig(event.id)&.first
+   image = event_card_image_url(event, width: 640)
+   start_at = event.start_time.in_time_zone(event.time_zone)
+   end_at = event.end_time.in_time_zone(event.time_zone) %>
+<a href="<%= event_link_target(event) %>" class="event-card">
+  <time class="events-date" data-localized="true" datetime="<%= start_at.iso8601 %>">
+    <span><%= l(start_at, format: "%b") %></span>
+    <strong><%= start_at.day %></strong>
+  </time>
+  <div class="event-card__body">
+    <div class="event-card__when">
+      <span class="event-type event-type--<%= event.type_of %>"><%= sidebar_event_type_label(event) %></span>
+      <span>
+        <% if start_at.to_date == end_at.to_date %>
+          <%= l(start_at, format: start_at.year == Time.current.year ? "%A" : "%A, %Y") %>
+          · <%= event_time_slot_label(event) %>
+        <% else %>
+          <%= l(start_at, format: start_at.year == end_at.year ? "%b %-d" : "%b %-d, %Y") %> – <%= l(end_at, format: "%b %-d, %Y") %>
+        <% end %>
+      </span>
+    </div>
+    <h3 class="event-card-title"><%= event.title %></h3>
+    <div class="event-card__meta">
+      <% if event_location_label(event).present? %>
+        <span>
+          <%= crayons_icon_tag("location", width: 15, height: 15, aria_hidden: true) %>
+          <%= event_location_label(event) %>
+        </span>
+      <% end %>
+      <% if host.present? %>
+        <span>
+          <%= crayons_icon_tag("user-line", width: 15, height: 15, aria_hidden: true) %>
+          <%= host.name %>
+        </span>
+      <% end %>
+      <% if event.data&.dig("format").present? %>
+        <span><%= event.data["format"] %></span>
+      <% end %>
+      <% if summary %>
+        <span>
+          <%= crayons_icon_tag("stack-line", width: 15, height: 15, aria_hidden: true) %>
+          <%= t("views.events.hierarchy.sessions_count", count: summary[:total_count]) %>
+        </span>
+      <% end %>
+    </div>
+    <% if parent %>
+      <div class="event-card__parent"><%= t("views.events.hierarchy.part_of_inline", title: parent.title) %></div>
+    <% end %>
+    <% if summary&.dig(:live_title).present? %>
+      <div class="event-card__session">
+        <%= crayons_icon_tag("play", width: 16, height: 16, aria_hidden: true) %>
+        <%= summary[:live_title] %>
+      </div>
+    <% end %>
+  </div>
+  <% if image %>
+    <img class="event-card__cover <%= "event-card__cover--banner" if event.cover_image.blank? %>" src="<%= image %>" alt="" loading="lazy" width="640" height="336">
+  <% else %>
+    <%= render "events/event_art", event: event %>
+  <% end %>
+</a>

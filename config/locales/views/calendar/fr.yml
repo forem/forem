@@ -5,6 +5,7 @@ fr:
       meta:
         title: Calendrier
       heading: Calendrier
+      day_heading: "%A %-d %B"
       range:
         from: Du
         to: Au
@@ -20,7 +21,8 @@ fr:
         - Jeu
         - Ven
         - Sam
-      hint: Cliquez sur un jour de début, puis sur un jour de fin pour définir une plage.
+      hint: Sélectionnez un jour, faites glisser pour en choisir plusieurs ou saisissez une période.
+      full_month: Voir le mois entier
       legend:
         selected: Sélectionné
         today: Aujourd'hui

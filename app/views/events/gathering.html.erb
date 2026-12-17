@@ -1,0 +1,43 @@
+<%= render "event_meta" %>
+<%= render "event_tabs" %>
+<%= render "brand_banner", event: @event %>
+
+<% now = Time.current %>
+<div class="crayons-layout event-show-layout event-page-container">
+  <%= render "event_notices" %>
+  <%= render "event_header", event: @event, now: now %>
+
+  <%= render "sub_events_hero", event: @event, schedule: @sub_event_schedule %>
+
+  <div class="event-detail-columns">
+    <main class="event-detail-columns__main" id="main-content">
+      <% if @event.primary_stream_url.present? %>
+        <div class="mb-6">
+          <%= render "stream_player", event: @event, show_actions: false %>
+        </div>
+      <% end %>
+
+      <%= render "sub_events_schedule", event: @event, schedule: @sub_event_schedule %>
+
+      <article class="crayons-card event-body-card mb-6">
+        <h2 class="event-section-label"><%= t("views.events.gathering.about_heading") %></h2>
+        <div class="crayons-article__body text-styles">
+          <%= @event.body_html %>
+        </div>
+      </article>
+
+      <% preload_tag_colors(@event_articles.to_a + @articles.to_a) %>
+      <%= render "event_articles", articles: @event_articles, event: @event %>
+
+      <%= render "community_articles", articles: @articles, tag_name: @tag_name %>
+    </main>
+
+    <aside class="event-detail-columns__aside">
+      <%= render "gathering_sidebar", event: @event, now: now, overview: true %>
+    </aside>
+  </div>
+
+  <%= render "local_time_script" %>
+</div>
+
+<%= render "story_cards_scripts", articles: @event_articles.to_a + @articles.to_a %>

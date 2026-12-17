@@ -60,14 +60,47 @@ RSpec.describe "AsyncInfo" do
 
         expect { get "/async_info/base_data" }.to change { user.reload.last_presence_at }
       end
+
+      it "immediately reflects creator role removal without serving stale cached state" do
+        user = create(:user, :creator)
+        sign_in user
+        Users::RemoveRole.call(user: user, role: "creator", resource_type: nil)
+        user.reload
+
+        get "/async_info/base_data"
+        expect(response.parsed_body["creator"]).to be(false)
+      end
+
+      it "reflects limit_comment_creation_to_admins transitions immediately without stale user-info cache",
+         :aggregate_failures do
+        memory_store = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_store)
+
+        sign_in create(:user)
+
+        get "/async_info/base_data"
+        initial_policies = JSON.parse(response.parsed_body["user"])["policies"]
+        expect(initial_policies).to include("dom_class" => "js-policy-comment-create", "visible" => true)
+
+        Settings::General.limit_comment_creation_to_admins = true
+        get "/async_info/base_data"
+        restricted_policies = JSON.parse(response.parsed_body["user"])["policies"]
+        expect(restricted_policies).to include("dom_class" => "js-policy-comment-create", "visible" => false)
+
+        Settings::General.limit_comment_creation_to_admins = false
+        get "/async_info/base_data"
+        restored_policies = JSON.parse(response.parsed_body["user"])["policies"]
+        expect(restored_policies).to include("dom_class" => "js-policy-comment-create", "visible" => true)
+      end
     end
   end
 
   describe "GET /async_info/navigation_links" do
-    it "returns html" do
+    it "returns html and sets the navigation_links surrogate key", :aggregate_failures do
       get "/async_info/navigation_links"
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("<div")
+      expect(response.headers["Surrogate-Key"].split).to include("navigation_links")
     end
 
     it "includes the hamburger create account tracking element only when signed out", :aggregate_failures do

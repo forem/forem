@@ -180,7 +180,7 @@ RSpec.describe "ArticlesCreate" do
       post articles_path, params: { article: { body_markdown: "123" } }
 
       expect(response).to have_http_status(:too_many_requests)
-      expected_retry_after = RateLimitChecker::ACTION_LIMITERS.dig(:published_article_antispam_creation, :retry_after)
+      expected_retry_after = Settings::RateLimit.published_article_antispam_creation_window_seconds
       expect(response.headers["Retry-After"]).to eq(expected_retry_after)
     end
 
@@ -196,7 +196,7 @@ RSpec.describe "ArticlesCreate" do
       post articles_path, params: { article: { body_markdown: "123 i love to spam" } }
 
       expect(response).to have_http_status(:too_many_requests)
-      expected_retry_after = RateLimitChecker::ACTION_LIMITERS.dig(:published_article_creation, :retry_after)
+      expected_retry_after = Settings::RateLimit.published_article_creation_window_seconds
       expect(response.headers["Retry-After"]).to eq(expected_retry_after)
     end
   end
@@ -225,6 +225,15 @@ RSpec.describe "ArticlesCreate" do
       a = Article.find_by(title: new_title)
       published_at_utc = a.published_at.in_time_zone("UTC").strftime("%m/%d/%Y %H:%M")
       expect(published_at_utc).to eq("#{(tomorrow + 1.day).strftime('%m/%d/%Y')} 04:00")
+    end
+
+    # browsers can report the legacy name of a zone (Chrome sends Asia/Calcutta for India)
+    it "sets published_at for a legacy timezone name" do
+      attributes[:timezone] = "Asia/Calcutta"
+      post "/articles", params: { article: attributes }
+      a = Article.find_by(title: new_title)
+      published_at_utc = a.published_at.in_time_zone("UTC").strftime("%m/%d/%Y %H:%M")
+      expect(published_at_utc).to eq("#{tomorrow.strftime('%m/%d/%Y')} 12:30")
     end
 
     it "sets published_at when only date is passed" do

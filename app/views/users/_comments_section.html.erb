@@ -31,7 +31,7 @@
         </h4>
         <div class="flex items-center fs-s">
           <p class="color-base-80">
-            <%= truncate(strip_tags(comment.processed_html), length: 64).html_safe %>
+            <%= truncate(ForemNative.full_sanitize(comment.processed_html)&.html_safe || strip_tags(comment.processed_html), length: 64).html_safe %>
           <p>
           <small class="ml-2 color-base-60 fs-s comment-date whitespace-nowrap">
             <time datetime="<%= comment.decorate.published_timestamp %>"><%= comment.readable_publish_date %></time>

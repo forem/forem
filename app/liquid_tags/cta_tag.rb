@@ -30,7 +30,9 @@ class CtaTag < Liquid::Block
   private
 
   def sanitized_description(content)
-    stripped_description = strip_tags(content.xpath("//html/body").inner_html).delete("\n").strip
+    stripped_description = CGI.unescape_html(
+      strip_tags(content.xpath("//html/body").inner_html),
+    ).delete("\n").strip
     stripped_description.truncate(DESCRIPTION_LENGTH)
   end
 end

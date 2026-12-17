@@ -13,9 +13,12 @@ module Appeals
 
     # Written by Spam::Handler.audit_automatic_block! for every role the automation applies.
     AUTOMATIC_BLOCK_CATEGORY = "spam.automatic_block".freeze
+    # Written by Spam::Handler.mark_as_spam! (including blocks predating audit_automatic_block!).
+    AUTOMATIC_SPAM_NOTE_REASON = "automatic_spam".freeze
     # Moderator::ManageActivityAndRoles records the role name as the note reason when a human
     # bans ("Suspended"/"Spam") or reinstates ("Good standing"/"Trusted") a user.
-    MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam].freeze
+    MANUAL_BAN_NOTE_REASONS = %w[Suspended Spam Spammer delegated_spam].freeze
+    MANUAL_BAN_AUDIT_STATUSES = %w[Suspended Spam Spammer].freeze
     MANUAL_CLEAR_NOTE_REASONS = ["Good standing", "Trusted"].freeze
 
     # Whether the appeal may be approved without a human. Only flags and restrictions the
@@ -29,27 +32,53 @@ module Appeals
 
       user = appeal.user
       since = restriction_started_after(appeal)
-      return false if within(Note.where(noteable: user, reason: MANUAL_BAN_NOTE_REASONS), since).exists?
+      return false if manually_banned?(user, since)
       return false if moderator_flagged?(user) || moderator_flagged?(target)
+      return false if (user.spam_or_suspended? || target.is_a?(User)) && moderator_flagged_articles?(user)
 
-      if (user.spam? || user.suspended?) &&
-          !within(AuditLog.where(category: AUTOMATIC_BLOCK_CATEGORY).on_user(user), since).exists?
+      if user.spam_or_suspended? && !automatically_restricted?(user, since)
         return false
       end
 
       target_auto_approvable?(appeal, target: target, user: user)
     end
 
+    def self.manually_banned?(user, since)
+      within(Note.where(noteable: user, reason: MANUAL_BAN_NOTE_REASONS), since).exists? ||
+        within(AuditLog.where("data @> ?", { delegated: true }.to_json).on_user(user), since).exists? ||
+        manual_ban_audit?(user, since)
+    end
+
+    def self.manual_ban_audit?(user, since)
+      within(
+        AuditLog.where(
+          "(slug = 'update_user_status' AND data ->> 'new_status' IN (?)) OR " \
+          "(slug = 'user_status' AND data -> 'user' ->> 'user_status' IN (?))",
+          MANUAL_BAN_AUDIT_STATUSES,
+          MANUAL_BAN_AUDIT_STATUSES,
+        ).on_user(user),
+        since,
+      ).exists?
+    end
+
+    def self.automatically_restricted?(user, since)
+      return true if within(AuditLog.where(category: AUTOMATIC_BLOCK_CATEGORY).on_user(user), since).exists?
+      return false unless user.spam? && !user.suspended?
+
+      mascot_id = Settings::General.mascot_user_id
+      return false unless mascot_id
+
+      within(Note.where(noteable: user, author_id: mascot_id, reason: AUTOMATIC_SPAM_NOTE_REASON), since).exists?
+    end
+
     def self.target_auto_approvable?(appeal, target:, user:)
+      return false unless target_owned_by_user?(target, user)
+
       case target
       when User
         user.spam? || user.suspended? || mascot_flagged?(user)
       when Article
-        return false if !target.published? && automatically_unpublished_article_ids(appeal).exclude?(target.id)
-
-        user.spam? || user.suspended? ||
-          FLAGGED_AUTOMOD_LABELS.include?(target.automod_label) ||
-          mascot_flagged?(target)
+        article_auto_approvable?(appeal, target: target, user: user)
       when Comment
         user.spam? || user.suspended? || mascot_flagged?(target)
       else
@@ -57,8 +86,36 @@ module Appeals
       end
     end
 
+    def self.target_owned_by_user?(target, user)
+      case target
+      when User then target.id == user.id
+      when Article, Comment then target.user_id == user.id
+      else false
+      end
+    end
+
+    def self.article_auto_approvable?(appeal, target:, user:)
+      return false if target.marked_as_spam_at.present?
+      return false if !target.published? && automatically_unpublished_article_ids(appeal).exclude?(target.id)
+
+      user.spam? || user.suspended? ||
+        FLAGGED_AUTOMOD_LABELS.include?(target.automod_label) ||
+        mascot_flagged?(target)
+    end
+
     def self.moderator_flagged?(reactable)
       vomits = Reaction.where(reactable: reactable, category: "vomit")
+      mascot_id = Settings::General.mascot_user_id
+      vomits = vomits.where("user_id != ? OR status = 'confirmed'", mascot_id) if mascot_id
+      vomits.exists?
+    end
+
+    def self.moderator_flagged_articles?(user)
+      vomits = Reaction.valid_or_confirmed.where(
+        reactable_type: "Article",
+        reactable_id: user.articles.select(:id),
+        category: "vomit",
+      )
       mascot_id = Settings::General.mascot_user_id
       vomits = vomits.where("user_id != ? OR status = 'confirmed'", mascot_id) if mascot_id
       vomits.exists?
@@ -78,6 +135,10 @@ module Appeals
       [
         FlagAppeal.approved.where(user_id: user.id).where.not(id: appeal.id).maximum(:updated_at),
         Note.where(noteable: user, reason: MANUAL_CLEAR_NOTE_REASONS).maximum(:created_at),
+        AuditLog.where(slug: "update_user_status")
+          .where("data ->> 'new_status' IN (?)", MANUAL_CLEAR_NOTE_REASONS)
+          .on_user(user)
+          .maximum(:created_at),
       ].compact.max
     end
 
@@ -113,7 +174,7 @@ module Appeals
     end
 
     # Automated approvals (no admin) are refused when a human moderator applied the ban or flag.
-    def approve
+    def approve(enqueue_jobs: true)
       return false if @admin.nil? && !self.class.auto_approvable?(@appeal)
 
       resolved = resolve!(:approved) do
@@ -127,12 +188,21 @@ module Appeals
       return false unless resolved
 
       # Follow-up work runs outside the transaction to avoid deadlocks with concurrent Sidekiq workers.
-      enqueue_follow_up_jobs
+      enqueue_follow_up_jobs if enqueue_jobs
       true
     end
 
     def reject
       resolve!(:rejected)
+    end
+
+    def enqueue_follow_up_jobs
+      enqueue_score_recalculation
+
+      # Label resets use update_all (no callbacks), so purge the edge cache for the profile and posts.
+      Users::BustCacheWorker.perform_async(@user.id)
+      busted_article_ids = @reset_article_ids | @republished_article_ids
+      Articles::BustMultipleCachesWorker.perform_async(busted_article_ids) if busted_article_ids.any?
     end
 
     private
@@ -169,8 +239,8 @@ module Appeals
 
     # Republishes posts the automatic suspension hid (as recorded by Spam::Handler.suspend!):
     # for an article appeal, only that article (if automation unpublished it); for an account
-    # appeal, all of them. Posts unpublished by a moderator or the author, and drafts (no
-    # published_at), stay unpublished.
+    # appeal, all of them. Posts unpublished by a moderator or the author, posts marked as spam,
+    # and drafts (no published_at), stay unpublished.
     #
     # update_all skips callbacks on purpose: Article's publish callbacks re-run the spam checks
     # (Articles::HandleSpamWorker), which could re-flag the author right after reinstatement.
@@ -182,7 +252,8 @@ module Appeals
             end
       return if ids.empty?
 
-      articles = @user.articles.where(id: ids, published: false).where.not(published_at: nil)
+      articles = @user.articles.where(id: ids, published: false, marked_as_spam_at: nil)
+        .where.not(published_at: nil).order(:id).lock
       @republished_article_ids = articles.ids
       Article.where(id: @republished_article_ids).update_all(published: true)
     end
@@ -213,6 +284,7 @@ module Appeals
       return unless mascot_id
 
       vomits = Reaction.where(user_id: mascot_id, category: "vomit")
+      vomits = vomits.where.not(status: "confirmed") if @admin.nil?
       if @restriction_lifted || @target.is_a?(User)
         vomits.where(reactable_type: "Article", reactable_id: @user.articles.select(:id)).destroy_all
         vomits.where(reactable_type: "User", reactable_id: @user.id).destroy_all
@@ -220,15 +292,6 @@ module Appeals
         vomits.where(reactable: @target).destroy_all
       end
       vomits.where(reactable: @target).destroy_all if @target.is_a?(Comment)
-    end
-
-    def enqueue_follow_up_jobs
-      enqueue_score_recalculation
-
-      # Label resets use update_all (no callbacks), so purge the edge cache for the profile and posts.
-      Users::BustCacheWorker.perform_async(@user.id)
-      busted_article_ids = @reset_article_ids | @republished_article_ids
-      Articles::BustMultipleCachesWorker.perform_async(busted_article_ids) if busted_article_ids.any?
     end
 
     # Spam and suspended roles lower the scores of all the author's articles and comments, directly or

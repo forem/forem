@@ -11,6 +11,9 @@ module Users
       user = User.find_by(id: user_id)
       return unless user
 
+      # the identities go with the user, so read the Customer.io id first
+      customerio_id = Deliverable.customerio_id_for(user)
+
       # These run in the same transaction as the destroy, so if one fails the
       # user is kept and the retry does it all again instead of skipping it.
       Users::Delete.call(user) do
@@ -28,15 +31,18 @@ module Users
         # the user is destroyed by now, so the email gets the data it renders
         # rather than the whole object
         unless admin_delete || user.email.blank?
-          Users::SendAccountDeletedEmailWorker.perform_async(user.name, user.email)
+          Users::SendAccountDeletedEmailWorker.perform_async(user.name, user.email, customerio_id)
         end
       end
     rescue StandardError
       ForemStatsClient.count("users.delete", 1, tags: ["action:failed", "user_id:#{user_id}"])
-      Honeybadger.context({ user_id: user_id })
+      Rails.error.set_context(user_id: user_id)
+      if defined?(Honeybadger::Agent) && ApplicationConfig["HONEYBADGER_API_KEY"].present?
+        Honeybadger.context({ user_id: user_id })
+      end
       # Re-raise so Sidekiq retries: every deletion step is safe to re-run, so a
       # retry picks up where a failed (e.g. timed out) attempt left off.
-      # Honeybadger reports the failure once retries are exhausted.
+      # Error tracking reports the failure once retries are exhausted.
       raise
     end
   end

@@ -70,6 +70,8 @@ class UserPolicy < ApplicationPolicy
     edit? && !user.spam_or_suspended?
   end
 
+  alias cancel_email_change? update?
+
   alias destroy? edit?
 
   alias confirm_destroy? edit?
@@ -77,6 +79,14 @@ class UserPolicy < ApplicationPolicy
   alias full_delete? edit?
 
   alias request_destroy? edit?
+
+  def admin_update_profile_image?
+    user_super_admin?
+  end
+
+  def admin_remove_profile_image?
+    user_any_admin?
+  end
 
   def admin_delete?
     return false unless user_any_admin? && not_self?
@@ -86,10 +96,15 @@ class UserPolicy < ApplicationPolicy
   end
 
   def above_admin_delete_activity_limit?
-    published_articles_count = record.articles.published.count
-    published_comments_count = record.comments.where(deleted: false).count
+    return @above_admin_delete_activity_limit if defined?(@above_admin_delete_activity_limit)
 
-    (published_articles_count + published_comments_count) >= ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT
+    published_articles_count = record.articles.published.limit(ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT).count
+    remaining = ADMIN_DELETE_PUBLISHED_ACTIVITY_LIMIT - published_articles_count
+    @above_admin_delete_activity_limit = if remaining <= 0
+                                           true
+                                         else
+                                           record.comments.where(deleted: false).limit(remaining).count >= remaining
+                                         end
   end
 
   def join_org?

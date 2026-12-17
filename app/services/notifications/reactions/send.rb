@@ -3,6 +3,10 @@ module Notifications
   module Reactions
     class Send
       Response = Struct.new(:action, :notification_id)
+      USER_COLUMNS = %i[id name username profile_image comments_count created_at].freeze
+      ARTICLE_COLUMNS = %i[id path title].freeze
+      COMMENT_COLUMNS = %i[id user_id processed_html deleted hidden_by_commentable_user].freeze
+      private_constant :USER_COLUMNS, :ARTICLE_COLUMNS, :COMMENT_COLUMNS
 
       def self.call(...)
         new(...).call
@@ -21,21 +25,53 @@ module Notifications
 
       delegate :user_data, to: Notifications
 
-      # @return [OpenStruct, #action, #notification_id]
+      # @return [Response, #action, #notification_id]
       def call
         return unless receiver.is_a?(User) || receiver.is_a?(Organization)
 
-        reaction_siblings = Reaction.public_category.where(reactable_id: reaction.reactable_id,
-                                                           reactable_type: reaction.reactable_type)
-          .where.not(reactions: { user_id: reaction.reactable_user_id })
-          .preload(:reactable).includes(:user).where.not(users: { id: nil })
-          .order("reactions.created_at" => :desc)
+        notification_params = build_notification_params
+        now = Time.current
+        return legacy_upsert_notification(notification_params) unless Notifications.native_bulk_upsert_supported?(now)
 
-        aggregated_reaction_siblings = reaction_siblings.map do |reaction|
-          { category: reaction.category, created_at: reaction.created_at, user: user_data(reaction.user) }
+        sibling_rows = Reaction.public_category
+          .where(reactable_id: reaction.reactable_id, reactable_type: reaction.reactable_type)
+          .where.not(reactions: { user_id: reaction.reactable_user_id })
+          .joins(:user)
+          .order("reactions.created_at" => :desc)
+          .pluck(:category, :created_at, :updated_at, :user_id)
+
+        if sibling_rows.empty?
+          Notification.where(notification_params).delete_all
+          return Response.new(:deleted)
         end
 
-        notification_params = {
+        unique_user_ids = sibling_rows.pluck(3).uniq
+        users_by_id = User.select(*USER_COLUMNS).where(id: unique_user_ids).index_by(&:id)
+        reactable = load_minimal_reactable
+
+        if reactable && (sql = Notifications.reaction_upsert_sql(
+          receiver: receiver,
+          subforem_id: reaction.reactable_subforem_id,
+          reactable: reactable,
+          reactable_type: reaction.reactable_type,
+          sibling_rows: sibling_rows,
+          users_by_id: users_by_id,
+          now: now,
+        ))
+          result = Notification.connection.exec_query(sql, "Notification Reaction Upsert")
+          notification_id = result.rows.dig(0, 0).to_i
+          return Response.new(:saved, notification_id)
+        end
+
+        legacy_upsert_notification(notification_params)
+      end
+
+      private
+
+      attr_reader :reaction, :receiver
+
+      def build_notification_params
+        params = {
           notifiable_type: reaction.reactable_type,
           notifiable_id: reaction.reactable_id,
           subforem_id: reaction.reactable_subforem_id,
@@ -43,9 +79,36 @@ module Notifications
         }
         case receiver
         when User
-          notification_params[:user_id] = receiver.id
+          params[:user_id] = receiver.id
         when Organization
-          notification_params[:organization_id] = receiver.id
+          params[:organization_id] = receiver.id
+        end
+        params
+      end
+
+      def load_minimal_reactable
+        case reaction.reactable_type
+        when "Article"
+          Article.select(*ARTICLE_COLUMNS).find_by(id: reaction.reactable_id)
+        when "Comment"
+          comment = Comment.select(*COMMENT_COLUMNS).find_by(id: reaction.reactable_id)
+          if comment&.user_id
+            author = User.select(:id, :username).find_by(id: comment.user_id)
+            comment.association(:user).target = author if author
+          end
+          comment
+        end
+      end
+
+      def legacy_upsert_notification(notification_params)
+        reaction_siblings = Reaction.public_category.where(reactable_id: reaction.reactable_id,
+                                                           reactable_type: reaction.reactable_type)
+          .where.not(reactions: { user_id: reaction.reactable_user_id })
+          .preload(:reactable).includes(:user).where.not(users: { id: nil })
+          .order("reactions.created_at" => :desc)
+
+        aggregated_reaction_siblings = reaction_siblings.map do |sibling|
+          { category: sibling.category, created_at: sibling.created_at, user: user_data(sibling.user) }
         end
 
         if aggregated_reaction_siblings.empty?
@@ -53,11 +116,8 @@ module Notifications
           Response.new(:deleted)
         else
           recent_reaction = reaction_siblings.first
-
           json_data = reaction_json_data(recent_reaction, aggregated_reaction_siblings)
-
           notification = Notification.find_or_initialize_by(notification_params)
-
           previous_siblings_size = notification.json_data&.dig("reaction", "aggregated_siblings")&.size || 0
 
           notification.json_data = json_data
@@ -65,14 +125,9 @@ module Notifications
           notification.read = false if json_data[:reaction][:aggregated_siblings].size > previous_siblings_size
 
           notification_id = save_notification(notification_params, notification)
-
           Response.new(:saved, notification_id)
         end
       end
-
-      private
-
-      attr_reader :reaction, :receiver
 
       # when a notification exists in the DB already it's safe to just save it,
       # when it doesn't, there could be a race condition when 2 jobs try to create

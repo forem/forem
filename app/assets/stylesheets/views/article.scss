@@ -38,6 +38,22 @@
         border-bottom-right-radius: 0;
         max-height: calc(77vh - var(--header-height));
       }
+
+      &__feed:not([style]):has(iframe) {
+        position: relative;
+        height: auto;
+        max-height: none;
+        aspect-ratio: 16 / 9;
+
+        iframe {
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          border: 0;
+        }
+      }
     }
   }
 
@@ -62,6 +78,48 @@
       padding: var(--content-padding-y) var(--content-padding-x) 0 var(--content-padding-x);
     }
 
+    &__top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--su-2);
+      margin-bottom: var(--su-5);
+
+      &--stacked-mobile {
+        @media (max-width: ($breakpoint-s - 1px)) {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 0;
+
+          .crayons-article__actions {
+            order: 0;
+            width: 100%;
+            margin-left: 0;
+            margin-bottom: var(--su-4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            &:empty {
+              display: none;
+            }
+
+            > a {
+              flex: 1 1 0%;
+              justify-content: center;
+              text-align: center;
+            }
+          }
+        }
+      }
+    }
+
+    &__author {
+      // Leave room for the avatar and wrapping text beside the four-link admin bar.
+      min-width: 5.5rem;
+    }
+
     .quickie-paragraph {
       margin-bottom: var(--su-3);
 
@@ -74,8 +132,15 @@
   &__actions {
     &:empty {
       display: none;
+      visibility: hidden;
     }
 
+    order: 2;
+    align-self: flex-start;
+    margin-left: auto;
+    flex-shrink: 0;
+    width: fit-content;
+    max-width: 100%;
     background: var(--accent-warning-a10);
     border: 1px solid var(--accent-warning-a10);
     border-radius: var(--radius);
@@ -96,6 +161,28 @@
 
   &__body {
     overflow-wrap: break-word;
+
+    // Explicitly bind article heading color so unscoped element selectors (e.g. from
+    // non-isolated billboards) cannot override inherited text color and make headings
+    // invisible against the card background.
+    > h1,
+    > h2,
+    > h3,
+    > h4,
+    > h5 {
+      color: var(--card-color);
+    }
+
+    > blockquote,
+    > details {
+      > h1,
+      > h2,
+      > h3,
+      > h4,
+      > h5 {
+        color: var(--card-color);
+      }
+    }
   }
 
   .reaction-button[disabled] {
@@ -373,6 +460,14 @@ html.is-twitter-in-app {
   --reaction-color: var(--reaction-favorite-color);
 
   color: var(--reaction-favorite-color);
+
+  // The checkmark on the gem is dark, so the gem has to stay its own color when
+  // an ancestor recolors its text on hover (`.crayons-link:hover` does in the
+  // dropdown). Otherwise the gem turns the link color and the checkmark loses
+  // its contrast against it.
+  .crayons-icon {
+    color: var(--reaction-favorite-color);
+  }
 }
 
 .only-sidebar-menu-item {

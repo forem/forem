@@ -1,256 +1,101 @@
-<!-- Forem Event Show Page -->
-<% content_for :title, @event.title %>
-<%= content_for :page_meta do %>
-  <link rel="canonical" href="<%= app_url(event_path(@event.event_name_slug, @event.event_variation_slug)) %>" />
-  <meta name="description" content="<%= @event.description %>">
-  <meta property="og:title" content="<%= @event.title %>" />
-  <meta property="og:description" content="<%= @event.description %>" />
-  <meta property="og:url" content="<%= app_url(event_path(@event.event_name_slug, @event.event_variation_slug)) %>" />
-  <meta property="og:type" content="event" />
-  <meta property="og:image" content="<%= @event.social_image_url %>" />
-  <meta name="twitter:image:src" content="<%= @event.social_image_url %>">
-  <meta name="twitter:card" content="summary_large_image">
-<% end %>
-<div class="container crayons-layout event-show-layout">
-    <% if !@event.published? %>
-      <div class="crayons-notice crayons-notice--warning mb-8 p-4 text-center">
-        <strong>This event is not published!</strong> Only admins can see this page.
-        <a href="<%= edit_admin_event_path(@event) %>" class="c-link c-link--branded ml-2">Edit Event</a>
-      </div>
-    <% end %>
-    
-    <div class="event-header">
-        <h1><%= @event.title %></h1>
-        <% if @event.start_time <= Time.current && @event.end_time >= Time.current %>
-          <span class="live-indicator">LIVE</span>
-        <% end %>
-        
-        <% if @event.start_time > Time.current %>
-          <div class="event-signup-container ml-auto">
-            <button data-event-signup-button="true"
-                    data-event-name-slug="<%= @event.event_name_slug %>"
-                    data-event-variation-slug="<%= @event.event_variation_slug %>"
-                    data-signup-confirm-message="<%= @event.signup_confirm_message %>"
-                    data-signed-up-class="crayons-btn--outlined"
-                    data-unsigned-up-class="crayons-btn--primary"
-                    class="crayons-btn event-signup-btn <%= current_user && current_user.event_signups.exists?(event: @event) ? 'crayons-btn--outlined' : 'crayons-btn--primary' %>"
-                    data-signed-up="<%= current_user && current_user.event_signups.exists?(event: @event) ? 'true' : 'false' %>">
-              <template data-signed-up-html>
-                <svg class="c-icon mr-1" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-                <%= @event.signup_button_text(signed_up: true) %>
-              </template>
-              <template data-unsigned-up-html>
-                <%= @event.signup_button_text(signed_up: false) %>
-              </template>
+<%= render "event_meta" %>
+<%= render "event_tabs" %>
 
-              <% if current_user && current_user.event_signups.exists?(event: @event) %>
-                <svg class="c-icon mr-1" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-                <%= @event.signup_button_text(signed_up: true) %>
-              <% else %>
-                <%= @event.signup_button_text(signed_up: false) %>
-              <% end %>
-            </button>
-          </div>
-        <% end %>
+<% now = Time.current
+   stream = @event.live_stream? || @event.primary_stream_url.present? || @event.data&.dig("chat_url").present? %>
+<%= render "brand_banner", event: @event unless stream %>
+<div class="crayons-layout event-show-layout event-page-container">
+  <%= render "event_notices" %>
+  <%= render "event_header", event: @event, now: now, stream: stream %>
+
+  <%= render "stream_player", event: @event if stream %>
+
+  <% if @sub_event_schedule&.any? %>
+    <div class="mt-6">
+      <%= render "sub_events_hero", event: @event, schedule: @sub_event_schedule %>
+      <%= render "sub_events_schedule", event: @event, schedule: @sub_event_schedule %>
     </div>
+  <% end %>
 
-    <div class="stream-grid">
-        <div class="video-wrapper" style="position: relative; background: #000; overflow: hidden; border-radius: var(--radius); min-height: 300px; display: flex; align-items: center; justify-content: center;">
-            <% if @event.primary_stream_url.present? %>
-              <div class="overlay-post absolute inset-0 z-10 flex flex-col items-center justify-center hidden" id="overlay-post-<%= @event.id %>" style="background: #000; color: #fff; width: 100%; height: 100%;">
-                <div class="text-xl mb-2 fw-medium">Stream starts in…</div>
-                <div id="countdown-post-<%= @event.id %>" class="tabular-nums text-4xl fw-bold">--:--:--</div>
-              </div>
-              <div class="player-container-post w-100 h-100" id="player-container-post-<%= @event.id %>" style="width: 100%; height: 100%;"></div>
-            <% else %>
-              <div class="crayons-card p-8 text-center flex items-center justify-center h-100 w-100">
-                <p class="color-base-60">Stream URL not configured.</p>
-              </div>
-            <% end %>
-        </div>
-
-        <% chat_url = @event.data&.dig('chat_url') || @event.data&.dig(:chat_url) %>
-        <% if chat_url.present? %>
-          <div class="chat-wrapper">
-              <iframe id="chat-frame" width="100%" height="100%" src="<%= chat_url %>" frameborder="0" title="Event Chat" loading="lazy">
-              </iframe>
-          </div>
-          <script>
-            (function() {
-              const chatFrame = document.getElementById("chat-frame");
-              if (!chatFrame) return;
-
-              function isDark() {
-                return document.body.classList.contains("dark-theme") ||
-                  (localStorage.getItem("config_body_class") || "").includes("dark-theme");
-              }
-
-              function applyThemeToChatUrl() {
-                try {
-                  const url = new URL(chatFrame.src);
-                  const dark = isDark();
-
-                  if (url.hostname.includes("youtube.com")) {
-                    if (dark) {
-                      url.searchParams.set("dark_theme", "1");
-                    } else {
-                      url.searchParams.delete("dark_theme");
-                    }
-                  } else if (url.hostname.includes("twitch.tv")) {
-                    if (dark) {
-                      url.searchParams.set("darkpopout", "");
-                    } else {
-                      url.searchParams.delete("darkpopout");
-                    }
-                  }
-
-                  if (url.toString() !== chatFrame.src) {
-                    chatFrame.src = url.toString();
-                  }
-                } catch (e) {
-                  // ignore invalid URLs
-                }
-              }
-
-              applyThemeToChatUrl();
-
-              const observer = new MutationObserver(function() {
-                applyThemeToChatUrl();
-              });
-              observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-            })();
-          </script>
-        <% end %>
-    </div>
-
-    <div class="info-section crayons-card p-6 mt-4">
-        <div class="mb-4 text-lg crayons-article__body">
-            <%= @event.body_html %>
+  <div class="event-detail-columns mt-6">
+    <main class="event-detail-columns__main" id="main-content">
+      <div class="info-section crayons-card event-body-card">
+        <h2 class="event-section-label"><%= t(stream ? "views.events.stream.about_session" : "views.events.gathering.about_heading") %></h2>
+        <div class="crayons-article__body text-styles">
+          <%= @event.body_html %>
         </div>
 
         <% if @event.organization %>
-          <a href="<%= organization_path(@event.organization) %>" class="profile-card">
-              <img src="<%= @event.organization.profile_image_url %>" alt="<%= @event.organization.name %> Logo">
-              <div>
-                  <strong><%= @event.organization.name %></strong>
-                  <span>@<%= @event.organization.slug %></span>
-              </div>
+          <a href="<%= @event.organization.path %>" class="profile-card">
+            <img src="<%= optimized_image_url(@event.organization.profile_image_url, width: 90, random_fallback: false) %>" alt="<%= @event.organization.name %> Logo" loading="lazy">
+            <div>
+              <strong><%= @event.organization.name %></strong>
+              <span>@<%= @event.organization.slug %></span>
+            </div>
           </a>
         <% elsif @event.user %>
-          <a href="<%= user_path(@event.user) %>" class="profile-card">
-              <img src="<%= @event.user.profile_image_90 %>" alt="<%= @event.user.name %> Silhouette">
-              <div>
-                  <strong><%= @event.user.name %></strong>
-                  <span>@<%= @event.user.username %></span>
-              </div>
+          <a href="<%= @event.user.path %>" class="profile-card">
+            <img src="<%= @event.user.profile_image_90 %>" alt="<%= @event.user.name %>" loading="lazy">
+            <div>
+              <strong><%= @event.user.name %></strong>
+              <span>@<%= @event.user.username %></span>
+            </div>
           </a>
         <% end %>
-    </div>
+      </div>
 
-    <% tag_name = @event.tags.first&.name %>
+      <% preload_tag_colors(@event_articles.to_a + @articles.to_a) %>
+      <%= render "event_articles", articles: @event_articles, event: @event %>
 
-    <% if @articles.any? %>
-      <div class="community-header mt-8 mb-4">
-          <h2 class="crayons-title">
-            <% if tag_name.present? %>
-              What the <%= tag_name.upcase %> community has been writing about
-            <% else %>
-              What the community has been writing about
+      <% tag_name = defined?(@tag_name) ? @tag_name : @event.tags.first&.name %>
+      <%= render "community_articles", articles: @articles, tag_name: tag_name %>
+    </main>
+
+    <aside class="event-detail-columns__aside">
+      <%= render "gathering_sidebar", event: @event, now: now, overview: true, stream: stream %>
+
+      <% if @primary_parent_event.present? && @sibling_memberships.present? %>
+        <div class="crayons-card p-5">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h3 class="event-sidebar-heading m-0"><%= t("views.events.hierarchy.more_from_parent", title: @primary_parent_event.title) %></h3>
+          </div>
+          <div class="event-sibling-list">
+            <% @sibling_memberships.each do |sib_membership| %>
+              <% sibling = sib_membership.child_event %>
+              <a href="<%= event_link_target(sibling) %>" class="event-sibling-item">
+                <div class="flex items-center gap-2 mb-1">
+                  <% if sibling.live?(now) %>
+                    <span class="event-status-badge event-status-badge--live event-status-badge--xs">
+                      <span class="event-status-badge__dot" aria-hidden="true"></span>
+                      <%= t("views.events.gathering.live") %>
+                    </span>
+                  <% else %>
+                    <span class="fs-xs color-base-60">
+                      <time class="js-event-local-time"
+                            datetime="<%= sibling.start_time.iso8601 %>"
+                            data-start-iso="<%= sibling.start_time.iso8601 %>"
+                            data-end-iso="<%= sibling.end_time.iso8601 %>">
+                        <%= event_time_slot_label(sibling, time_zone: @primary_parent_event.time_zone) %>
+                      </time>
+                    </span>
+                  <% end %>
+                  <% if sib_membership.role.present? %>
+                    <span class="event-role-chip event-role-chip--xs"><%= sib_membership.role %></span>
+                  <% end %>
+                </div>
+                <div class="event-sibling-item__title"><%= sibling.title %></div>
+              </a>
             <% end %>
-          </h2>
-      </div>
+          </div>
+          <a href="<%= event_link_target(@primary_parent_event) %>" class="crayons-btn crayons-btn--outlined w-100 text-center justify-center mt-3">
+            <%= t("views.events.hierarchy.view_full_schedule") %>
+          </a>
+        </div>
+      <% end %>
+    </aside>
+  </div>
 
-      <div id="feed-container" class="feed-grid">
-          <% @articles.each do |article| %>
-              <article class="article-card">
-                  <div class="article-user">
-                      <img src="<%= article.user.profile_image_90 %>" alt="<%= article.user.name %>" loading="lazy">
-                      <span><%= article.user.name %></span>
-                  </div>
-                  <a href="<%= article.path %>" target="_blank" rel="noopener">
-                      <h3 class="article-title"><%= article.title %></h3>
-                  </a>
-                  <div class="article-tags">
-                      <% article.decorate.cached_tag_list_array.take(3).each do |tag| %>
-                        <span class="tag">#<%= tag %></span>
-                      <% end %>
-                  </div>
-                  <div class="article-meta">
-                      <span><%= article.published_at&.strftime("%b %-d") %></span>
-                  </div>
-              </article>
-          <% end %>
-      </div>
-    <% end %>
-
-    <% if @event.primary_stream_url.present? %>
-      <script>
-        (function() {
-          const TARGET_TIME = new Date(<%= @event.start_time.iso8601.to_json.html_safe %>).getTime();
-          const IFRAME_SRC = <%= @event.primary_stream_url.to_json.html_safe %>;
-          const IS_FORCED_LIVE = <%= params[:state] == 'forced_live' %>;
-
-          function update() {
-            const overlay = document.getElementById("overlay-post-<%= @event.id %>");
-            const countdownEl = document.getElementById("countdown-post-<%= @event.id %>");
-            const playerContainer = document.getElementById("player-container-post-<%= @event.id %>");
-            const now = Date.now();
-
-            if (now >= TARGET_TIME || IS_FORCED_LIVE) {
-              if (window.liveStreamIntervals && window.liveStreamIntervals["<%= @event.id %>"]) {
-                clearInterval(window.liveStreamIntervals["<%= @event.id %>"]);
-                delete window.liveStreamIntervals["<%= @event.id %>"];
-              }
-              if (overlay) overlay.classList.add("hidden");
-
-              if (playerContainer && !playerContainer.querySelector("iframe")) {
-                const iframe = document.createElement("iframe");
-                
-                let finalSrc = IFRAME_SRC;
-                try {
-                  const url = new URL(finalSrc);
-                  if (url.hostname.includes("youtube.com") || url.hostname.includes("youtu.be")) {
-                    url.searchParams.set("autoplay", "1");
-                    url.searchParams.set("mute", "1");
-                  } else if (url.hostname.includes("twitch.tv")) {
-                    url.searchParams.set("autoplay", "true");
-                    url.searchParams.set("muted", "true");
-                  }
-                  finalSrc = url.toString();
-                } catch (e) {
-                  // ignore
-                }
-
-                iframe.src = finalSrc;
-                iframe.allow = "autoplay; fullscreen";
-                iframe.allowFullscreen = true;
-                iframe.setAttribute("frameborder", "0");
-                iframe.setAttribute("scrolling", "no");
-                iframe.style.width = "100%";
-                iframe.style.height = "100%";
-                playerContainer.appendChild(iframe);
-              }
-              return;
-            }
-
-            if (overlay) overlay.classList.remove("hidden");
-            
-            if (countdownEl) {
-              const diffSeconds = Math.max(0, Math.floor((TARGET_TIME - now) / 1000));
-              const hours = String(Math.floor(diffSeconds / 3600)).padStart(2, "0");
-              const minutes = String(Math.floor((diffSeconds % 3600) / 60)).padStart(2, "0");
-              const seconds = String(diffSeconds % 60).padStart(2, "0");
-              countdownEl.textContent = `${hours}:${minutes}:${seconds}`;
-            }
-          }
-
-          window.liveStreamIntervals = window.liveStreamIntervals || {};
-          if (window.liveStreamIntervals["<%= @event.id %>"]) {
-            clearInterval(window.liveStreamIntervals["<%= @event.id %>"]);
-          }
-          window.liveStreamIntervals["<%= @event.id %>"] = setInterval(update, 1000);
-          update();
-        })();
-      </script>
-    <% end %>
+  <%= render "local_time_script" %>
 </div>
+
+<%= render "story_cards_scripts", articles: @event_articles.to_a + @articles.to_a %>

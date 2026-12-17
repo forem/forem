@@ -5,22 +5,20 @@ class PollTextResponsesController < ApplicationController
   def create
     session_start = params[:poll_text_response][:session_start]&.to_i || 0
 
-    # Check if this poll belongs to a survey and if resubmission is allowed
-    if @poll.survey.present? && !@poll.survey.can_user_submit?(current_user)
-      render json: { success: true, message: "Text response submitted successfully" }
-      return
-    end
-
-    if save_text_response(session_start: session_start, text_content: params[:poll_text_response][:text_content])
-      # Check if this response completes a survey
-      SurveyCompletionService.check_and_mark_completion(user: current_user, poll: @poll)
-    else
-      Rails.error.report(StandardError.new("PollTextResponse save failed"), context: {
-                           user_id: current_user&.id,
-                           poll_id: @poll&.id,
-                           errors: @text_response.errors.full_messages,
-                           action: "poll_text_response_create",
-                         })
+    SurveyCompletionService.record_response(
+      user: current_user, poll: @poll, session_start: session_start,
+      billboard_id: params[:poll_text_response][:billboard_id]
+    ) do
+      saved = save_text_response(session_start: session_start, text_content: params[:poll_text_response][:text_content])
+      unless saved
+        Rails.error.report(StandardError.new("PollTextResponse save failed"), context: {
+                             user_id: current_user.id,
+                             poll_id: @poll.id,
+                             errors: @text_response.errors.full_messages,
+                             action: "poll_text_response_create"
+                           })
+      end
+      saved
     end
 
     render json: { success: true, message: "Text response submitted successfully" }
@@ -30,6 +28,8 @@ class PollTextResponsesController < ApplicationController
                          poll_id: params[:poll_id],
                          action: "poll_text_response_create",
                        })
+    return head :service_unavailable if @poll&.survey_id
+
     render json: { success: true, message: "Text response submitted successfully" }
   end
 
@@ -73,6 +73,7 @@ class PollTextResponsesController < ApplicationController
   end
 
   def set_poll
-    @poll = Poll.find(params[:poll_id])
+    @poll = Poll.find_by(id: params[:poll_id])
+    head :not_found if !@poll || @poll.survey&.draft?
   end
 end

@@ -5,10 +5,13 @@ class PagesController < ApplicationController
   def show
     params[:slug] = combined_fragmented_slug if params[:slug_0].present?
     @page = proper_page_by_slug
+    set_surrogate_key_header "show-page-#{params[:slug]}", "show-page-#{@page.slug}", @page.organization&.record_key
+
     redirect_page_if_different_subforem
     return if performed?
 
     not_found_conditions
+    return if performed?
 
     if @page.redirect_to_url.present?
       redirect_options = { status: :moved_permanently }
@@ -16,8 +19,6 @@ class PagesController < ApplicationController
       redirect_to @page.redirect_to_url, **redirect_options
       return
     end
-
-    set_surrogate_key_header "show-page-#{params[:slug]}"
 
 
     case @page.template
@@ -27,6 +28,10 @@ class PagesController < ApplicationController
       render json: @page.body_json
     when "css"
       render plain: @page.body_css, content_type: "text/css"
+    else
+      if agent_page_request?
+        render_agent_page(AgentPages::Builders::PageBuilder.build(page: @page, canonical_url: canonical_agent_url))
+      end
     end
   end
 
@@ -50,7 +55,7 @@ class PagesController < ApplicationController
   def bounty
     @page = Page.find_by(slug: "security")
     render :show if @page
-    set_surrogate_key_header "bounty_page"
+    set_surrogate_key_header "bounty_page", "show-page-security"
   end
 
   def code_of_conduct
@@ -74,7 +79,7 @@ class PagesController < ApplicationController
   def faq
     @page = Page.find_by(slug: "faq")
     render :show if @page
-    set_surrogate_key_header "faq_page"
+    set_surrogate_key_header "faq_page", "show-page-faq"
   end
 
   def post_a_job
@@ -122,6 +127,7 @@ class PagesController < ApplicationController
   def llms
     # Machine-readable guidance for AI agents and other automated clients.
     # Served at /llms.txt, mirroring the robots.txt convention.
+    Settings::Base.bypass_memory_cache_for_request!
     custom_domain_org
     respond_to :text
     set_surrogate_key_header "llms_page"
@@ -180,7 +186,13 @@ class PagesController < ApplicationController
   end
 
   def not_found_conditions
-    not_found unless FeatureFlag.accessible?(@page.feature_flag_name, current_user)
+    not_found if @page.embed_html?
+    not_found if @page.event_id.present?
+    if FeatureFlag.exist?(@page.feature_flag_name)
+      unset_cache_control_headers
+      response.headers["Cache-Control"] = "private, no-store"
+      return render_private_not_found unless FeatureFlag.accessible?(@page.feature_flag_name, current_user)
+    end
     not_found if params[:format] == "txt" && @page.template != "txt"
   end
 

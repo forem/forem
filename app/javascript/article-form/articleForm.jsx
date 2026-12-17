@@ -1,16 +1,17 @@
 import { h, Component } from 'preact';
 import PropTypes from 'prop-types';
 import linkState from 'linkstate';
-import postscribe from 'postscribe';
-import moment from 'moment';
+import { parseArticleDate, formatHHmm, formatYYYYMMDD } from './dateHelpers';
 import { KeyboardShortcuts } from '../shared/components/useKeyboardShortcuts';
-import { embedGists } from '../utilities/gist';
+import { embedGists, loadPostScribe } from '../utilities/gist';
+import { initializePageEmbedFullscreen } from '../utilities/pageEmbedFullscreen';
 import {
   submitArticle,
   previewArticle,
   acceptedCoAuthorInvitees,
 } from './actions';
 import { EditorActions, Form, Header, Help, Preview } from './components';
+import { createDraftStorage } from './draftStorage';
 import { Button, Modal } from '@crayons';
 import { locale } from '@utilities/locale';
 import {
@@ -46,13 +47,22 @@ const LINT_OPTIONS = {
   },
 };
 
+const LOCAL_STORAGE_SAVE_DEBOUNCE_MS = 350;
+
 export class ArticleForm extends Component {
   // Scripts inserted via innerHTML won't execute, so we use this handler to
   // make the Asciinema player work in previews.
-  static handleAsciinemaPreview() {
-    const els = document.getElementsByClassName('ltag_asciinema');
+  static async handleAsciinemaPreview() {
+    const els = Array.from(document.getElementsByClassName('ltag_asciinema'));
+    if (els.length === 0) {
+      return;
+    }
+    const postscribe = await loadPostScribe();
     for (let i = 0; i < els.length; i += 1) {
       const el = els[i];
+      if (!el.firstElementChild) {
+        continue;
+      }
       const script = el.removeChild(el.firstElementChild);
       postscribe(el, script.outerHTML);
     }
@@ -122,6 +132,7 @@ export class ArticleForm extends Component {
   }
 
   static propTypes = {
+    viewerId: PropTypes.string,
     version: PropTypes.string.isRequired,
     article: PropTypes.string.isRequired,
     organizations: PropTypes.string,
@@ -137,6 +148,7 @@ export class ArticleForm extends Component {
   };
 
   static defaultProps = {
+    viewerId: null,
     organizations: '[]',
     aiDisclosureEnabled: false,
     coAuthorInvitationsEnabled: false,
@@ -154,6 +166,7 @@ export class ArticleForm extends Component {
   constructor(props) {
     super(props);
     const {
+      viewerId,
       article,
       version,
       siteLogo,
@@ -170,12 +183,14 @@ export class ArticleForm extends Component {
     this.article = JSON.parse(article);
     this.coAuthorInvitations = JSON.parse(coAuthorInvitations || '[]');
     organizations = organizations ? JSON.parse(organizations) : null;
-    this.url = window.location.href;
+    this.draftStorage = createDraftStorage(
+      version,
+      viewerId,
+      window.location.href,
+    );
+    this.localStoreTimeout = null;
 
-    const previousContent =
-      JSON.parse(
-        localStorage.getItem(`editor-${version}-${window.location.href}`),
-      ) || {};
+    const previousContent = this.draftStorage.read();
     const isLocalstorageNewer =
       new Date(previousContent.updatedAt) > new Date(this.article.updated_at);
 
@@ -196,9 +211,9 @@ export class ArticleForm extends Component {
     this.publishedAtWas = '';
 
     if (this.article.published_at) {
-      this.publishedAtWas = moment(this.article.published_at);
-      this.publishedAtTime = this.publishedAtWas.format('HH:mm');
-      this.publishedAtDate = this.publishedAtWas.format('YYYY-MM-DD');
+      this.publishedAtWas = parseArticleDate(this.article.published_at);
+      this.publishedAtTime = formatHHmm(this.publishedAtWas);
+      this.publishedAtDate = formatYYYYMMDD(this.publishedAtWas);
     }
 
     this.state = {
@@ -247,7 +262,6 @@ export class ArticleForm extends Component {
       aiDisclosureEnabled:
         aiDisclosureEnabled === true || aiDisclosureEnabled === 'true',
       helpFor: null,
-      helpPosition: null,
       isModalOpen: false,
       markdownLintErrors: [],
       ...previousContentState,
@@ -255,56 +269,137 @@ export class ArticleForm extends Component {
   }
 
   componentDidMount() {
+    this.lastDraft = this.draftFields();
     window.addEventListener('beforeunload', this.localStoreContent);
+    window.addEventListener('pagehide', this.flushPendingLocalStoreContent);
+    window.addEventListener('pageshow', this.checkRestoredSession);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    this.syncEditorStateForAssistant();
   }
 
   componentWillUnmount() {
+    this.cancelScheduledLocalStore();
     window.removeEventListener('beforeunload', this.localStoreContent);
+    window.removeEventListener('pagehide', this.flushPendingLocalStoreContent);
+    window.removeEventListener('pageshow', this.checkRestoredSession);
+    document.removeEventListener(
+      'visibilitychange',
+      this.handleVisibilityChange,
+    );
+    delete window.__foremEditorState;
   }
 
   componentDidUpdate() {
+    this.syncEditorStateForAssistant();
     const { previewResponse } = this.state;
 
     if (previewResponse?.processed_html) {
       embedGists(this.formElement);
       this.constructor.handleAsciinemaPreview();
       this.constructor.handleAgentSessionPreview();
+      initializePageEmbedFullscreen(this.formElement);
     }
   }
 
+  syncEditorStateForAssistant = () => {
+    const currentState = { ...this.state };
+    window.__foremEditorState = {
+      id: currentState.id,
+      version: currentState.version,
+      title: currentState.title,
+      tags: currentState.tagList,
+      body: currentState.bodyMarkdown,
+      published: currentState.published,
+      published_at_date: currentState.publishedAtDate,
+      published_at_time: currentState.publishedAtTime,
+      canonical_url: currentState.canonicalUrl,
+      series: currentState.series,
+      main_image: currentState.mainImage,
+      video_source_url: currentState.videoSourceUrl,
+      organization_id: currentState.organizationId,
+      ai_disclosure_level: currentState.aiDisclosureLevel,
+      preview_showing: currentState.previewShowing,
+      errors: currentState.errors,
+      markdown_lint_errors: currentState.markdownLintErrors,
+    };
+  };
+
+  cancelScheduledLocalStore = () => {
+    if (this.localStoreTimeout !== null) {
+      clearTimeout(this.localStoreTimeout);
+      this.localStoreTimeout = null;
+    }
+  };
+
+  scheduleLocalStoreContent = () => {
+    this.cancelScheduledLocalStore();
+    this.localStoreTimeout = setTimeout(() => {
+      this.localStoreTimeout = null;
+      this.localStoreContent();
+    }, LOCAL_STORAGE_SAVE_DEBOUNCE_MS);
+  };
+
+  flushPendingLocalStoreContent = () => {
+    if (this.localStoreTimeout !== null) {
+      this.localStoreContent();
+    }
+  };
+
+  handleVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      this.flushPendingLocalStoreContent();
+    }
+  };
+
+  // A browser history snapshot can resume without a document request. Check
+  // the session on that path only, retaining the live draft for the same user.
+  checkRestoredSession = async ({ persisted }) => {
+    const { viewerId } = this.props;
+    if (!persisted || !viewerId || !this.formElement?.isConnected) return;
+
+    try {
+      const response = await fetch('/async_info/base_data', {
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const { user } = await response.json();
+      const viewer = user && JSON.parse(user);
+      if (this.formElement?.isConnected && String(viewer?.id) !== viewerId) {
+        window.location.reload();
+      }
+    } catch {
+      // Stay editable offline. A network failure does not mean a sign-out.
+    }
+  };
+
+  draftFields() {
+    const { title, tagList, mainImage, bodyMarkdown, videoSourceUrl } =
+      this.state;
+    return { title, tagList, mainImage, bodyMarkdown, videoSourceUrl };
+  }
+
   localStoreContent = () => {
-    if (sessionStorage.getItem('isSigningOut') === 'true') {
-      sessionStorage.removeItem('isSigningOut');
+    this.cancelScheduledLocalStore();
+    const draft = this.draftFields();
+    // Leaving an unchanged tab must not overwrite a newer tab's draft or
+    // resurrect a draft that was already published elsewhere.
+    if (Object.keys(draft).every((key) => draft[key] === this.lastDraft[key])) {
       return;
     }
-
-    const { version, title, tagList, mainImage, bodyMarkdown, videoSourceUrl } =
-      this.state;
-    const updatedAt = new Date();
-    localStorage.setItem(
-      `editor-${version}-${this.url}`,
-      JSON.stringify({
-        title,
-        tagList,
-        mainImage,
-        bodyMarkdown,
-        videoSourceUrl,
-        updatedAt,
-      }),
-    );
+    if (this.draftStorage.write({ ...draft, updatedAt: new Date() })) {
+      this.lastDraft = draft;
+    }
   };
 
   setCommonProps = ({
     previewShowing = false,
     previewLoading = false,
     helpFor = null,
-    helpPosition = null,
   }) => {
     return {
       previewShowing,
       previewLoading,
       helpFor,
-      helpPosition,
     };
   };
 
@@ -454,9 +549,15 @@ export class ArticleForm extends Component {
   };
 
   removeLocalStorage = () => {
-    const { version } = this.state;
-    localStorage.removeItem(`editor-${version}-${this.url}`);
+    this.cancelScheduledLocalStore();
+    this.draftStorage.remove();
     window.removeEventListener('beforeunload', this.localStoreContent);
+    window.removeEventListener('pagehide', this.flushPendingLocalStoreContent);
+    window.removeEventListener('pageshow', this.checkRestoredSession);
+    document.removeEventListener(
+      'visibilitychange',
+      this.handleVisibilityChange,
+    );
   };
 
   onPublish = (e) => {
@@ -503,6 +604,8 @@ export class ArticleForm extends Component {
     );
     if (!revert && navigator.userAgent !== 'DEV-Native-ios') return;
 
+    this.cancelScheduledLocalStore();
+
     this.setState({
       // When the formKey prop changes, it causes the <Form /> component to recreate the DOM nodes that it manages.
       // This permits us to reset the defaultValue for the MentionAutocompleteTextArea component without having to change
@@ -534,7 +637,6 @@ export class ArticleForm extends Component {
       errors: null,
       edited: false,
       helpFor: null,
-      helpPosition: 0,
       isModalOpen: false,
     });
   };
@@ -548,7 +650,7 @@ export class ArticleForm extends Component {
   };
 
   toggleEdit = () => {
-    this.localStoreContent();
+    this.scheduleLocalStoreContent();
     const { edited } = this.state;
     if (edited) return;
     this.setState({
@@ -573,7 +675,6 @@ export class ArticleForm extends Component {
       this.setState({
         ...this.setCommonProps({
           helpFor: id,
-          helpPosition: event.target.getBoundingClientRect().y,
         }),
       });
     }
@@ -600,7 +701,6 @@ export class ArticleForm extends Component {
       edited,
       version,
       helpFor,
-      helpPosition,
       siteLogo,
       markdownLintErrors,
       formKey,
@@ -624,7 +724,6 @@ export class ArticleForm extends Component {
       >
         <Header
           onPreview={this.fetchPreview}
-          previewLoading={previewLoading}
           previewShowing={previewShowing}
           organizations={organizations}
           organizationId={organizationId}
@@ -675,7 +774,6 @@ export class ArticleForm extends Component {
         <Help
           previewShowing={previewShowing}
           helpFor={helpFor}
-          helpPosition={helpPosition}
           version={version}
         />
         {this.state.isModalOpen && (

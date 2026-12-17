@@ -1,6 +1,7 @@
 module Homepage
   class ArticlesQuery
     ATTRIBUTES = %i[
+      ai_disclosure_level
       cached_tag_list
       comments_count
       crossposted_at
@@ -26,6 +27,19 @@ module Homepage
     SORT_PARAMS = %i[hotness_score public_reactions_count published_at].freeze
     DEFAULT_SORT_DIRECTION = :desc
 
+    # Joining on `roles.id = (users_roles.role_id + 0)` prevents PostgreSQL from
+    # driving the anti-join through `index_users_roles_on_role_id` and forces
+    # per-author lookups on `index_users_roles_on_user_id_and_role_id` + `roles_pkey`.
+    NON_SPAM_AUTHOR_SQL = <<~SQL.squish.freeze
+      NOT EXISTS (SELECT 1
+        FROM users_roles
+        INNER JOIN roles ON roles.id = (users_roles.role_id + 0)
+        WHERE users_roles.user_id = articles.user_id
+          AND roles.name = 'spam'
+          AND roles.resource_type IS NULL
+          AND roles.resource_id IS NULL)
+    SQL
+
     def self.call(...)
       new(...).call
     end
@@ -37,6 +51,7 @@ module Homepage
       user_id: nil,
       organization_id: nil,
       tags: [],
+      tagged: false,
       hidden_tags: [],
       sort_by: nil,
       sort_direction: nil,
@@ -50,6 +65,7 @@ module Homepage
       @user_id = user_id
       @organization_id = organization_id
       @tags = tags.presence || []
+      @tagged = tagged
       @hidden_tags = hidden_tags.presence || []
 
       @sort_by = sort_by
@@ -67,7 +83,7 @@ module Homepage
 
     private
 
-    attr_reader :relation, :approved, :published_at, :user_id, :organization_id, :tags, :hidden_tags,
+    attr_reader :relation, :approved, :published_at, :user_id, :organization_id, :tags, :tagged, :hidden_tags,
                 :sort_by, :sort_direction, :page, :per_page
 
     def filter
@@ -78,15 +94,30 @@ module Homepage
       @relation = @relation.where(organization_id: organization_id) if organization_id.present?
       @relation = @relation.cached_tagged_with_any(tags) if tags.any?
       @relation = @relation.not_cached_tagged_with_any(hidden_tags) if hidden_tags.any?
-      @relation = @relation.where("score >= 0") # Never return negative score articles
+      @relation = apply_visibility_filter(@relation)
 
       relation
+    end
+
+    def apply_visibility_filter(scope)
+      if profile_scoped?
+        scope.where(NON_SPAM_AUTHOR_SQL)
+      else
+        scope.where("score >= 0") # Never return negative score articles
+      end
+    end
+
+    def profile_scoped?
+      (user_id.present? || organization_id.present?) && tags.empty? && !tagged
     end
 
     def sort
       return relation unless SORT_PARAMS.include?(sort_by&.to_sym)
 
-      relation.order(sort_by => sort_direction)
+      # Articles often share the same value (public_reactions_count, or
+      # published_at for bulk imports), so add id as a tiebreaker. Without it
+      # offset pagination can repeat or skip rows between pages.
+      relation.order(sort_by => sort_direction).order(id: sort_direction)
     end
 
     def paginate

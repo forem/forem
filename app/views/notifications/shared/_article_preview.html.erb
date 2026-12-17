@@ -1,5 +1,5 @@
 <article class="notification__preview crayons-card">
-  <a href="<%= notification.article_url %>" class="crayons-link block notification__preview__inner">
+  <a href="<%= notification.article_path %>" class="crayons-link block notification__preview__inner">
     <h3 class="notification__preview__title"><%= h(notification.article_title) %></h3>
     <div class="flex flex-wrap fs-s">
       <% notification.article_tag_list.each do |tag| %>
@@ -8,7 +8,7 @@
     </div>
   </a>
 
-  <% cache "activity-published-article-reactions-#{@last_user_reaction}-#{subscription_status_indicator}-#{notification.article_updated_at}-#{notification.article_id}" do %>
+  <% cache "activity-published-article-reactions-#{current_user.id}-#{@last_user_reaction}-#{subscription_status_indicator}-#{notification.article_updated_at}-#{notification.article_id}" do %>
     <footer class="comment-actions notification__actions">
       <button
         class="crayons-btn crayons-btn--ghost crayons-btn--icon-left crayons-btn--s reaction-like reaction-button <%= notification.any_cached_reactions_for_object?(current_user) ? "reacted" : "" %>"

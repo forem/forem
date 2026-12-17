@@ -9,7 +9,16 @@ RSpec.describe "Api::V1::Docs::Surveys" do
   let(:api_secret) { create(:api_secret) }
   let(:user) { api_secret.user }
 
+  let(:draft_only_key) do
+    user.remove_role(:admin)
+    user.add_role(:single_resource_admin, Survey)
+    SubPermissions.update_grant(user: user, resource_type: "Survey",
+                                sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
+    api_secret.secret
+  end
+
   before do
+    FeatureFlag.enable(:survey_drafts)
     user.add_role(:admin)
   end
 
@@ -22,7 +31,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
 
           ### Surveys Overview:
           - Surveys are admin-defined questionnaires consisting of multiple choice or text polls.
-          - Requires Administrator authorization.
+          - Requires survey admin access. Restricted editors only see their own drafts.
           - Supports standard pagination controls and active status filtering.
         DESCRIBE
         operationId "getSurveys"
@@ -70,7 +79,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
 
           ### Nested Format Details:
           - Returns the target Survey object including all associated Polls, multiple choice options, and configuration states.
-          - Requires Administrator authorization.
+          - Requires survey admin access. Restricted editors can preview only their own drafts.
         DESCRIBE
         operationId "getSurveyByIdOrSlug"
         produces "application/json"
@@ -128,7 +137,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
           ### Cursor Pagination Tip:
           - Uses cursor-based pagination to safely stream high volumes of voting records.
           - Specify the `after` query parameter with the last retrieved record ID to get the next page.
-          - Requires Administrator authorization.
+          - Requires full survey admin access. Draft-only access does not include responses.
         DESCRIBE
         operationId "getSurveyPollVotes"
         produces "application/json"
@@ -149,6 +158,13 @@ RSpec.describe "Api::V1::Docs::Surveys" do
           schema type: :array,
                  items: { "$ref": "#/components/schemas/PollVote" }
           add_examples
+
+          run_test!
+        end
+
+        response "403", "Draft-only access cannot read poll votes" do
+          let(:"api-key") { draft_only_key }
+          let(:id_or_slug) { survey.id }
 
           run_test!
         end
@@ -191,7 +207,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
           ### Integration & Cursor Tip:
           - Fetches written user answers for text-input questions.
           - Uses cursor-based pagination (`after` query param) to stream responses.
-          - Requires Administrator authorization.
+          - Requires full survey admin access. Draft-only access does not include responses.
         DESCRIBE
         operationId "getSurveyPollTextResponses"
         produces "application/json"
@@ -212,6 +228,13 @@ RSpec.describe "Api::V1::Docs::Surveys" do
           schema type: :array,
                  items: { "$ref": "#/components/schemas/PollTextResponse" }
           add_examples
+
+          run_test!
+        end
+
+        response "403", "Draft-only access cannot read text responses" do
+          let(:"api-key") { draft_only_key }
+          let(:id_or_slug) { survey.id }
 
           run_test!
         end
@@ -240,7 +263,8 @@ RSpec.describe "Api::V1::Docs::Surveys" do
     path "/api/surveys" do
       post "Create a survey" do
         tags "surveys"
-        description "Create a new survey with optional nested polls and poll options. Requires Administrator privileges."
+        description "Create a survey with optional polls and options. " \
+                    "Set draft to true to keep it private until launch. Restricted editors can only create drafts."
         consumes "application/json"
         produces "application/json"
         parameter name: :survey_input, in: :body,
@@ -273,6 +297,13 @@ RSpec.describe "Api::V1::Docs::Surveys" do
           run_test!
         end
 
+        response "403", "Draft-only access cannot request a non-draft survey" do
+          let(:"api-key") { draft_only_key }
+          let(:survey_input) { { survey: { title: "New survey", draft: false } } }
+
+          run_test!
+        end
+
         response "422", "Unprocessable Entity" do
           let(:"api-key") { api_secret.secret }
           let(:survey_input) { { survey: { title: "" } } }
@@ -296,7 +327,9 @@ RSpec.describe "Api::V1::Docs::Surveys" do
     path "/api/surveys/{id_or_slug}" do
       patch "Update a survey" do
         tags "surveys"
-        description "Update an existing survey, including its polls and options. Requires Administrator privileges."
+        description "Update a survey, including its polls and options. " \
+                    "Full survey admins can launch a draft with active set to true. " \
+                    "Restricted editors can only edit their own drafts and cannot set distribution options."
         consumes "application/json"
         produces "application/json"
         parameter name: :id_or_slug, in: :path, required: true,
@@ -313,6 +346,15 @@ RSpec.describe "Api::V1::Docs::Surveys" do
 
           schema "$ref": "#/components/schemas/SurveyWithPolls"
           add_examples
+          run_test!
+        end
+
+        response "403", "Draft-only access cannot launch or configure distribution" do
+          let(:survey) { create(:survey, draft: true, draft_author: user) }
+          let(:"api-key") { draft_only_key }
+          let(:id_or_slug) { survey.id }
+          let(:survey_input) { { survey: { active: true } } }
+
           run_test!
         end
 
@@ -349,7 +391,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
     path "/api/surveys/{id_or_slug}" do
       delete "Delete a survey" do
         tags "surveys"
-        description "Delete an existing survey. Requires Administrator privileges."
+        description "Delete an existing survey. Requires full survey admin access."
         produces "application/json"
         parameter name: :id_or_slug, in: :path, required: true,
                   description: "The ID or slug of the survey.",
@@ -358,6 +400,13 @@ RSpec.describe "Api::V1::Docs::Surveys" do
         response "204", "No Content" do
           let(:"api-key") { api_secret.secret }
           let(:id_or_slug) { survey.id }
+          run_test!
+        end
+
+        response "403", "Draft-only access cannot delete surveys" do
+          let(:"api-key") { draft_only_key }
+          let(:id_or_slug) { survey.id }
+
           run_test!
         end
 

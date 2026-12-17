@@ -408,6 +408,15 @@ en:
         mention:
           title: Mention title
           description: Mention description
+        mention_antispam:
+          title: Mention antispam title
+          description: Mention antispam description
+        mention_hourly:
+          title: Mention hourly title
+          description: Mention hourly description
+        mention_antispam_hourly:
+          title: Mention antispam hourly title
+          description: Mention antispam hourly description
         organization:
           title: Organization title
           description: Organization description
@@ -540,12 +549,18 @@ en:
         one: day
         other: days
       general: How many %{thing} can a new member (%{timeframe} or less) create within
-        any 5 minute period?
+        the new member creation window?
       published:
         title: Limit number of posts created
-        description: How many posts can someone create within any 30 second period?
+        description: "How many posts can someone create within the post creation window?"
       antispam:
         title: Limit number of posts created by a new member
+      published_window:
+        title: "Post creation window (seconds)"
+        description: "Length of the window, in seconds, that the post creation limit is counted over (30 by default). Maximum 86400 (24 hours)."
+      antispam_window:
+        title: "New member post creation window (seconds)"
+        description: "Length of the window, in seconds, that the new member post limit is counted over (300 by default). Maximum 86400 (24 hours)."
       update:
         title: Limit number of updates to a post
         description: How many updates can someone make within any 30 second period?
@@ -561,6 +576,51 @@ en:
         title: API image upload window (seconds)
         description: Length of the window, in seconds, for the API image upload limit
           (e.g. 3600 for one hour).
+      api_spam_report_creation:
+        title: Limit number of spam reports submitted via the API
+        description: How many new spam reports can an API reporter submit within the
+          API spam report window? Duplicate retries do not count toward this limit. Set
+          to 0 to disable new API spam reports.
+      api_spam_report_creation_window:
+        title: API spam report window (seconds)
+        description: Length of the window, in seconds, for the API spam report limit
+          (e.g. 3600 for one hour).
+      api_badge_achievement_creation:
+        title: Limit number of badge awards created via the API
+        description: How many new badge achievements can an API actor award within the
+          API badge award window? Duplicate 409 conflicts do not count toward this limit.
+          Set to 0 to disable API badge awards.
+      api_badge_achievement_creation_window:
+        title: API badge award window (seconds)
+        description: Length of the window, in seconds, for the API badge award limit
+          (e.g. 3600 for one hour).
+      api_feedback_message_resolution:
+        title: Limit number of abuse reports resolved via the API
+        description: How many abuse reports can an API actor resolve within the API
+          abuse report resolution window? Idempotent retries do not count toward this
+          limit. Set to 0 to disable API abuse report resolution.
+      api_feedback_message_resolution_window:
+        title: API abuse report resolution window (seconds)
+        description: Length of the window, in seconds, for the API abuse report resolution
+          limit (e.g. 3600 for one hour).
+      api_flag_appeal_resolution:
+        title: Limit number of flag appeals resolved via the API
+        description: How many flag appeals can an API actor resolve within the API flag
+          appeal resolution window? Idempotent retries do not count toward this limit.
+          Set to 0 to disable API flag appeal resolution.
+      api_flag_appeal_resolution_window:
+        title: API flag appeal resolution window (seconds)
+        description: Length of the window, in seconds, for the API flag appeal resolution
+          limit (e.g. 3600 for one hour).
+      api_user_spam_marking:
+        title: Limit number of users marked as spam via the API
+        description: How many users can an API actor mark as spam within the API user
+          spam marking window? Idempotent retries do not count toward this limit.
+          Set to 0 to disable API user spam marking.
+      api_user_spam_marking_window:
+        title: API user spam marking window (seconds)
+        description: Length of the window, in seconds, for the API user spam marking
+          limit (e.g. 3600 for one hour).
       api_generation:
         title: Limit number of AI images generated via the API
         description: How many AI images can someone generate via the API within the
@@ -570,6 +630,14 @@ en:
         title: API AI image generation window (seconds)
         description: Length of the window, in seconds, for the API AI image generation
           limit (e.g. 86400 for one day).
+      agent_session_presign:
+        title: Limit number of agent session upload URLs
+        description: How many presigned agent session upload URLs can someone request
+          within the agent session upload window? Set to 0 to disable raw transcript uploads.
+      agent_session_presign_window:
+        title: Agent session upload window (seconds)
+        description: Length of the window, in seconds, for the agent session upload URL
+          limit (e.g. 3600 for one hour).
       user:
         title: Limit number of changes someone can make to their account
         description: How many changes can someone make to their user account within
@@ -589,13 +657,28 @@ en:
         description: How many moderation flag appeals can someone submit within any 5 minute period?
       comment:
         title: Limit number of comments created
-        description: How many comments can someone create within any 30 second period?
+        description: "How many comments can someone create within the comment creation window?"
       comment_antispam:
         title: Limit number of comments created by a new member
+      comment_window:
+        title: "Comment creation window (seconds)"
+        description: "Length of the window, in seconds, that the comment creation limit is counted over (30 by default). Maximum 86400 (24 hours)."
+      comment_antispam_window:
+        title: "New member comment creation window (seconds)"
+        description: "Length of the window, in seconds, that the new member comment limit is counted over (300 by default). Maximum 86400 (24 hours)."
       mention:
         title: Limit number of @-mentions in a post or comment
         description: How many times can someone @-mention other users in a post or
           comment?
+      mention_antispam:
+        title: Limit number of @-mentions in a post or comment by a new or low-trust member
+        description: How many other users can a new or low-trust member @-mention in a single post or comment?
+      mention_hourly:
+        title: Limit number of @-mentions per hour
+        description: How many other users can an established member @-mention within any 1 hour period?
+      mention_antispam_hourly:
+        title: Limit number of @-mentions per hour by a new or low-trust member
+        description: How many other users can a new or low-trust member @-mention within any 1 hour period?
       listing:
         title: Limit number of listings created
         description: How many listings can someone create within any 1 minute period?

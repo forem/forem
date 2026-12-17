@@ -1,6 +1,10 @@
 class GithubTag < LiquidTagBase
   REGISTRY_REGEXP = %r{https://github\.com/[\w\-.]{1,39}/[\w\-.]{1,39}/?((issues|pull)/\d+((#issuecomment-|#discussion_|#pullrequestreview-)\w+)?)?(\sno-?readme\$)?}
 
+  # Only the path after owner/repo decides this, so a repository called
+  # "pulldown-cmark" or an owner called "issues-team" still gets the readme embed.
+  ISSUE_PATH_REGEXP = %r{github\.com/[\w\-.]{1,39}/[\w\-.]{1,39}/(?:issues|pull)/\d}
+
   def initialize(_tag_name, link, _parse_context)
     super
 
@@ -11,7 +15,7 @@ class GithubTag < LiquidTagBase
   end
 
   def issue_or_readme
-    if @link.include?("issues") || @link.include?("pull")
+    if @link.match?(ISSUE_PATH_REGEXP)
       "issue"
     else
       "readme"

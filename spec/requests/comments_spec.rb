@@ -4,10 +4,20 @@ require "requests/shared_examples/comment_hide_or_unhide_request"
 RSpec.describe "Comments" do
   let(:user) { create(:user) }
   let(:admin) { create(:user, :admin) }
-  let(:article) { create(:article, user: user, with_tags: false) }
+  let(:article) { create(:article, user: user) }
   let(:podcast) { create(:podcast) }
   let(:podcast_episode) { create(:podcast_episode, podcast_id: podcast.id) }
   let(:comment) { create(:comment, commentable: article, user: user) }
+
+  def create(name, *traits, **options)
+    return super(:user, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super
+  end
 
   describe "agent guidance discovery" do
     before { sign_in user }
@@ -24,35 +34,93 @@ RSpec.describe "Comments" do
   end
 
   describe "GET comment index" do
-    it "returns 200 and displays the comment without noindex", :aggregate_failures do
-      get comment.path
+    it "keeps decoded comment title text HTML-escaped inside the rendered <title> tag", :aggregate_failures do
+      xss_comment = create(
+        :comment,
+        commentable: article,
+        user: user,
+        body_markdown: "Rust &amp; Ruby &lt;script&gt;alert(1)&lt;/script&gt;",
+      )
+      expect(xss_comment.title).not_to be_html_safe
+
+      get xss_comment.path
+
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include(comment.processed_html)
-      expect(response.body).not_to include('<meta name="googlebot" content="noindex">')
+      title_tag = response.body[%r{<title>.*?</title>}m]
+      expect(title_tag).to include("Rust &amp; Ruby &lt;script&gt;alert(1)&lt;/script&gt;")
+      expect(title_tag).not_to include("<script>")
     end
 
-    it "short-circuits entity lookup on user match and reuses the loaded user", :aggregate_failures do
+    it "displays the comment without noindex, reuses the loaded user, and projects article columns",
+       :aggregate_failures do
       allow(Organization).to receive(:find_by).and_call_original
       allow(Podcast).to receive(:find_by).and_call_original
       allow(User).to receive(:staff_account).and_return(nil)
       comment_path = comment.path
 
       user_id_queries = []
+      article_queries = []
       callback = lambda do |*, payload|
         next if payload[:name] == "SCHEMA"
 
         sql = payload[:sql]
         user_id_queries << sql if sql.include?('FROM "users"') && sql.include?('"users"."id" =')
+        article_queries << sql if sql.match?(/FROM "articles" WHERE "articles"."id" =/)
       end
 
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get comment_path
-      end
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get comment_path }
 
       expect(response).to have_http_status(:ok)
+      expect(response.body).to include(comment.processed_html, CGI.escapeHTML(article.title))
+      expect(response.body).not_to include('<meta name="googlebot" content="noindex">')
       expect(Organization).not_to have_received(:find_by).with(slug: user.username)
       expect(Podcast).not_to have_received(:find_by).with(slug: user.username)
       expect(user_id_queries).to be_empty
+      expect(article_queries.size).to eq(1)
+      expect(article_queries.first).to include(%("articles"."processed_html"))
+        .and(exclude("body_markdown"))
+        .and(exclude("body_html"))
+        .and(exclude("semantic_embedding"))
+        .and(exclude("reading_list_document"))
+    end
+
+    it "loads the root comment and its replies without the semantic_embedding vector", :aggregate_failures do
+      reply = create(:comment, commentable: article, parent: comment, user: user)
+      comment_path = comment.path
+      comment_queries = []
+      callback = lambda do |*, payload|
+        sql = payload[:sql]
+        next unless sql.include?('FROM "comments"')
+
+        comment_queries << sql if sql.include?(%("comments"."id" =)) || sql.include?(%("comments"."ancestry"))
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get comment_path }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(comment.processed_html).and(include(reply.processed_html))
+      expect(comment_queries.size).to be >= 2
+      expect(comment_queries).to all(exclude("semantic_embedding", '"comments".*'))
+    end
+
+    it "loads the article by slug without the semantic_embedding vector or search tsvector", :aggregate_failures do
+      article_path = article.path
+      slug_queries = []
+      callback = lambda do |*, payload|
+        slug_queries << payload[:sql] if payload[:sql].include?(%("articles"."slug" =))
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "#{article_path}/comments" }
+
+      expect(response).to have_http_status(:ok)
+      expect(slug_queries).not_to be_empty
+      expect(slug_queries).to all(
+        include(%("articles"."processed_html"))
+          .and(exclude("body_markdown"))
+          .and(exclude("body_html"))
+          .and(exclude("semantic_embedding"))
+          .and(exclude("reading_list_document")),
+      )
     end
 
     context "when there are comments with different score" do
@@ -68,35 +136,27 @@ RSpec.describe "Comments" do
         create(:comment, commentable: article, user: user, score: 10, body_markdown: "good-comment")
       end
 
-      it "displays all comments except for below -400 score for signed in", :aggregate_failures do
-        sign_in user
-        get "#{article.path}/comments"
-        expect(response.body).to include("mediocre-comment")
-        expect(response.body).to include("low quality") # marker
-        expect(response.body).to include("bad-comment")
-        expect(response.body).to include("good-comment")
-        expect(response.body).not_to include("spammer-comment")
-      end
-
-      it "displays deleted message and children of a spam comment for signed in", :aggregate_failures do
-        create(:comment, user: user, parent: spam_comment, commentable: article,
-                         body_markdown: "child-of-a-spam-comment")
-        sign_in user
-        get "#{article.path}/comments"
-        expect(response.body).not_to include("spammer-comment")
-        expect(response.body).to include("Comment deleted")
-        expect(response.body).to include("child-of-a-spam-comment")
-      end
-
-      it "displays only positive-score comments and hides children of negative comments for signed out user",
+      it "filters negative-score comments for signed-out viewers and displays them appropriately when signed in",
          :aggregate_failures do
         create(:comment, user: user, parent: mediocre_comment, commentable: article,
                          body_markdown: "child-of-a-negative-comment")
+
         get "#{article.path}/comments"
         expect(response.body).to include("good-comment")
         expect(response.body).not_to include(
           "mediocre-comment", "bad-comment", "spammer-comment", "child-of-a-negative-comment"
         )
+
+        sign_in user
+        get "#{article.path}/comments"
+        expect(response.body).to include("mediocre-comment", "low quality", "bad-comment", "good-comment")
+        expect(response.body).not_to include("spammer-comment")
+
+        create(:comment, user: user, parent: spam_comment, commentable: article,
+                         body_markdown: "child-of-a-spam-comment")
+        get "#{article.path}/comments"
+        expect(response.body).not_to include("spammer-comment")
+        expect(response.body).to include("Comment deleted", "child-of-a-spam-comment")
       end
     end
 
@@ -116,41 +176,31 @@ RSpec.describe "Comments" do
         create(:comment, parent: top_level_1, commentable: article, user: user, body_markdown: "Sub two", score: 5)
       end
 
-      it "truncates descendants and root threads for logged-out visitors and displays a notice" do
-        get "#{article.path}/comments"
-
-        # It's difficult to assert exactly which root is dropped due to score/date sorting
-        expect(response.body).to include("Top level")
-
-        expect(response.body).to include("Sub one")
-        expect(response.body).not_to include("Sub two")
-
-        article.reload
-        # Notice confirms that truncation occurred
+      it "truncates in one native call for signed-out visitors and renders the full thread when signed in",
+         :aggregate_failures do
+        allow(ForemNative).to receive(:render_comment_tree).and_call_original
         text = I18n.t("views.comments.limited_unauthenticated.text_html",
                       sign_in: "placeholder").split("placeholder").first
-        expect(response.body).to include(text)
-      end
 
-      it "renders the full thread when a user is signed in" do
+        get "#{article.path}/comments"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Top level one", "Top level two", "Sub one", text)
+        expect(response.body).not_to include("Top level three", "Sub two")
+        expect(ForemNative).to have_received(:render_comment_tree).once.with(
+          anything, anything, anything, anything, 2
+        )
+
         sign_in user
         get "#{article.path}/comments"
-
-        expect(response.body).to include("Top level one")
-        expect(response.body).to include("Top level two")
-        expect(response.body).to include("Top level three")
-        expect(response.body).to include("Sub one")
-        expect(response.body).to include("Sub two")
-
-        text = I18n.t("views.comments.limited_unauthenticated.text_html",
-                      sign_in: "placeholder").split("placeholder").first
+        expect(response.body).to include("Top level one", "Top level two", "Top level three", "Sub one", "Sub two")
         expect(response.body).not_to include(text)
       end
     end
 
     context "when there are child spam comments" do
       it "hides child spam comment if it has no children" do
-        create(:comment, commentable: article, score: -500, body_markdown: "child-spam-comment", parent: comment)
+        create(:comment, commentable: article, user: user, score: -500, body_markdown: "child-spam-comment",
+                         parent: comment)
         sign_in user
         get "#{article.path}/comments"
         expect(response.body).not_to include("child-spam-comment")
@@ -159,34 +209,75 @@ RSpec.describe "Comments" do
     end
 
     context "when the comment is a root" do
-      it "displays the hidden message, comment body, and unhidden child in its permalink", :aggregate_failures do
+      it "renders noindex for negative scores and displays hidden root thread in its permalink", :aggregate_failures do
+        comment.update_column(:score, -5)
+        get comment.path
+        expect(response.body).to include('<meta name="googlebot" content="noindex">')
+
+        comment.update_column(:score, 0)
+        comment.commentable.update_column(:score, -5)
+        get comment.path
+        expect(response.body).to include('<meta name="googlebot" content="noindex">')
+
+        comment.commentable.update_column(:score, 0)
         child_comment = create(:comment, parent: comment, user: user, commentable: article)
         comment.update(hidden_by_commentable_user: true)
         get comment.path
         hidden_comment_message = "Comment hidden by post author - thread only visible in this permalink"
         expect(response.body).to include(hidden_comment_message, comment.processed_html, child_comment.processed_html)
       end
-
-      it "displays noindex if comment has score of less than 0" do
-        comment.update_column(:score, -5)
-        get comment.path
-        expect(response.body).to include('<meta name="googlebot" content="noindex">')
-      end
-
-      it "displays noindex if commentable has score of less than 0" do
-        comment.commentable.update_column(:score, -5)
-        get comment.path
-        expect(response.body).to include('<meta name="googlebot" content="noindex">')
-      end
     end
 
     context "when the comment is a child comment" do
       let(:child) { create(:comment, parent: comment, commentable: article, user: user) }
 
-      it "displays proper button and text for child comment" do
+      it "links to the parent without loading markdown or embeddings and shows deleted parent title",
+         :aggregate_failures do
+        allow(User).to receive(:staff_account).and_return(nil)
+        child
+        parent_queries = []
+        user_id_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+
+          sql = payload[:sql]
+          bind_values = Array(payload[:type_casted_binds])
+          user_id_queries << sql if sql.include?('FROM "users"') && sql.include?('"users"."id" =')
+          next unless sql.include?('FROM "comments" WHERE "comments"."id" =')
+
+          parent_queries << sql if bind_values.include?(comment.id) || sql.include?(%(= #{comment.id} ))
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get child.path }
+
+        expect(response.body).to include(comment.path, CGI.escapeHTML(comment.title(150)), child.processed_html)
+        expect(parent_queries).not_to be_empty
+        expect(parent_queries.join).not_to include('"comments".*', "semantic_embedding", "body_markdown")
+        expect(user_id_queries).to be_empty
+
+        comment.update_columns(deleted: true)
         get child.path
-        expect(response.body).to include(CGI.escapeHTML(comment.title(150)))
-        expect(response.body).to include(child.processed_html)
+        expect(response.body).to include(CGI.escapeHTML(Comment.title_deleted))
+      end
+
+      it "preloads only id and username when the parent comment belongs to a different user", :aggregate_failures do
+        allow(User).to receive(:staff_account).and_return(nil)
+        replier = create(:user)
+        reply = create(:comment, parent: comment, commentable: article, user: replier)
+        parent_user_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+
+          sql = payload[:sql]
+          parent_user_queries << sql if sql.include?('FROM "users"') && sql.include?('"users"."id" =')
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get reply.path }
+
+        expect(response.body).to include(comment.path, CGI.escapeHTML(comment.title(150)))
+        expect(parent_user_queries.size).to eq(1)
+        expect(parent_user_queries.first).to include(%("users"."id"), %("users"."username"))
+          .and(exclude('"users".*'))
       end
     end
 
@@ -255,8 +346,14 @@ RSpec.describe "Comments" do
         create(:comment, commentable: article, user: user, score: -1000, body_markdown: "low-comment")
       end
 
-      it "raises 404 when childless for anonymous and regular users, but renders for admins", :aggregate_failures do
+      it "enforces visibility for childless, parent, and negative child comments across viewer roles",
+         :aggregate_failures do
         expect { get low_comment.path }.to raise_error(ActiveRecord::RecordNotFound)
+
+        create(:comment, commentable: article, user: user, score: -10, parent: comment,
+                         body_markdown: "low-child of a comment")
+        get comment.path
+        expect(response.body).not_to include("low-child of a comment")
 
         sign_in user
         expect { get low_comment.path }.to raise_error(ActiveRecord::RecordNotFound)
@@ -265,12 +362,10 @@ RSpec.describe "Comments" do
         get low_comment.path
         expect(response).to be_successful
         expect(response.body).to include("low-comment")
-      end
 
-      it "handles low-quality comments with children across anonymous, signed-in, and admin viewers",
-         :aggregate_failures do
         create(:comment, commentable: article, user: user, parent: low_comment,
                          body_markdown: "child of a low-quality comment")
+        sign_out admin
         expect { get low_comment.path }.to raise_error(ActiveRecord::RecordNotFound)
 
         sign_in user
@@ -283,13 +378,6 @@ RSpec.describe "Comments" do
         expect(response).to be_successful
         expect(response.body).to include("low-comment", "child of a low-quality comment")
       end
-
-      it "hides negative children for signed out" do
-        create(:comment, commentable: article, user: user, score: -10, parent: comment,
-                         body_markdown: "low-child of a comment")
-        get comment.path
-        expect(response.body).not_to include("low-child of a comment")
-      end
     end
 
     context "when the comment is low quality and above hiding threshold" do
@@ -297,21 +385,18 @@ RSpec.describe "Comments" do
         create(:comment, commentable: article, user: user, score: -100, body_markdown: "low-comment")
       end
 
-      it "raises 404 when not signed in and displays with a low quality marker when signed in", :aggregate_failures do
+      it "raises 404 when signed out (with or without children) and displays low quality marker when signed in",
+         :aggregate_failures do
+        expect { get low_comment.path }.to raise_error(ActiveRecord::RecordNotFound)
+
+        create(:comment, commentable: article, user: user, parent: low_comment,
+                         body_markdown: "child of a low-quality comment")
         expect { get low_comment.path }.to raise_error(ActiveRecord::RecordNotFound)
 
         sign_in user
         get low_comment.path
         expect(response).to be_successful
         expect(response.body).to include("low quality")
-      end
-
-      it "raises 404 when has children and not signed in" do
-        create(:comment, commentable: article, user: user, parent: low_comment,
-                         body_markdown: "child of a low-quality comment")
-        expect do
-          get low_comment.path
-        end.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
 
@@ -344,23 +429,20 @@ RSpec.describe "Comments" do
     end
 
     context "when the article is deleted" do
-      it "raises not found on article comments index and shows comment from a deleted post", :aggregate_failures do
+      it "raises not found on index and renders regular and low-quality comments from a deleted post",
+         :aggregate_failures do
         path = "#{article.path}/comments"
         comment
+        low_comment = create(:comment, commentable: article, user: user, score: -500, body_markdown: "low-comment")
+        create(:comment, commentable: article, user: user, parent: low_comment, body_markdown: "child comment")
         article.destroy
 
         expect { get path }.to raise_error(ActiveRecord::RecordNotFound)
 
         get comment.reload.path
         expect(response.body).to include("Comment from a deleted post")
-      end
 
-      it "shows a low-quality comment from a deleted post to a signed-in user", :aggregate_failures do
-        low_comment = create(:comment, commentable: article, user: user, score: -500, body_markdown: "low-comment")
-        create(:comment, commentable: article, user: user, parent: low_comment, body_markdown: "child comment")
-        article.destroy
         sign_in user
-
         get low_comment.reload.path
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("Comment from a deleted post")
@@ -369,7 +451,7 @@ RSpec.describe "Comments" do
 
     context "when the podcast episode is deleted" do
       it "renders deleted_commentable_comment view" do
-        podcast_comment = create(:comment, commentable: podcast_episode)
+        podcast_comment = create(:comment, commentable: podcast_episode, user: user)
         podcast_episode.destroy
 
         get podcast_comment.path
@@ -379,38 +461,46 @@ RSpec.describe "Comments" do
   end
 
   describe "GET /:username/:slug/comments/:id_code/edit" do
-    context "when not logged-in" do
-      it "raises unauthorized error" do
-        expect do
-          get "/#{user.username}/#{article.slug}/comments/#{comment.id_code_generated}/edit"
-        end.to raise_error(Pundit::NotAuthorizedError)
-      end
+    it "authorizes access and renders edit for both active and deleted articles", :aggregate_failures do
+      edit_path = "/#{user.username}/#{article.slug}/comments/#{comment.id_code_generated}/edit"
+
+      expect { get edit_path }.to raise_error(Pundit::NotAuthorizedError)
+
+      sign_in user
+      get edit_path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include CGI.escapeHTML(comment.body_markdown)
+
+      article.destroy
+      get edit_path
+      expect(response).to have_http_status(:ok)
     end
+  end
 
-    context "when logged-in" do
-      before do
-        sign_in user
+  describe "GET /:username/comment/:id_code/settings" do
+    let(:settings_path) { "/#{user.username}/comment/#{comment.id_code_generated}/settings" }
+
+    it "renders mute/unsubscribe controls without loading body or embeddings and denies non-authors",
+       :aggregate_failures do
+      path = settings_path
+      sign_in user
+      comment_queries = []
+      callback = lambda do |*, payload|
+        comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
       end
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get path }
 
-      it "returns 200 and renders the comment body", :aggregate_failures do
-        get "/#{user.username}/#{article.slug}/comments/#{comment.id_code_generated}/edit"
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include CGI.escapeHTML(comment.body_markdown)
-      end
-    end
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("/notification_subscriptions/Comment/#{comment.id}")
+      expect(comment_queries).to be_present
+      expect(comment_queries).to all(exclude("semantic_embedding", "body_markdown", '"comments".*'))
 
-    context "when the article is deleted" do
-      before do
-        sign_in user
-      end
+      create(:notification_subscription, user: user, notifiable: article, config: "all_comments")
+      get path
+      expect(response.body).to include("/notification_subscriptions/Article/#{article.id}")
 
-      it "edit action returns 200" do
-        comment
-        article.destroy
-
-        get "/#{user.username}/#{article.slug}/comments/#{comment.id_code_generated}/edit"
-        expect(response).to have_http_status(:ok)
-      end
+      sign_in create(:user)
+      expect { get path }.to raise_error(Pundit::NotAuthorizedError)
     end
   end
 
@@ -419,48 +509,36 @@ RSpec.describe "Comments" do
       sign_in user
     end
 
-    it "does not raise a StandardError for invalid liquid tags" do
-      put "/comments/#{comment.id}",
-          params: { comment: { body_markdown: "{% gist flsnjfklsd %}" } }
-
+    it "handles invalid liquid tags, preserves reply parent headers, and updates after article deletion",
+       :aggregate_failures do
+      put "/comments/#{comment.id}", params: { comment: { body_markdown: "{% gist flsnjfklsd %}" } }
       expect(response).to have_http_status(:ok)
       expect(flash[:error]).not_to be_nil
-    end
 
-    context "when the article is deleted" do
-      it "updates body markdown" do
-        comment
-        article.destroy
+      child = create(:comment, commentable: article, user: user, parent: comment)
+      put "/comments/#{child.id}", params: { comment: { body_markdown: "edited reply" } }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(comment.path, CGI.escapeHTML(comment.title(150)))
 
-        params = { comment: { body_markdown: "{edited comment}" } }
-        put "/comments/#{comment.id}", params: params
-
-        comment.reload
-        expect(comment.processed_html).to include("edited comment")
-      end
+      article.destroy
+      put "/comments/#{comment.id}", params: { comment: { body_markdown: "{edited comment}" } }
+      expect(comment.reload.processed_html).to include("edited comment")
     end
   end
 
   describe "POST /comments/preview" do
-    it "returns 401 if user is not logged in" do
+    it "returns 401 when signed out and 200 JSON when signed in", :aggregate_failures do
       post "/comments/preview",
            params: { comment: { body_markdown: "hi" } },
            headers: { HTTP_ACCEPT: "application/json" }
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    context "when logged-in and consistent rendering" do
-      before do
-        sign_in user
-        post "/comments/preview",
-             params: { comment: { body_markdown: "hi" } },
-             headers: { HTTP_ACCEPT: "application/json" }
-      end
-
-      it "returns 200 and json", :aggregate_failures do
-        expect(response).to have_http_status(:ok)
-        expect(response.media_type).to eq("application/json")
-      end
+      sign_in user
+      post "/comments/preview",
+           params: { comment: { body_markdown: "hi" } },
+           headers: { HTTP_ACCEPT: "application/json" }
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("application/json")
     end
   end
 
@@ -509,47 +587,30 @@ RSpec.describe "Comments" do
         allow(Users::RecordFieldTestEventWorker).to receive(:perform_async)
       end
 
-      it "converts field test" do
-        post "/comments", params: base_comment_params
+      it "skips field test conversion and records feed events only for articles reached through a feed",
+         :aggregate_failures do
+        user.update_column(:created_at, 1.week.ago)
+        create(:feed_event, category: :click, article: article, user: create(:user))
 
+        expect { post "/comments", params: base_comment_params }.not_to change(FeedEvent, :count)
         expect(Users::RecordFieldTestEventWorker).not_to have_received(:perform_async)
-      end
+        expect(user.feed_events).to be_empty
 
-      it "records a feed event for articles reached through a feed" do
+        podcast_episode_params = {
+          comment: { commentable_id: podcast_episode.id, commentable_type: "PodcastEpisode", body_markdown: "Pod!" }
+        }
+        expect { post "/comments", params: base_comment_params.merge(podcast_episode_params) }
+          .not_to change(FeedEvent, :count)
+        expect(user.feed_events).to be_empty
+
         create(:feed_event, category: :click, article: article, user: user)
-
-        expect { post "/comments", params: base_comment_params }
+        expect { post "/comments", params: base_comment_params.deep_merge(comment: { body_markdown: "Feed comment" }) }
           .to change(FeedEvent, :count).by(1)
         expect(user.feed_events.last).to have_attributes(
           category: "comment",
           article_id: article.id,
           user_id: user.id,
         )
-      end
-
-      it "does not record a feed event for articles that were not reached through a feed" do
-        # activity by a different user!
-        create(:feed_event, category: :click, article: article, user: create(:user))
-
-        expect { post "/comments", params: base_comment_params }
-          .not_to change(FeedEvent, :count)
-        expect(user.feed_events).to be_empty
-      end
-
-      it "does not record a feed event for a comment on a podcast episode" do
-        podcast_episode_params = {
-          comment: {
-            commentable_id: podcast_episode.id,
-            commentable_type: "PodcastEpisode"
-          }
-        }
-
-        expect do
-          post "/comments",
-               params: base_comment_params.merge(podcast_episode_params)
-        end.not_to change(FeedEvent, :count)
-
-        expect(user.feed_events).to be_empty
       end
     end
   end
@@ -567,21 +628,18 @@ RSpec.describe "Comments" do
         Notification.send_new_comment_notifications_without_delay(comment)
       end
 
-      it "Delete notification when comment is hidden" do
+      it "deletes parent and child notifications when hiding a comment and its children", :aggregate_failures do
         notification = user.notifications.last
         patch "/comments/#{comment.id}/hide", headers: { HTTP_ACCEPT: "application/json" }
         expect(Notification.exists?(id: notification.id)).to be(false)
-      end
 
-      it "deletes children notification when comment is hidden" do
         child_comment = create(:comment, commentable: article, user: user2, parent: comment)
         Notification.send_new_comment_notifications_without_delay(child_comment)
-        notification = child_comment.notifications.last
+        child_notification = child_comment.notifications.last
         patch "/comments/#{comment.id}/hide", params: { hide_children: "1" },
                                               headers: { HTTP_ACCEPT: "application/json" }
-        child_comment.reload
-        expect(child_comment.hidden_by_commentable_user).to be true
-        expect(Notification.exists?(id: notification.id)).to be(false)
+        expect(child_comment.reload.hidden_by_commentable_user).to be true
+        expect(Notification.exists?(id: child_notification.id)).to be(false)
       end
     end
 
@@ -589,25 +647,22 @@ RSpec.describe "Comments" do
       let(:commentable_author) { create(:user) }
       let(:article) { create(:article, user: commentable_author, with_tags: false) }
       let(:parent_comment) { create(:comment, commentable: article, user: commentable_author) }
-      let!(:child_comment) { create(:comment, commentable: article, parent: parent_comment) }
+      let!(:child_comment) { create(:comment, commentable: article, parent: parent_comment, user: commentable_author) }
 
       before do
         sign_in commentable_author
       end
 
-      it "hides child and second-level child comments when hide_children is passed", :aggregate_failures do
-        second_level_child = create(:comment, parent: child_comment, commentable: article, user: user)
+      it "hides nested child comments only when hide_children is 1", :aggregate_failures do
+        patch "/comments/#{parent_comment.id}/hide", params: { hide_children: "0" },
+                                                     headers: { HTTP_ACCEPT: "application/json" }
+        expect(child_comment.reload.hidden_by_commentable_user).to be false
+
+        second_level_child = create(:comment, parent: child_comment, commentable: article, user: commentable_author)
         patch "/comments/#{parent_comment.id}/hide", params: { hide_children: "1" },
                                                      headers: { HTTP_ACCEPT: "application/json" }
         expect(child_comment.reload.hidden_by_commentable_user).to be true
         expect(second_level_child.reload.hidden_by_commentable_user).to be true
-      end
-
-      it "does not hide child comment when hide_children is 0" do
-        patch "/comments/#{parent_comment.id}/hide", params: { hide_children: "0" },
-                                                     headers: { HTTP_ACCEPT: "application/json" }
-        child_comment.reload
-        expect(child_comment.hidden_by_commentable_user).to be false
       end
     end
 
@@ -642,8 +697,19 @@ RSpec.describe "Comments" do
                                         hidden_by_commentable_user: true)
       parent_comment.update_column(:hidden_by_commentable_user, true)
 
-      patch "/comments/#{second_comment.id}/unhide", headers: { HTTP_ACCEPT: "application/json" }
+      comment_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        patch "/comments/#{second_comment.id}/unhide", headers: { HTTP_ACCEPT: "application/json" }
+      end
       expect(article.reload.any_comments_hidden).to be(true)
+      expect(comment_queries).to include(a_string_including('SELECT 1 AS one FROM "comments"', "LIMIT"))
+      expect(comment_queries).to all(exclude('SELECT "comments"."hidden_by_commentable_user"'))
 
       patch "/comments/#{parent_comment.id}/unhide", headers: { HTTP_ACCEPT: "application/json" }
       expect(article.reload.any_comments_hidden).to be(false)
@@ -658,22 +724,53 @@ RSpec.describe "Comments" do
 
     before { sign_in user }
 
-    it "deletes a comment if the article is still present" do
-      delete "/comments/#{comment.id}"
+    it "deletes comments when the article is present and after the article is deleted", :aggregate_failures do
+      second_comment = create(:comment, commentable: article, user: user)
 
+      delete "/comments/#{comment.id}"
       expect(Comment.find_by(id: comment.id)).to be_nil
       expect(response).to redirect_to(comment.commentable.path)
       expect(flash[:notice]).to eq("Comment was successfully deleted.")
-    end
 
-    it "deletes a comment if the article has been deleted" do
       article.destroy!
-
-      delete "/comments/#{comment.id}"
-
-      expect(Comment.find_by(id: comment.id)).to be_nil
+      delete "/comments/#{second_comment.id}"
+      expect(Comment.find_by(id: second_comment.id)).to be_nil
       expect(response).to redirect_to(user_path(user))
       expect(flash[:notice]).to eq("Comment was successfully deleted.")
+    end
+  end
+
+  describe "comment creation UI visibility when limit_comment_creation_to_admins is toggled" do
+    let!(:article) { create(:article, user: user, show_comments: true, with_tags: false, with_main_image: false) }
+    let!(:existing_comment) { create(:comment, commentable: article, user: user) }
+
+    it "toggles comment creation UI visibility while leaving edit visible", :aggregate_failures do
+      get article.path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("js-policy-comment-create")
+
+      get "#{article.path}/comments"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("js-policy-comment-create")
+
+      allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
+
+      get article.path
+      expect(response).to have_http_status(:ok)
+      article_doc = Nokogiri::HTML(response.body)
+      expect(article_doc.css("div.js-policy-comment-create.hidden form.comment-form")).to be_present
+      expect(article_doc.css("span.js-policy-comment-create.hidden button.toggle-reply-form")).to be_present
+
+      get "#{article.path}/comments"
+      expect(response).to have_http_status(:ok)
+      comments_doc = Nokogiri::HTML(response.body)
+      expect(comments_doc.css("div.js-policy-comment-create.hidden form.comment-form")).to be_present
+      expect(comments_doc.css("span.js-policy-comment-create.hidden button.toggle-reply-form")).to be_present
+
+      sign_in user
+      get "#{existing_comment.path}/edit"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("js-policy-comment-create")
     end
   end
 end

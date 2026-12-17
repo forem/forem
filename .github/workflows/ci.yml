@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+permissions:
+  contents: read
+
 env:
   COVERAGE: "false"
   RAILS_ENV: test
@@ -25,26 +28,51 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       E2E: true
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           filter: blob:none
           sparse-checkout: |
             /*
             !vendor/cache/*.gem
           sparse-checkout-cone-mode: false
-      - name: Prepare workspace and ImageMagick package
+      - name: Read build metadata
         id: prep
         run: |
           echo "ruby_version=$(tr -d '[:space:]' < .ruby-version)" >> "$GITHUB_OUTPUT"
           echo "lockfile_hash=$(sha256sum Gemfile.lock | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "os_version=$(. /etc/os-release && echo "$VERSION_ID")" >> "$GITHUB_OUTPUT"
+      - name: Cache APT packages for RSpec shards
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-debs
+          key: ci-debs-ubuntu-${{ steps.prep.outputs.os_version }}-v2
+      - name: Prepare workspace and APT packages
+        run: |
           mkdir -p .ci-debs
-          (cd .ci-debs && apt-get download imagemagick-6.q16 2>/dev/null || true)
+          rm -f .ci-debs/imagemagick*
+          if ! compgen -G ".ci-debs/redis-server_*.deb" >/dev/null; then
+            if ! timeout 4 curl -fsSI http://azure.archive.ubuntu.com/ubuntu/dists/noble/InRelease >/dev/null 2>&1; then
+              printf '%s\n' \
+                'https://mirrors.edge.kernel.org/ubuntu/	priority:1' \
+                'https://mirrors.ocf.berkeley.edu/ubuntu/	priority:2' \
+                'https://mirrors.mit.edu/ubuntu/	priority:3' \
+                | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+              grep -rlE '(azure\.)?archive\.ubuntu\.com|security\.ubuntu\.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null \
+                | xargs -r sudo sed -i -E 's#https?://((azure\.)?archive|security)\.ubuntu\.com/ubuntu/?#https://mirrors.edge.kernel.org/ubuntu/#g'
+            fi
+            APT_OPTS=(-o Acquire::Retries=2 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10)
+            (
+              cd .ci-debs
+              apt-get "${APT_OPTS[@]}" download redis-server redis-tools libjemalloc2 liblzf1 2>/dev/null \
+                || (sudo apt-get "${APT_OPTS[@]}" update && apt-get "${APT_OPTS[@]}" download redis-server redis-tools libjemalloc2 liblzf1)
+            ) || true
+          fi
           tar --exclude='./.git' \
               --exclude='./vendor/bundle' \
               --exclude='./vendor/cache/*.gem' \
@@ -55,7 +83,7 @@ jobs:
               --use-compress-program="zstd -T0 -1" \
               -cf /tmp/workspace.tar.zst .
       - name: Upload workspace artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-workspace-${{ github.run_id }}
           path: /tmp/workspace.tar.zst
@@ -63,7 +91,7 @@ jobs:
           retention-days: 5
           overwrite: true
       - name: Check pre-compiled assets cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: assetscache-lookup
         with:
           lookup-only: true
@@ -73,14 +101,14 @@ jobs:
             tmp/cache/assets
           key: ${{ runner.os }}-compiled-assets-v4-${{ hashFiles('app/assets/**', '!app/assets/builds/**', 'app/javascript/**', 'esbuild.config.mjs', '**/package.json', '**/yarn.lock') }}
       - name: Check Bundler cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: bundlercache-lookup
         with:
           lookup-only: true
           path: vendor/bundle
           key: setup-ruby-bundler-cache-v6-ubuntu-${{ steps.prep.outputs.os_version }}-x64-ruby-${{ steps.prep.outputs.ruby_version }}-wd-${{ github.workspace }}-with--without--only--Gemfile.lock-${{ steps.prep.outputs.lockfile_hash }}
       - name: Cache pre-compiled assets
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: assetscache
         if: steps.assetscache-lookup.outputs.cache-hit != 'true'
         with:
@@ -92,13 +120,15 @@ jobs:
           restore-keys: ${{ runner.os }}-compiled-assets-v4-
       - name: Populate vendor/cache on Bundler cache miss
         if: steps.bundlercache-lookup.outputs.cache-hit != 'true'
-        run: git sparse-checkout disable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git -c 'credential.https://github.com.helper=!gh auth git-credential' sparse-checkout disable
       - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: steps.assetscache-lookup.outputs.cache-hit != 'true' || steps.bundlercache-lookup.outputs.cache-hit != 'true'
         with:
           bundler-cache: true
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: yarn
@@ -111,7 +141,7 @@ jobs:
         if: steps.assetscache-lookup.outputs.cache-hit != 'true'
 
   rspec:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [build]
     timeout-minutes: 20
     env:
@@ -144,27 +174,24 @@ jobs:
             wait
           ' >/dev/null 2>&1 </dev/null &
       - name: Download workspace
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-workspace-${{ github.run_id }}
           path: /tmp
-      - name: Extract workspace and install ImageMagick
+      - name: Extract workspace and pre-downloaded APT packages
         run: |
           tar --use-compress-program=unzstd -xf /tmp/workspace.tar.zst -C "$GITHUB_WORKSPACE"
           rm -f /tmp/workspace.tar.zst
-          if compgen -G ".ci-debs/imagemagick-6.q16_*.deb" >/dev/null; then
-            sudo dpkg-deb -x .ci-debs/imagemagick-6.q16_*.deb /
-            for bin in /usr/bin/*-im6.q16; do
-              [ -e "$bin" ] || continue
-              base="${bin%-im6.q16}"
-              sudo ln -sf "$bin" "$base"
-              sudo ln -sf "$bin" "${base}-im6"
+          if compgen -G ".ci-debs/*.deb" >/dev/null; then
+            for deb in .ci-debs/*.deb; do
+              sudo dpkg-deb -x "$deb" /
             done
+            sudo ldconfig
           fi
           rm -rf .ci-debs
           cp .env_sample .env
       - name: Restore compiled assets
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           fail-on-cache-miss: true
           path: |
@@ -174,14 +201,28 @@ jobs:
           key: ${{ runner.os }}-compiled-assets-v4-${{ hashFiles('app/assets/**', '!app/assets/builds/**', 'app/javascript/**', 'esbuild.config.mjs', '**/package.json', '**/yarn.lock') }}
           restore-keys: ${{ runner.os }}-compiled-assets-v4-
       - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           bundler-cache: true
 
       - name: Wait for services
         run: |
-          if ! identify -version >/dev/null 2>&1; then
-            sudo apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-unsafe-io" imagemagick || (sudo apt-get update && sudo apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-unsafe-io" imagemagick)
+          ensure_ubuntu_mirrors() {
+            if ! timeout 4 curl -fsSI http://azure.archive.ubuntu.com/ubuntu/dists/noble/InRelease >/dev/null 2>&1; then
+              printf '%s\n' \
+                'https://mirrors.edge.kernel.org/ubuntu/	priority:1' \
+                'https://mirrors.ocf.berkeley.edu/ubuntu/	priority:2' \
+                'https://mirrors.mit.edu/ubuntu/	priority:3' \
+                | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+              grep -rlE '(azure\.)?archive\.ubuntu\.com|security\.ubuntu\.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null \
+                | xargs -r sudo sed -i -E 's#https?://((azure\.)?archive|security)\.ubuntu\.com/ubuntu/?#https://mirrors.edge.kernel.org/ubuntu/#g'
+            fi
+          }
+          APT_OPTS=(-o Acquire::Retries=2 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10)
+          # Local-cache integration specs start isolated Unix-socket servers.
+          if ! redis-server --version >/dev/null 2>&1; then
+            ensure_ubuntu_mirrors
+            sudo apt-get "${APT_OPTS[@]}" update && sudo apt-get "${APT_OPTS[@]}" install -y --no-install-recommends redis-server
           fi
 
           echo "Waiting for Postgres..."
@@ -204,13 +245,13 @@ jobs:
         id: rspec
         run: bin/knapsack_pro_rspec
       - name: Upload recovered RSpec retries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.rspec.outcome == 'success' && hashFiles('tmp/rspec-retries/*.csv') != '' }}
         with:
           name: rspec-retries-${{ matrix.ci_node_index }}
           path: tmp/rspec-retries
       - name: Upload RSpec artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: rspec-artifacts-${{ matrix.ci_node_index }}

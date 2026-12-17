@@ -1,0 +1,52 @@
+<% if !local_assigns[:overview] && event.end_time > now %>
+  <div class="crayons-card event-info">
+    <h2 class="event-sidebar-heading"><%= t("views.events.challenge.join_heading") %></h2>
+    <p class="fs-s color-base-70 mb-4"><%= t("views.events.challenge.reminders") %></p>
+    <%= render "signup_button", event: event, extra_classes: "w-100 justify-center" %>
+  </div>
+<% end %>
+
+<div class="crayons-card event-info">
+  <h2 class="event-sidebar-heading"><%= t("views.events.challenge.key_dates") %></h2>
+  <ul class="event-details-list">
+    <% [[event.start_time, "start"], [event.end_time, "due"]].each do |time, label| %>
+      <li>
+        <%= crayons_icon_tag("calendar", width: 18, height: 18, aria_hidden: true) %>
+        <div class="event-details-list__label"><%= t("views.events.challenge.#{label}") %></div>
+        <div class="event-details-list__value"><%= l(time.in_time_zone(event.time_zone).to_date, format: :long) %></div>
+      </li>
+    <% end %>
+    <% winners = event.data&.dig("winners_announced_date") %>
+    <% if winners.present? %>
+      <li>
+        <%= crayons_icon_tag("small-medal", width: 18, height: 18, aria_hidden: true) %>
+        <div class="event-details-list__label"><%= t("views.events.challenge.winners") %></div>
+        <div class="event-details-list__value"><%= winners %></div>
+      </li>
+    <% end %>
+  </ul>
+</div>
+
+<% badges = event.data&.dig("badge_rewards") %>
+<% if badges.is_a?(Array) && badges.any? %>
+  <div class="crayons-card event-info">
+    <h2 class="event-sidebar-heading"><%= t("views.events.challenge.badges") %></h2>
+    <div class="grid grid-cols-2 gap-4">
+      <% badges.each do |badge| %>
+        <div class="text-center">
+          <img src="<%= badge["image_url"] %>" alt="" width="64" height="64" class="mb-2 object-contain">
+          <div class="fs-xs fw-bold"><%= badge["name"] %></div>
+        </div>
+      <% end %>
+    </div>
+  </div>
+<% end %>
+
+<% launch_post_url = safe_event_url(event.data&.dig("launch_post_url")) %>
+<% if launch_post_url.present? %>
+  <div class="crayons-card event-info">
+    <h2 class="event-sidebar-heading"><%= t("views.events.challenge.more") %></h2>
+    <p class="fs-s color-base-70 mb-4"><%= t("views.events.challenge.discuss") %></p>
+    <%= link_to t("views.events.challenge.launch"), launch_post_url, class: "crayons-btn crayons-btn--outlined w-100 justify-center" %>
+  </div>
+<% end %>
