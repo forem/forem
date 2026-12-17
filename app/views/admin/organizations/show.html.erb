@@ -106,6 +106,33 @@
 </div>
 
 <div class="crayons-card p-6 mb-6">
+  <h3 class="crayons-subtitle-2 mb-4"><%= t("views.admin.organizations.related_cards.heading") %></h3>
+  <p class="fs-s color-base-60 mb-4"><%= t("views.admin.organizations.related_cards.description") %></p>
+  <%= form_tag update_related_cards_admin_organization_path(@organization), method: :patch, class: "mb-6" do %>
+    <%= label_tag :related_tag_names, t("views.admin.organizations.related_cards.tags_label"), class: "crayons-field__label" %>
+    <p class="crayons-field__description"><%= t("views.admin.organizations.related_cards.tags_description", max: Organization::RELATED_TAG_NAMES_MAX) %></p>
+    <div class="flex gap-2 mt-2">
+      <%= text_field_tag :related_tag_names, @organization.related_tag_names.join(", "), class: "crayons-textfield flex-1", autocomplete: "off", placeholder: t("views.admin.organizations.related_cards.tags_placeholder") %>
+      <%= submit_tag t("views.admin.organizations.related_cards.tags_submit"), class: "crayons-btn" %>
+    </div>
+  <% end %>
+  <div class="flex items-center justify-between">
+    <div>
+      <h4 class="fw-bold mb-1"><%= t("views.admin.organizations.related_cards.hide_label") %></h4>
+      <p class="fs-s color-base-60"><%= t("views.admin.organizations.related_cards.hide_description") %></p>
+    </div>
+    <%= form_tag update_related_cards_admin_organization_path(@organization), method: :patch do %>
+      <%= hidden_field_tag :related_cards_hidden, !@organization.related_cards_hidden? %>
+      <%= submit_tag @organization.related_cards_hidden? ? t("views.admin.organizations.related_cards.show") : t("views.admin.organizations.related_cards.hide"),
+                     class: "crayons-btn #{@organization.related_cards_hidden? ? 'crayons-btn--success' : 'crayons-btn--danger'}" %>
+    <% end %>
+  </div>
+  <% if @organization.related_cards_hidden? %>
+    <div class="crayons-notice crayons-notice--warning mt-2"><%= t("views.admin.organizations.related_cards.hidden_notice") %></div>
+  <% end %>
+</div>
+
+<div class="crayons-card p-6 mb-6">
   <h3 class="crayons-subtitle-2 mb-4"><%= t("views.admin.organizations.org_features.heading") %></h3>
 
   <% org_actor = FeatureFlag::Actor[@organization] %>

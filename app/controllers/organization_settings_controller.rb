@@ -61,6 +61,7 @@ class OrganizationSettingsController < ApplicationController
     end
 
     was_verified = @organization.verified?
+    @organization.related_tag_names_limit = Organization::PRO_RELATED_TAG_NAMES_MAX
     if @organization.update(organization_params.merge(profile_updated_at: Time.current))
       @organization.users.touch_all(:organization_info_updated_at)
       notice = I18n.t("organizations_controller.updated")
@@ -88,7 +89,7 @@ class OrganizationSettingsController < ApplicationController
       :location, :company_size, :tech_stack, :email, :story,
       :bg_color_hex, :text_color_hex, :twitter_username, :github_username,
       :cta_button_text, :cta_button_url, :cta_body_markdown,
-      :cover_image, :remove_cover_image, :directory_intro,
+      :cover_image, :remove_cover_image, :directory_intro, :related_tag_names,
       directory_categories: [],
       social_links: Organization::SOCIAL_LINK_PLATFORMS,
       header_cta: [:text, :url, { links: %i[text url logo_url] }]
@@ -99,6 +100,7 @@ class OrganizationSettingsController < ApplicationController
       permitted.delete(:directory_categories)
       permitted.delete(:cover_image)
       permitted.delete(:remove_cover_image)
+      permitted.delete(:related_tag_names)
     end
 
     result = permitted.to_h
@@ -110,6 +112,7 @@ class OrganizationSettingsController < ApplicationController
       result["social_links"] = clean_link_fields(result["social_links"]).compact_blank
     end
     result["header_cta"] = clean_header_cta(result["header_cta"]) if result["header_cta"].present?
+    result["related_tag_names"] = result["related_tag_names"].split(/[\s,]+/) if result.key?("related_tag_names")
     result
   end
 

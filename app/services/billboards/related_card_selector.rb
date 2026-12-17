@@ -1,14 +1,18 @@
 module Billboards
   # Picks what the article sidebar's related slot shows (RelatedCardsController): something
-  # about an organization the article references (see ArticleOrganizationReference) or an
-  # upcoming Event that shares a tag with it. Articles that match nothing get an empty slot, and
-  # the slot never takes part in the general billboard rotation.
+  # about an organization the article references (see ArticleOrganizationReference) or whose
+  # related tags it carries (set by site admins, or by a Pro organization's own admins), or about
+  # an upcoming Event that shares a tag with it.
+  # Organizations whose related cards an admin hid are left out, admin-made billboards included.
+  # Articles that match nothing get an empty slot, and the slot never takes part in the general
+  # billboard rotation.
   #
   # An admin-made billboard in the post_sidebar_related placement area for a matching
   # organization or Event wins, paid (external) ones first. Otherwise the slot shows a card
-  # rendered from the record: a featured (Pro) organization's card, then an Event's card
-  # (Events::RelatedCard), then a standard organization's card (Organizations::RelatedCard).
-  # Ties are broken at random.
+  # rendered from the record: a referenced featured (Pro) organization's card, then an Event's card
+  # (Events::RelatedCard), then a referenced standard organization's card
+  # (Organizations::RelatedCard), then the same two for organizations matched only by a tag, so a
+  # tag never outranks an organization the author wrote about. Ties are broken at random.
   #
   # The answer is shared by every viewer of the article, so a billboard is only eligible when it
   # shows to everyone: no display_to restriction, audience segment, roles, geolocation, cookie
@@ -36,13 +40,24 @@ module Billboards
       return unless @article && self.class.enabled?
       return if @article.billboard_location_hidden?(Billboard::RELATED_PLACEMENT)
 
-      billboard || featured_organization_card || event_card || standard_organization_card
+      billboard ||
+        featured_card(referenced_cards) || event_card || standard_card(referenced_cards) ||
+        featured_card(tagged_cards) || standard_card(tagged_cards)
     end
 
     private
 
     def organization_ids
-      @organization_ids ||= referenced_organization_ids
+      referenced_organization_ids + tagged_organization_ids
+    end
+
+    def referenced_organization_ids
+      @referenced_organization_ids ||= Organization.where(related_cards_hidden: false)
+        .where(id: ArticleOrganizationReference.where(article_id: @article.id).select(:organization_id)).ids
+    end
+
+    def tagged_organization_ids
+      @tagged_organization_ids ||= tagged_organizations.where.not(id: referenced_organization_ids).ids
     end
 
     def event_ids
@@ -62,20 +77,26 @@ module Billboards
       scope.order(RANK_SQL, Arel.sql("RANDOM()")).first
     end
 
-    def organization_cards
-      @organization_cards ||= Organization.where(id: organization_ids).map do |organization|
-        Organizations::RelatedCard.new(organization)
-      end
+    def referenced_cards
+      @referenced_cards ||= cards_for(referenced_organization_ids)
     end
 
-    def featured_organization_card
+    def tagged_cards
+      @tagged_cards ||= cards_for(tagged_organization_ids)
+    end
+
+    def cards_for(ids)
+      Organization.where(id: ids).map { |organization| Organizations::RelatedCard.new(organization) }
+    end
+
+    def featured_card(cards)
       return unless @article.permit_adjacent_sponsors?
 
-      organization_cards.select(&:featured?).sample
+      cards.select(&:featured?).sample
     end
 
-    def standard_organization_card
-      organization_cards.reject(&:featured?).sample
+    def standard_card(cards)
+      cards.reject(&:featured?).sample
     end
 
     def event_card
@@ -85,12 +106,17 @@ module Billboards
       Events::RelatedCard.new(event) if event
     end
 
-    def referenced_organization_ids
-      ArticleOrganizationReference.where(article_id: @article.id).distinct.pluck(:organization_id)
+    def tagged_organizations
+      return Organization.none if tags.empty?
+
+      Organization.where(related_cards_hidden: false).where("related_tag_names && ARRAY[?]::varchar[]", tags)
+    end
+
+    def tags
+      @tags ||= @article.cached_tag_list_array
     end
 
     def matching_event_ids
-      tags = @article.cached_tag_list_array
       return [] if tags.empty?
 
       Event.published.where("end_time > ?", @now).where("tags_array && ARRAY[?]::text[]", tags).ids

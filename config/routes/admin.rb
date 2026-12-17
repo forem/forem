@@ -128,6 +128,7 @@ namespace :admin do
         patch "update_fully_trusted"
         patch "update_baseline_score"
         patch "update_verified"
+        patch "update_related_cards"
         patch "update_org_feature"
         post "bulk_add_users"
       end

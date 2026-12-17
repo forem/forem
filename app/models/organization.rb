@@ -30,7 +30,12 @@ class Organization < ApplicationRecord
 
   acts_as_followable
 
+  # Set by the organization settings form, where Pro organizations' own admins pick fewer related
+  # tags than site admins may set.
+  attr_accessor :related_tag_names_limit
+
   before_validation :normalize_directory_categories
+  before_validation :normalize_related_tag_names
   before_validation :downcase_slug
   before_validation :normalize_custom_domain
   before_validation :check_for_slug_change
@@ -71,11 +76,16 @@ class Organization < ApplicationRecord
   has_many :active_memberships, -> { where.not(type_of_user: "pending") }, class_name: "OrganizationMembership"
   has_many :active_users, through: :active_memberships, source: :user
 
+  RELATED_TAG_NAMES_MAX = 10
+  PRO_RELATED_TAG_NAMES_MAX = 3
+  RELATED_TAG_NAME_REGEXP = /\A[[:alnum:]]{1,30}\z/
+
   DIRECTORY_CATEGORIES = %w[ai_agents cloud_infrastructure data_databases web_frontend devops_platform backend_languages apis_integration security testing_quality mobile open_source education_community developer_tools publication].freeze
 
   validates :directory_intro, length: { maximum: 160 }
   validates :directory_categories, length: { maximum: 3 }
   validate :directory_categories_are_supported
+  validate :related_tag_names_are_valid
   validates :articles_count, presence: true
   validates :bg_color_hex, format: COLOR_HEX_REGEXP, allow_blank: true
   validates :company_size, format: { with: INTEGER_REGEXP, message: :integer_only, allow_blank: true }
@@ -235,6 +245,19 @@ class Organization < ApplicationRecord
 
   def normalize_directory_categories
     self.directory_categories = Array(directory_categories).compact_blank.uniq
+  end
+
+  def normalize_related_tag_names
+    self.related_tag_names = Array(related_tag_names).map { |name| name.to_s.strip.delete_prefix("#").downcase }
+      .compact_blank.uniq
+  end
+
+  def related_tag_names_are_valid
+    errors.add(:related_tag_names, :invalid) unless related_tag_names.all?(RELATED_TAG_NAME_REGEXP)
+    limit = related_tag_names_limit || RELATED_TAG_NAMES_MAX
+    return if related_tag_names.size <= limit || (related_tag_names_limit && !related_tag_names_changed?)
+
+    errors.add(:related_tag_names, I18n.t("models.organization.related_tag_names_too_many", count: limit))
   end
 
   def directory_categories_are_supported

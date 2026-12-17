@@ -131,6 +131,20 @@ module Admin
       redirect_to admin_organization_path(org)
     end
 
+    def update_related_cards
+      org = Organization.find(params[:id])
+      org.assign_attributes(related_cards_params)
+      changes = org.changes.slice("related_tag_names", "related_cards_hidden")
+
+      if org.save
+        log_related_cards_change(org, changes) if changes.any?
+        flash[:notice] = I18n.t("admin.organizations_controller.related_cards_updated")
+      else
+        flash[:danger] = org.errors_as_sentence
+      end
+      redirect_to admin_organization_path(org)
+    end
+
     def update_verified
       org = Organization.find(params[:id])
       new_verified = params[:verified] == "true"
@@ -237,6 +251,32 @@ module Admin
     end
 
     private
+
+    def related_cards_params
+      permitted = params.permit(:related_tag_names, :related_cards_hidden)
+      permitted[:related_tag_names] = permitted[:related_tag_names].split(/[\s,]+/) if permitted[:related_tag_names]
+      return permitted unless permitted.key?(:related_cards_hidden)
+
+      permitted[:related_cards_hidden] = permitted[:related_cards_hidden] == "true"
+      permitted
+    end
+
+    def log_related_cards_change(org, changes)
+      Note.create(
+        author_id: current_user.id,
+        noteable_id: org.id,
+        noteable_type: "Organization",
+        reason: "misc_note",
+        content: "Related cards changed: #{changes.transform_values(&:last).to_json}",
+      )
+      Audit::Logger.log(:moderator, current_user, {
+                          "action" => params[:action],
+                          "controller" => params[:controller],
+                          "target_organization_id" => org.id,
+                          "related_tag_names" => org.related_tag_names,
+                          "related_cards_hidden" => org.related_cards_hidden
+                        })
+    end
 
     def add_note(org)
       Note.create(

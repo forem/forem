@@ -47,6 +47,38 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(selected_billboard).to eq(billboard)
   end
 
+  it "matches organizations whose related tags the article carries" do
+    organization.update!(related_tag_names: ["sentrychallenge"])
+    other_organization.update!(related_tag_names: ["rust"])
+    billboard = related_card(organization: organization)
+    related_card(organization: other_organization)
+
+    expect(selected_billboard).to eq(billboard)
+  end
+
+  it "renders the card of an organization matched by a related tag" do
+    organization.update!(related_tag_names: ["javascript"])
+
+    expect(select).to have_attributes(class: Organizations::RelatedCard, organization: organization)
+  end
+
+  it "ranks an organization the article references above a Pro organization matched only by a tag" do
+    FeatureFlag.add(:org_readme)
+    FeatureFlag.enable(:org_readme, FeatureFlag::Actor[other_organization])
+    other_organization.update!(related_tag_names: ["javascript"])
+    reference(organization)
+
+    expect(select).to have_attributes(class: Organizations::RelatedCard, organization: organization)
+  end
+
+  it "leaves out organizations whose related cards an admin hid, billboards included" do
+    reference(organization)
+    organization.update!(related_tag_names: ["javascript"], related_cards_hidden: true)
+    related_card(organization: organization)
+
+    expect(select).to be_nil
+  end
+
   it "ignores billboards in other placement areas" do
     reference(organization)
     create(:billboard, placement_area: "post_sidebar", organization: organization, approved: true, published: true)

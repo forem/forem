@@ -47,6 +47,20 @@ RSpec.describe "RelatedCards for organizations" do
     expect(html.text).not_to include("1 post", "Open source project")
   end
 
+  it "tags the response with the organization's surrogate key, so saving the organization evicts it" do
+    card_html
+
+    expect(response.headers["Surrogate-Key"].split).to contain_exactly(
+      "related-card-#{article.id}", article.record_key, organization.record_key
+    )
+  end
+
+  it "stops showing the card once an admin hides the organization's related cards" do
+    organization.update!(related_cards_hidden: true)
+
+    expect(card_html.text).not_to include("Temporal")
+  end
+
   it "shows the organization's current details" do
     card_html
     organization.update!(summary: "Now with more durability.")
