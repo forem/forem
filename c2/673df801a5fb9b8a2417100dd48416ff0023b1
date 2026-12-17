@@ -1,0 +1,66 @@
+app/controllers/admin/organizations_controller.rb
+  h_f968154a99632d 134-147,255-280
+app/controllers/organization_settings_controller.rb
+  h_f968154a99632d 64,92,103,115
+app/controllers/related_cards_controller.rb
+  h_f968154a99632d 3-4
+app/models/organization.rb
+  h_f968154a99632d 33-36,38,79-82,88,250-262
+app/services/billboards/related_card_selector.rb
+  h_f968154a99632d 3-8,12-15,43-45,51-60,79-84,87-91,94,97-98,108-115
+app/views/admin/organizations/show.html.erb
+  h_f968154a99632d 108-134
+app/views/organization_settings/edit.html.erb
+  h_f968154a99632d 224-233
+config/locales/controllers/admin/en.yml
+  h_f968154a99632d 167
+config/locales/controllers/admin/fr.yml
+  h_f968154a99632d 167
+config/locales/controllers/admin/pt.yml
+  h_f968154a99632d 132
+config/locales/models/en.yml
+  h_f968154a99632d 140
+config/locales/models/fr.yml
+  h_f968154a99632d 139
+config/locales/models/pt.yml
+  h_f968154a99632d 139
+config/locales/views/admin/en.yml
+  h_f968154a99632d 662-673
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 653-664
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 579-590
+config/locales/views/organizations/en.yml
+  h_f968154a99632d 5-8
+config/locales/views/organizations/fr.yml
+  h_f968154a99632d 5-8
+config/locales/views/organizations/pt.yml
+  h_f968154a99632d 5-8
+config/routes/admin.rb
+  h_f968154a99632d 131
+db/migrate/20261217030000_add_related_card_settings_to_organizations.rb
+  h_f968154a99632d 1-11
+db/schema.rb
+  h_f968154a99632d 13,1408-1409,1438
+docs/billboards.md
+  h_f968154a99632d 108
+spec/requests/admin/organizations_related_cards_spec.rb
+  h_f968154a99632d 1-51
+spec/requests/organizations_related_tags_spec.rb
+  h_f968154a99632d 1-51
+spec/requests/related_cards_organizations_spec.rb
+  h_f968154a99632d 39-50
+spec/services/billboards/related_card_selector_spec.rb
+  h_f968154a99632d 50-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2673df801a5fb9b8a2417100dd48416ff0023b1",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
