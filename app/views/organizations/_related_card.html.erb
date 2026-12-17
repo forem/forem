@@ -1,0 +1,55 @@
+<% organization = card.organization %>
+<% featured = card.featured? %>
+<% open_source = card.open_source? %>
+<% category = card.category %>
+<% cta = card.cta %>
+<% latest_articles = card.latest_articles %>
+<div class="rel-card">
+  <% if featured && organization.bg_color_hex.present? %>
+    <div class="rel-card__band" style="background: <%= organization.bg_color_hex %>;"></div>
+  <% end %>
+  <a href="<%= organization.path %>" class="rel-card__identity">
+    <img class="rel-card__logo" src="<%= organization.profile_image_url_for(length: 90) %>" alt="" width="48" height="48" loading="lazy">
+    <span class="rel-card__who">
+      <span class="rel-card__name"><%= organization.name %></span>
+      <span class="rel-card__meta">
+        <% if open_source %>
+          <%= t("views.related_cards.organization.open_source_project") %>
+        <% elsif featured && category.present? %>
+          <%= t("directory.categories.#{category}") %>
+        <% else %>
+          <%= t("views.related_cards.organization.posts", count: organization.articles_count) %>
+        <% end %>
+      </span>
+    </span>
+  </a>
+  <% if featured && organization.tag_line.present? %>
+    <p class="rel-card__tagline"><%= organization.tag_line %></p>
+  <% end %>
+  <% if organization.summary.present? && !(featured && open_source) %>
+    <p class="rel-card__summary"><%= organization.summary %></p>
+  <% end %>
+  <% if featured && open_source && organization.github_username.present? %>
+    <a class="rel-card__repo" href="https://github.com/<%= ERB::Util.url_encode(organization.github_username) %>" target="_blank" rel="noopener">
+      <%= crayons_icon_tag("github", aria_hidden: true, width: 18, height: 18) %>
+      <span>github.com/<%= organization.github_username %></span>
+    </a>
+  <% end %>
+  <% if featured && latest_articles.any? %>
+    <p class="rel-card__heading"><%= t("views.related_cards.organization.latest_from", name: organization.name) %></p>
+    <ul class="rel-card__posts">
+      <% latest_articles.each do |article| %>
+        <li><a href="<%= article.path %>"><%= article.title %></a></li>
+      <% end %>
+    </ul>
+  <% end %>
+  <div class="rel-card__actions">
+    <% if featured && !open_source && cta %>
+      <a class="crayons-btn" href="<%= cta[:url] %>" target="_blank" rel="noopener"><%= cta[:text] %></a>
+      <%= follow_button(organization, "full", "crayons-btn--outlined") %>
+    <% else %>
+      <%= follow_button(organization, "full", featured ? "" : "crayons-btn--outlined") %>
+      <a class="crayons-btn crayons-btn--outlined" href="<%= organization.path %>"><%= t("views.related_cards.organization.view_page") %></a>
+    <% end %>
+  </div>
+</div>

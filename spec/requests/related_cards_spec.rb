@@ -84,6 +84,8 @@ RSpec.describe "RelatedCards" do
   end
 
   it "renders nothing when nothing matches" do
+    ArticleOrganizationReference.delete_all
+
     get related_card_path(article.id)
 
     expect(response.body).to be_empty

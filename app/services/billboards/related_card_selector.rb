@@ -5,7 +5,9 @@ module Billboards
   # the slot never takes part in the general billboard rotation.
   #
   # An admin-made billboard in the post_sidebar_related placement area for a matching
-  # organization or Event wins, paid (external) ones first, ties broken at random.
+  # organization or Event wins, paid (external) ones first. Otherwise the slot shows a card
+  # rendered from a referenced organization (Organizations::RelatedCard), featured (Pro)
+  # organizations first. Ties are broken at random.
   #
   # The answer is shared by every viewer of the article, so a billboard is only eligible when it
   # shows to everyone: no display_to restriction, audience segment, roles, geolocation, cookie
@@ -28,12 +30,12 @@ module Billboards
       @now = now
     end
 
-    # @return [Billboard, nil]
+    # @return [Billboard, Organizations::RelatedCard, nil]
     def call
       return unless @article && self.class.enabled?
       return if @article.billboard_location_hidden?(Billboard::RELATED_PLACEMENT)
 
-      billboard
+      billboard || organization_card
     end
 
     private
@@ -57,6 +59,15 @@ module Billboards
       scope = exclude_paused_organizations(scope)
       scope = exclude_throttled_campaigns(scope)
       scope.order(RANK_SQL, Arel.sql("RANDOM()")).first
+    end
+
+    def organization_card
+      return if organization_ids.empty?
+
+      cards = Organization.where(id: organization_ids).map { |org| Organizations::RelatedCard.new(org) }
+      cards.reject!(&:featured?) unless @article.permit_adjacent_sponsors?
+      featured, standard = cards.partition(&:featured?)
+      featured.sample || standard.sample
     end
 
     def referenced_organization_ids

@@ -20,6 +20,13 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     described_class.call(article: for_article&.decorate)
   end
 
+  # Referenced organizations also get a card rendered from the organization; these examples are
+  # about which billboard wins.
+  def selected_billboard
+    card = select
+    card if card.is_a?(Billboard)
+  end
+
   it "returns nothing while the feature flag is off" do
     FeatureFlag.disable(described_class::FEATURE_FLAG)
     reference(organization)
@@ -37,14 +44,14 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     billboard = related_card(organization: organization)
     related_card(organization: other_organization)
 
-    expect(select).to eq(billboard)
+    expect(selected_billboard).to eq(billboard)
   end
 
   it "ignores billboards in other placement areas" do
     reference(organization)
     create(:billboard, placement_area: "post_sidebar", organization: organization, approved: true, published: true)
 
-    expect(select).to be_nil
+    expect(selected_billboard).to be_nil
   end
 
   it "ignores unapproved and expired cards" do
@@ -52,7 +59,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(organization: organization, approved: false)
     related_card(organization: organization).update_column(:expires_at, 1.hour.ago)
 
-    expect(select).to be_nil
+    expect(selected_billboard).to be_nil
   end
 
   it "never serves a card that sets viewer targeting the selector doesn't evaluate" do
@@ -65,7 +72,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(organization: organization, browser_context: :mobile_in_app)
     related_card(organization: organization, exclude_article_ids: [article.id])
 
-    expect(select).to be_nil
+    expect(selected_billboard).to be_nil
   end
 
   it "still serves an untargeted card next to targeted ones" do
@@ -73,7 +80,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(organization: organization, requires_cookies: true)
     billboard = related_card(organization: organization)
 
-    expect(select).to eq(billboard)
+    expect(selected_billboard).to eq(billboard)
   end
 
   it "serves untargeted cards even when nullable array columns are NULL" do
@@ -95,7 +102,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
                            start_time: 1.day.ago, end_time: 1.day.from_now)
     billboard = related_card(event: event, organization: nil)
 
-    expect(select).to eq(billboard)
+    expect(selected_billboard).to eq(billboard)
   end
 
   it "ignores Events that have ended or share no tag" do
@@ -104,7 +111,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(event: ended, organization: nil)
     related_card(event: unrelated, organization: nil)
 
-    expect(select).to be_nil
+    expect(selected_billboard).to be_nil
   end
 
   it "prefers paid billboards" do
@@ -113,7 +120,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(organization: organization)
     paid = related_card(organization: other_organization, type_of: :external)
 
-    expect(select).to eq(paid)
+    expect(selected_billboard).to eq(paid)
   end
 
   it "leaves out paid cards on articles whose authors opt out of adjacent sponsors" do
@@ -121,7 +128,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     reference(organization)
     related_card(organization: organization, type_of: :external)
 
-    expect(select).to be_nil
+    expect(selected_billboard).to be_nil
   end
 
   it "leaves out billboards shown only to signed-in or signed-out viewers, since every viewer shares the answer" do
@@ -129,7 +136,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     related_card(organization: organization, display_to: :logged_in)
     related_card(organization: organization, display_to: :logged_out)
 
-    expect(select).to be_nil
+    expect(selected_billboard).to be_nil
   end
 
   it "excludes billboards belonging to paused organizations while keeping event billboards", :aggregate_failures do

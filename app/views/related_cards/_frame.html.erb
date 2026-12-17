@@ -1,0 +1,9 @@
+<div class="crayons-card crayons-card--secondary rel-card-frame">
+  <div class="rel-card-frame__header">
+    <div class="crayons-bb__title"><%= label %></div>
+    <% if promoted %>
+      <span class="crayons-bb__indicator c-indicator c-indicator--subtle c-indicator--round fs-2xs fw-medium ml-2 py-1 px-2"><%= t("billboard.promoted") %></span>
+    <% end %>
+  </div>
+  <%= yield %>
+</div>

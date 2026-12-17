@@ -1,0 +1,88 @@
+require "rails_helper"
+
+RSpec.describe "RelatedCards for organizations" do
+  let(:article) { create(:published_article) }
+  let(:organization) do
+    create(:organization, name: "Temporal", tag_line: "Open-source durable execution",
+                          summary: "Durable execution for everyone.", github_username: "temporalio",
+                          header_cta: { "text" => "Read the Docs", "url" => "https://docs.temporal.io" })
+  end
+
+  before do
+    FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
+    ArticleOrganizationReference.create!(article: article, organization: organization, source: :mention)
+  end
+
+  def card_html
+    get related_card_path(article.id)
+    Nokogiri::HTML(response.body)
+  end
+
+  def make_pro(org)
+    FeatureFlag.add(:org_readme)
+    FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
+  end
+
+  it "renders the standard card from the organization without storing a billboard", :aggregate_failures do
+    expect { card_html }.not_to change(Billboard, :count)
+
+    html = card_html
+    expect(html.text).to include("Related organization", "Temporal", "Durable execution for everyone.", "View page")
+    expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
+    expect(html.at_css(".follow-action-button")["data-info"]).to include("\"className\":\"Organization\"")
+    expect(html.at_css("[data-display-unit]")).to be_nil
+  end
+
+  it "shows the organization's current details" do
+    card_html
+    organization.update!(summary: "Now with more durability.")
+
+    expect(card_html.text).to include("Now with more durability.")
+  end
+
+  context "with a Pro organization" do
+    before do
+      make_pro(organization)
+      create(:published_article, organization: organization, user: create(:user), title: "Durable MCP Gateway")
+    end
+
+    it "renders the featured company card, labelled Promoted", :aggregate_failures do
+      html = card_html
+
+      expect(html.text).to include("Promoted", "Open-source durable execution", "Latest from Temporal",
+                                   "Durable MCP Gateway")
+      expect(html.at_css("a[href^='https://docs.temporal.io']").text).to eq("Read the Docs")
+      expect(html.at_css(".follow-action-button")).to be_present
+    end
+
+    it "renders the open source variant with a follow button and the GitHub account", :aggregate_failures do
+      organization.update!(directory_categories: ["open_source"])
+
+      html = card_html
+
+      expect(html.text).to include("Open source project", "github.com/temporalio", "View page")
+      expect(html.text).not_to include("Read the Docs")
+      expect(html.at_css(".follow-action-button")).to be_present
+    end
+
+    it "prefers a Pro organization over a standard one" do
+      standard = create(:organization, name: "Standard Org")
+      ArticleOrganizationReference.create!(article: article, organization: standard, source: :mention)
+
+      expect(card_html.text).to include("Temporal")
+    end
+
+    it "falls back to the standard card's organization next to authors who opt out of sponsors" do
+      article.user.setting.update!(permit_adjacent_sponsors: false)
+
+      expect(card_html.text).not_to include("Temporal")
+    end
+  end
+
+  it "lets an admin-made billboard for the organization win" do
+    create(:billboard, placement_area: Billboard::RELATED_PLACEMENT, organization: organization,
+                       approved: true, published: true, body_markdown: "Hand-made card")
+
+    expect(card_html.text).to include("Hand-made card")
+  end
+end
