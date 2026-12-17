@@ -1,0 +1,22 @@
+app/assets/stylesheets/views/footer.scss
+  h_a5e25bc086eb00 12-15
+app/models/article.rb
+  h_a5e25bc086eb00 2168
+app/views/articles/stats.html.erb
+  h_a5e25bc086eb00 2,12,26,28
+spec/requests/articles/articles_spec.rb
+  h_a5e25bc086eb00 418,423-432,438
+spec/services/analytics_service_spec.rb
+  h_a5e25bc086eb00 747-775
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5edb7fbb6b2fbf464fcd51b2730b42d0258c4949",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+app/controllers/concerns/api/analytics_controller.rb
+  h_a5e25bc086eb00 105-112
+app/policies/organization_policy.rb
+  h_a5e25bc086eb00 3,42-44,52
+spec/policies/organization_policy_spec.rb
+  h_a5e25bc086eb00 63
+spec/requests/api/v1/analytics_spec.rb
+  h_a5e25bc086eb00 132-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b2b98d42051e5286145b32dbf358d2085cccc00e",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

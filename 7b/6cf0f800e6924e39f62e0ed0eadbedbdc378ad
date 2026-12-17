@@ -1,0 +1,22 @@
+app/controllers/concerns/api/articles_controller.rb
+  h_a5e25bc086eb00 342,346-354
+app/services/edge_cache/bust_article.rb
+  h_a5e25bc086eb00 85,87,89
+spec/requests/api/v0/articles_spec.rb
+  h_a5e25bc086eb00 151-167
+spec/requests/api/v1/articles_spec.rb
+  h_a5e25bc086eb00 154-164
+spec/services/edge_cache/bust_article_spec.rb
+  h_a5e25bc086eb00 163-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7b6cf0f800e6924e39f62e0ed0eadbedbdc378ad",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

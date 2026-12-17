@@ -1,0 +1,76 @@
+app/controllers/concerns/api/analytics_controller.rb
+  h_a5e25bc086eb00 105-112
+app/javascript/analytics/__tests__/dashboard.test.js
+  h_a5e25bc086eb00 439-490
+app/javascript/analytics/dashboard.js
+  h_a5e25bc086eb00 286-287,308-310,318,560-572
+app/liquid_tags/codepen_tag.rb
+  h_a5e25bc086eb00 68
+app/liquid_tags/git_pitch_tag.rb
+  h_a5e25bc086eb00 29
+app/liquid_tags/github_tag/github_readme_tag.rb
+  h_a5e25bc086eb00 39
+app/liquid_tags/js_fiddle_tag.rb
+  h_a5e25bc086eb00 51
+app/liquid_tags/liquid_tag_base.rb
+  h_a5e25bc086eb00 61
+app/policies/organization_policy.rb
+  h_a5e25bc086eb00 3,42-44,52
+app/services/analytics_service.rb
+  h_a5e25bc086eb00 4,7-13,108,141-142,146,150-151,170,176,187,200-213,266-267,277,280-283,287-339,350-357,366,369-381,413-434,444-447,449-471,504,550,563,568,612-614,719-725,799,807,851,859,866-947,1024-1025
+config/locales/en.yml
+  h_a5e25bc086eb00 89-90
+config/locales/fr.yml
+  h_a5e25bc086eb00 89-90
+config/locales/pt.yml
+  h_a5e25bc086eb00 89-90
+spec/liquid_tags/codepen_tag_spec.rb
+  h_a5e25bc086eb00 107-112
+spec/liquid_tags/git_pitch_tag_spec.rb
+  h_a5e25bc086eb00 34-39
+spec/liquid_tags/github_tag/github_readme_tag_spec.rb
+  h_a5e25bc086eb00 24-29
+spec/liquid_tags/glitch_tag_spec.rb
+  h_a5e25bc086eb00 29-34
+spec/liquid_tags/js_fiddle_tag_spec.rb
+  h_a5e25bc086eb00 35-40
+spec/liquid_tags/stackblitz_tag_spec.rb
+  h_a5e25bc086eb00 23-28
+spec/liquid_tags/stackexchange_tag_spec.rb
+  h_a5e25bc086eb00 45-50
+spec/models/comment_spec.rb
+  h_a5e25bc086eb00 121-122,124,131-132,134-135,138-139,144,147-150,260-261,266-277,303-306,312,317-319,321,386-388,520,545,622-625,630,726-727,730,732-734,736,739,742-744,746-748,758,761-763,768-771,822-824,826-829,831-833,873-875,877-880,882,884-885,890
+spec/policies/billboard_policy_spec.rb
+  h_a5e25bc086eb00 7-15,101-117,120
+spec/policies/organization_policy_spec.rb
+  h_a5e25bc086eb00 63
+spec/requests/admin/users_spec.rb
+  h_a5e25bc086eb00 201,213-216,363,377-378,393,409-410,434,453,481,497-498,525,541-542,684-685,687,689,691-692,694,696,698-699,708-709,729-730,735,765-766,789-791,849-850,858-861,894,910-914,920,980-981,1036,1039,1067-1069,1118,1134,1270-1272,1275,1283,1285,1288,1291
+spec/requests/api/v1/analytics_spec.rb
+  h_a5e25bc086eb00 132-169
+spec/requests/api/v1/billboards_spec.rb
+  h_a5e25bc086eb00 4,23-32,122-139,204-218,232,270,277-279,291-300,319,326,332,337-338,353-356,398,418,447,477-478
+spec/requests/articles/articles_update_spec.rb
+  h_a5e25bc086eb00 32-33,36-41,62-71,113,118,125-126,133,135-137,139,151-156,168,171,173,175-179,208-209,214-215,217-218,220,243-244,248,256,259-263,308-310,312-313,316,319-320,322-329,331,334-335,340,358-359,361-362,366-367,369-372,376-377
+spec/requests/stories_index_spec.rb
+  h_a5e25bc086eb00 43,49-50,53-54,59,128-129,137,143-154,156-167,170-171,175-179,182-183,185-187,192-193,228-229,234-238,332-333,375,438,599-600
+spec/services/ai/content_moderation_labeler_spec.rb
+  h_a5e25bc086eb00 4-6,11-12,19-20,32-33,39,46-47,64-65,70,76-79,81-84,87-88,91-93,96-99,102-103,106-108,149-150,180-181,186,192-195,199-200,205,227,231,233-241,250,252-253,256,260,262-267,277-279,283,286,373,380-382,384,394-396,398-401,403-406,409-410,421,427-441
+spec/services/analytics_service_spec.rb
+  h_a5e25bc086eb00 174,185,197-212,329-331,367-420,590,592-596,598,600-605,674-677,723-725
+spec/services/articles/updater_spec.rb
+  h_a5e25bc086eb00 251,258,274
+spec/services/badges/award_streak_spec.rb
+  h_a5e25bc086eb00 11-40,42-43,47-48,56-58,60-61,64-65,68,71-74,76-77,82,143-175,177,179-181,188-191,194,197-200,202,204-208,211-212,214,216,221,228,310,321-323,327,332,337,339,341-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0479998368f228132fd9c45e60f1bdf36ea7ce78",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

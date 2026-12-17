@@ -1,0 +1,20 @@
+app/queries/homepage/articles_query.rb
+  h_a5e25bc086eb00 30-42,95,100-111
+spec/queries/homepage/articles_query_spec.rb
+  h_a5e25bc086eb00 156-235
+spec/requests/search_spec.rb
+  h_a5e25bc086eb00 145-248
+spec/services/search/article_spec.rb
+  h_a5e25bc086eb00 23-34,53-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f429621d4d84d4e15d6e5b583f44ba9b1495669f",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

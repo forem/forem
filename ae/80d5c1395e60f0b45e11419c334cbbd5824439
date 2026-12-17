@@ -1,0 +1,16 @@
+app/serializers/homepage/article_serializer.rb
+  h_a5e25bc086eb00 22,24-26,97-99,111,121-134
+spec/serializers/homepage/article_serializer_spec.rb
+  h_a5e25bc086eb00 207-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae80d5c1395e60f0b45e11419c334cbbd5824439",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

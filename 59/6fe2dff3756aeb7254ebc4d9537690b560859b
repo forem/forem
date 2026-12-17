@@ -1,0 +1,26 @@
+app/javascript/analytics/__tests__/dashboard.test.js
+  h_a5e25bc086eb00 438-489
+app/javascript/analytics/dashboard.js
+  h_a5e25bc086eb00 286-287,308-310,318,560-572
+app/services/analytics_service.rb
+  h_a5e25bc086eb00 4,7-13,108,141-142,146,150-151,170,176,187,200-213,264,269,273,275-323,325-332,345-352,361,364-376,419,422-432,439-440,443-452,485,531,544,549,593-595,700-706,780,788,832,840,847-928
+config/locales/en.yml
+  h_a5e25bc086eb00 85-86
+config/locales/fr.yml
+  h_a5e25bc086eb00 85-86
+config/locales/pt.yml
+  h_a5e25bc086eb00 85-86
+spec/services/analytics_service_spec.rb
+  h_a5e25bc086eb00 174,185,197-212,329-331,536,538-542,544,546-551,620-623,669-671
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "596fe2dff3756aeb7254ebc4d9537690b560859b",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

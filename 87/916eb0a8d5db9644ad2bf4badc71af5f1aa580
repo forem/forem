@@ -1,0 +1,34 @@
+app/models/user.rb
+  h_a5e25bc086eb00 912,1390-1398
+app/models/users/suspended_username.rb
+  h_a5e25bc086eb00 5-6,18-23,25-29
+app/services/authentication/providers/apple.rb
+  h_a5e25bc086eb00 86
+app/services/authentication/providers/google_oauth2.rb
+  h_a5e25bc086eb00 53
+app/services/moderator/banish_user.rb
+  h_a5e25bc086eb00 17,42-47
+app/services/users/username_generator.rb
+  h_a5e25bc086eb00 32-34,51-58,81
+spec/models/user_spec.rb
+  h_a5e25bc086eb00 1205-1226,1250-1258
+spec/models/users/suspended_username_spec.rb
+  h_a5e25bc086eb00 48-80
+spec/services/authentication/providers/google_oauth2_spec.rb
+  h_a5e25bc086eb00 7,17-18,54-55,58
+spec/services/moderator/banish_user_spec.rb
+  h_a5e25bc086eb00 55-76
+spec/services/users/username_generator_spec.rb
+  h_a5e25bc086eb00 38-42,54-63,65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "87916eb0a8d5db9644ad2bf4badc71af5f1aa580",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}
