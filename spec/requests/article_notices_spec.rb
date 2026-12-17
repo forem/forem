@@ -1,8 +1,8 @@
 require "rails_helper"
+require "requests/shared_examples/article_for_notices"
 
 RSpec.describe "Article notices" do
-  let(:author) { create(:user, profile_image: nil) }
-  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  include_context "with a published article for notices", with_author_profile: true
 
   def html
     Nokogiri::HTML(response.body)
