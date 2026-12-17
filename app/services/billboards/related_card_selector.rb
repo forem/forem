@@ -7,12 +7,13 @@ module Billboards
   # Articles that match nothing get an empty slot, and the slot never takes part in the general
   # billboard rotation.
   #
-  # An admin-made billboard in the post_sidebar_related placement area for a matching
-  # organization or Event wins, paid (external) ones first. Otherwise the slot shows a card
-  # rendered from the record: a referenced featured (Pro) organization's card, then an Event's card
-  # (Events::RelatedCard), then a referenced standard organization's card
-  # (Organizations::RelatedCard), then the same two for organizations matched only by a tag, so a
-  # tag never outranks an organization the author wrote about. Ties are broken at random.
+  # An admin-made billboard in the post_sidebar_related placement area for a referenced
+  # organization or a matching Event wins, paid (external) ones first. Otherwise the slot shows a
+  # card rendered from the record: a referenced featured (Pro) organization's card, then an Event's
+  # card (Events::RelatedCard), then a referenced standard organization's card
+  # (Organizations::RelatedCard). Organizations matched only by a tag come last, in the same order
+  # (billboard, featured card, standard card), so a tag never outranks an organization the author
+  # wrote about or a matching Event. Ties are broken at random.
   #
   # The answer is shared by every viewer of the article, so a billboard is only eligible when it
   # shows to everyone: no display_to restriction, audience segment, roles, geolocation, cookie
@@ -40,8 +41,9 @@ module Billboards
       return unless @article && self.class.enabled?
       return if @article.billboard_location_hidden?(Billboard::RELATED_PLACEMENT)
 
-      billboard ||
-        featured_card(referenced_cards) || event_card || standard_card(referenced_cards) || tagged_card
+      direct_billboard ||
+        featured_card(referenced_cards) || event_card || standard_card(referenced_cards) ||
+        tagged_billboard || tagged_card
     end
 
     private
@@ -55,13 +57,28 @@ module Billboards
       @event_ids ||= matching_event_ids
     end
 
-    def billboard
-      return if referenced_organization_ids.empty? && event_ids.empty? && tags.empty?
+    # A billboard for an organization the article references or a matching Event.
+    def direct_billboard
+      return if referenced_organization_ids.empty? && event_ids.empty?
 
-      scope = Billboard.approved_and_published.where(placement_area: Billboard::RELATED_PLACEMENT, display_to: :all)
-      scope = scope.where(event_id: nil, organization_id: referenced_organization_ids)
-        .or(scope.where(event_id: nil, organization_id: tagged_organizations.select(:id)))
-        .or(scope.where(event_id: event_ids))
+      base = billboard_scope
+      pick_billboard(base.where(event_id: nil, organization_id: referenced_organization_ids)
+        .or(base.where(event_id: event_ids)))
+    end
+
+    # A billboard for an organization matched only by a tag, which ranks below everything the
+    # article references or matches through an Event.
+    def tagged_billboard
+      return if tags.empty?
+
+      pick_billboard(billboard_scope.where(event_id: nil, organization_id: tagged_organization_scope.select(:id)))
+    end
+
+    def billboard_scope
+      Billboard.approved_and_published.where(placement_area: Billboard::RELATED_PLACEMENT, display_to: :all)
+    end
+
+    def pick_billboard(scope)
       scope = exclude_hidden_organizations(scope)
       scope = scope.where.not(type_of: :external) unless @article.permit_adjacent_sponsors?
       scope = untargeted(scope)
@@ -93,9 +110,9 @@ module Billboards
 
     # Organizations matched only by a tag can be many, so only the chosen one is loaded.
     def tagged_card
-      featured, standard = Organizations::RelatedCard.partition(
-        tagged_organizations.where.not(id: referenced_organization_ids),
-      )
+      return if tags.empty?
+
+      featured, standard = Organizations::RelatedCard.partition(tagged_organization_scope)
       if @article.permit_adjacent_sponsors?
         organization = featured.order(Arel.sql("RANDOM()")).first
         return Organizations::RelatedCard.new(organization, featured: true) if organization
@@ -110,6 +127,10 @@ module Billboards
 
       event = Event.find_by(id: event_ids.sample)
       Events::RelatedCard.new(event) if event
+    end
+
+    def tagged_organization_scope
+      tagged_organizations.where.not(id: referenced_organization_ids)
     end
 
     def tagged_organizations

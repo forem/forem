@@ -160,6 +160,22 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     end
   end
 
+  it "ranks a tag-matched organization's billboard below referenced organizations and Events", :aggregate_failures do
+    other_organization.update!(related_tag_names: ["javascript"])
+    tagged_billboard = related_card(organization: other_organization, type_of: :external)
+    reference(organization)
+
+    expect(select).to have_attributes(class: Organizations::RelatedCard, organization: organization)
+
+    ArticleOrganizationReference.delete_all
+    event = create(:event, published: true, tags_array: ["sentrychallenge"],
+                           start_time: 1.day.ago, end_time: 1.day.from_now)
+    expect(select).to have_attributes(class: Events::RelatedCard, event: event)
+
+    event.update!(end_time: 1.hour.ago, start_time: 2.hours.ago)
+    expect(select).to eq(tagged_billboard)
+  end
+
   it "ignores billboards in other placement areas" do
     reference(organization)
     create(:billboard, placement_area: "post_sidebar", organization: organization, approved: true, published: true)
