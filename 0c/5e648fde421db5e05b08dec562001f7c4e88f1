@@ -1,0 +1,14 @@
+spec/integration/forem_ssr_helper_article_outline_spec.rb
+  h_a5e25bc086eb00 110,112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0c5e648fde421db5e05b08dec562001f7c4e88f1",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}
