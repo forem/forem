@@ -1,0 +1,73 @@
+app/views/articles/manage.html.erb
+  s_26159f23b4e13b::t_d3c794e0c6c9b8 136
+app/javascript/utilities/__tests__/instantClickNavigation.test.js
+  s_26159f23b4e13b::t_fce8e997396a19 161-167,170-173,180-181,195
+  s_26159f23b4e13b::t_31672ae74aa9e9 168-169,174-179,182-194
+app/javascript/article-form/__tests__/articleForm.test.jsx
+  s_26159f23b4e13b::t_bb2f6ae2b19ec1 184-190,194,198-199,206-211
+  s_26159f23b4e13b::t_aacd0221d0e08c 168-174,178-183,212-213
+  s_26159f23b4e13b::t_8d966cf4b11ca8 191-193,195-197,200-205
+  s_26159f23b4e13b::t_31672ae74aa9e9 118,124,127,159-161,175-177
+  s_26159f23b4e13b::t_fce8e997396a19 115-117,119-123,125-126,128-158,162-167
+app/views/dashboards/_dashboard_article_row.html.erb
+  s_26159f23b4e13b::t_d3c794e0c6c9b8 38,72
+app/javascript/article-form/draftStorage.js
+  s_26159f23b4e13b::t_ef25159cd1bdc6 1-36,38-39,41-42,44-55
+  s_26159f23b4e13b::t_a899442c651f4b 37,40,43
+app/views/dashboards/_feed_log.html.erb
+  s_26159f23b4e13b::t_d3c794e0c6c9b8 51
+app/assets/javascripts/initializers/initializeBaseUserData.js
+  s_26159f23b4e13b::t_55a454a49875e4 29,34
+app/views/articles/_v2_form.html.erb
+  s_26159f23b4e13b::t_5cc7885785fe37 163
+  s_26159f23b4e13b::t_d3c794e0c6c9b8 72-73
+app/controllers/articles_controller.rb
+  s_26159f23b4e13b::t_671303b63033bd 411,417-427
+  s_26159f23b4e13b::t_5cc7885785fe37 409-410,412-416
+  s_26159f23b4e13b::t_d3c794e0c6c9b8 4-5,402-405,407-408
+  s_26159f23b4e13b::t_55a454a49875e4 406
+  s_26159f23b4e13b::t_c26c16617aa710 428
+app/javascript/packs/__tests__/articleForm.test.jsx
+  s_26159f23b4e13b::t_fce8e997396a19 26,108-126
+  s_26159f23b4e13b::t_aca63e52870e71 127-128
+app/javascript/packs/articleForm.jsx
+  s_26159f23b4e13b::t_ef25159cd1bdc6 43-48,71
+  s_26159f23b4e13b::t_fe2b00724825a8 26-27
+app/javascript/article-form/articleForm.jsx
+  s_26159f23b4e13b::t_a899442c651f4b 272,275,284,354-360,364-375,378-380,383-386,389-391,556
+  s_26159f23b4e13b::t_31672ae74aa9e9 4,186-190,361-363,376-377
+  s_26159f23b4e13b::t_ef25159cd1bdc6 14,135,151,169,193,553
+app/assets/javascripts/base.js.erb
+  s_26159f23b4e13b::t_d3c794e0c6c9b8 437-439
+spec/requests/dashboard_spec.rb
+  s_26159f23b4e13b::t_55a454a49875e4 455-456
+spec/requests/editor_spec.rb
+  s_26159f23b4e13b::t_5cc7885785fe37 36-37,39-41,73-76
+  s_26159f23b4e13b::t_fe2b00724825a8 42-46,55,57-61,92
+  s_26159f23b4e13b::t_0c665d995b3704 7-13,15-26,28-35,47-48
+  s_26159f23b4e13b::t_55a454a49875e4 14,27
+  s_26159f23b4e13b::t_671303b63033bd 38,56
+  s_26159f23b4e13b::t_e24fb6f915e6ac 62
+spec/system/articles/article_composer_spec.rb
+  s_26159f23b4e13b::t_aacd0221d0e08c 46,55-56
+  s_26159f23b4e13b::t_5cc7885785fe37 27,32-36
+  s_26159f23b4e13b::t_0c665d995b3704 11-12,14-26,28,30-31,37-42
+  s_26159f23b4e13b::t_bb2f6ae2b19ec1 43-45,47-54
+  s_26159f23b4e13b::t_a899442c651f4b 13,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f948831726c99b27613b1859cb1d5253d4bfd3b2",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
