@@ -1,0 +1,320 @@
+spec/services/emails/ahoy_link_decorator_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 252-285
+spec/i18n_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 232-236
+lib/data_update_scripts/20261217010100_backfill_article_organization_references.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-10
+spec/requests/token_authentication_security_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 37,98-129,180
+.flox/.gitattributes
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1
+app/views/related_cards/_event.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-5
+app/controllers/api/v0/mobile_auth_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 38
+app/views/events/_related_card.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-40
+app/models/organization.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 65-66
+app/services/articles/organization_reference_extractor.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-282
+config/routes/api.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 88-113
+spec/requests/related_cards_events_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-99
+spec/services/authentication/authenticator_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1149-1358
+spec/helpers/favorites_helper_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 21-36
+spec/requests/admin/event_memberships_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 155-188
+spec/lib/local_redis/web_launcher_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 17-19,22,24-26,28,41,95
+CONTRIBUTING.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-73
+app/models/article.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 220-221,423-424,2318-2323
+  s_26159f23b4e13b::t_fa0ee286469e14 2324-2325
+app/services/authentication/auth_token.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 13-16,23,26-27,32,37,42-66,87,122-127,148,181-187
+  s_26159f23b4e13b::t_02fe0d5657c689 188
+spec/lib/data_update_scripts/backfill_article_organization_references_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-12
+AGENTS.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 13-16
+app/services/events/related_card.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-30
+app/workers/articles/backfill_organization_references_worker.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-27
+spec/lib/middlewares/set_subforem_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 156-161
+spec/requests/api/v0/articles_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2,59,1637
+swagger/v1/api_v1.json
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2927,3692,3712-3760,3799-3818,3842,3857-3859,3883,3914,3955,3975-4140,4181,4224,4274,4303-4305,4307,4309-4310,4312-4318,4321-4331,4333,4337,4341-4773,10726,12334-12338,12401-12403,12424-12426,12470-12481,12554-12574,12608-12610,12617-12619,12681-12956
+spec/services/emails/ahoy_link_tracking_parity_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 60-75
+spec/requests/admin/permissions_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 626-652
+spec/services/feeds/import_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 3-6,23-65,107-108,118,122,129-131,139,143-144,210,220-222,229-230,243-244,251,269,285-295,298,303-305,310-312,314-338,342,347,350-352,358-360,363,371-374
+spec/system/notifications/notifications_page_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 73,94,99,102-114
+config/locales/lib/pt.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 355,386-392,422-428
+spec/requests/articles/articles_create_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 230-238
+app/views/related_cards/_organization.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-6
+app/models/article_organization_reference.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-15
+app/policies/event_policy.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-21,23-147,153,157,168-223,233-382
+.github/workflows/issue.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 26
+app/services/organizations/related_card.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-82
+spec/workers/articles/sync_organization_references_worker_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-79
+app/controllers/admin/event_memberships_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 8-30,37,50-58,70-76,83-95,119-122,132-141,143-144
+.github/copilot-instructions.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 13-16
+spec/requests/api/v1/event_memberships_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-81
+spec/requests/articles/articles_update_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 337-349
+app/views/admin/event_pages/index.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2-5,15-19,60,82-85,94-99,112-119,148-153
+app/views/admin/events/_tree_node.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 126-133
+spec/requests/related_cards_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-101
+app/javascript/packs/billboardAfterRenderActions.js
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 19-21,23,28,31,37-39
+  s_26159f23b4e13b::t_997578a1313273 40
+app/services/events/api_serializer.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 9-20,31-88,127-136
+app/controllers/magic_links_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 8,75-116
+  s_26159f23b4e13b::t_dda7e3e913183a 117
+app/controllers/related_cards_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-87
+app/controllers/auth_pass_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 3-15,56,61,75,84-91,93,170-171,175-176,180-181,185-187,191,193-194,210-211,218-220,222-223,228-330,332-333
+app/services/authentication/authenticator.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 340-349,364-368,377-417
+  s_26159f23b4e13b::t_48ccb452e7a080 418
+app/services/authentication/providers/apple.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 25-30,38,63,86-97
+config/locales/controllers/admin/fr.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 95-100
+app/services/emails/ahoy_link_decorator.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 54-55,60
+spec/requests/api/v1/articles_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2,47,946,1118,1306,1946,2156-2160,2171,2178,2190,2194-2195,2197,2218-2219,2234,2255,2269,2290,2295,2297,2307-2308,2311,2313,2362-2363,2516,2519,2521-2522,2530-2531,2540-2541,2549,2556-2558,2560,2562
+spec/services/analytics_service_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2,5-11,15-21,40-42,44,48-54,97,164-165,180-181,247-248,322-323,342-343,474-475,528-529,632,704
+app/controllers/admin/event_pages_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 8-9,32-34,39-41,51-52,55,66,72-73,76,88-95,101-110,119-125,137-157,178-196,198-199
+spec/services/authentication/providers/apple_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 80-105
+app/lib/sub_permissions.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 36
+app/controllers/passwords_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 14-24
+app/views/related_cards/_frame.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-9
+spec/services/feeds/assemble_article_markdown_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 5-6,292,342-391
+spec/policies/event_policy_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-213
+spec/requests/admin/event_pages_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 223-277
+spec/requests/api/v0/mobile_auth_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 238-304
+.flox/bin/yarn
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-4
+app/views/organization_directory/_preview.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 5,9
+docs/README.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 16,26
+spec/lib/local_redis/sync_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 9,40-43,49,53,76-78,110,112,125-132,138,140-141,144,146,154,165
+spec/requests/api/v1/events_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-350
+spec/requests/omniauth_callbacks_pre_hijack_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-76
+Gemfile
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 16,121
+spec/requests/api/v1/docs/events_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 21-24,28-29,40-67,91-100,114,117-118,149-177,187-190,209-212,247,267-390,423,463,503,525-796,798-801
+  s_26159f23b4e13b::t_4cfa0488f8df2c 797
+spec/requests/ahoy/email_clicks_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 210-290
+spec/models/notification_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 19-55
+.flox/env/manifest.toml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-198
+app/views/organizations/_related_card.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-55
+docs/events.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-652
+app/controllers/concerns/api/event_memberships_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-215
+db/migrate/20261217010000_create_article_organization_references.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-14
+spec/services/feeds/import_from_xml_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 4-5,74,80,96,100-102,105-106,109-114,280,289
+app/workers/articles/sync_organization_references_worker.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-54
+config/locales/lib/fr.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 355,386-392,422-428
+app/controllers/concerns/api/event_pages_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-372
+app/controllers/api/v0/event_pages_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-8
+config/locales/views/related_cards.fr.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-27
+README.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 38,47,84-92
+  s_26159f23b4e13b::t_f9ff5c9bcfe6aa 93
+spec/requests/related_cards_organizations_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-129
+spec/support/local_redis_servers.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 59-65,68-69
+app/controllers/api/v0/events_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 4-5
+.flox/.gitignore
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-5
+app/workers/events/manage_broadcast_billboards_worker.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 34-35,47-48
+spec/factories/notifications.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 3-9
+spec/mailers/notify_mailer_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2,5-30,61-62,98-99,135-137,243-244,274-276,371-372
+spec/requests/passwords_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 169-180,192-201
+spec/requests/auth_passes_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2,4,7-16,20,27-28,36,40-45,48-55,57-59,63-66,68,70,72,76,79-80,82-83,86,90-92,94-95,98-123,125-186,188-217,225,235,253,256,267,287,300,319-320,326,367-368,370,373,375,377,379-405,430-438,448-449,451-453,456-457,473-483,504,507-509,511-513,515-516,519-524,526-534,536-563
+app/views/articles/show.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 62-66
+app/controllers/api/v1/event_memberships_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-7
+app/services/billboards/related_card_selector.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-134
+app/helpers/favorites_helper.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 16-23,99-119
+app/controllers/concerns/api/events_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-454
+spec/requests/admin/events_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 461-568
+spec/requests/magic_links_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 295-299,301,304-316,318-319,324-334,338-339,342,345-349,355-357
+spec/services/billboards/related_card_selector_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-172
+config/locales/views/related_cards.en.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-27
+app/assets/stylesheets/billboards.scss
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 349-573
+docs/billboards.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 97,108
+spec/lib/local_redis/web_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 5-6,12-15,25-26,30-31,34-35,37-39,42-44,47-67,70-78,82-85,87,92-95,97-98,102-106,111-114,118-122
+.flox/env.json
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-5
+config/locales/views/related_cards.pt.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-27
+.cursorrules
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 13-16
+package.json
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 72
+spec/requests/user/user_organization_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2,5-10,12-22,24,27,63,65-66,69,72,96,102-103,105,107,111-115,117-121,124-127,130-135,138-142,148-150,152,154-155,158-160,162-163,169,171-173,175-179,183,185,190,192,197,199,204-205,207,209-211,216
+spec/services/notifications/reactions/send_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 24-28,31,35,37-38,41,43,46-47,50-56,59-62,64-70,75-76,78-80,83-85,87,89,93-94,97,101-104,125-127,130-131,134
+spec/swagger_helper.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1062-1066,1080,1085,1094-1097,1125-1128,1140,1147,1171-1268
+.github/workflows/flox-cold-start.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-61
+spec/services/articles/organization_reference_extractor_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-135
+.github/ISSUE_TEMPLATE/-core-team-only---new-approved-feature.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 5
+spec/system/homepage/user_visits_homepage_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 4-15,38-47,104-105,111-139,141-147
+.windsurfrules
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 13-16
+spec/workers/articles/backfill_organization_references_worker_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-28
+app/controllers/api/v1/events_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-7
+app/controllers/ahoy/email_clicks_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 36-38
+app/models/billboard.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 29,54,72-75,82,220-221
+  s_26159f23b4e13b::t_a733b8f5899776 222
+app/lib/middlewares/set_subforem.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 103,106
+app/controllers/api/v1/event_pages_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-7
+app/services/emails/ahoy_link_tracking.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 56-61,63,119-121,138-139,141,175-176,178
+spec/requests/shared_examples/featured_api_article.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-13
+config/locales/controllers/admin/pt.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 60-65
+config/locales/lib/en.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 355,386-392,422-428
+spec/tasks/assets_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 2,6-14,16-20,22-25,27-35
+app/javascript/packs/__tests__/billboardAfterRenderActions.test.js
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 80-97
+spec/requests/api/v1/event_pages_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-234
+spec/requests/custom_domain_auth_redirect_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 212-214,216,220-223,226-241,245-250
+spec/requests/organization_directory_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 19-38
+app/controllers/api/v0/event_memberships_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 4-5
+.dockerignore
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 8-11
+spec/requests/articles/articles_show_spec.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 394-402,437,447,450,459,488-507
+  s_26159f23b4e13b::t_1e2e01d82068b7 508
+docs/flox.md
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 1-108
+config/locales/controllers/admin/en.yml
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 95-100
+app/controllers/admin/events_controller.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 5-6,16,37,49,69-76,78-79,89,91-99,101,108-117,121-129,131,133,135,141-144,149-175,201-203,278-286,288,290-311,320
+config/routes.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 460
+app/views/admin/events/show.html.erb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 8-11,67-72,408-413,433-435,444-446,461,500-501,503-508,510-516,518-520,522-566
+db/schema.rb
+  s_26159f23b4e13b::t_cc5f7ea5175c2b 13,157-166,2408-2409
+.flox/env/manifest.lock
+  s_26159f23b4e13b::t_3c6c5fbbee9289 1-1272
+Gemfile.lock
+  s_26159f23b4e13b::t_0d877b1ec42537 95-99,1092-1093,1152,1306
+yarn.lock
+  s_26159f23b4e13b::t_253591573b276f 4035-4050,4067,8007,14194-14200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7d56ad71152bbe93e99d56b85e4868bdba5f0cf5",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
