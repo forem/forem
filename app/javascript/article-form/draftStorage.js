@@ -1,31 +1,48 @@
-// Keep the original URL (including template and prefill) for the lifetime of
-// this editor. A later history change must not redirect a pending draft write.
+function readDraft(key) {
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // A malformed entry should not prevent the next write from repairing it.
+    return null;
+  }
+}
+
+// Keep the URL and payload compatible with already-open editors. Use a
+// separate key only when another viewer owns the draft at the original URL.
 export function createDraftStorage(version, viewerId, url) {
-  const legacyKey = `editor-${version}-${url}`;
-  const key = viewerId ? `editor-${version}-${viewerId}-${url}` : legacyKey;
+  const key = `editor-${version}-${url}`;
+  const viewerKey = `editor-${version}-${viewerId}-${url}`;
+
+  // Check again before writing or clearing. Another tab may have saved since
+  // this one mounted, or the original draft may since have been published.
+  function entry() {
+    const separate = viewerId && readDraft(viewerKey);
+    if (separate) return { key: viewerKey, draft: separate };
+    const draft = readDraft(key);
+    if (draft?.viewerId && draft.viewerId !== viewerId) {
+      return { key: viewerKey, draft: null };
+    }
+    return { key, draft };
+  }
 
   return {
     read() {
       try {
-        const raw = localStorage.getItem(key);
-        if (raw || !viewerId) return JSON.parse(raw) || {};
-
-        // Pre-upgrade drafts were keyed only by URL. Move them once, and
-        // only remove the original after the account-specific write succeeds.
-        const legacy = localStorage.getItem(legacyKey);
-        if (!legacy) return {};
-        const draft = JSON.parse(legacy);
-        if (draft?.updatedAt) {
+        const { draft } = entry();
+        if (viewerId && draft?.updatedAt && !draft.viewerId) {
+          // Older drafts have no owner metadata. Preserve the timestamp and
+          // contents for older builds when recording the first viewer.
           try {
-            localStorage.setItem(key, legacy);
-            localStorage.removeItem(legacyKey);
+            localStorage.setItem(key, JSON.stringify({ ...draft, viewerId }));
           } catch {
-            // Storage may be full. Keep the draft available in the editor.
+            // The existing entry is still readable when storage is full.
           }
         }
         return draft || {};
       } catch {
-        // A corrupt entry or blocked storage must not prevent editing.
+        // Browser settings may block access to localStorage entirely.
         return {};
       }
     },
@@ -36,7 +53,10 @@ export function createDraftStorage(version, viewerId, url) {
           sessionStorage.removeItem('isSigningOut');
           return false;
         }
-        localStorage.setItem(key, JSON.stringify(draft));
+        localStorage.setItem(
+          entry().key,
+          JSON.stringify({ ...draft, viewerId }),
+        );
         return true;
       } catch {
         // Browser storage is optional. Server-side saves still work.
@@ -46,7 +66,7 @@ export function createDraftStorage(version, viewerId, url) {
 
     remove() {
       try {
-        localStorage.removeItem(key);
+        localStorage.removeItem(entry().key);
       } catch {
         // Let a successful server save finish even if storage is blocked.
       }

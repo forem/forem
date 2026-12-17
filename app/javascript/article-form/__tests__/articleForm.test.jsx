@@ -123,8 +123,17 @@ describe('<ArticleForm />', () => {
     first.unmount();
     const other = open('63');
     expect(other.getByLabelText('Post body').value).toBe('Initial body');
+    fireEvent.input(other.getByLabelText('Post body'), {
+      target: { value: 'Second account' },
+    });
+    window.dispatchEvent(new Event('pagehide'));
     other.unmount();
-    expect(open('42').getByLabelText('Post body').value).toBe('Private draft');
+    const original = open('42');
+    expect(original.getByLabelText('Post body').value).toBe('Private draft');
+    submitArticle.mockImplementation(({ onSuccess }) => onSuccess());
+    fireEvent.click(original.getByText('Save draft'));
+    original.unmount();
+    expect(open('63').getByLabelText('Post body').value).toBe('Second account');
   });
 
   it('recovers a pre-upgrade draft once without losing the original on a failed write', () => {
@@ -142,7 +151,16 @@ describe('<ArticleForm />', () => {
     first.unmount();
     const retry = render(<ArticleForm {...defaultProps} viewerId="42" />);
     expect(retry.getByLabelText('Post body').value).toBe('Existing draft');
-    expect(localStorage.getItem(storageKey())).toBeNull();
+    expect(JSON.parse(localStorage.getItem(storageKey()))).toEqual({
+      ...JSON.parse(saved),
+      viewerId: '42',
+    });
+    retry.unmount();
+    expect(
+      render(<ArticleForm {...defaultProps} viewerId="63" />).getByLabelText(
+        'Post body',
+      ).value,
+    ).toBe('Initial body');
   });
 
   it('keeps editing and server saves available with corrupt or blocked storage', () => {
