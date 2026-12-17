@@ -2,7 +2,65 @@
 pt:
   views:
     settings:
+      meta:
+        title: Configurações
+      tab:
+        Profile: Perfil
+        Customization: Personalização
+        Notifications: Notificações
+        Account: Conta
+        Organization: Organização
+        Extensions: Extensões
+        Billing: Cobrança
+      group:
+        user: Dados pessoais
+        Basic: Sobre você
+        Branding: Identidade visual
+        Coding: Programação
+        Work: Trabalho
+      save_profile: Salvar informações do perfil
+      danger: Zona de perigo
+      characters: "Caracteres usados "
+      password:
+        heading: Definir nova senha
+        current: Senha atual
+        new: Nova senha
+        confirm: Confirmar nova senha
+        submit: Definir nova senha
+        desc_html: 'Se criou sua conta usando uma rede social, <a href="%{path}">redefina a senha</a> do seu e-mail principal (%{email}) para entrar também por e-mail. Sua conta social continuará vinculada.'
+      notifications:
+        email: Notificações por e-mail
+        general: Notificações gerais
+        general_desc_html: Notificações que aparecem apenas na %{page}.
+        mobile: Notificações no celular
+        moderator: Notificações de moderação
+        page: página de notificações
+        save: Salvar
+      navigation:
+        prompt: "Buscar"
+        search: "Buscar configurações"
+        section: "Seção de configurações"
+        empty: "Nenhuma configuração encontrada"
+        unsaved: "Alterações não salvas"
+        loading: "Carregando membros…"
+        load_error: "Não foi possível carregar os membros."
+        retry: "Tentar novamente"
+        previous: "Membros anteriores"
+        next: "Próximos membros"
+        sign_up: "Inscrever-se"
+      cancel_email_change: Cancelar alteração de e-mail
+      cancel_email_change_confirm: "Cancelar a alteração pendente para %{email}? Seu e-mail atual permanece o mesmo."
       account:
+        delete:
+          heading: Excluir conta
+          submit: Excluir conta
+        connections: "Contas conectadas"
+        subscription: "Assinatura"
+        manage: "Gerenciar assinatura e cobrança"
+        cancel_subscription: "Cancelar assinatura"
+        verify: "Digite “pleasecancelmyplusplus” para confirmar"
+        placeholder: "Frase de confirmação"
+        delete_subscription: "Excluir assinatura"
         title: Configurações da Conta
         description: Gerencie suas configurações de conta
         connect: Conectar conta %{provider}
@@ -125,12 +183,50 @@ pt:
           delete_description: Excluir permanentemente sua conta e todos os dados
           confirm_delete: Confirmar exclusão
           delete_warning: Esta ação não pode ser desfeita
+        export:
+          heading: Exportar conteúdo
+          desc: Você pode solicitar uma exportação de todo o seu conteúdo. Atualmente, oferecemos suporte apenas à exportação de suas publicações e comentários, se houver. Eles serão enviados para o seu e-mail.
+          label: Solicitar uma exportação do seu conteúdo
+          include_images_label: Incluir imagens das suas publicações
+          include_images_desc: Também baixar e agrupar imagens incorporadas em suas publicações e imagens de capa (até %{limit_mb} MB). Dependendo da configuração de armazenamento, sua exportação será enviada como anexo de e-mail ou por meio de um link temporário de download.
+          requested: Você solicitou recentemente uma exportação do seu conteúdo. Por favor, verifique seu e-mail.
+          submit: Enviar Solicitação de Dados
         save_changes: Salvar alterações
         cancel: Cancelar
         update: Atualizar
         delete: Excluir
         confirm: Confirmar
       custom:
+        appearance: Aparência
+        theme: Tema do site
+        font: Fonte de leitura
+        navbar: Barra de navegação
+        editor: Versão do editor
+        fixed: Fixa na janela
+        static: No topo da página
+        writing: Escrita
+        basic: Markdown básico
+        rich: Texto rico e Markdown
+        content: Conteúdo
+        level: Qual é o seu nível de experiência (1 a 5)?
+        level_desc: Seu nível ajuda a escolher o conteúdo exibido e não aparece no perfil público.
+        feed_ai_preference: Conteúdo de IA no feed
+        feed_ai_preference_desc: Escolha como exibir conteúdo identificado como gerado com IA.
+        feed_ai_options:
+          show_all: Padrão (mostrar tudo)
+          minimize_ai: Minimizar conteúdo criado com IA
+          hide_fully_autonomous: Ocultar conteúdo totalmente gerado por IA
+        sponsor: Patrocinadores
+        sponsor_desc_html: 'Você pode desativar anúncios de patrocinadores externos. Saiba mais nas <a href="/billboards">perguntas frequentes</a>.'
+        sponsor_field: Exibir patrocinadores externos ao navegar
+        adjacent: Permitir patrocinadores externos próximos ao publicar
+        announce: Anúncios
+        announce_desc: Receba informações sobre atualizações e eventos do site.
+        announce_field: Exibir anúncios ao navegar
+        subforem_reassignment: Realocação de conteúdo
+        subforem_reassignment_desc: Conteúdo fora do tema pode ser movido automaticamente para outro subfórum.
+        subforem_reassignment_field: Desativar a realocação automática do meu conteúdo
+        save: Salvar
         themes:
           dark_theme: Tema Escuro
           light_theme: Tema Claro
@@ -139,7 +235,55 @@ pt:
         remove: Remover imagem do perfil
         remove_description: Seu perfil voltará a usar o avatar padrão.
       org:
+        list:
+          heading: Suas organizações
+          manage: Configurações
+          view_page: Ver página
+        join:
+          heading: Entrar em uma organização
+          desc: Fornecido pela administração da organização
+          label: Código secreto
+          placeholder: Código secreto
+          submit: Entrar na organização
+        create:
+          heading: Criar uma organização
+          submit: Criar organização
+          required: Campos com asterisco são obrigatórios
+          slug: O endereço da sua organização será %{url}/{username}
+          proof: Explique sua relação com a organização ou inclua um link que a comprove.
+          notice: É necessário ter a permissão da organização. Informações falsas podem resultar em suspensão permanente.
+        leave:
+          submit: Sair da organização
+          confirm: Tem certeza de que deseja sair desta organização?
+        divider: OU
         admin:
+          admin: Administrador
+          details: Detalhes da organização
+          form:
+            slug: "Endereço da organização: %{slug}"
+            tag_line: Até 60 caracteres
+            summary: Até 250 caracteres
+            location: Até 64 caracteres
+            email: Até 64 caracteres
+            company_size: Insira um número
+            story: Até 640 caracteres
+            tech_stack: Até 640 caracteres
+            cta_body_markdown: "Markdown limitado a _itálico_ e **negrito**. Links e títulos não serão exibidos. Até 256 caracteres."
+            cta_button_text: Até 20 caracteres
+            submit: Salvar
+          cta: Chamada para ação
+          make:
+            title: Tornar administrador
+            text: Tornar administrador
+            confirm: Tornar %{user} administrador?
+          remove:
+            title: Remover da organização
+            text: Remover da organização
+            confirm: Remover %{user} da organização?
+          revoke:
+            title: Revogar acesso de administrador
+            text: Revogar acesso de administrador
+            confirm: Revogar o acesso de administrador de %{user}?
           members: Membros da Organização
           active_members: Membros Ativos
           pending_members: Convites Pendentes
@@ -185,6 +329,9 @@ pt:
               aria_label: Segredo da organização (a ser rotacionado regularmente)
             text: Copiado para a área de transferência!
           secret_code: "Seu código secreto é:"
+          secret_visibility:
+            show: Mostrar código secreto da organização
+            hide: Ocultar código secreto da organização
           inst1_html: Inscreva-se em %{url}
           inst2_html: Navegue até %{url}
           inst3_html: Cole o código secreto abaixo e clique em <b>Participar da Organização</b>
@@ -193,6 +340,58 @@ pt:
             text: Você deve rotacionar isso regularmente!
             submit: Gerar novo segredo
       extensions:
+        github:
+          repositories:
+            loading: "Carregando repositórios do GitHub"
+            empty: "Nenhum repositório público encontrado."
+            error: "Não foi possível carregar os repositórios."
+            retry: "Tentar novamente"
+            select: "Selecionar"
+            remove: "Remover"
+            fork: "fork"
+            save_error: "Não foi possível salvar. Tente novamente."
+          heading: GitHub
+          desc1: Fixe repositórios do GitHub no seu perfil.
+          desc2: Se desvincular o GitHub, os repositórios deixarão de aparecer no perfil.
+        api:
+          heading: "Chaves da API de %{community}"
+          desc_html: "Crie chaves pessoais para acessar a API de %{community}, ainda em versão beta. Consulte a %{doc}."
+          doc: documentação
+          gen:
+            heading: Gerar uma chave
+            label: Descrição
+            text: Para que serve esta chave?
+            placeholder: Meu projeto
+            submit: Gerar chave de API
+          active:
+            heading: Chaves ativas (nunca compartilhe!)
+            created: "Criada em %{time}"
+          revoke: Revogar
+        comment:
+          body: "Comentário (Markdown)"
+          type: "Tipo de modelo"
+          personal: "Pessoal"
+          trusted_user: "Usuário de confiança"
+          heading: Modelos de comentário
+          desc_html: Crie e salve modelos para reutilizar em comentários.
+          add: Adicionar modelo de comentário
+          confirm: "Excluir o modelo %{template}?"
+          create: Criar modelo
+          cue: Um título fácil de lembrar
+          edit: Editar
+          edit_template: Editar modelo de comentário
+          remove: Remover
+          save: Salvar modelo
+          saved: Modelos salvos
+          trusted: Modelos de usuários de confiança
+        rss:
+          heading: "Feeds RSS"
+          description: "Gerencie as importações no painel."
+          manage: "Gerenciar meus feeds RSS"
+        preferences:
+          heading: "Preferências de conteúdo"
+          description: "O que gostaria de ver com mais ou menos frequência em %{community}?"
+          label: "Preferências de conteúdo (texto simples)"
         rss_moved_html: 'As configurações de feed RSS foram movidas! Gerencie seus feeds no <a href="%{link}" class="crayons-link">painel de importações</a>.'
         list:
           heading: Suas organizações

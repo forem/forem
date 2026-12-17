@@ -978,4 +978,45 @@ RSpec.describe "Billboards" do
       expect(response.body).not_to include(feed_bb.processed_html)
     end
   end
+
+  describe "MemoryFirstCache fragment caching" do
+    let(:l2_cache) { ActiveSupport::Cache::MemoryStore.new }
+    let!(:billboard) { create_billboard(placement_area: "post_comments", body_markdown: "Initial billboard copy") }
+
+    around do |example|
+      original_caching = ActionController::Base.perform_caching
+      ActionController::Base.perform_caching = true
+      example.run
+    ensure
+      ActionController::Base.perform_caching = original_caching
+    end
+
+    it "serves repeat renders from L1 memory without hitting L2 Rails.cache and invalidates on update",
+       :aggregate_failures do
+      allow(Rails).to receive(:cache).and_return(l2_cache)
+      path = billboard_path(placement_area: "post_comments")
+
+      get path
+      first_body = response.body
+      expect(first_body).to include("Initial billboard copy")
+
+      fragment_reads = []
+      allow(l2_cache).to receive(:read).and_wrap_original do |method, key, *args, **kwargs|
+        fragment_reads << key if key.to_s.include?("billboard-#{billboard.id}-")
+        method.call(key, *args, **kwargs)
+      end
+
+      get path
+      expect(response.body).to eq(first_body)
+      expect(fragment_reads).to be_empty
+
+      Timecop.travel(1.minute.from_now) do
+        billboard.update!(body_markdown: "Updated billboard copy")
+      end
+      get path
+      expect(response.body).to include("Updated billboard copy")
+      expect(response.body).not_to include("Initial billboard copy")
+      expect(fragment_reads.size).to eq(1)
+    end
+  end
 end

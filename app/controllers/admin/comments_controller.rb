@@ -2,23 +2,27 @@ module Admin
   class CommentsController < Admin::ApplicationController
     SUPPORT_ADMIN_ACTIONS = %i[index show].freeze
     COMMENT_INCLUDES = %i[user commentable favorited_by_user].freeze
+    COMMENTS_PER_PAGE = 50
+    INDEX_COLUMNS = %i[
+      id user_id commentable_id commentable_type favorited_by_user_id processed_html score public_reactions_count
+    ].freeze
+    COMMENTABLE_SCOPES = {
+      "Article" => -> { Article.select(:id, :title, :path) },
+      "PodcastEpisode" => -> { PodcastEpisode.select(:id, :title, :slug, :podcast_id).preload(:podcast) }
+    }.freeze
 
     layout "admin"
 
     def index
-      @comments = if params[:state]&.start_with?("toplast-")
-                    Comment
-                      .includes(*COMMENT_INCLUDES)
-                      .order(public_reactions_count: :desc)
-                      .where("created_at > ?", params[:state].split("-").last.to_i.days.ago)
-                      .page(params[:page] || 1).per(50)
-                  else
-                    Comment
-                      .includes(*COMMENT_INCLUDES)
-                      .order(created_at: :desc)
-                      .page(params[:page] || 1).per(50)
-                  end
-      @comments = @comments.without_count
+      comments = Comment.select(*INDEX_COLUMNS).preload(:user, :favorited_by_user)
+      comments = if params[:state]&.start_with?("toplast-")
+                   comments.order(public_reactions_count: :desc)
+                     .where("created_at > ?", params[:state].split("-").last.to_i.days.ago)
+                 else
+                   comments.order(created_at: :desc)
+                 end
+      @comments = comments.page(params[:page] || 1).per(COMMENTS_PER_PAGE).without_count
+      preload_commentables(@comments)
       preload_privileged_reaction_counts(@comments.map(&:id))
     end
 
@@ -54,6 +58,18 @@ module Admin
         authorize Comment, :admin_access?, policy_class: CommentPolicy
       else
         authorize Comment, :access?, policy_class: InternalPolicy
+      end
+    end
+
+    def preload_commentables(comments)
+      comments.group_by(&:commentable_type).each do |type, records|
+        next if type.blank?
+
+        ActiveRecord::Associations::Preloader.new(
+          records: records,
+          associations: :commentable,
+          scope: COMMENTABLE_SCOPES[type]&.call,
+        ).call
       end
     end
 

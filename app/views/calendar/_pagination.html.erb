@@ -1,13 +1,15 @@
-<% if @events.total_pages > 1 %>
+<% total = @events_total_pages || @events.total_pages %>
+<% if total > 1 %>
   <%
     base = { start: params[:start].presence, end: params[:end].presence, type_of: params[:type_of].presence }.compact
     current = @events.current_page
-    total = @events.total_pages
     window = ((current - 2)..(current + 2)).select { |p| p >= 1 && p <= total }
+    prev_page = current > 1 && current <= total ? current - 1 : nil
+    next_page = current < total ? current + 1 : nil
   %>
   <nav class="calendar__pagination flex items-center justify-center gap-1 mt-4" aria-label="<%= t("views.calendar.pagination.label") %>">
-    <% if @events.prev_page %>
-      <%= link_to "‹", calendar_path(base.merge(page: @events.prev_page)), class: "calendar__page-btn", "aria-label": t("views.calendar.pagination.previous") %>
+    <% if prev_page %>
+      <%= link_to "‹", calendar_path(base.merge(page: prev_page)), class: "calendar__page-btn", "aria-label": t("views.calendar.pagination.previous") %>
     <% else %>
       <span class="calendar__page-btn calendar__page-btn--disabled" aria-disabled="true">‹</span>
     <% end %>
@@ -30,8 +32,8 @@
       <%= link_to total, calendar_path(base.merge(page: total)), class: "calendar__page-btn" %>
     <% end %>
 
-    <% if @events.next_page %>
-      <%= link_to "›", calendar_path(base.merge(page: @events.next_page)), class: "calendar__page-btn", "aria-label": t("views.calendar.pagination.next") %>
+    <% if next_page %>
+      <%= link_to "›", calendar_path(base.merge(page: next_page)), class: "calendar__page-btn", "aria-label": t("views.calendar.pagination.next") %>
     <% else %>
       <span class="calendar__page-btn calendar__page-btn--disabled" aria-disabled="true">›</span>
     <% end %>

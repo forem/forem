@@ -18,7 +18,7 @@ export function withRetry(fn, { maxRetries = 1, baseDelayMs = 300 } = {}) {
   return attempt(0);
 }
 
-function callAnalyticsAPI(path, date, { organizationId, articleId }) {
+function callAnalyticsAPI(path, date, { organizationId, articleId }, signal) {
   let url = `${path}?start=${date.toISOString().split('T')[0]}`;
 
   if (organizationId) {
@@ -28,11 +28,12 @@ function callAnalyticsAPI(path, date, { organizationId, articleId }) {
     url = `${url}&article_id=${articleId}`;
   }
 
-  return withRetry(() =>
-    fetch(url)
-      .then(handleFetchAPIErrors)
-      .then((response) => response.json()),
-  );
+  return withRetry(async () => {
+    if (signal?.aborted) throw new Error('Request cancelled');
+    const response = signal ? await fetch(url, { signal }) : await fetch(url);
+    await handleFetchAPIErrors(response);
+    return response.json();
+  });
 }
 
 export function callHistoricalAPI(
@@ -95,13 +96,6 @@ export function callFollowerEngagementAPI(
 // analytics dashboard to avoid issuing 5 parallel GETs (which systematically
 // tripped the Rack::Attack api_throttle of 3 requests/sec per IP and caused
 // "Failed to fetch chart data" errors in production).
-export function callDashboardAPI(
-  date,
-  { organizationId, articleId } = {},
-) {
-  return callAnalyticsAPI(
-    '/api/analytics/dashboard',
-    date,
-    { organizationId, articleId },
-  );
+export function callDashboardAPI(date, context = {}, signal) {
+  return callAnalyticsAPI('/api/analytics/dashboard', date, context, signal);
 }

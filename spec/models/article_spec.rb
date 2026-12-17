@@ -5239,4 +5239,25 @@ RSpec.describe Article do
       expect(article).to be_valid
     end
   end
+
+  describe ".limited_column_select" do
+    it "omits processed_html payload for non-status articles while preserving it for status posts",
+       :aggregate_failures do
+      full_post = create(:article, user: user)
+      status_post = create(:article, user: user, type_of: "status", title: "Status post title",
+                                     body_markdown: "", main_image: nil)
+      status_post.update_column(:processed_html, "<p>Status preview html</p>")
+
+      expect(full_post.processed_html).to be_present
+
+      loaded = described_class.where(id: [full_post.id, status_post.id]).limited_column_select.index_by(&:id)
+
+      expect(loaded[full_post.id].has_attribute?(:processed_html)).to be(true)
+      expect(loaded[full_post.id].processed_html).to be_nil
+      expect(loaded[full_post.id].body_preview).to be_nil
+
+      expect(loaded[status_post.id].processed_html).to eq("<p>Status preview html</p>")
+      expect(loaded[status_post.id].body_preview).to eq("<p>Status preview html</p>")
+    end
+  end
 end

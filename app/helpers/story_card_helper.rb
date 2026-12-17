@@ -4,8 +4,15 @@ module StoryCardHelper
   USER_PLACEHOLDER = "__FOREM_USER__".freeze
   ORG_PLACEHOLDER = "__FOREM_ORG__".freeze
   TITLE_PLACEHOLDER = "__FOREM_TITLE__".freeze
+  STATIC_SVG_CACHE = Concurrent::Map.new
+  STATIC_SVG_SPECS = {
+    pin: ["pin.svg", { alt: "", aria_hidden: true, class: "mr-1 align-text-bottom color-accent-brand" }].freeze,
+    small_save: ["small-save.svg", { alt: "", aria_hidden: true }].freeze,
+    small_save_filled: ["small-save-filled.svg", { alt: "", aria_hidden: true }].freeze
+  }.freeze
 
-  private_constant :COUNT_SENTINEL, :COUNT_PLACEHOLDER, :USER_PLACEHOLDER, :ORG_PLACEHOLDER, :TITLE_PLACEHOLDER
+  private_constant :COUNT_SENTINEL, :COUNT_PLACEHOLDER, :USER_PLACEHOLDER, :ORG_PLACEHOLDER, :TITLE_PLACEHOLDER,
+                   :STATIC_SVG_CACHE, :STATIC_SVG_SPECS
 
   def render_story_card(story, **options)
     return "".html_safe if story.nil?
@@ -123,6 +130,7 @@ module StoryCardHelper
   # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Rails/HelperInstanceVariable, Rails/OutputSafety
   def native_render_story_cards(stories, **options)
     return unless defined?(ForemNative) && ForemNative.respond_to?(:render_story_cards)
+    return if truthy_bool(options[:show_favorite_picker])
     return if (respond_to?(:request) && request&.script_name.present?) ||
       (respond_to?(:url_options) && url_options[:script_name].present?)
 
@@ -470,12 +478,12 @@ module StoryCardHelper
       leader_icon_html,
       fav_enabled,
       crayons_icon_tag("favorite-checked", native: true, width: 14, height: 14, class: "mr-1").to_s,
-      inline_svg_tag("pin.svg", alt: "", aria_hidden: true, class: "mr-1 align-text-bottom color-accent-brand").to_s,
+      cached_story_card_svg(:pin),
       crayons_icon_tag("small-favorite-filled", title: t("favorites.favorited")).to_s,
       crayons_icon_tag("small-favorite-checked", title: t("favorites.favorited_by_you")).to_s,
       crayons_icon_tag("small-comment", title: t("views.comments.summary.title")).to_s,
-      inline_svg_tag("small-save.svg", alt: "", aria_hidden: true).to_s,
-      inline_svg_tag("small-save-filled.svg", alt: "", aria_hidden: true).to_s,
+      cached_story_card_svg(:small_save),
+      cached_story_card_svg(:small_save_filled),
       primary_hex.to_s,
       escape_json,
       I18n.t("views.users.details", user: USER_PLACEHOLDER).to_s,
@@ -517,4 +525,11 @@ module StoryCardHelper
     @_story_card_static_ctx = ctx
   end
   # rubocop:enable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Rails/HelperInstanceVariable, Rails/OutputSafety
+
+  def cached_story_card_svg(key)
+    STATIC_SVG_CACHE.fetch_or_store(key) do
+      filename, options = STATIC_SVG_SPECS.fetch(key)
+      inline_svg_tag(filename, **options).to_s.freeze
+    end
+  end
 end

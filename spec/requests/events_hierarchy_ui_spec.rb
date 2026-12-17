@@ -80,42 +80,42 @@ RSpec.describe "Event Hierarchy Public UI and Livestream Experience" do
       expect(queries.grep(/FROM "event_signups"/).size).to eq(1)
     end
 
-    it "shows live ribbon on custom conference sub-pages when a sub-event is live" do
+    it "renders the top nav, distinct banner and cover images, sidebar, and live ribbon on overview and sub-pages",
+       :aggregate_failures do
+      image_path = Rails.root.join("spec/fixtures/files/800x600.png")
+      conference.update!(cover_image: fixture_file_upload(image_path, "image/png"))
       create(:page, event: conference, slug: conference.page_slug_for("speakers"),
                     title: "Speakers", body_markdown: "## Featured Speakers", position: 1)
-      live_stream = create(:event, type_of: :live_stream, title: "Live Keynote on Stage", published: true,
-                                   start_time: 10.minutes.ago, end_time: 1.hour.from_now)
-      create(:event_membership, parent_event: conference, child_event: live_stream, role: "Keynote")
+      overview_path = event_path(conference.event_name_slug, conference.event_variation_slug)
+      speakers_path = event_custom_page_path(conference.event_name_slug, conference.event_variation_slug, "speakers")
 
-      get event_custom_page_path(conference.event_name_slug, conference.event_variation_slug, "speakers")
-      expect(response).to have_http_status(:success)
-      expect(response.body).to include("Featured Speakers", "HAPPENING NOW", "Live Keynote on Stage")
-    end
-
-    it "renders the top event nav above page content on both Overview and sub-pages without duplicate tag buttons" do
-      create(:page, event: conference, slug: conference.page_slug_for("speakers"),
-                    title: "Speakers", body_markdown: "## Featured Speakers", position: 1)
-
-      get event_path(conference.event_name_slug, conference.event_variation_slug)
+      # Overview with only a social cover image: nav above content, no duplicate tag buttons, no wide banner
+      get overview_path
       expect(response).to have_http_status(:success)
       expect(response.body.index("event-top-nav")).to be < response.body.index("event-show-layout")
       expect(response.body).not_to include("js-follow-tag-button")
       expect(response.body).not_to include("data-instant-keep-scroll")
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('meta[property="og:image"]')["content"]).to include("cover_image")
+      expect(doc.at_css(".event-brand-cover")).to be_nil
 
-      get event_custom_page_path(conference.event_name_slug, conference.event_variation_slug, "speakers")
+      # Adding a wide banner keeps it distinct from the social cover image
+      conference.update!(banner_image: fixture_file_upload(image_path, "image/png"))
+      get overview_path
+      expect(response).to have_http_status(:success)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('meta[property="og:image"]')["content"]).to include("cover_image")
+      expect(doc.at_css(".event-brand-cover img")["src"]).to include("banner_image")
+
+      # Sub-page shares the nav, wide banner, and sticky sidebar, and shows the live ribbon once a sub-event is live
+      live_stream = create(:event, type_of: :live_stream, title: "Live Keynote on Stage", published: true,
+                                   start_time: 10.minutes.ago, end_time: 1.hour.from_now)
+      create(:event_membership, parent_event: conference, child_event: live_stream, role: "Keynote")
+
+      get speakers_path
       expect(response).to have_http_status(:success)
       expect(response.body.index("event-top-nav")).to be < response.body.index("event-show-layout")
-    end
-
-    it "renders sub-pages with the same wide banner image and sticky sidebar as the main template" do
-      banner_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
-      conference.update!(banner_image: banner_file)
-      create(:page, event: conference, slug: conference.page_slug_for("speakers"),
-                    title: "Speakers", body_markdown: "## Featured Speakers", position: 1)
-
-      get event_custom_page_path(conference.event_name_slug, conference.event_variation_slug, "speakers")
-      expect(response).to have_http_status(:success)
-
+      expect(response.body).to include("Featured Speakers", "HAPPENING NOW", "Live Keynote on Stage")
       doc = Nokogiri::HTML(response.body)
       expect(doc.at_css(".event-brand-shell .event-brand-cover img")["src"]).to include("banner_image")
       expect(doc.at_css(".event-detail-columns__main .event-subpage-card").text).to include("Featured Speakers")
@@ -143,26 +143,6 @@ RSpec.describe "Event Hierarchy Public UI and Livestream Experience" do
       expect(main_col.css("#event-articles-container.substories .crayons-story").text).to include("Official Event Post")
       expect(main_col.css("#feed-container.substories .crayons-story").text).to include("Tagged Community Post")
       expect(doc.at_css(".event-detail-columns__aside")).to be_present
-    end
-
-    it "keeps wide banner_image distinct from social cover_image on conference pages" do
-      image_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
-      conference.update!(cover_image: image_file)
-
-      get event_path(conference.event_name_slug, conference.event_variation_slug)
-      expect(response).to have_http_status(:success)
-      doc = Nokogiri::HTML(response.body)
-      expect(doc.at_css('meta[property="og:image"]')["content"]).to include("cover_image")
-      expect(doc.at_css(".event-brand-cover")).to be_nil
-
-      banner_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
-      conference.update!(banner_image: banner_file)
-
-      get event_path(conference.event_name_slug, conference.event_variation_slug)
-      expect(response).to have_http_status(:success)
-      doc = Nokogiri::HTML(response.body)
-      expect(doc.at_css('meta[property="og:image"]')["content"]).to include("cover_image")
-      expect(doc.at_css(".event-brand-cover img")["src"]).to include("banner_image")
     end
   end
 

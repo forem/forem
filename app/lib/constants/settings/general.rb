@@ -40,10 +40,6 @@ module Constants
             description: I18n.t("lib.constants.settings.general.favicon.description"),
             placeholder: IMAGE_PLACEHOLDER
           },
-          ga_tracking_id: {
-            description: I18n.t("lib.constants.settings.general.ga_tracking.description"),
-            placeholder: ""
-          },
           ga_analytics_4_id: {
             description: I18n.t("lib.constants.settings.general.ga_analytics_4.description"),
             placeholder: ""
@@ -162,6 +158,9 @@ module Constants
           limit_post_creation_to_admins: {
             description: I18n.t("lib.constants.settings.general.limit_post_creation_to_admins.description")
           },
+          limit_comment_creation_to_admins: {
+            description: I18n.t("lib.constants.settings.general.limit_comment_creation_to_admins.description")
+          },
           appeal_auto_unflag_threshold: {
             description: I18n.t("lib.constants.settings.general.appeal_auto_unflag_threshold.description"),
             placeholder: 1.01
@@ -211,6 +210,10 @@ module Constants
           agent_pages_external_provider_name: {
             description: I18n.t("lib.constants.settings.general.agent_pages_external_provider_name.description"),
             placeholder: "partner"
+          },
+          export_images_max_size_mb: {
+            description: I18n.t("lib.constants.settings.general.export_images_max_size_mb.description"),
+            placeholder: ::Settings::General::DEFAULT_EXPORT_IMAGES_MAX_SIZE_MB.to_s
           }
         }
       end

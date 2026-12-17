@@ -77,4 +77,18 @@ RSpec.describe Authentication::Providers, type: :service do
       expect(described_class.enabled?(:github)).to be(false)
     end
   end
+
+  describe ".official_name" do
+    it "returns the provider official name regardless of enabled settings and falls back safely", :aggregate_failures do
+      allow(Settings::Authentication).to receive(:providers).and_return([])
+
+      expect(described_class.official_name(:google_oauth2)).to eq("Google")
+      expect(described_class.official_name("mlh")).to eq("MLH")
+      expect(described_class.official_name("twitter")).to eq("Twitter (X)")
+      expect(described_class.official_name("github")).to eq("GitHub")
+      expect(described_class.official_name("custom_sso")).to eq("Custom Sso")
+      expect(described_class.official_name("provider")).to eq("Provider")
+      expect(described_class.official_name(nil)).to eq("")
+    end
+  end
 end

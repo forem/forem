@@ -2,7 +2,7 @@ module Admin
   class PermissionsController < Admin::ApplicationController
     layout "admin"
 
-    SUPER_ADMIN_ONLY_RESOURCES = Constants::Role::SUPER_ADMIN_ONLY_RESOURCE_TYPES
+    SUPER_ADMIN_ONLY_RESOURCES = Constants::Role::SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES
     GLOBAL_ADMIN_ROLE_NAMES = %w[admin super_admin tech_admin].freeze
     VALID_ROLE_FILTERS = %w[super_admin admin tech_admin single_resource_admin restricted].freeze
 

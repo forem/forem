@@ -1,12 +1,12 @@
-describe('Analytics navigation', () => {
-  beforeEach(() => {
-    cy.testSetup();
-    cy.fixture('users/articleEditorV1User.json').as('user');
+function visitAnalytics(userFixture) {
+  cy.testSetup();
+  cy.fixture(userFixture).then((user) => cy.loginUser(user));
+  cy.visit('/dashboard/analytics');
+  cy.get('[data-analytics-controls]');
+}
 
-    cy.get('@user').then((user) => {
-      cy.loginAndVisit(user, '/dashboard/analytics');
-    });
-  });
+describe('Analytics navigation', () => {
+  beforeEach(() => visitAnalytics('users/articleEditorV1User.json'));
 
   it('should show Week view by default', () => {
     cy.findByRole('navigation', { name: 'Analytics period' }).within(() => {
@@ -43,29 +43,21 @@ describe('Analytics navigation', () => {
   });
 
   it('should hide organizations menu', () => {
-    cy.findByRole('navigation', { name: 'Organizations menu' }).should(
-      'not.exist',
-    );
+    cy.get('[data-analytics-org-menu]').should('not.exist');
+  });
+});
+
+describe('Analytics navigation for org admins', () => {
+  beforeEach(() => visitAnalytics('users/adminUser.json'));
+
+  it('should show organizations menu', () => {
+    cy.findByRole('navigation', { name: 'Dashboards' }).findByText('Orgs');
   });
 
-  describe('when user is admin of an organization', () => {
-    beforeEach(() => {
-      cy.testSetup();
-      cy.fixture('users/adminUser.json').as('adminUser');
+  it('should navigate to correct organization analytics dashboard', () => {
+    cy.findByText('Orgs').click();
+    cy.findByRole('link', { name: /Bachmanity/ }).click();
 
-      cy.get('@adminUser').then((user) => {
-        cy.loginAndVisit(user, '/dashboard/analytics');
-      });
-    });
-
-    it('should show organizations menu', () => {
-      cy.findByRole('navigation', { name: 'Dashboards' }).should('exist');
-    });
-
-    it('should navigate to correct organization analytics dashboard', () => {
-      cy.findByText('Bachmanity Analytics Dashboard').click();
-
-      cy.contains('h1', 'Analytics for Bachmanity');
-    });
+    cy.contains('h1', 'Analytics for Bachmanity');
   });
 });

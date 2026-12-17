@@ -134,6 +134,20 @@ RSpec.describe "Admin::EventPages" do
       expect(embed_page.body_html).to include("Updated Agenda")
     end
 
+    it "edits only this event's embeds and returns the full event embed URL", :aggregate_failures do
+      create(:page, event: event, slug: event.page_slug_for("schedule"))
+      page = create(:page, event: event, template: "embed_html", body_markdown: nil,
+                           slug: event.embed_page_slug_for("agenda"), body_html: "<p>Agenda</p>")
+      get edit_admin_event_page_path(event, page)
+      html = Nokogiri::HTML(response.body)
+      expect(html.css("#files a").pluck("href")).to eq([edit_admin_event_page_path(event, page)])
+      expect(html.at_css("#event-embed-html-editor")["data-preview-url"]).to eq(preview_admin_event_pages_path(event))
+
+      patch admin_event_page_path(event, page), as: :json, params: { page: { slug_suffix: "updated" } }
+      expect(response.parsed_body["embed_url"]).to eq(URL.url("/#{event.embed_page_slug_for('updated')}"))
+      expect(response.parsed_body["edit_path"]).to eq(edit_admin_event_page_path(event, page))
+    end
+
     it "rejects invalid slug suffixes on markdown and embed pages" do
       expect do
         post admin_event_pages_path(event), params: {
@@ -204,6 +218,61 @@ RSpec.describe "Admin::EventPages" do
       end.to change(Page, :count).by(-1)
 
       expect(response).to redirect_to(admin_event_pages_path(event))
+    end
+  end
+
+  describe "fine-grained Event sub-permissions on event pages" do
+    let(:restricted_admin) do
+      create(:user).tap do |u|
+        u.add_role(:single_resource_admin, Event)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "Event",
+          sub_permissions: SubPermissions.build(allow: []),
+        )
+      end
+    end
+
+    it "allows draft markdown pages while blocking embed_html pages and published-event page mutations",
+       :aggregate_failures do
+      draft_event = create(:event, published: false, event_name_slug: "draft-conf", event_variation_slug: "2026")
+      published_event = create(:event, published: true, event_name_slug: "live-conf", event_variation_slug: "2026")
+      login_as(restricted_admin)
+
+      # Draft markdown page allowed
+      post admin_event_pages_path(draft_event), params: {
+        page: { title: "Schedule", slug_suffix: "schedule", body_markdown: "## Schedule" }
+      }
+      expect(response).to redirect_to(admin_event_pages_path(draft_event))
+
+      # Draft embed_html blocked without manage_embed_pages
+      get new_admin_event_page_path(draft_event, kind: "embed")
+      expect(response).to have_http_status(:forbidden)
+
+      post admin_event_pages_path(draft_event), params: {
+        page: { template: Page::EMBED_HTML_TEMPLATE, title: "Widget", slug_suffix: "widget", body_html: "<p>Hi</p>" }
+      }
+      expect(response).to have_http_status(:forbidden)
+
+      post preview_admin_event_pages_path(draft_event), params: { body_html: "<p>Hi</p>" }
+      expect(response).to have_http_status(:forbidden)
+
+      # Published event markdown page blocked without publish
+      post admin_event_pages_path(published_event), params: {
+        page: { title: "Rules", slug_suffix: "rules", body_markdown: "## Rules" }
+      }
+      expect(response).to have_http_status(:forbidden)
+
+      # Grant manage_embed_pages -> draft embed succeeds
+      SubPermissions.update_grant(
+        user: restricted_admin,
+        resource_type: "Event",
+        sub_permissions: SubPermissions.build(allow: %w[manage_embed_pages]),
+      )
+      post admin_event_pages_path(draft_event), params: {
+        page: { template: Page::EMBED_HTML_TEMPLATE, title: "Widget", slug_suffix: "widget", body_html: "<p>Hi</p>" }
+      }
+      expect(response).to redirect_to(admin_event_pages_path(draft_event))
     end
   end
 end

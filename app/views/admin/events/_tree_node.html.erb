@@ -123,12 +123,14 @@
           <%= link_to t("views.admin.events.fork"),
                       new_admin_event_path(fork_from_id: event.id),
                       class: "admin-event-more-menu__item" %>
-          <div class="admin-event-more-menu__divider"></div>
-          <%= link_to "Delete",
-                      admin_event_path(event),
-                      method: :delete,
-                      data: { confirm: "Are you sure?" },
-                      class: "admin-event-more-menu__item admin-event-more-menu__item--danger" %>
+          <% if event_policy.can_delete? %>
+            <div class="admin-event-more-menu__divider"></div>
+            <%= link_to "Delete",
+                        admin_event_path(event),
+                        method: :delete,
+                        data: { confirm: "Are you sure?" },
+                        class: "admin-event-more-menu__item admin-event-more-menu__item--danger" %>
+          <% end %>
         </div>
       </details>
     </div>

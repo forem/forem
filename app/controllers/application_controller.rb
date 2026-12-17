@@ -172,9 +172,15 @@ class ApplicationController < ActionController::Base
   # stop Fastly from caching it: an edge-cached 404 without Vary: Accept is served to browsers
   # requesting the same URL, and carries no surrogate key for a purge to clear it.
   def respond_with_missing_template
+    add_vary_header("Accept")
+    render_private_not_found
+  end
+
+  # Renders a 404 directly with `Cache-Control: private, no-store` instead of raising
+  # ActiveRecord::RecordNotFound so Fastly never caches a per-viewer denial across users.
+  def render_private_not_found
     unset_cache_control_headers
     response.headers["Cache-Control"] = "private, no-store"
-    add_vary_header("Accept")
 
     if request.format.html?
       render file: Rails.public_path.join("404.html"), layout: false, status: :not_found, content_type: "text/html"
@@ -546,8 +552,56 @@ class ApplicationController < ActionController::Base
 
     main_app_domain = Settings::General.app_domain
     if main_app_domain.present? && request.host&.downcase != main_app_domain.downcase
+      if request.path == "/enter"
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Surrogate-Control"] = "no-store"
+
+        enter_redirect_url = custom_domain_enter_redirect_url(org, main_app_domain) ||
+          "#{request.protocol}#{main_app_domain}#{request.fullpath}"
+        return redirect_to enter_redirect_url, allow_other_host: true, status: :found
+      end
+
       redirect_to "#{request.protocol}#{main_app_domain}#{request.fullpath}", allow_other_host: true, status: :moved_permanently
     end
+  end
+
+  def custom_domain_enter_redirect_url(org, main_app_domain)
+    return if params[:redirect_uri].present? || request.referer.blank?
+
+    referer_uri = URI.parse(request.referer)
+    return unless referer_uri.host&.downcase == request.host&.downcase
+
+    referer_path = referer_uri.path.presence || "/"
+    first_segment = referer_path.split("/")[1]
+    return if OrgCustomDomainConstraint.platform_path?(first_segment, referer_path)
+
+    redirect_uri = OrgCustomDomainConstraint.main_app_path(
+      org,
+      path: referer_path,
+      query: OrgCustomDomainConstraint.allowed_redirect_query(referer_uri.query),
+      page_suffix: custom_domain_clean_page_suffix(org, referer_path),
+    )
+    return if redirect_uri.blank?
+
+    target_uri = URI.parse("#{request.protocol}#{main_app_domain}#{request.fullpath}")
+    query_params = Rack::Utils.parse_nested_query(target_uri.query)
+    query_params["redirect_uri"] = redirect_uri
+    target_uri.query = query_params.to_query
+    target_uri.to_s
+  rescue URI::InvalidURIError, Rack::Utils::ParameterTypeError, Rack::Utils::InvalidParameterError
+    nil
+  end
+
+  def custom_domain_clean_page_suffix(org, referer_path)
+    segments = referer_path.split("/").compact_blank
+    return unless segments.length == 1
+    return unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[org])
+
+    slug = segments.first
+    return if org.articles.exists?(slug: slug)
+    return slug if org.pages.non_embed_html.exists?(slug: "#{org.slug}/#{slug}")
+
+    nil
   end
 
   def custom_domain_org

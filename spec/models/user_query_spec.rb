@@ -117,22 +117,20 @@ RSpec.describe UserQuery, type: :model do
 
   describe "#execute_safely" do
     let(:user_query) { create(:user_query, query: "SELECT id FROM users LIMIT 5") }
-    let!(:users) { create_list(:user, 10) }
 
-    it "executes the query and returns users" do
+    it "executes the query, returns users, and respects the limit parameter", :aggregate_failures do
+      # The query creator plus 5 more users (6 total) exceeds the query's own LIMIT 5.
+      create_list(:user, 5)
+
       result = user_query.execute_safely
       expect(result).to be_a(ActiveRecord::Relation)
       expect(result.count).to eq(5)
+      expect(user_query.execute_safely(limit: 3).count).to eq(3)
     end
 
     it "updates execution tracking" do
       expect { user_query.execute_safely }.to change { user_query.reload.execution_count }.by(1)
       expect(user_query.reload.last_executed_at).to be_present
-    end
-
-    it "respects the limit parameter" do
-      result = user_query.execute_safely(limit: 3)
-      expect(result.count).to eq(3)
     end
 
     it "returns empty array for inactive queries" do
@@ -156,18 +154,18 @@ RSpec.describe UserQuery, type: :model do
 
   describe "#test_execution" do
     let(:user_query) { create(:user_query, query: "SELECT id FROM users") }
-    let!(:users) { create_list(:user, 10) }
 
     it "executes with a limited number of users" do
+      # The query creator plus 3 more users (4 total) exceeds the limit of 3.
+      create_list(:user, 3)
       result = user_query.test_execution(limit: 3)
       expect(result.count).to eq(3)
     end
   end
 
   describe "#estimated_user_count" do
+    # The estimate comes from the EXPLAIN planner, not real rows, so no user fixtures are needed.
     let(:user_query) { create(:user_query, query: "SELECT id FROM users WHERE created_at > '2023-01-01'") }
-    let!(:old_users) { create_list(:user, 5, created_at: 2.years.ago) }
-    let!(:new_users) { create_list(:user, 3, created_at: 6.months.ago) }
 
     it "returns an estimated count" do
       count = user_query.estimated_user_count

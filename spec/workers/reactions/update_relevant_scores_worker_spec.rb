@@ -57,7 +57,8 @@ RSpec.describe Reactions::UpdateRelevantScoresWorker, throttled_call: true, type
       worker.perform(reaction.id)
 
       expect(ThrottledCall).to have_received(:perform)
-        .with(:sync_reactions_count, throttle_for: instance_of(ActiveSupport::Duration))
+        .with("sync_reactions_count:#{reaction.reactable_type}:#{reaction.reactable_id}",
+              throttle_for: instance_of(ActiveSupport::Duration))
     end
   end
 end

@@ -9,7 +9,12 @@ class RateLimitChecker
     agent_session_presign: { retry_after_setting: :agent_session_presign_window_seconds },
     ai_image_generation: { retry_after: 60 },
     api_ai_image_generation: { retry_after_setting: :api_ai_image_generation_window_seconds },
+    api_badge_achievement_creation: { retry_after_setting: :api_badge_achievement_creation_window_seconds },
+    api_feedback_message_resolution: { retry_after_setting: :api_feedback_message_resolution_window_seconds },
+    api_flag_appeal_resolution: { retry_after_setting: :api_flag_appeal_resolution_window_seconds },
     api_image_upload: { retry_after_setting: :api_image_upload_window_seconds },
+    api_spam_report_creation: { retry_after_setting: :api_spam_report_creation_window_seconds },
+    api_user_spam_marking: { retry_after_setting: :api_user_spam_marking_window_seconds },
     article_update: { retry_after: 30 },
     comment_antispam_creation: { retry_after_setting: :comment_antispam_creation_window_seconds },
     comment_creation: { retry_after_setting: :comment_creation_window_seconds },
@@ -86,7 +91,8 @@ class RateLimitChecker
     return if ApplicationConfig["E2E"]
 
     count = track_limit_by_action(action).to_i
-    return if count <= action_rate_limit(action)
+    limit = action_rate_limit(action)
+    return if limit.positive? && count <= limit
 
     @action = action
     log_to_datadog

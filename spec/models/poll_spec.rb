@@ -3,6 +3,21 @@ require "rails_helper"
 RSpec.describe Poll, type: :model do
   let(:poll) { create(:poll) }
 
+  describe "factory" do
+    it "returns attributes before Active Record generates column readers" do
+      described_class.reset_column_information
+
+      expect(attributes_for(:poll)).to include(type_of: :single_choice)
+    end
+
+    it "skips the implicit article for a survey or its ID", :aggregate_failures do
+      survey = build_stubbed(:survey)
+
+      expect(build(:poll, survey: survey).article).to be_nil
+      expect(build(:poll, survey_id: survey.id).article).to be_nil
+    end
+  end
+
   describe "validations" do
     it { is_expected.to validate_presence_of(:poll_options_count) }
     it { is_expected.to validate_presence_of(:poll_skips_count) }

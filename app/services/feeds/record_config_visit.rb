@@ -75,12 +75,10 @@ module Feeds
       if inserted && assignment.last_rewarded_at.nil?
         assignment.update!(last_rewarded_at: @now)
       elsif inserted && assignment.last_rewarded_at <= @now - interval
-        return if FeedConfig.record_repeat_visit(assignment.feed_config_id).zero?
+        repeat_number = assignment.repeat_visits_count + 1
+        return if FeedConfig.record_repeat_visit(assignment.feed_config_id, repeat_number: repeat_number).zero?
 
-        assignment.update!(
-          last_rewarded_at: @now,
-          repeat_visits_count: assignment.repeat_visits_count + 1,
-        )
+        assignment.update!(last_rewarded_at: @now, repeat_visits_count: repeat_number)
       end
       assignment.last_rewarded_at + interval if assignment.last_rewarded_at
     end

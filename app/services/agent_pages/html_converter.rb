@@ -48,7 +48,14 @@ module AgentPages
       def from_html(html, prefer_main_content: false)
         return "" if html.blank?
 
-        doc = Nokogiri::HTML(html.to_s)
+        str = html.to_s
+        ForemNative.agent_pages_html_to_markdown(str, prefer_main_content: prefer_main_content) ||
+          legacy_from_html(str, prefer_main_content: prefer_main_content)
+      end
+
+      # Converts an already-parsed Nokogiri::HTML::Document into clean Markdown so callers
+      # falling back from ForemNative never parse the same HTML document twice.
+      def from_nokogiri_doc(doc, prefer_main_content: false)
         root = select_content_root(doc, prefer_main_content: prefer_main_content)
         return "" unless root
 
@@ -63,6 +70,10 @@ module AgentPages
       end
 
       private
+
+      def legacy_from_html(html, prefer_main_content: false)
+        from_nokogiri_doc(Nokogiri::HTML(html), prefer_main_content: prefer_main_content)
+      end
 
       def strip_front_matter(markdown)
         parsed = FRONT_MATTER_PARSER.call(markdown)

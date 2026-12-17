@@ -1,4 +1,18 @@
 class CommentPolicy < ApplicationPolicy
+  def self.limit_comment_creation_to_admins?(subforem_id: nil)
+    Settings::General.limit_comment_creation_to_admins(subforem_id: subforem_id)
+  end
+
+  # @param query [Symbol]
+  def self.include_hidden_dom_class_for?(query:)
+    case query.to_sym
+    when :create?, :new?, :create, :new
+      limit_comment_creation_to_admins?
+    else
+      false
+    end
+  end
+
   def edit?
     return false if user.spam_or_suspended?
 
@@ -10,7 +24,10 @@ class CommentPolicy < ApplicationPolicy
   end
 
   def create?
-    !user.spam_or_suspended? && !user.comment_suspended?
+    return false if user.spam_or_suspended? || user.comment_suspended?
+    return true unless comment_creation_limited_to_admins?
+
+    user_any_admin?
   end
 
   alias new? create?
@@ -26,7 +43,7 @@ class CommentPolicy < ApplicationPolicy
   end
 
   def subscribe?
-    true
+    !user.spam_or_suspended?
   end
 
   def unsubscribe?
@@ -37,10 +54,13 @@ class CommentPolicy < ApplicationPolicy
     return false if user.spam_or_suspended?
     return true if user.trusted?
 
-    moderator_create?
+    Authorizer.for(user: user).accesses_mod_response_templates?
   end
 
   def moderator_create?
+    return false if user.spam_or_suspended? || user.comment_suspended?
+    return user_any_admin? if comment_creation_limited_to_admins?
+
     Authorizer.for(user: user).accesses_mod_response_templates?
   end
 
@@ -99,5 +119,21 @@ class CommentPolicy < ApplicationPolicy
 
   def user_commentable_author?
     record.commentable.present? && record.commentable.user_id == user.id
+  end
+
+  def comment_creation_limited_to_admins?
+    return true if self.class.limit_comment_creation_to_admins?
+
+    target_subforem_id = target_commentable_subforem_id
+    return false unless target_subforem_id && target_subforem_id != RequestStore.store[:subforem_id]
+
+    self.class.limit_comment_creation_to_admins?(subforem_id: target_subforem_id)
+  end
+
+  def target_commentable_subforem_id
+    return unless record.is_a?(Comment)
+
+    commentable = record.commentable
+    commentable.subforem_id if commentable.respond_to?(:subforem_id)
   end
 end

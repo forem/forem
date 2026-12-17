@@ -1,13 +1,13 @@
 require "rails_helper"
 
 RSpec.describe "Api::V0::Events" do
-  let!(:admin) { create(:user).tap { |u| u.add_role(:super_admin) } }
-  let!(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:admin_headers) { { "api-key" => admin_api_secret.secret, "content-type" => "application/json" } }
+  let(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let(:admin_api_secret) { create(:api_secret, user: admin) }
+  let(:admin_headers) { { "api-key" => admin_api_secret.secret, "content-type" => "application/json" } }
 
-  let!(:user) { create(:user) }
-  let!(:user_api_secret) { create(:api_secret, user: user) }
-  let!(:user_headers) { { "api-key" => user_api_secret.secret, "content-type" => "application/json" } }
+  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  let(:user_api_secret) { create(:api_secret, user: user) }
+  let(:user_headers) { { "api-key" => user_api_secret.secret, "content-type" => "application/json" } }
 
   let!(:published_event) { create(:event, published: true) }
   let!(:draft_event) { create(:event, published: false) }
@@ -25,18 +25,18 @@ RSpec.describe "Api::V0::Events" do
     end
 
     context "when authenticated as basic user" do
-      it "returns only published events" do
+      it "returns only published events even when an admin also has an API key" do
+        admin_api_secret
+
         get "/api/events", headers: user_headers
-        json = response.parsed_body
-        expect(json.count).to eq(1)
+        expect(response.parsed_body.pluck("id")).to contain_exactly(published_event.id)
       end
     end
 
     context "when authenticated as an administrator" do
       it "returns all events including drafts" do
         get "/api/events", headers: admin_headers
-        json = response.parsed_body
-        expect(json.count).to eq(2)
+        expect(response.parsed_body.pluck("id")).to contain_exactly(published_event.id, draft_event.id)
       end
     end
 

@@ -182,6 +182,8 @@ en:
     removed_identity: Your %{provider} account was successfully removed.
     updated_config: Your config has been updated. Refresh to see all changes.
     updated_profile: Your profile was successfully updated.
+    email_change_cancelled: Pending email change cancelled. Your current email is unchanged.
+    no_pending_email_change: There is no pending email change to cancel.
     token_expired: Your token has expired, please request a new one. Tokens only last for 12 hours after account deletion is initiated.
     notifications_settings_updated: Your notifications settings have been updated.
   video_states_controller:

@@ -6924,10 +6924,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"core-js@npm:3, core-js@npm:^3.0.1":
-  version: 3.33.2
-  resolution: "core-js@npm:3.33.2"
-  checksum: 10c0/d6a56ad3e134846c805ce936788dd58cb51e861f173ed1f830979735d7865ea6f6a5a437076c36c8d8b842ba0384d052998f160774a8da7712f0f51df60167fe
+"core-js@npm:^3.0.1, core-js@npm:^3.51.0":
+  version: 3.51.0
+  resolution: "core-js@npm:3.51.0"
+  checksum: 10c0/1c10402cb9e8748c17327a68ba7a69e535d125cc81b63261506400681bdd814c6267c55fbc51fafd71d3094dcb25f5f41cc1bc5caba6a15118c73aec9653dd3b
   languageName: node
   linkType: hard
 
@@ -8005,7 +8005,7 @@ __metadata:
     babel-preset-preact: "npm:^2.0.0"
     chart.js: "npm:^3.9.1"
     classnames: "npm:^2.5.1"
-    core-js: "npm:3"
+    core-js: "npm:^3.51.0"
     css-loader: "npm:^6.11.0"
     cssom: "npm:^0.5.0"
     cypress: "npm:^13.7.2"
@@ -8050,7 +8050,7 @@ __metadata:
     markdown-loader: "npm:^7.0.0"
     mermaid: "npm:^11.12.0"
     mocha-junit-reporter: "npm:^2.2.1"
-    moment: "npm:^2.29.4"
+    moment: "npm:^2.31.0"
     picmo: "npm:^5.8.5"
     postcss: "npm:^8.4.31"
     postcss-cli: "npm:^11.0.0"
@@ -13372,10 +13372,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"moment@npm:>=1.6.0, moment@npm:^2.29.4":
-  version: 2.29.4
-  resolution: "moment@npm:2.29.4"
-  checksum: 10c0/844c6f3ce42862ac9467c8ca4f5e48a00750078682cc5bda1bc0e50cc7ca88e2115a0f932d65a06e4a90e26cb78892be9b3ca3dd6546ca2c4d994cebb787fc2b
+"moment@npm:>=1.6.0, moment@npm:^2.31.0":
+  version: 2.31.0
+  resolution: "moment@npm:2.31.0"
+  checksum: 10c0/3755b186b8ff62c565685ce69dde55bf46003c0329139be5c8dd7845cd567bfd7d02be3a13e379a25acb9e98f6b87136c4776745e440615a4f5ca8dd9a8815b9
   languageName: node
   linkType: hard
 

@@ -2,6 +2,8 @@ module Settings
   class General < Base
     BANNER_USER_CONFIGS = %w[off logged_out_only all].freeze
     BANNER_PLATFORM_CONFIGS = %w[off all all_web desktop_web mobile_web mobile_app].freeze
+    DEFAULT_EXPORT_IMAGES_MAX_SIZE_MB = 500
+    MAX_EXPORT_IMAGES_MAX_SIZE_MB = 2_048
 
     self.table_name = "site_configs"
     SOCIAL_MEDIA_SERVICES = %w[
@@ -34,8 +36,26 @@ module Settings
     setting :custom_email_footer, type: :string, validates: { email_safe_html: true }
     setting :periodic_email_digest, type: :integer, default: 2
 
+    # Data Exports
+    setting :export_images_max_size_mb,
+            type: :integer,
+            default: proc {
+              configured = Integer(ApplicationConfig["EXPORT_IMAGES_MAX_SIZE_MB"].to_s, 10, exception: false)
+              if configured&.positive?
+                configured.clamp(1, MAX_EXPORT_IMAGES_MAX_SIZE_MB)
+              else
+                DEFAULT_EXPORT_IMAGES_MAX_SIZE_MB
+              end
+            },
+            validates: {
+              numericality: {
+                only_integer: true,
+                greater_than: 0,
+                less_than_or_equal_to: MAX_EXPORT_IMAGES_MAX_SIZE_MB
+              }
+            }
+
     # Analytics and tracking
-    setting :ga_tracking_id, type: :string, default: ApplicationConfig["GA_TRACKING_ID"]
     setting :ga_analytics_4_id, type: :string, default: ApplicationConfig["GA_ANALYTICS_4_ID"]
     setting :ga_api_secret, type: :string, default: ApplicationConfig["GA_API_SECRET"]
     setting :cookie_banner_user_context, type: :string, default: "off", validates: {
@@ -75,6 +95,7 @@ module Settings
     setting :limit_post_creation_to_admins,
             type: :boolean,
             default: proc { FeatureFlag.enabled?(:limit_post_creation_to_admins) }
+    setting :limit_comment_creation_to_admins, type: :boolean, default: false
 
     # Mascot
     setting :mascot_user_id, type: :integer, default: nil
@@ -265,6 +286,10 @@ module Settings
             }
     setting :agent_pages_external_provider_name, type: :string, default: ""
 
+    def self.export_images_max_size_bytes
+      export_images_max_size_mb.megabytes
+    end
+
     def self.algolia_search_enabled?
       algolia_application_id.present? && algolia_search_only_api_key.present? && algolia_api_key.present?
     end
@@ -320,6 +345,24 @@ module Settings
 
       def appeal_auto_unflag_threshold=(value)
         set_appeal_auto_unflag_threshold(value)
+      end
+
+      # Data exports run in Sidekiq (ExportContentWorker), where RequestStore has no
+      # subforem_id, so store the image export size limit globally (subforem_id: nil)
+      # even when saved from a subforem-scoped admin request.
+      def set_export_images_max_size_mb(value, subforem_id: nil) # rubocop:disable Lint/UnusedMethodArgument
+        record = find_by(var: "export_images_max_size_mb", subforem_id: nil) ||
+          new(var: "export_images_max_size_mb", subforem_id: nil)
+        parsed = value.is_a?(Integer) ? value : Integer(value.to_s.strip, 10, exception: false)
+        record.value = parsed.nil? ? value : parsed
+        record.save!
+        where(var: "export_images_max_size_mb").where.not(subforem_id: nil).delete_all
+        clear_cache
+        value
+      end
+
+      def export_images_max_size_mb=(value)
+        set_export_images_max_size_mb(value)
       end
 
       alias __orig_set_limit_post_creation_to_admins set_limit_post_creation_to_admins

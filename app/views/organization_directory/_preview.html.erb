@@ -1,0 +1,25 @@
+<% if custom_preview %>
+  <iframe class="org-dir-preview__embed" width="640" height="420" sandbox="allow-scripts" srcdoc="<%= Pages::EmbedHtmlWrapper.call(custom_preview.body_html.to_s) %>" title="<%= org.name %> preview"></iframe>
+<% else %>
+  <% if org.cover_image_url.present? %>
+    <%= image_tag org.cover_image_url, alt: "", class: "org-dir-preview__cover" %>
+  <% end %>
+  <header class="org-dir-preview__header">
+    <% if org.profile_image_url.present? %>
+      <%= image_tag org.profile_image_url, alt: "", width: 28, height: 28 %>
+    <% end %>
+    <strong><%= org.name %></strong>
+    <% if org.verified? %>
+      <%= crayons_icon_tag(:verified, width: 16, height: 16, aria_hidden: true) %>
+    <% end %>
+    <div class="org-dir-preview__tabs">
+      <% (tabs + [t("directory.all_posts")]).each do |title| %>
+        <span><%= title %></span>
+      <% end %>
+    </div>
+  </header>
+  <div class="org-dir-preview__body">
+    <%= sanitize(main_page.processed_html, tags: %w[h1 h2 h3 h4 h5 h6 p div span strong b em i ul ol li blockquote pre code img br hr table tbody thead tr td th a], attributes: %w[src alt]) %>
+  </div>
+<% end %>
+<%= link_to "#{t("directory.open_showcase")} →", org.path, class: "org-dir-preview__footer" %>

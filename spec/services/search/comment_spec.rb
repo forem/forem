@@ -114,5 +114,17 @@ RSpec.describe Search::Comment, type: :service do
         expect(result.length).to eq(1)
       end
     end
+
+    context "when an article is scheduled in the future" do
+      it "excludes comments on scheduled articles" do
+        scheduled_article = create(:article, published: true, published_at: 2.days.from_now)
+        scheduled_comment = create(:comment, commentable: scheduled_article, body_markdown: "Future scheduled comment")
+
+        result = described_class.search_documents(term: "Future scheduled")
+        # rubocop:disable Rails/PluckId
+        expect(result.pluck(:id)).not_to include(scheduled_comment.search_id)
+        # rubocop:enable Rails/PluckId
+      end
+    end
   end
 end

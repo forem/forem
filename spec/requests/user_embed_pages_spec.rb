@@ -140,6 +140,42 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
       expect(response).to redirect_to("/dashboard/embed_pages")
     end
 
+    it "lists only the current owner's embeds and escapes the active page source", :aggregate_failures do
+      source = "</textarea><script>window.untrusted = true</script>"
+      own_page = create(:page, user: user, template: "embed_html", body_markdown: nil, body_html: source,
+                               slug: "#{user.username}/embed/active")
+      other = create(:page, user: other_user, template: "embed_html", body_markdown: nil, body_html: "<b>Other</b>",
+                            slug: "#{other_user.username}/embed/private-widget")
+
+      get edit_dashboard_embed_page_path(own_page)
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.css("#files a").pluck("href")).to eq([edit_dashboard_embed_page_path(own_page)])
+      expect(response.body).not_to include(other.slug, source)
+      expect(html.at_css("#user_embed_body_html").text.strip).to eq(source)
+      expect(html.at_css("iframe")["sandbox"]).to eq(Pages::EmbedHtmlWrapper::SANDBOX_DIRECTIVE)
+    end
+
+    it "saves in place with canonical paths and returns validation errors without changing the page",
+       :aggregate_failures do
+      post dashboard_embed_pages_path, as: :json, params: {
+        page: { title: "Demo", slug_suffix: "A Demo!", body_html: custom_html }
+      }
+      page = user.pages.embed_html.last
+      expect(response.parsed_body).to include(
+        "edit_path" => edit_dashboard_embed_page_path(page),
+        "update_path" => dashboard_embed_page_path(page),
+        "slug_suffix" => "a-demo",
+        "embed_url" => URL.url("/#{user.username}/embed/a-demo"),
+      )
+      expect(response.parsed_body).not_to have_key("body_html")
+
+      patch dashboard_embed_page_path(page), as: :json, params: { page: { title: "", slug_suffix: "changed" } }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["errors"]).to be_present
+      expect(page.reload.title).to eq("Demo")
+    end
+
     it "prevents another user from editing, updating, or deleting a user's embed page", :aggregate_failures do
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[other_user])
       own_page = create(

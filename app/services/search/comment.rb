@@ -67,7 +67,7 @@ module Search
           commentable_type: "Article",
         )
         .joins("join articles on articles.id = comments.commentable_id")
-        .where("articles.published": true)
+        .merge(::Article.published)
 
       has_highlight = term.present?
       relation = relation.search_comments(term).with_pg_search_highlight if has_highlight

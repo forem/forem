@@ -46,14 +46,7 @@ class NotificationsController < ApplicationController
 
     @notifications = NotificationDecorator.decorate_collection(@notifications)
 
-    # Only the ids are needed (as cache-key parts), so avoid hydrating full rows
-    # (comments carry body_markdown, processed_html and semantic_embedding).
-    # Order by `(id + 0) DESC` so high-volume accounts in `pg_stats.most_common_vals` use the
-    # `user_id` B-tree indexes + `Sort` (trading a bounded scan/sort of the user's own rows
-    # against an unbounded multi-second backward walk across the full `reactions_pkey` /
-    # `comments_pkey` table on `LIMIT 1` when they haven't reacted or commented recently).
-    @last_user_reaction = @user.reactions.order(Arel.sql("reactions.id + 0 DESC")).pick(:id)
-    @last_user_comment = @user.comments.order(Arel.sql("comments.id + 0 DESC")).pick(:id)
+    @last_user_reaction, @last_user_comment = latest_activity_ids
 
     @organizations = @user.member_organizations.select(:id, :name) if @user.organizations
     @selected_organization = Organization.find(params[:org_id]) if params[:org_id].present?
@@ -77,6 +70,14 @@ class NotificationsController < ApplicationController
   # rubocop:enable Metrics/PerceivedComplexity
 
   private
+
+  # Fetch both cache-key components in one round trip. Keep + 0 inside MAX so
+  # PostgreSQL avoids a backward primary-key scan for users with no recent activity.
+  def latest_activity_ids
+    reaction_id = @user.reactions.select("MAX(reactions.id + 0)").to_sql
+    comment_id = @user.comments.select("MAX(comments.id + 0)").to_sql
+    ApplicationRecord.connection.select_rows("SELECT (#{reaction_id}), (#{comment_id})").first
+  end
 
   def user_to_view
     if params[:username] && current_user.super_admin?

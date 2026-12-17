@@ -321,7 +321,9 @@ RSpec.describe "api/v1/pages" do
           let(:"api-key") { api_secret.secret }
           schema type: :object,
                  properties: {
-                   processed_html: { type: :string }
+                   processed_html: { type: :string },
+                   stylesheet_urls: { type: :array, items: { type: :string, format: :uri },
+                                      description: "Stylesheets for rendered Markdown" }
                  }
           add_examples
 

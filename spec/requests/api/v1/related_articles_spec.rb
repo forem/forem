@@ -10,10 +10,35 @@ RSpec.describe "Api::V1::RelatedArticles" do
     FeatureFlag.enable(:org_related_articles, FeatureFlag::Actor[organization])
   end
 
-  it "requires authentication" do
+  def create(name, *traits, **options)
+    return super(:user, *traits, profile_image: nil, **options) if name == :user
+
+    case name
+    when :api_secret
+      options[:user] ||= create(:user) unless options.key?(:user_id)
+    when :article
+      options[:user] ||= api_secret.user unless options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
+    end
+    super
+  end
+
+  it "rejects unauthenticated requests, unknown organizations, and invalid or unbounded input", :aggregate_failures do
     get "/api/related_articles", params: { organization_id: organization.id, q: "database" },
                                  headers: headers.except("api-key")
     expect(response).to have_http_status(:unauthorized)
+
+    get "/api/related_articles", params: { organization_id: 0, q: "database" }, headers: headers
+    expect(response).to have_http_status(:not_found)
+
+    [{}, { q: "!!!" }, { q: ["database"] }, { q: "a,b,c,d,e,f" }, { q: "x" * 501 },
+     { q: "database", page: "abc" }, { q: "database", per_page: "xyz" },
+     { q: "database", start: "2026-02-30" }, { q: "database", start: "2026-11-04", end: "2026-11-03" },
+     { q: "database", sort: "sideways" }].each do |params|
+      get "/api/related_articles", params: params.merge(organization_id: organization.id), headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
   end
 
   it "finds alternative technology names without exposing private counters or draft content", :aggregate_failures do
@@ -32,11 +57,11 @@ RSpec.describe "Api::V1::RelatedArticles" do
     expect(response.headers["Surrogate-Control"]).to eq("no-store")
   end
 
-  it "uses publication dates and stable pagination rather than popularity" do
+  it "uses publication dates, stable pagination, and date intervals rather than popularity", :aggregate_failures do
     first = create(:article, title: "TimescaleDB first")
     second = create(:article, title: "TimescaleDB second")
     first.update_columns(published_at: 2.days.ago, hotness_score: 10_000)
-    second.update_columns(published_at: 1.day.ago, hotness_score: 0)
+    second.update_columns(published_at: Time.current, hotness_score: 0)
 
     get "/api/related_articles", params: { organization_id: organization.id, q: "TimescaleDB", per_page: 1 },
                                  headers: headers
@@ -44,32 +69,10 @@ RSpec.describe "Api::V1::RelatedArticles" do
     get "/api/related_articles",
         params: { organization_id: organization.id, q: "TimescaleDB", per_page: 1, page: 2 }, headers: headers
     expect(response.parsed_body.pluck("id")).to eq([first.id])
-  end
-
-  it "restricts results to the requested date interval" do
-    old = create(:article, title: "TimescaleDB old")
-    old.update_columns(published_at: 10.days.ago)
-    current = create(:article, title: "TimescaleDB current")
-
     get "/api/related_articles",
         params: { organization_id: organization.id, q: "TimescaleDB", start: Date.current.iso8601,
                   end: Date.current.iso8601 }, headers: headers
-
-    expect(response.parsed_body.pluck("id")).to eq([current.id])
-  end
-
-  it "rejects invalid or unbounded input" do
-    [{}, { q: "!!!" }, { q: ["database"] }, { q: "a,b,c,d,e,f" }, { q: "x" * 501 },
-     { q: "database", page: "abc" }, { q: "database", per_page: "xyz" },
-     { q: "database", start: "2026-02-30" }, { q: "database", start: "2026-11-04", end: "2026-11-03" }].each do |params|
-      get "/api/related_articles", params: params.merge(organization_id: organization.id), headers: headers
-      expect(response).to have_http_status(:unprocessable_entity)
-    end
-  end
-
-  it "returns 404 when the requested organization does not exist" do
-    get "/api/related_articles", params: { organization_id: 0, q: "database" }, headers: headers
-    expect(response).to have_http_status(:not_found)
+    expect(response.parsed_body.pluck("id")).to eq([second.id])
   end
 
   it "requires organization entitlement, active membership, and explicit organization context" do
@@ -123,6 +126,7 @@ RSpec.describe "Api::V1::RelatedArticles" do
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.pluck("id")).to contain_exactly(keyword.id, semantic.id, both.id)
     expect(response.parsed_body.first["id"]).to eq(both.id)
+    expect(response.parsed_body.first["discovery_rank"]).to be > 0
     expect(response.parsed_body.detect { |a| a["id"] == semantic.id }["discovery_match"]).to eq(["semantic"])
     expect(response.parsed_body.detect { |a| a["id"] == both.id }["discovery_match"]).to eq(%w[keyword semantic])
     expect(response.headers["X-Discovery-Mode"]).to eq("hybrid")
@@ -185,11 +189,13 @@ RSpec.describe "Api::V1::RelatedArticles" do
     expect(Article.connection.select_value("SHOW hnsw.ef_search")).to eq("40")
   end
 
-  it "defaults to newest first and reports a relevance score", :aggregate_failures do
-    strong = create(:article, title: "TimescaleDB internals")
+  it "sorts newest first by default with a relevance score and strongest match first when sort=relevance",
+     :aggregate_failures do
     recent = create(:article, title: "A passing TimescaleDB mention")
+    strong = create(:article, title: "TimescaleDB internals")
     strong.update_columns(published_at: 3.days.ago,
                           body_markdown: "TimescaleDB, TimescaleDB and more TimescaleDB.")
+    recent.update_columns(body_markdown: "Mostly about other things entirely.")
 
     get "/api/related_articles", params: { organization_id: organization.id, q: "TimescaleDB" },
                                  headers: headers
@@ -197,40 +203,12 @@ RSpec.describe "Api::V1::RelatedArticles" do
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.pluck("id")).to eq([recent.id, strong.id])
     expect(response.parsed_body.first["discovery_rank"]).to be > 0
-  end
-
-  it "puts the stronger match first when asked to sort by relevance" do
-    recent = create(:article, title: "A passing TimescaleDB mention")
-    strong = create(:article, title: "TimescaleDB internals")
-    strong.update_columns(published_at: 3.days.ago,
-                          body_markdown: "TimescaleDB, TimescaleDB and more TimescaleDB.")
-    recent.update_columns(body_markdown: "Mostly about other things entirely.")
 
     get "/api/related_articles",
         params: { organization_id: organization.id, q: "TimescaleDB", sort: "relevance" },
         headers: headers
 
-    expect(response.parsed_body.pluck("id")).to eq([strong.id, recent.id])
-  end
-
-  it "rejects an unknown sort" do
-    get "/api/related_articles",
-        params: { organization_id: organization.id, q: "database", sort: "sideways" }, headers: headers
-
-    expect(response).to have_http_status(:unprocessable_entity)
-  end
-
-  it "reports the fused score in hybrid mode", :aggregate_failures do
-    query_vector = [1.0] + Array.new(767, 0.0)
-    embedding = instance_double(Ai::Embedding, call: query_vector)
-    allow(Ai::Embedding).to receive(:new).and_return(embedding)
-    article = create(:article, title: "Database vectors", score: 100)
-    article.update_column(:semantic_embedding, query_vector)
-
-    get "/api/related_articles",
-        params: { organization_id: organization.id, q: "database", mode: "hybrid" }, headers: headers
-
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body.first["discovery_rank"]).to be > 0
+    expect(response.parsed_body.pluck("id")).to eq([strong.id, recent.id])
   end
 end

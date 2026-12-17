@@ -15,6 +15,8 @@ use magnus::{
     Error, Fixnum, Float, Integer, RArray, RHash, RString, RStruct, Ruby, Symbol, Value,
 };
 
+mod ssr;
+
 static RNG_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 fn split_word_count(text: RString) -> usize {
@@ -5809,7 +5811,7 @@ const COMMENT_AUTHOR_STRIDE: usize = 19;
 const COMMENT_NODE_STRIDE: usize = 19;
 
 #[inline]
-unsafe fn borrow_utf8_rstr<'a>(val: Value) -> Option<&'a str> {
+pub(crate) unsafe fn borrow_utf8_rstr<'a>(val: Value) -> Option<&'a str> {
     let rstr = RString::from_value(val)?;
     if !rstr.is_utf8_compatible_encoding() {
         return None;
@@ -5822,7 +5824,7 @@ unsafe fn borrow_utf8_rstr<'a>(val: Value) -> Option<&'a str> {
 }
 
 #[inline]
-unsafe fn borrow_opt_utf8_rstr<'a>(val: Value) -> Option<Option<&'a str>> {
+pub(crate) unsafe fn borrow_opt_utf8_rstr<'a>(val: Value) -> Option<Option<&'a str>> {
     if val.is_nil() {
         return Some(None);
     }
@@ -5830,12 +5832,12 @@ unsafe fn borrow_opt_utf8_rstr<'a>(val: Value) -> Option<Option<&'a str>> {
 }
 
 #[inline]
-fn extract_i64_val(val: Value) -> Option<i64> {
+pub(crate) fn extract_i64_val(val: Value) -> Option<i64> {
     Integer::from_value(val)?.to_i64().ok()
 }
 
 #[inline]
-fn extract_opt_i64_val(val: Value) -> Option<Option<i64>> {
+pub(crate) fn extract_opt_i64_val(val: Value) -> Option<Option<i64>> {
     if val.is_nil() {
         return Some(None);
     }
@@ -5843,7 +5845,10 @@ fn extract_opt_i64_val(val: Value) -> Option<Option<i64>> {
 }
 
 #[inline]
-fn exact_stride_chunks<T>(slice: &[T], stride: usize) -> Option<std::slice::ChunksExact<'_, T>> {
+pub(crate) fn exact_stride_chunks<T>(
+    slice: &[T],
+    stride: usize,
+) -> Option<std::slice::ChunksExact<'_, T>> {
     let chunks = slice.chunks_exact(stride);
     if chunks.remainder().is_empty() {
         Some(chunks)
@@ -10947,6 +10952,80 @@ fn agent_pages_render_slim_html_document(ruby: &Ruby, payload: RArray) -> Option
     Some(ruby.str_new(&out))
 }
 
+fn agent_pages_extract_html_metadata(ruby: &Ruby, html: RString) -> Option<RArray> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let meta = {
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::agent_pages_html::extract_html_metadata(s)?
+    };
+    let arr = ruby.ary_new_capa(3);
+    let title_val: Value = match meta.title {
+        Some(t) => ruby.str_new(&t).as_value(),
+        None => ruby.qnil().as_value(),
+    };
+    let desc_val: Value = match meta.description {
+        Some(d) => ruby.str_new(&d).as_value(),
+        None => ruby.qnil().as_value(),
+    };
+    let canon_val: Value = match meta.canonical {
+        Some(c) => ruby.str_new(&c).as_value(),
+        None => ruby.qnil().as_value(),
+    };
+    arr.push(title_val).ok()?;
+    arr.push(desc_val).ok()?;
+    arr.push(canon_val).ok()?;
+    Some(arr)
+}
+
+fn agent_pages_html_to_markdown(
+    ruby: &Ruby,
+    html: RString,
+    prefer_main_content: bool,
+) -> Option<RString> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let out = {
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::agent_pages_html::html_to_markdown(s, prefer_main_content)?
+    };
+    Some(ruby.str_new(&out))
+}
+
+fn agent_pages_extract_html_fallback(ruby: &Ruby, html: RString) -> Option<RArray> {
+    if !html.is_utf8_compatible_encoding() {
+        return None;
+    }
+    // SAFETY: Pure Rust slice read only; slice borrow ends before any Ruby allocation.
+    let res = {
+        let s = std::str::from_utf8(unsafe { html.as_slice() }).ok()?;
+        forem_core::agent_pages_html::extract_html_fallback(s)?
+    };
+    let arr = ruby.ary_new_capa(4);
+    let title_val: Value = match res.title {
+        Some(t) => ruby.str_new(&t).as_value(),
+        None => ruby.qnil().as_value(),
+    };
+    let desc_val: Value = match res.description {
+        Some(d) => ruby.str_new(&d).as_value(),
+        None => ruby.qnil().as_value(),
+    };
+    let canon_val: Value = match res.canonical {
+        Some(c) => ruby.str_new(&c).as_value(),
+        None => ruby.qnil().as_value(),
+    };
+    let body_val: Value = ruby.str_new(&res.body_markdown).as_value();
+    arr.push(title_val).ok()?;
+    arr.push(desc_val).ok()?;
+    arr.push(canon_val).ok()?;
+    arr.push(body_val).ok()?;
+    Some(arr)
+}
+
 fn strip_highlight_panels(ruby: &Ruby, html: RString) -> Option<RString> {
     if !html.is_utf8_compatible_encoding() {
         return None;
@@ -12152,6 +12231,18 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         function!(agent_pages_render_slim_html_document, 1),
     )?;
     native_mod.define_singleton_method(
+        "agent_pages_extract_html_metadata",
+        function!(agent_pages_extract_html_metadata, 1),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_html_to_markdown",
+        function!(agent_pages_html_to_markdown, 2),
+    )?;
+    native_mod.define_singleton_method(
+        "agent_pages_extract_html_fallback",
+        function!(agent_pages_extract_html_fallback, 1),
+    )?;
+    native_mod.define_singleton_method(
         "strip_highlight_panels",
         function!(strip_highlight_panels, 1),
     )?;
@@ -12210,5 +12301,6 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         "embed_html_sanitize_and_wrap",
         function!(embed_html_sanitize_and_wrap, 6),
     )?;
+    ssr::register(native_mod)?;
     Ok(())
 }

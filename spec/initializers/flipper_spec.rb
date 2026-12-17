@@ -4,8 +4,7 @@ RSpec.describe Flipper do
   let(:initializer_path) { Rails.root.join("config/initializers/flipper.rb") }
 
   after do
-    load initializer_path
-    described_class.instance = nil
+    Flipper::TestHelp.flipper_configure
   end
 
   it "uses ActiveRecord adapter directly when CACHE_FEATURE_FLAGS_SECONDS is not set" do
@@ -31,5 +30,28 @@ RSpec.describe Flipper do
     expect(dsl_main.adapter.adapter).to be_a(Flipper::Adapters::ActiveSupportCacheStore)
     expect(dsl_worker_thread.adapter.adapter).to be_a(Flipper::Adapters::ActiveSupportCacheStore)
     expect(dsl_main.adapter.adapter.cache).to equal(dsl_worker_thread.adapter.adapter.cache)
+  end
+
+  it "resets cached thread-local Flipper instances on background threads when flipper_configure reruns" do
+    ready = Queue.new
+    proceed = Queue.new
+    result = Queue.new
+
+    worker = Thread.new do
+      # Prime Thread.current[:flipper_instance] against the current test adapter
+      described_class.enabled?(:user_embed_pages)
+      ready << true
+      proceed.pop
+      result << described_class.enabled?(:user_embed_pages)
+    end
+
+    ready.pop
+    Flipper::TestHelp.flipper_configure
+    described_class.enable(:user_embed_pages)
+    proceed << true
+
+    expect(result.pop).to be(true)
+  ensure
+    worker&.join
   end
 end

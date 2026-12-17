@@ -46,22 +46,16 @@ RSpec.describe UserQueryExecutor do
   end
 
   describe "#execute" do
-    let!(:test_users) { create_list(:user, 10) }
+    it "executes the query, returns users, and respects the limit parameter", :aggregate_failures do
+      # The query creator plus 5 more users (6 total) exceeds the query's own LIMIT 5.
+      create_list(:user, 5)
 
-    it "executes the query and returns users" do
-      executor = UserQueryExecutor.new(user_query)
-      result = executor.execute
-
+      result = described_class.new(user_query).execute
       expect(result).to be_a(ActiveRecord::Relation)
       expect(result.count).to eq(5)
       expect(result.first).to be_a(User)
-    end
 
-    it "respects the limit parameter" do
-      executor = UserQueryExecutor.new(user_query, limit: 3)
-      result = executor.execute
-
-      expect(result.count).to eq(3)
+      expect(described_class.new(user_query, limit: 3).execute.count).to eq(3)
     end
 
     it "returns empty result for invalid query" do
@@ -94,20 +88,13 @@ RSpec.describe UserQueryExecutor do
   end
 
   describe "#test_execute" do
-    let!(:test_users) { create_list(:user, 10) }
+    it "limits users and replaces the query's own LIMIT with the default test limit", :aggregate_failures do
+      # The query creator plus 5 more users (6 total) exceeds the query's own LIMIT 5.
+      create_list(:user, 5)
 
-    it "executes with limited number of users" do
-      executor = UserQueryExecutor.new(user_query)
-      result = executor.test_execute(limit: 3)
-
-      expect(result.count).to eq(3)
-    end
-
-    it "uses default limit when none specified" do
-      executor = UserQueryExecutor.new(user_query)
-      result = executor.test_execute
-
-      expect(result.count).to be <= 100 # MAX_TEST_USER_LIMIT
+      expect(described_class.new(user_query).test_execute(limit: 3).count).to eq(3)
+      # MAX_TEST_USER_LIMIT (100) replaces "LIMIT 5", so every user is returned.
+      expect(described_class.new(user_query).test_execute.count).to eq(6)
     end
   end
 
@@ -142,15 +129,11 @@ RSpec.describe UserQueryExecutor do
   end
 
   describe "#execute!" do
-    before do
-      create_list(:user, 5)
-    end
-
     it "executes query successfully and returns user records" do
       executor = described_class.new(user_query)
       result = executor.execute!
       expect(result).to be_a(ActiveRecord::Relation)
-      expect(result.count).to be > 0
+      expect(result).to contain_exactly(user)
     end
 
     it "raises QueryValidationError on invalid query" do

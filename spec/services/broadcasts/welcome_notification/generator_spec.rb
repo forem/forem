@@ -35,6 +35,12 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
     ]
   end
 
+  def perform_welcome_call(user_id)
+    sidekiq_perform_enqueued_jobs(only: Notifications::WelcomeNotificationWorker) do
+      described_class.call(user_id)
+    end
+  end
+
   def perform_welcome_method(user_id, method, times: 1)
     times.times do
       sidekiq_perform_enqueued_jobs(only: Notifications::WelcomeNotificationWorker) do
@@ -57,48 +63,32 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   end
 
   describe ".call" do
-    let(:user) do
-      create(:user, :without_profile, :with_identity, profile_image: nil,
-                                                      identities: ["github"], created_at: 1.week.ago)
-    end
+    it "skips notifications when unsubscribed or when no active broadcast exists", :aggregate_failures do
+      user = create(:user, :without_profile, profile_image: nil, created_at: 1.week.ago)
+      broadcast = create(:welcome_broadcast, active: false)
 
-    before { omniauth_mock_providers_payload }
-
-    it "does not send a notification to an unsubscribed user" do
-      user.notification_setting.update!(welcome_notifications: false)
       expect do
-        sidekiq_perform_enqueued_jobs { described_class.call(user.id) }
-      end.to not_change(user.notifications, :count)
-    end
-
-    it "does not send a notification if no active broadcast exists" do
-      create(:welcome_broadcast, active: false)
-      expect do
-        Timecop.freeze(1.week.ago + 4.hours) do
-          sidekiq_perform_enqueued_jobs { described_class.call(user.id) }
-        end
+        Timecop.freeze(1.week.ago + 4.hours) { perform_welcome_call(user.id) }
       end.not_to change(user.notifications, :count)
+
+      broadcast.update!(active: true)
+      user.notification_setting.update!(welcome_notifications: false)
+      expect { perform_welcome_call(user.id) }.to not_change(user.notifications, :count)
     end
 
     # rubocop:disable RSpec/MultipleExpectations
     it "sends only 1 notification at a time, in the correct order" do
+      omniauth_mock_providers_payload
+      user = create(:user, :without_profile, :with_identity, profile_image: nil,
+                                                             identities: ["github"], created_at: 1.day.ago)
       [welcome_broadcast, *create_auth_broadcasts, customize_feed_broadcast, customize_ux_broadcast,
        discuss_and_ask_broadcast, download_app_broadcast]
-      user.update!(created_at: 1.day.ago)
 
-      expect do
-        sidekiq_perform_enqueued_jobs do
-          described_class.call(user.id)
-        end
-      end.to change(user.notifications, :count).by(1)
+      expect { perform_welcome_call(user.id) }.to change(user.notifications, :count).by(1)
       expect(user.notifications.last.notifiable).to eq(welcome_broadcast)
 
       Timecop.travel(1.day.from_now)
-      expect do
-        sidekiq_perform_enqueued_jobs do
-          described_class.call(user.id)
-        end
-      end.to change(user.notifications, :count).by(1)
+      expect { perform_welcome_call(user.id) }.to change(user.notifications, :count).by(1)
       not_github = [
         apple_connect_broadcast,
         forem_connect_broadcast,
@@ -108,64 +98,45 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
       expect(not_github).to be(true)
 
       Timecop.travel(1.day.from_now)
-      expect do
-        sidekiq_perform_enqueued_jobs do
-          described_class.call(user.id)
-        end
-      end.to change(user.notifications, :count).by(1)
+      expect { perform_welcome_call(user.id) }.to change(user.notifications, :count).by(1)
       expect(user.notifications.last.notifiable).to eq(customize_feed_broadcast)
 
       Timecop.travel(2.days.from_now)
-      expect do
-        sidekiq_perform_enqueued_jobs do
-          described_class.call(user.id)
-        end
-      end.to change(user.notifications, :count).by(1)
+      expect { perform_welcome_call(user.id) }.to change(user.notifications, :count).by(1)
       expect(user.notifications.last.notifiable).to eq(customize_ux_broadcast)
 
       Timecop.travel(1.day.from_now)
-      expect do
-        sidekiq_perform_enqueued_jobs do
-          described_class.call(user.id)
-        end
-      end.to change(user.notifications, :count).by(1)
+      expect { perform_welcome_call(user.id) }.to change(user.notifications, :count).by(1)
       expect(user.notifications.last.notifiable).to eq(discuss_and_ask_broadcast)
 
       Timecop.travel(1.day.from_now)
-      expect do
-        sidekiq_perform_enqueued_jobs do
-          described_class.call(user.id)
-        end
-      end.to change(user.notifications, :count).by(1)
+      expect { perform_welcome_call(user.id) }.to change(user.notifications, :count).by(1)
       expect(user.notifications.last.notifiable).to eq(download_app_broadcast)
-
+    ensure
       Timecop.return
     end
     # rubocop:enable RSpec/MultipleExpectations
   end
 
   describe "#send_welcome_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil, created_at: 4.hours.ago) }
+    let(:user) { create(:user, :without_profile, profile_image: nil) }
 
-    it "does not send a notification to a newly-created user" do
-      user.update!(created_at: Time.zone.now)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_welcome_notification) }
-      expect(user.notifications.count).to eq(0)
-    end
-
-    it "generates the correct broadcast type and does not send duplicate notifications", :aggregate_failures do
+    it "skips newly-created users, sends once without duplicates once eligible, and skips welcome-thread commenters",
+       :aggregate_failures do
       welcome_broadcast
-      2.times { sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_welcome_notification) } }
+      perform_welcome_method(user.id, :send_welcome_notification)
+      expect(user.notifications.count).to eq(0)
+
+      user.update_columns(created_at: 4.hours.ago)
+      perform_welcome_method(user.id, :send_welcome_notification, times: 2)
       expect(user.notifications.count).to eq(1)
       expect(user.notifications.first.notifiable).to eq(welcome_broadcast)
-    end
 
-    it "does not send to a user who has commented in a welcome thread" do
-      welcome_broadcast
+      user.notifications.delete_all
       allow(Settings::Community).to receive(:staff_user_id).and_return(staff_account.id)
       create(:comment, commentable: welcome_thread, commentable_type: "Article", user: user)
       expect do
-        sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_welcome_notification) }
+        perform_welcome_method(user.id, :send_welcome_notification)
       end.not_to change(user.notifications, :count)
     end
   end
@@ -173,70 +144,58 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   describe "#send_authentication_notification" do
     before { omniauth_mock_providers_payload }
 
-    it "does not send notification if user is created less than a day ago" do
-      user = create(:user, :without_profile, profile_image: nil)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_authentication_notification) }
+    it "skips new or fully-connected users, skips connected providers, and sends per-provider broadcasts once",
+       :aggregate_failures do
+      create_auth_broadcasts
+      user = create(:user, :without_profile, :with_identity, profile_image: nil)
+
+      perform_welcome_method(user.id, :send_authentication_notification)
       expect(Notification).not_to have_received(:send_welcome_notification)
-    end
 
-    it "does not send notification if user is authenticated with both services" do
-      create_auth_broadcasts
-      user = create(:user, :without_profile, :with_identity, profile_image: nil,
-                                                             identities: %w[twitter github], created_at: 1.day.ago)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_authentication_notification) }
+      user.update_columns(created_at: 1.day.ago)
+      perform_welcome_method(user.id, :send_authentication_notification)
+      expect(Notification).not_to have_received(:send_welcome_notification)
+
+      user.identities.where.not(provider: %w[twitter github]).delete_all
+      perform_welcome_method(user.id, :send_authentication_notification)
       expect(Notification).not_to have_received(:send_welcome_notification).with(user.id, github_connect_broadcast.id)
-    end
 
-    it "does not send notification if user is authenticated with all services" do
-      create_auth_broadcasts
-      user = create(:user, :without_profile, :with_identity, profile_image: nil, created_at: 1.day.ago)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_authentication_notification) }
-      expect(Notification).not_to have_received(:send_welcome_notification).with(user.id, github_connect_broadcast.id)
-    end
-
-    it "generates and sends the appropriate broadcast without duplicates for each provider", :aggregate_failures do
-      create_auth_broadcasts
-      first_provider = Authentication::Providers.available.first
-      user = create(:user, :without_profile, :with_identity, profile_image: nil,
-                                                             identities: [first_provider], created_at: 1.day.ago)
+      user.identities.where.not(id: user.identities.first.id).delete_all
       Authentication::Providers.available.each { |provider_name| verify_provider_broadcast(user, provider_name) }
     end
   end
 
   describe "#send_feed_customization_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil, created_at: 3.days.ago) }
+    let(:user) { create(:user, :without_profile, profile_image: nil) }
 
-    it "does not send a notification to a newly-created user" do
-      user.update!(created_at: Time.current)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_feed_customization_notification) }
-      expect(Notification).not_to have_received(:send_welcome_notification)
-    end
-
-    it "does not send a notification to a user that is following 2 tags" do
-      2.times { user.follow(create(:tag)) }
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_feed_customization_notification) }
-      expect(Notification).not_to have_received(:send_welcome_notification)
-    end
-
-    it "sends a notification to a user with 0 tag follows without duplicates", :aggregate_failures do
+    it "skips new users and users following 2 tags, and sends once without duplicates for 0 tag follows",
+       :aggregate_failures do
       customize_feed_broadcast
+      perform_welcome_method(user.id, :send_feed_customization_notification)
+      expect(Notification).not_to have_received(:send_welcome_notification)
+
+      user.update_columns(created_at: 3.days.ago)
       perform_welcome_method(user.id, :send_feed_customization_notification, times: 2)
       expect(user.notifications.count).to eq(1)
       expect(user.notifications.first.notifiable).to eq(customize_feed_broadcast)
+
+      user.notifications.delete_all
+      2.times { user.follow(create(:tag)) }
+      expect do
+        perform_welcome_method(user.id, :send_feed_customization_notification)
+      end.not_to change(user.notifications, :count)
     end
   end
 
   describe "#send_ux_customization_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil, created_at: 5.days.ago) }
+    let(:user) { create(:user, :without_profile, profile_image: nil) }
 
-    it "does not send a notification to a newly-created user" do
-      user.update!(created_at: Time.zone.now)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_ux_customization_notification) }
-      expect(Notification).not_to have_received(:send_welcome_notification)
-    end
-
-    it "generates the correct broadcast type and does not send duplicate notifications", :aggregate_failures do
+    it "skips newly-created users and sends once without duplicates after 5 days", :aggregate_failures do
       customize_ux_broadcast
+      perform_welcome_method(user.id, :send_ux_customization_notification)
+      expect(Notification).not_to have_received(:send_welcome_notification)
+
+      user.update_columns(created_at: 5.days.ago)
       perform_welcome_method(user.id, :send_ux_customization_notification, times: 2)
       expect(user.notifications.count).to eq(1)
       expect(user.notifications.first.notifiable).to eq(customize_ux_broadcast)
@@ -244,70 +203,52 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   end
 
   describe "#send_discuss_and_ask_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil, created_at: 6.days.ago) }
-
+    let(:user) { create(:user, :without_profile, profile_image: nil) }
     let(:ask_question_broadcast) { create(:ask_question_broadcast) }
     let(:start_discussion_broadcast) { create(:start_discussion_broadcast) }
 
-    context "with a user who has asked a question" do
-      it "generates the correct broadcast type and sends the notification to the user", :aggregate_failures do
-        start_discussion_broadcast
-        create(:article, tags: "explainlikeimfive", user: user, with_main_image: false)
+    it "selects the right discuss/ask broadcast across user age and article-tag states without duplicates",
+       :aggregate_failures do
+      discuss_and_ask_broadcast
+      ask_question_broadcast
+      start_discussion_broadcast
 
-        sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_discuss_and_ask_notification) }
-        expect(user.notifications.count).to eq(1)
-        expect(user.notifications.first.notifiable).to eq(start_discussion_broadcast)
-      end
-    end
-
-    context "with a user who has started a discussion" do
-      it "generates the correct broadcast type and sends the notification to the user", :aggregate_failures do
-        ask_question_broadcast
-        create(:article, tags: "discuss", user: user, with_main_image: false)
-
-        sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_discuss_and_ask_notification) }
-        expect(user.notifications.count).to eq(1)
-        expect(user.notifications.first.notifiable).to eq(ask_question_broadcast)
-      end
-    end
-
-    context "with a user who has neither asked a question and started a discussion" do
-      it "generates the correct broadcast type and does not send duplicate notifications", :aggregate_failures do
-        discuss_and_ask_broadcast
-        perform_welcome_method(user.id, :send_discuss_and_ask_notification, times: 2)
-        expect(user.notifications.count).to eq(1)
-        expect(user.notifications.first.notifiable).to eq(discuss_and_ask_broadcast)
-      end
-    end
-
-    context "with a user who has asked a question and started a discussion" do
-      it "does not send a notification" do
-        create(:article, tags: "discuss", user: user, with_main_image: false)
-        create(:article, tags: "explainlikeimfive", user: user, with_main_image: false)
-
-        sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_discuss_and_ask_notification) }
-        expect(Notification).not_to have_received(:send_welcome_notification)
-      end
-    end
-
-    it "does not send a notification to a newly-created user" do
-      user.update!(created_at: Time.zone.now)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_discuss_and_ask_notification) }
+      perform_welcome_method(user.id, :send_discuss_and_ask_notification)
       expect(Notification).not_to have_received(:send_welcome_notification)
+
+      user.update_columns(created_at: 6.days.ago)
+      perform_welcome_method(user.id, :send_discuss_and_ask_notification, times: 2)
+      expect(user.notifications.count).to eq(1)
+      expect(user.notifications.first.notifiable).to eq(discuss_and_ask_broadcast)
+
+      user.notifications.delete_all
+      discuss_article = create(:article, tags: "discuss", user: user, with_main_image: false)
+      perform_welcome_method(user.id, :send_discuss_and_ask_notification)
+      expect(user.notifications.count).to eq(1)
+      expect(user.notifications.reload.first.notifiable).to eq(ask_question_broadcast)
+
+      user.notifications.delete_all
+      create(:article, tags: "explainlikeimfive", user: user, with_main_image: false)
+      expect do
+        perform_welcome_method(user.id, :send_discuss_and_ask_notification)
+      end.not_to change(user.notifications, :count)
+
+      discuss_article.update_column(:published, false)
+      perform_welcome_method(user.id, :send_discuss_and_ask_notification)
+      expect(user.notifications.count).to eq(1)
+      expect(user.notifications.reload.first.notifiable).to eq(start_discussion_broadcast)
     end
   end
 
   describe "#send_download_app_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil, created_at: 7.days.ago) }
+    let(:user) { create(:user, :without_profile, profile_image: nil) }
 
-    it "does not send a notification to a newly-created user" do
-      user.update!(created_at: Time.zone.now)
-      sidekiq_perform_enqueued_jobs { described_class.new(user.id).__send__(:send_download_app_notification) }
-      expect(Notification).not_to have_received(:send_welcome_notification)
-    end
-
-    it "generates the correct broadcast type and does not send duplicate notifications", :aggregate_failures do
+    it "skips newly-created users and sends once without duplicates after 7 days", :aggregate_failures do
       download_app_broadcast
+      perform_welcome_method(user.id, :send_download_app_notification)
+      expect(Notification).not_to have_received(:send_welcome_notification)
+
+      user.update_columns(created_at: 7.days.ago)
       perform_welcome_method(user.id, :send_download_app_notification, times: 2)
       expect(user.notifications.count).to eq(1)
       expect(user.notifications.first.notifiable).to eq(download_app_broadcast)

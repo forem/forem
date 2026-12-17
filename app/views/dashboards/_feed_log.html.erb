@@ -1,0 +1,76 @@
+<details class="dashboard-feed-log">
+  <summary>
+    <span class="dashboard-badge dashboard-badge--<%= log.status %>"><%= t("views.dashboard.feed_imports.status.#{log.status}") %></span>
+    <time datetime="<%= log.created_at.iso8601 %>"><%= time_ago_in_words(log.created_at, scope: :"datetime.distance_in_words_ago") %></time>
+    <% if @feed_sources.size > 1 && !@selected_source && log.feed_source.present? %>
+      <span><%= t("views.dashboard.feed_imports.source_label") %> <%= log.feed_source_name.truncate(30) %></span>
+    <% end %>
+    <% if log.duration_seconds.present? %>
+      <span><%= t("views.dashboard.feed_imports.counts.duration", seconds: log.duration_seconds.round(1)) %></span>
+    <% end %>
+    <% if log.completed? %>
+      <span class="dashboard-feed-log__counts">
+        <span><%= dashboard_stat_count(log.items_imported) %> <%= t("views.dashboard.feed_imports.counts.imported").downcase %></span>
+        <span><%= dashboard_stat_count(log.items_skipped) %> <%= t("views.dashboard.feed_imports.counts.skipped").downcase %></span>
+        <% if log.items_failed.positive? %>
+          <span class="color-accent-danger"><%= dashboard_stat_count(log.items_failed) %> <%= t("views.dashboard.feed_imports.counts.failed").downcase %></span>
+        <% end %>
+      </span>
+    <% end %>
+    <%= crayons_icon_tag("chevron-down", width: 18, height: 18, aria_hidden: true) %>
+  </summary>
+
+  <% if log.error_message.present? %>
+    <p class="crayons-notice crayons-notice--danger mb-3"><%= log.error_message %></p>
+  <% end %>
+  <% notable, skipped = log.import_items.partition { |item| item.imported? || item.failed? } %>
+  <% if notable.any? %>
+    <table class="dashboard-feed-items">
+      <thead>
+        <tr>
+          <th scope="col"><%= t("views.dashboard.feed_imports.items.title") %></th>
+          <th scope="col"><%= t("views.dashboard.feed_imports.items.status") %></th>
+          <th scope="col"><%= t("views.dashboard.feed_imports.items.article") %></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% notable.each do |item| %>
+          <tr>
+            <td><%= item.feed_item_title %></td>
+            <td>
+              <%= t("views.dashboard.feed_imports.items.statuses.#{item.status}") %>
+              <% if item.error_message.present? %>
+                <p class="color-accent-danger"><%= item.error_message %></p>
+              <% end %>
+            </td>
+            <td>
+              <% if (article = @imported_articles[item.article_id]) %>
+                <% if article.published? %>
+                  <%= link_to t("views.dashboard.feed_imports.view_post"), article.path %>
+                <% else %>
+                  <%= link_to t("views.dashboard.feed_imports.edit_draft"), "#{article.path}/edit" %>
+                <% end %>
+              <% end %>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
+
+  <% if skipped.any? %>
+    <details class="my-3">
+      <summary><%= t("views.dashboard.feed_imports.items.show_duplicates", count: skipped.size) %></summary>
+      <table class="dashboard-feed-items">
+        <tbody>
+          <% skipped.each do |item| %>
+            <tr>
+              <td><%= item.feed_item_title %></td>
+              <td><%= t("views.dashboard.feed_imports.items.statuses.#{item.status}") %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </details>
+  <% end %>
+</details>

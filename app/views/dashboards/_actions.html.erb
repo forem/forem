@@ -1,157 +1,41 @@
-<nav id="main-dashboard-side-nav" class="hidden m:block" aria-label="Dashboards">
+<nav id="main-dashboard-side-nav" class="dashboard-nav hidden m:block" aria-label="<%= t("views.dashboard.navigation") %>">
   <ul class="list-none p-0">
-    <% if policy(Article).has_existing_articles_or_can_create_new_ones? %>
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "show" && (params[:which] == "organization" || params[:which].blank?) %>"
-        href="<%= dashboard_path %>"
-        <%= @action == "show" && (params[:which] == "organization" || params[:which].blank?) ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.posts") %>
-        <span class="c-indicator"><%= @posts_count %></span>
-      </a>
-    </li>
-
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "series" && (params[:which] == "organization" || params[:which].blank?) %>"
-        href="<%= user_series_path(current_user.username) %>"
-        <%= @action == "series" && (params[:which] == "organization" || params[:which].blank?) ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.series") %>
-        <span class="c-indicator"><%= @collections_count %></span>
-      </a>
-    </li>
-
-
-
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "followers" %>"
-        href="/dashboard/user_followers"
-        <%= @action == "followers" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.followers") %>
-        <span class="c-indicator"><%= @user.good_standing_followers_count %></span>
-      </a>
-    </li>
-    <% end %>
-
-    <li>
-      <a class="crayons-link crayons-link--block js-following-tags-link <%= "crayons-link--current" if @action == "following_tags" %>"
-        href="<%= dashboard_following_tags_path %>"
-        <%= @action == "following_tags" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.following_tags") %>
-        <span class="c-indicator"><%= @user.cached_followed_tag_names.size %></span>
-      </a>
-    </li>
-
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "following_users" %>"
-        href="<%= dashboard_following_users_path %>"
-        <%= @action == "following_users" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.following_users") %>
-        <span class="c-indicator"><%= @user.following_users_count %></span>
-      </a>
-    </li>
-
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "following_organizations" %>"
-        href="<%= dashboard_following_organizations_path %>"
-        <%= @action == "following_organizations" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.following_orgs") %>
-        <span class="c-indicator"><%= @user.following_orgs_count %></span>
-      </a>
-    </li>
-
-
-
-    <%- if policy(Article).has_existing_articles_or_can_create_new_ones? %>
-    <li>
-      <a class="crayons-link crayons-link--block" href="<%= dashboard_analytics_path %>">
-        <%= t("views.dashboard.actions.analytics") %>
-      </a>
-    </li>
-    <%- end %>
-
-    <% if @organizations.present? && (params[:which].blank? || params[:which] == "organization") %>
-    <li>
-      <details class="dashboard-sidebar-orgs" data-sidebar-org-menu>
-        <summary class="crayons-link crayons-link--block dashboard-sidebar-orgs__trigger">
-          <span><%= t("views.dashboard.actions.org_analytics") %></span>
-          <span class="dashboard-sidebar-orgs__meta">
-            <span class="c-indicator"><%= @organizations.size %></span>
-            <svg class="dashboard-sidebar-orgs__chevron" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path fill="currentColor" d="M12 15.5l-6-6 1.4-1.4L12 12.7l4.6-4.6L18 9.5z" />
-            </svg>
-          </span>
-        </summary>
-        <ul class="dashboard-sidebar-orgs__list list-none p-0">
-          <% @organizations.each do |org| %>
-            <li>
-              <a class="crayons-link crayons-link--block dashboard-sidebar-orgs__link"
-                href="<%= dashboard_analytics_org_path(org.id) %>"
-                title="<%= t("views.dashboard.actions.for_org", org: org.name) %>"
-                aria-label="<%= t("views.dashboard.actions.for_org", org: org.name) %>">
-                <% if org.profile_image_90.present? %>
-                  <img src="<%= org.profile_image_90 %>" alt="" class="dashboard-sidebar-orgs__avatar" width="20" height="20" loading="lazy" />
-                <% end %>
-                <span class="truncate"><%= org.name %></span>
-              </a>
-            </li>
+    <% desktop_dashboard_navigation.each do |key, path, icon| %>
+      <% active = section == key %>
+      <li class="dashboard-nav__item dashboard-nav__item--<%= key %>">
+        <% if key == :org_analytics %>
+          <details class="dashboard-sidebar-orgs" data-sidebar-org-menu>
+            <summary class="dashboard-nav__link">
+              <%= crayons_icon_tag(icon, width: 19, height: 19, aria_hidden: true) %>
+              <span><%= t("views.dashboard.actions.org_analytics") %></span>
+              <span class="c-indicator"><%= dashboard_organizations.size %></span>
+              <%= crayons_icon_tag("chevron-down", width: 16, height: 16, class: "dashboard-sidebar-orgs__chevron", aria_hidden: true) %>
+            </summary>
+            <ul class="dashboard-sidebar-orgs__list list-none">
+              <% dashboard_organizations.each do |org| %>
+                <li>
+                  <a class="dashboard-nav__link" href="<%= dashboard_analytics_org_path(org.id) %>"
+                     aria-label="<%= t("views.dashboard.actions.for_org", org: org.name) %>">
+                    <% if org.profile_image_90.present? %>
+                      <img src="<%= org.profile_image_90 %>" alt="" width="20" height="20" loading="lazy" />
+                    <% end %>
+                    <span class="truncate" title="<%= org.name %>"><%= org.name %></span>
+                  </a>
+                </li>
+              <% end %>
+            </ul>
+          </details>
+        <% else %>
+          <%= link_to path, class: class_names("dashboard-nav__link", "js-#{key.to_s.dasherize}-link", "crayons-link--current" => active),
+                            aria: { current: ("page" if active) }, data: { no_instant: (true if key == :upload) } do %>
+            <%= crayons_icon_tag(icon, width: 19, height: 19, aria_hidden: true) %>
+            <span title="<%= t("views.dashboard.actions.#{key}") %>"><%= t("views.dashboard.actions.#{key}") %></span>
+            <% unless %i[analytics feed_imports upload].include?(key) %>
+              <span data-dashboard-count="<%= key %>"><span class="c-indicator"><%= @counts&.[](key) %></span></span>
+            <% end %>
           <% end %>
-        </ul>
-      </details>
-    </li>
-    <% end %>
-
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "feed_imports" %>"
-        href="/dashboard/feed_imports"
-        <%= @action == "feed_imports" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.feed_imports") %>
-      </a>
-    </li>
-
-    <% if FeatureFlag.enabled?(:community_favorites) %>
-    <% gem_balance = @user.favorite_allowance_for_client %>
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "gems" %>"
-        href="<%= dashboard_gems_path %>"
-        <%= @action == "gems" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.gems") %>
-        <% unless gem_balance.nil? %>
-          <span class="c-indicator"><%= gem_balance %></span>
         <% end %>
-      </a>
-    </li>
-    <% end %>
-
-    <li>
-      <a class="crayons-link crayons-link--block js-hidden-tags-link <%= "crayons-link--current" if @action == "hidden_tags" %>"
-        href="<%= dashboard_hidden_tags_path %>"
-        <%= @action == "hidden_tags" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.hidden_tags") %>
-        <span class="c-indicator"><%= @user.cached_antifollowed_tag_names.size %></span>
-      </a>
-    </li>
-
-    <li>
-      <a class="crayons-link crayons-link--block"
-        href="<%= agent_sessions_path %>">
-        <%= t("views.dashboard.actions.agent_sessions") %>
-        <span class="c-indicator"><%= @agent_sessions_count %></span>
-      </a>
-    </li>
-
-    <% if current_user&.can_manage_embed_pages? %>
-    <li>
-      <a class="crayons-link crayons-link--block <%= "crayons-link--current" if @action == "embed_pages" %>"
-        href="<%= dashboard_embed_pages_path %>"
-        <%= @action == "embed_pages" ? ' aria-current="page"'.html_safe : "" %>>
-        <%= t("views.dashboard.actions.embed_pages") %>
-        <span class="c-indicator"><%= @embed_pages_count %></span>
-      </a>
-    </li>
+      </li>
     <% end %>
   </ul>
-
-  <% if !current_user.actively_spam_or_suspended? && policy(:video).new? %>
-    <a class="crayons-btn crayons-btn--secondary w-100 mt-4" href="<%= new_video_path %>" data-no-instant><%= t("views.dashboard.actions.upload") %>
-    </a>
-  <% end %>
 </nav>

@@ -36,11 +36,23 @@ module NotificationSubscriptions
     private
 
     def comment
-      @comment ||= Comment.find(comment_id) if comment_id.present?
+      return if comment_id.blank?
+
+      @comment ||= NotificationSubscription.find_visible_notifiable!(
+        current_user,
+        notifiable_type: "Comment",
+        notifiable_id: comment_id,
+      )
     end
 
     def article
-      @article ||= Article.find(article_id) if article_id.present?
+      return if article_id.blank?
+
+      @article ||= NotificationSubscription.find_visible_notifiable!(
+        current_user,
+        notifiable_type: "Article",
+        notifiable_id: article_id,
+      )
     end
 
     def notifiable

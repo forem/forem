@@ -30,6 +30,22 @@ RSpec.describe "Api::V0::ReadingList" do
         expect(response.parsed_body.length).to eq(1)
       end
 
+      it "doesn't return unpublished or scheduled articles and excludes them from pagination slots" do
+        published_article = create(:article)
+        unpublished_article = create(:article)
+        scheduled_article = create(:article)
+        create(:reading_reaction, user: user, reactable: published_article, created_at: 2.minutes.ago)
+        create(:reading_reaction, user: user, reactable: unpublished_article, created_at: 1.minute.ago)
+        create(:reading_reaction, user: user, reactable: scheduled_article, created_at: Time.current)
+        unpublished_article.update_columns(published: false, title: "Draft Title")
+        scheduled_article.update_columns(published: true, published_at: 1.day.from_now, title: "Scheduled Title")
+
+        get api_readinglist_index_path, headers: headers, params: { page: 1, per_page: 1 }
+        expect(response).to have_http_status(:ok)
+        returned_article_ids = response.parsed_body.map { |item| item.dig("article", "id") }
+        expect(returned_article_ids).to eq([published_article.id])
+      end
+
       it "supports pagination" do
         create_list(:reading_reaction, 3, user: user)
         get api_readinglist_index_path, headers: headers, params: { page: 2, per_page: 2 }
@@ -84,6 +100,47 @@ RSpec.describe "Api::V0::ReadingList" do
           allow(ForemNative).to receive(:serialize_api_readinglist_json).and_return(nil)
           get api_readinglist_index_path, headers: headers
           expect(native_body).to eq(response.body)
+        end
+      end
+
+      it "excludes unpublished, scheduled, and concurrently unpublished articles via ForemNative under UTC",
+         :aggregate_failures do
+        published_article = create(:article)
+        unpublished_article = create(:article)
+        scheduled_article = create(:article)
+        create(:reading_reaction, user: user, reactable: published_article, created_at: 2.minutes.ago)
+        create(:reading_reaction, user: user, reactable: unpublished_article, created_at: 1.minute.ago)
+        create(:reading_reaction, user: user, reactable: scheduled_article, created_at: Time.current)
+        unpublished_article.update_columns(published: false, title: "Draft Title")
+        scheduled_article.update_columns(published: true, published_at: 1.day.from_now, title: "Scheduled Title")
+
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          native_results = []
+          allow(ForemNative).to receive(:serialize_api_readinglist_json).and_wrap_original do |method, *args|
+            method.call(*args).tap { |res| native_results << res }
+          end
+
+          get api_readinglist_index_path, headers: headers, params: { page: 1, per_page: 1 }
+          expect(response).to have_http_status(:ok)
+          expect(native_results.length).to eq(1)
+          expect(response.parsed_body.map { |item| item.dig("article", "id") }).to eq([published_article.id])
+
+          # Simulate an article becoming unpublished between the reactions query and the Article.published lookup
+          allow(Article).to receive(:published).and_wrap_original do |original, *args|
+            relation = original.call(*args)
+            if caller.any? { |line| line.include?("serialize_readinglist_natively") }
+              published_article.update_columns(published: false)
+            end
+            relation
+          end
+
+          get api_readinglist_index_path, headers: headers, params: { page: 1, per_page: 1 }
+          expect(response).to have_http_status(:ok)
+          expect(published_article.reload.published).to be(false)
+          expect(response.parsed_body).to eq([])
         end
       end
     end

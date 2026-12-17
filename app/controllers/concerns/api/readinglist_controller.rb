@@ -2,7 +2,12 @@ module Api
   module ReadinglistController
     extend ActiveSupport::Concern
 
-    INDEX_REACTIONS_ATTRIBUTES_FOR_SERIALIZATION = %i[id reactable_id created_at status].freeze
+    INDEX_REACTIONS_ATTRIBUTES_FOR_SERIALIZATION = [
+      "reactions.id",
+      "reactions.reactable_id",
+      "reactions.created_at",
+      "reactions.status",
+    ].freeze
     private_constant :INDEX_REACTIONS_ATTRIBUTES_FOR_SERIALIZATION
 
     PER_PAGE_MAX = 100
@@ -50,6 +55,9 @@ module Api
 
       base_scope = Reaction
         .readinglist
+        .only_articles
+        .joins("INNER JOIN articles ON articles.id = reactions.reactable_id")
+        .merge(Article.published)
         .where(user_id: @user.id)
         .where.not(status: "archived")
         .order(created_at: :desc)
@@ -64,6 +72,7 @@ module Api
       @readinglist = base_scope.select(INDEX_REACTIONS_ATTRIBUTES_FOR_SERIALIZATION)
 
       articles = Article
+        .published
         .includes(:organization)
         .select(ArticlesController::INDEX_ATTRIBUTES_FOR_SERIALIZATION)
         .where(id: @readinglist.map(&:reactable_id))
@@ -77,6 +86,7 @@ module Api
         .index_by(&:id)
 
       articles_by_id = articles.index_by(&:id)
+      @readinglist = @readinglist.select { |reaction| articles_by_id.key?(reaction.reactable_id) }
 
       @articles_by_reaction_ids = @readinglist.each_with_object({}) do |reaction, result|
         result[reaction.id] = articles_by_id[reaction.reactable_id]
@@ -99,18 +109,19 @@ module Api
       return "[]" if reaction_rows.empty?
 
       article_ids = reaction_rows.pluck(1).uniq
-      articles_by_id = Article.where(id: article_ids).pluck(*ARTICLE_PLUCK_COLUMNS).index_by { |row| row[0] }
+      articles_by_id = Article.published.where(id: article_ids).pluck(*ARTICLE_PLUCK_COLUMNS).index_by { |row| row[0] }
       ordered_articles = []
       reactions_flat = []
 
       reaction_rows.each do |rx_id, article_id, created_at, status|
         article_row = articles_by_id[article_id]
-        return nil unless article_row
+        next unless article_row
         return nil unless created_at.nil? || created_at.respond_to?(:tv_sec)
 
         ordered_articles << article_row
         reactions_flat.push(rx_id, status, created_at&.tv_sec)
       end
+      return "[]" if ordered_articles.empty?
 
       users_flat, user_idx_by_id = native_readinglist_users_payload(ordered_articles)
       return unless users_flat

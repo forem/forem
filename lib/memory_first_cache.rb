@@ -72,8 +72,9 @@ class MemoryFirstCache
     # Reset the memory store instance (primarily for testing)
     # This forces a new memory store to be created on next access
     def reset_memory_store!
-      @memory_store&.clear
+      store = @memory_store
       @memory_store = nil
+      store&.clear
     end
 
     private

@@ -262,7 +262,11 @@ describe "Framework Defaults 7.2 Upgrade Verification" do
       config = Rails.application.config
 
       expect(config.active_support.escape_js_separators_in_json).to be(false)
-      expect(config.active_record.raise_on_missing_required_finder_order_columns).to be(true)
+      if Rails.gem_version >= Gem::Version.new("8.1.0.alpha")
+        expect(config.active_record.raise_on_missing_required_finder_order_columns).to be(true)
+      else
+        expect(config.active_record.raise_on_missing_required_finder_order_columns).to be_nil
+      end
     end
   end
 end

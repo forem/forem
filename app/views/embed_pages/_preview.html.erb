@@ -1,0 +1,35 @@
+<section class="pane preview enhanced" data-embed-pane="preview" data-sandboxed-embed="true" data-embed-preview="true">
+  <div class="bar">
+    <h2><%= t("views.organization_settings.page.preview") %></h2>
+    <label class="live"><input id="live" type="checkbox" checked><%= t("views.embed_editor.live") %></label>
+    <select id="width" aria-label="<%= t("views.embed_editor.width") %>">
+      <option value=""><%= t("views.embed_editor.fit") %></option>
+      <option value="375">375 px</option>
+      <option value="768">768 px</option>
+      <option value="1024">1024 px</option>
+    </select>
+    <button type="button" id="refresh" class="icon-button" title="<%= t("core.embed_sandbox.reload") %>" aria-label="<%= t("core.embed_sandbox.reload") %>">
+      <%= crayons_icon_tag("refresh", aria_hidden: true) %>
+    </button>
+  </div>
+  <div class="error" role="alert" data-embed-preview-error="true" data-default-error="<%= t("views.organization_settings.pages.embed_preview_error") %>" hidden></div>
+  <div class="canvas">
+    <div class="ltag__page-viewport">
+      <iframe id="<%= prefix %>-embed-preview-frame"
+              data-embed-preview-frame="true"
+              title="<%= t("views.organization_settings.page.preview") %>"
+              sandbox="<%= OrganizationEmbedsController::SANDBOX_DIRECTIVE %>"
+              credentialless
+              referrerpolicy="no-referrer"
+              allow="<%= PageTag::IFRAME_ALLOW_POLICY %>"></iframe>
+    </div>
+  </div>
+  <footer>
+    <details>
+      <summary><%= crayons_icon_tag("lock", aria_hidden: true) %><%= t("views.embed_editor.sandbox") %></summary>
+      <p><%= t("views.organization_settings.pages.embed_sandbox_notice_body") %></p>
+    </details>
+    <span id="preview-status" role="status"></span>
+    <span id="dimensions"></span>
+  </footer>
+</section>

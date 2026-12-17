@@ -16,44 +16,32 @@ RSpec.describe Articles::Feeds::Basic, type: :service do
   context "without a user" do
     let(:user) { nil }
 
-    it "returns articles with score above 0 in order of hotness score" do
-      result = feed.feed
+    it "returns articles with score above 0 in order of hotness score without querying reactions or comments",
+       :aggregate_failures do
+      create(:reaction, reactable: hot_story, category: "like")
+      create(:comment, commentable: hot_story, score: 20)
+      reaction_queries = []
+      comment_queries = []
+      callback = lambda do |*, payload|
+        reaction_queries << payload[:sql] if payload[:sql].include?('"reactions"')
+        comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
+      end
+
+      result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { feed.feed.to_a }
+
       expect(result.first).to eq hot_story
       expect(result.second).to eq old_story
       expect(result.third).to eq article
       expect(result).not_to include(low_scoring_article)
-    end
-
-    it "loads the feed without querying reactions" do
-      create(:reaction, reactable: hot_story, category: "like")
-      reaction_queries = []
-      callback = lambda do |_name, _start, _finish, _id, payload|
-        reaction_queries << payload[:sql] if payload[:sql].include?('"reactions"')
-      end
-
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        feed.feed.to_a
-      end
-
       expect(reaction_queries).to be_empty
-    end
-
-    it "does not load comment collections before the renderer selects previews" do
-      create(:comment, commentable: hot_story, score: 20)
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "comments"') }
-
-      result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { feed.feed.to_a }
-
-      expect(result).to include(hot_story)
-      expect(queries).to be_empty
+      expect(comment_queries).to be_empty
     end
   end
 
   context "with a user" do
     let(:user) { create(:user) }
 
-    it "returns articles with score above 0 sorted by user preference scores" do
+    it "returns articles with score above 0 sorted by user preference scores", :aggregate_failures do
       user.follow(old_story.user)
       old_story_tag = Tag.find_by(name: unique_tag_name)
       user.follow(old_story_tag)
@@ -65,63 +53,37 @@ RSpec.describe Articles::Feeds::Basic, type: :service do
       expect(result).not_to include(low_scoring_article)
     end
 
-    it "does not load blocked articles" do
+    it "does not load blocked authors' articles or articles with tags the user has hidden", :aggregate_failures do
+      hidden = create(:article, tags: "notme")
+      visible = create(:article, tags: "surewhynot")
+      antitag = ActsAsTaggableOn::Tag.find_by(name: "notme") || create(:tag, name: "notme")
+      user.follows_by_type("ActsAsTaggableOn::Tag").create!(followable: antitag, explicit_points: -5.0)
       create(:user_block, blocker: user, blocked: second_user, config: "default")
+
       result = feed.feed
       expect(result).not_to include(hot_story)
+      expect(result).not_to include(hidden)
+      expect(result).to include(visible, old_story, article)
     end
 
-    context "when user has hidden tags" do
-      let!(:hidden) { create(:article, tags: "notme") }
-      let!(:visible) { create(:article, tags: "surewhynot") }
-
-      before do
-        antitag = ActsAsTaggableOn::Tag.find_by(name: "notme") || create(:tag, name: "notme")
-        user
-          .follows_by_type("ActsAsTaggableOn::Tag")
-          .create! followable: antitag, explicit_points: -5.0
+    it "applies each AI disclosure feed preference", :aggregate_failures do
+      no_ai_post = create(:article, hotness_score: 50, ai_disclosure_level: :no_ai)
+      some_ai_post = create(:article, hotness_score: 50, ai_disclosure_level: :some_ai)
+      autonomous_post = create(:article, hotness_score: 50, ai_disclosure_level: :fully_autonomous)
+      feed_for = lambda do |preference|
+        user.setting.update!(feed_ai_preference: preference)
+        described_class.new(user: user, number_of_articles: 100, page: 1).feed
       end
 
-      it "does not return articles with tags the user has hidden" do
-        result = feed.feed
-        expect(result).not_to include(hidden)
-        expect(result).to include(visible)
-      end
-    end
+      expect(feed_for.call(:show_all)).to include(no_ai_post, some_ai_post, autonomous_post)
 
-    context "with AI disclosure preferences" do
-      let!(:no_ai_post) { create(:article, hotness_score: 50, ai_disclosure_level: :no_ai) }
-      let!(:some_ai_post) { create(:article, hotness_score: 50, ai_disclosure_level: :some_ai) }
-      let!(:autonomous_post) { create(:article, hotness_score: 50, ai_disclosure_level: :fully_autonomous) }
+      minimized = feed_for.call(:minimize_ai)
+      expect(minimized.index(no_ai_post)).to be < minimized.index(some_ai_post)
+      expect(minimized.index(some_ai_post)).to be < minimized.index(autonomous_post)
 
-      context "when feed_ai_preference is show_all" do
-        before { user.setting.update(feed_ai_preference: :show_all) }
-
-        it "includes all articles" do
-          result = feed.feed
-          expect(result).to include(no_ai_post, some_ai_post, autonomous_post)
-        end
-      end
-
-      context "when feed_ai_preference is minimize_ai" do
-        before { user.setting.update(feed_ai_preference: :minimize_ai) }
-
-        it "ranks human/no_ai content higher than AI disclosed content with same baseline" do
-          result = feed.feed
-          expect(result.index(no_ai_post)).to be < result.index(some_ai_post)
-          expect(result.index(some_ai_post)).to be < result.index(autonomous_post)
-        end
-      end
-
-      context "when feed_ai_preference is hide_fully_autonomous" do
-        before { user.setting.update(feed_ai_preference: :hide_fully_autonomous) }
-
-        it "completely excludes fully autonomous articles" do
-          result = feed.feed
-          expect(result).to include(no_ai_post, some_ai_post)
-          expect(result).not_to include(autonomous_post)
-        end
-      end
+      hidden_autonomous = feed_for.call(:hide_fully_autonomous)
+      expect(hidden_autonomous).to include(no_ai_post, some_ai_post)
+      expect(hidden_autonomous).not_to include(autonomous_post)
     end
   end
 end

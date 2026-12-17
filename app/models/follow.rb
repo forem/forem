@@ -84,6 +84,14 @@ class Follow < ApplicationRecord
   end
 
   def update_user_activities
-    UserActivity.find_or_create_by(user_id: follower_id).set_activity!
+    # On create, touch_follower has already loaded (and touched) the follower after the
+    # counter_culture increment, so hand that record to the activity instead of letting
+    # UserActivity#user run another `SELECT "users".*` on the 97-column users row.
+    loaded_user = follower if follower_type == "User" && association(:follower).loaded?
+    activity = UserActivity.find_or_create_by(user_id: follower_id) do |new_activity|
+      new_activity.user = loaded_user if loaded_user
+    end
+    activity.user = loaded_user if loaded_user && activity.user_id == loaded_user.id
+    activity.set_activity!
   end
 end

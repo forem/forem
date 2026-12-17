@@ -5,35 +5,25 @@ RSpec.describe "Organization index" do
   let(:organization) { org_user.organizations.first }
 
   context "when user does not follow organization" do
-    context "when 2 articles" do
-      before do
-        create_list(:article, 2, organization: organization, user: org_user, with_tags: false)
-        visit "/#{organization.slug}"
-      end
-
-      it "shows the header, articles, sidebar, post count, and title tag", :aggregate_failures do
-        within("h1.crayons-title") { expect(page).to have_content(organization.name) }
-        within("div.org-header-actions") do
-          expect(page).to have_button(I18n.t("core.follow"))
-        end
-        expect(page).to have_css("div.crayons-story", count: 2)
-        within("#sidebar-left") do
-          expect(page).to have_content("Meet the team")
-          expect(page).to have_link(nil, href: org_user.path)
-        end
-        expect(page).to have_content("2 posts published")
-        expect(page).to have_title("#{organization.name} - #{Settings::Community.community_name}")
-      end
-    end
-
-    context "when more than 8 articles" do
+    context "when there are more articles than fit on one page" do
       before do
         create_list(:article, 9, organization: organization, user: org_user, with_tags: false, with_main_image: false)
         visit "/#{organization.slug}"
       end
 
-      it "tells the user the correct amount of posts published" do
+      it "shows the header, first page of articles, sidebar, total post count, and title tag", :aggregate_failures do
+        within("h1.crayons-title") { expect(page).to have_content(organization.name) }
+        within("div.org-header-actions") do
+          expect(page).to have_button(I18n.t("core.follow"))
+        end
+        # The org index paginates 8 stories per page, but the sidebar counts every published post.
+        expect(page).to have_css("div.crayons-story", count: 8)
+        within("#sidebar-left") do
+          expect(page).to have_content("Meet the team")
+          expect(page).to have_link(nil, href: org_user.path)
+        end
         expect(page).to have_content("9 posts published")
+        expect(page).to have_title("#{organization.name} - #{Settings::Community.community_name}")
       end
     end
   end
@@ -127,6 +117,35 @@ RSpec.describe "Organization index" do
       within(".grid-cols-1") do
         expect(page).to have_css(".member-item", count: 55)
       end
+    end
+  end
+
+  context "when the organization has a header CTA dropdown" do
+    let(:cta_organization) do
+      create(
+        :organization,
+        header_cta: {
+          "text" => "Join Community",
+          "links" => [
+            { "text" => "Community Forum", "url" => "https://example.com/forum" },
+            { "text" => "Documentation", "url" => "https://example.com/docs" },
+          ]
+        },
+      )
+    end
+
+    before do
+      visit "/#{cta_organization.slug}"
+    end
+
+    it "left-aligns the CTA dropdown menu on mobile and right-aligns it at medium breakpoints", :aggregate_failures do
+      expect(page).to have_button("Join Community")
+
+      menu = page.find_by_id("header-cta-menu", visible: :all)
+      classes = menu[:class].split
+      expect(classes).to include("crayons-dropdown", "left-0", "m:left-auto", "m:right-0")
+      expect(classes).not_to include("right-0")
+      expect(page).to have_link("Community Forum", href: "https://example.com/forum", visible: :all)
     end
   end
 end

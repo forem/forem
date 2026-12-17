@@ -89,6 +89,51 @@ RSpec.describe "Dashboards" do
         get dashboard_path
         expect(response.body).not_to include("Upload a video")
       end
+
+      it "computes summary totals in a single aggregate query and omits heavy article columns", :aggregate_failures do
+        create(:article, user: user, public_reactions_count: 12, comments_count: 4, page_views_count: 300)
+        create(:article, user: user, archived: true, public_reactions_count: 8, comments_count: 3,
+                         page_views_count: 250)
+
+        article_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          article_queries << sql if sql.include?('FROM "articles"') && payload[:name] != "SCHEMA"
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/dashboard"
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(article_queries.grep(/SUM\(/i)).to be_empty
+        expect(response.body).to include('data-dashboard-url="/dashboard.json"')
+        expect(response.body).not_to include("fetch('/dashboard/sidebar")
+
+        page_query = article_queries.detect { |sql| sql.include?("ORDER BY") && sql.include?("LIMIT") }
+        expect(page_query).to be_present
+        expect(page_query).not_to include('"articles".*')
+        expect(page_query).to include('"articles"."title"')
+        loaded_keys = assigns(:articles).first.attributes.keys
+        DashboardsController::UNRENDERED_ARTICLE_COLUMNS.each do |column|
+          expect(page_query).not_to include("\"articles\".\"#{column}\"")
+          expect(loaded_keys).not_to include(column)
+        end
+
+        article_queries.clear
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/dashboard.json" }
+
+        expect(response.headers["Cache-Control"]).to include("no-store")
+        expect(response.parsed_body["summary"]).to eq("reactions" => 20, "comments" => 7, "views" => 550)
+        expect(response.parsed_body.dig("counts", "posts")).to eq(1)
+        expect(article_queries.grep(/SUM\(/i).size).to eq(1)
+        expect(article_queries.grep(/SELECT COUNT|ORDER BY/i)).to be_empty
+
+        get "/dashboard.json", params: { state: "status" }
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["summary"]).to eq("reactions" => 0, "comments" => 0, "views" => nil)
+        expect(response.parsed_body.dig("counts", "posts")).to eq(1)
+      end
     end
 
     context "when logged in with many archived posts" do
@@ -174,8 +219,7 @@ RSpec.describe "Dashboards" do
 
         get "/dashboard/sidebar", params: { state: "show" }, xhr: true
 
-        expect(assigns(:agent_sessions_count)).to eq(5)
-        expect(assigns(:posts_count)).to eq(1)
+        expect(assigns(:counts)).to include(agent_sessions: 5, posts: 1)
         expect(response.body).to include('<span class="c-indicator">1</span>')
         expect(Nokogiri::HTML(response.body).at_css("details.dashboard-sidebar-orgs")).to be_nil
       end
@@ -197,7 +241,7 @@ RSpec.describe "Dashboards" do
           html = Nokogiri::HTML(response.body)
           org_menu = html.at_css("details.dashboard-sidebar-orgs[data-sidebar-org-menu]")
           expect(org_menu).to be_present
-          expect(org_menu.at_css("summary").text).to include("Organization Analytics")
+          expect(org_menu.at_css("summary").text).to include("Org Analytics")
           expect(org_menu.css("a").map { |a| a.attr("href") }).to contain_exactly(
             "/dashboard/analytics/org/#{organization.id}",
             "/dashboard/analytics/org/#{org_two.id}",
@@ -230,7 +274,7 @@ RSpec.describe "Dashboards" do
           expect(response.body).to include('id="mobile_nav_dashboard"')
           expect(response.body).to include("Posts (1)")
           expect(response.body).to include("Series")
-          expect(response.body).to include("Following organizations (3)")
+          expect(response.body).to include("Following orgs (3)")
           expect(response.body).to include("Following users (2)")
           expect(response.body).to include("Agent Sessions (5)")
           expect(response.body).to include(CGI.escapeHTML(organization.name))
@@ -443,6 +487,48 @@ RSpec.describe "Dashboards" do
         get "/dashboard/organization/#{organization.id}"
         expect(response.body).not_to include("Delete")
         expect(response.body).to include(ERB::Util.html_escape(unpublished_article.title))
+      end
+
+      it "computes organization totals in a single aggregate query and omits heavy article columns",
+         :aggregate_failures do
+        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
+        create(:article, user: user, organization_id: organization.id,
+                         public_reactions_count: 15, comments_count: 5, page_views_count: 400)
+        create(:article, user: second_user, organization_id: organization.id,
+                         public_reactions_count: 7, comments_count: 2, page_views_count: 150)
+        sign_in user
+
+        article_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          article_queries << sql if sql.include?('FROM "articles"') && payload[:name] != "SCHEMA"
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/dashboard/organization/#{organization.id}"
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(article_queries.grep(/SUM\(/i)).to be_empty
+        expect(response.body).to include(%(data-dashboard-url="/dashboard/organization/#{organization.id}.json"))
+
+        page_query = article_queries.detect { |sql| sql.include?("ORDER BY") && sql.include?("LIMIT") }
+        expect(page_query).to be_present
+        expect(page_query).not_to include('"articles".*')
+        expect(page_query).to include('"articles"."title"')
+        loaded_keys = assigns(:articles).first.attributes.keys
+        DashboardsController::UNRENDERED_ARTICLE_COLUMNS.each do |column|
+          expect(page_query).not_to include("\"articles\".\"#{column}\"")
+          expect(loaded_keys).not_to include(column)
+        end
+
+        article_queries.clear
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/dashboard/organization/#{organization.id}.json"
+        end
+        expect(response.parsed_body["summary"]).to eq("reactions" => 22, "comments" => 7, "views" => 550)
+        expect(response.parsed_body.dig("counts", "posts")).to eq(1)
+        expect(article_queries.grep(/SUM\(/i).size).to eq(1)
       end
     end
 
@@ -819,6 +905,7 @@ RSpec.describe "Dashboards" do
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(I18n.t("views.dashboard.gems.balance.earned", count: 2))
         expect(response.body).to include("My Gemmed Post")
+        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_user", username: curator.username))
       end
 
       it "lists the gems a member gave in the given section", :aggregate_failures do
@@ -830,6 +917,7 @@ RSpec.describe "Dashboards" do
         get dashboard_gems_path(section: "given")
 
         expect(response.body).to include("Post I Gemmed")
+        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_you"))
         expect(response.body).not_to include("My Gemmed Post")
       end
 

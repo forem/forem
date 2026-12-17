@@ -44,6 +44,8 @@ export class FeedTracker {
     this.failures = 0;
     this.nextAttemptAt = 0;
     this.nextFeedPosition = 1;
+    this.trackedElements = new WeakSet();
+    this.firstTrackedElement = null;
 
     // Bind methods to ensure `this` is correctly referenced in callbacks.
     this.trackFeedImpressions = this.trackFeedImpressions.bind(this);
@@ -66,22 +68,51 @@ export class FeedTracker {
       AUTOSEND_PERIOD,
     );
     this.observer.disconnect();
+    this.trackedElements = new WeakSet();
+    this.firstTrackedElement = null;
     this.nextFeedPosition = 1;
 
     this.findAndTrackFeedItems(this.feedItemsRoot);
     this.ensureQueueIsClearedBeforeExit();
   }
 
+  hasActiveRootItems() {
+    return Boolean(
+      this.firstTrackedElement &&
+        this.feedItemsRoot.contains(this.firstTrackedElement),
+    );
+  }
+
+  /**
+   * Incrementally tracks newly appended feed items without disconnecting or
+   * re-observing cards that are already tracked.
+   * @param {HTMLElement} container Container holding newly inserted feed items.
+   */
+  observeNewItems(container = this.feedItemsRoot) {
+    this.processInterval ||= setInterval(
+      this.submitEventsBatch,
+      AUTOSEND_PERIOD,
+    );
+    this.findAndTrackFeedItems(container, { incremental: true });
+    this.ensureQueueIsClearedBeforeExit();
+  }
+
   /**
    * Recursively finds and begins tracking feed items within a given root element.
    * @param {HTMLElement} root The element to search within for feed items.
+   * @param {object} [options]
+   * @param {boolean} [options.incremental=false] When true, skips cards already tracked.
    */
-  findAndTrackFeedItems(root) {
+  findAndTrackFeedItems(root, { incremental = false } = {}) {
     Array.from(root.children).forEach((/** @type HTMLElement */ element) => {
       // Handle nested containers, like those from `initScrolling.js`
       if (element.classList.contains('paged-stories')) {
-        this.findAndTrackFeedItems(element);
+        this.findAndTrackFeedItems(element, { incremental });
       } else if (element.dataset?.[this.contentIdAttribute]) {
+        if (incremental && this.trackedElements.has(element)) {
+          return;
+        }
+
         // Standardize the content ID attribute for easier processing
         element.dataset.feedContentId =
           element.dataset[this.contentIdAttribute];
@@ -93,7 +124,11 @@ export class FeedTracker {
           this.trackFeedClickListener,
           true,
         );
-        this.observer.observe(element);
+        if (!element.dataset.impressionRecorded) {
+          this.observer.observe(element);
+        }
+        this.trackedElements.add(element);
+        this.firstTrackedElement ||= element;
 
         this.nextFeedPosition += 1;
       }
@@ -136,6 +171,7 @@ export class FeedTracker {
         if (!post.dataset.impressionRecorded) {
           this.queueEvent(post, this.config.categoryImpression);
           post.dataset.impressionRecorded = 'true';
+          this.observer.unobserve?.(post);
         }
       }
     });
@@ -310,9 +346,10 @@ export class FeedTracker {
 
 /**
  * Sets up the main home feed events tracker.
- * Called every time posts are inserted into the feed.
+ * Called on initial render and whenever posts are inserted into the feed.
+ * @param {HTMLElement|null} [newContainer=null] Optional newly appended container to observe incrementally.
  */
-export function observeFeedElements() {
+export function observeFeedElements(newContainer = null) {
   const feedContainer = document.getElementById('index-container');
   const feedItemsRoot = document.getElementById('rendered-article-feed');
 
@@ -337,16 +374,31 @@ export function observeFeedElements() {
       },
       contentIdAttribute: 'feedContentId',
     });
-  } else {
-    window.mainFeedTracker.feedItemsRoot = feedItemsRoot;
-    window.mainFeedTracker.config.categoryClick = feedCategoryClick;
-    window.mainFeedTracker.config.categoryImpression = feedCategoryImpression;
-    window.mainFeedTracker.config.contextType = feedContextType;
-    window.mainFeedTracker.config.feedConfigId = feedConfigId;
+    window.mainFeedTracker.init();
+    return;
   }
 
-  // Re-initialize to observe new elements.
-  window.mainFeedTracker.init();
+  const rootChanged = window.mainFeedTracker.feedItemsRoot !== feedItemsRoot;
+  const configChanged =
+    window.mainFeedTracker.config.categoryClick !== feedCategoryClick ||
+    window.mainFeedTracker.config.categoryImpression !==
+      feedCategoryImpression ||
+    window.mainFeedTracker.config.contextType !== feedContextType ||
+    window.mainFeedTracker.config.feedConfigId !== feedConfigId;
+
+  window.mainFeedTracker.feedItemsRoot = feedItemsRoot;
+  window.mainFeedTracker.config.categoryClick = feedCategoryClick;
+  window.mainFeedTracker.config.categoryImpression = feedCategoryImpression;
+  window.mainFeedTracker.config.contextType = feedContextType;
+  window.mainFeedTracker.config.feedConfigId = feedConfigId;
+
+  if (rootChanged || configChanged || !window.mainFeedTracker.hasActiveRootItems()) {
+    window.mainFeedTracker.init();
+  } else if (newContainer) {
+    window.mainFeedTracker.observeNewItems(newContainer);
+  } else {
+    window.mainFeedTracker.observeNewItems(feedItemsRoot);
+  }
 }
 
 window.observeFeedElements = observeFeedElements;

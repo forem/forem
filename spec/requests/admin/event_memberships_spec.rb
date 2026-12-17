@@ -152,5 +152,39 @@ RSpec.describe "Admin::EventMemberships and Hierarchical Admin Index" do
              params: { event_membership: { child_event_id: stream_one.id } }
       end.to raise_error(Pundit::NotAuthorizedError)
     end
+
+    it "gates membership mutations on published parent events behind the publish sub-permission",
+       :aggregate_failures do
+      published_conf = create(:event, type_of: :conference, title: "Live Summit", published: true)
+      existing = create(:event_membership, parent_event: published_conf, child_event: stream_one)
+      restricted = create(:user)
+      restricted.add_role(:single_resource_admin, Event)
+      SubPermissions.update_grant(
+        user: restricted,
+        resource_type: "Event",
+        sub_permissions: SubPermissions.build(allow: []),
+      )
+      login_as(restricted)
+
+      # Draft parent allowed
+      post admin_event_memberships_path(conference),
+           params: { event_membership: { child_event_id: stream_one.id } }
+      expect(response).to redirect_to(admin_event_path(conference, anchor: "event-hierarchy"))
+
+      # Published parent blocked across create, update, reorder, destroy
+      post admin_event_memberships_path(published_conf),
+           params: { event_membership: { child_event_id: stream_two.id } }
+      expect(response).to have_http_status(:forbidden)
+
+      patch admin_event_membership_path(published_conf, existing),
+            params: { event_membership: { role: "Keynote" } }
+      expect(response).to have_http_status(:forbidden)
+
+      patch reorder_admin_event_membership_path(published_conf, existing, direction: "down")
+      expect(response).to have_http_status(:forbidden)
+
+      delete admin_event_membership_path(published_conf, existing)
+      expect(response).to have_http_status(:forbidden)
+    end
   end
 end

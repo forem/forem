@@ -54,31 +54,53 @@ module Metrics
 
     private
 
+    ACTIVE_DAYS_PAST_WEEK_SQL = <<~SQL.squish.freeze
+      WITH active_days_per_user AS (
+        SELECT
+          page_views.user_id,
+          COUNT(
+            DISTINCT FLOOR(EXTRACT(EPOCH FROM (?::timestamp - page_views.created_at)) / 86400.0)::integer
+          ) AS day_count
+        FROM page_views
+        WHERE page_views.created_at > ?
+          AND page_views.created_at < ?
+          AND page_views.user_id IS NOT NULL
+        GROUP BY page_views.user_id
+      )
+      SELECT
+        active_days_per_user.day_count,
+        COUNT(*) AS established_count,
+        COUNT(*) FILTER (WHERE users.registered_at > ?) AS new_count
+      FROM active_days_per_user
+      INNER JOIN users ON users.id = active_days_per_user.user_id
+      WHERE users.registered_at < ?
+      GROUP BY active_days_per_user.day_count
+    SQL
+    private_constant :ACTIVE_DAYS_PAST_WEEK_SQL
+
     def get_days_active_past_week_counts
-      ids_by_day = []
-      7.times do |i|
-        id = PageView
-          .where("created_at > ? AND created_at < ?", (i + 1).days.ago, i.days.ago)
-          .where.not(user_id: nil)
-          .pluck(:user_id).uniq
-        ids_by_day << id
+      now = Time.current.utc
+      window_start = now - 7.days
+      new_user_cutoff = now - 8.days
+
+      sql = ActiveRecord::Base.sanitize_sql_array(
+        [ACTIVE_DAYS_PAST_WEEK_SQL, now, window_start, now, new_user_cutoff, window_start],
+      )
+
+      ActiveRecord::Base.connection.select_rows(sql).each do |day_count, established_count, new_count|
+        record_active_days_metric("established", day_count.to_i, established_count.to_i)
+        record_active_days_metric("new", day_count.to_i, new_count.to_i)
       end
-      flat_id_list = ids_by_day.flatten.uniq
-      non_new_user_ids = User.where("registered_at < ?", 7.days.ago).where(id: flat_id_list).ids
-      new_user_ids = User.where("registered_at > ? AND registered_at < ?", 8.days.ago,
-                                7.days.ago).where(id: flat_id_list).ids
-      record_active_days_of_group(ids_by_day, non_new_user_ids, "established")
-      record_active_days_of_group(ids_by_day, new_user_ids, "new")
     end
 
-    def record_active_days_of_group(ids_by_day, user_ids, group)
-      user_ids_by_day = ids_by_day.map { |a| a & user_ids }
-      distinct_user_values = user_ids_by_day.flatten.group_by(&:itself).transform_values(&:count).values
-      distinct_counts = distinct_user_values.group_by(&:itself).transform_values(&:count)
-      distinct_counts.each_key do |key|
-        ForemStatsClient.count("users.active_days_past_week", distinct_counts[key],
-                               tags: ["resource:users", "group:#{group}", "day_count:#{key}"])
-      end
+    def record_active_days_metric(group, day_count, user_count)
+      return unless user_count.positive?
+
+      ForemStatsClient.count(
+        "users.active_days_past_week",
+        user_count,
+        tags: ["resource:users", "group:#{group}", "day_count:#{day_count}"],
+      )
     end
   end
 end

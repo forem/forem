@@ -9,6 +9,26 @@ module MarkdownProcessor
 
     CODE_BLOCKS_REGEX = /(~{3}|`{3}|`{2}|`)[\s\S]*?\1/
 
+    # Line break (`\r\n`, lone `\r`, or `\n`) followed by either a blank line or
+    # a fenced code block opener (at top level or inside blockquotes).
+    # Atomic groups keep the prefix scan linear on repeated `>` or whitespace.
+    INLINE_CODE_BOUNDARY = /
+      (?:\r\n|\r(?!\n)|\n)
+      (?>(?:[ ]{0,3}>[ \t]?)*)
+      (?:
+        [ \t]*+(?:\r|\n)
+        |[ ]{0,3}(?:`{3,}|~{3,})
+      )
+    /x
+
+    # Fenced blocks, then inline code spans. A span stops at a blank line or
+    # fenced code block opener (including inside blockquotes), matching Redcarpet/CommonMark.
+    ESCAPE_LIQUID_CODE_REGEX = /
+      ([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2
+      |`{2}(?:(?!#{INLINE_CODE_BOUNDARY}).)+?`{2}
+      |`{1}(?:(?!#{INLINE_CODE_BOUNDARY}).)+?`{1}
+    /mx
+
     WORDS_READ_PER_MINUTE = 275.0
 
     # Redcarpet drops list item text beyond this indentation depth
@@ -35,7 +55,8 @@ module MarkdownProcessor
       @liquid_tag_options = liquid_tag_options.merge({ source: @source, user: @user })
     end
 
-    def finalize(link_attributes: {}, prefix_images_options: { width: 800, synchronous_detail_detection: false })
+    def finalize(link_attributes: {}, raise_liquid_errors: false,
+                 prefix_images_options: { width: 800, synchronous_detail_detection: false })
       instrument("markdown_processor.finalize", tags: { source_type: @source&.class&.name }) do
         options = { hard_wrap: true, filter_html: false, link_attributes: link_attributes }
         renderer = Redcarpet::Render::HTMLRouge.new(options)
@@ -58,6 +79,8 @@ module MarkdownProcessor
           Rails.logger.error("Liquid rendering error: #{e.message}")
           html = sanitized_content
         rescue Liquid::SyntaxError => e
+          raise if raise_liquid_errors
+
           html = e.message
         end
 
@@ -113,6 +136,14 @@ module MarkdownProcessor
       MarkdownProcessor::ReadingTime.calculate(@content)
     end
 
+    def render_plain_markdown
+      return "" if @content.blank?
+
+      renderer = Redcarpet::Render::HTML.new(hard_wrap: true, filter_html: false)
+      markdown = Redcarpet::Markdown.new(renderer, Constants::Redcarpet::CONFIG)
+      markdown.render(@content)
+    end
+
     def evaluate_markdown(allowed_tags: MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_DEFAULT,
                           allowed_attributes: MarkdownProcessor::AllowedAttributes::MARKDOWN_PROCESSOR)
       return if @content.blank?
@@ -126,6 +157,17 @@ module MarkdownProcessor
       ActionController::Base.helpers.sanitize(rendered,
                                               tags: allowed_tags,
                                               attributes: allowed_attributes)
+    end
+
+    def evaluate_article_notice_markdown(rendered: nil)
+      return "" if @content.blank?
+
+      html = rendered || render_plain_markdown
+      allowed_tags = MarkdownProcessor::AllowedTags::ARTICLE_NOTICE
+      allowed_attributes = MarkdownProcessor::AllowedAttributes::ARTICLE_NOTICE
+      sanitized = ForemNative.sanitize_html_allowlist(html, allowed_tags, allowed_attributes) ||
+        ActionController::Base.helpers.sanitize(html, tags: allowed_tags, attributes: allowed_attributes).to_str
+      add_target_blank_to_outbound_links(sanitized)
     end
 
     def evaluate_limited_markdown(allowed_tags: MarkdownProcessor::AllowedTags::MARKDOWN_PROCESSOR_LIMITED)
@@ -278,7 +320,9 @@ module MarkdownProcessor
     # Handles the inputs ForemNative declines (non-UTF-8 encodings, String subclasses,
     # invalid byte sequences).
     def legacy_escape_liquid_tags_in_codeblock(content)
-      content.gsub(/([[:space:]]*(`{3,}|~{3,}))[\s\S]*?\2|`{2}.+?`{2}|`{1}.+?`{1}/m) do |codeblock|
+      # Like Redcarpet/CommonMark, an inline code span cannot cross a blank line or
+      # fenced code block opener, so a stray backtick does not swallow later blocks.
+      content.gsub(ESCAPE_LIQUID_CODE_REGEX) do |codeblock|
         codeblock.gsub!("{% endraw %}", "{----% endraw %----}")
         codeblock.gsub!("{% raw %}", "{----% raw %----}")
         if codeblock.match?(/[[:space:]]*`{3,}/)

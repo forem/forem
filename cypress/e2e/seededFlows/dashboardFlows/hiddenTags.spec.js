@@ -4,9 +4,13 @@ describe('Dashboard: Hidden Tags', () => {
     cy.fixture('users/adminUser.json').as('user');
 
     cy.get('@user').then((user) => {
-      cy.loginAndVisit(user, '/dashboard/hidden_tags').then(() => {
-        cy.findByRole('heading', { name: 'Dashboard » Hidden tags' });
-      });
+      cy.loginUser(user);
+      cy.visit('/dashboard/hidden_tags');
+      cy.findByRole('heading', { name: 'Dashboard » Hidden tags' });
+      cy.get('.dashboard-nav [data-dashboard-count="hidden_tags"]').should(
+        'contain',
+        '5',
+      );
     });
   });
 

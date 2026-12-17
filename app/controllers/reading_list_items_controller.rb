@@ -5,8 +5,9 @@ class ReadingListItemsController < ApplicationController
   end
 
   def update
-    @reaction = Reaction.find(params[:id])
-    not_authorized if @reaction.user_id != session_current_user_id
+    not_authorized if session_current_user_id.blank?
+
+    @reaction = Reaction.readinglist.only_articles.where(user_id: session_current_user_id).find(params[:id])
 
     @reaction.status = params[:current_status] == "archived" ? "valid" : "archived"
     @reaction.save

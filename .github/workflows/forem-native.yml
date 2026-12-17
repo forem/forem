@@ -40,20 +40,25 @@ on:
       - "app/helpers/application_helper.rb"
       - "app/helpers/articles_helper.rb"
       - "app/helpers/comments_helper.rb"
+      - "app/helpers/forem_ssr_helper.rb"
       - "app/helpers/story_card_helper.rb"
+      - "app/views/articles/_actions.html.erb"
       - "app/views/articles/_single_story.html.erb"
       - "app/views/articles/_single_story_legacy.html.erb"
+      - "app/views/articles/_sticky_nav.html.erb"
       - "app/views/articles/feed.rss.builder"
       - "app/views/articles/show.html.erb"
       - "app/views/comments/delete_confirm.html.erb"
       - "app/views/comments/index.html.erb"
       - "app/views/layouts/_main_nav.html.erb"
+      - "app/views/layouts/application.html.erb"
       - "app/views/organizations/_header.html.erb"
       - "app/views/shared/_billboard.html.erb"
       - "app/views/sitemaps/**"
       - "app/views/stories/feeds/show.json.jbuilder"
       - "app/views/stories/tagged_articles/index.html.erb"
       - "app/views/users/_comments_section.html.erb"
+      - "app/views/users/_sidebar.html.erb"
       - "app/views/users/show.html.erb"
       - "app/view_objects/data_info.rb"
       - "app/mailers/notify_mailer.rb"
@@ -82,6 +87,7 @@ on:
       - "app/sanitizers/svg_icon_scrubber.rb"
       - "app/serializers/homepage/article_serializer.rb"
       - "app/services/agent_pages/agent_registry.rb"
+      - "app/services/agent_pages/builders/html_fallback_builder.rb"
       - "app/services/agent_pages/config.rb"
       - "app/services/agent_pages/html_converter.rb"
       - "app/services/agent_pages/markdown_inserter.rb"
@@ -223,6 +229,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+permissions:
+  contents: read
+
 jobs:
   rust-unit-and-lint:
     name: Rust Core Tests & Clippy (${{ matrix.os }})
@@ -235,11 +244,13 @@ jobs:
       run:
         working-directory: gems/forem_native
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Setup Ruby and verify committed precompiled binary loads immediately
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       - name: Cache Cargo registry and target
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -259,7 +270,7 @@ jobs:
         run: cargo build --release
       - name: Upload macos native binary artifact
         if: matrix.os == 'macos-latest'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: forem-native-macos
           path: gems/forem_native/target/release/libforem_native.dylib
@@ -519,6 +530,18 @@ jobs:
             raise "Unexpected agent_pages_sanitize_ad_html!" unless ForemNative.agent_pages_sanitize_ad_html("<p><a href=\"https://dev.to\" onclick=\"x()\">DEV</a><a href=\"//evil.example/x\">P</a></p>") == "<p><a href=\"https://dev.to\">DEV</a><a>P</a></p>" && ForemNative.agent_pages_sanitize_ad_html("<a href=\"http://example.com/a#b#c\">x</a>").nil? && ForemNative.agent_pages_sanitize_ad_html("<a href=\"mailto:foo/bar\">x</a>").nil?
             ap_doc = ForemNative.agent_pages_render_slim_html_document(["en", "Hi & <3", "https://dev.to/a", "Desc", true, %w[rust], "Ada", "2026-05-01T00:00:00Z", "2026-05-01", "<p>One</p>\n<p>Two</p>", "<aside data-forem-agent-ad=\"true\"><p>Ad</p></aside>", 1, "", ""])
             raise "Unexpected agent_pages_render_slim_html_document!" unless ap_doc.is_a?(String) && ap_doc.include?("<title>Hi &amp; &lt;3</title>") && ap_doc.include?("noindex, nofollow") && ap_doc.include?("<aside data-forem-agent-ad=\"true\">")
+            ap_html = "<!DOCTYPE html><html><head><title>Hi &amp; Go</title><meta name=\"description\" content=\"Desc\"><link rel=\"canonical\" href=\"https://dev.to/x\"></head><body><nav>Nav</nav><main><h1>Hi</h1><p>Body</p></main></body></html>"
+            raise "Unexpected agent_pages_extract_html_metadata!" unless ForemNative.agent_pages_extract_html_metadata(ap_html) == ["Hi & Go", "Desc", "https://dev.to/x"]
+            raise "Unexpected agent_pages_html_to_markdown!" unless ForemNative.agent_pages_html_to_markdown(ap_html, prefer_main_content: true) == "# Hi\n\nBody"
+            raise "Unexpected agent_pages_extract_html_fallback!" unless ForemNative.agent_pages_extract_html_fallback(ap_html) == ["Hi & Go", "Desc", "https://dev.to/x", "# Hi\n\nBody"]
+            ssr_bb = ForemNative.ssr_render_billboard(["DEV", "Promoted", "Menu", "What", "Prefs", "Edit", "Report", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", ""], [1, "sidebar_left", false, "authored", "#3b49df", "community", nil, nil, nil, nil, nil, nil, "home", false, nil, false, false, nil, nil, nil, "<p>Hi</p>", "<p>Hi</p>", nil, nil])
+            raise "Unexpected ssr_render_billboard!" unless ssr_bb.is_a?(String) && ssr_bb.include?("data-id=\"1\"") && ssr_bb.include?("<p>Hi</p>")
+            ssr_bb_nil = ForemNative.ssr_render_billboard(["DEV", "Promoted", "Menu", "What", "Prefs", "Edit", "Report", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", "<svg/>", ""], [nil, "sidebar_left", false, "authored", "#3b49df", "community", nil, nil, nil, nil, nil, nil, "home", false, nil, false, false, nil, nil, nil, "<p>Hi</p>", "<p>Hi</p>", nil, nil])
+            raise "Unexpected unsaved ssr_render_billboard!" unless ssr_bb_nil.is_a?(String) && ssr_bb_nil.include?("data-id=\"\"") && !ssr_bb_nil.include?("data-id=\"0\"")
+            ssr_meta = ForemNative.ssr_render_article_page_meta([7, "https://dev.to/a/b", "Desc", "rust", "coding", "https://dev.to/a/b", "Hi & Go", "Desc", "DEV", "dev", "a", "9", true, "https://dev.to/s.png", false])
+            raise "Unexpected ssr_render_article_page_meta!" unless ssr_meta.is_a?(String) && ssr_meta.include?("href=\"/reactions?article_id=7\"") && ssr_meta.include?("Hi &amp; Go")
+            ssr_u_page = ForemNative.ssr_render_user_profile_page([false, false, nil, "<header/>", "{}", "articles", "base-feed", "", "", "", "", "Loading", ""])
+            raise "Unexpected ssr_render_user_profile_page!" unless ssr_u_page.is_a?(String) && ssr_u_page.include?("<main id=\"main-content\">") && ssr_u_page.include?("<header/>")
             puts "Successfully loaded precompiled #{RUBY_PLATFORM} (normalized: #{ForemNative::Builder.normalized_platform}) binary!"
           '
 
@@ -537,7 +560,9 @@ jobs:
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Load forem_native in the development base image
         run: scripts/check_forem_native_loads.sh ${{ matrix.arch }}
 
@@ -557,11 +582,13 @@ jobs:
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Build forem_native for linux/${{ matrix.arch }}
         run: scripts/build_forem_native_linux.sh ${{ matrix.arch }}
       - name: Upload ${{ matrix.dir }} native binary artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: forem-native-${{ matrix.dir }}
           path: gems/forem_native/lib/forem_native/${{ matrix.dir }}/forem_native.so

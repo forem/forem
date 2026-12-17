@@ -16,6 +16,8 @@
   <%= javascript_include_tag "admin", defer: true %>
   <meta name="window-modal-script" content="<%= asset_path 'windowModal.js' %>">
   <meta name="preact-runtime-script" content="<%= asset_path 'preactRuntime.js' %>">
+  <meta name="apexcharts-runtime-script" content="<%= asset_path 'apexChartsRuntime.js' %>">
+  <meta name="admin-users-filters-modal-script" content="<%= asset_path 'admin/users/filtersModal.js' %>">
   <% if betterstack_js_errors_enabled? %>
     <meta name="betterstack-errors-script" content="<%= asset_path "betterstackErrorsClient.js" %>">
   <% elsif honeybadger_js_enabled? %>
@@ -23,6 +25,7 @@
   <% end %>
 
   <%= stylesheet_link_tag "admin" %>
+  <%= yield :page_stylesheets %>
 
 </head>
 <body class="admin default-header"
@@ -36,7 +39,6 @@
   <% end %>
   data-deployed-at="<%= j(ForemInstance.deployed_at) %>"
   data-latest-commit-id="<%= j(ForemInstance.latest_commit_id) %>"
-  data-ga-tracking="<%= j(Settings::General.ga_tracking_id) %>"
   data-ga4-tracking-id="<%= j(Settings::General.ga_analytics_4_id) %>"
   data-controller="snackbar"
   data-action="snackbar:add@document->snackbar#addItem">

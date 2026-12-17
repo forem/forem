@@ -71,8 +71,7 @@ RSpec.shared_examples "valid notifiable and has mentions" do
 
     expect do
       set_markdown_and_save(notifiable, "Hello, you are cool.")
-      described_class.call(notifiable)
-      Sidekiq::Job.drain_all
+      sidekiq_perform_enqueued_jobs(only: Notifications::RemoveAllWorker) { described_class.call(notifiable) }
     end
       .to change { Mention.all.size }.by(-1)
       .and change { Notification.all.size }.by(-1)
@@ -134,7 +133,7 @@ RSpec.shared_examples "notifiable failing unrelated validations and has mentions
     invalidate_notifiable.call(notifiable)
     expect(notifiable.reload).not_to be_valid
 
-    expect { sidekiq_perform_enqueued_jobs { described_class.call(notifiable) } }
+    expect { sidekiq_perform_enqueued_jobs(only: Notifications::MentionWorker) { described_class.call(notifiable) } }
       .to change(Mention, :count).by(1)
       .and change { user.notifications.where(notifiable_type: "Mention").count }.by(1)
   end

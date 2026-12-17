@@ -92,6 +92,12 @@ fr:
       deleted: Email has been deleted!
       updated: Email has been updated!
       wrong: Something went wrong with deleting the Email.
+    events_controller:
+      created: Événement créé avec succès.
+      updated: Événement mis à jour avec succès.
+      destroyed: Événement supprimé avec succès.
+      broadcast_ended: Diffusion arrêtée manuellement. Les bannières sont en cours de désactivation.
+      broadcast_end_failed: Impossible d'arrêter la diffusion.
     user_queries_controller:
       created: La requête utilisateur a été créée avec succès.
       updated: La requête utilisateur a été mise à jour avec succès.
@@ -99,6 +105,9 @@ fr:
       activated: La requête utilisateur a été activée avec succès.
       deactivated: La requête utilisateur a été désactivée avec succès.
     audience_segments_controller:
+      use_membership_api: Utilisez l’API des segments pour ajouter ou retirer des membres du brouillon par lots.
+      membership_processed: La demande de modification des membres a été traitée.
+      approved: Audience approuvée.
       created: Le segment d'audience a été créé avec succès.
       updated: Le segment d'audience a été mis à jour avec succès.
       deleted: Le segment d'audience a été supprimé avec succès.
@@ -165,6 +174,7 @@ fr:
       org_feature_invalid: "Fonctionnalité d'organisation spécifiée invalide."
       bulk_add_users:
         added: "%{count} utilisateur(s) (%{usernames}) ont été ajoutés avec succès à l'organisation."
+        updated: "%{count} membre(s) existant(s) (%{usernames}) passé(s) au rôle %{role}."
         already_members: "Déjà membre(s) : %{usernames}."
         not_found: "Utilisateur(s) non trouvé(s) : %{usernames}."
         failed: "Échec de l'ajout de %{count} utilisateur(s) : %{errors}."
@@ -251,6 +261,7 @@ fr:
       rejected: "Recours rejeté."
       invalid_action: "Action de résolution invalide."
       already_resolved: "Ce recours a déjà été traité."
+      restricted_refused: "Ce recours ne peut pas être traité avec vos autorisations actuelles."
     users_controller:
       exported: Données exportées vers le %{receiver}. Le travail sera terminé dans un instant.
       email_fail: L'envoi de l'e-mail a échoué !
@@ -276,6 +287,8 @@ fr:
       email_confirm_fail: La confirmation de l'e-mail a échoué.
       pending_email_confirmed: Changement d'e-mail en attente confirmé !
       pending_email_confirm_fail: Aucun changement d'e-mail en attente à confirmer.
+      pending_email_cancelled: Changement d'e-mail en attente annulé.
+      pending_email_cancel_fail: Aucun changement d'e-mail en attente à annuler.
     welcome_controller:
       thread_content: |
         ---

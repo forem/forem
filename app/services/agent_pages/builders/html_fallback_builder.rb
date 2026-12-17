@@ -15,11 +15,11 @@ module AgentPages
       end
 
       def build
-        doc = Nokogiri::HTML(@html)
-        title = doc.at_css("title")&.text&.strip.presence || @fallback_title || Settings::Community.community_name
-        description = doc.at_css("meta[name='description']")&.[]("content")&.strip.presence
-        canonical = doc.at_css("link[rel='canonical']")&.[]("href")&.strip.presence || @canonical_url
-        body_markdown = HtmlConverter.from_html(@html, prefer_main_content: true)
+        extracted_title, description, extracted_canonical, body_markdown =
+          ForemNative.agent_pages_extract_html_fallback(@html) || legacy_extract
+
+        title = extracted_title || @fallback_title || Settings::Community.community_name
+        canonical = extracted_canonical || @canonical_url
 
         Document.build(
           canonical_url: canonical,
@@ -29,6 +29,17 @@ module AgentPages
           body_markdown: body_markdown,
           section: "page",
         )
+      end
+
+      private
+
+      def legacy_extract
+        doc = Nokogiri::HTML(@html)
+        title = doc.at_css("title")&.text&.strip.presence
+        description = doc.at_css("meta[name='description']")&.[]("content")&.strip.presence
+        canonical = doc.at_css("link[rel='canonical']")&.[]("href")&.strip.presence
+        body_markdown = @html.blank? ? "" : HtmlConverter.from_nokogiri_doc(doc, prefer_main_content: true)
+        [title, description, canonical, body_markdown]
       end
     end
   end

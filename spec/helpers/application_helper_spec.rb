@@ -21,6 +21,69 @@ RSpec.describe ApplicationHelper do
     end
   end
 
+  describe "#org_accent_on_white" do
+    it "darkens bright low-contrast colors so they clear WCAG AA on white" do
+      adjusted = helper.org_accent_on_white("#d7ff64")
+      expect(adjusted).to eq("#61732d")
+      expect(Color::Accessibility.new(adjusted)).not_to be_low_contrast
+    end
+
+    it "darkens white and shorthand white to a WCAG AA readable gray" do
+      expect(helper.org_accent_on_white("#ffffff")).to eq("#737373")
+      expect(helper.org_accent_on_white("#fff")).to eq("#737373")
+      expect(Color::Accessibility.new("#737373")).not_to be_low_contrast
+    end
+
+    it "preserves already readable colors and expands valid 3-digit shorthand" do
+      expect(helper.org_accent_on_white("#004488")).to eq("#004488")
+      expect(helper.org_accent_on_white("#048")).to eq("#004488")
+      expect(helper.org_accent_on_white(" #d7ff64 ")).to eq("#61732d")
+    end
+
+    it "returns nil, blank, and malformed values unchanged without raising" do
+      [nil, "", "   ", "abcd", "red", "#12345678", "#zzzzzz"].each do |value|
+        expect(helper.org_accent_on_white(value)).to eq(value)
+      end
+    end
+  end
+
+  describe "#org_brand_style" do
+    it "gives links and accents readable contrast on white for a bright brand" do
+      org = build(:organization, bg_color_hex: "#d7ff64", text_color_hex: "#111111")
+      style = helper.org_brand_style(org)
+      %w[--accent-brand --link-branded-color --link-branded-color-hover].each do |property|
+        color = style.match(/#{property}: (#[0-9a-f]{6});/)[1]
+        expect(Color::Accessibility.new(color)).not_to be_low_contrast
+      end
+      expect(style).to include(
+        "--org-dark-accent-brand: #d7ff64;",
+        "--org-dark-link-branded-color: #d7ff64;",
+        "--org-dark-accent-brand-lighter: #d7ff64;",
+        "--org-dark-accent-brand-lighter-rgb: 215, 255, 100;",
+      )
+    end
+
+    it "preserves un-darkened dark-theme accents for mid-tone colors without regressing light contrast" do
+      style = helper.org_brand_style(build(:organization, bg_color_hex: "#888888"))
+      expect(style).to include(
+        "--link-branded-color: #3d3d3d;",
+        "--org-dark-link-branded-color: #888888;",
+        "--org-dark-accent-brand-lighter: #b8b8b8;",
+      )
+    end
+
+    it "preserves a readable shorthand brand in both hex and RGB properties without dark overrides" do
+      style = helper.org_brand_style(build(:organization, bg_color_hex: "#048"))
+      expect(style).to include("--link-branded-color: #004488;", "--accent-brand-rgb: 0, 68, 136;")
+      expect(style).not_to include("--org-dark-accent-brand")
+    end
+
+    it "does not raise when an organization has a malformed bg_color_hex" do
+      org = build(:organization, bg_color_hex: "#12345678")
+      expect { helper.org_brand_style(org) }.not_to raise_error
+    end
+  end
+
   describe "#community_name" do
     it "equals to the community name" do
       allow(Settings::Community).to receive(:community_name).and_return("SLOAN")
@@ -808,6 +871,13 @@ RSpec.describe ApplicationHelper do
 
       expect(helper.custom_domain_main_app_url(organization)).to eq("http://forem.com/myorg/my-article")
     end
+
+    it "maps single-segment article slug equal to the org slug to /:org_slug/:org_slug" do
+      request_double = instance_double(ActionDispatch::Request, path: "/myorg", query_string: "")
+      allow(helper).to receive(:request).and_return(request_double)
+
+      expect(helper.custom_domain_main_app_url(organization)).to eq("http://forem.com/myorg/myorg")
+    end
   end
 
   describe "#subforem_aware_sign_up_url" do
@@ -916,6 +986,68 @@ RSpec.describe ApplicationHelper do
       expect(result).to be_html_safe
       expect(result.to_str).to eq(legacy_sanitize(fallback_html))
       expect(result.to_str).not_to include("javascript:")
+    end
+  end
+
+  describe "#memory_first_fragment_cache" do
+    let(:l2_cache) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(l2_cache)
+      helper.instance_variable_set(:@virtual_path, "layouts/application")
+    end
+
+    it "renders directly without caching when perform_caching is false" do
+      allow(controller).to receive(:perform_caching).and_return(false)
+      allow(MemoryFirstCache).to receive(:fetch)
+      helper.output_buffer = ActionView::OutputBuffer.new
+
+      helper.memory_first_fragment_cache("footer-test") { helper.safe_concat("<footer>uncached</footer>") }
+
+      expect(helper.output_buffer.to_s).to eq("<footer>uncached</footer>")
+      expect(MemoryFirstCache).not_to have_received(:fetch)
+    end
+
+    it "serves repeat renders from L1 memory without hitting L2 Rails.cache" do
+      allow(controller).to receive(:perform_caching).and_return(true)
+      key = ActiveSupport::Cache.expand_cache_key(
+        controller.combined_fragment_cache_key(helper.cache_fragment_name("footer-test")),
+      )
+      renders = 0
+
+      2.times do
+        helper.output_buffer = ActionView::OutputBuffer.new
+        helper.memory_first_fragment_cache("footer-test", redis_expires_in: 24.hours) do
+          helper.tag.footer("cached-#{renders += 1}")
+        end
+      end
+
+      expect(renders).to eq(1)
+      expect(helper.output_buffer.to_s).to eq("<footer>cached-1</footer>")
+      expect(l2_cache.read(key)).to eq("<footer>cached-1</footer>")
+
+      allow(l2_cache).to receive(:read).and_call_original
+      helper.output_buffer = ActionView::OutputBuffer.new
+      helper.memory_first_fragment_cache("footer-test", redis_expires_in: 24.hours) { helper.tag.footer("miss") }
+      expect(helper.output_buffer.to_s).to eq("<footer>cached-1</footer>")
+      expect(l2_cache).not_to have_received(:read)
+    end
+
+    it "promotes a warm L2 fragment into L1 memory without re-rendering the block" do
+      allow(controller).to receive(:perform_caching).and_return(true)
+      key = ActiveSupport::Cache.expand_cache_key(
+        controller.combined_fragment_cache_key(helper.cache_fragment_name("footer-warm")),
+      )
+      l2_cache.write(key, "<footer>from-l2</footer>")
+      renders = 0
+      helper.output_buffer = ActionView::OutputBuffer.new
+
+      helper.memory_first_fragment_cache("footer-warm", redis_expires_in: 24.hours) do
+        helper.tag.footer("rebuilt-#{renders += 1}")
+      end
+
+      expect(renders).to eq(0)
+      expect(helper.output_buffer.to_s).to eq("<footer>from-l2</footer>")
     end
   end
 end

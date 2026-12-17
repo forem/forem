@@ -1,8 +1,11 @@
 class NotificationSubscriptionsController < ApplicationController
   def show
     result = if current_user
+               notifiable_type = NotificationSubscription.normalize_notifiable_type(params[:notifiable_type])
+               not_found unless notifiable_type
+
                NotificationSubscription.where(user_id: current_user.id, notifiable_id: params[:notifiable_id],
-                                              notifiable_type: params[:notifiable_type])
+                                              notifiable_type: notifiable_type)
                  .first&.to_json(only: %i[config]) || { config: "not_subscribed" }
              end
     respond_to do |format|
@@ -34,20 +37,20 @@ class NotificationSubscriptionsController < ApplicationController
   def upsert
     not_found unless current_user
 
-    @notification_subscription = NotificationSubscription.find_or_initialize_by(
-      user_id: current_user.id,
-      notifiable_id: params[:notifiable_id],
-      notifiable_type: params[:notifiable_type].capitalize,
-    )
+    notifiable_type = NotificationSubscription.normalize_notifiable_type(params[:notifiable_type])
+    not_found unless notifiable_type
 
     if params[:config] == "not_subscribed"
-      @notification_subscription.delete
-      @notification_subscription.notifiable.update(receive_notifications: false) if current_user_author?
+      authorize :comment, :unsubscribe?
+      unsubscribe_notifiable(notifiable_type)
     else
-      @notification_subscription.config = params[:config] || "all_comments"
-      receive_notifications = (params[:config] == "all_comments" && current_user_author?)
-      @notification_subscription.notifiable.update(receive_notifications: true) if receive_notifications
-      save_subscription
+      authorize :comment, :subscribe?
+      notifiable = NotificationSubscription.find_visible_notifiable!(
+        current_user,
+        notifiable_type: notifiable_type,
+        notifiable_id: params[:notifiable_id],
+      )
+      subscribe_notifiable(notifiable)
     end
 
     respond_to do |format|
@@ -57,6 +60,28 @@ class NotificationSubscriptionsController < ApplicationController
   end
 
   private
+
+  def unsubscribe_notifiable(notifiable_type)
+    @notification_subscription = NotificationSubscription.find_or_initialize_by(
+      user_id: current_user.id,
+      notifiable_id: params[:notifiable_id],
+      notifiable_type: notifiable_type,
+    )
+    @notification_subscription.delete
+    @notification_subscription.notifiable.update(receive_notifications: false) if current_user_author?
+  end
+
+  def subscribe_notifiable(notifiable)
+    @notification_subscription = NotificationSubscription.find_or_initialize_by(
+      user_id: current_user.id,
+      notifiable_id: notifiable.id,
+      notifiable_type: notifiable.class.name,
+    )
+    @notification_subscription.config = params[:config] || "all_comments"
+    receive_notifications = params[:config] == "all_comments" && current_user_author?(notifiable)
+    notifiable.update(receive_notifications: true) if receive_notifications
+    save_subscription
+  end
 
   # A concurrent upsert (e.g. a double click) can insert the same subscription between our
   # lookup and INSERT; update the row it created instead of failing the uniqueness validation
@@ -82,8 +107,8 @@ class NotificationSubscriptionsController < ApplicationController
     @notification_subscription.update(config: config)
   end
 
-  def current_user_author?
+  def current_user_author?(notifiable = @notification_subscription.notifiable)
     # TODO: think of a better solution for handling mute notifications in dashboard / manage
-    current_user.id == @notification_subscription.notifiable.user_id
+    notifiable.present? && current_user.id == notifiable.user_id
   end
 end

@@ -1,4 +1,8 @@
 <% content_for :h1, "#{@event.title} — #{t("views.admin.event_pages.heading")}" %>
+<%
+  can_mutate_pages = !@event.published? || event_policy.can_publish?
+  can_manage_embed_pages = event_policy.can_manage_embed_pages? && can_mutate_pages
+%>
 
 <div class="crayons-layout crayons-layout--limited-l pt-4 pb-8">
   <div class="flex items-center justify-between flex-wrap gap-3 mb-6">
@@ -8,10 +12,12 @@
     </div>
     <div class="flex gap-2 flex-wrap">
       <%= link_to "&larr; #{t("views.admin.event_pages.back_to_event")}".html_safe, admin_event_path(@event), class: "crayons-btn crayons-btn--secondary" %>
-      <% if @showcase_page.nil? %>
-        <%= link_to t("views.admin.event_pages.new_showcase"), new_admin_event_page_path(@event, kind: "showcase"), class: "crayons-btn crayons-btn--secondary" %>
+      <% if can_mutate_pages %>
+        <% if @showcase_page.nil? %>
+          <%= link_to t("views.admin.event_pages.new_showcase"), new_admin_event_page_path(@event, kind: "showcase"), class: "crayons-btn crayons-btn--secondary" %>
+        <% end %>
+        <%= link_to t("views.admin.event_pages.new_page"), new_admin_event_page_path(@event), class: "crayons-btn" %>
       <% end %>
-      <%= link_to t("views.admin.event_pages.new_page"), new_admin_event_page_path(@event), class: "crayons-btn" %>
     </div>
   </div>
 
@@ -51,7 +57,7 @@
               <div class="flex items-center gap-2 shrink-0 flex-wrap">
                 <% if is_showcase %>
                   <span class="color-base-60 fs-s self-center mr-2"><%= t("views.organization_settings.pages.pinned_first") %></span>
-                <% else %>
+                <% elsif can_mutate_pages %>
                   <div class="flex gap-1" role="group" aria-label="<%= t("views.organization_settings.pages.reorder", title: page.title) %>">
                     <%= button_to "↑",
                                   reorder_admin_event_page_path(@event, page),
@@ -73,8 +79,10 @@
                                   aria: { label: t("views.organization_settings.pages.move_down_title", title: page.title) } %>
                   </div>
                 <% end %>
-                <%= link_to t("views.organization_settings.pages.edit"), edit_admin_event_page_path(@event, page), class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
-                <%= button_to t("views.organization_settings.lead_forms.delete"), admin_event_page_path(@event, page), method: :delete, data: { confirm: t("views.organization_settings.pages.confirm_delete") }, class: "crayons-btn crayons-btn--danger crayons-btn--xs" %>
+                <% if can_mutate_pages %>
+                  <%= link_to t("views.organization_settings.pages.edit"), edit_admin_event_page_path(@event, page), class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
+                  <%= button_to t("views.organization_settings.lead_forms.delete"), admin_event_page_path(@event, page), method: :delete, data: { confirm: t("views.organization_settings.pages.confirm_delete") }, class: "crayons-btn crayons-btn--danger crayons-btn--xs" %>
+                <% end %>
               </div>
             </div>
           <% end %>
@@ -83,10 +91,12 @@
     <% else %>
       <div class="crayons-card p-8 text-center color-base-60">
         <p><%= t("views.admin.event_pages.no_pages") %></p>
-        <div class="flex justify-center gap-2 mt-4 flex-wrap">
-          <%= link_to t("views.admin.event_pages.new_showcase"), new_admin_event_page_path(@event, kind: "showcase"), class: "crayons-btn crayons-btn--secondary" %>
-          <%= link_to t("views.admin.event_pages.new_page"), new_admin_event_page_path(@event), class: "crayons-btn" %>
-        </div>
+        <% if can_mutate_pages %>
+          <div class="flex justify-center gap-2 mt-4 flex-wrap">
+            <%= link_to t("views.admin.event_pages.new_showcase"), new_admin_event_page_path(@event, kind: "showcase"), class: "crayons-btn crayons-btn--secondary" %>
+            <%= link_to t("views.admin.event_pages.new_page"), new_admin_event_page_path(@event), class: "crayons-btn" %>
+          </div>
+        <% end %>
       </div>
     <% end %>
   </section>
@@ -99,7 +109,14 @@
           <h2><%= t("views.organization_settings.pages.embed_section_heading") %></h2>
           <p class="color-base-60 fs-s mt-1 mb-0"><%= t("views.admin.event_pages.embed_section_description") %></p>
         </div>
-        <%= link_to t("views.organization_settings.pages.new_embed_page"), new_admin_event_page_path(@event, kind: "embed"), class: "crayons-btn crayons-btn--secondary shrink-0" %>
+        <% if can_manage_embed_pages %>
+          <div class="flex gap-2 flex-wrap">
+            <% if @embed_pages.any? %>
+              <%= link_to t("views.embed_editor.open"), edit_admin_event_page_path(@event, @embed_pages.first), data: { no_instant: true }, class: "crayons-btn" %>
+            <% end %>
+            <%= link_to t("views.organization_settings.pages.new_embed_page"), new_admin_event_page_path(@event, kind: "embed"), data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary shrink-0" %>
+          </div>
+        <% end %>
       </div>
 
       <% if @embed_pages.any? %>
@@ -128,10 +145,12 @@
                   </button>
                 </div>
               </div>
-              <div class="flex gap-2 shrink-0">
-                <%= link_to t("views.organization_settings.pages.edit"), edit_admin_event_page_path(@event, embed_page), class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
-                <%= button_to t("views.organization_settings.lead_forms.delete"), admin_event_page_path(@event, embed_page), method: :delete, data: { confirm: t("views.organization_settings.pages.confirm_delete") }, class: "crayons-btn crayons-btn--danger crayons-btn--xs" %>
-              </div>
+              <% if can_manage_embed_pages %>
+                <div class="flex gap-2 shrink-0">
+                  <%= link_to t("views.organization_settings.pages.edit"), edit_admin_event_page_path(@event, embed_page), data: { no_instant: true }, class: "crayons-btn crayons-btn--secondary crayons-btn--xs" %>
+                  <%= button_to t("views.organization_settings.lead_forms.delete"), admin_event_page_path(@event, embed_page), method: :delete, data: { confirm: t("views.organization_settings.pages.confirm_delete") }, class: "crayons-btn crayons-btn--danger crayons-btn--xs" %>
+                </div>
+              <% end %>
             </div>
           <% end %>
         </div>

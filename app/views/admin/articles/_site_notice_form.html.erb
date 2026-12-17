@@ -1,0 +1,123 @@
+<section id="site-notice-admin" class="crayons-card p-6 flex flex-col gap-6 mt-4" aria-labelledby="site-notice-admin-heading">
+  <div>
+    <h2 id="site-notice-admin-heading" class="crayons-subtitle-2"><%= t("views.admin.site_notice_admin.title") %></h2>
+    <p class="color-secondary mt-1"><%= t("views.admin.site_notice_admin.description") %></p>
+  </div>
+
+  <% if notices.any? %>
+    <div class="flex flex-col gap-4">
+      <% notices.each do |notice| %>
+        <% notice_path = site_notice_admin_article_path(article.id, notice.id) %>
+        <% prefix = "site-notice-#{notice.id}" %>
+        <div id="<%= prefix %>" class="border-1 border-solid border-base-20 radius-default p-4 flex flex-col gap-4">
+          <% display_placement = notice.placement_in_database || notice.placement %>
+          <div class="fs-s color-secondary">
+            <%= t("views.admin.site_notice_admin.created_at", date: l(notice.created_at, format: :short_with_year)) %>
+            <% if ArticleNotice::ALLOWED_PLACEMENTS.include?(display_placement) %>
+              · <%= t("views.admin.site_notice_admin.placements.#{display_placement}") %>
+            <% end %>
+          </div>
+
+          <% if can_manage %>
+            <%= form_with model: notice, url: notice_path, method: :patch, local: true,
+                          class: "flex flex-col gap-4", html: { aria: { label: t("views.admin.site_notice_admin.edit_heading") } } do |form| %>
+              <% if notice.errors.any? %>
+                <p class="crayons-notice crayons-notice--danger" tabindex="-1" autofocus>
+                  <%= t("views.admin.site_notice_admin.save_error") %>
+                </p>
+              <% end %>
+
+              <div class="crayons-field">
+                <%= form.label :body_markdown, t("views.admin.site_notice_admin.message"), for: "#{prefix}-body-markdown", class: "crayons-field__label" %>
+                <%= form.text_area :body_markdown, id: "#{prefix}-body-markdown", class: "crayons-textfield", rows: 3, required: true, maxlength: ArticleNotice::MAX_BODY_MARKDOWN_LENGTH,
+                                                   aria: { describedby: "#{prefix}-body-markdown-description", invalid: (true if notice.errors[:body_markdown].any?) } %>
+                <div id="<%= prefix %>-body-markdown-description">
+                  <p class="crayons-field__description"><%= t("views.admin.site_notice_admin.message_help") %></p>
+                  <% if notice.errors[:body_markdown].any? %>
+                    <p class="color-accent-danger"><%= notice.errors[:body_markdown].to_sentence %></p>
+                  <% end %>
+                </div>
+              </div>
+
+              <fieldset class="crayons-field">
+                <legend class="crayons-field__label pl-0"><%= t("views.admin.site_notice_admin.placement") %></legend>
+                <% placement_error = notice.errors[:placement].any? %>
+                <% ArticleNotice::ALLOWED_PLACEMENTS.each do |placement| %>
+                  <% field_id = "#{prefix}-placement-#{placement}" %>
+                  <div class="crayons-field crayons-field--checkbox">
+                    <%= form.radio_button :placement, placement, id: field_id, class: "crayons-radio", required: true,
+                                                                 aria: (placement_error ? { describedby: "#{prefix}-placement-error", invalid: true } : {}) %>
+                    <%= form.label :placement, t("views.admin.site_notice_admin.placements.#{placement}"), for: field_id, class: "crayons-field__label" %>
+                  </div>
+                <% end %>
+                <% if placement_error %>
+                  <p id="<%= prefix %>-placement-error" class="color-accent-danger"><%= notice.errors[:placement].to_sentence %></p>
+                <% end %>
+              </fieldset>
+
+              <div>
+                <button type="submit" class="c-btn c-btn--primary"><%= t("views.admin.site_notice_admin.save") %></button>
+              </div>
+            <% end %>
+          <% else %>
+            <div class="article-notice__body text-styles fs-base">
+              <%= notice.processed_html.html_safe %>
+            </div>
+          <% end %>
+
+          <% remove_label = t("views.admin.site_notice_admin.remove") %>
+          <%= button_to remove_label, notice_path, method: :delete, class: "c-btn c-btn--danger",
+                                                   data: { confirm: t("views.admin.site_notice_admin.remove_confirm") }, form: { aria: { label: remove_label } } %>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+
+  <% if can_manage && new_notice %>
+    <% create_path = site_notices_admin_article_path(article.id) %>
+    <% new_prefix = "site-notice-new" %>
+    <div id="site-notice-new-container" class="border-1 border-solid border-base-20 radius-default p-4 flex flex-col gap-4">
+      <h3 id="site-notice-new-heading" class="crayons-subtitle-3"><%= t("views.admin.site_notice_admin.add_heading") %></h3>
+      <%= form_with model: new_notice, url: create_path, method: :post, local: true,
+                    class: "flex flex-col gap-4", html: { aria: { labelledby: "site-notice-new-heading" } } do |form| %>
+        <% if new_notice.errors.any? %>
+          <p class="crayons-notice crayons-notice--danger" tabindex="-1" autofocus>
+            <%= t("views.admin.site_notice_admin.save_error") %>
+          </p>
+        <% end %>
+
+        <div class="crayons-field">
+          <%= form.label :body_markdown, t("views.admin.site_notice_admin.message"), for: "#{new_prefix}-body-markdown", class: "crayons-field__label" %>
+          <%= form.text_area :body_markdown, id: "#{new_prefix}-body-markdown", class: "crayons-textfield", rows: 3, required: true, maxlength: ArticleNotice::MAX_BODY_MARKDOWN_LENGTH,
+                                             aria: { describedby: "#{new_prefix}-body-markdown-description", invalid: (true if new_notice.errors[:body_markdown].any?) } %>
+          <div id="<%= new_prefix %>-body-markdown-description">
+            <p class="crayons-field__description"><%= t("views.admin.site_notice_admin.message_help") %></p>
+            <% if new_notice.errors[:body_markdown].any? %>
+              <p class="color-accent-danger"><%= new_notice.errors[:body_markdown].to_sentence %></p>
+            <% end %>
+          </div>
+        </div>
+
+        <fieldset class="crayons-field">
+          <legend class="crayons-field__label pl-0"><%= t("views.admin.site_notice_admin.placement") %></legend>
+          <% placement_error = new_notice.errors[:placement].any? %>
+          <% ArticleNotice::ALLOWED_PLACEMENTS.each do |placement| %>
+            <% field_id = "#{new_prefix}-placement-#{placement}" %>
+            <div class="crayons-field crayons-field--checkbox">
+              <%= form.radio_button :placement, placement, id: field_id, class: "crayons-radio", required: true,
+                                                           aria: (placement_error ? { describedby: "#{new_prefix}-placement-error", invalid: true } : {}) %>
+              <%= form.label :placement, t("views.admin.site_notice_admin.placements.#{placement}"), for: field_id, class: "crayons-field__label" %>
+            </div>
+          <% end %>
+          <% if placement_error %>
+            <p id="<%= new_prefix %>-placement-error" class="color-accent-danger"><%= new_notice.errors[:placement].to_sentence %></p>
+          <% end %>
+        </fieldset>
+
+        <div>
+          <button type="submit" class="c-btn c-btn--primary"><%= t("views.admin.site_notice_admin.add") %></button>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+</section>

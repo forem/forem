@@ -3,6 +3,8 @@ module SegmentedUsers
   # Handles usernames (with or without @), emails, and user IDs.
   # Also supports populating users from an active UserQuery.
   class UserIdentifierParser
+    VALID_USER_ID_RANGE = (1...(2**63))
+
     Result = Struct.new(
       :valid_users,
       :unresolved_identifiers,
@@ -24,13 +26,20 @@ module SegmentedUsers
       end
     end
 
-    def self.call(raw_input: nil, user_query: nil)
-      new(raw_input: raw_input, user_query: user_query).call
+    def self.call(raw_input: nil, user_query: nil, allow_email: true, registered_only: false)
+      new(
+        raw_input: raw_input,
+        user_query: user_query,
+        allow_email: allow_email,
+        registered_only: registered_only,
+      ).call
     end
 
-    def initialize(raw_input: nil, user_query: nil)
+    def initialize(raw_input: nil, user_query: nil, allow_email: true, registered_only: false)
       @raw_input = raw_input
       @user_query = user_query
+      @allow_email = allow_email
+      @registered_only = registered_only
     end
 
     def call
@@ -68,7 +77,11 @@ module SegmentedUsers
 
     private
 
-    attr_reader :raw_input, :user_query
+    attr_reader :raw_input, :user_query, :allow_email, :registered_only
+
+    def user_scope
+      registered_only ? User.registered : User
+    end
 
     def tokenize_input(input)
       if input.is_a?(Array)
@@ -104,9 +117,10 @@ module SegmentedUsers
       categorized = { ids: [], emails: [], usernames: [] }
       tokens.each do |token|
         if token.match?(/\A\d+\z/)
-          categorized[:ids] << token.to_i
+          id = token.to_i
+          categorized[:ids] << id if VALID_USER_ID_RANGE.cover?(id)
         elsif token.include?("@") && token.include?(".")
-          categorized[:emails] << token.downcase
+          categorized[:emails] << token.downcase if allow_email
         else
           clean_username = token.sub(/\A@+/, "").downcase
           categorized[:usernames] << clean_username if clean_username.present?
@@ -117,25 +131,26 @@ module SegmentedUsers
 
     def build_user_lookup(categorized)
       {
-        ids: categorized[:ids].any? ? User.where(id: categorized[:ids]).index_by(&:id) : {},
-        emails: categorized[:emails].any? ? query_users_by_email(categorized[:emails]) : {},
+        ids: categorized[:ids].any? ? user_scope.where(id: categorized[:ids]).index_by(&:id) : {},
+        emails: allow_email && categorized[:emails].any? ? query_users_by_email(categorized[:emails]) : {},
         usernames: categorized[:usernames].any? ? query_users_by_username(categorized[:usernames]) : {}
       }
     end
 
     def query_users_by_email(emails)
-      User.where("LOWER(email) IN (?)", emails).index_by { |u| u.email.to_s.downcase }
+      user_scope.where("LOWER(email) IN (?)", emails).index_by { |u| u.email.to_s.downcase }
     end
 
     def query_users_by_username(usernames)
-      User.where("LOWER(username) IN (?)", usernames).index_by { |u| u.username.to_s.downcase }
+      user_scope.where(username: usernames).index_by { |u| u.username.to_s.downcase }
     end
 
     def match_token_user(token, lookup)
       if token.match?(/\A\d+\z/)
-        lookup[:ids][token.to_i]
+        id = token.to_i
+        lookup[:ids][id] if VALID_USER_ID_RANGE.cover?(id)
       elsif token.include?("@") && token.include?(".")
-        lookup[:emails][token.downcase]
+        lookup[:emails][token.downcase] if allow_email
       else
         lookup[:usernames][token.sub(/\A@+/, "").downcase]
       end

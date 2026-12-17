@@ -44,6 +44,13 @@ module Authentication
       Authentication::Providers.const_defined?(provider_name.to_s.camelize)
     end
 
+    def self.official_name(provider_name)
+      return "" if provider_name.blank?
+      return provider_name.to_s.titleize unless available.include?(provider_name.to_sym)
+
+      const_get(provider_name.to_s.camelize, false).official_name
+    end
+
     # Returns enabled providers
     # TODO: [@forem/oss] ideally this should be "available - disabled"
     # we can get there once we have feature flags

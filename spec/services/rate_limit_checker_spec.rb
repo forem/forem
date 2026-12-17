@@ -305,6 +305,25 @@ RSpec.describe RateLimitChecker, type: :service do
         .to raise_error(described_class::LimitReached)
     end
 
+    it "still blocks every attempt when the limit is 0 and cache increment returns nil" do
+      allow(Settings::RateLimit).to receive(:api_feedback_message_resolution).and_return(0)
+      allow(cache).to receive(:increment).and_return(nil)
+
+      expect { rate_limit_checker.consume!(:api_feedback_message_resolution) }
+        .to raise_error(described_class::LimitReached)
+    end
+
+    it "tracks api_user_spam_marking against its configured limit and window" do
+      allow(Settings::RateLimit).to receive_messages(api_user_spam_marking: 1,
+                                                     api_user_spam_marking_window_seconds: 1800)
+      rate_limit_checker.consume!(:api_user_spam_marking)
+
+      expect { rate_limit_checker.consume!(:api_user_spam_marking) }
+        .to raise_error(described_class::LimitReached) do |error|
+          expect(error.retry_after).to eq(1800)
+        end
+    end
+
     it "uses the configured window for the cache expiry and retry_after" do
       allow(Settings::RateLimit).to receive_messages(api_ai_image_generation: 0,
                                                      api_ai_image_generation_window_seconds: 7200)

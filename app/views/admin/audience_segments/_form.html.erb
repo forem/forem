@@ -16,7 +16,10 @@
     <p class="crayons-field__description">A unique and descriptive name for this custom segment.</p>
   </div>
 
-  <% unless audience_segment.persisted? %>
+  <% if audience_segment.new_record? && audience_segment.draft? %>
+    <%= hidden_field_tag :create_draft, "1" %>
+    <p class="crayons-notice crayons-notice--info mt-4"><%= t("views.admin.audience_segments.initial_members") %></p>
+  <% elsif audience_segment.new_record? %>
     <div class="crayons-card crayons-card--secondary p-4 mt-6">
       <h3 class="crayons-subtitle-2 mb-3">Add Initial Members (Optional)</h3>
       <p class="text-sm text-gray-600 mb-4">
@@ -24,10 +27,17 @@
       </p>
 
       <div class="crayons-field mb-4">
-        <%= label_tag :user_identifiers, "Usernames, Emails, or User IDs:", class: "crayons-field__label" %>
-        <%= text_area_tag :user_identifiers, params[:user_identifiers], rows: 5, class: "crayons-textfield font-mono", placeholder: "@alice, bob, charlie@example.com, 1024" %>
+        <%= label_tag :user_identifiers,
+                      can_view_member_emails? ? "Usernames, Emails, or User IDs:" : "Usernames or User IDs:",
+                      class: "crayons-field__label" %>
+        <%= text_area_tag :user_identifiers, params[:user_identifiers], rows: 5, class: "crayons-textfield font-mono",
+                          placeholder: can_view_member_emails? ? "@alice, bob, charlie@example.com, 1024" : "@alice, bob, 1024" %>
         <p class="crayons-field__description">
-          Separate multiple entries with commas, newlines, or spaces. Leading <code>@</code> is automatically handled. Unrecognized usernames or emails will be reported back so you can fix typos.
+          <% if can_view_member_emails? %>
+            Separate multiple entries with commas, newlines, or spaces. Leading <code>@</code> is automatically handled. Unrecognized usernames or emails will be reported back so you can fix typos.
+          <% else %>
+            Separate multiple entries with commas, newlines, or spaces. Leading <code>@</code> is automatically handled. Unrecognized usernames or IDs will be reported back so you can fix typos.
+          <% end %>
         </p>
       </div>
 
@@ -42,7 +52,8 @@
   <% end %>
 
   <div class="flex items-center gap-3 mt-6">
-    <%= f.submit audience_segment.persisted? ? "Update Segment" : "Create Segment", class: "crayons-btn crayons-btn--primary" %>
+    <% create_label = audience_segment.draft? ? t("views.admin.audience_segments.create_draft") : "Create Segment" %>
+    <%= f.submit audience_segment.persisted? ? "Update Segment" : create_label, class: "crayons-btn crayons-btn--primary" %>
     <%= link_to "Cancel", admin_audience_segments_path, class: "crayons-btn crayons-btn--ghost" %>
   </div>
 <% end %>

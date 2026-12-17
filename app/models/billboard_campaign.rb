@@ -19,6 +19,7 @@ class BillboardCampaign < ApplicationRecord
   before_save :reset_delivery_throttle_rate, if: :should_reset_delivery_throttle_rate?
   after_commit :clear_throttle_cache_if_disabled, on: %i[update destroy]
   after_commit :enforce_delivery_limits_on_update, on: :update
+  after_commit :bust_active_placement_areas_cache, on: %i[update destroy]
 
   def expired?(now: Time.current)
     expires_at.present? && expires_at <= now
@@ -86,5 +87,9 @@ class BillboardCampaign < ApplicationRecord
       saved_change_to_max_clicks_count?
 
     enforce_delivery_limits!
+  end
+
+  def bust_active_placement_areas_cache
+    Billboard.bust_active_placement_areas_cache
   end
 end

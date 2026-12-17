@@ -75,6 +75,17 @@ class ArticlePolicy < ApplicationPolicy
     update? && record.published? && !record.scheduled?
   end
 
+  def manage_site_notice?
+    user.present? && user.any_admin? && !user.spam_or_suspended? &&
+      record.published? && record.published_at? && !record.scheduled?
+  end
+
+  def manage_organization_notice?
+    return false unless record.organization_id? && record.published? && record.published_at? && !record.scheduled?
+
+    user.present? && !user.spam_or_suspended? && user_org_admin?
+  end
+
   def stats?
     require_user!
     user_author? || user_super_admin? || user_org_admin?

@@ -2,6 +2,20 @@ pt:
   views:
     admin:
       billboards:
+        audience:
+          label: "Usuários no segmento:"
+          all: "Sem filtro de público"
+          explanation: "Um público selecionado limita a exibição aos membros que fizeram login, mesmo com a opção «Todos os usuários». Ele não inclui usuários desconectados."
+          option:
+            one: "%{name} (%{size} membro)"
+            other: "%{name} (%{size} membros)"
+          automatic: "Segmentos automáticos"
+          approved: "Públicos manuais aprovados"
+          filter: "Busque outros públicos aprovados pelo início do nome"
+          search: "Buscar"
+          results: "Escolha um público na lista acima ou refine sua busca."
+          empty: "Nenhum público aprovado corresponde à busca."
+          error: "Não foi possível buscar os públicos. Tente novamente."
         title: Anúncios
         subtitle: Gerencie anúncios, segmentação, limites de veiculação e desempenho em tempo real.
         new: Novo anúncio

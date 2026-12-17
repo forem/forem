@@ -133,6 +133,8 @@ function submitAsModerator(responseTemplateId, form) {
         alert(
           `There was a problem submitting this comment: ${response.status}`,
         );
+      } else if (response.error) {
+        alert(`There was a problem submitting this comment: ${response.error}`);
       }
     });
 }

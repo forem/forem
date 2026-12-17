@@ -1,4 +1,5 @@
 require "rails_helper"
+require "requests/shared_examples/featured_api_article"
 
 RSpec.describe "Api::V0::Articles" do
   let(:default_user) { create(:user) }
@@ -55,7 +56,7 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles" do
-    before { article }
+    include_context "with a featured API article"
 
     it "returns CORS headers" do
       origin = "http://example.com"
@@ -548,6 +549,34 @@ RSpec.describe "Api::V0::Articles" do
           expect(response.body).to eq(native_body)
           expect(response.headers["surrogate-key"].split.to_set).to eq(native_keys)
           expect(response.headers["Warning"]).to eq(native_warning)
+        end
+      end
+
+      it "refetches by primary key in order instead of re-running the filtered query on native fallback",
+         :aggregate_failures do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          low_score = create(:article, tags: "fallbacktag", published: true, hotness_score: 10)
+          high_score = create(:article, tags: "fallbacktag", published: true, hotness_score: 90)
+          allow(ForemNative).to receive(:serialize_api_articles_json).and_return(nil)
+
+          queries = []
+          callback = lambda do |_name, _start, _finish, _id, payload|
+            next if payload[:name] == "SCHEMA"
+
+            queries << payload[:sql]
+          end
+
+          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+            get api_articles_path, params: { tag: "fallbacktag" }
+          end
+
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body.pluck("id")).to eq([high_score.id, low_score.id])
+          expect(queries.count { |sql| sql.match?(/tags_array @>|cached_tag_list ~/) }).to eq(1)
+          expect(queries.any? { |sql| sql.include?('"articles"."id" IN') }).to be(true)
         end
       end
 
@@ -1605,7 +1634,7 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/search" do
-    before { article }
+    include_context "with a featured API article"
 
     it "returns CORS headers" do
       origin = "http://example.com"

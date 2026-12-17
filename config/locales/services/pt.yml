@@ -75,8 +75,8 @@ pt:
       manage_activity_and_roles:
         need_super: Você precisa de status de super admin para realizar esta ação
       merge_user:
-        duplicate: O usuário tem métodos de autenticação duplicados nas duas contas. Por favor, verifique novamente e exclua a identidade que o usuário não está mais usando. Geralmente é a conta social já excluída, ou o método de autenticação vinculado ao usuário a ser excluído.
-        multiple: O usuário sendo excluído já tem dois ou mais métodos de autenticação. Tem certeza de que este é o usuário correto a ser excluído? Se sim, um super admin precisará fazer isso do console para ser seguro.
+        duplicate: O usuário tem métodos de autenticação duplicados nas duas contas (%{providers}). Por favor, verifique novamente e exclua a identidade que o usuário não está mais usando. Geralmente é a conta social já excluída, ou o método de autenticação vinculado ao usuário a ser excluído.
+        multiple: O usuário sendo excluído já tem dois ou mais métodos de autenticação (%{providers}). Tem certeza de que este é o usuário correto a ser excluído? Se sim, remova primeiro as identidades não utilizadas ou duplicadas na aba Identidades de Autenticação do usuário, ou peça a um super admin para fazer isso do console para ser seguro.
         same_user: Você não pode mesclar os mesmos dois IDs de usuário
     notifications:
       new_comment:

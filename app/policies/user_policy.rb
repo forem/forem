@@ -70,6 +70,8 @@ class UserPolicy < ApplicationPolicy
     edit? && !user.spam_or_suspended?
   end
 
+  alias cancel_email_change? update?
+
   alias destroy? edit?
 
   alias confirm_destroy? edit?
@@ -80,6 +82,10 @@ class UserPolicy < ApplicationPolicy
 
   def admin_update_profile_image?
     user_super_admin?
+  end
+
+  def admin_remove_profile_image?
+    user_any_admin?
   end
 
   def admin_delete?

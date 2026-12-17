@@ -225,6 +225,7 @@ class SearchController < ApplicationController
     Search::Article.search_documents(
       term: feed_params[:search_fields],
       user_id: feed_params[:user_id],
+      tagged: feed_params[:tag_names].present?,
       sort_by: feed_params[:sort_by],
       sort_direction: feed_params[:sort_direction],
       page: feed_params[:page],

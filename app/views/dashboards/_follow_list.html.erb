@@ -1,0 +1,13 @@
+<% tags = %w[following_tags hidden_tags].include?(action_name) %>
+<div id="following-wrapper" class="dashboard-grid <%= "dashboard-grid--tags" if tags %>" data-section="<%= action_name %>"
+     data-update-error="<%= t("views.dashboard.tag_actions.error") %>">
+  <%= render partial: (tags ? "tag" : "profile"), collection: @follows, as: :follow %>
+</div>
+<% if @next_offset %>
+  <div class="dashboard-more" data-dashboard-more>
+    <span role="status" hidden><%= t("views.dashboard.load_more_error") %></span>
+    <%= link_to t("views.dashboard.load_more"),
+                url_for(request.path_parameters.merge(offset: @next_offset, per_page: @per_page, username: (@user.username if @user != current_user), only_path: true)),
+                data: { no_instant: true, loading: t("core.loading") }, class: "crayons-btn crayons-btn--secondary" %>
+  </div>
+<% end %>

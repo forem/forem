@@ -332,8 +332,147 @@ RSpec.describe Moderator::MergeUser, type: :service do
       end
     end
 
+    describe "handling identities across platform-managed (MLH) and user-managed providers" do
+      before do
+        omniauth_mock_providers_payload
+      end
+
+      it "ignores backfilled MLH identities in the multi-identity guard, keeps keep_user's MLH link, " \
+         "and transfers non-overlapping social identities",
+         :aggregate_failures do
+        keep_mlh = create(:identity, user: keep_user, provider: "mlh", uid: "mlh-keep-uid")
+        keep_twitter = create(:identity, user: keep_user, provider: "twitter", uid: "tw-keep")
+        delete_mlh = create(:identity, user: delete_user, provider: "mlh", uid: "mlh-delete-uid")
+        delete_github = create(:identity, user: delete_user, provider: "github", uid: "gh-delete")
+        keep_user.update_column(:github_username, "")
+        delete_user.update_column(:github_username, "delete-gh-handle")
+
+        described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
+
+        expect(Identity.exists?(delete_mlh.id)).to be(false)
+        expect(keep_mlh.reload.user_id).to eq(keep_user.id)
+        expect(keep_twitter.reload.user_id).to eq(keep_user.id)
+        expect(delete_github.reload.user_id).to eq(keep_user.id)
+        expect(keep_user.identities.pluck(:provider, :uid)).to contain_exactly(
+          %w[mlh mlh-keep-uid],
+          %w[twitter tw-keep],
+          %w[github gh-delete],
+        )
+        expect(delete_user.identities.reload).to be_empty
+        expect(keep_user.reload.github_username).to eq("delete-gh-handle")
+      end
+
+      it "merges cleanly when both accounts only have MLH identities", :aggregate_failures do
+        keep_mlh = create(:identity, user: keep_user, provider: "mlh", uid: "mlh-keep-only")
+        delete_mlh = create(:identity, user: delete_user, provider: "mlh", uid: "mlh-delete-only")
+
+        described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
+
+        expect(Identity.exists?(delete_mlh.id)).to be(false)
+        expect(keep_mlh.reload.user_id).to eq(keep_user.id)
+        expect(keep_user.identities.pluck(:provider, :uid)).to eq([%w[mlh mlh-keep-only]])
+        expect(delete_user.identities.reload).to be_empty
+      end
+
+      it "transfers delete_user's MLH and social identities when keep_user has no MLH identity",
+         :aggregate_failures do
+        delete_mlh = create(:identity, user: delete_user, provider: "mlh", uid: "mlh-transfer-uid")
+        delete_github = create(:identity, user: delete_user, provider: "github", uid: "gh-transfer")
+
+        described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
+
+        expect(delete_mlh.reload.user_id).to eq(keep_user.id)
+        expect(delete_github.reload.user_id).to eq(keep_user.id)
+        expect(keep_user.identities.pluck(:provider, :uid)).to contain_exactly(
+          %w[mlh mlh-transfer-uid],
+          %w[github gh-transfer],
+        )
+      end
+
+      it "raises a duplicate-provider error naming only conflicting user-managed providers (not MLH)",
+         :aggregate_failures do
+        keep_mlh = create(:identity, user: keep_user, provider: "mlh", uid: "mlh-dup-keep")
+        create(:identity, user: keep_user, provider: "google_oauth2", uid: "google-keep")
+        delete_mlh = create(:identity, user: delete_user, provider: "mlh", uid: "mlh-dup-delete")
+        delete_google = create(:identity, user: delete_user, provider: "google_oauth2", uid: "google-delete")
+
+        error = begin
+          described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
+          nil
+        rescue StandardError => e
+          e
+        end
+
+        expect(error).to be_a(StandardError)
+        expect(error.message).to include("duplicate authentication methods")
+        expect(error.message).to include("(Google)")
+        expect(error.message).not_to include("MLH")
+        expect(keep_mlh.reload.user_id).to eq(keep_user.id)
+        expect(delete_mlh.reload.user_id).to eq(delete_user.id)
+        expect(delete_google.reload.user_id).to eq(delete_user.id)
+      end
+
+      it "still rejects delete_user with two or more user-managed identities and names them",
+         :aggregate_failures do
+        create(:identity, user: keep_user, provider: "mlh", uid: "mlh-multi-keep")
+        delete_mlh = create(:identity, user: delete_user, provider: "mlh", uid: "mlh-multi-delete")
+        create(:identity, user: delete_user, provider: "google_oauth2", uid: "google-multi")
+        create(:identity, user: delete_user, provider: "twitter", uid: "twitter-multi")
+
+        error = begin
+          described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
+          nil
+        rescue StandardError => e
+          e
+        end
+
+        expect(error).to be_a(StandardError)
+        expect(error.message).to include("two or more authentication methods")
+        expect(error.message).to include("(Google, Twitter (X))")
+        expect(error.message).not_to include("MLH")
+        expect(delete_mlh.reload.user_id).to eq(delete_user.id)
+      end
+
+      it "supports allow_multiple_identities for console merges while still blocking duplicate social providers",
+         :aggregate_failures do
+        create(:identity, user: keep_user, provider: "mlh", uid: "mlh-override-keep")
+        keep_google = create(:identity, user: keep_user, provider: "google_oauth2", uid: "google-override-keep")
+        delete_mlh = create(:identity, user: delete_user, provider: "mlh", uid: "mlh-override-delete")
+        delete_github = create(:identity, user: delete_user, provider: "github", uid: "gh-override")
+        delete_twitter = create(:identity, user: delete_user, provider: "twitter", uid: "tw-override")
+
+        # Duplicate social provider is still rejected even when allow_multiple_identities is true
+        keep_github = create(:identity, user: keep_user, provider: "github", uid: "gh-override-keep")
+        expect do
+          described_class.call(
+            admin: admin,
+            keep_user: keep_user,
+            delete_user_id: delete_user.id,
+            allow_multiple_identities: true,
+          )
+        end.to raise_error(StandardError, /duplicate authentication methods.*\(GitHub\)/)
+
+        keep_github.destroy!
+
+        described_class.call(
+          admin: admin,
+          keep_user: keep_user,
+          delete_user_id: delete_user.id,
+          allow_multiple_identities: true,
+        )
+
+        expect(Identity.exists?(delete_mlh.id)).to be(false)
+        expect(keep_google.reload.user_id).to eq(keep_user.id)
+        expect(delete_github.reload.user_id).to eq(keep_user.id)
+        expect(delete_twitter.reload.user_id).to eq(keep_user.id)
+        expect(keep_user.identities.pluck(:provider)).to contain_exactly("mlh", "google_oauth2", "github", "twitter")
+      end
+    end
+
     it "rolls back all changes if an error occurs mid-merge", :aggregate_failures do
-      omniauth_mock_github_payload
+      omniauth_mock_providers_payload
+      create(:identity, user: keep_user, provider: "mlh", uid: "mlh-rollback-keep")
+      delete_mlh = create(:identity, user: delete_user, provider: "mlh", uid: "mlh-rollback-delete")
       identity = create(:identity, user: delete_user, provider: "github")
       delete_user.update!(password: "password-123", password_confirmation: "password-123")
       create(:api_secret, user: delete_user)
@@ -351,6 +490,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
         described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
       end.to raise_error(ActiveRecord::StatementInvalid, "simulated failure")
 
+      expect(delete_mlh.reload.user_id).to eq(delete_user.id)
       expect(identity.reload.user_id).to eq(delete_user.id)
       expect(delete_user.reload).not_to be_access_locked
       expect(delete_user.valid_password?("password-123")).to be(true)
@@ -377,8 +517,11 @@ RSpec.describe Moderator::MergeUser, type: :service do
       # A merge deletes the merged-away row via Users::DeleteWorker, but it is
       # not a GDPR erasure — the person's content now lives on keep_user, and
       # Core must merge rather than erase.
-      it "emits user_merged for the kept user and does not emit user_gdpr_deleted for the merged-away account",
+      it "emits user_merged for the kept user carrying its mlh_user_id and does not emit user_gdpr_deleted",
          :aggregate_failures do
+        omniauth_mock_providers_payload
+        create(:identity, user: keep_user, provider: "mlh", uid: "mlh-core-keep")
+        create(:identity, user: delete_user, provider: "mlh", uid: "mlh-core-delete")
         delete_user.create_profile!
         sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker) do
           described_class.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
@@ -387,7 +530,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
         expect(User.exists?(delete_user_id)).to be(false)
         expect(Trackable::DispatchWorker).to have_received(:perform_async)
           .with(anything, "user_merged", [keep_user.id],
-                hash_including("merged_forem_user_id" => delete_user_id), anything)
+                hash_including("merged_forem_user_id" => delete_user_id, "mlh_user_id" => "mlh-core-keep"), anything)
         expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
           .with(anything, "user_gdpr_deleted", anything, anything, anything)
       end

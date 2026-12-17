@@ -11,44 +11,21 @@ RSpec.describe Search::Username, type: :service do
   end
 
   describe "::search_documents without context" do
-    it "returns data in the expected format" do
+    it "returns the expected fields and matches full and partial usernames and names", :aggregate_failures do
       user = create(:user)
+      results = search(user.username)
 
-      result = described_class.search_documents(user.username)
-
-      expect(result.first.keys).to match_array(
-        %i[id name profile_image_90 username],
-      )
+      expect(results.first.keys).to contain_exactly(:id, :name, :profile_image_90, :username)
+      expect(results.pluck(:username)).to eq([user.username])
+      expect(search(user.username.first(1)).pluck(:username)).to eq([user.username])
+      expect(search(user.name).pluck(:username)).to eq([user.username])
+      expect(search(user.name.first(3)).pluck(:username)).to eq([user.username])
     end
 
     it "does not find a user given the wrong search term" do
       create(:user, username: "joao", name: "joao")
 
       expect(described_class.search_documents("foobar")).to be_empty
-    end
-
-    it "finds a user by their username" do
-      user = create(:user)
-
-      expect(described_class.search_documents(user.username)).to be_present
-    end
-
-    it "finds a user by a partial username" do
-      user = create(:user)
-
-      expect(described_class.search_documents(user.username.first(1))).to be_present
-    end
-
-    it "finds a user by their name" do
-      user = create(:user)
-
-      expect(described_class.search_documents(user.name)).to be_present
-    end
-
-    it "finds a user by a partial name" do
-      user = create(:user)
-
-      expect(described_class.search_documents(user.name.first(3))).to be_present
     end
 
     it "finds a user if their name contains quotes", :aggregate_failures do
@@ -91,7 +68,7 @@ RSpec.describe Search::Username, type: :service do
   end
 
   describe "::search_documents with context" do
-    let(:article) { create(:article, user: author) }
+    let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
     let(:author) { create(:user, name: "Person A", username: "author") }
     let(:commenter) { create(:user, name: "Person B", username: "commentator") }
 
@@ -99,32 +76,19 @@ RSpec.describe Search::Username, type: :service do
       create(:comment, user: commenter, commentable: article)
     end
 
-    it "returns data in the expected format" do
-      result = search("author", context: article)
+    it "returns the expected fields and matches thread participants by username and name", :aggregate_failures do
+      results = search("author", context: article)
 
-      expect(result.first.keys).to match_array(
-        %i[id name profile_image_90 username],
-      )
+      expect(results.first.keys).to contain_exactly(:id, :name, :profile_image_90, :username)
+      expect(results.pluck(:username)).to eq([author.username])
+      expect(search("comment", context: article).pluck(:username)).to eq([commenter.username])
+      expect(search("Person A", context: article).pluck(:username)).to include(author.username)
+      expect(search("Per", context: article).pluck(:username)).to contain_exactly(author.username, commenter.username)
     end
 
-    it "does not find a user given the wrong search term" do
+    it "returns no matches for an unknown term or a lone backslash", :aggregate_failures do
       expect(search("foobar", context: article)).to be_empty
-    end
-
-    it "finds a user by their username" do
-      expect(search("author", context: article)).to be_present
-    end
-
-    it "finds a user by a partial username" do
-      expect(search("comment", context: article)).to be_present
-    end
-
-    it "finds a user by their name" do
-      expect(search("Person A", context: article)).to be_present
-    end
-
-    it "finds a user by a partial name" do
-      expect(search("Per", context: article)).to be_present
+      expect(search("\\", context: article)).to eq([])
     end
 
     it "finds multiple users whose names have common parts", :aggregate_failures do
@@ -147,21 +111,13 @@ RSpec.describe Search::Username, type: :service do
       expect(results.size).to eq(max_results)
     end
 
-    it "sanitizes the input when given slashes" do
-      expect(search("\\", context: article)).to eq([])
-    end
+    it "ranks both thread participants ahead of a higher-scoring unrelated match", :aggregate_failures do
+      unrelated = create(:user, username: "unrelated", name: "Person C", score: 100)
 
-    it "ranks author higher than commenter" do
-      results = search("Per", context: article)
-      expect(results.pluck(:username)).to match_array(%w[author commentator])
-    end
+      usernames = search("Per", context: article).pluck(:username)
 
-    it "ranks unrelated user lower" do
-      create(:user, username: "unrelated", name: "Person C")
-
-      results = search("Per", context: article)
-
-      expect(results.pluck(:username)).to match_array(%w[author commentator unrelated])
+      expect(usernames).to contain_exactly(author.username, commenter.username, unrelated.username)
+      expect(usernames.last).to eq(unrelated.username)
     end
 
     it "does not have authorship ranking for PodcastEpisode (yet)" do
@@ -174,54 +130,22 @@ RSpec.describe Search::Username, type: :service do
   end
 
   describe "::search_documents with multi-tier priority" do
-    let!(:priority_user) { create(:user, username: "priority", name: "Match", score: 10) }
-    let!(:recent_user)   { create(:user, username: "recent", name: "Match", score: 50) }
-    let!(:max_score)     { create(:user, username: "highscore", name: "Match", score: 100) }
-    let!(:min_score)     { create(:user, username: "lowscore", name: "Match", score: 0) }
+    it "orders matches by priority, recency and score while excluding the requester and negative scores",
+       :aggregate_failures do
+      priority = create(:user, username: "priority", name: "Match", score: 10)
+      recent = create(:user, username: "recent", name: "Match", score: 50)
+      high_score = create(:user, username: "highscore", name: "Match", score: 100)
+      create(:user, username: "lowscore", name: "Match", score: 0)
+      options = { priority_user_ids: [priority.id], recent_user_ids: [recent.id] }
 
-    it "ranks users correctly based on strict 3-tier precedence" do
-      results = described_class.search_documents(
-        "Match",
-        priority_user_ids: [priority_user.id],
-        recent_user_ids: [recent_user.id]
-      )
+      expect(search("Match", **options).pluck(:username)).to eq(%w[priority recent highscore lowscore])
 
-      usernames = results.pluck(:username)
+      filtered = search("Match", **options, requesting_user_id: high_score.id)
+      expect(filtered.pluck(:username)).to eq(%w[priority recent lowscore])
 
-      expect(usernames).to match_array(%w[priority recent highscore lowscore])
-      
-      expect(usernames[0]).to eq("priority")
-      expect(usernames[1]).to eq("recent")
-      expect(usernames[2]).to eq("highscore")
-      expect(usernames[3]).to eq("lowscore")
-    end
-
-    it "filters out the requesting user" do
-      # Pass max_score as the requesting user; it should be completely removed from results
-      results = described_class.search_documents(
-        "Match",
-        priority_user_ids: [priority_user.id],
-        recent_user_ids: [recent_user.id],
-        requesting_user_id: max_score.id
-      )
-
-      usernames = results.pluck(:username)
-
-      expect(usernames).to match_array(%w[priority recent lowscore])
-      expect(usernames).not_to include("highscore")
-    end
-
-    it "filters out users with negative scores" do
-      penalized_user = create(:user, username: "penalized", name: "Match", score: -10)
-      
-      results = described_class.search_documents(
-        "Match",
-        priority_user_ids: [priority_user.id, penalized_user.id],
-        recent_user_ids: [recent_user.id]
-      )
-
-      usernames = results.pluck(:username)
-      expect(usernames).not_to include("penalized")
+      penalized = create(:user, username: "penalized", name: "Match", score: -10)
+      results = search("Match", **options, priority_user_ids: [priority.id, penalized.id])
+      expect(results.pluck(:username)).to eq(%w[priority recent highscore lowscore])
     end
   end
 end

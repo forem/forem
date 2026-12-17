@@ -153,6 +153,12 @@ RSpec.describe Middlewares::SetSubforem do
         expect(RequestStore.store[:subforem_id]).to eq(2)
       end
 
+      it "falls back to the request host when passed_domain is not a String" do
+        env = Rack::MockRequest.env_for("https://community.example.com/auth_pass/iframe?passed_domain[]=evil.example")
+        expect { middleware.call(env) }.not_to raise_error
+        expect(RequestStore.store[:subforem_id]).to eq(2)
+      end
+
       it "removes the session cookies on a subdomain of the registrable domain" do
         allow(PublicSuffix).to receive(:parse)
         middleware.call(Rack::MockRequest.env_for("https://community.example.com/articles"))
@@ -195,6 +201,28 @@ RSpec.describe Middlewares::SetSubforem do
 
         expect(headers["Content-Security-Policy"]).to eq(
           "frame-ancestors 'self' https://example.com https://community.example.com",
+        )
+      end
+
+      it "caches the compiled frame-ancestors CSP header and invalidates when domains change", :aggregate_failures do
+        allow(app).to receive(:call) { [200, {}, ["OK"]] }
+
+        _status, first_headers, _body = middleware.call(
+          Rack::MockRequest.env_for("https://example.com/articles"),
+        )
+        _status, second_headers, _body = middleware.call(
+          Rack::MockRequest.env_for("https://example.com/articles"),
+        )
+
+        expect(second_headers["Content-Security-Policy"]).to equal(first_headers["Content-Security-Policy"])
+
+        allow(Subforem).to receive(:cached_all_domains).and_return(["example.com", "new.example.com"])
+        _status, updated_headers, _body = middleware.call(
+          Rack::MockRequest.env_for("https://example.com/articles"),
+        )
+
+        expect(updated_headers["Content-Security-Policy"]).to eq(
+          "frame-ancestors https://example.com https://new.example.com",
         )
       end
 

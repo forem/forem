@@ -224,6 +224,23 @@ RSpec.describe "ArticlesFeed" do
       expect(response.body).to eq(native_body)
     end
 
+    it "reuses native descriptions in the Builder fallback without re-sanitizing or reading the cache" do
+      article.update!(score: 10, processed_html: "<p>Body <em>here</em></p>")
+      get "/feed"
+      native_body = response.body
+
+      allow(ForemNative).to receive(:serialize_rss_feed_xml).and_return(nil)
+      allow(ForemNative).to receive(:sanitize_feed_html).and_call_original
+      allow(Rails.cache).to receive(:fetch_multi).and_call_original
+      get "/feed"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq(native_body)
+      # One native sanitize per feed item (two articles here), not a second pass in the template.
+      expect(ForemNative).to have_received(:sanitize_feed_html).twice
+      expect(Rails.cache).not_to have_received(:fetch_multi)
+    end
+
     it "does not bypass format negotiation for non-RSS requests" do
       allow(ForemNative).to receive(:serialize_rss_feed_xml).and_call_original
 

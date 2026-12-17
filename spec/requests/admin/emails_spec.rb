@@ -78,6 +78,44 @@ RSpec.describe "/admin/emails" do
       expect(option&.text).to include(auto_segment.display_name)
     end
 
+    it "offers reviewed manual audiences but not drafts, including by direct link" do
+      draft = create(:audience_segment, review_state: :draft)
+      approved = create(:audience_segment, review_state: :draft)
+      approved.segmented_users.create!(user: admin_user)
+      approved.approve!(review_token: approved.reload.review_token)
+
+      get new_admin_email_path
+      options = Nokogiri::HTML(response.body).css("#audience_segment_select option").pluck("value")
+      expect(options).to include(approved.id.to_s)
+      expect(options).not_to include(draft.id.to_s)
+
+      get new_admin_email_path(audience_segment_id: draft.id)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).not_to include("audience_segment_select")
+    end
+
+    it "does not open or submit a broadcast form for a deleted audience draft" do
+      deleted_id = create(:audience_segment, review_state: :draft).destroy!.id
+
+      get new_admin_email_path(audience_segment_id: deleted_id)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).not_to include("audience_segment_select")
+
+      expect do
+        post admin_emails_path, params: { email: { subject: "Audience", body: "Body", status: "active",
+                                                   audience_segment_id: deleted_id } }
+      end.not_to change(Email, :count)
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "rejects negative, malformed, and out-of-range audience_segment_id values", :aggregate_failures do
+      ["-1", "invalid", "0", (2**63).to_s].each do |invalid_id|
+        get new_admin_email_path(audience_segment_id: invalid_id)
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).not_to include("audience_segment_select")
+      end
+    end
+
     it "uses cached system segment counts and trimmed event/user_query columns" do
       memory_store = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_store)
@@ -159,6 +197,17 @@ RSpec.describe "/admin/emails" do
     end
 
     context "with invalid parameters" do
+      it "does not create a broadcast when given a draft audience" do
+        draft = create(:audience_segment, review_state: :draft)
+        draft.segmented_users.create!(user: admin_user)
+
+        expect do
+          post admin_emails_path, params: { email: { subject: "Draft", body: "Body", status: "active",
+                                                     audience_segment_id: draft.id } }
+        end.not_to change(Email, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+
       it "does not create a new email and re-renders the new template" do
         invalid_attributes = {
           email: {

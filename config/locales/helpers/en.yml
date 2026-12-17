@@ -576,6 +576,51 @@ en:
         title: API image upload window (seconds)
         description: Length of the window, in seconds, for the API image upload limit
           (e.g. 3600 for one hour).
+      api_spam_report_creation:
+        title: Limit number of spam reports submitted via the API
+        description: How many new spam reports can an API reporter submit within the
+          API spam report window? Duplicate retries do not count toward this limit. Set
+          to 0 to disable new API spam reports.
+      api_spam_report_creation_window:
+        title: API spam report window (seconds)
+        description: Length of the window, in seconds, for the API spam report limit
+          (e.g. 3600 for one hour).
+      api_badge_achievement_creation:
+        title: Limit number of badge awards created via the API
+        description: How many new badge achievements can an API actor award within the
+          API badge award window? Duplicate 409 conflicts do not count toward this limit.
+          Set to 0 to disable API badge awards.
+      api_badge_achievement_creation_window:
+        title: API badge award window (seconds)
+        description: Length of the window, in seconds, for the API badge award limit
+          (e.g. 3600 for one hour).
+      api_feedback_message_resolution:
+        title: Limit number of abuse reports resolved via the API
+        description: How many abuse reports can an API actor resolve within the API
+          abuse report resolution window? Idempotent retries do not count toward this
+          limit. Set to 0 to disable API abuse report resolution.
+      api_feedback_message_resolution_window:
+        title: API abuse report resolution window (seconds)
+        description: Length of the window, in seconds, for the API abuse report resolution
+          limit (e.g. 3600 for one hour).
+      api_flag_appeal_resolution:
+        title: Limit number of flag appeals resolved via the API
+        description: How many flag appeals can an API actor resolve within the API flag
+          appeal resolution window? Idempotent retries do not count toward this limit.
+          Set to 0 to disable API flag appeal resolution.
+      api_flag_appeal_resolution_window:
+        title: API flag appeal resolution window (seconds)
+        description: Length of the window, in seconds, for the API flag appeal resolution
+          limit (e.g. 3600 for one hour).
+      api_user_spam_marking:
+        title: Limit number of users marked as spam via the API
+        description: How many users can an API actor mark as spam within the API user
+          spam marking window? Idempotent retries do not count toward this limit.
+          Set to 0 to disable API user spam marking.
+      api_user_spam_marking_window:
+        title: API user spam marking window (seconds)
+        description: Length of the window, in seconds, for the API user spam marking
+          limit (e.g. 3600 for one hour).
       api_generation:
         title: Limit number of AI images generated via the API
         description: How many AI images can someone generate via the API within the

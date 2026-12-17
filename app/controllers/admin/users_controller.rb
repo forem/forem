@@ -39,6 +39,11 @@ module Admin
     ).freeze
     USERS_PER_PAGE = 50
     ORGANIZATIONS_FILTER_LIMIT = 100
+    EARLIEST_JOIN_DATE_CACHE_KEY = "admin/users/earliest_join_date".freeze
+    EARLIEST_JOIN_DATE_TTL = 1.day
+    FILTER_ORGANIZATIONS_CACHE_KEY_PREFIX = "admin/users/filter_organizations".freeze
+    FILTER_ORGANIZATIONS_TTL = 5.minutes
+    FilterOrganization = Data.define(:id, :name)
     MAX_PAGINATED_USERS = 10_000
     TAB_PER_PAGE = 25
     TAB_RECORDS_LIMIT = 100
@@ -367,7 +372,8 @@ new_email = user_params[:email].to_s.strip.presence
 
     def export_data
       user = User.find(params[:id])
-      send_to_admin = params[:send_to_admin].to_boolean
+      send_to_admin = params[:send_to_admin].to_s.to_boolean
+      include_images = ActiveModel::Type::Boolean.new.cast(params[:include_images]) || false
       if send_to_admin
         email = ::ForemInstance.contact_email
         receiver = "admin"
@@ -375,7 +381,11 @@ new_email = user_params[:email].to_s.strip.presence
         email = user.email
         receiver = "user"
       end
-      ExportContentWorker.perform_async(user.id, email)
+      if include_images
+        ExportContentWorker.perform_async(user.id, email, true)
+      else
+        ExportContentWorker.perform_async(user.id, email)
+      end
       flash[:success] = I18n.t("admin.users_controller.exported", receiver: receiver)
       redirect_to admin_user_path(params[:id])
     end
@@ -439,13 +449,16 @@ new_email = user_params[:email].to_s.strip.presence
     end
 
     def remove_identity
-      identity = Identity.find(user_params[:identity_id])
-      @user = identity.user
+      @user = User.find(params[:id])
+      identity = @user.identities.find(user_params[:identity_id])
 
       begin
-        identity.destroy
+        identity.destroy!
 
-        @user.update("#{identity.provider}_username" => nil)
+        username_field = "#{identity.provider}_username"
+        if @user.respond_to?(:"#{username_field}=") && @user.public_send(username_field).present?
+          @user.update(username_field => nil)
+        end
 
         # GitHub repositories are tied with the existence of the GitHub identity
         # as we use the user's GitHub token to fetch them from the API.
@@ -460,7 +473,7 @@ new_email = user_params[:email].to_s.strip.presence
                           })
         flash[:success] =
           I18n.t("admin.users_controller.identity_removed",
-                 provider: identity.provider.capitalize)
+                 provider: Authentication::Providers.official_name(identity.provider))
       rescue StandardError => e
         flash[:danger] = e.message
       end
@@ -655,10 +668,19 @@ new_email = user_params[:email].to_s.strip.presence
 
     def confirm_pending_email
       @user = User.find(params[:id])
-      old_email = @user.email
-      new_email = @user.unconfirmed_email
+      old_email = nil
+      new_email = nil
+      # Same row lock as cancel, re-read inside it, so a cancel that won the
+      # race cannot have its address applied afterwards.
+      confirmed = @user.with_lock do
+        old_email = @user.email
+        new_email = @user.unconfirmed_email
+        next false if new_email.blank?
 
-      if new_email.present? && @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+        @user.update_columns(email: new_email, unconfirmed_email: nil, confirmed_at: Time.current)
+      end
+
+      if confirmed
         # update_columns bypasses the Trackable after_commit, so tell the
         # DEV -> Core sync about the swapped address explicitly.
         @user.track!("user_updated")
@@ -701,6 +723,50 @@ new_email = user_params[:email].to_s.strip.presence
       end
     end
 
+    def cancel_pending_email
+      @user = User.find(params[:id])
+      cancelled_email = @user.cancel_pending_email_change!
+
+      if cancelled_email
+        Note.create(
+          author_id: current_user.id,
+          noteable_id: @user.id,
+          noteable_type: "User",
+          reason: "pending_email_cancelled",
+          content: "Pending email change to #{cancelled_email} cancelled by #{current_user.username}. " \
+                   "Current email remains #{@user.email}",
+        )
+        Audit::Logger.log(:moderator, current_user, {
+                            "action" => params[:action],
+                            "controller" => params[:controller],
+                            "target_user_id" => @user.id,
+                            "cancelled_email" => cancelled_email
+                          })
+
+        respond_to do |format|
+          message = I18n.t("admin.users_controller.pending_email_cancelled")
+
+          format.html do
+            flash[:success] = message
+            redirect_back(fallback_location: admin_user_path(params[:id]))
+          end
+
+          format.js { render json: { result: message }, content_type: "application/json" }
+        end
+      else
+        message = I18n.t("admin.users_controller.pending_email_cancel_fail")
+
+        respond_to do |format|
+          format.html do
+            flash[:danger] = message
+            redirect_back(fallback_location: admin_user_path(params[:id]))
+          end
+
+          format.js { render json: { error: message }, content_type: "application/json", status: :service_unavailable }
+        end
+      end
+    end
+
     def unlock_access
       @user = User.find(params[:id])
       @user.unlock_access!
@@ -712,13 +778,9 @@ new_email = user_params[:email].to_s.strip.presence
 
     # Prepares bounded user records, pagination counts, and filter organizations for the HTML index.
     def index_for_html
-      base_relation = User.registered
-      if params[:role].present?
-        base_relation = base_relation.where(id: User.with_role(params[:role], :any).select(:id))
-      end
-
       users_scope = Admin::UsersQuery.call(
-        relation: base_relation,
+        relation: User.registered,
+        role: params[:role],
         search: params[:search],
         roles: params[:role].present? ? nil : params[:roles],
         statuses: params[:role].present? ? nil : params[:statuses],
@@ -726,7 +788,7 @@ new_email = user_params[:email].to_s.strip.presence
         joining_end: params[:joining_end],
         date_format: params[:date_format],
         organizations: params[:organizations],
-      ).except(:distinct)
+      )
 
       @users = users_scope.select(INDEX_ATTRIBUTES).preload(:roles, :organizations)
         .page(params[:page]).per(USERS_PER_PAGE)
@@ -739,19 +801,28 @@ new_email = user_params[:email].to_s.strip.presence
       @organization_limit = 3
       @organizations = load_filter_organizations
       @organizations_by_id = @organizations.index_by { |org| org.id.to_s }
-      @earliest_join_date = User.order(:id).pick(:registered_at).to_s
+      @earliest_join_date = Rails.cache.fetch(EARLIEST_JOIN_DATE_CACHE_KEY, expires_in: EARLIEST_JOIN_DATE_TTL) do
+        User.order(:id).pick(:registered_at).to_s
+      end
     end
 
     # Returns up to ORGANIZATIONS_FILTER_LIMIT organizations plus any active organization filter selections.
     def load_filter_organizations
-      orgs = Organization.select(:id, :name).order(name: :desc).limit(ORGANIZATIONS_FILTER_LIMIT).to_a
+      cached_rows = Rails.cache.fetch(
+        "#{FILTER_ORGANIZATIONS_CACHE_KEY_PREFIX}/#{ORGANIZATIONS_FILTER_LIMIT}",
+        expires_in: FILTER_ORGANIZATIONS_TTL,
+      ) do
+        Organization.order(name: :desc).limit(ORGANIZATIONS_FILTER_LIMIT).pluck(:id, :name)
+      end
+      orgs = cached_rows.map { |id, name| FilterOrganization.new(id: id, name: name) }
       selected_ids = Array(params[:organizations]).map(&:to_s).compact_blank
       return orgs if selected_ids.empty?
 
       missing_ids = selected_ids - orgs.map { |org| org.id.to_s }
       return orgs if missing_ids.empty?
 
-      orgs.concat(Organization.select(:id, :name).where(id: missing_ids).order(name: :desc).to_a)
+      missing_rows = Organization.where(id: missing_ids).order(name: :desc).pluck(:id, :name)
+      orgs.concat(missing_rows.map { |id, name| FilterOrganization.new(id: id, name: name) })
     end
 
     def index_for_json
@@ -931,9 +1002,8 @@ new_email = user_params[:email].to_s.strip.presence
       else
         attributes.delete(:remove_profile_image)
       end
-      if attributes.key?(:profile_image) || attributes.key?(:remove_profile_image)
-        authorize @user, :admin_update_profile_image?
-      end
+      authorize @user, :admin_update_profile_image? if attributes.key?(:profile_image)
+      authorize @user, :admin_remove_profile_image? if attributes.key?(:remove_profile_image)
       attributes
     end
 

@@ -618,6 +618,52 @@ fr:
         title: Fenêtre de téléchargement d'images de l'API (secondes)
         description: Durée de la fenêtre, en secondes, pour la limite de téléchargement
           d'images via l'API (par ex. 3600 pour une heure).
+      api_spam_report_creation:
+        title: Limiter le nombre de signalements de spam soumis via l'API
+        description: Combien de nouveaux signalements de spam un compte API peut-il
+          soumettre pendant la fenêtre de signalement de spam de l'API ? Les nouvelles
+          tentatives en double ne comptent pas dans cette limite. Mettre à 0 pour
+          désactiver les nouveaux signalements de spam via l'API.
+      api_spam_report_creation_window:
+        title: Fenêtre de signalement de spam de l'API (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite de signalement
+          de spam via l'API (par ex. 3600 pour une heure).
+      api_badge_achievement_creation:
+        title: Limiter le nombre de badges attribués via l'API
+        description: Combien de nouveaux badges un compte API peut-il attribuer pendant
+          la fenêtre d'attribution de badges de l'API ? Les doublons (409) ne comptent
+          pas dans cette limite. Mettre à 0 pour désactiver.
+      api_badge_achievement_creation_window:
+        title: Fenêtre d'attribution de badges de l'API (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite d'attribution de
+          badges via l'API (par ex. 3600 pour une heure).
+      api_feedback_message_resolution:
+        title: Limiter le nombre de signalements d'abus résolus via l'API
+        description: Combien de signalements d'abus un compte API peut-il résoudre
+          pendant la fenêtre de résolution de l'API ? Les requêtes idempotentes ne
+          comptent pas dans cette limite. Mettre à 0 pour désactiver.
+      api_feedback_message_resolution_window:
+        title: Fenêtre de résolution des signalements d'abus de l'API (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite de résolution des
+          signalements d'abus via l'API (par ex. 3600 pour une heure).
+      api_flag_appeal_resolution:
+        title: Limiter le nombre de recours résolus via l'API
+        description: Combien de recours un compte API peut-il traiter pendant la fenêtre
+          de résolution des recours de l'API ? Les requêtes idempotentes ne comptent pas
+          dans cette limite. Mettre à 0 pour désactiver.
+      api_flag_appeal_resolution_window:
+        title: Fenêtre de résolution des recours de l'API (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite de résolution des
+          recours via l'API (par ex. 3600 pour une heure).
+      api_user_spam_marking:
+        title: Limiter le nombre d'utilisateurs marqués comme spam via l'API
+        description: Combien d'utilisateurs un compte API peut-il marquer comme spam
+          pendant la fenêtre de marquage spam de l'API ? Les requêtes idempotentes ne
+          comptent pas dans cette limite. Mettre à 0 pour désactiver.
+      api_user_spam_marking_window:
+        title: Fenêtre de marquage spam des utilisateurs de l'API (secondes)
+        description: Durée de la fenêtre, en secondes, pour la limite de marquage spam
+          des utilisateurs via l'API (par ex. 3600 pour une heure).
       api_generation:
         title: Limiter le nombre d'images IA générées via l'API
         description: Combien d'images IA peut-on générer via l'API pendant la fenêtre

@@ -2,6 +2,20 @@ en:
   views:
     admin:
       billboards:
+        audience:
+          label: "Users in segment:"
+          all: "No audience filter"
+          explanation: "A selected audience limits delivery to its signed-in members, even under “All users.” It cannot match signed-out users."
+          option:
+            one: "%{name} (%{size} member)"
+            other: "%{name} (%{size} members)"
+          automatic: "Automatic segments"
+          approved: "Approved manual audiences"
+          filter: "Find more approved audiences by the start of their name"
+          search: "Search"
+          results: "Choose a matching audience above, or narrow your search."
+          empty: "No matching approved audiences."
+          error: "Couldn’t search audiences. Try again."
         title: Billboards
         subtitle: Manage promotional units, targeting rules, delivery caps, and live placement performance.
         new: New billboard

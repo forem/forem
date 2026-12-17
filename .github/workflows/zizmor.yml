@@ -1,0 +1,38 @@
+name: Zizmor
+
+on:
+  pull_request:
+    paths: &audit-paths
+      - '.github/workflows/**'
+      - '**/action.yml'
+      - '**/action.yaml'
+      - '**/zizmor.yml'
+      - '**/zizmor.yaml'
+  push:
+    branches: [main]
+    paths: *audit-paths
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Audit workflows and composite actions
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/pip" install --only-binary=:all: --require-hashes -r /dev/stdin <<'EOF'
+          zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
+          EOF
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --offline --strict-collection --collect=workflows,actions --format github .

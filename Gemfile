@@ -38,10 +38,10 @@ gem "fastimage", "~> 2.2" # FastImage finds the size or type of an image given i
 gem "fastly", "~> 3.0" # Client library for the Fastly acceleration system
 gem "feedjira", "~> 4.0" # A feed fetching and parsing library
 gem "field_test", "~> 1.0" # A/B testing
-gem "flipper", "~> 1.4" # Feature flipping / flags for Ruby
-gem "flipper-active_record", "~> 1.4" # Store Flipper flags in ActiveRecord
-gem "flipper-active_support_cache_store", "~> 1.4" # Cache feature flags for a short time
-gem "flipper-ui", "~> 1.4" # UI for the Flipper gem
+gem "flipper", "~> 1.5" # Feature flipping / flags for Ruby
+gem "flipper-active_record", "~> 1.5" # Store Flipper flags in ActiveRecord
+gem "flipper-active_support_cache_store", "~> 1.5" # Cache feature flags for a short time
+gem "flipper-ui", "~> 1.5" # UI for the Flipper gem
 gem "fog-aws", "~> 3.33" # 'fog' gem to support Amazon Web Services
 gem "front_matter_parser", "~> 1.0" # Parse a front matter from syntactically correct strings or files
 gem "gibbon", "~> 4.1" # API wrapper for MailChimp's API
@@ -102,7 +102,7 @@ gem "request_store", "~> 1.7" # RequestStore gives you per-request global storag
 gem "reverse_markdown", "~> 2.1" # Map simple html back into markdown
 gem "rolify", "~> 6.0" # Very simple Roles library
 gem "rss", "~> 0.2.9" # Ruby's standard library for RSS
-gem "rubyzip", "~> 2.4" # Rubyzip is a ruby library for reading and writing zip files
+gem "rubyzip", "~> 3.7" # Rubyzip is a ruby library for reading and writing zip files
 gem "s3_direct_upload", "~> 0.1" # Direct Upload to Amazon S3
 gem "sentry-rails", "~> 5.19", require: false # Pilot: ships errors to Better Stack (Sentry-protocol compatible); loaded in config/application.rb
 gem "sentry-ruby", "~> 5.19", require: false # Pilot: see config/initializers/sentry.rb, runs alongside Honeybadger
@@ -156,7 +156,7 @@ group :development, :test do
   gem "pry", "~> 0.14" # An IRB alternative and runtime developer console
   gem "pry-rails", "~> 0.3" # Use Pry as your rails console
   gem "rspec-rails", "~> 8.1" # rspec-rails is a testing framework for Rails 3+
-  gem "rspec_junit_formatter", "~> 0.6" # RSpec formatter for JUnit XML output
+  gem "rspec_junit_formatter", "~> 0.8" # RSpec formatter for JUnit XML output
   gem "rswag-specs", "~> 2.11" # RSwag - Swagger-based DSL for rspec & accompanying rake task for generating Swagger files
   gem "rubocop", "~> 1.42", require: false # Automatic Ruby code style checking tool
   gem "rubocop-performance", "~> 1.14", require: false # A collection of RuboCop cops to check for performance optimizations in Ruby code
@@ -187,5 +187,5 @@ group :test do
   gem "zonebie", "~> 0.6.1" # Runs your tests in a random timezone
 end
 
-gem "neighbor", "~> 0.5.2"
+gem "neighbor", "~> 1.2"
 gem "forem_native", path: "gems/forem_native"

@@ -56,6 +56,7 @@ class Event < ApplicationRecord
   before_destroy :capture_owned_page_fallback_paths, prepend: true
   after_commit :ensure_broadcast_billboards_and_workers, on: %i[create update]
   after_commit :bust_upcoming_events_cache, on: %i[create update destroy]
+  after_commit :bust_active_broadcast_events_cache, on: %i[create update destroy]
   after_commit :purge_event_edge_cache, on: %i[update destroy]
 
   scope :published, -> { where(published: true) }
@@ -78,6 +79,9 @@ class Event < ApplicationRecord
   }
 
   DEFAULT_HEX_COLORS = ["#3B49DF", "#0D9488", "#7C3AED", "#DB2777", "#D97706"].freeze
+  ACTIVE_BROADCAST_EVENTS_CACHE_KEY = "active_broadcast_events".freeze
+  ACTIVE_BROADCAST_EVENTS_MEMORY_TTL = 15.seconds
+  ACTIVE_BROADCAST_EVENTS_REDIS_TTL = 30.seconds
 
   # Challenges a post enters: published challenges running at `at` whose every
   # tag the post carries. Recurring series (weekend challenges) reuse the same
@@ -92,14 +96,39 @@ class Event < ApplicationRecord
   end
 
   def self.active_broadcast_events
-    Rails.cache.fetch("active_broadcast_events", expires_in: 30.seconds) do
-      published
-        .where.not(broadcast_config: "no_broadcast")
-        .where("start_time <= ? AND end_time >= ?", 15.minutes.from_now, 5.minutes.ago)
-        .select(:id, :broadcast_config, :start_time, :end_time, :tags_array)
-        .to_a
+    return fetch_active_broadcast_events if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    if RequestStore.store.key?(:active_broadcast_events)
+      return RequestStore.store[:active_broadcast_events]
     end
+
+    events = MemoryFirstCache.fetch(
+      ACTIVE_BROADCAST_EVENTS_CACHE_KEY,
+      memory_expires_in: ACTIVE_BROADCAST_EVENTS_MEMORY_TTL,
+      redis_expires_in: ACTIVE_BROADCAST_EVENTS_REDIS_TTL,
+    ) do
+      fetch_active_broadcast_events
+    end
+    RequestStore.store[:active_broadcast_events] = events
   end
+
+  def self.bust_active_broadcast_events_cache
+    RequestStore.store.delete(:active_broadcast_events)
+    MemoryFirstCache.delete(ACTIVE_BROADCAST_EVENTS_CACHE_KEY)
+  end
+
+  def self.youtube_live_chat_url?(url)
+    url.to_s.strip.match?(%r{\Ahttps?://(?:www\.)?youtube\.com/live_chat\b}i)
+  end
+
+  def self.fetch_active_broadcast_events
+    published
+      .where.not(broadcast_config: "no_broadcast")
+      .where("start_time <= ? AND end_time >= ?", 15.minutes.from_now, 5.minutes.ago)
+      .select(:id, :broadcast_config, :start_time, :end_time, :tags_array)
+      .to_a
+  end
+  private_class_method :fetch_active_broadcast_events
 
   mount_uploader :cover_image, EventCoverImageUploader
   mount_uploader :banner_image, EventBannerImageUploader
@@ -148,15 +177,7 @@ class Event < ApplicationRecord
   end
 
   def banner_image_url
-    if banner_image.present?
-      if banner_image.respond_to?(:banner) && banner_image.banner.present? && banner_image.banner.url.present?
-        banner_image.banner.url
-      else
-        banner_image.url
-      end
-    else
-      data&.dig("banner_image_url").presence
-    end
+    banner_image.presence&.url || data&.dig("banner_image_url").presence
   end
 
   # Keep the rendered page body out of the public events API responses.
@@ -193,6 +214,12 @@ class Event < ApplicationRecord
 
   def ended?(at = Time.current)
     end_time.present? && end_time < at
+  end
+
+  def stream_embed_url(at: Time.current, forced_live: false)
+    return primary_stream_url if primary_stream_url.blank? || forced_live || !ended?(at)
+
+    primary_stream_url.gsub(/([?&])autoplay=1\b/, '\1autoplay=0')
   end
 
   def articles_visible?(at = Time.current)
@@ -461,6 +488,16 @@ class Event < ApplicationRecord
     errors.add(:end_time, "must be after the start time")
   end
 
+  def format_youtube_stream_urls(video_id, app_domain)
+    if ended?
+      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=0"
+      data.delete("chat_url") if self.class.youtube_live_chat_url?(data["chat_url"])
+    else
+      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=1"
+      data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
+    end
+  end
+
   def format_stream_urls
     return if primary_stream_url.blank?
 
@@ -472,9 +509,7 @@ class Event < ApplicationRecord
       primary_stream_url.match(/\A([a-zA-Z0-9_-]{11})\z/)
 
     if youtube_match
-      video_id = youtube_match[1]
-      self.primary_stream_url = "https://www.youtube.com/embed/#{video_id}?autoplay=1"
-      self.data["chat_url"] = "https://www.youtube.com/live_chat?v=#{video_id}&embed_domain=#{app_domain}"
+      format_youtube_stream_urls(youtube_match[1], app_domain)
     elsif primary_stream_url.match?(/twitch\.tv/i)
       channel_name = nil
       match = if primary_stream_url.include?("channel=")
@@ -562,5 +597,9 @@ class Event < ApplicationRecord
 
   def bust_upcoming_events_cache
     Rails.cache.delete("upcoming_elevated_events")
+  end
+
+  def bust_active_broadcast_events_cache
+    self.class.bust_active_broadcast_events_cache
   end
 end

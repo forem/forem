@@ -80,12 +80,43 @@ pub fn push_tag_link(
     classes: &str,
     path_suffix: &str,
 ) -> Option<()> {
+    push_tag_link_with_prefix(
+        out,
+        tag_name,
+        tag_route,
+        bg_color_hex,
+        filled,
+        monochrome,
+        classes,
+        path_suffix,
+        "/t/",
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_tag_link_with_prefix(
+    out: &mut String,
+    tag_name: &str,
+    tag_route: &str,
+    bg_color_hex: &str,
+    filled: bool,
+    monochrome: bool,
+    classes: &str,
+    path_suffix: &str,
+    tag_path_prefix: &str,
+) -> Option<()> {
     if tag_route.is_empty() || tag_route.contains('/') {
         return None;
     }
     let color_faded = crate::color::opacity(bg_color_hex.as_bytes(), 0.1)?;
 
-    out.reserve(240 + tag_name.len() + tag_route.len() + classes.len() + path_suffix.len());
+    out.reserve(
+        240 + tag_name.len()
+            + tag_route.len()
+            + classes.len()
+            + path_suffix.len()
+            + tag_path_prefix.len(),
+    );
     out.push_str("<a class=\"crayons-tag ");
     if filled {
         out.push_str("crayons-tag--filled");
@@ -104,7 +135,8 @@ pub fn push_tag_link(
     out.push_str(&color_faded);
     out.push_str(";\n        --tag-prefix-hover: ");
     out.push_str(bg_color_hex);
-    out.push_str(";\n      \" href=\"/t/");
+    out.push_str(";\n      \" href=\"");
+    push_html_escaped(out, tag_path_prefix);
     push_escaped_route_segment_in_href(out, tag_route);
     push_html_escaped(out, path_suffix);
     out.push_str("\"><span class=\"crayons-tag__prefix\">#</span>");

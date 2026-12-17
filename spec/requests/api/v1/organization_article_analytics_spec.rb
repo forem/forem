@@ -30,11 +30,22 @@ RSpec.describe "Api::V1::OrganizationArticleAnalytics" do
     expect(response).to have_http_status(:unauthorized)
   end
 
-  it "rejects unauthenticated users, outsiders, and suspended members even when globally enabled" do
+  it "rejects unauthenticated users, missing organizations, outsiders (before validating dates), and suspended " \
+     "members even when globally enabled", :aggregate_failures do
     get path, headers: headers.except("api-key")
     expect(response).to have_http_status(:unauthorized)
     expect(response.headers["Cache-Control"]).to eq("no-store")
     expect(response.headers["Surrogate-Control"]).to eq("no-store")
+
+    get "/api/organizations/0/article_analytics", headers: headers
+    expect(response).to have_http_status(:not_found)
+    expect(response.headers["Cache-Control"]).to eq("no-store")
+    expect(response.headers["Surrogate-Control"]).to eq("no-store")
+
+    get path, params: { start: "2026-03-01", end: "2026-03-03" }, headers: headers
+    expect(response).to have_http_status(:unauthorized)
+    get path, params: { start: "2026-03-01" }, headers: headers
+    expect(response).to have_http_status(:unauthorized)
 
     FeatureFlag.enable(:org_article_analytics)
     get path, headers: headers
@@ -46,18 +57,17 @@ RSpec.describe "Api::V1::OrganizationArticleAnalytics" do
     expect(response).to have_http_status(:unauthorized)
   end
 
-  it "returns 404 with no-store headers when the organization does not exist" do
-    get "/api/organizations/0/article_analytics", headers: headers
-    expect(response).to have_http_status(:not_found)
-    expect(response.headers["Cache-Control"]).to eq("no-store")
-    expect(response.headers["Surrogate-Control"]).to eq("no-store")
-  end
-
-  it "does not authorize pending or guest memberships" do
+  it "authorizes only active memberships and revokes access after membership removal", :aggregate_failures do
     membership = create(:organization_membership, organization: organization, user: user, type_of_user: "pending")
     get path, headers: headers
     expect(response).to have_http_status(:unauthorized)
     membership.update!(type_of_user: "guest")
+    get path, headers: headers
+    expect(response).to have_http_status(:unauthorized)
+    membership.update!(type_of_user: "member")
+    get path, headers: headers
+    expect(response).to have_http_status(:ok)
+    membership.destroy!
     get path, headers: headers
     expect(response).to have_http_status(:unauthorized)
   end
@@ -130,25 +140,6 @@ RSpec.describe "Api::V1::OrganizationArticleAnalytics" do
     expect(response.parsed_body).to eq([])
   end
 
-  it "revokes access after membership removal" do
-    membership = create(:organization_membership, organization: organization, user: user)
-    get path, headers: headers
-    expect(response).to have_http_status(:ok)
-    membership.destroy!
-    get path, headers: headers
-    expect(response).to have_http_status(:unauthorized)
-  end
-
-  it "omits the daily series when start and end are not given" do
-    create(:organization_membership, organization: organization, user: user)
-    create(:article, organization: organization)
-
-    get path, headers: headers
-
-    expect(response).to have_http_status(:ok)
-    expect(response.parsed_body.first).not_to have_key("daily")
-  end
-
   it "adds a zero-filled daily series from article activities", :aggregate_failures do
     create(:organization_membership, organization: organization, user: user)
     article = create(:article, organization: organization)
@@ -196,19 +187,20 @@ RSpec.describe "Api::V1::OrganizationArticleAnalytics" do
     )
   end
 
-  it "accepts a range of up to 90 days" do
+  it "omits the daily series without a range, accepts up to 90 days, and rejects invalid ranges",
+     :aggregate_failures do
     create(:organization_membership, organization: organization, user: user)
     create(:article, organization: organization)
 
-    get path, params: { start: "2026-01-01", end: "2026-03-31" }, headers: headers
+    get path, headers: headers
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.first).not_to have_key("daily")
 
+    get path, params: { start: "2026-01-01", end: "2026-03-31" }, headers: headers
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.first["daily"].pluck("date").values_at(0, -1)).to eq(%w[2026-01-01 2026-03-31])
     expect(response.parsed_body.first["daily"].size).to eq(90)
-  end
 
-  it "rejects invalid date ranges", :aggregate_failures do
-    create(:organization_membership, organization: organization, user: user)
     invalid_format = I18n.t("api.v0.analytics_controller.invalid_date_format")
     {
       { start: "2026-03-01" } => "Date parameters 'start' and 'end' must be provided together",
@@ -227,12 +219,5 @@ RSpec.describe "Api::V1::OrganizationArticleAnalytics" do
       expect(response.parsed_body).to eq("error" => message, "status" => 422)
       expect(response.headers["Cache-Control"]).to eq("no-store")
     end
-  end
-
-  it "denies outsiders before validating the date range" do
-    get path, params: { start: "2026-03-01", end: "2026-03-03" }, headers: headers
-    expect(response).to have_http_status(:unauthorized)
-    get path, params: { start: "2026-03-01" }, headers: headers
-    expect(response).to have_http_status(:unauthorized)
   end
 end

@@ -16,7 +16,7 @@ module Api
         base_scope = podcast.podcast_episodes.reachable
       else
         podcast = nil
-        base_scope = PodcastEpisode.reachable
+        base_scope = PodcastEpisode.available
       end
 
       paginated_scope = base_scope.order(published_at: :desc).page(page).per(num)
@@ -26,10 +26,16 @@ module Api
 
       relation = podcast ? paginated_scope : paginated_scope.includes(:podcast)
       @podcast_episodes = relation.select(:id, :slug, :title, :podcast_id)
-      set_surrogate_key_header PodcastEpisode.table_key, @podcast_episodes.map(&:record_key)
+      set_surrogate_key_header podcast_episodes_surrogate_keys(podcast), @podcast_episodes.map(&:record_key)
     end
 
     private
+
+    def podcast_episodes_surrogate_keys(podcast)
+      keys = [PodcastEpisode.table_key, "podcast_episodes_all"]
+      keys << "podcasts/#{podcast.slug}" if podcast
+      keys
+    end
 
     def native_podcast_episodes_serializable?
       ForemNative.available? &&
@@ -41,7 +47,7 @@ module Api
 
       rows = scope.pluck(:id, :slug, :title, :podcast_id)
       if rows.empty?
-        set_surrogate_key_header PodcastEpisode.table_key, []
+        set_surrogate_key_header podcast_episodes_surrogate_keys(single_podcast), []
         render json: "[]"
         return true
       end
@@ -76,7 +82,10 @@ module Api
       return false unless json_body
 
       prefix = "#{PodcastEpisode.table_key}/"
-      set_surrogate_key_header(PodcastEpisode.table_key, rows.map { |row| "#{prefix}#{row[0]}" })
+      set_surrogate_key_header(
+        podcast_episodes_surrogate_keys(single_podcast),
+        rows.map { |row| "#{prefix}#{row[0]}" },
+      )
       render json: json_body
       true
     end

@@ -15,76 +15,77 @@ module Concepts
         else
           Date.yesterday
         end
-      start_time = date.beginning_of_day
-      end_time = date.end_of_day
+      range = date.beginning_of_day..date.end_of_day
+      concept_ids = Concept.pluck(:id)
+      return if concept_ids.empty?
 
-      Concept.find_each do |concept|
-        # Direct memberships
-        article_ids = concept.concept_memberships.where(record_type: "Article").pluck(:record_id)
-        comment_ids = concept.concept_memberships.where(record_type: "Comment").pluck(:record_id)
+      articles_by_concept = Article.published
+        .joins("INNER JOIN concept_memberships cm ON cm.record_id = articles.id AND cm.record_type = 'Article'")
+        .where(published_at: range)
+        .group("cm.concept_id")
+        .count
 
-        # 1. New articles directly mapped
-        articles_count = 0
-        if article_ids.any?
-          articles_count = Article.published
-            .where(id: article_ids, published_at: start_time..end_time).count
-        end
+      page_views_by_concept = PageView
+        .joins("INNER JOIN concept_memberships cm ON cm.record_id = page_views.article_id AND cm.record_type = 'Article'")
+        .where(created_at: range)
+        .group("cm.concept_id")
+        .sum(:counts_for_number_of_views)
 
-        # 2. Page views on mapped articles
-        page_views = 0
-        if article_ids.any?
-          page_views = PageView
-            .where(article_id: article_ids, created_at: start_time..end_time)
-            .sum(:counts_for_number_of_views)
-        end
+      article_reactions_by_concept = Reaction
+        .joins("INNER JOIN concept_memberships cm ON cm.record_id = reactions.reactable_id AND cm.record_type = 'Article'")
+        .where(reactable_type: "Article", created_at: range)
+        .group("cm.concept_id")
+        .count
 
-        # 3. Reactions: on mapped articles + on mapped comments
-        reactions_count = 0
-        if article_ids.any?
-          reactions_count += Reaction
-            .where(reactable_type: "Article", reactable_id: article_ids, created_at: start_time..end_time)
-            .count
-        end
-        if comment_ids.any?
-          reactions_count += Reaction
-            .where(reactable_type: "Comment", reactable_id: comment_ids, created_at: start_time..end_time)
-            .count
-        end
+      comment_reactions_by_concept = Reaction
+        .joins("INNER JOIN concept_memberships cm ON cm.record_id = reactions.reactable_id AND cm.record_type = 'Comment'")
+        .where(reactable_type: "Comment", created_at: range)
+        .group("cm.concept_id")
+        .count
 
-        # 4. Comments count: directly mapped comments + comments under mapped articles
-        direct_comments_count = 0
-        if comment_ids.any?
-          direct_comments_count = Comment.where(id: comment_ids, created_at: start_time..end_time).count
-        end
+      direct_comments_by_concept = Comment
+        .joins("INNER JOIN concept_memberships cm ON cm.record_id = comments.id AND cm.record_type = 'Comment'")
+        .where(created_at: range)
+        .group("cm.concept_id")
+        .count
 
-        under_articles_comments_count = 0
-        if article_ids.any?
-          under_articles_comments_count = Comment
-            .where(commentable_type: "Article", commentable_id: article_ids, created_at: start_time..end_time)
-            .count
-        end
+      article_comments_by_concept = Comment
+        .joins("INNER JOIN concept_memberships cm ON cm.record_id = comments.commentable_id AND cm.record_type = 'Article'")
+        .where(commentable_type: "Article", created_at: range)
+        .group("cm.concept_id")
+        .count
 
-        comments_count = direct_comments_count + under_articles_comments_count
-
-        # Compute a composite popularity score:
-        # - Each new article: 10.0 points
-        # - Each comment: 2.0 points
-        # - Each reaction: 1.0 point
-        # - Each page view: 0.1 points (10 page views = 1.0 point)
+      now = Time.current
+      rows = concept_ids.map do |concept_id|
+        articles_count = articles_by_concept[concept_id] || 0
+        page_views = page_views_by_concept[concept_id] || 0
+        reactions_count = (article_reactions_by_concept[concept_id] || 0) +
+          (comment_reactions_by_concept[concept_id] || 0)
+        comments_count = (direct_comments_by_concept[concept_id] || 0) +
+          (article_comments_by_concept[concept_id] || 0)
         popularity_score = (articles_count * 10.0) +
           (reactions_count * 1.0) +
           (comments_count * 2.0) +
           (page_views * 0.1)
 
-        metric = concept.concept_daily_metrics.find_or_initialize_by(date: date)
-        metric.update!(
+        {
+          concept_id: concept_id,
+          date: date,
           articles_count: articles_count,
           page_views: page_views,
           reactions_count: reactions_count,
           comments_count: comments_count,
           popularity_score: popularity_score,
-        )
+          created_at: now,
+          updated_at: now,
+        }
       end
+
+      ConceptDailyMetric.upsert_all(
+        rows,
+        unique_by: %i[concept_id date],
+        update_only: %i[articles_count page_views reactions_count comments_count popularity_score],
+      )
     end
   end
 end

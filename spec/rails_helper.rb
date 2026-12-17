@@ -109,9 +109,9 @@ rescue StandardError
   {}.freeze
 end
 
-GEMINI_STUB_RESPONSE_BODY = {
-  "embedding" => { "values" => Array.new(768, 0.0) },
-  "candidates" => [{ "content" => { "parts" => [{ "text" => "mocked text" }] } }]
+OPENROUTER_STUB_RESPONSE_BODY = {
+  "data" => [{ "embedding" => Array.new(768, 0.0) }],
+  "choices" => [{ "message" => { "content" => "mocked text" } }]
 }.to_json.freeze
 
 RSpec.configure do |config|
@@ -282,8 +282,8 @@ RSpec.configure do |config|
     stub_request(:post, /insights.algolia.io/)
       .to_return(status: 200, body: "", headers: {})
 
-    stub_request(:post, /generativelanguage.googleapis.com/)
-      .to_return(status: 200, body: GEMINI_STUB_RESPONSE_BODY, headers: { "Content-Type" => "application/json" })
+    stub_request(:post, %r{\Ahttps://openrouter\.ai/api/})
+      .to_return(status: 200, body: OPENROUTER_STUB_RESPONSE_BODY, headers: { "Content-Type" => "application/json" })
 
     stub_request(:any, /robohash.org/)
       .with(headers:

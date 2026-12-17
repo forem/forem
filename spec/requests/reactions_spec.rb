@@ -18,7 +18,8 @@ RSpec.describe "Reactions" do
         sign_in user
       end
 
-      it "returns the correct json response and omits edge cache headers", :aggregate_failures do
+      it "returns the correct json response, omits edge cache headers, and skips full users rows",
+         :aggregate_failures do
         get reactions_path(article_id: article.id)
 
         result = response.parsed_body
@@ -41,6 +42,18 @@ RSpec.describe "Reactions" do
           "Cache-Control" => "public, no-cache",
           "Surrogate-Control" => "max-age=#{max_age}, stale-if-error=#{stale_if_error}",
         )
+
+        # The first signed-in request warms the session; subsequent requests must not hydrate users.*.
+        full_user_queries = []
+        callback = lambda do |*, payload|
+          full_user_queries << payload[:sql] if payload[:sql].include?('SELECT "users".*')
+        end
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get reactions_path(article_id: article.id)
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(full_user_queries).to be_empty
       end
 
       it "returns public reactions followed by the readinglist reaction" do
@@ -104,22 +117,6 @@ RSpec.describe "Reactions" do
         end
       end
 
-      it "does not hydrate the full users row on GET /reactions?article_id=" do
-        get reactions_path(article_id: article.id)
-
-        full_user_queries = []
-        callback = lambda do |*, payload|
-          full_user_queries << payload[:sql] if payload[:sql].include?('SELECT "users".*')
-        end
-
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get reactions_path(article_id: article.id)
-        end
-
-        expect(response).to have_http_status(:ok)
-        expect(full_user_queries).to be_empty
-      end
-
       it "ignores a retained session after the user's password changes" do
         get reactions_path(article_id: article.id)
         expect(response.parsed_body["current_user"]).to eq("id" => user.id)
@@ -152,8 +149,18 @@ RSpec.describe "Reactions" do
     end
 
     context "when signed out" do
-      it "returns the correct json response and sets edge cache headers", :aggregate_failures do
-        get reactions_path(article_id: article.id)
+      it "returns the correct json response and sets edge cache headers without querying articles",
+         :aggregate_failures do
+        article_queries = []
+        callback = lambda do |*, payload|
+          article_queries << payload[:sql] if payload[:sql].include?('FROM "articles"')
+        end
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get reactions_path(article_id: article.id)
+        end
+
+        # Reaction counts are already present, so the surrogate key skips the articles table.
+        expect(article_queries).to be_empty
 
         result = response.parsed_body
 
@@ -176,19 +183,6 @@ RSpec.describe "Reactions" do
           "Surrogate-Control" => "max-age=#{max_age}, stale-if-error=#{stale_if_error}",
         )
       end
-    end
-
-    it "skips querying the articles table for the signed-out surrogate key when reaction counts are already present" do
-      queries = []
-      callback = lambda do |*, payload|
-        queries << payload[:sql] if payload[:sql].include?('FROM "articles"')
-      end
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get reactions_path(article_id: article.id)
-      end
-
-      expect(response.headers["Surrogate-Key"]).to eq(Reaction.surrogate_key_for_article(article.id))
-      expect(queries).to be_empty
     end
 
     it "looks up only the article id, once, for the signed-out surrogate key when the article has no reactions yet" do
@@ -272,11 +266,85 @@ RSpec.describe "Reactions" do
           expect(response.body).to eq(native_body)
         end
       end
+
+      it "scopes comment reactions to the commentable's comment ids, supports multiple public categories, " \
+         "and skips account-wide cache and users lookups", :aggregate_failures do
+        second_comment = create(:comment, commentable: article, user: user)
+        other_article = create(:article, user: user, with_tags: false, with_main_image: false)
+        other_comment = create(:comment, commentable: other_article, user: user)
+
+        # Multi-category public reactions on the same comment + non-public category + another article's comment
+        create(:reaction, reactable: comment, user: user, category: "unicorn")
+        create(:reaction, reactable: second_comment, user: user, category: "thumbsup")
+        create(:reaction, reactable: other_comment, user: user, category: "like")
+
+        sign_in user
+        # Warm the session so subsequent request assertions exclude Devise session setup.
+        get reactions_path(commentable_id: article.id, commentable_type: "Article")
+
+        reaction_queries = []
+        user_queries = []
+        callback = lambda do |*, payload|
+          sql = payload[:sql]
+          next if payload[:name] == "SCHEMA"
+
+          reaction_queries << sql if sql.include?('FROM "reactions"')
+          user_queries << sql if sql.include?('FROM "users"')
+        end
+
+        allow(Rails.cache).to receive(:fetch).and_call_original
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get reactions_path(commentable_id: article.id, commentable_type: "Article")
+        end
+
+        expect(response).to have_http_status(:ok)
+        returned_reactions = response.parsed_body["reactions"]
+        expect(returned_reactions.pluck("reactable_id").uniq).to eq([comment.id])
+        expect(returned_reactions.pluck("category")).to contain_exactly("like", "unicorn")
+
+        expect(reaction_queries.size).to eq(1)
+        expect(reaction_queries.first).to include('"reactions"."reactable_id" IN')
+        expect(user_queries.grep(/public_reactions_count|SELECT "users"\.\*/)).to be_empty
+        expect(Rails.cache).not_to have_received(:fetch).with(a_string_including("public-comment-reactions"), anything)
+      end
+
+      it "skips querying reactions when the commentable has no comments", :aggregate_failures do
+        empty_article = create(:article, user: user, with_tags: false, with_main_image: false)
+        sign_in user
+
+        reaction_queries = []
+        callback = lambda do |*, payload|
+          reaction_queries << payload[:sql] if payload[:sql].include?('FROM "reactions"') && payload[:name] != "SCHEMA"
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get reactions_path(commentable_id: empty_article.id, commentable_type: "Article")
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq(
+          "current_user" => { "id" => user.id },
+          "public_reaction_counts" => [],
+          "reactions" => [],
+        )
+        expect(reaction_queries).to be_empty
+      end
     end
 
     context "when signed out" do
-      it "returns the correct json response and sets edge cache headers", :aggregate_failures do
-        get reactions_path(commentable_id: article.id, commentable_type: "Article")
+      it "returns the correct json response and sets edge cache headers without querying the commentable",
+         :aggregate_failures do
+        article_queries = []
+        callback = lambda do |*, payload|
+          article_queries << payload[:sql] if payload[:sql].include?('FROM "articles"')
+        end
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get reactions_path(commentable_id: article.id, commentable_type: "Article")
+        end
+
+        # Comments are already present, so the surrogate key skips the commentable table.
+        expect(article_queries).to be_empty
 
         result = response.parsed_body
 
@@ -290,19 +358,6 @@ RSpec.describe "Reactions" do
           "Cache-Control" => "public, no-cache",
           "Surrogate-Control" => "max-age=#{max_age}, stale-if-error=#{stale_if_error}",
         )
-      end
-
-      it "skips querying the commentable table when comments are already present" do
-        queries = []
-        callback = lambda do |*, payload|
-          queries << payload[:sql] if payload[:sql].include?('FROM "articles"')
-        end
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get reactions_path(commentable_id: article.id, commentable_type: "Article")
-        end
-
-        expect(response.headers["Surrogate-Key"]).to eq(Reaction.surrogate_key_for_commentable(article))
-        expect(queries).to be_empty
       end
     end
   end
@@ -514,29 +569,23 @@ RSpec.describe "Reactions" do
         sign_in admin
       end
 
-      it "automatically confirms vomits on users" do
+      it "automatically confirms vomits on users and articles but not positive reactions", :aggregate_failures do
         post "/reactions", params: user_params
 
-        reaction = Reaction.find_by(reactable_id: user.id)
-        expect(reaction.category).to eq("vomit")
-        expect(reaction.status).to eq("confirmed")
-      end
+        user_vomit = Reaction.find_by(reactable: user)
+        expect(user_vomit.category).to eq("vomit")
+        expect(user_vomit.status).to eq("confirmed")
 
-      it "automatically confirms vomits on articles" do
         post "/reactions", params: article_params.merge(category: "vomit")
 
-        reaction = Reaction.find_by(reactable_id: article.id)
-        expect(reaction.category).to eq("vomit")
-        expect(reaction.status).to eq("confirmed")
-      end
+        article_vomit = Reaction.find_by(reactable: article, category: "vomit")
+        expect(article_vomit.status).to eq("confirmed")
 
-      it "does not automatically confirm positive reactions and returns success", :aggregate_failures do
         post "/reactions", params: article_params
 
         expect(response).to be_successful
-        reaction = Reaction.find_by(reactable_id: article.id)
-        expect(reaction.category).to eq("like")
-        expect(reaction.status).to eq("valid")
+        like = Reaction.find_by(reactable: article, category: "like")
+        expect(like.status).to eq("valid")
       end
     end
 
@@ -552,48 +601,28 @@ RSpec.describe "Reactions" do
       sign_in user
     end
 
-    it "invalidates reaction_counts_for_reactable cache when creating a reaction" do
+    # The test env uses :null_store, so assert the deletes directly rather than cache presence.
+    it "invalidates reaction_counts_for_reactable cache when creating and toggling a reaction", :aggregate_failures do
       cache_key = "reaction_counts_for_reactable-Article-#{article.id}"
-
-      # Create initial reactions to populate cache
       create(:reaction, reactable: article, category: "like", user: user)
+      deleted_keys = []
+      allow(Rails.cache).to receive(:delete).and_wrap_original do |original, key, *args|
+        deleted_keys << key
+        original.call(key, *args)
+      end
 
-      # Populate cache
-      article.public_reaction_categories
-      cache_existed = Rails.cache.exist?(cache_key)
-
-      # Create reaction via controller
-      if cache_existed
-        expect do
-          post "/reactions", params: { reactable_type: "Article", reactable_id: article.id, category: "unicorn" }
-        end.to change { Rails.cache.exist?(cache_key) }.from(true).to(false)
-      else
-        # If cache doesn't exist, just verify the request succeeds
+      expect do
         post "/reactions", params: { reactable_type: "Article", reactable_id: article.id, category: "unicorn" }
-        expect(response).to be_successful
-      end
-    end
+      end.to change(Reaction, :count).by(1)
+      expect(response).to be_successful
+      expect(deleted_keys).to include(cache_key)
 
-    it "invalidates reaction_counts_for_reactable cache when toggling a reaction" do
-      cache_key = "reaction_counts_for_reactable-Article-#{article.id}"
-
-      # Create initial reaction
-      create(:reaction, reactable: article, category: "like", user: user)
-
-      # Populate cache
-      article.public_reaction_categories
-      cache_existed = Rails.cache.exist?(cache_key)
-
-      # Toggle reaction (destroy) via controller
-      if cache_existed
-        expect do
-          post "/reactions", params: { reactable_type: "Article", reactable_id: article.id, category: "like" }
-        end.to change { Rails.cache.exist?(cache_key) }.from(true).to(false)
-      else
-        # If cache doesn't exist, just verify the request succeeds
+      deleted_keys.clear
+      expect do
         post "/reactions", params: { reactable_type: "Article", reactable_id: article.id, category: "like" }
-        expect(response).to be_successful
-      end
+      end.to change(Reaction, :count).by(-1)
+      expect(response).to be_successful
+      expect(deleted_keys).to include(cache_key)
     end
 
     it "calls remove_reaction_counts_cache_key method" do

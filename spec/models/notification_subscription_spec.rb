@@ -88,4 +88,35 @@ RSpec.describe NotificationSubscription do
       expect(index).to have_attributes(columns: %w[user_id id])
     end
   end
+
+  describe ".normalize_notifiable_type" do
+    it "normalizes allowed types and rejects others", :aggregate_failures do
+      expect(described_class.normalize_notifiable_type("article")).to eq("Article")
+      expect(described_class.normalize_notifiable_type("Comment")).to eq("Comment")
+      expect(described_class.normalize_notifiable_type("User")).to be_nil
+      expect(described_class.normalize_notifiable_type(nil)).to be_nil
+    end
+  end
+
+  describe ".notifiable_visible_to?" do
+    it "handles nil co_author_ids safely on unpublished articles", :aggregate_failures do
+      author = create(:user)
+      reader = create(:user)
+      draft = create(:article, user: author, published: false)
+      draft.update_column(:co_author_ids, nil)
+
+      expect(described_class.notifiable_visible_to?(draft, reader)).to be(false)
+      expect(described_class.notifiable_visible_to?(draft, author)).to be(true)
+    end
+
+    it "allows low-score comments with children when the parent article is visible" do
+      author = create(:user)
+      reader = create(:user)
+      published_article = create(:article, user: author, published: true)
+      low_score = create(:comment, user: author, commentable: published_article, score: Comment::HIDE_THRESHOLD - 1)
+      create(:comment, user: author, commentable: published_article, parent: low_score)
+
+      expect(described_class.notifiable_visible_to?(low_score, reader)).to be(true)
+    end
+  end
 end

@@ -1,0 +1,13 @@
+<main id="main-content" class="settings-page crayons-layout crayons-layout--2-cols crayons-layout--limited-xl">
+  <%= render "settings/header", heading: heading, account: @organization, path: "/#{@organization.slug_in_database}", handle: @organization.slug_in_database %>
+  <%= render "settings/navigation", links: organization_settings_links(@organization, local: current == "profile"), current: current, personal: false %>
+  <div class="crayons-layout__content settings-content">
+    <% if flash[:settings_notice] %>
+      <div class="crayons-banner" role="status"><%= flash[:settings_notice] %></div>
+    <% end %>
+    <% if flash[:error].present? %>
+      <div class="crayons-banner crayons-banner--error" role="alert"><%= flash[:error] %></div>
+    <% end %>
+    <%= yield %>
+  </div>
+</main>

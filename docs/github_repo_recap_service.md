@@ -117,8 +117,8 @@ result.body
 ## Configuration
 
 The service requires the following environment variables:
-- `GEMINI_API_KEY`: API key for Google Gemini AI (required)
-- `GEMINI_API_MODEL`: Model to use (optional, defaults to "gemini-2.5-pro")
+- `OPENROUTER_API_KEY`: OpenRouter API key, used to call Google Gemini (required)
+- `OPENROUTER_MODEL`: Model to use (optional, defaults to "google/gemini-3.1-pro-preview")
 
 For GitHub access:
 - **Public repositories**: No authentication needed (uses app credentials)

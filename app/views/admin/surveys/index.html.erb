@@ -3,7 +3,9 @@
     <h1 class="fs-4xl fw-bold"><%= t("admin.surveys.index.title") %></h1>
   </div>
   <div>
-    <%= link_to t("admin.surveys.index.create"), new_admin_survey_path, class: "crayons-btn crayons-btn--branded" %>
+    <% if survey_access.create? %>
+      <%= link_to t("admin.surveys.index.create"), new_admin_survey_path, class: "crayons-btn crayons-btn--branded" %>
+    <% end %>
   </div>
 </header>
 
@@ -26,8 +28,9 @@
               <%= link_to survey.title, admin_survey_path(survey), class: "fw-medium" %>
             </td>
             <td>
-              <span class="crayons-badge crayons-badge--<%= survey.active? ? "success" : "danger" %>">
-                <%= survey.active? ? "Active" : "Inactive" %>
+              <% badge_variant = survey.draft? ? "ghost" : (survey.active? ? "success" : "danger") %>
+              <span class="crayons-badge crayons-badge--<%= badge_variant %>">
+                <%= survey.draft? ? t("admin.surveys.draft.label") : (survey.active? ? "Active" : "Inactive") %>
               </span>
             </td>
             <td><%= @polls_counts ? @polls_counts.fetch(survey.id, 0) : survey.polls.size %></td>
@@ -35,7 +38,9 @@
             <td class="text-right">
               <div class="flex items-center justify-end">
                 <%= link_to "Edit", edit_admin_survey_path(survey), class: "crayons-btn crayons-btn--ghost mr-2" %>
-                <%= link_to "Delete", admin_survey_path(survey), method: :delete, data: { confirm: "Are you sure?" }, class: "crayons-btn crayons-btn--danger" %>
+                <% if survey_access.full_access? %>
+                  <%= link_to "Delete", admin_survey_path(survey), method: :delete, data: { confirm: "Are you sure?" }, class: "crayons-btn crayons-btn--danger" %>
+                <% end %>
               </div>
             </td>
           </tr>

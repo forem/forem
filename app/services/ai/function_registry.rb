@@ -139,12 +139,14 @@ module Ai
       # Fixed models
       { key: :embeddings, group: :fixed, jev: false, configurable: false,
         name: "Semantic embeddings",
-        description: "Embeds articles, comments and concepts (Ai::Embedding). Set with GEMINI_EMBEDDING_MODEL; " \
+        description: "Embeds articles, comments and concepts (Ai::Embedding). Set with OPENROUTER_EMBEDDING_MODEL " \
+                     "(GEMINI_EMBEDDING_MODEL without OpenRouter); " \
                      "changing it requires re-embedding stored vectors." },
       { key: :image_generation, group: :fixed, jev: false, configurable: false,
         name: "Image generation",
         description: "Generates cover and profile images (Ai::ImageGenerator) with a dedicated image model. " \
-                     "Set with GEMINI_IMAGE_MODEL and GEMINI_IMAGE_FALLBACK_MODEL." },
+                     "Set with OPENROUTER_IMAGE_MODEL and OPENROUTER_IMAGE_FALLBACK_MODEL " \
+                     "(GEMINI_IMAGE_MODEL and GEMINI_IMAGE_FALLBACK_MODEL without OpenRouter)." },
     ].map { |attrs| Function.new(configurable: true, jev_only: false, **attrs).freeze }.index_by(&:key).freeze
 
     class UnknownFunctionError < ArgumentError; end

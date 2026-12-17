@@ -1,17 +1,28 @@
 module Admin
   class ResponseTemplatesController < Admin::ApplicationController
     layout "admin"
+
+    PER_PAGE = 50
+    INDEX_COLUMNS = %i[id title type_of user_id].freeze
+
     after_action only: %i[create update destroy] do
       Audit::Logger.log(:moderator, current_user, params.dup)
     end
 
     def index
-      @response_templates = if params[:filter]
-                              ResponseTemplate.where(type_of: params[:filter])
-                            else
-                              ResponseTemplate.all
-                            end
-      @response_templates = @response_templates.page(params[:page]).per(50)
+      relation = if params[:filter].present?
+                   ResponseTemplate.where(type_of: params[:filter])
+                 else
+                   ResponseTemplate.all
+                 end
+
+      @response_templates = relation
+        .select(*INDEX_COLUMNS)
+        .order(id: :desc)
+        .page(params[:page])
+        .per(PER_PAGE)
+        .without_count
+      preload_users(@response_templates)
     end
 
     def new
@@ -32,7 +43,6 @@ module Admin
         redirect_to admin_response_templates_path
       else
         flash[:danger] = @response_template.errors_as_sentence
-        @response_templates = ResponseTemplate.page(params[:page]).per(50)
         render :new
       end
     end
@@ -67,6 +77,17 @@ module Admin
     end
 
     private
+
+    def preload_users(templates)
+      records = templates.to_a
+      return if records.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: records,
+        associations: :user,
+        scope: User.select(:id, :username),
+      ).call
+    end
 
     def find_user_via_identifier(identifier)
       return if identifier.blank?

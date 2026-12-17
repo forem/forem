@@ -221,7 +221,7 @@ RSpec.describe "StoriesIndex" do
     end
 
     def renders_ga_tracking_fields
-      expect(response.body).to include("data-ga-tracking=\"#{Settings::General.ga_tracking_id}\"")
+      expect(response.body).not_to include("data-ga-tracking=")
       expect(response.body).to include("data-ga4-tracking-id=\"#{Settings::General.ga_analytics_4_id}\"")
     end
 
@@ -1103,6 +1103,46 @@ RSpec.describe "StoriesIndex" do
       expect(response).to have_http_status(:ok)
       expect(Events::UpcomingSidebarEvents).not_to have_received(:call)
       expect(response.body).not_to include("Async Signed-In Event")
+    end
+  end
+
+  describe "GET /:username (user profile)" do
+    it "skips users_roles and users_settings queries on warm header cache while enforcing spam and suspension checks",
+       :aggregate_failures do
+      original_cache_store = ActionController::Base.cache_store
+      original_perform_caching = ActionController::Base.perform_caching
+      ActionController::Base.cache_store = ActiveSupport::Cache::MemoryStore.new
+      ActionController::Base.perform_caching = true
+
+      get "/#{user.username}"
+      expect(response).to have_http_status(:ok)
+
+      extra_queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == "SCHEMA"
+
+        sql = payload[:sql]
+        extra_queries << sql if sql.include?('FROM "users_roles"') || sql.include?('FROM "users_settings"')
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/#{user.username}" }
+      expect(response).to have_http_status(:ok)
+      expect(extra_queries).to be_empty
+      expect(response.body).not_to include('name="robots" content="noindex"')
+
+      user.add_role(:suspended)
+      expect { get "/#{user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
+
+      create(:article, user: user, published: true)
+      get "/#{user.username}"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('name="robots" content="noindex"')
+
+      user.add_role(:spam)
+      expect { get "/#{user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
+    ensure
+      ActionController::Base.perform_caching = original_perform_caching
+      ActionController::Base.cache_store = original_cache_store
     end
   end
 end

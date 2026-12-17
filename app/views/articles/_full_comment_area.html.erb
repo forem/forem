@@ -50,6 +50,10 @@
       data-commentable-type="Article"
       data-has-recent-comment-activity="<%= @article.has_recent_comment_activity? %>">
 
+      <% notices.each do |notice| %>
+        <%= render "articles/article_notice", notice: notice, heading_level: :h3 %>
+      <% end %>
+
       <% if @discussion_lock %>
         <%= render "/comments/discussion_lock_reason" %>
       <% else %>
@@ -62,7 +66,11 @@
           <%= render partial: "articles/comment_tree",
                      collection: article_comment_tree(@article, @comments_to_show_count, @comments_order),
                      as: :comment_node,
-                     cached: proc { |comment, _sub_comments| [comment, @comments_order, user_signed_in?] } %>
+                     cached: proc { |comment, _sub_comments|
+                       key = [comment, @comments_order, user_signed_in?]
+                       key << :comments_admin_only if CommentPolicy.limit_comment_creation_to_admins?
+                       key
+                     } %>
         <% end %>
       </div>
     </div>

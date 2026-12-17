@@ -170,6 +170,7 @@ en:
         favorited_by: Picked as gem by
         unfavorite: Remove gem
         likes: likes
+        views: views
         notes:
           user_notes: user notes
           view_all: View all

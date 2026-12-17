@@ -617,4 +617,111 @@ RSpec.describe Event do
       expect(article.reload.event_id).to be_nil
     end
   end
+
+  describe ".active_broadcast_events" do
+    let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    after do
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    it "caches empty and populated results in RequestStore and MemoryFirstCache and busts on commit" do
+      allow(memory_store).to receive(:read).and_call_original
+
+      expect(described_class.active_broadcast_events).to eq([])
+      expect(described_class.active_broadcast_events).to eq([])
+      RequestStore.clear!
+      expect(described_class.active_broadcast_events).to eq([])
+      expect(memory_store).to have_received(:read).with(described_class::ACTIVE_BROADCAST_EVENTS_CACHE_KEY).once
+
+      active_event = create(:event, published: true, broadcast_config: :global_broadcast,
+                                    start_time: 5.minutes.ago, end_time: 30.minutes.from_now)
+      create(:event, published: true, broadcast_config: :no_broadcast,
+                     start_time: 5.minutes.ago, end_time: 30.minutes.from_now)
+
+      expect(described_class.active_broadcast_events.map(&:id)).to eq([active_event.id])
+
+      active_event.update!(published: false)
+      expect(described_class.active_broadcast_events).to eq([])
+    end
+
+    it "ignores request-local values under NullStore" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::NullStore.new)
+      RequestStore.store[:active_broadcast_events] = [build(:event)]
+
+      expect(described_class.active_broadcast_events).to eq([])
+    end
+  end
+
+  describe "#banner_image_url" do
+    it "returns the full-resolution banner_image upload rather than the 1600x320 :banner derivative" do
+      image_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
+      event = create(
+        :event,
+        banner_image: image_file,
+        data: { "banner_image_url" => "https://example.com/fallback.png" },
+      )
+
+      expect(event.banner_image_url).to eq(event.banner_image.url)
+      expect(event.banner_image_url).not_to eq(event.banner_image.banner.url)
+    end
+
+    it "falls back to data banner_image_url when no banner_image is uploaded" do
+      event = build(:event, data: { "banner_image_url" => "https://example.com/fallback.png" })
+
+      expect(event.banner_image_url).to eq("https://example.com/fallback.png")
+    end
+  end
+
+  describe "archived YouTube replay formatting" do
+    it "disables autoplay and drops YouTube live chat for ended events" do
+      event = create(
+        :event,
+        start_time: 2.days.ago,
+        end_time: 1.day.ago,
+        primary_stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        data: { "chat_url" => "https://www.youtube.com/live_chat?v=dQw4w9WgXcQ&embed_domain=example.com" },
+      )
+
+      expect(event.primary_stream_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
+      expect(event.data["chat_url"]).to be_nil
+    end
+
+    it "keeps autoplay and YouTube live chat for upcoming events" do
+      event = create(
+        :event,
+        start_time: 1.hour.from_now,
+        end_time: 2.hours.from_now,
+        primary_stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      )
+
+      expect(event.primary_stream_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1")
+      expect(event.data["chat_url"]).to include("youtube.com/live_chat?v=dQw4w9WgXcQ")
+    end
+
+    it "rewrites saved autoplay=1 to autoplay=0 when rendering ended replays unless forced_live" do
+      event = build(
+        :event,
+        start_time: 2.days.ago,
+        end_time: 1.day.ago,
+        primary_stream_url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1",
+      )
+
+      expect(event.stream_embed_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
+      expect(event.stream_embed_url(forced_live: true)).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1")
+    end
+
+    it "matches YouTube live chat URLs case-insensitively" do
+      expect(described_class.youtube_live_chat_url?("HTTPS://WWW.YOUTUBE.COM/live_chat?v=abc")).to be(true)
+      expect(described_class.youtube_live_chat_url?("https://youtube.com/live_chat?v=abc")).to be(true)
+      expect(described_class.youtube_live_chat_url?("https://twitch.tv/embed/dev/chat")).to be(false)
+    end
+  end
 end

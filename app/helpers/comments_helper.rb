@@ -194,6 +194,7 @@ module CommentsHelper
   # rubocop:disable Metrics/BlockLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity, Rails/HelperInstanceVariable, Rails/OutputSafety
   def native_nested_comments(tree:, commentable:, is_view_root: false, is_admin: false)
     return unless defined?(ForemNative) && ForemNative.respond_to?(:render_comment_tree)
+    return if CommentPolicy.limit_comment_creation_to_admins?
 
     authors_buf = (@_comment_tree_authors_buf ||= [])
     nodes_buf = (@_comment_tree_nodes_buf ||= [])
@@ -202,6 +203,7 @@ module CommentsHelper
     nodes_buf.clear
     view_buf.clear
 
+    raw_commentable = commentable.respond_to?(:object) ? commentable.object : commentable
     author_indices = {}.compare_by_identity
     has_deleted_comment = false
     staff_user = User.staff_account
@@ -215,7 +217,7 @@ module CommentsHelper
 
         user = comment.user
         return false unless user.is_a?(User)
-        if comment.association(:commentable).loaded? && comment.commentable && comment.commentable != commentable
+        if comment.association(:commentable).loaded? && comment.commentable && comment.commentable != raw_commentable
           return false
         end
 
@@ -355,8 +357,8 @@ module CommentsHelper
 
     app_base_url = URL.url(nil)
     comment_domain = unless Subforem.disabled_by_env?
-                       subforem_id = if commentable.instance_of?(::Article) && commentable.respond_to?(:subforem_id)
-                                       commentable.subforem_id || RequestStore.store[:default_subforem_id]
+                       subforem_id = if raw_commentable.instance_of?(::Article) && raw_commentable.respond_to?(:subforem_id)
+                                       raw_commentable.subforem_id || RequestStore.store[:default_subforem_id]
                                      else
                                        RequestStore.store[:subforem_id]
                                      end

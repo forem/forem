@@ -149,6 +149,46 @@ function clearExcludeIds() {
  * and shows and hides the Targeted Tag(s) appropriately.
  */
 document.ready.then(() => {
+  const searchButton = document.getElementById('search-audiences');
+  const filter = document.getElementById('audience_filter');
+  const group = document.getElementById('approved-audience-options');
+  const status = document.getElementById('audience-search-status');
+  if (searchButton && filter && group && status) {
+    filter.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        searchButton.click();
+      }
+    });
+    searchButton.addEventListener('click', async () => {
+      searchButton.disabled = true;
+      try {
+        const url = new URL(searchButton.dataset.url, window.location.origin);
+        url.searchParams.set('filter', filter.value);
+        const response = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+        });
+        if (!response.ok) throw new Error();
+        const choices = await response.json();
+        if (!Array.isArray(choices)) throw new Error();
+        const selected = group.querySelector('option:checked');
+        const options = choices
+          .filter(([, id]) => String(id) !== selected?.value)
+          .map(([name, id]) => new Option(name, id));
+        group.replaceChildren(...(selected ? [selected] : []), ...options);
+        if (selected) selected.selected = true;
+        status.textContent = choices.length
+          ? searchButton.dataset.results
+          : searchButton.dataset.empty;
+      } catch {
+        status.textContent = searchButton.dataset.error;
+      } finally {
+        searchButton.disabled = false;
+      }
+    });
+  }
+
   const select = document.getElementsByClassName('js-placement-area')[0];
   const articleSpecificPlacement = [
     'post_comments',
@@ -201,8 +241,20 @@ document.ready.then(() => {
   });
 
   const userRadios = document.querySelectorAll('input[name=display_to]');
+  const audience = document.getElementById('audience_segment_id');
+  const loggedInRadio = document.getElementById('display_to_logged_in');
+  const updateAudienceVisibility = () => {
+    if (!audience || !loggedInRadio) return;
+
+    audience.parentElement.classList.toggle(
+      'hidden',
+      !loggedInRadio.checked && !audience.value,
+    );
+  };
+  audience?.addEventListener('change', updateAudienceVisibility);
   userRadios.forEach((radio) => {
     radio.addEventListener('change', (event) => {
+      updateAudienceVisibility();
       if (event.target.value == 'logged_in') {
         displayUserTargets();
       } else {

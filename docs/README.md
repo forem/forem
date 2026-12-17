@@ -22,6 +22,7 @@ For platform-wide guides, getting started tutorials, and API references, please 
 ### 📋 Features & Workflows
 - **[Agent Pages & Agent Billboards Guide](agent_pages.md)** - Vendor-agnostic Markdown & slim HTML delivery for AI agents on canonical URLs, Fastly Edge Dictionary agent-by-agent rollout, `?agent_view=` previews, native `agent_post`/`agent_page` Billboards, and optional external ad decision provider integration.
 - **[Billboards: Architecture, Authoring & Programmatic API Guide](billboards.md)** - Source of truth for Forem Billboards: placement areas (including `agent_post` and `agent_page`), targeting, caching, campaign caps & ideal daily impressions pacing, opt-in Shadow DOM & JS sandbox isolation (`isolate_content`), light/dark mode authoring DSL, and REST API workflows.
+- **[Events: Architecture, Operations, Best Practices & Programmatic API Guide](events.md)** - Source of truth for Forem Events: data model, multi-level `EventMembership` DAG hierarchies & live hero resolution, public discovery/calendar/sidebar elevation, livestreams & automated broadcast billboards, custom & sandboxed embed pages, signups & reminders, operational best practices (including nesting livestreams inside a main parent event), fine-grained `EventPolicy` sub-permissions, and V1/V0 REST API workflows.
 - **[Survey Resubmission Feature](survey_resubmission.md)** - Specification, configuration, and model lifecycle methods for the survey resubmission mechanism.
 
 ### ⚡ Performance & Optimizations

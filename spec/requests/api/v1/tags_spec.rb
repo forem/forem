@@ -80,18 +80,25 @@ RSpec.describe "Api::V1::Tags" do
 
     it "returns only supported tags unpaginated, ordered by taggings_count, with edge-cache headers",
        :aggregate_failures do
-      supported = create_list(:tag, 11, supported: true) # rubocop:disable FactoryBot/ExcessiveCreateList
-      supported.first.update_column(:taggings_count, 50)
+      top_tag = create(:tag, supported: true, taggings_count: 50)
+      now = Time.current
+      extra_ids = Tag.insert_all(
+        Array.new(10) do |i|
+          { name: "supportedtag#{i}", supported: true, taggings_count: i + 1, created_at: now, updated_at: now }
+        end,
+        returning: %i[id],
+      ).rows.flatten
+      supported_ids = [top_tag.id, *extra_ids]
       create(:tag, supported: false, taggings_count: 100)
 
       get supported_api_tags_path, headers: headers
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.pluck("id")).to match_array(supported.map(&:id))
-      expect(response.parsed_body.first["id"]).to eq(supported.first.id)
-      expect_valid_json_body(response.parsed_body.first, supported.first.reload)
+      expect(response.parsed_body.pluck("id")).to match_array(supported_ids)
+      expect(response.parsed_body.first["id"]).to eq(top_tag.id)
+      expect_valid_json_body(response.parsed_body.first, top_tag.reload)
       expect(response.headers["surrogate-key"].split.to_set)
-        .to eq([Tag::SUPPORTED_TAGS_SURROGATE_KEY, *supported.map(&:record_key)].to_set)
+        .to eq([Tag::SUPPORTED_TAGS_SURROGATE_KEY, *supported_ids.map { |id| "tags/#{id}" }].to_set)
       expect(response.headers["surrogate-control"]).to include("max-age")
     end
 
@@ -131,22 +138,22 @@ RSpec.describe "Api::V1::Tags" do
       }
     end
 
-    %i[admin super_admin].each do |role|
-      context "when the user is a #{role}" do
-        before { user.add_role(role) }
+    it "permits super_admin users and does not route V0 requests", :aggregate_failures do
+      user.add_role(:super_admin)
 
-        it "creates the tag and returns the update representation" do
-          expect do
-            post api_tags_path, params: tag_params.to_json, headers: auth_headers
-          end.to change(Tag, :count).by(1)
+      expect do
+        post api_tags_path, params: tag_params.to_json, headers: auth_headers
+      end.to change(Tag, :count).by(1)
 
-          tag = Tag.last
-          expect(response).to have_http_status(:created)
-          expect(tag).to have_attributes(tag_params)
-          expect(tag.wiki_body_html).to include("A tag wiki.")
-          expect(response.parsed_body).to eq(tag_params.stringify_keys.merge("id" => tag.id))
-        end
-      end
+      tag = Tag.last
+      expect(response).to have_http_status(:created)
+      expect(tag).to have_attributes(tag_params)
+      expect(tag.wiki_body_html).to include("A tag wiki.")
+      expect(response.parsed_body).to eq(tag_params.stringify_keys.merge("id" => tag.id))
+
+      expect do
+        post "/api/tags", params: tag_params.to_json, headers: auth_headers.except("Accept")
+      end.to raise_error(ActionController::RoutingError)
     end
 
     context "when the user is a single resource admin for Tag" do
@@ -168,52 +175,38 @@ RSpec.describe "Api::V1::Tags" do
 
       after { Audit::Subscribe.forget :admin_api }
 
-      it "logs the actor and new tag id without content or credentials" do
-        post api_tags_path, params: tag_params.to_json, headers: auth_headers
+      it "lowercases the name, ignores unallowed fields, and audits creation", :aggregate_failures do
+        post api_tags_path,
+             params: tag_params.merge(name: "JavaScript", alias_for: "ruby", suggested: true).to_json,
+             headers: auth_headers
+
+        expect(response).to have_http_status(:created)
+        tag = Tag.find(response.parsed_body["id"])
+        expect(tag).to have_attributes(name: "javascript", alias_for: nil, suggested: false)
 
         log = AuditLog.last
         expect(log.category).to eq(AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY)
         expect(log.user_id).to eq(user.id)
         expect(log.slug).to eq("api_tag_create")
-        expect(log.data).to eq("action" => "api_tag_create", "tag_id" => Tag.last.id)
+        expect(log.data).to eq("action" => "api_tag_create", "tag_id" => tag.id)
       end
 
-      it "stores the name in lowercase, like tags created from posts" do
-        post api_tags_path, params: tag_params.merge(name: "JavaScript").to_json, headers: auth_headers
-
-        expect(response).to have_http_status(:created)
-        expect(Tag.find(response.parsed_body["id"]).name).to eq("javascript")
-      end
-
-      it "treats a differently cased name as a duplicate" do
-        existing = create(:tag, name: "javascript")
+      it "handles duplicate names, case-insensitive duplicates, and unique-constraint races without logging",
+         :aggregate_failures do
+        existing = create(:tag, name: "javascript", pretty_name: "Existing")
 
         expect do
           post api_tags_path, params: tag_params.merge(name: "JavaScript").to_json, headers: auth_headers
         end.not_to change(Tag, :count)
-
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.parsed_body["id"]).to eq(existing.id)
-      end
-
-      it "returns the existing id without modifying a duplicate tag or logging a write" do
-        existing = create(:tag, name: "javascript", pretty_name: "Existing")
-
-        expect do
-          post api_tags_path, params: tag_params.to_json, headers: auth_headers
-        end.not_to change(Tag, :count)
-
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.parsed_body).to include("id" => existing.id, "error" => a_string_including("Name"))
         expect(existing.reload.pretty_name).to eq("Existing")
-        expect(AuditLog.where(slug: "api_tag_create")).not_to exist
-      end
 
-      it "returns the existing id when a concurrent create wins the name" do
-        existing = create(:tag, name: "javascript", pretty_name: "Existing")
         candidate = Tag.new(tag_params)
-        allow(Tag).to receive(:new).and_return(candidate)
+        unrelated_candidate = Tag.new(tag_params.merge(name: "unrelated"))
+        allow(Tag).to receive(:new).and_return(candidate, unrelated_candidate)
         allow(candidate).to receive(:save).and_raise(ActiveRecord::RecordNotUnique)
+        allow(unrelated_candidate).to receive(:save).and_raise(ActiveRecord::RecordNotUnique)
 
         expect do
           post api_tags_path, params: tag_params.to_json, headers: auth_headers
@@ -225,15 +218,9 @@ RSpec.describe "Api::V1::Tags" do
         )
         expect(existing.reload.pretty_name).to eq("Existing")
         expect(AuditLog.where(slug: "api_tag_create")).not_to exist
-      end
-
-      it "does not mask an unrelated unique constraint error" do
-        candidate = Tag.new(tag_params)
-        allow(Tag).to receive(:new).and_return(candidate)
-        allow(candidate).to receive(:save).and_raise(ActiveRecord::RecordNotUnique)
 
         expect do
-          post api_tags_path, params: tag_params.to_json, headers: auth_headers
+          post api_tags_path, params: tag_params.merge(name: "unrelated").to_json, headers: auth_headers
         end.to raise_error(ActiveRecord::RecordNotUnique)
       end
 
@@ -255,13 +242,6 @@ RSpec.describe "Api::V1::Tags" do
         expect(Tag.find_by(name: "javascript")).to be_nil
         expect(AuditLog.where(slug: "api_tag_create")).not_to exist
       end
-
-      it "ignores fields outside the allowed list" do
-        post api_tags_path, params: tag_params.merge(alias_for: "ruby", suggested: true).to_json, headers: auth_headers
-
-        expect(response).to have_http_status(:created)
-        expect(Tag.last).to have_attributes(alias_for: nil, suggested: false)
-      end
     end
 
     it "returns unauthorized without an API key or for non-admin, other-resource admin, or suspended admin users",
@@ -282,16 +262,6 @@ RSpec.describe "Api::V1::Tags" do
       user.add_role(:suspended)
       post api_tags_path, params: tag_params.to_json, headers: auth_headers
       expect(response).to have_http_status(:unauthorized)
-    end
-
-    context "when the V0 API is used" do
-      it "does not route the request" do
-        user.add_role(:admin)
-
-        expect do
-          post "/api/tags", params: tag_params.to_json, headers: auth_headers.except("Accept")
-        end.to raise_error(ActionController::RoutingError)
-      end
     end
   end
 
@@ -456,7 +426,8 @@ RSpec.describe "Api::V1::Tags" do
 
       after { Audit::Subscribe.forget :admin_api }
 
-      it "adds a moderator by username with the same side effects as the admin tag page", :aggregate_failures do
+      it "adds and removes moderators by username/user_id, validates states/identifiers, audits, and checks V0",
+         :aggregate_failures do
         add_moderator({ username: moderator.username })
 
         expect(response).to have_http_status(:created)
@@ -466,33 +437,32 @@ RSpec.describe "Api::V1::Tags" do
         expect(tag.tag_moderator_ids).to include(moderator.id)
         expect(moderator.reload.trusted?).to be(true)
         expect(tag.reload.supported).to be(true)
-      end
 
-      it "adds a moderator by user id and logs the actor, tag and moderator" do
+        allow(TagModerators::Add).to receive(:call)
+        expect { add_moderator({ username: moderator.username }) }.not_to change(AuditLog, :count)
+        expect(TagModerators::Add).not_to have_received(:call)
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error"]).to eq("#{moderator.username} is already a moderator of this tag")
+
+        remove_moderator({ username: moderator.username })
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["user_id"]).to eq(moderator.id)
+        expect(tag.tag_moderator_ids).not_to include(moderator.id)
+        expect(AuditLog.last.data).to eq(
+          "action" => "api_tag_moderator_remove", "tag_id" => tag.id, "user_id" => moderator.id,
+        )
+
+        expect { remove_moderator({ user_id: moderator.id }) }.not_to change(AuditLog, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+
+        allow(TagModerators::Add).to receive(:call).and_call_original
         add_moderator({ user_id: moderator.id })
-
         log = AuditLog.last
         expect(log.category).to eq(AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY)
         expect(log.user_id).to eq(user.id)
         expect(log.slug).to eq("api_tag_moderator_add")
         expect(log.data).to eq("action" => "api_tag_moderator_add", "tag_id" => tag.id, "user_id" => moderator.id)
-      end
 
-      it "returns unprocessable entity without calling the service or logging when the user is already a moderator" do
-        moderator.add_role(:tag_moderator, tag)
-        allow(TagModerators::Add).to receive(:call)
-
-        add_moderator({ username: moderator.username })
-
-        expect(TagModerators::Add).not_to have_received(:call)
-        expect(AuditLog.count).to eq(0)
-
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.parsed_body["error"]).to eq("#{moderator.username} is already a moderator of this tag")
-      end
-
-      it "returns not found for unknown username, user id, or tag and 422 when identifier is missing",
-         :aggregate_failures do
         add_moderator({ username: "nobody-here" })
         expect(response).to have_http_status(:not_found)
 
@@ -506,26 +476,11 @@ RSpec.describe "Api::V1::Tags" do
         post moderators_api_tag_path(unknown_id), params: { username: moderator.username }.to_json,
                                                   headers: auth_headers
         expect(response).to have_http_status(:not_found)
-      end
 
-      it "removes a moderator and logs the change", :aggregate_failures do
-        moderator.add_role(:tag_moderator, tag)
-
-        remove_moderator({ username: moderator.username })
-
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["user_id"]).to eq(moderator.id)
-        expect(tag.tag_moderator_ids).not_to include(moderator.id)
-        expect(AuditLog.last.data).to eq(
-          "action" => "api_tag_moderator_remove", "tag_id" => tag.id, "user_id" => moderator.id,
-        )
-      end
-
-      it "returns unprocessable entity when removing a user who is not a moderator" do
-        remove_moderator({ user_id: moderator.id })
-
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(AuditLog.count).to eq(0)
+        v0_headers = { "content-type" => "application/json", "api-key" => api_secret.secret }
+        expect do
+          post "/api/tags/#{tag.id}/moderators", params: { username: moderator.username }.to_json, headers: v0_headers
+        end.to raise_error(ActionController::RoutingError)
       end
     end
 
@@ -542,55 +497,24 @@ RSpec.describe "Api::V1::Tags" do
       end
     end
 
-    context "when the user is a moderator of the tag" do
-      before { user.add_role(:tag_moderator, tag) }
+    it "returns unauthorized without an API key or for non-admin, tag moderator, or other-resource admin users",
+       :aggregate_failures do
+      add_moderator({ username: moderator.username }, headers: v1_headers)
+      expect(response).to have_http_status(:unauthorized)
 
-      it "returns unauthorized" do
-        add_moderator({ username: moderator.username })
+      add_moderator({ username: moderator.username })
+      expect(response).to have_http_status(:unauthorized)
 
-        expect(response).to have_http_status(:unauthorized)
-        expect(tag.tag_moderator_ids).not_to include(moderator.id)
-      end
-    end
+      user.add_role(:tag_moderator, tag)
+      add_moderator({ username: moderator.username })
+      expect(response).to have_http_status(:unauthorized)
+      expect(tag.tag_moderator_ids).not_to include(moderator.id)
 
-    context "when the user is a single resource admin for another resource" do
-      before { user.add_role(:single_resource_admin, Billboard) }
-
-      it "returns unauthorized" do
-        moderator.add_role(:tag_moderator, tag)
-
-        remove_moderator({ username: moderator.username })
-
-        expect(response).to have_http_status(:unauthorized)
-        expect(tag.tag_moderator_ids).to include(moderator.id)
-      end
-    end
-
-    context "when the user is not an admin" do
-      it "returns unauthorized" do
-        add_moderator({ username: moderator.username })
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when no API key is given" do
-      it "returns unauthorized" do
-        add_moderator({ username: moderator.username }, headers: v1_headers)
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when the V0 API is used" do
-      it "does not route the request" do
-        user.add_role(:admin)
-        v0_headers = { "content-type" => "application/json", "api-key" => api_secret.secret }
-
-        expect do
-          post "/api/tags/#{tag.id}/moderators", params: { username: moderator.username }.to_json, headers: v0_headers
-        end.to raise_error(ActionController::RoutingError)
-      end
+      moderator.add_role(:tag_moderator, tag)
+      user.add_role(:single_resource_admin, Billboard)
+      remove_moderator({ username: moderator.username })
+      expect(response).to have_http_status(:unauthorized)
+      expect(tag.tag_moderator_ids).to include(moderator.id)
     end
   end
 

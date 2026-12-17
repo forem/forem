@@ -65,6 +65,10 @@ class AsyncInfo
           dom_class: ApplicationPolicy.base_dom_class_for(record: Article, query: :moderate?),
           visible: visible?(record: Article, query: :moderate?)
         },
+        {
+          dom_class: ApplicationPolicy.base_dom_class_for(record: Comment, query: :create?),
+          visible: visible?(record: Comment, query: :create?)
+        },
       ],
       apple_auth: user.email.to_s.end_with?("@privaterelay.appleid.com", "@private.icloud.com")
     }

@@ -74,9 +74,10 @@ module Moderator
         comment_suspended
       when "Limited"
         limited
-      when "Suspended" || "Spammer"
+      when "Suspended", "Spammer"
         user.add_role(:suspended)
         remove_privileges
+        resolve_spam_reports
       when "Spam"
         user.add_role(:spam)
         remove_privileges
@@ -91,8 +92,13 @@ module Moderator
         regular_member
       when /^(Resource Admin: )/
         check_super_admin
+        resource_class = role.delete_prefix("Resource Admin: ").safe_constantize
+        unless resource_class.is_a?(Class) && Rolify.resource_types.include?(resource_class.name)
+          raise ArgumentError, "Unknown resource admin role: #{role}"
+        end
+
         remove_negative_roles
-        user.add_role(:single_resource_admin, role.split("Resource Admin: ").last.safe_constantize)
+        user.add_role(:single_resource_admin, resource_class)
       when "Super Admin"
         assign_elevated_role_to_user(user, :super_admin)
         TagModerators::AddTrustedRole.call(user)

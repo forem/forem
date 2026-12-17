@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -140,6 +140,30 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.index ["article_id"], name: "index_article_activities_on_article_id", unique: true
   end
 
+  create_table "article_notices", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.text "body_markdown", null: false
+    t.datetime "created_at", null: false
+    t.bigint "owner_id"
+    t.string "owner_type"
+    t.string "placement", null: false
+    t.text "processed_html", null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "placement"], name: "index_article_notices_on_article_id_and_placement"
+    t.index ["owner_type", "owner_id"], name: "index_article_notices_on_owner"
+    t.check_constraint "owner_type IS NULL AND owner_id IS NULL OR (owner_type::text = ANY (ARRAY['Organization'::character varying, 'User'::character varying]::text[])) AND owner_id IS NOT NULL", name: "check_article_notices_owner_consistency"
+  end
+
+  create_table "article_organization_references", force: :cascade do |t|
+    t.bigint "article_id", null: false
+    t.datetime "created_at", null: false
+    t.bigint "organization_id", null: false
+    t.integer "source", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.index ["article_id", "organization_id", "source"], name: "index_article_org_refs_on_article_org_and_source", unique: true
+    t.index ["organization_id"], name: "index_article_organization_references_on_organization_id"
+  end
+
   create_table "articles", force: :cascade do |t|
     t.integer "ai_disclosure_level", default: 0, null: false
     t.text "ai_summary"
@@ -148,6 +172,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.boolean "any_comments_hidden", default: false
     t.boolean "approved", default: false
     t.boolean "archived", default: false
+    t.integer "article_notices_count", default: 0, null: false
     t.integer "automod_label", default: 0, null: false
     t.integer "baseline_score", default: 0, null: false
     t.text "body_html"
@@ -288,7 +313,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
 
   create_table "audience_segments", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.bigint "draft_author_id"
+    t.bigint "members_count", default: 0, null: false
+    t.bigint "membership_revision", default: 0, null: false
     t.string "name"
+    t.integer "review_state", default: 0, null: false
     t.integer "type_of"
     t.datetime "updated_at", null: false
   end
@@ -329,6 +358,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.datetime "created_at", precision: nil, null: false
     t.integer "credits_awarded", default: 0, null: false
     t.string "description", null: false
+    t.date "last_weekly_tag_award_on"
     t.string "slug", null: false
     t.string "title", null: false
     t.datetime "updated_at", precision: nil, null: false
@@ -909,6 +939,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.bigint "feed_impression_users_count", default: 0, null: false
     t.bigint "feed_impressions_count", default: 0
     t.integer "feed_lookback_hours", default: 0, null: false
+    t.float "feed_repeat_visit_discount", default: 0.0, null: false
     t.bigint "feed_repeat_visits_count", default: 0, null: false
     t.float "feed_success_score", default: 0.0
     t.float "feed_success_weight", default: 1.0
@@ -1109,6 +1140,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.index ["followable_id", "followable_type"], name: "fk_followables"
     t.index ["followable_type", "followable_id", "blocked", "created_at"], name: "index_follows_on_followable_blocked_and_created_at"
     t.index ["follower_id", "follower_type"], name: "fk_follows"
+    t.index ["follower_id"], name: "index_follows_on_follower_id_for_tags", where: "((followable_type)::text = 'ActsAsTaggableOn::Tag'::text)"
   end
 
   create_table "github_issues", force: :cascade do |t|
@@ -1354,6 +1386,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.text "cta_processed_html"
     t.boolean "currently_paused_promotional_billboards", default: false, null: false
     t.string "custom_domain"
+    t.string "directory_categories", default: [], null: false, array: true
+    t.boolean "directory_featured"
+    t.string "directory_intro"
+    t.integer "directory_priority", default: 0, null: false
     t.string "email"
     t.boolean "fully_trusted", default: false, null: false
     t.string "github_username"
@@ -1390,8 +1426,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.string "verification_url"
     t.boolean "verified", default: false, null: false
     t.datetime "verified_at"
+    t.index "directory_priority DESC, lower((name)::text), id", name: "index_organizations_on_directory_order"
     t.index ["currently_paused_promotional_billboards"], name: "idx_orgs_on_currently_paused_promo_billboards"
     t.index ["custom_domain"], name: "index_organizations_on_custom_domain", unique: true, where: "((custom_domain IS NOT NULL) AND ((custom_domain)::text <> ''::text))"
+    t.index ["directory_categories"], name: "index_organizations_on_directory_categories", using: :gin
     t.index ["ideal_daily_promoted_billboard_impressions"], name: "idx_orgs_on_ideal_daily_promoted_bb_impressions"
     t.index ["old_old_slug"], name: "index_organizations_on_old_old_slug"
     t.index ["old_slug"], name: "index_organizations_on_old_slug"
@@ -1877,11 +1915,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
   end
 
   create_table "survey_completions", force: :cascade do |t|
+    t.bigint "billboard_id"
     t.datetime "completed_at", null: false
     t.datetime "created_at", null: false
     t.bigint "survey_id", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
+    t.index ["billboard_id"], name: "index_survey_completions_on_billboard_id", where: "(billboard_id IS NOT NULL)"
     t.index ["survey_id"], name: "idx_survey_completions_survey"
     t.index ["survey_id"], name: "index_survey_completions_on_survey_id"
     t.index ["user_id", "survey_id"], name: "idx_survey_completions_user_survey", unique: true
@@ -1895,6 +1935,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.datetime "created_at", null: false
     t.integer "daily_email_distributions", default: 0
     t.boolean "display_title", default: true
+    t.boolean "draft", default: false, null: false
+    t.bigint "draft_author_id"
     t.integer "emails_sent_count", default: 0, null: false
     t.text "extra_email_context_paragraph"
     t.string "old_old_slug"
@@ -2077,6 +2119,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.datetime "created_at", precision: nil, null: false
     t.datetime "updated_at", precision: nil, null: false
     t.index ["blocked_id", "blocker_id"], name: "index_user_blocks_on_blocked_id_and_blocker_id", unique: true
+    t.index ["blocker_id", "blocked_id"], name: "index_user_blocks_on_blocker_id_and_blocked_id"
   end
 
   create_table "user_languages", force: :cascade do |t|
@@ -2252,6 +2295,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
     t.index ["sign_in_token"], name: "index_users_on_sign_in_token", where: "(sign_in_token IS NOT NULL)"
     t.index ["twitter_username"], name: "index_users_on_twitter_username", unique: true
     t.index ["type_of"], name: "index_users_on_type_of"
+    t.index ["unconfirmed_email"], name: "index_users_on_unconfirmed_email", where: "(unconfirmed_email IS NOT NULL)"
     t.index ["username"], name: "index_users_on_username", unique: true
     t.check_constraint "username IS NOT NULL", name: "users_username_not_null"
   end
@@ -2360,6 +2404,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
   add_foreign_key "ai_audits", "users", column: "affected_user_id"
   add_foreign_key "api_secrets", "users", on_delete: :cascade
   add_foreign_key "article_activities", "articles"
+  add_foreign_key "article_notices", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "articles", on_delete: :cascade
+  add_foreign_key "article_organization_references", "organizations", on_delete: :cascade
   add_foreign_key "articles", "collections", on_delete: :nullify
   add_foreign_key "articles", "events", on_delete: :nullify
   add_foreign_key "articles", "organizations", on_delete: :nullify
@@ -2468,6 +2515,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_213000) do
   add_foreign_key "scheduled_automations", "users"
   add_foreign_key "segmented_users", "audience_segments"
   add_foreign_key "segmented_users", "users"
+  add_foreign_key "survey_completions", "display_ads", column: "billboard_id", on_delete: :nullify, validate: false
   add_foreign_key "survey_completions", "surveys"
   add_foreign_key "survey_completions", "users"
   add_foreign_key "tag_adjustments", "articles", on_delete: :cascade
@@ -2518,6 +2566,42 @@ NEW.reading_list_document :=
       )
     )
   ), 'D');
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_added_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:insert).
+      for_each(:statement).
+      new_as(:added) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count + batch.size, membership_revision = membership_revision + 1
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM added
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
+    SQL_ACTIONS
+  end
+
+  create_trigger("count_removed_audience_members", :compatibility => 0).
+      on("segmented_users").
+      after(:delete).
+      for_each(:statement).
+      old_as(:removed) do
+    <<-SQL_ACTIONS
+UPDATE audience_segments AS segment
+SET members_count = members_count - batch.size, membership_revision = membership_revision + 1
+FROM (
+  SELECT audience_segment_id, COUNT(*) AS size
+  FROM removed
+  GROUP BY audience_segment_id
+  ORDER BY audience_segment_id
+) AS batch
+WHERE segment.id = batch.audience_segment_id AND segment.review_state <> 0;
     SQL_ACTIONS
   end
 

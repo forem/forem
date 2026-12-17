@@ -35,12 +35,12 @@ export function TextArea(props) {
       <label class="crayons-field__label" htmlFor={attribute_name}>
         {label}
       </label>
-      <textArea
+      <textarea
         class="crayons-textfield"
         placeholder={placeholder_text}
         name={attribute_name}
         id={attribute_name}
-        onChange={onFieldChange}
+        onInput={onFieldChange}
         maxLength={maxLength}
       />
       {description && <p class="crayons-field__description">{description}</p>}
