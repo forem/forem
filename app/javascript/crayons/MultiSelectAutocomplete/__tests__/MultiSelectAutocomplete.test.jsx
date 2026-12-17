@@ -53,6 +53,9 @@ describe('<MultiSelectAutocomplete />', () => {
       'id',
       'co-authors',
     );
+    expect(container.querySelector('label[for="co-authors"]').control).toBe(
+      container.querySelector('#co-authors'),
+    );
   });
 
   it('renders with default values', () => {
@@ -116,6 +119,29 @@ describe('<MultiSelectAutocomplete />', () => {
     );
     expect(getByRole('option', { name: 'option1' })).toBeInTheDocument();
     expect(getByRole('option', { name: 'option2' })).toBeInTheDocument();
+  });
+
+  it('ignores suggestions that arrive after switching to preview', async () => {
+    let resolveSearch;
+    const pending = new Promise((resolve) => {
+      resolveSearch = resolve;
+    });
+    const fetchSuggestions = jest.fn(() => pending);
+    const { getByLabelText, unmount } = render(
+      <MultiSelectAutocomplete
+        labelText="Tags"
+        fetchSuggestions={fetchSuggestions}
+        allowUserDefinedSelections
+      />,
+    );
+
+    await userEvent.type(getByLabelText('Tags'), 'a');
+    expect(fetchSuggestions).toHaveBeenCalledWith('a');
+    unmount();
+    const results = [];
+    resolveSearch(results);
+    await pending;
+    expect(results).toEqual([]);
   });
 
   it('displays suggestions in a custom template, if provided', async () => {

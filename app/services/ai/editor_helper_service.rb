@@ -4,7 +4,7 @@ module Ai
 
     VERSION = "2.0".freeze
 
-    GUIDE_CACHE_KEY = "ai:editor_helper:guide_with_mechanics_v4".freeze
+    GUIDE_CACHE_KEY = "ai:editor_helper:guide_with_mechanics_v5".freeze
     MAX_HISTORY_MESSAGES = 20
     MAX_TITLE_NON_SPACE_LENGTH = 128
     MAX_TAG_COUNT = 4
@@ -32,31 +32,17 @@ module Ai
       "excerpt" => "description"
     }.freeze
 
-    LIQUID_BLOCK_TAGS = %w[
-      card details spoiler collapsible cta katex
-      row col features feature quotes quote offer slides
-    ].freeze
-
-    LIQUID_SELF_CLOSING_TAGS = %w[
-      embed link post user tag organization comment podcast event
-      agent_session feed slide youtube vimeo github gist twitter tweet
-      codepen codesandbox stackblitz jsfiddle jsitor replit glitch
-      reddit medium spotify soundcloud loom asciinema slideshare
-      speakerdeck instagram wikipedia stackoverflow stackexchange
-      bandcamp blogcast dotnetfiddle kotlin nexttech
-    ].freeze
-
     LEGACY_PROVIDER_TAGS = %w[
       youtube vimeo github gist twitter tweet codepen codesandbox
       stackblitz jsfiddle jsitor replit glitch reddit medium spotify
-      soundcloud loom asciinema slideshare speakerdeck instagram
-      wikipedia stackoverflow stackexchange
+      soundcloud asciinema slideshare speakerdeck instagram
+      wikipedia stackoverflow stackexchange twitter_timeline
+      bandcamp blogcast bluesky cloudrun dotnetfiddle gitpitch
+      kotlin livecodes netlify nexttech parler stackery trecs twitch
     ].freeze
 
-    ADMIN_ONLY_TAGS = %w[poll user_subscription].freeze
     BAD_XSS_REGEX = %r{(?:src=["']data:|data:text/html)}i
     GUIDE_H3_REGEX = %r{<%=?\s*render\s+partial:\s*"pages/editor_guide_h3"[^%]*?(?:title|text):\s*"([^"]+)"[^%]*%>}
-    FEATURE_ICONS_ERB_REGEX = /<%=\s*safe_join\(FeatureTag::ICONS\.map.*?%>/m
 
     def initialize(user, history: [], article_state: nil)
       @user = user
@@ -112,29 +98,19 @@ module Ai
     def cached_guide_with_mechanics
       Rails.cache.fetch(GUIDE_CACHE_KEY, expires_in: 12.hours) do
         guide_path = Rails.root.join("app/views/pages/_editor_guide_text.en.html.erb")
-        url_embeds_path = Rails.root.join("app/views/pages/_supported_url_embeds_list.en.html.erb")
-        nonurl_embeds_path = Rails.root.join("app/views/pages/_supported_nonurl_embeds_list.en.html.erb")
 
         clean_guide = format_guide_html(File.read(guide_path))
-        clean_url_embeds = format_url_embeds_html(File.read(url_embeds_path))
-        clean_nonurl_embeds = format_nonurl_embeds_html(File.read(nonurl_embeds_path))
 
         <<~GUIDE
           #{platform_mechanics_reference}
 
           #{editor_ui_and_modes_reference}
 
-          #{markdown_and_liquid_reference}
+          #{Ai::EditorFormattingReference.call}
 
           #{validation_and_troubleshooting_reference}
 
           #{clean_guide}
-
-          Supported URL Embeds:
-          #{clean_url_embeds}
-
-          Supported Non-URL (Block) Embeds:
-          #{clean_nonurl_embeds}
         GUIDE
       end
     end
@@ -159,45 +135,6 @@ module Ai
         .gsub(/[ \t]+/, " ")
         .gsub(/\n{3,}/, "\n\n")
         .strip
-    end
-
-    def format_url_embeds_html(raw_url_embeds)
-      raw_url_embeds
-        .gsub(/<%=\s*community_name\s*%>/, Settings::Community.community_name.to_s)
-        .gsub(/<%=.*?%>/, "")
-        .gsub(/<%.*?%>/, "")
-        .gsub(/<ul[^>]*>/, "\n")
-        .gsub("</ul>", "\n")
-        .gsub(/<li[^>]*>/, "- ")
-        .gsub("</li>", "\n")
-        .gsub(/<h4[^>]*>/, "\n### ")
-        .gsub("</h4>", "\n")
-        .gsub(/<p[^>]*>/, "\n")
-        .gsub("</p>", "\n")
-        .gsub(%r{<br\s*/?>}, "\n")
-        .gsub(/<[^>]+>/, "")
-        .gsub(/\n\s*\n\s*\n+/, "\n\n").strip
-    end
-
-    def format_nonurl_embeds_html(raw_nonurl_embeds)
-      formatted_icons = FeatureTag::ICONS.map { |icon_name| "<code>#{icon_name}</code>" }.join(", ")
-      raw_nonurl_embeds
-        .gsub(FEATURE_ICONS_ERB_REGEX, formatted_icons)
-        .gsub(/<%=\s*community_name\s*%>/, Settings::Community.community_name.to_s)
-        .gsub(/<%=.*?%>/, "")
-        .gsub(/<%.*?%>/, "")
-        .gsub(/<h4[^>]*>/, "\n### ")
-        .gsub("</h4>", "\n")
-        .gsub(/<p[^>]*>/, "\n")
-        .gsub("</p>", "\n")
-        .gsub(%r{<br\s*/?>}, "\n")
-        .gsub(/<pre[^>]*>/, "\n```\n")
-        .gsub("</pre>", "\n```\n")
-        .gsub(/<code[^>]*>/, "`")
-        .gsub("</code>", "`")
-        .gsub(/<[^>]+>/, "")
-        .gsub("&amp;", "&")
-        .gsub(/\n\s*\n\s*\n+/, "\n\n").strip
     end
 
     def platform_mechanics_reference
@@ -269,109 +206,6 @@ module Ai
       EDITOR_UI
     end
 
-    def markdown_and_liquid_reference
-      <<~MARKDOWN_LIQUID
-        Markdown, HTML & Liquid Embed Reference:
-        1. Markdown & Code Blocks:
-           - Fenced Code Blocks: Use triple backticks with a language identifier (e.g. ```javascript, ```ruby, ```python, ```go, ```rust, ```bash, ```html, ```css, ```sql, ```json, ```yaml, ```diff). Always close every ``` block.
-           - Mermaid Diagrams: Use ```mermaid fenced code blocks to render flowcharts, sequence diagrams, state diagrams, ER diagrams, class diagrams, etc.
-           - GitHub-Style Callout Alerts: Start a blockquote with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, or `[!CAUTION]` on the first line:
-             ```markdown
-             > [!NOTE]
-             > Important context or callout text here.
-             ```
-           - Tables: Standard GitHub-Flavored Markdown tables. Escape literal pipe characters inside cells with a backslash (`\\|`).
-           - Footnotes: Use `[^1]` inline and `[^1]: Footnote definition` at the bottom of the post.
-           - Headings & Accessibility: The article title is the page's `<h1>`. Start body headings at `##` (`<h2>`) and do not skip heading levels (e.g. go `##` -> `###` -> `####`, never `##` -> `####`).
-           - Images & Captions:
-             * Always replace default `![Image description](...)` with meaningful alt text for screen readers (the renderer strips the literal placeholder `"Image description"` to empty alt text).
-             * Place `<figcaption>Caption text</figcaption>` immediately after an image to automatically wrap both in a `<figure>`.
-             * When placing an image between items in a numbered list (`1.`, `2.`, `3.`), indent the image line by 4 spaces so the list numbering does not reset to `1`.
-           - Allowed Inline HTML: `<kbd>`, `<sub>`, `<sup>`, `<mark>`, `<abbr>`, `<details>` / `<summary>`, `<figure>` / `<figcaption>`, `<picture>` / `<source>`, `<video>` (autoplays muted & looped like a GIF), `<ruby>` / `<rt>` / `<rp>`, and `<a name="anchor-name"></a>`. Data URIs (`src="data:..."` or `data:text/html`) are blocked for security.
-           - Mentions: `@username` links to the user profile and notifies them on publish (maximum #{Settings::RateLimit.mention_creation} mentions per article).
-           - Escaping Liquid Syntax: Liquid tags inside inline backticks `` `{% ... %}` `` or fenced code blocks are escaped automatically. To display literal `{% ... %}` or `{{ ... }}` in normal prose outside code blocks, wrap it in `{% raw %}...{% endraw %}`.
-
-        2. Complete Liquid Tags Reference:
-           - Universal URL Embed (`{% embed URL %}`):
-             * Preferred syntax for embedding any external or community URL: `{% embed https://... %}`.
-             * Supported services include: YouTube, GitHub (repositories, issues, pull requests, discussions, gists), X/Twitter, Bluesky, CodePen, CodeSandbox, StackBlitz, JSFiddle, JSitor, LiveCodes, Replit, Glitch, Hugging Face Spaces, Bolt.new, Lovable, Warp Terminal, Netlify, Google Cloud Run, Asciinema, Loom, Descript, Mux, Vimeo, Twitch, Reddit, Stack Overflow / Stack Exchange, Medium, Wikipedia, Spotify, SoundCloud, Bandcamp, Blogcast, SlideShare, Speaker Deck, Instagram, Kotlin Playground, DotNetFiddle, Next Tech, and community articles/comments/podcasts/events.
-           - Community Entity Cards (Self-Closing Tags — DO NOT add `end...` tags):
-             * `{% link https://... %}` or `{% post https://... %}` — Embeds a community article card.
-             * `{% user username %}` — Embeds a user profile card.
-             * `{% tag tagname %}` — Embeds a tag card.
-             * `{% organization org_slug %}` — Embeds an organization card.
-             * `{% comment comment_id_or_url %}` — Embeds a comment card.
-             * `{% podcast https://... %}` — Embeds a podcast episode player.
-             * `{% event event_slug %}` — Embeds an event card.
-             * `{% agent_session ID %}` (optional named slice `{% agent_session ID planning %}` or message range `{% agent_session ID 0..10 %}`) — Embeds an interactive AI coding agent session transcript.
-             * `{% feed org=slug tag=name tags=a,b limit=8 sort=recent|reactions|comments|score min_reactions=5 min_comments=2 since=30d|YYYY-MM-DD %}` — Embeds a dynamic article feed (requires at least one of `org=`, `tag=`, or `tags=`; `limit` is 1-30, default 8).
-           - Layout & Interactive Block Tags (MUST be closed with matching `{% end<tag> %}`):
-             * Card container:
-               ```markdown
-               {% card %}
-               Markdown content inside a highlighted card.
-               {% endcard %}
-               ```
-             * Collapsible details / spoiler (`details`, `spoiler`, or `collapsible`):
-               ```markdown
-               {% details Click to expand %}
-               Hidden or supplementary markdown content.
-               {% enddetails %}
-               ```
-             * Call-to-Action button (`cta` — requires `http://` or `https://` URL; plain-text label max 128 chars):
-               ```markdown
-               {% cta https://example.com %}Check out the demo{% endcta %}
-               ```
-             * KaTeX Math (`katex` and `katex inline`):
-               ```markdown
-               {% katex %}
-               c = \\pm\\sqrt{a^2 + b^2}
-               {% endkatex %}
-               Inline math: {% katex inline %}E = mc^2{% endkatex %}
-               ```
-             * Multi-Column Grid (`row` and `col` with optional `span=1..4` and `background=default|subtle`):
-               ```markdown
-               {% row %}
-               {% col span=2 background=subtle %}
-               Left column content
-               {% endcol %}
-               {% col span=2 %}
-               Right column content
-               {% endcol %}
-               {% endrow %}
-               ```
-             * Feature Grid (`features` and `feature` — `title="..."` is required on each `feature`; optional `icon="..."` supports any emoji or one of: #{FeatureTag::ICONS.join(', ')}):
-               ```markdown
-               {% features %}
-               {% feature title="Fast Setup" icon="lightning" %}
-               Ready in minutes.
-               {% endfeature %}
-               {% endfeatures %}
-               ```
-             * Structured Quotes / Testimonials (`quote` and optional `quotes` wrapper — `author="..."` is required on each `quote`; optional `role=`, `image=`, `rating=1..5`, `source=`, `link=`):
-               ```markdown
-               {% quotes %}
-               {% quote author="Jane Doe" role="Staff Engineer" rating=5 %}
-               This workflow saved our team hours every week.
-               {% endquote %}
-               {% endquotes %}
-               ```
-             * Promotional Offer Banner (`offer` — optional `link="https://..."` and `button="Button Text"`):
-               ```markdown
-               {% offer link="https://example.com" button="Get Started" %}
-               Special community launch offer!
-               {% endoffer %}
-               ```
-             * Image/Video Gallery or Carousel (`slides` block with self-closing `{% slide ... %}` items inside — each `slide` requires at least one of `image=`, `video=`, or `link=`, with optional `title=` and `alt=`; `slides` accepts `mode="default"` or `mode="carousel"`):
-               ```markdown
-               {% slides mode="carousel" %}
-               {% slide image="https://example.com/one.png" title="Step 1" alt="First screen" %}
-               {% slide image="https://example.com/two.png" title="Step 2" alt="Second screen" %}
-               {% endslides %}
-               ```
-      MARKDOWN_LIQUID
-    end
-
     def validation_and_troubleshooting_reference
       <<~TROUBLESHOOTING
         Validation Rules & Common Error Troubleshooting:
@@ -382,8 +216,7 @@ module Ai
           * Maximum 30 characters per tag.
         - "Invalid frontmatter" / YAML syntax errors: Caused by unquoted colons (`:`) or unescaped double quotes (`"`) in frontmatter values, or mismatched `---` delimiters. Wrap text values in `"..."`.
         - "Liquid error" / Unknown tag / Unclosed block tag:
-          * Every block tag (`card`, `details`, `spoiler`, `collapsible`, `cta`, `katex`, `row`, `col`, `features`, `feature`, `quotes`, `quote`, `offer`, `slides`) MUST have a matching `{% end<tag> %}`.
-          * Self-closing tags (`embed`, `link`, `user`, `tag`, `organization`, `comment`, `podcast`, `event`, `agent_session`, `feed`, `slide`) must NOT have an `{% end... %}` tag.
+          * Check the Liquid syntax inventory for which tags require a matching closing tag.
           * If writing tutorial text showing Liquid or template syntax (like Jinja, Nunjucks, Vue/Handlebars `{{ variable }}`, or GitHub Actions `${{ ... }}`), wrap it in backticks, a fenced code block, or `{% raw %}...{% endraw %}`.
         - "Body markdown contains invalid characters": Usually triggered by `data:` URLs (`src="data:image/..."` or `data:text/html`) pasted into the body. Upload images using the toolbar's Upload Image button or drag-and-drop instead of base64 data URIs.
         - "Canonical URL has already been taken" / "is invalid": Canonical URL must be a valid `http://` or `https://` URL with no spaces, and cannot duplicate another published article's `canonical_url`.
@@ -787,23 +620,22 @@ module Ai
         return
       end
 
-      if LIQUID_BLOCK_TAGS.include?(tag_name)
-        open_blocks << { tag: tag_name, line: line_num }
-      end
-
-      if Liquid::Template.tags[tag_name].nil?
+      tag_class = Liquid::Template.tags[tag_name]
+      if tag_class.nil? || tag_class == NullTag
         issues << "[Liquid Syntax Error - Line #{line_num}] Unknown Liquid tag `{% #{tag_name} %}` " \
                   "is not supported on this platform. If this is code/template syntax meant to be displayed " \
                   "literally, wrap it in backticks or a fenced code block."
         return
       end
 
+      open_blocks << { tag: tag_name, line: line_num } if tag_class < Liquid::Block
       validate_specific_liquid_tag(tag_name, args, line_num, open_blocks, issues)
     end
 
     def handle_closing_liquid_tag(tag_name, line_num, open_blocks, issues)
       base_tag = tag_name.delete_prefix("end")
-      if LIQUID_SELF_CLOSING_TAGS.include?(base_tag)
+      tag_class = Liquid::Template.tags[base_tag]
+      if tag_class && !(tag_class < Liquid::Block)
         issues << "[Liquid Syntax Error - Line #{line_num}] `{% #{tag_name} %}` is invalid because " \
                   "`{% #{base_tag} %}` is a single self-closing tag and does not use a closing tag."
         return
@@ -819,13 +651,9 @@ module Ai
     end
 
     def validate_specific_liquid_tag(tag_name, args, line_num, open_blocks, issues)
-      if ADMIN_ONLY_TAGS.include?(tag_name) && !admin_user?
-        issues << "[Liquid Permission Error - Line #{line_num}] `{% #{tag_name} %}` " \
-                  "is restricted to platform administrators and will fail to render."
-        return
-      end
-
       case tag_name
+      when "poll", "user_subscription"
+        validate_restricted_tag(tag_name, line_num, issues)
       when "embed", "link", "post", "podcast"
         validate_url_liquid_tag(tag_name, args, line_num, issues)
       when "cta"
@@ -847,6 +675,14 @@ module Ai
       when "agent_session", *LEGACY_PROVIDER_TAGS
         validate_nonblank_argument_tag(tag_name, args, line_num, issues)
       end
+    end
+
+    def validate_restricted_tag(tag_name, line_num, issues)
+      permission = Liquid::Template.tags[tag_name].user_authorization_method_name
+      return if @user&.public_send(permission)
+
+      issues << "[Liquid Permission Error - Line #{line_num}] `{% #{tag_name} %}` " \
+                "requires permission to use in this article."
     end
 
     def validate_cta_tag(args, line_num, issues)
@@ -923,9 +759,9 @@ module Ai
     def validate_url_liquid_tag(tag_name, args, line_num, issues)
       if args.blank?
         issues << "[Liquid Syntax Error - Line #{line_num}] `{% #{tag_name} %}` is missing a URL argument."
-      elsif tag_name == "embed" && !args.match?(%r{\Ahttps?://\S+}i)
+      elsif tag_name == "embed" && args.split.none? { |part| part.match?(%r{\A(?:https?://|/(?!/))\S+}i) }
         issues << "[Liquid Syntax Error - Line #{line_num}] `{% embed #{args} %}` " \
-                  "requires a full `http://` or `https://` URL."
+                  "requires a full `http://` or `https://` URL or a local path starting with `/`."
       end
     end
 
@@ -1131,12 +967,6 @@ module Ai
       else
         []
       end
-    end
-
-    def admin_user?
-      return false unless @user
-
-      @user.respond_to?(:admin?) && (@user.admin? || @user.super_admin?)
     end
 
     def normalize_history(raw_history)

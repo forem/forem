@@ -12,10 +12,6 @@ RSpec.describe Ai::EditorHelperService do
       # Mock the dependent views natively wrapped by ActionView
       allow(File).to receive(:read).and_call_original
       allow(File).to receive(:read).with(/_editor_guide_text.en.html.erb/).and_return("Clean editor guide mocked.")
-      allow(File).to receive(:read).with(/_supported_url_embeds_list.en.html.erb/).and_return("Clean url embed mocked.")
-      allow(File).to receive(:read)
-        .with(/_supported_nonurl_embeds_list.en.html.erb/)
-        .and_return("Clean block embed mocked.")
     end
 
     it "embeds the hardcoded platform mechanics natively" do
@@ -43,7 +39,6 @@ RSpec.describe Ai::EditorHelperService do
 
     it "preserves ERB section headings, code blocks, and FeatureTag::ICONS when parsing real guide partials" do
       allow(File).to receive(:read).with(/_editor_guide_text.en.html.erb/).and_call_original
-      allow(File).to receive(:read).with(/_supported_nonurl_embeds_list.en.html.erb/).and_call_original
 
       prompt = service.__send__(:prompt)
 
@@ -52,6 +47,40 @@ RSpec.describe Ai::EditorHelperService do
       expect(prompt).to include("`<a name=\"chapter-1\"></a>`")
       expect(prompt).to include("Supported icons: `analytics`, `badge`")
       expect(prompt).not_to include(".permalink-heading svg")
+    end
+
+    it "supplies every guide example, registered tag and the renderer settings to the model", :aggregate_failures do
+      prompt = service.__send__(:prompt)
+      entries = EditorReference.for_locale(:en)[:groups].flat_map { |group| group[:entries] }
+      expect(prompt).to include(*entries.pluck(:code))
+      inventory = prompt.lines.grep(/^(?:Block|Single|Disabled) tags/).join
+      expect(inventory).to include(*Liquid::Template.tags.keys)
+      expect(prompt).to include(Constants::Redcarpet::CONFIG.inspect,
+                                MarkdownProcessor::AllowedTags::RENDERED_MARKDOWN_SCRUBBER.join(" "),
+                                MarkdownProcessor::AllowedAttributes::RENDERED_MARKDOWN_SCRUBBER.join(" "))
+    end
+
+    it "accepts site paths, minimal cards and registered aliases while flagging disabled syntax" do
+      body = <<~MARKDOWN
+        {% embed /p/demo height=420 %}
+        {% embed minimal https://example.org %}
+        {% org example %}
+        {% spoiler Solution %}42{% endspoiler %}
+        {% assign invalid = true %}
+      MARKDOWN
+      prompt = described_class.new(user, article_state: { body: body }).__send__(:prompt)
+
+      expect(prompt).to include("Unknown Liquid tag `{% assign %}`")
+      expect(prompt).not_to include("requires a full", "Stray closing tag", "Unclosed `{% spoiler")
+    end
+
+    it "checks the tag's permission for a subscription independently from poll access" do
+      allow(user).to receive(:user_subscription_tag_available?).and_return(true)
+      state = { body: "{% poll 123 %}\n{% user_subscription Join %}" }
+      prompt = described_class.new(user, article_state: state).__send__(:prompt)
+
+      expect(prompt).to include("[Liquid Permission Error - Line 1]")
+      expect(prompt).not_to include("[Liquid Permission Error - Line 2]")
     end
 
     it "enforces constraints against unsolicited advice in the guidelines" do
@@ -265,7 +294,9 @@ RSpec.describe Ai::EditorHelperService do
 
       expect(prompt).to include("Unescaped Liquid variable expression `{{ user.name }}`")
       expect(prompt).to include("Unknown Liquid tag `{% unknown_widget %}`")
-      expect(prompt).to include("`{% embed not-a-url %}` requires a full `http://` or `https://` URL.")
+      expect(prompt).to include(
+        "`{% embed not-a-url %}` requires a full `http://` or `https://` URL or a local path starting with `/`.",
+      )
       expect(prompt).to include("`{% feed %}` requires at least one filter attribute")
       expect(prompt).to include("`{% feed %}` `limit` must be between 1 and 30 (got `99`).")
       expect(prompt).to include("`{% slide %}` must be placed inside a `{% slides %}...{% endslides %}` block.")

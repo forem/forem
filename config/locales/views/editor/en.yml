@@ -56,6 +56,55 @@ en:
       modes: View post modes
       new_title: New post title here...
       preview: Preview
+      composer:
+        personal: Personal
+        reload: Reload the editor
+        add_image: Add Cover Image
+        change_cover: Change Cover
+        generate: Generate Image
+        remove: Remove
+        reference: Quick reference
+        liquid: Embeds & Liquid
+        guide: Editor guide
+        assistant: Assistant
+        upload: Upload Image
+        save_draft: Save draft
+        draft: Save draft
+        revert: Revert new changes
+        revert_short: Revert
+        options: Advanced Options
+        options_label: Advanced Post options
+        disclosure: AI Disclosure
+        ai_options: AI Disclosure options
+        scheduled: Scheduled
+        canonical: Canonical
+        title_tips:
+          heading: Choosing a title
+          points:
+            - Tell readers what they’ll learn or what problem you solved.
+            - Name the tool or technique they might search for.
+        tag_tips:
+          heading: Choosing tags
+          points:
+            - Add up to four tags, separated by commas.
+            - Choose existing tags that match your topic and check their posting guidelines.
+        publishing_tips:
+          heading: Before you publish
+          points:
+            - Preview your post and check your links, images, and code examples.
+            - Add a cover image for the feed and social previews.
+            - Invite readers to share a question or their own experience.
+        basic:
+          heading: Basic Markdown editor
+          description: Set your title, tags, and publishing status in
+          settings: Switch editors in settings
+        formatting:
+          heading: Formatting your post
+          syntax: Common Markdown syntax
+          drag: Paste or drag images into the body of your post.
+          embeds: Supported embeds
+          sessions: Upload a coding agent session
+          slices: Include the whole session or a named slice.
       ai_helper:
         sidecar_title: "%{community_name} Buddy"
         title: "%{community_name} Buddy"

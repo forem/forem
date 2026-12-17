@@ -1,20 +1,25 @@
 import { h } from 'preact';
 import PropTypes from 'prop-types';
 import { OrganizationPicker } from '../../organization/OrganizationPicker';
+import { Icon } from '@crayons/Icons';
+import UserIcon from '@images/user-line.svg';
+import OrganizationIcon from '@images/organization.svg';
 
 export const PageTitle = ({
+  labels = {},
   organizations,
   organizationId,
   onToggle,
-  previewLoading,
 }) => {
   return (
-    <div className="crayons-field__label flex items-center flex-1">
-      <span className="hidden s:inline-block mr-2 whitespace-nowrap">
-        {previewLoading ? 'Loading preview' : 'Create Post'}
-      </span>
+    <div className="article-editor__identity">
+      <h1>{labels.heading || 'Create Post'}</h1>
       {organizations && organizations.length > 0 && (
-        <div>
+        <div className="article-editor__account">
+          <Icon
+            src={organizationId ? OrganizationIcon : UserIcon}
+            aria-hidden="true"
+          />
           <OrganizationPicker
             name="article[organization_id]"
             id="article_publish_under_org"
@@ -22,7 +27,7 @@ export const PageTitle = ({
             organizations={organizations}
             organizationId={organizationId}
             onToggle={onToggle}
-            emptyLabel="Personal"
+            emptyLabel={labels.personal || 'Personal'}
           />
         </div>
       )}
@@ -31,10 +36,10 @@ export const PageTitle = ({
 };
 
 PageTitle.propTypes = {
-  organizations: PropTypes.arrayOf(PropTypes.string).isRequired,
-  organizationId: PropTypes.string,
+  labels: PropTypes.object,
+  organizations: PropTypes.arrayOf(PropTypes.object).isRequired,
+  organizationId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   onToggle: PropTypes.func.isRequired,
-  previewLoading: PropTypes.bool.isRequired,
 };
 
-PageTitle.displayName = 'Organization';
+PageTitle.displayName = 'PageTitle';

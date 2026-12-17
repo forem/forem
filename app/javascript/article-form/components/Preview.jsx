@@ -1,6 +1,6 @@
 import { h } from 'preact';
 import PropTypes from 'prop-types';
-import { useEffect, useMemo } from 'preact/hooks';
+import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { ErrorList } from './ErrorList';
 import { AccessibilitySuggestions } from './AccessibilitySuggestions';
 import { LoadingPreview } from './LoadingPreview';
@@ -130,7 +130,24 @@ export const Preview = ({
   errors,
   markdownLintErrors,
 }) => {
+  const previewBody = useRef(null);
   useEffect(() => {
+    // The Markdown renderer emits empty permalink anchors. Name them from
+    // their heading in the preview only, leaving the saved HTML untouched.
+    previewBody.current
+      ?.querySelectorAll(
+        'a[name][href^="#"]:not([aria-label]):not([aria-labelledby])',
+      )
+      .forEach((link) => {
+        const heading = link.closest('h1, h2, h3, h4, h5, h6');
+        if (
+          heading &&
+          link.getAttribute('href') === `#${link.name}` &&
+          !link.textContent.trim()
+        ) {
+          link.setAttribute('aria-label', heading.textContent.trim());
+        }
+      });
     if (previewResponse?.processed_html?.includes('twitter-timeline')) {
       attachTwitterTimelineScript();
     }
@@ -160,6 +177,7 @@ export const Preview = ({
         })}
         <div className="crayons-article__main">
           <div
+            ref={previewBody}
             className="crayons-article__body text-styles"
             // eslint-disable-next-line react/no-danger
             dangerouslySetInnerHTML={{ __html: previewResponse.processed_html }}

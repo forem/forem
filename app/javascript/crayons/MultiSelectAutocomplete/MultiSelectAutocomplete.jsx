@@ -324,8 +324,9 @@ export const MultiSelectAutocomplete = ({
 
     const results = await fetchSuggestions(value);
 
-    // It could be that while waiting on the network fetch, the user has already made a selection or otherwise cleared the input
-    if (inputRef.current.value === '') {
+    // A selection can clear the field, or switching to Preview can unmount it
+    // entirely, while the suggestions request is still in flight.
+    if (!inputRef.current?.value) {
       return;
     }
 
@@ -576,7 +577,11 @@ export const MultiSelectAutocomplete = ({
         aria-hidden="true"
         className="absolute pointer-events-none opacity-0 p-2"
       />
-      <label id={labelId} className={showLabel ? '' : 'screen-reader-only'}>
+      <label
+        id={labelId}
+        htmlFor={inputId}
+        className={showLabel ? '' : 'screen-reader-only'}
+      >
         {labelText}
       </label>
       <span id={descriptionId} className="screen-reader-only">
