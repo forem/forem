@@ -1,0 +1,20 @@
+app/assets/stylesheets/components/hamburger.scss
+  h_a5e25bc086eb00 35-37
+app/javascript/packs/application.jsx
+  h_a5e25bc086eb00 4-5,223,227-229,255-257,265-266,270-271
+app/javascript/topNavigation/__tests__/utilities.test.js
+  h_a5e25bc086eb00 5-6,8,71-162
+app/javascript/topNavigation/utilities.js
+  h_a5e25bc086eb00 3-6,15,114-122,125-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0e929deccaabd907e438b8b620dc403a1b0830df",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}
