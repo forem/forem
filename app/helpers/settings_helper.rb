@@ -64,6 +64,7 @@ module SettingsHelper
     if FeatureFlag.enabled?(:org_readme, actor)
       sections << ["pages-list", t("views.organization_settings.pages.heading"), "stack-line"]
       sections << ["directory-listing", t("directory.settings"), "list-unordered"]
+      sections << ["related-tags", t("views.organization_settings.related_tags.heading"), "tag"]
     end
     sections << ["header-cta", t("views.organization_settings.header_cta.heading"), "cog"]
     sections << ["sidebar-cta", t("views.settings.org.admin.cta"), "post"]

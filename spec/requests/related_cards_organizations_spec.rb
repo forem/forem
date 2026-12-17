@@ -47,6 +47,33 @@ RSpec.describe "RelatedCards for organizations" do
     expect(html.text).not_to include("1 post", "Open source project")
   end
 
+  it "purges the organization's cached cards only once a hide commits", :aggregate_failures do
+    allow(Organizations::BustCacheWorker).to receive(:perform_async)
+
+    Organization.transaction do
+      organization.update!(related_cards_hidden: true)
+      expect(Organizations::BustCacheWorker).not_to have_received(:perform_async)
+    end
+    expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
+  end
+
+  it "drops the purge when the hide rolls back" do
+    organization
+    allow(Organizations::BustCacheWorker).to receive(:perform_async)
+
+    Organization.transaction do
+      organization.update!(related_cards_hidden: true)
+      raise ActiveRecord::Rollback
+    end
+    expect(Organizations::BustCacheWorker).not_to have_received(:perform_async)
+  end
+
+  it "stops showing the card once an admin hides the organization's related cards" do
+    organization.update!(related_cards_hidden: true)
+
+    expect(card_html.text).not_to include("Temporal")
+  end
+
   it "shows the organization's current details" do
     card_html
     organization.update!(summary: "Now with more durability.")

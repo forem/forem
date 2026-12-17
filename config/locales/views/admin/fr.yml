@@ -650,6 +650,18 @@ fr:
           revoke: Révoquer la vérification
           verified_notice: "Cette organisation est vérifiée (depuis le %{date})."
           verification_url: URL de vérification
+        related_cards:
+          heading: "Cartes associées"
+          description: "Les articles qui mentionnent cette organisation, ou qui portent l'un de ses tags associés, peuvent afficher sa carte dans la barre latérale."
+          tags_label: "Tags associés"
+          tags_description: "Jusqu'à %{max} tags, séparés par des virgules. Les articles portant l'un de ces tags affichent la carte de cette organisation."
+          tags_placeholder: "ex. observability, tracing"
+          tags_submit: "Enregistrer les tags"
+          hide_label: "Masquer les cartes associées"
+          hide_description: "Empêche les cartes de cette organisation, et les billboards créés pour elle dans l'emplacement associé, de s'afficher à côté des articles."
+          hide: "Masquer les cartes associées"
+          show: "Afficher les cartes associées"
+          hidden_notice: "Les cartes associées de cette organisation sont masquées."
         fully_trusted:
           label: Organisation de confiance totale
           description: Lorsqu'elle est activée, cette organisation peut ajouter des membres directement sans nécessiter de confirmation. Les membres recevront un e-mail de notification au lieu d'une invitation.

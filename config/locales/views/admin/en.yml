@@ -659,6 +659,18 @@ en:
           revoke: Revoke Verification
           verified_notice: "This organization is verified (since %{date})."
           verification_url: Verification URL
+        related_cards:
+          heading: "Related cards"
+          description: "Articles that mention this organization, or carry one of its related tags, can show its card in the post sidebar."
+          tags_label: "Related tags"
+          tags_description: "Up to %{max} tags, separated by commas. Articles with any of these tags show this organization's card."
+          tags_placeholder: "e.g. observability, tracing"
+          tags_submit: "Save tags"
+          hide_label: "Hide related cards"
+          hide_description: "Stops this organization's cards, and billboards made for it in the related slot, from showing next to articles."
+          hide: "Hide related cards"
+          show: "Show related cards"
+          hidden_notice: "Related cards for this organization are hidden."
         fully_trusted:
           label: Fully Trusted Organization
           description: When enabled, this organization can add members directly without requiring confirmation. Members will receive a notification email instead of an invitation.
