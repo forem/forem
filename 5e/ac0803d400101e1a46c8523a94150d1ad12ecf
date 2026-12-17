@@ -1,0 +1,51 @@
+app/controllers/api/v0/mobile_auth_controller.rb
+  s_26159f23b4e13b::t_df895a07d3a138 38
+app/controllers/magic_links_controller.rb
+  s_501152294a9f61::t_0b320097bdf99d 8,75-117
+app/controllers/passwords_controller.rb
+  s_501152294a9f61::t_2f626afadd5a3d 14-24
+app/services/authentication/auth_token.rb
+  s_501152294a9f61::t_80b4104c0393d1 23,87,122-127,181-188
+app/services/authentication/authenticator.rb
+  s_501152294a9f61::t_761658a028535a 340-349,364-368,377-418
+app/services/authentication/providers/apple.rb
+  s_26159f23b4e13b::t_cf32d26679e58f 25-30,38,63,86-97
+spec/requests/api/v0/mobile_auth_spec.rb
+  s_501152294a9f61::t_b9d60c7fd8d35c 238-304
+spec/requests/magic_links_spec.rb
+  s_501152294a9f61::t_fc1364738d2e5e 295-299,301,304-316,318-319,324-334,338-339,342,345-349,355-357
+spec/requests/omniauth_callbacks_pre_hijack_spec.rb
+  s_501152294a9f61::t_dd2319c37f122a 1-76
+spec/requests/passwords_spec.rb
+  s_501152294a9f61::t_b0dedcab7156c1 169-180,192-201
+spec/requests/token_authentication_security_spec.rb
+  s_501152294a9f61::t_fd2ca2ced9a4ab 98-129
+spec/services/authentication/authenticator_spec.rb
+  s_26159f23b4e13b::t_0af569d1206b24 1149-1358
+spec/services/authentication/providers/apple_spec.rb
+  s_501152294a9f61::t_9c160ba66d1aec 80-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5eac0803d400101e1a46c8523a94150d1ad12ecf",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    },
+    "s_501152294a9f61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2805a-781f-7dd2-b3ca-b9e374c3bbf0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
