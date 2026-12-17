@@ -1,4 +1,5 @@
 // Keep Edit and Preview accessible while the panel replaces the help rail.
+#editor-ai-toggle-btn:disabled,
 .article-editor--panel-open .crayons-article-form__aside,
 .article-editor--panel-open ~ #editor-ai-toggle-btn {
   visibility: hidden;

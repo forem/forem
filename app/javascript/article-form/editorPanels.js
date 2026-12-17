@@ -76,6 +76,8 @@ export function initializeEditorPanels(root) {
         show(panel === guide ? assistant : guide);
       });
   }
+  // The launcher is server-rendered before the authenticated form mounts.
+  launcher?.removeAttribute('disabled');
   document.addEventListener('toggle-editor-guide', toggleGuide);
   document.addEventListener('keydown', (event) => {
     if (

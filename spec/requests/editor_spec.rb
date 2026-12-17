@@ -105,6 +105,7 @@ RSpec.describe "Editor" do
           expect(html.at_css("#editor-guide-sidecar div#editor-help-guide")).to be_present
           expect(html.at_css("#editor-help-guide summary").text).to include(labels.dig("title_tips", "heading"))
           expect(html.at_css(".editor-panel__links a")["href"]).to eq("/locale/#{locale}/p/editor_guide")
+          expect(html.at_css("#editor-ai-toggle-btn[disabled]")).to be_present
           expect(html.at_css("#editor-ai-title").text.strip).to eq(labels["assistant"])
           expect(html.at_css(".editor-chat__welcome p").text).to include(Settings::Community.community_name)
           expect(html.css(".editor-chat__prompt").size).to eq(3)

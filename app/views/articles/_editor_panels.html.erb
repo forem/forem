@@ -40,7 +40,7 @@
 </div>
 
 <% if ::AI_AVAILABLE %>
-  <button id="editor-ai-toggle-btn" type="button" class="crayons-btn editor-ai-fab" aria-controls="editor-sidecar" aria-expanded="false">
+  <button id="editor-ai-toggle-btn" type="button" class="crayons-btn editor-ai-fab" aria-controls="editor-sidecar" aria-expanded="false" disabled>
     <%= crayons_icon_tag("editor-spark", aria_hidden: true) %>
     <%= labels[:assistant] %>
   </button>
