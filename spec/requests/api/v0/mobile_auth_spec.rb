@@ -235,6 +235,73 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
         end
       end
 
+      context "with the real authenticator and a pre-registered unconfirmed account" do
+        include ActiveSupport::Testing::TimeHelpers
+
+        let(:attacker_password) { "attacker-password-123" }
+        let!(:unconfirmed_user) do
+          create(
+            :user,
+            email: "prehijack-mobile@example.com",
+            password: attacker_password,
+            password_confirmation: attacker_password,
+            confirmed_at: nil,
+          )
+        end
+        let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+
+        before do
+          allow(Rails).to receive(:cache).and_return(memory_store)
+          allow(Authentication::Authenticator).to receive(:call).and_call_original
+          allow(JWT).to receive(:encode).and_call_original
+          allow(Authentication::Providers).to receive(:enabled?).and_return(true)
+          allow(Settings::Authentication).to receive(:providers).and_return(%w[github])
+          stub_github_email_lookup(
+            [{ email: unconfirmed_user.email, primary: true, verified: true }],
+            user_id: 999_002,
+            login: "mobile_victim",
+          )
+        end
+
+        it "invalidates the pre-registered password, revokes prior tokens, and issues a valid fresh JWT",
+           :aggregate_failures do
+          freeze_time do
+            unconfirmed_user.update_columns(
+              confirmation_token: "stale-mobile-confirm-token",
+              current_sign_in_at: Time.current,
+            )
+            old_jwt = Authentication::AuthToken.encode_mobile_api(unconfirmed_user)
+            old_payload = JWT.decode(old_jwt, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
+
+            post "/api/auth/mobile_exchange", params: { provider: "github", access_token: valid_access_token }
+
+            expect(response).to have_http_status(:ok)
+            unconfirmed_user.reload
+            expect(unconfirmed_user.confirmed?).to be(true)
+            expect(unconfirmed_user.valid_password?(attacker_password)).to be(false)
+            expect(unconfirmed_user.confirmation_token).to be_nil
+
+            fresh_jwt = response.parsed_body["jwt"]
+            fresh_payload = JWT.decode(fresh_jwt, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
+            expect(Authentication::AuthToken.valid_for_user?(old_payload, unconfirmed_user)).to be(false)
+            expect(Authentication::AuthToken.valid_for_user?(fresh_payload, unconfirmed_user)).to be(true)
+          end
+        end
+
+        it "does not issue a JWT for a suspended unconfirmed account while still rotating its password",
+           :aggregate_failures do
+          unconfirmed_user.add_role(:suspended)
+
+          post "/api/auth/mobile_exchange", params: { provider: "github", access_token: valid_access_token }
+
+          expect(response).to have_http_status(:unauthorized)
+          expect(response.parsed_body["error"]).to eq("Authentication failed")
+          unconfirmed_user.reload
+          expect(unconfirmed_user.confirmed?).to be(false)
+          expect(unconfirmed_user.valid_password?(attacker_password)).to be(false)
+        end
+      end
+
       context "with a Confused Deputy (token from another app)" do
         before do
           basic_auth_header = "Basic #{Base64.strict_encode64("github_client_id:github_secret")}"

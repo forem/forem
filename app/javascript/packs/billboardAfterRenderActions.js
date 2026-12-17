@@ -16,23 +16,27 @@ const SPONSORED_TYPES = ['external', 'partner'];
 // Pass a root element to limit the work to billboards that were just inserted.
 export function initializeBillboardVisibility(root = document) {
   const billboards = root.querySelectorAll('[data-display-unit]');
+  const promotedRelatedCards = root.querySelectorAll(
+    '[data-promoted-related-card="true"]',
+  );
 
-  if (billboards.length === 0) {
+  if (billboards.length === 0 && promotedRelatedCards.length === 0) {
     return;
   }
 
   const user = userData();
+  const hideSponsors = Boolean(user && !user.display_sponsors);
 
   billboards.forEach((ad) => {
-    if (
-      user &&
-      !user.display_sponsors &&
-      SPONSORED_TYPES.includes(ad.dataset['typeOf'])
-    ) {
+    if (hideSponsors && SPONSORED_TYPES.includes(ad.dataset['typeOf'])) {
       ad.classList.add('hidden');
     } else {
       ad.classList.remove('hidden');
     }
+  });
+
+  promotedRelatedCards.forEach((card) => {
+    card.classList.toggle('hidden', hideSponsors);
   });
 }
 

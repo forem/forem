@@ -95,6 +95,38 @@ RSpec.describe "Token authentication security" do
       end
     end
 
+    it "handles revoke -> issue -> revoke monotonically within the exact same millisecond",
+       :aggregate_failures do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      Timecop.freeze do
+        user.update_columns(current_sign_in_at: Time.current)
+        prior_token = Authentication::AuthToken.encode_mobile_api(user)
+        prior_payload = JWT.decode(prior_token, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
+
+        Authentication::AuthToken.revoke_for_user!(user.id)
+        expect(Authentication::AuthToken.valid_for_user?(prior_payload, user)).to be(false)
+
+        fresh_mobile = Authentication::AuthToken.encode_mobile_api(user)
+        fresh_mobile_payload = JWT.decode(fresh_mobile, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
+        expect(Authentication::AuthToken.valid_for_user?(fresh_mobile_payload, user)).to be(true)
+
+        fresh_auth_pass = Authentication::AuthToken.encode_auth_pass(user, target_origin: "https://forem.com")
+        fresh_auth_pass_payload = Authentication::AuthToken.decode_auth_pass(
+          fresh_auth_pass,
+          expected_origin: "https://forem.com",
+        )
+        expect(Authentication::AuthToken.valid_for_user?(fresh_auth_pass_payload, user, require_salt: true)).to be(true)
+
+        Authentication::AuthToken.revoke_for_user!(user.id)
+        expect(Authentication::AuthToken.valid_for_user?(fresh_mobile_payload, user)).to be(false)
+        expect(
+          Authentication::AuthToken.valid_for_user?(fresh_auth_pass_payload, user, require_salt: true),
+        ).to be(false)
+      end
+    end
+
     it "rejects Bearer tokens when the user account is locked" do
       token = mobile_token
       user.update_column(:locked_at, Time.current)

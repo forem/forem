@@ -2,11 +2,11 @@
   <iframe class="org-dir-preview__embed" width="640" height="420" sandbox="allow-scripts" srcdoc="<%= Pages::EmbedHtmlWrapper.call(custom_preview.body_html.to_s) %>" title="<%= org.name %> preview"></iframe>
 <% else %>
   <% if org.cover_image_url.present? %>
-    <%= image_tag org.cover_image_url, alt: "", class: "org-dir-preview__cover" %>
+    <%= image_tag optimized_image_url(org.cover_image_url, width: 760, random_fallback: false), alt: "", class: "org-dir-preview__cover" %>
   <% end %>
   <header class="org-dir-preview__header">
     <% if org.profile_image_url.present? %>
-      <%= image_tag org.profile_image_url, alt: "", width: 28, height: 28 %>
+      <%= image_tag org.profile_image_90, alt: "", width: 28, height: 28 %>
     <% end %>
     <strong><%= org.name %></strong>
     <% if org.verified? %>

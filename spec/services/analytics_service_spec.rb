@@ -1,9 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AnalyticsService, type: :service do
-  let(:user) { create(:user) }
+  # Group setup precedes the per-example subforem reset and clock freeze.
+  # Re-fetch shared records after each rollback to discard cached associations.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    with_analytics_time { create(:user) }
+  end
+
   let(:organization) { create(:organization) }
   let(:article) { create(:article, user: user, published: true) }
+
+  shared_context "with a published analytics article" do
+    let_it_be(:article, refind: true) do
+      RequestStore.clear!
+      with_analytics_time { create(:article, user_id: user.id, published: true) }
+    end
+  end
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -23,24 +37,19 @@ RSpec.describe AnalyticsService, type: :service do
     Array.new(amount) { create(name, *traits, **options) }
   end
 
-  around do |example|
-    # We use Zonebie to fortify the code and spot time zone related problems but in this
-    # particular case it can make these tests fail because,
-    # for example, "2019-07-21T23:57:12-12:00" is the 22th in UTC, and since
-    # the code delegates to DATE() in PostgreSQL which runs on UTC without time zone
-    # info, there's no easy way for these tests to work correctly in a time zone on
-    # the day line like "International Date Line West".
-    # For this reason data created on "2019-07-21T23:57:12-12:00" will appear on the 22nd in the DB
-    # and hence never be selected by the Analytics engine
-    # In the meantime for a lack of a better solution, we force this tests to run at midday in UTC
-    # Pin Time.zone for the duration of the spec too: the service clamps
-    # start_date to the owner's `registered_at.beginning_of_day` evaluated in
-    # Time.zone, so a Zonebie-set zone ahead of UTC (e.g. Pacific/Apia at
-    # UTC+13) shifts the floor to the next calendar day and lops 2019-04-01
-    # off every bucketed assertion below.
+  def with_analytics_time(&block)
+    # PostgreSQL buckets dates in UTC. Keep the owner's registration floor
+    # and the examples on the same day even when Zonebie picks UTC+13.
     Timecop.freeze("2019-04-01T12:00:00Z") do
-      Time.use_zone("UTC") { example.run }
+      Time.use_zone("UTC", &block)
     end
+  end
+
+  around { |example| with_analytics_time { example.run } }
+
+  def add_membership(org, member, role)
+    # The membership factory disables the model's after_create callback globally.
+    org.organization_memberships.create!(user: member, type_of_user: role)
   end
 
   def format_date(datetime)
@@ -85,7 +94,7 @@ RSpec.describe AnalyticsService, type: :service do
       org = create(:organization)
       org.update_columns(created_at: Time.zone.parse("2019-03-27"))
       author = create(:user)
-      create(:organization_membership, user: author, organization: org, type_of_user: "admin")
+      add_membership(org, author, "admin")
       article = create(
         :article,
         :past,
@@ -152,6 +161,8 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     describe "comments stats" do
+      include_context "with a published analytics article"
+
       it "returns the total number of comments" do
         create(:comment, commentable: article, user: user, score: 1)
         expected_stats = { total: 1 }
@@ -166,6 +177,8 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     describe "reactions stats" do
+      include_context "with a published analytics article"
+
       before { Reaction.where(reactable: article).delete_all }
 
       it "returns zeroed stats when there are no public category reactions", :aggregate_failures do
@@ -231,6 +244,8 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     describe "page views stats" do
+      include_context "with a published analytics article"
+
       it "returns the total number of page views from ArticleActivity" do
         create(:page_view, user: user, article: article, counts_for_number_of_views: 1)
         ArticleActivity.find_or_create_by!(article_id: article.id).recompute_all!
@@ -304,6 +319,8 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     describe "comments stats on a specific day" do
+      include_context "with a published analytics article"
+
       it "returns the total number of comments" do
         comment = create(:comment, commentable: article, user: user, score: 1)
         expected_stats = { total: 1 }
@@ -322,6 +339,8 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     describe "reactions stats on a specific day" do
+      include_context "with a published analytics article"
+
       before { Reaction.where(reactable: article).delete_all }
 
       it "returns zeroed stats when there are no public category reactions", :aggregate_failures do
@@ -452,6 +471,8 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     describe "page views stats for a specific day" do
+      include_context "with a published analytics article"
+
       before { PageView.where(article: article).delete_all }
 
       it "returns the page view stats structure and zero totals when there are no views", :aggregate_failures do
@@ -504,6 +525,8 @@ RSpec.describe AnalyticsService, type: :service do
     let(:analytics_service) { described_class.new(user) }
 
     context "when working on domains" do
+      include_context "with a published analytics article"
+
       before { PageView.where(article: article).delete_all }
 
       it "returns unique domains with a count" do
@@ -606,7 +629,7 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     it "works with organization owner" do
-      create(:organization_membership, user: user, organization: organization)
+      add_membership(organization, user, "member")
       org_article = create(:article, user: user, organization: organization, published: true)
       create(:reaction, reactable: org_article, category: :like, user: contributor)
       service = described_class.new(organization)
@@ -678,7 +701,7 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     it "works with organization owner" do
-      create(:organization_membership, user: user, organization: organization)
+      add_membership(organization, user, "member")
       org_article = create(:article, user: user, organization: organization, published: true)
       org_follower = create(:user)
       create(:follow, follower: org_follower, followable: organization, blocked: false)

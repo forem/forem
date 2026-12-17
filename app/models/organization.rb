@@ -62,6 +62,8 @@ class Organization < ApplicationRecord
   has_many :notifications, dependent: :delete_all
   has_many :lead_forms, class_name: "OrganizationLeadForm", dependent: :destroy
   has_many :pages, dependent: :nullify
+  has_many :article_references, class_name: "ArticleOrganizationReference", inverse_of: :organization,
+                                dependent: :delete_all
   has_many :organization_memberships, dependent: :delete_all
   has_many :profile_pins, as: :profile, inverse_of: :profile, dependent: :destroy
   has_many :unspent_credits, -> { where spent: false }, class_name: "Credit", inverse_of: :organization
