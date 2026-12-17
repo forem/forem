@@ -1,0 +1,182 @@
+app/views/calendar/_calendar_widget.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-10,12,15,21,27,30,32,43-47
+config/locales/views/admin/en.yml
+  s_26159f23b4e13b::t_f5070ead69785e 778-869
+app/views/admin/events/_section_nav.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-12
+app/views/events/index.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 14
+app/views/admin/events/_memberships.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-64
+app/views/events/_gathering_sidebar.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-6,8-14,18-25,27-29,31-32,34,36,38-44,46-48,51-58
+config/locales/views/calendar/pt.yml
+  s_26159f23b4e13b::t_f5070ead69785e 8,24-25
+spec/helpers/events_helper_spec.rb
+  s_26159f23b4e13b::t_f5070ead69785e 27-35,51-62
+  s_26159f23b4e13b::t_0d1c7c4c0eea21 63-64
+app/views/admin/events/_header.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-34
+app/views/admin/events/_overview.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-159
+app/views/admin/events/_tree_node.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-9,11,14,16,22,40,91-95,97-99,101-116,118-122,131,134
+config/locales/views/calendar/en.yml
+  s_26159f23b4e13b::t_f5070ead69785e 8,24-25
+app/views/events/_event_notices.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-8
+config/locales/views/events/pt.yml
+  s_26159f23b4e13b::t_f5070ead69785e 5-10,12-31,40-57
+app/views/events/_signup_button.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-6,10,14-15,18,21,26,28
+app/views/admin/events/edit.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 2-10
+config/locales/pt.yml
+  s_26159f23b4e13b::t_f5070ead69785e 155-168
+spec/requests/admin/events_spec.rb
+  s_26159f23b4e13b::t_f5070ead69785e 19-31,124-136,144-151,369-378,538,545-557
+  s_26159f23b4e13b::t_c181b4d85a0975 558-559
+app/views/events/show.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1,4-9,11,22-24,55
+app/views/calendar/_pagination.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 3-7
+spec/requests/challenge_event_status_spec.rb
+  s_26159f23b4e13b::t_f5070ead69785e 28-29
+app/views/layouts/admin.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 17-20,77
+app/views/events/_local_time_script.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 3-10
+app/views/admin/event_pages/_form.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 4,16,21,26,29,38,60,69,89-93
+docs/events.md
+  s_26159f23b4e13b::t_f5070ead69785e 99,187,208-209,340,425-426
+app/views/events/_landing_nav.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-20
+app/views/events/_sub_event_row.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-8,29,44
+app/views/events/_sub_events_schedule.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 8,10-14,18,52,68,108,111-113
+app/views/admin/events/_form.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-22,25-26,35-37,44-47,51-52,56,58-60,66-68,76,83-84,89,91-93,101,118,125-134,137,142,144,149,161-163,165,171-173,175,180,185,187,195,197,247,251,289,292,295,305,313,326,340,344-345,354,358,367,385,393-395,402,405-406,412,419,421-423,430-432,434,439,441-443,445,450-452,454,459,463-464,471-472,480,488,495-496,505,507-509,511,517-518,527-528,534,547,567,587,594,639,669
+config/locales/fr.yml
+  s_26159f23b4e13b::t_f5070ead69785e 155-168
+app/assets/config/manifest.js
+  s_26159f23b4e13b::t_f5070ead69785e 10
+app/views/events/challenge.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1,4-10,12,17-20,27-34,37-50,53-56,58,60,68,72
+app/assets/stylesheets/views/events.scss
+  s_26159f23b4e13b::t_f5070ead69785e 183-184,279-282,284-285,288-289,291,293-300,302-303,305-310,312,314-323,326,328-333,335-341,343,345-347,350-359,361,378,428,440,443,641,658,663-665,671-678,761-762,956-970,992,994,996,1004-1018,1241,1254-1255,1269-1271,1352,1494-1503,1509-1510,1557,1559-1561,1565-1566,1571-1573,1576-1579,1581,1583,1585,1587-1589,1708-1709
+app/views/events/gathering.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1,5-8,10,16,20,36
+app/views/calendar/_event_row.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-2,4-32,36-37
+spec/system/events/schedule_spec.rb
+  s_26159f23b4e13b::t_f5070ead69785e 1-30
+app/views/admin/events/new.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 2
+app/views/events/_event_list.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-8
+app/javascript/admin/controllers/event_sections_controller.js
+  s_26159f23b4e13b::t_f5070ead69785e 1-42
+app/helpers/events_helper.rb
+  s_26159f23b4e13b::t_f5070ead69785e 2-11,86-100,122-131,294-295,297-298
+app/javascript/admin/controllers/event_time_controller.js
+  s_26159f23b4e13b::t_f5070ead69785e 1-39
+app/views/admin/events/show.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-18,20-32,34-35,37-38,40-43,45,47-60,62-79,81-82,84,86-105,107-116,118-155,157-160,163-194,196,198,200-214,217-221,223-226,228-229,231-234,237-239,241-250,252-259,261-286,289,292,295
+app/views/events/_event_art.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-33
+app/views/events/page.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-7,32-33
+app/views/events/landing.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 17
+config/locales/views/admin/fr.yml
+  s_26159f23b4e13b::t_f5070ead69785e 769-860
+app/javascript/calendar/__tests__/rangeSelect.test.js
+  s_26159f23b4e13b::t_f5070ead69785e 1-6,65-122
+  s_26159f23b4e13b::t_92c33a9bbdac6d 123
+config/locales/views/events/en.yml
+  s_26159f23b4e13b::t_f5070ead69785e 5-10,12-31,40-57
+app/assets/stylesheets/components/admin/events.scss
+  s_26159f23b4e13b::t_f5070ead69785e 1-20,22-23,27-44,47-48,52,55-68,71-72,74-80,83,87,91-153,156-157,159,161-162,164-177,183,185-186,188,190,192-193,195-202,204-208,210-222,229,233-237,289-290,300-306,320,325,328-329,361-382,387,392,400,411-415,420-421,434,438,450-515,523-537,539-548,572,587,594-595,602-603,664,805-812,856,858-861,864-868,873,875-877,879-890,892-895,897-926,928-931,933-972,975-1008,1011,1013-1017,1019-1038,1042-1062,1065-1084
+app/javascript/admin/__tests__/controllers/event_tree_controller.test.js
+  s_26159f23b4e13b::t_f5070ead69785e 1-75
+app/views/events/_event_time.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-6
+app/views/events/_event_header.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-84
+app/javascript/calendar/rangeSelect.js
+  s_26159f23b4e13b::t_f5070ead69785e 33-57,59-63,71-74,77-80,83-85,96,98-99,108
+app/assets/stylesheets/views/_events_directory.scss
+  s_26159f23b4e13b::t_f5070ead69785e 1-266
+app/javascript/admin/controllers/event_tree_controller.js
+  s_26159f23b4e13b::t_f5070ead69785e 1-67
+app/views/admin/event_pages/new.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 4-6
+app/assets/stylesheets/views/_sidebar_events.scss
+  s_26159f23b4e13b::t_f5070ead69785e 1-286
+spec/requests/challenge_event_key_dates_spec.rb
+  s_26159f23b4e13b::t_f5070ead69785e 12
+app/views/events/_sub_events_hero.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 6-10,12,70-79,134,157-159,174
+app/views/events/_stream_player.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-14,16,62,65,98,118,134,144,152,158-159,245-249,251-257,285
+app/assets/stylesheets/components/_event_ui.scss
+  s_26159f23b4e13b::t_f5070ead69785e 1-68
+app/javascript/admin/controllers/sidebar_controller.js
+  s_26159f23b4e13b::t_f5070ead69785e 5-17
+app/views/events/_event_meta.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-14
+config/locales/views/admin/pt.yml
+  s_26159f23b4e13b::t_f5070ead69785e 695-786
+config/locales/views/calendar/fr.yml
+  s_26159f23b4e13b::t_f5070ead69785e 8,24-25
+app/assets/stylesheets/views/calendar.scss
+  s_26159f23b4e13b::t_f5070ead69785e 1-29,31-33,35-38,42-47,50,54-56,58,60,63-65,67-68,70-102,104,106-112,115-126,128-135,137-141,145-151,155-157,159-177,180-185,190,192-196,200-205,208-212
+app/views/admin/event_pages/edit.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 4-6
+app/views/events/_stream_actions.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-19
+app/assets/stylesheets/events_page.scss
+  s_26159f23b4e13b::t_f5070ead69785e 1-14
+app/views/calendar/index.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 2,4-8,10-34,38-39,41,44-47,51
+app/views/events/_gathering_actions.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-13
+app/assets/stylesheets/views.scss
+  s_26159f23b4e13b::t_f5070ead69785e 12
+app/views/events/_directory.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-46
+app/views/events/_challenge_sidebar.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-5,9-20,22-24,30,32-33,37-38,45-50
+app/views/events/_event_card.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-6,8-21,23-30,32-36,38-45,48-56,58-62
+app/views/events/_directory_header.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-47
+app/views/admin/events/index.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-7,9-21,23-27,29-30,32-56,59-64,66-72,77-81,83-91,93-95
+config/locales/views/events/fr.yml
+  s_26159f23b4e13b::t_f5070ead69785e 5-10,12-31,41-57
+spec/requests/events_navigation_spec.rb
+  s_26159f23b4e13b::t_f5070ead69785e 1-86
+app/views/admin/event_pages/index.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-3,5-12,14-16,20,22-23,28-32,37,39,45,48,50,57,66,74-75,83,90-91,95,108,110-112,120,125,132-134,141
+app/views/admin/events/_status.html.erb
+  s_26159f23b4e13b::t_f5070ead69785e 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d9561a02ca91d4903f68b63bd8afc5dc624df02c",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
