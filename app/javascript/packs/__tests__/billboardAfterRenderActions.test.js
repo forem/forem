@@ -77,4 +77,22 @@ describe('initializeBillboardVisibility', () => {
 
     expect(isHidden('partner')).toBe(false);
   });
+
+  it('hides promoted related cards when the member turned sponsors off and shows them when on', () => {
+    document.body.innerHTML = `
+      <div id="related-slot">
+        <div id="promoted-card" class="rel-card-frame" data-promoted-related-card="true"></div>
+        <div id="standard-card" class="rel-card-frame"></div>
+      </div>
+    `;
+
+    setUser({ display_sponsors: false });
+    initializeBillboardVisibility(document.getElementById('related-slot'));
+    expect(isHidden('promoted-card')).toBe(true);
+    expect(isHidden('standard-card')).toBe(false);
+
+    setUser({ display_sponsors: true });
+    initializeBillboardVisibility(document.getElementById('related-slot'));
+    expect(isHidden('promoted-card')).toBe(false);
+  });
 });

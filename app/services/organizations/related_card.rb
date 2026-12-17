@@ -10,6 +10,10 @@ module Organizations
     LATEST_ARTICLES = 2
     CACHE_EXPIRY = 1.hour
     SAFE_CTA_URL_REGEXP = %r{\A(?:https?://|mailto:)}i
+    NON_SPAM_AUTHOR_SQL = "NOT EXISTS (SELECT 1 FROM users_roles " \
+                          "INNER JOIN roles ON roles.id = users_roles.role_id " \
+                          "WHERE users_roles.user_id = articles.user_id AND roles.name = 'spam' " \
+                          "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)".freeze
 
     attr_reader :organization
 
@@ -45,15 +49,28 @@ module Organizations
       end
     end
 
+    def public_articles_count
+      @public_articles_count ||= @organization.articles.published.from_subforem.where(NON_SPAM_AUTHOR_SQL).count
+    end
+
     def latest_articles
       return [] unless featured?
 
-      @organization.articles.published.order(published_at: :desc).limit(LATEST_ARTICLES).select(:id, :title, :path)
+      @latest_articles ||= @organization.articles.published.from_subforem.where(NON_SPAM_AUTHOR_SQL)
+        .order(published_at: :desc).limit(LATEST_ARTICLES).select(:id, :title, :path).to_a
     end
 
     def cache_key
-      ["related-card-organization", I18n.locale, @organization.id, @organization.updated_at.to_i,
-       @organization.latest_article_updated_at.to_i, @organization.articles_count, featured?]
+      [
+        "related-card-organization",
+        I18n.locale,
+        RequestStore.store[:subforem_id],
+        @organization.id,
+        @organization.updated_at&.iso8601(6),
+        @organization.latest_article_updated_at&.iso8601(6),
+        featured?,
+        featured? ? latest_articles.map(&:id) : public_articles_count,
+      ]
     end
 
     private

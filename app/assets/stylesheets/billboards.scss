@@ -347,9 +347,10 @@ body[data-side-nav-visible='true']:not(.hidden-shell) {
   }
 }
 
-// The related slot sits inside the article's primary sticky grid, so keep an empty one
-// from adding a grid gap when no organization or Event matches the article.
-.sidebar-bb--related:not(:has([data-display-unit], .rel-card)) {
+// The related slot sits inside the article's primary sticky grid, so keep an empty or hidden
+// slot from adding a grid gap when no organization or Event matches (or sponsors are hidden).
+.sidebar-bb--related:not(:has([data-display-unit], .rel-card)),
+.sidebar-bb--related:has(.rel-card-frame.hidden) {
   display: none;
 }
 

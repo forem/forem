@@ -31,9 +31,20 @@ RSpec.describe "RelatedCards for organizations" do
     expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
     expect(html.at_css(".follow-action-button")["data-info"]).to include("\"className\":\"Organization\"")
     expect(html.at_css("[data-display-unit]")).to be_nil
+    expect(html.at_css("[data-promoted-related-card]")).to be_nil
     expect(response.headers["Surrogate-Key"].split).to contain_exactly(
       "related-card-#{article.id}", article.record_key, organization.record_key
     )
+  end
+
+  it "shows public post count rather than drafts or open-source label on standard cards", :aggregate_failures do
+    organization.update!(directory_categories: ["open_source"])
+    create(:unpublished_article, organization: organization, user: create(:user))
+
+    html = card_html
+
+    expect(html.text).to include("0 posts")
+    expect(html.text).not_to include("1 post", "Open source project")
   end
 
   it "shows the organization's current details" do
@@ -49,11 +60,17 @@ RSpec.describe "RelatedCards for organizations" do
       create(:published_article, organization: organization, user: create(:user), title: "Durable MCP Gateway")
     end
 
-    it "renders the featured company card, labelled Promoted", :aggregate_failures do
+    it "renders the featured company card, labelled Promoted, and excludes spam-authored posts", :aggregate_failures do
+      spammer = create(:user)
+      spammer.add_role(:spam)
+      create(:published_article, organization: organization, user: spammer, title: "Spam Promo Post")
+
       html = card_html
 
       expect(html.text).to include("Promoted", "Open-source durable execution", "Latest from Temporal",
                                    "Durable MCP Gateway")
+      expect(html.text).not_to include("Spam Promo Post")
+      expect(html.at_css("[data-promoted-related-card='true']")).to be_present
       expect(html.at_css("a[href^='https://docs.temporal.io']").text).to eq("Read the Docs")
       expect(html.at_css(".follow-action-button")).to be_present
     end
