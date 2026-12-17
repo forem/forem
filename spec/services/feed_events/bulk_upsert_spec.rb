@@ -431,6 +431,8 @@ RSpec.describe FeedEvents::BulkUpsert, type: :service do
   end
 
   context "with concurrent ingestion" do
+    include DatabaseLockHelpers
+
     self.use_transactional_tests = false
 
     let!(:concurrent_user) { create(:user) }
@@ -465,27 +467,25 @@ RSpec.describe FeedEvents::BulkUpsert, type: :service do
     end
 
     it "suppresses duplicates across database connections" do
-      # Widen the read/insert race. Without the user lock both connections would
-      # see no recent events before either inserts its batch.
-      service = Class.new(described_class) do
-        private
-
-        def find_existing_events_within_timebox(&block)
-          super
-          sleep 0.1
-        end
-      end
       data = concurrent_articles.map do |article|
         { article_id: article.id, user_id: concurrent_user.id, category: :impression,
           context_type: "home", article_position: 1 }
       end
-      threads = Array.new(2) do
-        Thread.new do
-          ActiveRecord::Base.connection_pool.with_connection { service.call(data) }
-        end
+      first_batch = described_class.new(data)
+      writer = nil
+
+      # Hold the first batch between lookup and insert until the second is waiting on its user lock.
+      allow(first_batch).to receive(:find_existing_events_within_timebox).and_wrap_original do |lookup, &block|
+        lookup.call(&block)
+        writer = start_blocked_query { described_class.call(data) }
       end
-      threads.each(&:value)
-      expect(FeedEvent.where(user_id: concurrent_user.id).count).to eq(2)
+
+      first_batch.call
+      writer.value
+      article_ids = FeedEvent.where(user_id: concurrent_user.id).pluck(:article_id)
+      expect(article_ids).to match_array(concurrent_articles.map(&:id))
+    ensure
+      writer&.join(10) || writer&.kill
     end
   end
 end
