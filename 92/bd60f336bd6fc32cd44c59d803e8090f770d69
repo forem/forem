@@ -1,0 +1,34 @@
+app/controllers/admin/billboards_controller.rb
+  h_f968154a99632d 18-19,79,81-82,312-317
+app/controllers/concerns/audience_segment_selection.rb
+  h_f968154a99632d 2-3,7-14
+app/helpers/billboard_helper.rb
+  h_f968154a99632d 31,33-34
+app/javascript/packs/admin/billboards.jsx
+  h_f968154a99632d 153-156,168-171,174,245,247-248,251,254
+config/locales/views/admin/audience_segments.en.yml
+  h_f968154a99632d 22,24
+config/locales/views/admin/audience_segments.fr.yml
+  h_f968154a99632d 22,24
+config/locales/views/admin/audience_segments.pt.yml
+  h_f968154a99632d 22,24
+spec/helpers/billboard_helper_spec.rb
+  h_f968154a99632d 55-83
+spec/requests/admin/billboards_spec.rb
+  h_f968154a99632d 90-91,143-146,157-180
+spec/requests/admin/emails_spec.rb
+  h_f968154a99632d 111-118
+spec/requests/api/v1/billboards_spec.rb
+  h_f968154a99632d 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "92bd60f336bd6fc32cd44c59d803e8090f770d69",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

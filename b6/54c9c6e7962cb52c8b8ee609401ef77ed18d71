@@ -1,0 +1,20 @@
+app/models/settings/base.rb
+  h_f968154a99632d 213
+lib/memory_first_cache.rb
+  h_f968154a99632d 75,77
+spec/lib/memory_first_cache_spec.rb
+  h_f968154a99632d 213,215-217,219
+spec/models/settings/base_spec.rb
+  h_f968154a99632d 431-444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b654c9c6e7962cb52c8b8ee609401ef77ed18d71",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

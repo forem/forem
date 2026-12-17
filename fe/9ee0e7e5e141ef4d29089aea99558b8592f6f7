@@ -1,0 +1,40 @@
+spec/requests/api/v1/docs/surveys_spec.rb
+  cb5c5a2e0def28da 126-130,143,147,153,155
+app/views/api/v0/surveys/responses.json.jbuilder
+  cb5c5a2e0def28da 4-7,9-19
+spec/swagger_helper.rb
+  cb5c5a2e0def28da 612-613,616-617,619-620,623,625-626,632-635,637
+app/views/api/v1/surveys/responses.json.jbuilder
+  cb5c5a2e0def28da 4-7,9-19
+db/migrate/20260319200000_create_survey_response_views.rb
+  cb5c5a2e0def28da 1-93
+app/models/survey_latest_response.rb
+  cb5c5a2e0def28da 1-11
+spec/requests/api/v1/surveys_spec.rb
+  cb5c5a2e0def28da 220,225-231,234,237-241,244,247-258,261-269,277,280,286,294-300,307-309,312,315-345
+app/controllers/concerns/api/surveys_controller.rb
+  cb5c5a2e0def28da 37-43,46-51,53-55
+spec/support/survey_response_views.rb
+  cb5c5a2e0def28da 1-84
+spec/requests/api/v0/surveys_spec.rb
+  cb5c5a2e0def28da 219,224-230,233,236-240,243,246-257,260-268,276,279,285,293-299,306-308,311,314-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "fe9ee0e7e5e141ef4d29089aea99558b8592f6f7",
+  "prompts": {
+    "cb5c5a2e0def28da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12e11552-53c2-4be9-bfbe-605c7786982b",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "Paolo Veñegas <pvenegas@gmail.com>",
+      "total_additions": 519,
+      "total_deletions": 264,
+      "accepted_lines": 426,
+      "overriden_lines": 2
+    }
+  }
+}

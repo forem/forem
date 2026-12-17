@@ -1,0 +1,21 @@
+app/controllers/comments_controller.rb
+  s_8cbcec964ae064::t_a9920c9414e849 269
+spec/requests/comments_spec.rb
+  s_8cbcec964ae064::t_5e6f31d2b1bf7f 700-709,711-712
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "36520a793fb62b781c5637d39bd1a72fce86aeb4",
+  "prompts": {},
+  "sessions": {
+    "s_8cbcec964ae064": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27595-c92a-75d1-add2-cfa7a85f2ce4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

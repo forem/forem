@@ -1,0 +1,18 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 73,151,402-407
+lib/tasks/forem_native.rake
+  h_f968154a99632d 113,3996-4072
+spec/services/articles/enrich_image_attributes_spec.rb
+  h_f968154a99632d 451-529
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba97191102beefa0dc7044923bd485bec48979cb",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

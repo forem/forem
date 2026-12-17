@@ -1,0 +1,23 @@
+config/locales/views/editor/en.yml
+  s_26159f23b4e13b::t_5d8a9a3dd79b3b 69
+config/locales/views/editor/fr.yml
+  s_26159f23b4e13b::t_5d8a9a3dd79b3b 69
+config/locales/views/editor/pt.yml
+  s_26159f23b4e13b::t_5d8a9a3dd79b3b 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dabc9df15f66d90c49e487703b878b3ec797d234",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+swagger/v1/api_v1.json
+  h_c527e33bbdbde8 4018-4051
+spec/requests/api/v1/docs/notifications_spec.rb
+  h_c527e33bbdbde8 1-40
+app/controllers/api/v1/notifications_controller.rb
+  h_c527e33bbdbde8 1-9
+app/controllers/concerns/api/notifications_controller.rb
+  h_c527e33bbdbde8 1-10
+config/routes/api.rb
+  h_c527e33bbdbde8 49
+spec/requests/api/v1/notifications_spec.rb
+  h_c527e33bbdbde8 1-138
+spec/requests/api/v0/notifications_spec.rb
+  h_c527e33bbdbde8 1-52
+app/controllers/api/v0/notifications_controller.rb
+  h_c527e33bbdbde8 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f7287e7d7c92a608ab4bef43e15eff14c7936692",
+  "prompts": {},
+  "humans": {
+    "h_c527e33bbdbde8": {
+      "author": "Paolo Veñegas <pvenegas@gmail.com>"
+    }
+  }
+}

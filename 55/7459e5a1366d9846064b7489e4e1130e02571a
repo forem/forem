@@ -1,0 +1,16 @@
+app/javascript/article-form/__tests__/articleForm.test.jsx
+  h_f968154a99632d 1-183
+app/javascript/article-form/articleForm.jsx
+  h_f968154a99632d 53-54,187,273-274,279,281-285,324-350,352,534,538-542,589-590,636
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "557459e5a1366d9846064b7489e4e1130e02571a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

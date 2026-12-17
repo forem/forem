@@ -1,0 +1,16 @@
+app/controllers/trends_controller.rb
+  h_f968154a99632d 25
+spec/requests/trends_spec.rb
+  h_f968154a99632d 92-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8ff6a6e63fc6c9fd3ab119fd34853ce7b8e2032",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

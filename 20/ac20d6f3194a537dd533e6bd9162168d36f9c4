@@ -1,0 +1,20 @@
+app/controllers/stories/tagged_articles_controller.rb
+  h_f968154a99632d 57,86,88,147
+app/controllers/stories_controller.rb
+  h_f968154a99632d 232,536-537,547,552,565
+app/services/articles/feeds/large_forem_experimental.rb
+  h_f968154a99632d 76
+spec/requests/agent_pages_spec.rb
+  h_f968154a99632d 324-342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "20ac20d6f3194a537dd533e6bd9162168d36f9c4",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

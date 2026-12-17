@@ -1,0 +1,21 @@
+app/javascript/shared/components/useMediaQuery.js
+  s_26159f23b4e13b::t_3a80af9d9e5937 1,37-39,48,51
+app/javascript/shared/components/__tests__/useMediaQuery.test.js
+  s_26159f23b4e13b::t_3a80af9d9e5937 2,6-45,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "deb5c9b043f10b356b7c0265863e535c0dcd2153",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

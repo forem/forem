@@ -1,0 +1,886 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 84,88,518-521
+Gemfile
+  h_f968154a99632d 41-44,190
+Gemfile.lock
+  h_f968154a99632d 346,348-350,352-353,355-356,358,634-635,1192-1195,1229
+app/assets/images/favorite-checked.svg
+  h_f968154a99632d 1
+app/assets/images/small-favorite-checked.svg
+  h_f968154a99632d 1
+app/assets/javascripts/initializers/initializeBodyData.js
+  h_f968154a99632d 69
+app/assets/javascripts/organization_directory.js
+  h_f968154a99632d 1-152
+app/assets/javascripts/utilities/buildArticleHTML.js
+  h_f968154a99632d 207
+app/assets/stylesheets/components/notices.scss
+  h_f968154a99632d 38-59
+app/assets/stylesheets/views.scss
+  h_f968154a99632d 18
+app/assets/stylesheets/views/_organization_directory.scss
+  h_f968154a99632d 1-258
+app/assets/stylesheets/views/article.scss
+  h_f968154a99632d 447-454
+app/assets/stylesheets/views/footer.scss
+  h_f968154a99632d 12-15
+app/controllers/admin/articles_controller.rb
+  h_f968154a99632d 14-15,66-67,82-144,190-229
+app/controllers/admin/audience_segments_controller.rb
+  h_f968154a99632d 5-9,31,41-50,105,134,163,177,205-210,212-256
+app/controllers/admin/comments_controller.rb
+  h_f968154a99632d 5,15,20
+app/controllers/admin/flag_appeals_controller.rb
+  h_f968154a99632d 6-19,26-33,35-36,74-136
+app/controllers/admin/gdpr_delete_requests_controller.rb
+  h_f968154a99632d 5-7,9-18,25-37
+app/controllers/admin/organizations_controller.rb
+  h_f968154a99632d 262-272,279,293,306-311
+app/controllers/admin/pages_controller.rb
+  h_f968154a99632d 5-16,24-37,114-136
+app/controllers/admin/users_controller.rb
+  h_f968154a99632d 370-371,379-383,447-448,451,453-456,471,942-943
+app/controllers/api/v1/article_notices_controller.rb
+  h_f968154a99632d 1-227
+app/controllers/api/v1/organization_directory_controller.rb
+  h_f968154a99632d 1-42
+app/controllers/application_controller.rb
+  h_f968154a99632d 175-181
+app/controllers/articles_controller.rb
+  h_f968154a99632d 240-244,366,368-377,380-381,389-390,394
+app/controllers/async_info_controller.rb
+  h_f968154a99632d 48
+app/controllers/calendar_controller.rb
+  h_f968154a99632d 20-21,28,33,78-96,102-112
+app/controllers/comments_controller.rb
+  h_f968154a99632d 53,141-143,375-383
+app/controllers/concerns/api/admin/user_identities_controller.rb
+  h_f968154a99632d 8-11,16,37,48,89,97,123-125,129-132,147-192,196-198,201-203,205,208,211-274,276-291,293-301,303-306,308,313-338,343-345,358-359,369-370,373,378-395
+app/controllers/concerns/api/analytics_controller.rb
+  h_f968154a99632d 105-112
+app/controllers/concerns/api/articles_controller.rb
+  h_f968154a99632d 99,102,105,111,190,193,201,224,228,237,248,275-281,285-296,333-341,344,349-369
+app/controllers/concerns/api/comments_controller.rb
+  h_f968154a99632d 59,70-73,75,79,85,105,107-123,125-133,346,349,359
+app/controllers/concerns/api/podcast_episodes_controller.rb
+  h_f968154a99632d 19,29,34-39,50,85-88
+app/controllers/concerns/api/readinglist_controller.rb
+  h_f968154a99632d 5-10,58-60,75,89,112,118,124
+app/controllers/dashboards_controller.rb
+  h_f968154a99632d 25,137-147
+app/controllers/notification_subscriptions_controller.rb
+  h_f968154a99632d 4-6,8,40-41,44-45,47-53,64-85,110,112
+app/controllers/organization_directory_controller.rb
+  h_f968154a99632d 1-83
+app/controllers/organization_settings_controller.rb
+  h_f968154a99632d 90-91,97-98
+app/controllers/pages_controller.rb
+  h_f968154a99632d 14,130,191-195
+app/controllers/reading_list_items_controller.rb
+  h_f968154a99632d 8-10
+app/controllers/sidebars_controller.rb
+  h_f968154a99632d 4-5,12,20,24-29,73-87
+app/controllers/stories_controller.rb
+  h_f968154a99632d 37-84,115-116,144-145,179-189,245,250,260-264,306-309,462,470-473,475,613-616,652-653,659,662,685-686,1168-1229
+app/controllers/subforems_controller.rb
+  h_f968154a99632d 322,352,358
+app/controllers/users_controller.rb
+  h_f968154a99632d 54-59
+app/helpers/admin/permissions_helper.rb
+  h_f968154a99632d 80,82,154
+app/helpers/admin/sidebar_helper.rb
+  h_f968154a99632d 3-4,8,11-12,14-16,18
+app/helpers/application_helper.rb
+  h_f968154a99632d 581-596
+app/helpers/comments_helper.rb
+  h_f968154a99632d 197,460-462,466
+app/helpers/favorites_helper.rb
+  h_f968154a99632d 106-108,112
+app/helpers/story_card_helper.rb
+  h_f968154a99632d 126
+app/javascript/__tests__/organizationDirectorySearch.test.js
+  h_f968154a99632d 1-63
+app/javascript/analytics/__tests__/dashboard.test.js
+  h_f968154a99632d 438-506
+app/javascript/analytics/dashboard.js
+  h_f968154a99632d 286-287,308-310,318,560-572,784
+app/javascript/favoriteControl/FavoriteControl.jsx
+  h_f968154a99632d 129-131,135,162-164,167,169,171,246-250
+app/javascript/favoriteControl/__tests__/FavoriteControl.test.jsx
+  h_f968154a99632d 18,113-115,141,154,162-192,493
+app/javascript/onboarding/components/ProfileForm/TextArea.jsx
+  h_f968154a99632d 38,43
+app/javascript/onboarding/components/__tests__/ProfileForm.test.jsx
+  h_f968154a99632d 2,166-183
+app/javascript/packs/__tests__/applyApplicationPolicyToggles.test.js
+  h_f968154a99632d 1-89
+app/javascript/packs/analyticsArticle.js
+  h_f968154a99632d 1,3,5-9,14-19
+app/javascript/packs/applyApplicationPolicyToggles.js
+  h_f968154a99632d 13-23,25-36,38
+app/javascript/packs/favoriteControls.jsx
+  h_f968154a99632d 45-47,51,89-91,95
+app/javascript/responseTemplates/responseTemplates.js
+  h_f968154a99632d 136-137
+app/javascript/settings/__tests__/copyOrgSecret.test.js
+  h_f968154a99632d 1-5,10,13-14,16,20-30,44-49,52-59,62-65,74-118
+app/javascript/settings/copyOrgSecret.js
+  h_f968154a99632d 12-35,40-43
+app/javascript/utilities/__tests__/initializeBodyData.test.js
+  h_f968154a99632d 56-57,89-94,113-142
+app/lib/constants/role.rb
+  h_f968154a99632d 40-41,55
+app/lib/constants/settings/general.rb
+  h_f968154a99632d 165-167,217-220
+app/lib/middlewares/metal_telemetry_fast_path.rb
+  h_f968154a99632d 186-191
+app/lib/sub_permissions.rb
+  h_f968154a99632d 10,15-21,23,78-88
+app/lib/throttled_call.rb
+  h_f968154a99632d 9-11,13-34,36-41,44
+app/liquid_tags/codepen_tag.rb
+  h_f968154a99632d 68
+app/liquid_tags/git_pitch_tag.rb
+  h_f968154a99632d 29
+app/liquid_tags/github_tag/github_readme_tag.rb
+  h_f968154a99632d 39
+app/liquid_tags/js_fiddle_tag.rb
+  h_f968154a99632d 51
+app/liquid_tags/liquid_tag_base.rb
+  h_f968154a99632d 61
+app/mailers/concerns/deliverable.rb
+  h_f968154a99632d 23-30,75-77,171-175,180-209,221-225,228-229
+app/mailers/devise_mailer.rb
+  h_f968154a99632d 62-63,88-89,109-110
+app/mailers/notify_mailer.rb
+  h_f968154a99632d 300-307,310-327,431-461
+app/models/article.rb
+  h_f968154a99632d 211,368-370,547-553,806-812,1630-1650,2193-2197,2342-2348
+app/models/article_notice.rb
+  h_f968154a99632d 1-156
+app/models/async_info.rb
+  h_f968154a99632d 68-71
+app/models/event.rb
+  h_f968154a99632d 59,82-84,99-110,112-117,120-128,591-594
+app/models/follow.rb
+  h_f968154a99632d 87-95
+app/models/gdpr_delete_request.rb
+  h_f968154a99632d 2-7,10-11,15-40
+app/models/notification_subscription.rb
+  h_f968154a99632d 9-10,15,28-78,88-149
+app/models/organization.rb
+  h_f968154a99632d 33,56,72-76,234-241
+app/models/organization_directory.rb
+  h_f968154a99632d 1-3
+app/models/settings/base.rb
+  h_f968154a99632d 17-19,24-28,32-35,37-39,41,206-246,248
+app/models/settings/general.rb
+  h_f968154a99632d 5-6,39-57,99,290-293,351-368
+app/models/user.rb
+  h_f968154a99632d 67,178,560-585,588,603,624,634,810-813,827-828,1163-1179,1192,1197-1207,1307-1311,1481
+app/policies/article_notice_policy.rb
+  h_f968154a99632d 1-37
+app/policies/article_policy.rb
+  h_f968154a99632d 78-82
+app/policies/authorizer.rb
+  h_f968154a99632d 69-72,74-75
+app/policies/comment_policy.rb
+  h_f968154a99632d 2-15,27-30,46,57,61-63,123-138
+app/policies/organization_directory_policy.rb
+  h_f968154a99632d 1-10
+app/policies/organization_policy.rb
+  h_f968154a99632d 3,42-44,52
+app/policies/user_policy.rb
+  h_f968154a99632d 85-88
+app/queries/comments/tree.rb
+  h_f968154a99632d 29-30,49,80
+app/services/agent_pages/agent_registry.rb
+  h_f968154a99632d 226-234,237,242
+app/services/agent_pages/config.rb
+  h_f968154a99632d 152-158,233-234
+app/services/agent_pages/request_context.rb
+  h_f968154a99632d 8,21-27,29-33,35,37-40,167-168,183
+app/services/agent_pages/slim_html_renderer.rb
+  h_f968154a99632d 45-78,129-134,162
+app/services/ai/chat_service.rb
+  h_f968154a99632d 27,30
+app/services/analytics_service.rb
+  h_f968154a99632d 4,7-13,108,141-142,146,150-151,170,176,187,200-213,261,263-285,287-289,291-328,330-337,350-357,366,369-381,413-434,444-447,449-471,504,550,563,568,612-614,719-725,799,807,851,859,866-947,993,998-1001,1005-1015,1024-1025
+app/services/articles/suggest_stickies.rb
+  h_f968154a99632d 8,37-38,46-92,125
+app/services/authentication/providers.rb
+  h_f968154a99632d 47-53
+app/services/badges/award_streak.rb
+  h_f968154a99632d 2-12,17-41,44-77,79,82-88,90,93-97,99-102,105-117,122-144,146-147,149-155,158-209,211-266,269
+app/services/events/upcoming_sidebar_events.rb
+  h_f968154a99632d 1-99
+app/services/exporter/article_images.rb
+  h_f968154a99632d 1-438
+app/services/exporter/s3_storage.rb
+  h_f968154a99632d 1-140
+app/services/exporter/service.rb
+  h_f968154a99632d 1,6-12,20-61,66,68,72-75,81-90,92-97,103-105,110-123,134-135,137-141,144,146-193
+app/services/favorites/fetch.rb
+  h_f968154a99632d 3-4,12,14,33,48
+app/services/images/optimizer.rb
+  h_f968154a99632d 5
+app/services/markdown_processor.rb
+  h_f968154a99632d 67-68,98-99
+app/services/markdown_processor/parser.rb
+  h_f968154a99632d 12-31,136-143,159-169,320-322
+app/services/moderator/merge_user.rb
+  h_f968154a99632d 3-17,22,26,63-64,80-81,83-84,86-122,129-130,264,543-547,562-571
+app/services/notification_subscriptions/subscribe.rb
+  h_f968154a99632d 39-45,49-55
+app/services/notifications/new_comment/send.rb
+  h_f968154a99632d 24,28,42,142-165
+app/services/organizations/bulk_add_users.rb
+  h_f968154a99632d 5,10,49,58,60,62-68,74-76,78,84-88,96-131
+app/services/pages/embed_html_wrapper.rb
+  h_f968154a99632d 68-73,80,135-136,161-162,168-198
+app/services/search/comment.rb
+  h_f968154a99632d 70
+app/services/settings/upsert.rb
+  h_f968154a99632d 30,35-49
+app/services/users/delete_activity.rb
+  h_f968154a99632d 15
+app/services/users/delete_articles.rb
+  h_f968154a99632d 45
+app/views/admin/articles/_article_item.html.erb
+  h_f968154a99632d 93
+app/views/admin/articles/_site_notice_form.html.erb
+  h_f968154a99632d 1-123
+app/views/admin/articles/show.html.erb
+  h_f968154a99632d 14-21
+app/views/admin/audience_segments/show.html.erb
+  h_f968154a99632d 29,76-78,149-162
+app/views/admin/flag_appeals/index.html.erb
+  h_f968154a99632d 33-38
+app/views/admin/pages/index.html.erb
+  h_f968154a99632d 11,13,61-75
+app/views/admin/permissions/_member_row.html.erb
+  h_f968154a99632d 76
+app/views/admin/permissions/_sub_permissions_editor.html.erb
+  h_f968154a99632d 2
+app/views/admin/settings/forms/_content_permissions.html.erb
+  h_f968154a99632d 5,8,11-14,20,23-35
+app/views/admin/settings/forms/_data_exports.html.erb
+  h_f968154a99632d 1-27
+app/views/admin/settings/show.html.erb
+  h_f968154a99632d 14,29
+app/views/admin/shared/_nested_sidebar.html.erb
+  h_f968154a99632d 1,12,15-16,22,29,35-37
+app/views/admin/users/show/profile/actions/_edit_profile.html.erb
+  h_f968154a99632d 35-40
+app/views/admin/users/show/profile/actions/_export.html.erb
+  h_f968154a99632d 9-23
+app/views/articles/_article_notice.html.erb
+  h_f968154a99632d 1-10
+app/views/articles/_full_comment_area.html.erb
+  h_f968154a99632d 53-56,69-73
+app/views/articles/_fullscreen_embed.html.erb
+  h_f968154a99632d 42-50,86-90,253-264
+app/views/articles/_single_story_legacy.html.erb
+  h_f968154a99632d 100,169
+app/views/articles/_sticky_nav.html.erb
+  h_f968154a99632d 2
+app/views/articles/feed.rss.builder
+  h_f968154a99632d 46-47
+app/views/articles/show.html.erb
+  h_f968154a99632d 2-10,31,82,178,258-260,262,301
+app/views/articles/stats.html.erb
+  h_f968154a99632d 2,5-21,23-34,37-39
+app/views/billboards/show.html.erb
+  h_f968154a99632d 4
+app/views/calendar/_pagination.html.erb
+  h_f968154a99632d 1-2,7-8,11-12,35-36
+app/views/comments/_comment_footer.html.erb
+  h_f968154a99632d 22-35,46
+app/views/comments/_form.html.erb
+  h_f968154a99632d 17,84-90
+app/views/comments/index.html.erb
+  h_f968154a99632d 140-150,160-162
+app/views/dashboards/_actions.html.erb
+  h_f968154a99632d 110-123
+app/views/dashboards/_actions_mobile.html.erb
+  h_f968154a99632d 20-23
+app/views/dashboards/_header_and_action.html.erb
+  h_f968154a99632d 18-20,85-92
+app/views/dashboards/gems.html.erb
+  h_f968154a99632d 1-64
+app/views/layouts/application.html.erb
+  h_f968154a99632d 207
+app/views/leadership_dashboards/_favorited_row.html.erb
+  h_f968154a99632d 2
+app/views/mailers/notify_mailer/export_email.html.erb
+  h_f968154a99632d 1-41
+app/views/mailers/notify_mailer/export_email.text.erb
+  h_f968154a99632d 1,3-29
+app/views/mailers/notify_mailer/gem_received_email.html.erb
+  h_f968154a99632d 33
+app/views/mailers/notify_mailer/gem_received_email.text.erb
+  h_f968154a99632d 15
+app/views/notifications/shared/_article_preview.html.erb
+  h_f968154a99632d 11
+app/views/notifications/shared/_comment_box.html.erb
+  h_f968154a99632d 1-2,53,60,90,138
+app/views/organization_directory/_card.html.erb
+  h_f968154a99632d 1-30
+app/views/organization_directory/_more_cards.html.erb
+  h_f968154a99632d 1-9
+app/views/organization_directory/index.html.erb
+  h_f968154a99632d 1-67
+app/views/organization_settings/edit.html.erb
+  h_f968154a99632d 82,129,345-369,760-771
+app/views/pages/robots.text.erb
+  h_f968154a99632d 11-12
+app/views/podcast_episodes/show.html.erb
+  h_f968154a99632d 107-109
+app/views/sidebars/_gems_to_give.html.erb
+  h_f968154a99632d 1-27
+app/views/sidebars/_homepage_content.html.erb
+  h_f968154a99632d 7-10
+app/views/sidebars/_upcoming_events.html.erb
+  h_f968154a99632d 37-43,122-128
+app/views/users/_account.html.erb
+  h_f968154a99632d 20,24-32
+app/views/users/_org_admin.html.erb
+  h_f968154a99632d 132-143
+app/views/users/show.html.erb
+  h_f968154a99632d 6,19,56,58,79
+app/workers/export_content_worker.rb
+  h_f968154a99632d 4,6,8,10-18
+app/workers/exporter/delete_export_file_worker.rb
+  h_f968154a99632d 1-13
+app/workers/exporter/deliver_export_email_worker.rb
+  h_f968154a99632d 1-20
+app/workers/organizations/save_article_worker.rb
+  h_f968154a99632d 8
+app/workers/reactions/bust_homepage_cache_worker.rb
+  h_f968154a99632d 5
+app/workers/reactions/bust_reactable_cache_worker.rb
+  h_f968154a99632d 5
+app/workers/reactions/update_relevant_scores_worker.rb
+  h_f968154a99632d 14-15
+config/deploy.yml
+  h_f968154a99632d 37
+config/initializers/new_framework_defaults_8_1.rb
+  h_f968154a99632d 18-21
+config/locales/controllers/admin/en.yml
+  h_f968154a99632d 168
+config/locales/controllers/admin/fr.yml
+  h_f968154a99632d 168
+config/locales/controllers/admin/pt.yml
+  h_f968154a99632d 133
+config/locales/en.yml
+  h_f968154a99632d 28-30,35,89-90
+config/locales/fr.yml
+  h_f968154a99632d 28-30,35,89-90
+config/locales/lib/en.yml
+  h_f968154a99632d 216-218,222-225,255-256,348,351-355,361-365
+config/locales/lib/fr.yml
+  h_f968154a99632d 216-218,222-225,255-256,348,351-355,361-365
+config/locales/lib/pt.yml
+  h_f968154a99632d 214-216,220-223,253-254,348,351-355,361-365
+config/locales/mailers/en.yml
+  h_f968154a99632d 30-56,69-71,74-76
+config/locales/mailers/fr.yml
+  h_f968154a99632d 30-56,69-71,74-76
+config/locales/mailers/pt.yml
+  h_f968154a99632d 30-56,69-71,74-76
+config/locales/models/en.yml
+  h_f968154a99632d 42-48
+config/locales/models/fr.yml
+  h_f968154a99632d 41-47
+config/locales/models/pt.yml
+  h_f968154a99632d 41-47
+config/locales/pt.yml
+  h_f968154a99632d 28-30,35,89-90
+config/locales/services/en.yml
+  h_f968154a99632d 78-79
+config/locales/services/fr.yml
+  h_f968154a99632d 78-79
+config/locales/services/pt.yml
+  h_f968154a99632d 78-79
+config/locales/views/admin/en.yml
+  h_f968154a99632d 180-181,341,522,694,825,966-969
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 173-174,333,513,685,816,957-960
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 34-43,60,77,609,740,881-884
+config/locales/views/admin/site_notice_admin.en.yml
+  h_f968154a99632d 1-22
+config/locales/views/admin/site_notice_admin.fr.yml
+  h_f968154a99632d 1-22
+config/locales/views/admin/site_notice_admin.pt.yml
+  h_f968154a99632d 1-22
+config/locales/views/article_notices/en.yml
+  h_f968154a99632d 1-5
+config/locales/views/article_notices/fr.yml
+  h_f968154a99632d 1-5
+config/locales/views/article_notices/pt.yml
+  h_f968154a99632d 1-5
+config/locales/views/dashboard/en.yml
+  h_f968154a99632d 5-28,53
+config/locales/views/dashboard/fr.yml
+  h_f968154a99632d 5-28,53
+config/locales/views/dashboard/pt.yml
+  h_f968154a99632d 5-28,53
+config/locales/views/directory.en.yml
+  h_f968154a99632d 1-37
+config/locales/views/directory.fr.yml
+  h_f968154a99632d 1-37
+config/locales/views/directory.pt.yml
+  h_f968154a99632d 1-37
+config/locales/views/misc/en.yml
+  h_f968154a99632d 118-124
+config/locales/views/misc/fr.yml
+  h_f968154a99632d 118-124
+config/locales/views/misc/pt.yml
+  h_f968154a99632d 118-124
+config/locales/views/moderations/en.yml
+  h_f968154a99632d 173
+config/locales/views/moderations/fr.yml
+  h_f968154a99632d 172
+config/locales/views/moderations/pt.yml
+  h_f968154a99632d 173
+config/locales/views/settings/en.yml
+  h_f968154a99632d 32-33,276-278
+config/locales/views/settings/fr.yml
+  h_f968154a99632d 32-33,276-278
+config/locales/views/settings/pt.yml
+  h_f968154a99632d 128-135,196-198
+config/locales/views/sidebars/en.yml
+  h_f968154a99632d 5-19
+config/locales/views/sidebars/fr.yml
+  h_f968154a99632d 5-19
+config/locales/views/sidebars/pt.yml
+  h_f968154a99632d 5-19
+config/routes.rb
+  h_f968154a99632d 139,164-167,276,599
+config/routes/admin.rb
+  h_f968154a99632d 102-104
+db/migrate/20261202222000_add_blocker_id_and_blocked_id_index_to_user_blocks.rb
+  h_f968154a99632d 1-65
+db/migrate/20261203005000_create_article_notices.rb
+  h_f968154a99632d 1-19
+db/migrate/20261207190000_add_unconfirmed_email_index_to_users.rb
+  h_f968154a99632d 1-68
+db/migrate/20261209120000_add_article_notices_count_to_articles.rb
+  h_f968154a99632d 1-5
+db/migrate/20261209193500_add_directory_fields_to_organizations.rb
+  h_f968154a99632d 1-8
+db/migrate/20261209193501_add_directory_indexes_to_organizations.rb
+  h_f968154a99632d 1-85
+db/schema.rb
+  h_f968154a99632d 13,143-156,165,1372-1375,1412,1415,2102,2278,2387
+docs/data_exports.md
+  h_f968154a99632d 1-39
+gems/forem_native/crates/forem_core/src/agent_pages.rs
+  h_f968154a99632d 1712-2001,2177-2235
+gems/forem_native/crates/forem_core/src/embed_html.rs
+  h_f968154a99632d 1-2278
+gems/forem_native/crates/forem_core/src/lib.rs
+  h_f968154a99632d 23
+gems/forem_native/crates/forem_core/src/markdown.rs
+  h_f968154a99632d 170,181-186,288-289,297,313,318-320,322,324,328-401,404-406,416-422,433-434,1777-1850
+gems/forem_native/crates/forem_core/src/rendered_markdown_sanitize.rs
+  h_f968154a99632d 318-500,521,542,556,643-650,808-810,974-991,1179-1233
+gems/forem_native/ext/forem_native/src/lib.rs
+  h_f968154a99632d 10805-10949,11173-11250,12142-12153,12201-12212
+gems/forem_native/lib/forem_native.rb
+  h_f968154a99632d 13,3098-3129,3297-3330
+lib/data_update_scripts/20261109120000_backfill_writing_streak_badges.rb
+  h_f968154a99632d 1-20
+lib/memory_first_cache.rb
+  h_f968154a99632d 75,77
+lib/tasks/badges.rake
+  h_f968154a99632d 46-63
+lib/tasks/forem_native.rake
+  h_f968154a99632d 123,4858-4934
+package.json
+  h_f968154a99632d 141
+spec/decorators/article_decorator_spec.rb
+  h_f968154a99632d 217-228,245-262
+spec/factories/article_notices.rb
+  h_f968154a99632d 1-8
+spec/helpers/admin/permissions_helper_spec.rb
+  h_f968154a99632d 54-61,63-72
+spec/helpers/application_helper_spec.rb
+  h_f968154a99632d 921-982
+spec/helpers/comments_helper_spec.rb
+  h_f968154a99632d 4-8,10-11,13-16,19-20,22-26,28-29,31-32,34-35,38-43,49,66-67,95-96,99,108,115,134,153-155,157,159-160,246,248,272,356-362,368-369,375-421,423,427-433,438,441,449-450,456-458,460,465,471
+spec/helpers/crayons_helper_spec.rb
+  h_f968154a99632d 56-83
+spec/initializers/framework_defaults_spec.rb
+  h_f968154a99632d 265-269
+spec/lib/data_update_scripts/backfill_writing_streak_badges_spec.rb
+  h_f968154a99632d 1-71
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 884-887,908-916,931-937,939-950,972-975,4032-4035,16764-17528
+spec/lib/memory_first_cache_spec.rb
+  h_f968154a99632d 22,213,215-219
+spec/lib/sub_permissions_spec.rb
+  h_f968154a99632d 42-47
+spec/lib/throttled_call_spec.rb
+  h_f968154a99632d 26-86
+spec/liquid_tags/codepen_tag_spec.rb
+  h_f968154a99632d 107-112
+spec/liquid_tags/git_pitch_tag_spec.rb
+  h_f968154a99632d 34-39
+spec/liquid_tags/github_tag/github_readme_tag_spec.rb
+  h_f968154a99632d 24-29
+spec/liquid_tags/glitch_tag_spec.rb
+  h_f968154a99632d 29-34
+spec/liquid_tags/js_fiddle_tag_spec.rb
+  h_f968154a99632d 35-40
+spec/liquid_tags/stackblitz_tag_spec.rb
+  h_f968154a99632d 23-28
+spec/liquid_tags/stackexchange_tag_spec.rb
+  h_f968154a99632d 45-50
+spec/mailers/concerns/deliverable_spec.rb
+  h_f968154a99632d 52-67,102-188
+spec/mailers/devise_mailer_spec.rb
+  h_f968154a99632d 172-212
+spec/mailers/notify_mailer_spec.rb
+  h_f968154a99632d 262-263,269,275,305,307,694,698-707,724,728-823
+spec/models/article_notice_spec.rb
+  h_f968154a99632d 1-250
+spec/models/async_info_spec.rb
+  h_f968154a99632d 23,38-49,94-95
+spec/models/badge_achievement_spec.rb
+  h_f968154a99632d 66-75,81-83,86-87,91-94,96-101,103,105-108,111,113-115,118-119,123,128-130,136,146,150,153-154
+spec/models/comment_spec.rb
+  h_f968154a99632d 121-122,124,131-132,134-135,138-139,144,147-150,260-261,266-277,303-306,312,317-319,321,386-388,520,545,622-625,630,726-727,730,732-734,736,739,742-744,746-748,758,761-763,768-771,822-824,826-829,831-833,873-875,877-880,882,884-885,890
+spec/models/event_spec.rb
+  h_f968154a99632d 620-661
+spec/models/feed_config_spec.rb
+  h_f968154a99632d 4-44,181-183,302-304,306-309,325,327-329,331,334-336,338,364-365,521-522,685,693,699-701,710-714,723-727,735,745,755-756,759,953,1006,1015,1026,1035,1044,1056,1134,1145,1147,1215
+spec/models/follow_spec.rb
+  h_f968154a99632d 48-85
+spec/models/notification_spec.rb
+  h_f968154a99632d 12-13,19-21,23,29-33,35-42,45-46,55,62,73-79,82-85,88,92,120-123,127-128,157,173-174,178-179,186,194-196,201,203,208,213,219,227,259,261,263-264,267,269-270,289-291,294,296,298,301,303,372-374,413-414,418,420,426,430-431,498,607
+spec/models/notification_subscription_spec.rb
+  h_f968154a99632d 91-121
+spec/models/settings/base_spec.rb
+  h_f968154a99632d 366-444
+spec/models/settings/general_spec.rb
+  h_f968154a99632d 147-166,288-320
+spec/models/user_activity_spec.rb
+  h_f968154a99632d 3,7,10,12-15,17-20,25,30,33-45,48-50,54-59,71-75,79-80,85-86,93-96,109-112,117-118,126-128,134,136,175
+spec/models/user_block_spec.rb
+  h_f968154a99632d 29-37
+spec/models/user_query_spec.rb
+  h_f968154a99632d 121-124,128,159-160,167
+spec/models/user_spec.rb
+  h_f968154a99632d 358-415,1281-1317,2412-2420
+spec/policies/article_notice_policy_spec.rb
+  h_f968154a99632d 1-61
+spec/policies/authorizer_spec.rb
+  h_f968154a99632d 200-207
+spec/policies/billboard_policy_spec.rb
+  h_f968154a99632d 7-15,101-117,120
+spec/policies/comment_policy_spec.rb
+  h_f968154a99632d 7-8,26-29,37,39-42,46-53,56-64,66-76,80-81,83,86-87,94,96-97,104,106-107,112,122-126,129-131,133-138,141-145,148-153,162,164-167,171,182-187,190,197-287
+spec/policies/organization_directory_policy_spec.rb
+  h_f968154a99632d 1-21
+spec/policies/organization_policy_spec.rb
+  h_f968154a99632d 63
+spec/policies/role_policy_spec.rb
+  h_f968154a99632d 19-24
+spec/policies/subforem_policy_spec.rb
+  h_f968154a99632d 10-15,17-18,20-22,26-32,35-38,40-43,46-49,52-55,57-61
+spec/policies/tag_adjustment_policy_spec.rb
+  h_f968154a99632d 6-7,17,23,29,35,44-45,53,58-64,68-69,78,85,95-96,105
+spec/policies/user_policy_spec.rb
+  h_f968154a99632d 6-29,47,60,80-82,84,88-92,94,108-109,111
+spec/queries/articles/related_query_spec.rb
+  h_f968154a99632d 4-16,61-65,67-69,88-89,99,101-103
+spec/queries/billboards/filtered_ads_query_spec.rb
+  h_f968154a99632d 7-8,12-33,60-64,66-68,76-80,82-84,127,130,149,158,161-163,169,197-198,204,208,211,213-216,219-224,257-258,289-295,408-410,412-414,416-418,420-425,427-429,484,498-500,517-518,530
+spec/queries/comments/tree_spec.rb
+  h_f968154a99632d 18,140,145,227,233-263
+spec/queries/homepage/articles_query_spec.rb
+  h_f968154a99632d 4-42,44-54,56-60,62-64,67-68,70-72,75-78,80-82,86-89,91,93-95,97-99,101,157-167,175-178,180,182-184,186-188,190-192
+spec/requests/admin/article_site_notices_spec.rb
+  h_f968154a99632d 1-209
+spec/requests/admin/articles_spec.rb
+  h_f968154a99632d 106-120
+spec/requests/admin/audience_segments_spec.rb
+  h_f968154a99632d 6-14,16-17,20-22,24-25,33-37,40,47,49,87-88,90-91,105,147,149-150,152-153,157,162-174,177-179,195,198-264,269,280,291-293,325-326,329-335,348-350,362,367-375,380-384,386-387,390,392,399,401,408,417-418,420-421,424
+spec/requests/admin/badge_automations_controller_spec.rb
+  h_f968154a99632d 4,25-26,66-69,77-79,82-83,85,110-111,113,128-129,132,134,136,146-147,156,169,184,186,189,218,220,232,235-243,250-251,262-264,266,273,285,292,294
+spec/requests/admin/billboards_spec.rb
+  h_f968154a99632d 43-46,67-70,72,77-78,116,118-119,138,178-179,183-186,189-194,196-197,200-206,213,222-228,252-254,256-258,260-262,265,281-282,284-285,298-305,308,319-320,323,333-335
+spec/requests/admin/comments_spec.rb
+  h_f968154a99632d 6-17,26-34,36-37,62-63,144,149
+spec/requests/admin/configs_spec.rb
+  h_f968154a99632d 70-71,76-80,84-88,90,95-98,102-105,187-189,191-198,200,202,204-205,209,215,217,219,221-224,227,229-230,232-236,239,241-242,244,246-248,252,254-255,397,399,407,423-425,427-429,432-433,435-438,440,442-447,451-458,460-461,463-477,479,481-482,513-523,525,528-531,535
+spec/requests/admin/feedback_messages_spec.rb
+  h_f968154a99632d 9-18,32,36,40-45,47-49,58-59,65-76,110-111,118,121-122,125,127,129-131,141,144-146,149-150,154-157,164-165,197-202,204-211,213-214,216-225
+spec/requests/admin/flag_appeals_spec.rb
+  h_f968154a99632d 124-190
+spec/requests/admin/gdpr_delete_requests_spec.rb
+  h_f968154a99632d 44-77,102-223
+spec/requests/admin/organizations_bulk_add_users_spec.rb
+  h_f968154a99632d 46-84
+spec/requests/admin/pages_spec.rb
+  h_f968154a99632d 77,88,101-186
+spec/requests/admin/permissions_spec.rb
+  h_f968154a99632d 4-13,45,52,144-147,157-172,175,185-187,189-194,196-197,215,218,223-226,238,248-250,276-282,284-285,288-298,302-304,370-376,397-399,401-402,405,407,409-415,440,442-443,445-446,456,462,467,473,478,480,487,497,500,504,508,519,522,525,528,533-535
+spec/requests/admin/users_manage_spec.rb
+  h_f968154a99632d 46,118,120-124,132-138,140,147-148,155-158,162-163,171-181,184,198-203,210-211,213-216,218-219,221-222,225,292,302,307,314-323,325,330,342-345,350-351,353,369,385,388,390-392,426
+spec/requests/admin/users_spec.rb
+  h_f968154a99632d 201,213-216,363,377-378,393,409-410,434,453,481,497-498,525,541-542,684-685,687,689,691-692,694,696,698-699,701-713,721-722,742-743,748,778-779,802-804,850,852-867,869-878,880,889-890,894-896,898,902,904-906,908,911,914-915,917-918,942,958-962,968,1028-1029,1084,1087,1115-1117,1166,1182,1318-1320,1323,1331,1333,1336,1339
+spec/requests/agent_pages_spec.rb
+  h_f968154a99632d 6,34-45,53,67-68,75,111-115,119,128,132,146-147,153,192,201-211,213-222,239-241,243,245,278,300-303,305,307,309,311-314,316,318,321,323,325,327
+spec/requests/api/v0/articles_spec.rb
+  h_f968154a99632d 4,6,10-35,72,115,152-155,157,159-166,291-296,315,320-324,352-356,373,378,523,537,554-581,608,623,633,662,676,762,773,836,847,874-875,891,900-901,903,934,937,1060-1061,1067-1072,1312-1316,1338,1658,1669,1697,1715-1716,1771
+spec/requests/api/v0/comments_spec.rb
+  h_f968154a99632d 50-67,153-173,185-233,250,256-268
+spec/requests/api/v0/podcasts_episodes_spec.rb
+  h_f968154a99632d 26,90,95,101-103,140,147
+spec/requests/api/v0/readinglist_spec.rb
+  h_f968154a99632d 33-48,105-145
+spec/requests/api/v1/admin/user_identities_spec.rb
+  h_f968154a99632d 18-37,39-40,42-43,46-47,49-53,55-57,61-76,81-82,85-86,89-92,94,97,101,103,107,109-110,114,116,124,131,147,154,156-165,168-169,173-175,184,189,191,209,215,219,226-228,231,248,251,303-424,431-435,451-457,459,467,471-472
+spec/requests/api/v1/admin/users_spec.rb
+  h_f968154a99632d 4-14,20-22,25-26,28,31-32,38-42,45-52,56,85-86,140,155,167-182,188,190,195-198,203,238-241,243,246,252-256,259-262,268,273,409,412-413,463-464,467,469-473,485-487,500-501
+spec/requests/api/v1/analytics_spec.rb
+  h_f968154a99632d 7-17,19-53,55-58,60,62,133-195
+spec/requests/api/v1/article_notices_spec.rb
+  h_f968154a99632d 1-258
+spec/requests/api/v1/audience_segments_spec.rb
+  h_f968154a99632d 14-24,26-41,46-57,67,69-70,72,77,95-97,102,105,113,115,125,133,152,154,176-178,183,186,192,194-195,199,202,206,211,214,217-218,225,233-235,237-238,240,244,247,251,256,259,262-263,270,280,283,293-300
+spec/requests/api/v1/badges_spec.rb
+  h_f968154a99632d 3,5,7-8,12,14,18-27,31-37,44,51,71,99,127,130,135,140-141,143
+spec/requests/api/v1/billboards_spec.rb
+  h_f968154a99632d 4,23-32,122-139,204-218,232,270,277-279,291-300,319,326,332,337-338,353-356,398,418,447,477-478
+spec/requests/api/v1/comments_spec.rb
+  h_f968154a99632d 5-6,51-69,71-72,77,84-88,104-106,108,110-114,116,118,120-124,142-162,167-170,174,180,184-193,201-203,227-228,243-246,273-322,338,350-353,355,357-360,363-367,369-373,375-383,391,417
+spec/requests/api/v1/docs/article_notices_spec.rb
+  h_f968154a99632d 1-240
+spec/requests/api/v1/docs/organization_directory_spec.rb
+  h_f968154a99632d 1-60
+spec/requests/api/v1/docs/users_spec.rb
+  h_f968154a99632d 634-636,651-654
+spec/requests/api/v1/organization_directory_spec.rb
+  h_f968154a99632d 1-116
+spec/requests/api/v1/organizations_spec.rb
+  h_f968154a99632d 8-18,43,56,68,94,119,147,173,278,281-285,287-289,292-295,297-299,301-303,305-307,309-310,312-313,315-316,318-319,321-324,326-327,330-333,335-339,341-345,347-351,377-378,380-384,386-388,391-397,400-402,404-405,408-409,411-418,420-423,425-426
+spec/requests/api/v1/pages_embed_html_spec.rb
+  h_f968154a99632d 82,140-142,144-145,147-148,150-152,154-156,165,206-207,265-266,275-278,290,318-320,322-326,328-330,332-333,339-340,343-346,355-361,363-377,379,381-384,406,408-410,412-413,416-418,420-421,423-424,427,430-432,435
+spec/requests/api/v1/pages_spec.rb
+  h_f968154a99632d 4-15,24-27,41,43,120-121,180,184-186,188-191,193-196,199-209,212-216,221-222,226-227,231-234,236-237,242-249,280,333,387,416-417,469,541-542,588-589
+spec/requests/api/v1/podcasts_episodes_spec.rb
+  h_f968154a99632d 27,91,96,102-104
+spec/requests/api/v1/readinglist_spec.rb
+  h_f968154a99632d 46-61
+spec/requests/api/v1/related_articles_spec.rb
+  h_f968154a99632d 13-27,31-41,60,64,75,129,192-193,195,198,212
+spec/requests/api/v1/surveys_spec.rb
+  h_f968154a99632d 9-14,59-61,70-74,90,94,108,115,123-124,128-130,145-154,190,197,203-204,207,209-211,214,216-218,222,233-234,236,238,246,250-252,260,267,273-274,277,279-281,284,286-288,292,299-300,312,316-318
+spec/requests/api/v1/tags_spec.rb
+  h_f968154a99632d 83-91,97-99,101,141-142,144-156,178-185,191,194-195,199,206-207,209,223,429-430,441-456,458-459,480-483,500-503,505-506,508-511,513-517
+spec/requests/api/v1/users_spec.rb
+  h_f968154a99632d 18,25-29,35-36,40,52,56,58,140-141,230,232-238,248-253,255,275,291-293,295,310-311,315-328,334-338,346-348,355,363-369
+spec/requests/article_notices_spec.rb
+  h_f968154a99632d 1-155
+spec/requests/articles/articles_feed_spec.rb
+  h_f968154a99632d 227-243
+spec/requests/articles/articles_spec.rb
+  h_f968154a99632d 382-459
+spec/requests/articles/articles_update_spec.rb
+  h_f968154a99632d 32-33,36-41,62-71,113,118,125-126,133,135-137,139,151-156,168,171,173,175-179,208-209,214-215,217-218,220,243-244,248,256,259-263,308-310,312-313,316,319-320,322-329,331,334-335,340,358-359,361-362,366-367,369-372,376-377
+spec/requests/async_info_spec.rb
+  h_f968154a99632d 73-94
+spec/requests/billboard_events_spec.rb
+  h_f968154a99632d 4-7,10-11,13,16,29,33-35,37-44,47-52,55-56,58-67,70-76,79,92-100,102-112,128-129,160-171,173,175,179-184,186-188,191-197,199-205,207-208,210-211,216-217,226,241,246,257-258,261-262,269,278-279
+spec/requests/billboards_spec.rb
+  h_f968154a99632d 189,193-195,434-436,438,440,442,444,446,448,451-456,458-459,467-469,471,473,475,477,479,574,580-585,587,589-594,596,602,605-606,840-849,924-925,929,953,981-1021
+spec/requests/calendar_spec.rb
+  h_f968154a99632d 5-11,20,25,31-33,62,100-101,107-111,170-171,181,189,191,198-201,207,209,216-217,219-220,224,271-272,283,302,347-349,386-408
+spec/requests/comments_create_spec.rb
+  h_f968154a99632d 14-23,25-30,33-34,36,39-41,44-45,60,62,65,68-69,71,74,76,80-81,93-134,139-141,148-150,153,162,167-169,184,211,214-216,219-220,225-229,258,260
+spec/requests/comments_spec.rb
+  h_f968154a99632d 212,221-227,349-350,353-357,368,432-433,436-437,512-514,523-525,530,536-541,590-593,595,597,599-604,606-607,631,638,641-642,656-660,716-717,719,725-726,731-764
+spec/requests/dashboard_spec.rb
+  h_f968154a99632d 791-844
+spec/requests/events_hierarchy_ui_spec.rb
+  h_f968154a99632d 83-86,89-90,92-93,98-100,102-104,106-108,110-113,115,117-118
+spec/requests/leadership_dashboards_spec.rb
+  h_f968154a99632d 34-38,43-45,48-54,59-63
+spec/requests/moderations_spec.rb
+  h_f968154a99632d 3-8,10-12,15-17,20-31,34-35,37-40,48-49,56-60,72,81-82,88-91,97-99,101,103-105,107-108,121,154,156-158,162,164-166,168-170,172-175,179,202-204,206-211,261-268,270-284,287-292,294-295,299,301-302
+spec/requests/notification_subscriptions_spec.rb
+  h_f968154a99632d 42,55-60,92,142-276,286-287,289,293,295,311,315
+spec/requests/notifications_spec.rb
+  h_f968154a99632d 151-152,174,177,181,258-259,287,290,294,349-350,500-501,538-542,547,550-552,554-556,558,560,567-569,574,579-582,585-587,592,799-887
+spec/requests/onboardings_spec.rb
+  h_f968154a99632d 4,30-31,33-35,37-40,42-46,48-51,53-58,60-61,63-64,108-109,112-115,117,119-120,122,125-126,128,132-133,222-225,227-239,241,244-250
+spec/requests/org_custom_domain_spec.rb
+  h_f968154a99632d 3,6-15,25-26,31-32,34-37,39-40,49-52,59-61,66-67,97,124-126,139,159-160,180-184,186-187,189-196,206-207,217,219-223,225-227,229-231,233-235,238-240,242-245,247-248
+spec/requests/organization_directory_spec.rb
+  h_f968154a99632d 1-202
+spec/requests/organization_pages_spec.rb
+  h_f968154a99632d 4-9,20-22,24-28,36,55-73,83-91,95,106-110,113,122-126,136-146,149,166-167,170,173-174,187-189,192,194,214-216,222-226,236,260-261,284-292
+spec/requests/organization_settings_spec.rb
+  h_f968154a99632d 113-130,148-156
+spec/requests/organizations_invite_spec.rb
+  h_f968154a99632d 22-30,34-40,42-46,56,58,62-64,69-70,79,83-88,98,101-102,107-108,110-115,117-118,124,133,146-147,149-150,152,156-158,160-161,165,167-168,172,174-175,178-180,195,204-205,208,210-211,214,236-240
+spec/requests/pages_spec.rb
+  h_f968154a99632d 4-13,27-28,30,34,52,87-91,93-94,96-99,101-103,105-107,112-115,146-149,151-153,155-158,175,178,204-220,231-234,236-237,240-242,244-245,247-248,250-251,255-258,260-262,267-269,274,279-280,293,374,379,388,399-400,412,416,429-430,462-463,514-580
+spec/requests/reading_list_items_spec.rb
+  h_f968154a99632d 7-8,46-77
+spec/requests/shared_examples/comment_hide_or_unhide_request.rb
+  h_f968154a99632d 6-7,11-12,14-17,19-22
+spec/requests/sidebars_spec.rb
+  h_f968154a99632d 4-15,38-39,45-48,51,56-58,77-78,85,87-91,94,98,100-102,105-110,115-122,125-132,135-137,139-141,143-144,146-148,151,158-163,167,289-297,325-331,502,540-541,572,612,620,639,646-706,798-835
+spec/requests/stories/feed_comment_preloading_spec.rb
+  h_f968154a99632d 6-8,59-63,65-69,71-75,77-100,102-113,116,139-140,143,146,151,158-161,163-164,166,168-170,172,177,180-186
+spec/requests/stories/feeds_spec.rb
+  h_f968154a99632d 6-11,19-21,41,142-144,150-151,153,158,164-166,191-202,213,261-262,292-294,380-381,410-411,525-526,558-565,568,570-571,573,576-582,601-605,608,610-612,618-622,624,626-630,632-637,727-728,730-731,735-736,740-741,753-754,906-907
+spec/requests/stories/tagged_articles_spec.rb
+  h_f968154a99632d 14-25,33-38,43-53,77-78,80-82,85-86,91-102,113,139,230-237,240,257-260,266-269,271-278,282-287,316,322,329,338-342,432,434,439,447,449,454
+spec/requests/stories_index_spec.rb
+  h_f968154a99632d 43,49-50,53-54,59,128-129,137,143-154,156-167,170-171,175-179,182-183,185-187,192-193,228-229,234-238,332-333,375,438,599-600,999-1147
+spec/requests/stories_performance_fix_spec.rb
+  h_f968154a99632d 3,6-7,9-11,13-14,16-37,41-42,44-46,50,55-76,91-95,102-107,110
+spec/requests/stories_show_spec.rb
+  h_f968154a99632d 27-37,40,42-51,86-92,94,97,101,109-133,160,167,173,201,203,205,209,212-214,216,222,227-229,231-235,237-240,243-244,246,252,255,263-264,288,323-330,346,361,364-365,367,378-379,381,385,579-662
+spec/requests/subforems_spec.rb
+  h_f968154a99632d 14-28,30-45,48,50,178-184,239-240,256-257,259,829-833,835-837,840,842-844,846-848
+spec/requests/tag_adjustments_spec.rb
+  h_f968154a99632d 4-5,34-36,43,46-48,73-74,81,84-85,117,158,171-173,189-191,193-195,209,218,233
+spec/requests/user/user_profile_spec.rb
+  h_f968154a99632d 8-17,19-30,33-34,42,57-58,62-63,65-67,76,81-82,84-85,93,100,125-126,128-132,134-137,140,144-151,157-159,167-169,175,179-180,185-191,199-200,207-210,213,215,217,219,223,226-227,229,235-260,281-282,284,287-296,307,318-321,323,328-329,342-345,347,349-351,353-354
+spec/requests/user/user_settings_spec.rb
+  h_f968154a99632d 4,24-73,78-80,82,84-85,133,137,143,149-150,157,169-170,172,181,214-215,223-224,245,290-320,322-336,355-366,369-370,442-444
+spec/services/agent_pages/agent_registry_spec.rb
+  h_f968154a99632d 42-49
+spec/services/agent_pages/slim_html_renderer_spec.rb
+  h_f968154a99632d 76-98
+spec/services/ai/chat_service_spec.rb
+  h_f968154a99632d 35-53
+spec/services/ai/content_moderation_labeler_spec.rb
+  h_f968154a99632d 4-6,11-12,19-20,32-33,39,46-47,64-65,70,76-79,81-84,87-88,91-93,96-99,102-103,106-108,149-150,180-181,186,192-195,199-200,205,227,231,233-241,250,252-253,256,260,262-267,277-279,283,286,373,380-382,384,394-396,398-401,403-406,409-410,421,427-441
+spec/services/analytics_service_spec.rb
+  h_f968154a99632d 174,185,197-212,329-331,367-420,590,592-596,598,600-605,674-677,723-725,757-863
+spec/services/appeals/resolver_spec.rb
+  h_f968154a99632d 4-6,8-48,50-85,92,128-129,143-144,149-150,153,155-159,167-171,180-181,211-212,227-232,277-278,287-290,293-296,308-309,314,316-317,330,405,441
+spec/services/articles/enrich_image_attributes_spec.rb
+  h_f968154a99632d 4-5,13-14,20-21,55-56,60-61,63,65,68,78-82,86-98,101,107-120,223,240-242,244-259,376-378,384,388
+spec/services/articles/feeds/large_forem_experimental_spec.rb
+  h_f968154a99632d 4-5,7-10,12,14-15,17-18,20-28,33-40,42,44-47,51-57,60-61,65-69,71-72,74-75,78,84,87-88,91-92,94-95,97-101,106-110,112-115,117-118,123,142-143,151-154,178,185,206,214-217,223,228,230-232,237-249
+spec/services/articles/feeds/variant_query_spec.rb
+  h_f968154a99632d 4-22,34-69,77,80,83,94,104,112,114-116,118-120,123-124,127-134,137-139,142-143,150,156-158,160-163,165-167,175-176,179,206
+spec/services/articles/suggest_stickies_spec.rb
+  h_f968154a99632d 6,10-12,17-18,25-29,31-62,64-69,71-75,78,81-84,86-87,137-178
+spec/services/articles/updater_spec.rb
+  h_f968154a99632d 251,258,274
+spec/services/authentication/authenticator_spec.rb
+  h_f968154a99632d 4-9,94-95,104-106,251-252,262-264,458-459,481-482,536,558-559
+spec/services/authentication/providers_spec.rb
+  h_f968154a99632d 80-93
+spec/services/badges/award_streak_spec.rb
+  h_f968154a99632d 4-6,9-48,51-82,84-106,109-114,116-126,129-175,178-182,185-202,204-208,211-223,225-228,230-241,243,245-345
+spec/services/broadcasts/welcome_notification/generator_spec.rb
+  h_f968154a99632d 38-43,66-68,71,73-76,81-83,87,91,101,105,109,113,115,122,124-127,130-131,135,139,147-152,155-157,159-160,163,169,171-174,177,181-186,191,193-195,198,206,210-214,216-217,219-222,224-228,230-234,236-239,244,246-248,251
+spec/services/email_digest_article_collector_spec.rb
+  h_f968154a99632d 8-24,26-54,56-64,69-71,257,263-264,277-279,311-313,319-322,325-329,602-603,605-607,609-610,612-613,615-616,618-619,621-622,625-629,631-632,634-635,637-638
+spec/services/exporter/article_images_spec.rb
+  h_f968154a99632d 1-327
+spec/services/exporter/s3_storage_spec.rb
+  h_f968154a99632d 1-202
+spec/services/exporter/service_spec.rb
+  h_f968154a99632d 122-343
+spec/services/favorites/fetch_spec.rb
+  h_f968154a99632d 12-29
+spec/services/feed_events/bulk_upsert_spec.rb
+  h_f968154a99632d 6,14-59,61-66,71,81-82,87-90,96,212-213,440-442
+spec/services/feeds/resolve_author_spec.rb
+  h_f968154a99632d 29-48,69-70,72-73,75-76,78-79,84,86,88,90-94,96,98,133-136,138-141
+spec/services/images/optimizer_spec.rb
+  h_f968154a99632d 28-35
+spec/services/markdown_processor/parser_spec.rb
+  h_f968154a99632d 182-261
+spec/services/mentions/create_all_spec.rb
+  h_f968154a99632d 74,136
+spec/services/moderator/delete_user_spec.rb
+  h_f968154a99632d 4,6-8,12,15-19,22-25
+spec/services/moderator/manage_activity_and_roles_spec.rb
+  h_f968154a99632d 4,6-17,30-44,48,52-60,71-75,77-80,83,93-101,104,111,118,125,131-132,143,200-202,204,206-209,213-219,225-227,230-233,235-239
+spec/services/moderator/merge_user_spec.rb
+  h_f968154a99632d 335-471,473-475,493,520,522-524,533
+spec/services/notification_subscriptions/subscribe_spec.rb
+  h_f968154a99632d 93-160
+spec/services/notifications/new_comment/send_spec.rb
+  h_f968154a99632d 148-197,227-240
+spec/services/notifications/notifiable_action/send_spec.rb
+  h_f968154a99632d 4,7-10,12-13,16-17,23,42,45,77,82-84,118-120,125-126,129,131,133,159,165-166,171,177-178,182,185-186,189,192-194,197,199,202-205,211-212,214-219,245-246,261,265,284-287
+spec/services/organizations/bulk_add_users_spec.rb
+  h_f968154a99632d 96-152
+spec/services/pages/embed_html_wrapper_spec.rb
+  h_f968154a99632d 24,27,142-160,167-253
+spec/services/search/comment_spec.rb
+  h_f968154a99632d 117-128
+spec/services/search/reading_list_spec.rb
+  h_f968154a99632d 5-6,25-30,32,34-35,48-50,53,96-98,101,104,111,115-120,125,141,153-155,164,172,235,280-281,303
+spec/services/settings/upsert_spec.rb
+  h_f968154a99632d 1-47
+spec/services/spam/reaction_ring_detector_spec.rb
+  h_f968154a99632d 8-51,53-74,81-87,105-106
+spec/services/stories/feed_serializer_spec.rb
+  h_f968154a99632d 287-314
+spec/services/user_query_executor_spec.rb
+  h_f968154a99632d 49-51,53,58,91-93,95-97,136
+spec/support/request_store_reset.rb
+  h_f968154a99632d 8
+spec/swagger_helper.rb
+  h_f968154a99632d 1151-1192
+spec/system/authentication/user_logs_in_with_apple_spec.rb
+  h_f968154a99632d 60-65,71-72,74
+spec/system/dashboards/embed_page_isolation_spec.rb
+  h_f968154a99632d 1-95
+spec/system/dashboards/user_sorts_dashboard_articles_spec.rb
+  h_f968154a99632d 4-6,8-9,12-13,16-17,21-24,29,33-43
+spec/system/organization/user_views_an_organization_spec.rb
+  h_f968154a99632d 8,10,14,19-20,26
+spec/tasks/badges_spec.rb
+  h_f968154a99632d 1-55
+spec/views/users/settings_spec.rb
+  h_f968154a99632d 70-79
+spec/workers/articles/update_dependent_embeds_worker_spec.rb
+  h_f968154a99632d 4-5,8-33,42-43,64-78,81-82,100,106,125-127,133-135,245-249,362
+spec/workers/emails/enqueue_custom_batch_send_worker_spec.rb
+  h_f968154a99632d 5-16,27,31-32,63,110-117,122-130,135,137-152,189-190,195-196,246-247,250-255,257-261,263-267,269-270,272-274,276-284
+spec/workers/export_content_worker_spec.rb
+  h_f968154a99632d 17,19-33,40-47
+spec/workers/exporter/delete_export_file_worker_spec.rb
+  h_f968154a99632d 1-38
+spec/workers/exporter/deliver_export_email_worker_spec.rb
+  h_f968154a99632d 1-49
+spec/workers/organizations/save_article_worker_spec.rb
+  h_f968154a99632d 24-55
+spec/workers/reactions/update_relevant_scores_worker_spec.rb
+  h_f968154a99632d 60-61
+spec/workers/users/delete_worker_spec.rb
+  h_f968154a99632d 6-13,17,21-23,29-45,55,57-60,62-67,70-71,74-78,80,95-97,103-107,109,123-124,127-131,139,142,144,177,184,186-187,190,194-195,219,221-224
+spec/workers/users/send_account_deleted_email_worker_spec.rb
+  h_f968154a99632d 9-11,13,16-20
+swagger/v1/api_v1.json
+  h_f968154a99632d 614-891,4687-4834,8248,8275-8276,11249-11348
+yarn.lock
+  h_f968154a99632d 6927-6930,8008
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1346dab535fd0ffe6fe10508f60c37adeec54c33",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

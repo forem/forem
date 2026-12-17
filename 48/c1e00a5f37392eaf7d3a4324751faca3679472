@@ -1,0 +1,28 @@
+app/views/api/v0/surveys/poll_text_responses.json.jbuilder
+  h_c527e33bbdbde8 11
+app/views/api/v0/surveys/poll_votes.json.jbuilder
+  h_c527e33bbdbde8 11
+app/views/api/v1/surveys/poll_text_responses.json.jbuilder
+  h_c527e33bbdbde8 11
+app/views/api/v1/surveys/poll_votes.json.jbuilder
+  h_c527e33bbdbde8 11
+spec/requests/api/v0/surveys_spec.rb
+  h_c527e33bbdbde8 232,236,331,334
+spec/requests/api/v1/surveys_spec.rb
+  h_c527e33bbdbde8 233,237,332,335
+spec/swagger_helper.rb
+  h_c527e33bbdbde8 621,625,635,640
+swagger/v1/api_v1.json
+  h_c527e33bbdbde8 4092-4093,4110,4138-4139,4158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "48c1e00a5f37392eaf7d3a4324751faca3679472",
+  "prompts": {},
+  "humans": {
+    "h_c527e33bbdbde8": {
+      "author": "Paolo Veñegas <pvenegas@gmail.com>"
+    }
+  }
+}

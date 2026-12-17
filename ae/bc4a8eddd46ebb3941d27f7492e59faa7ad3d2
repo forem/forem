@@ -1,0 +1,32 @@
+app/controllers/admin/surveys_controller.rb
+  h_f968154a99632d 52
+app/models/survey.rb
+  h_f968154a99632d 8,115-118
+app/views/admin/surveys/index.html.erb
+  h_f968154a99632d 29-30
+app/workers/emails/survey_daily_email_worker.rb
+  h_f968154a99632d 11
+app/workers/surveys/generate_email_context_worker.rb
+  h_f968154a99632d 10
+spec/models/survey_spec.rb
+  h_f968154a99632d 54-61
+spec/requests/admin/surveys_spec.rb
+  h_f968154a99632d 29,33-40
+spec/requests/surveys_controller_spec.rb
+  h_f968154a99632d 40-41,45-46
+spec/workers/emails/survey_daily_email_worker_spec.rb
+  h_f968154a99632d 19,21-22
+spec/workers/surveys/generate_email_context_worker_spec.rb
+  h_f968154a99632d 31-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aebc4a8eddd46ebb3941d27f7492e59faa7ad3d2",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

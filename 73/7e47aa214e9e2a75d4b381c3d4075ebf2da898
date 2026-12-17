@@ -1,0 +1,16 @@
+app/liquid_tags/youtube_tag.rb
+  h_f968154a99632d 55-62,69,73-75,82
+spec/liquid_tags/youtube_tag_spec.rb
+  h_f968154a99632d 118-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "737e47aa214e9e2a75d4b381c3d4075ebf2da898",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

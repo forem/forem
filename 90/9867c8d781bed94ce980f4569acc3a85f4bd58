@@ -1,0 +1,49 @@
+app/models/spam_report.rb
+  h_f968154a99632d 1
+app/models/settings/rate_limit.rb
+  h_f968154a99632d 36-40
+config/locales/helpers/en.yml
+  h_f968154a99632d 579-587
+app/lib/constants/role.rb
+  h_f968154a99632d 32,56
+app/services/spam_reports/submit.rb
+  h_f968154a99632d 17-26,36,47
+app/controllers/api/v1/feedback_messages_controller.rb
+  h_f968154a99632d 11-14
+app/services/rate_limit_checker.rb
+  h_f968154a99632d 13
+config/locales/helpers/fr.yml
+  h_f968154a99632d 621-630
+config/locales/helpers/pt.yml
+  h_f968154a99632d 586-595
+app/helpers/rate_limit_checker_helper.rb
+  h_f968154a99632d 69-78,80-83
+  h_f968154a99632d 79
+spec/helpers/admin/permissions_helper_spec.rb
+  h_f968154a99632d 55,58-59,65,68,73
+spec/policies/authorizer_spec.rb
+  h_f968154a99632d 200,206-207
+spec/policies/role_policy_spec.rb
+  h_f968154a99632d 19-24
+spec/policies/spam_report_policy_spec.rb
+  h_f968154a99632d 1-41
+spec/requests/admin/permissions_spec.rb
+  h_f968154a99632d 546
+spec/requests/api/v1/docs/feedback_messages_spec.rb
+  h_f968154a99632d 31-32,39,41,77-88
+spec/requests/api/v1/feedback_messages_spec.rb
+  h_f968154a99632d 82-201
+spec/services/spam_reports/submit_spec.rb
+  h_f968154a99632d 33,35-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "909867c8d781bed94ce980f4569acc3a85f4bd58",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

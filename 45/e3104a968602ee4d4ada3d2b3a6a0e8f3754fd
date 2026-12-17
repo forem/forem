@@ -1,0 +1,16 @@
+app/workers/articles/label_cleanup_worker.rb
+  h_f968154a99632d 13,15-18,21-22,25
+spec/workers/articles/label_cleanup_worker_spec.rb
+  h_f968154a99632d 61-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45e3104a968602ee4d4ada3d2b3a6a0e8f3754fd",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

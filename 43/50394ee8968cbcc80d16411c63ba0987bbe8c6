@@ -1,0 +1,26 @@
+app/controllers/concerns/api/readinglist_controller.rb
+  h_f968154a99632d 5-10,58-60,75,89,112,118,124
+app/controllers/reading_list_items_controller.rb
+  h_f968154a99632d 8-10
+app/services/ai/chat_service.rb
+  h_f968154a99632d 27,30
+spec/requests/api/v0/readinglist_spec.rb
+  h_f968154a99632d 33-48,105-145
+spec/requests/api/v1/readinglist_spec.rb
+  h_f968154a99632d 46-61
+spec/requests/reading_list_items_spec.rb
+  h_f968154a99632d 7-8,46-77
+spec/services/ai/chat_service_spec.rb
+  h_f968154a99632d 35-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4350394ee8968cbcc80d16411c63ba0987bbe8c6",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+swagger/v1/api_v1.json
+  h_f968154a99632d 3870-3871,3915-3917,3930,3938-3940
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ef4a494bbf149ac298c9642b9fdccf5d070ddf74",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

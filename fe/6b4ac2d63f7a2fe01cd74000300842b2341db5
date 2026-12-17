@@ -1,0 +1,204 @@
+app/views/organization_pages/_page_link.html.erb
+  s_e5f076a01122a1::t_0fe9bd4814739e 1
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 2-10
+app/views/users/_notifications.html.erb
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 5-6
+  s_e5f076a01122a1::t_7af4e5a86793ec 1-4,7-9,11-25,27,29
+app/views/organization_pages/index.html.erb
+  s_e5f076a01122a1::t_53a88f0855fdc1 3-4,6,21,23,29,90,109,121
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 5,19-20,25,88-89
+  s_e5f076a01122a1::t_f4965a3f1b857b 72
+  s_e5f076a01122a1::t_0fe9bd4814739e 12,71
+app/views/organization_pages/new.html.erb
+  s_e5f076a01122a1::t_53a88f0855fdc1 4-5,10
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 6
+app/assets/config/manifest.js
+  s_e5f076a01122a1::t_e14e5771d0fbff 8
+app/views/settings/_save_footer.html.erb
+  s_e5f076a01122a1::t_7af4e5a86793ec 1-4
+app/views/users/_theme_selector.html.erb
+  s_e5f076a01122a1::t_e79501bc9e637e 7
+app/views/organization_settings/edit.html.erb
+  s_e5f076a01122a1::t_950523e309d62a 42-43,55,72,291,360,385,529,581
+  s_e5f076a01122a1::t_53a88f0855fdc1 23,29,32,36,71,75,88,93,98,135,175,182-184,186-187,350,392-400,579,591,601,622
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 2,137-139,145-149,151,185,189,235,245,267,270,274,307,310,312,425,467-468,472,474
+  s_e5f076a01122a1::t_0fe9bd4814739e 24-26,47,176-177,191,389-390,464
+  s_e5f076a01122a1::t_541c6e01cdb208 391
+config/locales/views/settings/en.yml
+  s_e5f076a01122a1::t_4cf020a680edc5 208-209
+  s_e5f076a01122a1::t_133393968a1d21 5,7-16,20-26,150-157,174-177,191-199
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 6,345
+app/views/users/edit.html.erb
+  s_e5f076a01122a1::t_e14e5771d0fbff 1-7,29-32
+app/views/organization_pages/edit.html.erb
+  s_e5f076a01122a1::t_53a88f0855fdc1 4-5,10
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 6
+app/javascript/packs/userProfileSettings.js
+  s_e5f076a01122a1::t_4e098d82432831 1-2,4-21,23-25,27
+  s_e5f076a01122a1::t_05e7cb62d16c8d 3
+app/views/users/_api_keys.html.erb
+  s_e5f076a01122a1::t_e14e5771d0fbff 33-34,38,41-42
+app/views/users/_organization.html.erb
+  s_e5f076a01122a1::t_e14e5771d0fbff 3,5,11,21,26-27,42,57,63-64,71
+spec/requests/settings_navigation_spec.rb
+  s_e5f076a01122a1::t_a526dffd73177c 1-44,46,48-51,74-103,106-107,138-178
+  s_e5f076a01122a1::t_8ba751c3321062 52-73,108-137
+  s_e5f076a01122a1::t_4cf020a680edc5 45,47,104-105
+config/locales/views/users/fr.yml
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 40-41,43-44,46-47
+app/views/users/_response_template.html.erb
+  s_e5f076a01122a1::t_7af4e5a86793ec 1-7,10
+app/javascript/packs/settingsPage.js
+  s_e5f076a01122a1::t_4e098d82432831 1-10
+app/views/users/_additional_authentication.html.erb
+  s_e5f076a01122a1::t_e79501bc9e637e 20-31,35
+app/javascript/settings/members.js
+  s_e5f076a01122a1::t_4e098d82432831 1-9,12-59,61-62
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 10-11
+  s_e5f076a01122a1::t_c110883590f151 60
+app/javascript/githubRepos/__tests__/githubRepos.test.jsx
+  s_e5f076a01122a1::t_bdac4c767e4c13 2,8-17,225,233,235,246,248,250,252-253,259,275,290,297-301,303-318
+  s_e5f076a01122a1::t_892804421e4901 234,249,302
+app/views/users/_content_preferences.html.erb
+  s_e5f076a01122a1::t_e79501bc9e637e 6,8,10-11,13,15-19,22,27,30
+app/assets/stylesheets/settings_page.scss
+  s_e5f076a01122a1::t_ecdbd88c947dcc 236,331
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 250-253,324
+  s_e5f076a01122a1::t_950523e309d62a 61-64,112-117,248-249,258-262,285-294,296-297,326-327
+  s_e5f076a01122a1::t_cc5e869793cba4 1-4,7-60,65-111,118-138,140-235,237-247,254-257,263-284,295,298-323,325,328-330,332-363
+  s_e5f076a01122a1::t_0fe9bd4814739e 5-6
+  s_e5f076a01122a1::t_f4965a3f1b857b 139
+app/javascript/settings/navigation.js
+  s_e5f076a01122a1::t_86141ba498eb5f 42,57
+  s_e5f076a01122a1::t_4e098d82432831 1-15,17-29,31-36,39-40,43-47,51-54,56,63-81,83-98,107-109,111,114-122,125-128,130-155
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 16,37-38,41,48-50,58-60,62,123-124
+  s_e5f076a01122a1::t_d7fd12834b6936 30,55,61,82,99-106,110,112-113,129
+app/controllers/users_controller.rb
+  s_e5f076a01122a1::t_e14e5771d0fbff 260-263,271,362-363,368-369
+  s_e5f076a01122a1::t_4cf020a680edc5 360,370-371
+app/views/organization_settings/_member_list.html.erb
+  s_e5f076a01122a1::t_f1b188c79e9a85 1
+  s_e5f076a01122a1::t_d79b5b0021f8a5 2-37,39-43
+  s_e5f076a01122a1::t_0fe9bd4814739e 38
+app/views/users/_profile.html.erb
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 78
+  s_e5f076a01122a1::t_e79501bc9e637e 1,5,8,17-25,46,68,71,88,124,169,171,187,189-190
+app/views/settings/_header.html.erb
+  s_e5f076a01122a1::t_7af4e5a86793ec 1-8,10-16
+  s_e5f076a01122a1::t_950523e309d62a 9
+app/controllers/organization_settings_controller.rb
+  s_e5f076a01122a1::t_6e9ed2040e90e1 4
+  s_e5f076a01122a1::t_53a88f0855fdc1 8-9,12,81-82
+  s_e5f076a01122a1::t_0fe9bd4814739e 68,94,110,112-114,116-118,120-126,128,131-132
+app/views/organization_lead_forms/index.html.erb
+  s_e5f076a01122a1::t_0fe9bd4814739e 5,11,45,78
+  s_e5f076a01122a1::t_53a88f0855fdc1 3-4,14-15,36,54,89,91,107,109,120,126,134-135,140-142,153
+app/controllers/organization_pages_controller.rb
+  s_e5f076a01122a1::t_53a88f0855fdc1 12,14
+  s_e5f076a01122a1::t_4cf020a680edc5 5-6
+app/javascript/githubRepos/githubRepos.jsx
+  s_e5f076a01122a1::t_385c019dba3d52 26-29,32-34,50-57,65-69
+  s_e5f076a01122a1::t_17b46e54069824 2,4,8-11,14-25,30-31,35-45,47,49,58-59,63,70,75-86,90
+app/views/users/_account.html.erb
+  s_e5f076a01122a1::t_950523e309d62a 39,41-52,54-55,57-59,61-67
+  s_e5f076a01122a1::t_e14e5771d0fbff 7,69,74,100
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 40,56,92
+app/javascript/settings/form.js
+  s_e5f076a01122a1::t_950523e309d62a 10-13,16
+  s_e5f076a01122a1::t_4e098d82432831 1-9,17-47
+  s_e5f076a01122a1::t_68c3250ec3caaa 14-15
+app/views/organization_pages/_form.html.erb
+  s_e5f076a01122a1::t_0fe9bd4814739e 10
+  s_e5f076a01122a1::t_0cc3a29b9ffb53 23,32,95
+  s_e5f076a01122a1::t_53a88f0855fdc1 20,43-44,55
+  s_e5f076a01122a1::t_950523e309d62a 21,29-30
+app/javascript/githubRepos/singleRepo.jsx
+  s_e5f076a01122a1::t_17b46e54069824 1,4,7-11,14-22,29-30,33,35-37,39-40,48-49,57-67,69-71,79
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 2,13
+  s_e5f076a01122a1::t_b079359d1519d6 5
+  s_e5f076a01122a1::t_385c019dba3d52 23-28,31-32,41-47,50-55
+app/controllers/github_repos_controller.rb
+  s_e5f076a01122a1::t_e14e5771d0fbff 3
+app/views/users/_customization.html.erb
+  s_e5f076a01122a1::t_950523e309d62a 14,23,41-52
+  s_e5f076a01122a1::t_e79501bc9e637e 7,21-22,28,30-32,37,56,60-62,70,108,126,144
+app/controllers/organization_lead_forms_controller.rb
+  s_e5f076a01122a1::t_53a88f0855fdc1 8-13,22,32,66-70
+  s_e5f076a01122a1::t_6e9ed2040e90e1 3
+  s_e5f076a01122a1::t_b68a99727dbe25 71
+app/views/settings/_navigation.html.erb
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 4,14,20
+  s_e5f076a01122a1::t_4cf020a680edc5 22-23
+  s_e5f076a01122a1::t_7af4e5a86793ec 1-3,5-13,15-19,21,24-30
+app/views/users/_integrations_github_repositories.html.erb
+  s_e5f076a01122a1::t_a731ed90044073 15-17
+app/javascript/packs/githubRepos.jsx
+  s_e5f076a01122a1::t_17b46e54069824 2,5-10,13-16,18-25,27-30
+  s_e5f076a01122a1::t_e44d9c3f401dc3 26
+app/views/organization_settings/_layout.html.erb
+  s_e5f076a01122a1::t_d79b5b0021f8a5 1,3-13
+  s_e5f076a01122a1::t_0fe9bd4814739e 2
+app/views/users/_account_set_password.html.erb
+  s_e5f076a01122a1::t_e14e5771d0fbff 1,13,17,21,23
+config/locales/views/settings/fr.yml
+  s_e5f076a01122a1::t_4cf020a680edc5 208-209
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 6,345-349
+  s_e5f076a01122a1::t_133393968a1d21 5,7-16,18,20-26,29-30,36,48,91,94,96,99-100,108,110,118,123-124,135,150-157,160,174-178,191-199,210,215-216,218-219,221,249,261,294,327,334,344,362
+  s_e5f076a01122a1::t_1a30fc5a0ace20 251-260
+app/assets/stylesheets/views/_settings_editor.scss
+  s_e5f076a01122a1::t_11bf3907b2a516 2-8,10-14,16-19,21-22,24-25,27-28,30-31,33-35,37-38,40-41,43-45,47-48
+  s_e5f076a01122a1::t_950523e309d62a 49-52
+  s_e5f076a01122a1::t_53a88f0855fdc1 1,9,15,20,23,26,29,32,36,39,42,46
+config/locales/views/settings/pt.yml
+  s_e5f076a01122a1::t_4cf020a680edc5 16-17
+  s_e5f076a01122a1::t_1a30fc5a0ace20 262-273
+  s_e5f076a01122a1::t_133393968a1d21 5-15,18-39,41-50,54-63,200-229,238-258,260-261,274-286,343-394
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 40
+app/helpers/settings_helper.rb
+  s_e5f076a01122a1::t_6e9ed2040e90e1 91-98
+  s_e5f076a01122a1::t_e14e5771d0fbff 2-10,12-25,28-29,31-38,41,44,56-57
+  s_e5f076a01122a1::t_1a30fc5a0ace20 26,30,51-54,80
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 42-43
+  s_e5f076a01122a1::t_0fe9bd4814739e 86
+  s_e5f076a01122a1::t_4cf020a680edc5 27,39-40,45-50,55
+  s_e5f076a01122a1::t_80c149f8b94cd3 11
+  s_e5f076a01122a1::t_53a88f0855fdc1 58-76,82-85,87-90
+  s_e5f076a01122a1::t_86141ba498eb5f 77-79,81
+app/views/users/_extensions.html.erb
+  s_e5f076a01122a1::t_7af4e5a86793ec 1-7,11-14
+app/views/users/_billing.html.erb
+  s_e5f076a01122a1::t_0fe9bd4814739e 50
+  s_e5f076a01122a1::t_e79501bc9e637e 20-22,54,98
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 1,55,57-68,70-80,83-87,89-97
+app/javascript/githubRepos/__tests__/singleRepo.test.jsx
+  s_e5f076a01122a1::t_950523e309d62a 1
+  s_e5f076a01122a1::t_bdac4c767e4c13 3,9-21,27,42,60-66,79-85,96-116,118-122,124
+  s_e5f076a01122a1::t_d328cceff93ca8 117,123,125
+app/views/users/_response_templates.html.erb
+  s_e5f076a01122a1::t_e79501bc9e637e 53-54,60,64,68,78
+spec/system/user/settings_navigation_spec.rb
+  s_e5f076a01122a1::t_1af599c578cd1a 14,21-29,76-78
+  s_e5f076a01122a1::t_80c149f8b94cd3 4
+  s_e5f076a01122a1::t_d7b0b5132d2806 39
+  s_e5f076a01122a1::t_a526dffd73177c 1-3,5-13,15-20,30-33,35-38,40-45,69-75,79-98
+  s_e5f076a01122a1::t_f4965a3f1b857b 46-68
+  s_e5f076a01122a1::t_fbdd691b49aaa0 34
+config/locales/views/users/pt.yml
+  s_e5f076a01122a1::t_f27d7e1f8c2fff 5-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fe6b4ac2d63f7a2fe01cd74000300842b2341db5",
+  "prompts": {},
+  "sessions": {
+    "s_e5f076a01122a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27bc8-785e-7691-861f-a1b2e4ce5407",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

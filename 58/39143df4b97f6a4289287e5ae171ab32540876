@@ -1,0 +1,48 @@
+app/controllers/admin/events_controller.rb
+  h_f968154a99632d 189
+app/controllers/api/v0/events_controller.rb
+  h_f968154a99632d 176
+app/controllers/sidebars_controller.rb
+  h_f968154a99632d 41,48-51,53-59,61
+app/models/event.rb
+  h_f968154a99632d 51,63,339-346
+app/views/admin/events/_form.html.erb
+  h_f968154a99632d 488-495
+app/views/admin/events/_tree_node.html.erb
+  h_f968154a99632d 64-67
+app/views/admin/events/show.html.erb
+  h_f968154a99632d 118-127
+config/locales/views/admin/en.yml
+  h_f968154a99632d 799,820-821,879-881
+config/locales/views/admin/fr.yml
+  h_f968154a99632d 790,811-812,870-872
+config/locales/views/admin/pt.yml
+  h_f968154a99632d 707,728-729,787-789
+db/migrate/20261202213000_add_priority_elevation_to_events.rb
+  h_f968154a99632d 1-5
+db/schema.rb
+  h_f968154a99632d 13,862
+spec/models/event_spec.rb
+  h_f968154a99632d 212-240
+spec/requests/admin/events_spec.rb
+  h_f968154a99632d 192-209
+spec/requests/api/v0/events_spec.rb
+  h_f968154a99632d 224-235
+spec/requests/sidebars_spec.rb
+  h_f968154a99632d 555-698
+spec/swagger_helper.rb
+  h_f968154a99632d 1060-1061,1101-1105
+swagger/v1/api_v1.json
+  h_f968154a99632d 10544-10549,10705-10709
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5839143df4b97f6a4289287e5ae171ab32540876",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

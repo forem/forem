@@ -1,0 +1,14 @@
+gems/forem_native/crates/forem_core/src/html.rs
+  h_f968154a99632d 570
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c3addc9e883552b17e57981cd5c79fad5ec60cf7",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

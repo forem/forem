@@ -1,0 +1,14 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 497
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5859296f668555ffc623a723f339cc505a72f094",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

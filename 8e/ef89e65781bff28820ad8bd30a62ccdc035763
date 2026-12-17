@@ -1,0 +1,20 @@
+app/controllers/concerns/api/admin/user_identities_controller.rb
+  h_f968154a99632d 129-132,147-150,196
+spec/requests/api/v1/admin/user_identities_spec.rb
+  h_f968154a99632d 388-393,395
+spec/requests/api/v1/docs/users_spec.rb
+  h_f968154a99632d 634-636,651-654
+swagger/v1/api_v1.json
+  h_f968154a99632d 7822,7849-7850
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8eef89e65781bff28820ad8bd30a62ccdc035763",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

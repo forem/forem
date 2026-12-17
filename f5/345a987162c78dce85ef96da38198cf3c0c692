@@ -1,0 +1,18 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 55-56,58-59,76,79,513-515
+lib/tasks/forem_native.rake
+  h_f968154a99632d 122,4796-4856
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 16529-16530,16536-16537,16648-16649,16655
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5345a987162c78dce85ef96da38198cf3c0c692",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+app/services/pages/embed_html_wrapper.rb
+  s_83d62a232f8128::t_59deafa9e0f422 161
+  s_83d62a232f8128::t_dc3e6a80ffbbf6 201-205,207-209,211-213,215,227-233,235-239,242-251,254-261,263-265
+gems/forem_native/crates/forem_core/src/embed_html.rs
+  s_83d62a232f8128::t_dc3e6a80ffbbf6 11,200,346-355,833-834,850-851,866-870,873-875,1223,1229,1241-1242,1281,1293,1346-1347
+  s_83d62a232f8128::t_ed3d20529ff82c 1830-1838
+  s_83d62a232f8128::t_dacb97bdac1002 1827-1829
+spec/system/dashboards/embed_page_isolation_spec.rb
+  s_83d62a232f8128::t_59deafa9e0f422 33,36-38,69,76
+  s_83d62a232f8128::t_ed3d20529ff82c 1-30,40-45,47-48,50-62,64-68,70-75,77-92
+  s_83d62a232f8128::t_b8bde840d87ec7 31-32,34-35,39,46,49,63
+spec/lib/forem_native_spec.rb
+  s_83d62a232f8128::t_59deafa9e0f422 17261,17266
+  s_83d62a232f8128::t_ed3d20529ff82c 17246-17260,17262-17265,17267-17278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9746d6e3ec2c2052145d3086a22b5e942c751ba5",
+  "prompts": {},
+  "sessions": {
+    "s_83d62a232f8128": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d10-cb19-7680-ad71-8de86d2505e3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+app/services/pages/embed_html_wrapper.rb
+  s_83d62a232f8128::t_0e7a55141f25ea 192
+gems/forem_native/ext/forem_native/src/lib.rs
+  s_83d62a232f8128::t_b55edaff21da05 11179,11204,11237-11240
+spec/lib/forem_native_spec.rb
+  s_83d62a232f8128::t_35d6d0246203b4 17069-17073,17122-17126,17300-17322
+spec/services/pages/embed_html_wrapper_spec.rb
+  s_83d62a232f8128::t_6a589a22704147 152-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "43eddb98a5107e28d219d46c9aa48cf9375d3e1d",
+  "prompts": {},
+  "sessions": {
+    "s_83d62a232f8128": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d10-cb19-7680-ad71-8de86d2505e3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

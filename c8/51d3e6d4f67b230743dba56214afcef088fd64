@@ -1,0 +1,62 @@
+app/controllers/comments_controller.rb
+  h_f968154a99632d 140-142
+app/javascript/packs/__tests__/applyApplicationPolicyToggles.test.js
+  h_f968154a99632d 1-66
+app/javascript/packs/applyApplicationPolicyToggles.js
+  h_f968154a99632d 13-23,25-35
+app/lib/constants/settings/general.rb
+  h_f968154a99632d 165-167
+app/models/async_info.rb
+  h_f968154a99632d 68-71
+app/models/settings/general.rb
+  h_f968154a99632d 78
+app/policies/comment_policy.rb
+  h_f968154a99632d 2-15,27-30,57,61-63
+app/views/admin/settings/forms/_content_permissions.html.erb
+  h_f968154a99632d 5,8,11-14,20,23-35
+app/views/admin/settings/show.html.erb
+  h_f968154a99632d 28
+app/views/articles/_full_comment_area.html.erb
+  h_f968154a99632d 65
+app/views/articles/show.html.erb
+  h_f968154a99632d 22,250
+app/views/comments/_comment_footer.html.erb
+  h_f968154a99632d 22-33
+app/views/comments/_form.html.erb
+  h_f968154a99632d 17,84-90
+app/views/comments/index.html.erb
+  h_f968154a99632d 149
+app/views/notifications/shared/_comment_box.html.erb
+  h_f968154a99632d 1,52,60-68
+app/views/podcast_episodes/show.html.erb
+  h_f968154a99632d 107
+config/locales/lib/en.yml
+  h_f968154a99632d 216-218,222-225
+config/locales/lib/fr.yml
+  h_f968154a99632d 216-218,222-225
+config/locales/lib/pt.yml
+  h_f968154a99632d 214-216,220-223
+spec/models/async_info_spec.rb
+  h_f968154a99632d 23,38-49
+spec/models/settings/general_spec.rb
+  h_f968154a99632d 147-166
+spec/policies/comment_policy_spec.rb
+  h_f968154a99632d 188-240
+spec/requests/admin/configs_spec.rb
+  h_f968154a99632d 488-498,500,503-506,510
+spec/requests/comments_create_spec.rb
+  h_f968154a99632d 101-137
+spec/requests/comments_spec.rb
+  h_f968154a99632d 785-809
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c851d3e6d4f67b230743dba56214afcef088fd64",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

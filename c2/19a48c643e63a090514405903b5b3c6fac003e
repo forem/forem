@@ -1,0 +1,39 @@
+app/controllers/application_controller.rb
+  s_e5be5511a0fb06::t_db4ad5e42df8c3 569,572,576,582,584,591-603
+app/controllers/registrations_controller.rb
+  s_e5be5511a0fb06::t_06e8bb8144d1f2 13,16,19-20,34,121-122,125-127,148-149
+app/controllers/stories_controller.rb
+  s_e5be5511a0fb06::t_5532ef352a4519 131
+app/helpers/application_helper.rb
+  s_e5be5511a0fb06::t_e68edf63d99f60 618,630-631,634-645,652
+app/lib/org_custom_domain_constraint.rb
+  s_e5be5511a0fb06::t_558464760894c7 30,75,80-81,84-85,88-90
+app/views/devise/registrations/_registration_form.html.erb
+  s_e5be5511a0fb06::t_693639e06750a4 51,78
+app/views/layouts/_bottom_scripts.html.erb
+  s_e5be5511a0fb06::t_b5912729026d2d 4
+app/views/layouts/_signup_modal.html.erb
+  s_e5be5511a0fb06::t_315e671d2a7108 15,18
+spec/requests/custom_domain_auth_redirect_spec.rb
+  s_e5be5511a0fb06::t_1faeaff69b8316 45,55,60-66,69-70,73-107,109-111,122-126,144-152,192-208
+spec/requests/custom_domain_redirect_spec.rb
+  s_e5be5511a0fb06::t_2732d6d1ea98a2 79,82,84-86
+spec/requests/registrations_spec.rb
+  s_e5be5511a0fb06::t_00e61c11ded475 111-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c219a48c643e63a090514405903b5b3c6fac003e",
+  "prompts": {},
+  "sessions": {
+    "s_e5be5511a0fb06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2760e-05ef-76a1-b988-c7981c3ffa2f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

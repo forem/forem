@@ -1,0 +1,26 @@
+app/javascript/packs/modals/__tests__/markSpamPost.test.js
+  h_f968154a99632d 1-154
+app/javascript/packs/modals/markSpamPost.js
+  h_f968154a99632d 5-9,21,23-27,34-38,54-56,68-69,77-83,92-93
+app/services/articles/unpublish.rb
+  h_f968154a99632d 4,12
+app/views/articles/_actions.html.erb
+  h_f968154a99632d 155-170
+db/schema.rb
+  h_f968154a99632d 13
+spec/requests/articles/articles_admin_mark_as_spam_spec.rb
+  h_f968154a99632d 117-142
+spec/services/articles/unpublish_spec.rb
+  h_f968154a99632d 43-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e1c962be58624568b692b40448274e79a01624e6",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

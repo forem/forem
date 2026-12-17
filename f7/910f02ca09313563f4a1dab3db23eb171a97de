@@ -1,0 +1,58 @@
+app/liquid_tags/github_tag/github_readme_tag.rb
+  h_c527e33bbdbde8 91-92,101-103
+app/models/campaign.rb
+  h_c527e33bbdbde8 61
+app/models/concerns/taggable.rb
+  h_c527e33bbdbde8 9-18,33-40,56-78
+app/models/feed_config.rb
+  h_c527e33bbdbde8 43-50,63-64,132-135
+app/services/article_api_index_service.rb
+  h_c527e33bbdbde8 86-95
+app/services/articles/feeds/custom.rb
+  h_c527e33bbdbde8 91-95
+app/services/articles/feeds/tag.rb
+  h_c527e33bbdbde8 7
+app/services/edge_cache/bust_article.rb
+  h_c527e33bbdbde8 67
+app/services/users/suggest_for_sidebar.rb
+  h_c527e33bbdbde8 33-36
+app/views/articles/_quickie_form.html.erb
+  h_c527e33bbdbde8 20
+app/views/dashboards/_dashboard_article_row.html.erb
+  h_c527e33bbdbde8 125
+app/views/dashboards/show.html.erb
+  h_c527e33bbdbde8 38,41-42
+db/migrate/20260330145136_add_brin_index_to_display_ad_events.rb
+  h_c527e33bbdbde8 9
+db/migrate/20260330150023_add_brin_index_to_field_test_events.rb
+  h_c527e33bbdbde8 1-12
+db/migrate/20260330150026_add_brin_index_to_audit_logs.rb
+  h_c527e33bbdbde8 1-12
+db/migrate/20260330151720_add_tags_array_to_articles.rb
+  h_c527e33bbdbde8 1-24
+db/schema.rb
+  h_c527e33bbdbde8 13,266,800
+spec/liquid_tags/github_tag/github_readme_tag_spec.rb
+  h_c527e33bbdbde8 131,135-204
+spec/models/article_spec.rb
+  h_c527e33bbdbde8 3599-3637
+spec/models/billboard_spec.rb
+  h_c527e33bbdbde8 1383-1397
+spec/models/feed_config_spec.rb
+  h_c527e33bbdbde8 60-94,299,301
+spec/models/shared_examples/taggable_spec.rb
+  h_c527e33bbdbde8 94-103,201-210,228-251
+spec/services/articles/feeds/custom_spec.rb
+  h_c527e33bbdbde8 150-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f7910f02ca09313563f4a1dab3db23eb171a97de",
+  "prompts": {},
+  "humans": {
+    "h_c527e33bbdbde8": {
+      "author": "Paolo Veñegas <pvenegas@gmail.com>"
+    }
+  }
+}

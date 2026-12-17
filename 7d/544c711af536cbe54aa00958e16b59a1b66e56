@@ -1,0 +1,66 @@
+app/controllers/concerns/agent_page_renderable.rb
+  h_f968154a99632d 63-64,68-69
+app/helpers/billboard_helper.rb
+  h_f968154a99632d 59
+app/models/billboard.rb
+  h_f968154a99632d 427,639-720
+app/services/agent_pages/ad_providers/billboard_provider.rb
+  h_f968154a99632d 29,61,99-102
+app/services/agent_pages/ad_resolver.rb
+  h_f968154a99632d 29
+app/services/agent_pages/builders/organization_builder.rb
+  h_f968154a99632d 27,54-64
+app/services/agent_pages/builders/page_builder.rb
+  h_f968154a99632d 14-16
+app/services/agent_pages/builders/tag_builder.rb
+  h_f968154a99632d 82-83,86-96
+app/services/agent_pages/html_converter.rb
+  h_f968154a99632d 32-33,77-161,203-207,238-239
+app/services/agent_pages/slim_html_renderer.rb
+  h_f968154a99632d 14-24,94-108,111-122
+app/services/fastly_config/agent_routing_dictionary_sync.rb
+  h_f968154a99632d 8-9,40,104-134,138-141
+app/workers/agent_pages/confirm_external_impression_worker.rb
+  h_f968154a99632d 8-9,13,40-41,43-53
+app/workers/agent_pages/sync_fastly_routing_worker.rb
+  h_f968154a99632d 5-9,12-14,20-22
+config/initializers/rack_attack.rb
+  h_f968154a99632d 41-52,300
+docs/agent_pages.md
+  h_f968154a99632d 242
+lib/tasks/fastly.rake
+  h_f968154a99632d 4,6-8,10-13,18-19,24
+spec/helpers/billboard_helper_spec.rb
+  h_f968154a99632d 98-113
+spec/initializers/rack_attack_spec.rb
+  h_f968154a99632d 871-905
+spec/models/billboard_spec.rb
+  h_f968154a99632d 1798-1821
+spec/requests/agent_pages_spec.rb
+  h_f968154a99632d 305-347
+spec/services/agent_pages/ad_resolver_spec.rb
+  h_f968154a99632d 135-155
+spec/services/agent_pages/html_converter_spec.rb
+  h_f968154a99632d 1-61
+spec/services/agent_pages/slim_html_renderer_spec.rb
+  h_f968154a99632d 1-54
+spec/services/fastly_config/agent_routing_dictionary_sync_spec.rb
+  h_f968154a99632d 13,41,66-105
+spec/tasks/fastly_spec.rb
+  h_f968154a99632d 42-55
+spec/workers/agent_pages/confirm_external_impression_worker_spec.rb
+  h_f968154a99632d 37-56
+spec/workers/agent_pages/sync_fastly_routing_worker_spec.rb
+  h_f968154a99632d 1-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d544c711af536cbe54aa00958e16b59a1b66e56",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

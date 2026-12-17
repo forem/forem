@@ -1,0 +1,22 @@
+app/controllers/admin/audience_segments_controller.rb
+  h_f968154a99632d 98
+db/migrate/20261203030500_add_reviewed_audience_membership_triggers.rb
+  h_f968154a99632d 1-54
+db/schema.rb
+  h_f968154a99632d 2561-2566,2579-2584
+spec/requests/admin/audience_segments_spec.rb
+  h_f968154a99632d 28,33-36
+spec/requests/api/v1/audience_segments_spec.rb
+  h_f968154a99632d 19-22,33,43-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff7aefa431152c2d55ad7b7cfa4c100df2d166ba",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

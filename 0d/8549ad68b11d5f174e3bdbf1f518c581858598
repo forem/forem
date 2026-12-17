@@ -1,0 +1,14 @@
+spec/requests/articles/articles_spec.rb
+  h_f968154a99632d 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0d8549ad68b11d5f174e3bdbf1f518c581858598",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

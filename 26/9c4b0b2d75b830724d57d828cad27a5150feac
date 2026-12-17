@@ -1,0 +1,18 @@
+db/migrate/20261202144000_add_user_id_and_id_index_to_notification_subscriptions.rb
+  h_f968154a99632d 1-65
+db/schema.rb
+  h_f968154a99632d 13,1273
+spec/models/notification_subscription_spec.rb
+  h_f968154a99632d 82-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "269c4b0b2d75b830724d57d828cad27a5150feac",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

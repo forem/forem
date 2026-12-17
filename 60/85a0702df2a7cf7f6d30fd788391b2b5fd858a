@@ -1,0 +1,58 @@
+app/models/article.rb
+  h_f968154a99632d 2319
+app/services/articles/organization_reference_extractor.rb
+  h_f968154a99632d 14,18-23,25-27,30-31,37-67,69-70,85-98,100,103,105-116,118-119,121,124-126,128-129,137,139,143-172,174,179-182,188-274
+app/workers/articles/backfill_organization_references_worker.rb
+  h_f968154a99632d 18-22
+app/workers/articles/sync_organization_references_worker.rb
+  h_f968154a99632d 9,14-17,20-22,25-31
+spec/lib/data_update_scripts/backfill_article_organization_references_spec.rb
+  h_f968154a99632d 1-12
+spec/services/articles/organization_reference_extractor_spec.rb
+  h_f968154a99632d 27,29-35,51-66,92-108,114-115,120
+spec/workers/articles/sync_organization_references_worker_spec.rb
+  h_f968154a99632d 49-53,55,61-78
+app/controllers/related_cards_controller.rb
+  h_f968154a99632d 9,18-20,26-42,43,44-73,79-80
+app/services/billboards/related_card_selector.rb
+  h_f968154a99632d 8,60,61,83,85-86,101-105,110-117,118-124,125-127,129-130
+spec/requests/related_cards_spec.rb
+  h_f968154a99632d 20,21,22-23,27-85,87-88
+spec/services/billboards/related_card_selector_spec.rb
+  h_f968154a99632d 23-29,47,54,62,75,83,86-96,97,98-99,105,114,123,131,139,142-147,148,149-153,154,155-156
+swagger/v1/api_v1.json
+  h_f968154a99632d 2927,10726
+app/assets/stylesheets/billboards.scss
+  h_f968154a99632d 350-353,356-496,497
+app/services/organizations/related_card.rb
+  h_f968154a99632d 1-11,12,13-16,17-43,44-45,46,47,48-51,52-55,56-58,59-60,61-63,64-73,74-79,80-82
+app/views/organizations/_related_card.html.erb
+  h_f968154a99632d 1-7,8,9-15,16,17-20,21,22-55
+app/views/related_cards/_frame.html.erb
+  h_f968154a99632d 1,2-9
+app/views/related_cards/_organization.html.erb
+  h_f968154a99632d 1-6
+config/locales/views/related_cards.en.yml
+  h_f968154a99632d 1-4,20-27
+config/locales/views/related_cards.fr.yml
+  h_f968154a99632d 1-4,20-27
+config/locales/views/related_cards.pt.yml
+  h_f968154a99632d 1-4,20-27
+spec/requests/related_cards_organizations_spec.rb
+  h_f968154a99632d 1-33,34,35-37,40-49,48-62,63-67,68-71,72-73,74-87,88-104,105-111,112-113,114,115,116-119,120-129
+app/javascript/packs/__tests__/billboardAfterRenderActions.test.js
+  h_f968154a99632d 80-97
+app/javascript/packs/billboardAfterRenderActions.js
+  h_f968154a99632d 19-21,23,28,31,37-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6085a0702df2a7cf7f6d30fd788391b2b5fd858a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

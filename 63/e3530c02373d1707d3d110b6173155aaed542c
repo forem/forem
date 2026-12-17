@@ -1,0 +1,20 @@
+app/queries/audit_log/unpublish_alls_query.rb
+  h_f968154a99632d 4,17,21,39-48
+db/migrate/20261202143000_add_unpublish_all_target_user_index_to_audit_logs.rb
+  h_f968154a99632d 1-73
+db/schema.rb
+  h_f968154a99632d 13,303
+spec/queries/audit_log/unpublish_alls_query_spec.rb
+  h_f968154a99632d 41-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63e3530c02373d1707d3d110b6173155aaed542c",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

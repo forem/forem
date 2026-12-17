@@ -1,0 +1,16 @@
+app/assets/javascripts/initializers/initializeBodyData.js
+  h_f968154a99632d 13,16-18,22-31,39,41-43,45-48,50-58,60-71,73-79,81,84,86-92,95-119
+app/javascript/utilities/__tests__/initializeBodyData.test.js
+  h_f968154a99632d 1-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "17f212864b35ff2273dd0582cce7a2e4f704342b",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

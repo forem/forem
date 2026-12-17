@@ -1,0 +1,38 @@
+app/assets/stylesheets/billboards.scss
+  h_f968154a99632d 352,355-497
+app/controllers/related_cards_controller.rb
+  h_f968154a99632d 78-79
+app/services/billboards/related_card_selector.rb
+  h_f968154a99632d 8-10,33,38,63-71
+app/services/organizations/related_card.rb
+  h_f968154a99632d 1-57
+app/views/organizations/_related_card.html.erb
+  h_f968154a99632d 1-55
+app/views/related_cards/_frame.html.erb
+  h_f968154a99632d 1-9
+app/views/related_cards/_organization.html.erb
+  h_f968154a99632d 1-6
+config/locales/views/related_cards.en.yml
+  h_f968154a99632d 1-12
+config/locales/views/related_cards.fr.yml
+  h_f968154a99632d 1-12
+config/locales/views/related_cards.pt.yml
+  h_f968154a99632d 1-12
+spec/requests/related_cards_organizations_spec.rb
+  h_f968154a99632d 1-88
+spec/requests/related_cards_spec.rb
+  h_f968154a99632d 87-88
+spec/services/billboards/related_card_selector_spec.rb
+  h_f968154a99632d 23-29,47,54,62,75,83,105,114,123,131,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "35496b76301e7cea4cf8126200de4ac7871ad56a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

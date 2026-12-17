@@ -1,0 +1,23 @@
+app/javascript/article-form/components/AiDisclosureModal.jsx
+  s_26159f23b4e13b::t_559c98691b0c73 115-118
+  s_26159f23b4e13b::t_04755c4b1bee8e 1,61,114,123
+app/javascript/article-form/components/__tests__/AiDisclosureModal.test.jsx
+  s_26159f23b4e13b::t_f12561827435fc 2,9-26,30-31,49,61-82
+  s_26159f23b4e13b::t_225ec19dc5a94b 83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a0e0b33af8c85d4cf84b7231e6ee2a5ae5282c7f",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

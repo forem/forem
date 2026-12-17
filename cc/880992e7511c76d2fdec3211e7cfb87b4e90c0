@@ -1,0 +1,16 @@
+app/services/badges/award_tag.rb
+  h_f968154a99632d 91
+spec/services/badges/award_tag_spec.rb
+  h_f968154a99632d 128-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cc880992e7511c76d2fdec3211e7cfb87b4e90c0",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

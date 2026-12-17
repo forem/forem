@@ -1,0 +1,20 @@
+app/views/api/v0/surveys/responses.json.jbuilder
+  h_c527e33bbdbde8 1-3
+app/views/api/v1/surveys/responses.json.jbuilder
+  h_c527e33bbdbde8 1-3
+spec/requests/api/v1/docs/surveys_spec.rb
+  h_c527e33bbdbde8 19,25-26,71-72,129-130
+swagger/v1/api_v1.json
+  h_c527e33bbdbde8 2089,2093,2138,2178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "abd752ef39be953315c7389129cb2d2b3a0cee09",
+  "prompts": {},
+  "humans": {
+    "h_c527e33bbdbde8": {
+      "author": "Paolo Veñegas <pvenegas@gmail.com>"
+    }
+  }
+}

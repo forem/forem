@@ -1,0 +1,20 @@
+app/services/emails/ahoy_link_decorator.rb
+  h_f968154a99632d 54-55,60
+app/services/emails/ahoy_link_tracking.rb
+  h_f968154a99632d 56-61,63,119-121,138-139,141,175-176,178
+spec/services/emails/ahoy_link_decorator_spec.rb
+  h_f968154a99632d 252-285
+spec/services/emails/ahoy_link_tracking_parity_spec.rb
+  h_f968154a99632d 60-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c208f22f7db6da493bbcbd1d2cd3412b429cfc01",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

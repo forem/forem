@@ -1,0 +1,26 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 24,49,53,137,144,389-399
+app/controllers/stories_controller.rb
+  h_f968154a99632d 716-718,721,729,760,814,883,890,892
+gems/forem_native/ext/forem_native/src/lib.rs
+  h_f968154a99632d 9865-9884,9921,9930-9931,9940,9943-9945
+lib/tasks/forem_native.rake
+  h_f968154a99632d 112,3770-3994
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 14045-14049
+spec/requests/articles/articles_show_spec.rb
+  h_f968154a99632d 302-305,307-308,350-361
+spec/requests/user/user_show_spec.rb
+  h_f968154a99632d 102-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a452f4127a3bdf67001f3860b74002b2bf2704a2",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+app/assets/stylesheets/views/_dashboard_posts.scss
+  h_f968154a99632d 2-4,59,61,108,111,114
+app/helpers/dashboards_helper.rb
+  h_f968154a99632d 71-77
+app/javascript/dashboard/__tests__/bars.test.js
+  h_f968154a99632d 1,3-4,6,17,36-37,44-46,54,59-61
+app/javascript/dashboard/bars.js
+  h_f968154a99632d 3-7,17
+app/javascript/packs/dashboard.js
+  h_f968154a99632d 1,12
+app/views/dashboards/_analytics.html.erb
+  h_f968154a99632d 1-2,7-9,17
+spec/requests/dashboard_loading_spec.rb
+  h_f968154a99632d 44-45,78,183
+spec/system/dashboards/user_visits_dashboard_spec.rb
+  h_f968154a99632d 54,57-61,221-223
+spec/views/dashboards/show.html.erb_spec.rb
+  h_f968154a99632d 11,17-18,20-21,28-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c9cc40e78753b9ad4007f946ac0011fae331e9d",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

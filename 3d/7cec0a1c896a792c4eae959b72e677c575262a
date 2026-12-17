@@ -1,0 +1,20 @@
+app/models/mention.rb
+  h_f968154a99632d 31-34,36-38
+app/services/mentions/create_all.rb
+  h_f968154a99632d 124-125,149-157
+spec/models/mention_spec.rb
+  h_f968154a99632d 34
+spec/services/mentions/create_all_spec.rb
+  h_f968154a99632d 172-174,218-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3d7cec0a1c896a792c4eae959b72e677c575262a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

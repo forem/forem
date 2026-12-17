@@ -1,0 +1,41 @@
+app/javascript/admin/controllers/admin_concept_chart_controller.js
+  s_026a9ea4143cc6::t_a855b10d98afdf 2,16-22,116-125
+app/javascript/admin/controllers/admin_survey_chart_controller.js
+  s_026a9ea4143cc6::t_35bd0dbb4edf61 2,15-21,54-63
+app/javascript/analytics/__tests__/dashboard.retry.test.js
+  s_026a9ea4143cc6::t_0b8e46a684a101 25-26
+app/javascript/analytics/__tests__/dashboard.test.js
+  s_026a9ea4143cc6::t_f84d889484550a 20-21
+app/javascript/analytics/dashboard.js
+  s_026a9ea4143cc6::t_ad260cf3309fbe 3,188,457,464
+app/javascript/dashboardHeatmap/__tests__/heatmap.test.js
+  s_026a9ea4143cc6::t_01528e54283e75 14-15
+app/javascript/dashboardHeatmap/heatmap.js
+  s_026a9ea4143cc6::t_f5f125429c6c54 16-17,471
+app/javascript/packs/apexChartsRuntime.js
+  s_026a9ea4143cc6::t_0b672d3652d504 1-6
+app/javascript/utilities/__tests__/apexChartsLoader.test.js
+  s_026a9ea4143cc6::t_94e3787f1cd004 1-88
+app/javascript/utilities/apexChartsLoader.js
+  s_026a9ea4143cc6::t_0009455ebd37a9 1-47
+app/views/layouts/admin.html.erb
+  s_026a9ea4143cc6::t_8b79c95a89c798 19
+app/views/layouts/application.html.erb
+  s_026a9ea4143cc6::t_be95b4fc4f954d 55,180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2dc6941586bbca086955f650b3b5cc5138fc50df",
+  "prompts": {},
+  "sessions": {
+    "s_026a9ea4143cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27596-2fee-72c1-b9cf-2cb264a315ec",
+        "model": "unknown"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

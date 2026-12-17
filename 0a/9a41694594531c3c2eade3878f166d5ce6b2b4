@@ -1,0 +1,21 @@
+app/javascript/packs/__tests__/commentDropdowns.test.js
+  s_e0abc97d62bf14::t_0a4680e0fb6728 1-148
+app/javascript/packs/commentDropdowns.js
+  s_e0abc97d62bf14::t_7399c57ee67ee4 20,22,118-119,121-122,126-133,136-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a9a41694594531c3c2eade3878f166d5ce6b2b4",
+  "prompts": {},
+  "sessions": {
+    "s_e0abc97d62bf14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2745b-aae2-7b43-99c1-cf1f7ad68f3d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

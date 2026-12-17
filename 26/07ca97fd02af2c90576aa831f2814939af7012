@@ -1,0 +1,14 @@
+spec/requests/stories/feeds_spec.rb
+  h_f968154a99632d 531-533,537-539,575-577,581-583
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2607ca97fd02af2c90576aa831f2814939af7012",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

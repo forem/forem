@@ -1,0 +1,24 @@
+app/models/billboard.rb
+  h_f968154a99632d 653,655
+app/services/agent_pages/html_converter.rb
+  h_f968154a99632d 128-133,153-162
+config/initializers/rack_attack.rb
+  h_f968154a99632d 111-118,306
+spec/initializers/rack_attack_spec.rb
+  h_f968154a99632d 887,891
+spec/models/billboard_spec.rb
+  h_f968154a99632d 1808,1819
+spec/services/agent_pages/html_converter_spec.rb
+  h_f968154a99632d 42-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3831907e012ede4cfa38bd425ade83ce80d812f7",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+.github/workflows/ci.yml
+  h_f968154a99632d 82,242,248
+.github/workflows/forem-native.yml
+  h_f968154a99632d 237,510
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb33754a4ba47b02fe665d5817124a52bf4208ab",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

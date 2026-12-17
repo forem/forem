@@ -1,0 +1,20 @@
+spec/requests/related_cards_events_spec.rb
+  h_f968154a99632d 28-30,85-96
+app/services/billboards/related_card_selector.rb
+  h_f968154a99632d 84-85
+app/services/events/related_card.rb
+  h_f968154a99632d 20
+app/views/events/_related_card.html.erb
+  h_f968154a99632d 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "33baa0e23e88fd4b0d84167fd3cfb224a7706890",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

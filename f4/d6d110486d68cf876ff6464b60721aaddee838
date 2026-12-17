@@ -1,0 +1,28 @@
+app/services/agent_pages/ad_providers/billboard_provider.rb
+  h_f968154a99632d 65-66,78,89-90
+app/services/agent_pages/config.rb
+  h_f968154a99632d 160-162
+app/services/settings/general/upsert.rb
+  h_f968154a99632d 26-27
+config/fastly/snippets/agent_page_routing.vcl
+  h_f968154a99632d 143-151
+spec/requests/agent_pages_spec.rb
+  h_f968154a99632d 304-320
+spec/services/agent_pages/ad_resolver_spec.rb
+  h_f968154a99632d 156-194
+spec/services/agent_pages/agent_registry_spec.rb
+  h_f968154a99632d 58-63
+spec/services/agent_pages/config_spec.rb
+  h_f968154a99632d 38,42-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4d6d110486d68cf876ff6464b60721aaddee838",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

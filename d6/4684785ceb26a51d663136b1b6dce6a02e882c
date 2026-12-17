@@ -1,0 +1,86 @@
+app/services/ai/editor_helper_service.rb
+  s_26159f23b4e13b::t_377569d7c6c08f 656,680-685
+  s_26159f23b4e13b::t_f4f699f69fc859 38-41,655
+  s_26159f23b4e13b::t_9c9155757b93ad 7,109,219,623-624,631,637-638,762,764
+  s_26159f23b4e13b::t_97e08618b6dbfb 686-687
+app/services/ai/editor_formatting_reference.rb
+  s_26159f23b4e13b::t_377569d7c6c08f 28,65-66
+  s_26159f23b4e13b::t_ca1ee5fefdb77b 1-27,29-48,50-64,67-73
+  s_26159f23b4e13b::t_267b9c6cd26ee6 49
+spec/services/ai/editor_helper_service_spec.rb
+  s_26159f23b4e13b::t_30f913e5cccf3d 56-57
+  s_26159f23b4e13b::t_377569d7c6c08f 77-85
+  s_26159f23b4e13b::t_f4f699f69fc859 297-299
+  s_26159f23b4e13b::t_84b24d15077eb8 52-55,58-76
+config/editor_reference.yml
+  s_26159f23b4e13b::t_88d3839dab64b7 24-26,88,170,173,195,203,245,256
+  s_26159f23b4e13b::t_22597a160042b2 13,55-60
+  s_26159f23b4e13b::t_90f2746570867c 1-12,14-23,27-54,61-87,89-169,171-172,174-194,196-202,204-244,246-255,257
+config/locales/editor_reference/en.yml
+  s_26159f23b4e13b::t_88d3839dab64b7 54-56
+  s_26159f23b4e13b::t_22597a160042b2 41,78-80
+  s_26159f23b4e13b::t_90f2746570867c 1-40,42-53,57-77,81-194
+config/locales/views/editor/en.yml
+  s_26159f23b4e13b::t_ee438b8160db9a 67
+app/javascript/article-form/components/Help/EditorFormattingHelp.jsx
+  s_26159f23b4e13b::t_d2f93e4df48c22 17-20,24-26
+  s_26159f23b4e13b::t_5cd4c72ac132a9 21-23
+config/locales/editor_reference/pt.yml
+  s_26159f23b4e13b::t_22597a160042b2 41,78-80
+  s_26159f23b4e13b::t_90f2746570867c 1-40,42-53,57-77,81-194
+  s_26159f23b4e13b::t_88d3839dab64b7 54-56
+app/javascript/article-form/components/Help/index.jsx
+  s_26159f23b4e13b::t_f60bfbd19da1cf 2,9,47-61,97,112-119,127,129
+  s_26159f23b4e13b::t_6b037a2590f77b 120-126,128
+app/javascript/article-form/components/__tests__/ReferenceLibrary.test.jsx
+  s_26159f23b4e13b::t_7acb46b9958de2 1-20,24-32,36-49,54-62,67,79-82,84-99,108-114,118-126
+  s_26159f23b4e13b::t_df153fbeddf299 73-74
+  s_26159f23b4e13b::t_457b612c5abc4d 68-72,75-78,83
+  s_26159f23b4e13b::t_9a26433c1ad88d 21-23,33-35,50-53,63-66,100-107,115-117
+app/views/articles/_v2_form.html.erb
+  s_26159f23b4e13b::t_960d9a06826957 51,180,223
+spec/services/editor_reference_spec.rb
+  s_26159f23b4e13b::t_267b9c6cd26ee6 19-20
+  s_26159f23b4e13b::t_120ce6b5cea334 1-18,21-41
+spec/system/articles/article_composer_spec.rb
+  s_26159f23b4e13b::t_f4f699f69fc859 68
+  s_26159f23b4e13b::t_84b24d15077eb8 65-67,70-82,90-91,98-103,105
+  s_26159f23b4e13b::t_30f913e5cccf3d 69
+config/locales/views/editor/pt.yml
+  s_26159f23b4e13b::t_ee438b8160db9a 67
+app/assets/stylesheets/article_editor.scss
+  s_26159f23b4e13b::t_42e2ea7fcc3612 394-395
+  s_26159f23b4e13b::t_a9528ee976b734 98,396,811-895,897,900-901,904-905,907,912,915,927-928,951-952,957,960-961,983,988,1005,1008-1009,1016-1017
+  s_26159f23b4e13b::t_fc4ba69ac9b82f 896,898-899,902-903,906,908-911,913-914,916-926,929-950,953-956,958-959,962-982,984-987,989-1004,1006-1007,1010-1015,1018-1029
+app/javascript/article-form/components/Help/ReferenceLibrary.jsx
+  s_26159f23b4e13b::t_267b9c6cd26ee6 38,76,207
+  s_26159f23b4e13b::t_5cd4c72ac132a9 15-17,28-30,45-46,110,141
+  s_26159f23b4e13b::t_7d1efc26f90fd3 1-9,14,47-66,72-75,91-109,111,116-128,137-139,148-166,176-179,189-193,198-203,211-212,222-231
+  s_26159f23b4e13b::t_d2f93e4df48c22 18-27,31-37,39-44
+  s_26159f23b4e13b::t_6b037a2590f77b 10-13,67-71,77-90,112-115,129-136,140,142-147,167-175,180-188,194-197,204-206,208-210,213-221
+app/services/editor_reference.rb
+  s_26159f23b4e13b::t_267b9c6cd26ee6 18-23,31-32
+  s_26159f23b4e13b::t_0f474f3216909e 1-17,24-30,33-37
+config/locales/views/editor/fr.yml
+  s_26159f23b4e13b::t_ee438b8160db9a 67
+config/locales/editor_reference/fr.yml
+  s_26159f23b4e13b::t_88d3839dab64b7 54-56
+  s_26159f23b4e13b::t_90f2746570867c 1-40,42-53,57-77,81-194
+  s_26159f23b4e13b::t_22597a160042b2 41,78-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d64684785ceb26a51d663136b1b6dce6a02e882c",
+  "prompts": {},
+  "sessions": {
+    "s_26159f23b4e13b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb8-3907-7840-ac08-60f24d7eac2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

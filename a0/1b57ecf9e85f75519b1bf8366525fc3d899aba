@@ -1,0 +1,22 @@
+app/controllers/organization_settings_controller.rb
+  h_f968154a99632d 115-117
+app/services/billboards/related_card_selector.rb
+  h_f968154a99632d 111-112
+db/migrate/20261217030000_add_related_card_settings_to_organizations.rb
+  h_f968154a99632d 4-15,18
+spec/requests/organizations_related_tags_spec.rb
+  h_f968154a99632d 25-27
+spec/services/billboards/related_card_selector_spec.rb
+  h_f968154a99632d 65-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a01b57ecf9e85f75519b1bf8366525fc3d899aba",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

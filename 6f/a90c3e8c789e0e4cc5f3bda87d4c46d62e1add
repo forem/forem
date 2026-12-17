@@ -1,0 +1,24 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 62,73,100,122,161,178,459-467
+app/services/spam/handler.rb
+  h_f968154a99632d 436
+gems/forem_native/crates/forem_core/src/spam.rs
+  h_f968154a99632d 67-81,385,399-406,742,798-810,812,1241,1271,1362-1374,1465-1492
+gems/forem_native/ext/forem_native/src/lib.rs
+  h_f968154a99632d 10672,10676
+lib/tasks/forem_native.rake
+  h_f968154a99632d 116,4339-4394
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 15173-15178,15180-15181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6fa90c3e8c789e0e4cc5f3bda87d4c46d62e1add",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

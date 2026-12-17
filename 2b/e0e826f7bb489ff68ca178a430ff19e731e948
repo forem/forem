@@ -1,0 +1,152 @@
+app/assets/images/favorite-checked.svg
+  h_f968154a99632d 1
+app/assets/images/small-favorite-checked.svg
+  h_f968154a99632d 1
+app/assets/javascripts/utilities/buildArticleHTML.js
+  h_f968154a99632d 207
+app/assets/stylesheets/views/article.scss
+  h_f968154a99632d 447-454
+app/controllers/admin/surveys_controller.rb
+  h_f968154a99632d 4,7,13-15,43-46,51-57,61-65,68,78-81,83-88,98-99,102-103,113-120
+app/controllers/concerns/api/surveys_controller.rb
+  h_f968154a99632d 8,10,18,32-36,38,46-55,63-64,82-87,96-113
+app/controllers/liquid_embeds_controller.rb
+  h_f968154a99632d 13-16
+app/controllers/poll_skips_controller.rb
+  h_f968154a99632d 7-9
+app/controllers/poll_text_responses_controller.rb
+  h_f968154a99632d 76-77
+app/controllers/poll_votes_controller.rb
+  h_f968154a99632d 7-12,23-26
+app/controllers/subforems_controller.rb
+  h_f968154a99632d 16
+app/controllers/surveys_controller.rb
+  h_f968154a99632d 7,81,91
+app/lib/sub_permissions.rb
+  h_f968154a99632d 25,80-83
+app/liquid_tags/poll_tag.rb
+  h_f968154a99632d 43-50,92,107,132,158
+app/liquid_tags/survey_tag.rb
+  h_f968154a99632d 459
+app/mailers/concerns/deliverable.rb
+  h_f968154a99632d 77-78
+app/models/survey.rb
+  h_f968154a99632d 3-4,7,9-11,14,17-19,109-140,148-149
+app/models/user.rb
+  h_f968154a99632d 67,115,1164-1180
+app/policies/survey_policy.rb
+  h_f968154a99632d 1-50
+app/services/exporter/service.rb
+  h_f968154a99632d 11,20-26,29-49
+app/views/admin/surveys/_form.html.erb
+  h_f968154a99632d 16-21,34-40,43-48,51-56,59-64,66
+app/views/admin/surveys/index.html.erb
+  h_f968154a99632d 6-8,31-33,41-43
+app/views/admin/surveys/preview.html.erb
+  h_f968154a99632d 1-16
+app/views/admin/surveys/show.html.erb
+  h_f968154a99632d 5-7,21-25
+app/views/api/v0/surveys/_survey.json.jbuilder
+  h_f968154a99632d 9
+app/views/api/v1/surveys/_survey.json.jbuilder
+  h_f968154a99632d 9
+app/views/layouts/admin.html.erb
+  h_f968154a99632d 26
+app/views/liquids/_survey_poll.html.erb
+  h_f968154a99632d 7,93
+app/workers/emails/survey_daily_email_worker.rb
+  h_f968154a99632d 11
+app/workers/surveys/generate_email_context_worker.rb
+  h_f968154a99632d 10
+config/locales/lib/en.yml
+  h_f968154a99632d 351,360-361,374-375
+config/locales/lib/fr.yml
+  h_f968154a99632d 351,360-361,374-375
+config/locales/lib/pt.yml
+  h_f968154a99632d 351,360-361,374-375
+config/locales/views/admin/permissions/en.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/permissions/fr.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/permissions/pt.yml
+  h_f968154a99632d 23,26-27,67,69-70
+config/locales/views/admin/surveys.en.yml
+  h_f968154a99632d 4-8
+config/locales/views/admin/surveys.fr.yml
+  h_f968154a99632d 4-8
+config/locales/views/admin/surveys.pt.yml
+  h_f968154a99632d 4-8
+config/routes/admin.rb
+  h_f968154a99632d 172-174
+db/migrate/20261203003000_add_draft_to_surveys.rb
+  h_f968154a99632d 1-5
+db/migrate/20261203004000_add_draft_author_to_surveys.rb
+  h_f968154a99632d 1-5
+db/schema.rb
+  h_f968154a99632d 1919-1920
+spec/helpers/crayons_helper_spec.rb
+  h_f968154a99632d 56-83
+spec/lib/sub_permissions_spec.rb
+  h_f968154a99632d 144-155
+spec/liquid_tags/survey_tag_spec.rb
+  h_f968154a99632d 17-29
+spec/mailers/concerns/deliverable_spec.rb
+  h_f968154a99632d 52-67
+spec/mailers/notify_mailer_spec.rb
+  h_f968154a99632d 694,698-707,724
+spec/models/survey_spec.rb
+  h_f968154a99632d 10-63
+spec/models/user_spec.rb
+  h_f968154a99632d 358-415
+spec/policies/survey_policy_spec.rb
+  h_f968154a99632d 1-89
+spec/requests/admin/surveys_spec.rb
+  h_f968154a99632d 11-55
+spec/requests/api/v1/docs/surveys_spec.rb
+  h_f968154a99632d 12-19,21,34,82,140,165-171,210,235-241,266-267,300-306,330-332,352-360,394,406-412
+spec/requests/api/v1/surveys_spec.rb
+  h_f968154a99632d 15-42
+spec/requests/billboard_events_spec.rb
+  h_f968154a99632d 4-7,10-11,13,16,29,33-35,37-44,47-52,55-56,58-67,70-76,79,92-100,102-112,128-129,160-171,173,175,179-184,186-188,191-197,199-205,207-208,210-211,216-217,226,241,246,257-258,261-262,269,278-279
+spec/requests/liquid_embeds_spec.rb
+  h_f968154a99632d 7-21
+spec/requests/moderations_spec.rb
+  h_f968154a99632d 3-8,10-12,15-17,20-31,34-35,37-40,48,72,81-82,88-91,98-99,106-107,121,156-157,164-173,179,202-204,206-211,261-284,287-292,294-295,299,301-302
+spec/requests/onboardings_spec.rb
+  h_f968154a99632d 4,30-31,33-35,37-40,42-46,48-51,53-58,60-61,63-64,108-109,112-115,117,119-120,122,125-126,128,132-133,222-225,227-239,241,244-250
+spec/requests/survey_draft_access_spec.rb
+  h_f968154a99632d 1-234
+spec/requests/surveys_controller_spec.rb
+  h_f968154a99632d 15-54
+spec/requests/user/user_profile_spec.rb
+  h_f968154a99632d 19-30,33-34,42,57-58,100,125-126,128-132,134-137,140,144-151,157-159,185-186,199-200,207,223-229,318-321,323,328-329,342-345,347,349-351,353-354
+spec/services/broadcasts/welcome_notification/generator_spec.rb
+  h_f968154a99632d 38-43,66-68,71,73-76,81-83,87,91,101,105,109,113,115,122,124-127,130-131,135,139,147-152,155-157,159-160,163,169,171-174,177,181-186,191,193-195,198,206,210-214,216-217,219-222,224-228,230-234,236-239,244,246-248,251
+spec/services/exporter/service_spec.rb
+  h_f968154a99632d 169-171,184,188,204,262,292-334
+spec/services/feeds/resolve_author_spec.rb
+  h_f968154a99632d 29-48,69-70,72-73,75-76,78-79,84,86,88,90-94,96,98,133-136,138-141
+spec/services/users/delete_spec.rb
+  h_f968154a99632d 243
+spec/swagger_helper.rb
+  h_f968154a99632d 673,683,712-716
+spec/system/authentication/user_logs_in_with_apple_spec.rb
+  h_f968154a99632d 60-65,71-72,74
+spec/workers/emails/survey_daily_email_worker_spec.rb
+  h_f968154a99632d 19-29
+spec/workers/surveys/generate_email_context_worker_spec.rb
+  h_f968154a99632d 31-36
+swagger/v1/api_v1.json
+  h_f968154a99632d 6472,6515,6530-6532,6558,6596,6619-6621,6648,6664-6666,6685,6725-6727,6743,6783-6785,9946-9949,9994,10057-10061
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2be0e826f7bb489ff68ca178a430ff19e731e948",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

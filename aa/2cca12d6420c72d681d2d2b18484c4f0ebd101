@@ -1,0 +1,16 @@
+config/initializers/new_framework_defaults_8_1.rb
+  h_f968154a99632d 18-21
+spec/initializers/framework_defaults_spec.rb
+  h_f968154a99632d 265-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa2cca12d6420c72d681d2d2b18484c4f0ebd101",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

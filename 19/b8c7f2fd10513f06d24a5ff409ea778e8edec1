@@ -1,0 +1,20 @@
+app/controllers/concerns/api/comments_controller.rb
+  h_f968154a99632d 50,154-194
+app/queries/comments/tree.rb
+  h_f968154a99632d 16-29,32-33,110-212,236-238
+spec/queries/comments/tree_spec.rb
+  h_f968154a99632d 188-280
+spec/requests/api/v1/comments_spec.rb
+  h_f968154a99632d 263-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "19b8c7f2fd10513f06d24a5ff409ea778e8edec1",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

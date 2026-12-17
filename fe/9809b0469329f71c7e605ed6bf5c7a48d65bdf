@@ -1,0 +1,27 @@
+app/helpers/i18n_helper.rb
+  s_026a9ea4143cc6::t_5990756e478e57 2-5,15,29-49
+app/lib/middlewares/set_subforem.rb
+  s_026a9ea4143cc6::t_838d28eb06675b 71,79-102
+app/views/layouts/application.html.erb
+  s_026a9ea4143cc6::t_1ef3d5b77fcfc8 202
+spec/helpers/i18n_helper_spec.rb
+  s_026a9ea4143cc6::t_3138c136569de4 1-48
+spec/lib/middlewares/set_subforem_spec.rb
+  s_026a9ea4143cc6::t_5b4dbe9418e43f 201-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fe9809b0469329f71c7e605ed6bf5c7a48d65bdf",
+  "prompts": {},
+  "sessions": {
+    "s_026a9ea4143cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27596-2fee-72c1-b9cf-2cb264a315ec",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

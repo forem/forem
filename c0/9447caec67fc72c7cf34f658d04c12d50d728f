@@ -1,0 +1,14 @@
+app/javascript/utilities/__tests__/instantClickNavigation.test.js
+  h_f968154a99632d 38,128-131,149,207-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c09447caec67fc72c7cf34f658d04c12d50d728f",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+app/assets/javascripts/initializers/initScrolling.js
+  s_026a9ea4143cc6::t_68e6d5306d7d63 471,492,543
+app/javascript/__tests__/feedEvents.test.js
+  s_026a9ea4143cc6::t_212de055fe1346 2,25,354-436
+app/javascript/packs/feedEvents.js
+  s_026a9ea4143cc6::t_da4096940fc9f0 47-48,71-72,79-99,103-104,106,110,112-115,127-131,174,349-350,352,377-378,381-401
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b1a84728bb4b649c86ba820e31c7c020f84a438d",
+  "prompts": {},
+  "sessions": {
+    "s_026a9ea4143cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27596-2fee-72c1-b9cf-2cb264a315ec",
+        "model": "unknown"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

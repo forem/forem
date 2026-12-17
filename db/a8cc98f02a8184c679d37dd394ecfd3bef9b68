@@ -1,0 +1,32 @@
+app/assets/stylesheets/views/events.scss
+  h_f968154a99632d 2206-2207,2214-2218,2238-2268,2279-2286,2296-2302,2313,2317-2333,2411-2419,2423-2438,2446-2460,2467-2475
+app/controllers/sidebars_controller.rb
+  h_f968154a99632d 4,28-42,45-54
+app/helpers/events_helper.rb
+  h_f968154a99632d 60-67,282-332,335-347
+app/views/sidebars/_homepage_content.html.erb
+  h_f968154a99632d 118
+app/views/sidebars/_upcoming_events.html.erb
+  h_f968154a99632d 1-191
+config/locales/views/main/en.yml
+  h_f968154a99632d 85-87
+config/locales/views/main/fr.yml
+  h_f968154a99632d 83-85
+config/locales/views/main/pt.yml
+  h_f968154a99632d 84-86
+spec/helpers/events_helper_spec.rb
+  h_f968154a99632d 287-403
+spec/requests/sidebars_spec.rb
+  h_f968154a99632d 396,400-554
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dba8cc98f02a8184c679d37dd394ecfd3bef9b68",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

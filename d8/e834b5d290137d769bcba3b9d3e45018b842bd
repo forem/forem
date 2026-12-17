@@ -1,0 +1,16 @@
+app/controllers/admin/welcome_controller.rb
+  h_f968154a99632d 11
+spec/requests/admin/welcome_spec.rb
+  h_f968154a99632d 87-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8e834b5d290137d769bcba3b9d3e45018b842bd",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

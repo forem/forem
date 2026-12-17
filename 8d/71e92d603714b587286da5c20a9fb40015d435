@@ -1,0 +1,26 @@
+app/controllers/users_controller.rb
+  h_f968154a99632d 322
+app/services/spam/domain_detector.rb
+  h_f968154a99632d 90,154,168-169,180-190
+app/services/users/mark_as_spam.rb
+  h_f968154a99632d 43,49,51
+spec/requests/admin_user_marks_user_as_spam_spec.rb
+  h_f968154a99632d 97-114
+spec/requests/api/v1/docs/user_roles_spec.rb
+  h_f968154a99632d 211-213
+spec/services/spam/domain_detector_spec.rb
+  h_f968154a99632d 125,140-143,160-171
+swagger/v1/api_v1.json
+  h_f968154a99632d 8061
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8d71e92d603714b587286da5c20a9fb40015d435",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

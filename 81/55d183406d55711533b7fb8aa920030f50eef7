@@ -1,0 +1,22 @@
+app/javascript/packs/admin/users/__tests__/controls.test.js
+  h_f968154a99632d 1-89
+app/javascript/packs/admin/users/controls.js
+  h_f968154a99632d 2-31,108
+app/javascript/packs/admin/users/filtersModal.js
+  h_f968154a99632d 214-246,249,252-256
+app/views/layouts/admin.html.erb
+  h_f968154a99632d 19
+spec/system/admin/admin_member_filters_modal_spec.rb
+  h_f968154a99632d 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8155d183406d55711533b7fb8aa920030f50eef7",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

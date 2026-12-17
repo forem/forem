@@ -1,0 +1,26 @@
+app/assets/stylesheets/billboards.scss
+  h_f968154a99632d 350-353
+app/javascript/packs/__tests__/billboardAfterRenderActions.test.js
+  h_f968154a99632d 80-97
+app/javascript/packs/billboardAfterRenderActions.js
+  h_f968154a99632d 19-21,23,28,31,37-40
+app/services/organizations/related_card.rb
+  h_f968154a99632d 13-16,52-55,59-60,64-73
+app/views/organizations/_related_card.html.erb
+  h_f968154a99632d 16,21
+app/views/related_cards/_frame.html.erb
+  h_f968154a99632d 1
+spec/requests/related_cards_organizations_spec.rb
+  h_f968154a99632d 34,40-49,63-67,72-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d49f83092226c322b80f68c414557bf445b07664",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

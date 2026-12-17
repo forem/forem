@@ -1,0 +1,32 @@
+app/javascript/analytics/dashboard.js
+  s_fc49b824654e3f::t_5e16e4c4ae3785 460,491,659,673,680-687,722
+app/javascript/packs/dashboardHeatmap.js
+  s_fc49b824654e3f::t_5e16e4c4ae3785 74
+app/views/shared/_stats.html.erb
+  s_fc49b824654e3f::t_5e16e4c4ae3785 101,106,158
+app/assets/stylesheets/views/_dashboard_analytics.scss
+  s_fc49b824654e3f::t_5e16e4c4ae3785 5-6,183-204,210-218,229,231-237,239-248,251-252
+  s_fc49b824654e3f::t_8091036077a405 205-209,219-228,230,238
+spec/system/dashboards/analytics_charts_lazy_runtime_spec.rb
+  s_fc49b824654e3f::t_25b48809084520 75-104
+  s_fc49b824654e3f::t_c8cd18d2af515e 73-74
+app/javascript/analytics/__tests__/dashboard.retry.test.js
+  s_fc49b824654e3f::t_8091036077a405 130,158-178
+  s_fc49b824654e3f::t_43144f7460ba00 179-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "28c3a351276b090734e21b222a3378fe621b748f",
+  "prompts": {},
+  "sessions": {
+    "s_fc49b824654e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ac6-6fd7-79f1-b0fc-b15d942b02f3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

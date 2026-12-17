@@ -1,0 +1,65 @@
+.github/workflows/forem-native.yml
+  s_fc49b824654e3f::t_0e2297f3daa452 539-540
+app/helpers/forem_ssr_helper.rb
+  s_fc49b824654e3f::t_d85eee46451cec 13-14,45-48,58,60,84,111-115,192,215,259,297,582,585-586,599,621,655,665,687,691,694-696,702-741,768,780,798,831,836-875,888-911,913,1007-1014,1016-1019,1049-1052,1311-1313,1369-1370,1496,1623-1625
+app/views/articles/show.html.erb
+  s_fc49b824654e3f::t_e9245145c556b5 46,75,83-90
+app/views/layouts/application.html.erb
+  s_fc49b824654e3f::t_2b36b6aedd385d 17,29
+app/views/users/_sidebar.html.erb
+  s_fc49b824654e3f::t_b9a4039cdfc3ee 1-7,9-11
+app/views/users/show.html.erb
+  s_fc49b824654e3f::t_35699e66bf5731 11-17
+docs/rust_native_extensions.md
+  s_fc49b824654e3f::t_a225c241002bc3 169-179,181,183,185-187
+gems/forem_native/crates/forem_core/src/ssr/article_show.rs
+  s_fc49b824654e3f::t_2bae9f8770ea63 19,704,744,766,940,1209,1218,1223-1232,1768-1770,2099-2341
+gems/forem_native/crates/forem_core/src/ssr/billboard.rs
+  s_fc49b824654e3f::t_7eade86032aacf 91,117-123,212,214,220,233,242,286,306,326,328,340,358,360,373,403,405,425,452,472,474,494,547,637-647
+gems/forem_native/crates/forem_core/src/ssr/user_profile.rs
+  s_fc49b824654e3f::t_5d884f8512ac2b 149,311-313,739,765-822
+gems/forem_native/crates/forem_core/src/story_card.rs
+  s_fc49b824654e3f::t_43e7e97870628a 82-106,113-119,138-139
+gems/forem_native/ext/forem_native/src/ssr.rs
+  s_fc49b824654e3f::t_bba4a53d08a727 25-26,31,154,714,796-797,937
+lib/tasks/forem_native.rake
+  s_fc49b824654e3f::t_c4c3ec8f527375 5015,5019-5035,5037,5039-5043,5045-5307,5309-5328,5331-5332,5335-5336,5340-5345
+spec/fixtures/files/forem_native_ssr_legacy/articles_actions.erb.txt
+  s_fc49b824654e3f::t_028075240690e9 1-171
+spec/fixtures/files/forem_native_ssr_legacy/articles_show.erb.txt
+  s_fc49b824654e3f::t_b693d3b5e743b5 1-430
+spec/fixtures/files/forem_native_ssr_legacy/articles_sticky_nav.erb.txt
+  s_fc49b824654e3f::t_c6f055bfa7db7b 1-71
+spec/fixtures/files/forem_native_ssr_legacy/layouts_application.erb.txt
+  s_fc49b824654e3f::t_85c011d2bfa619 1-225
+spec/fixtures/files/forem_native_ssr_legacy/shared_billboard.erb.txt
+  s_fc49b824654e3f::t_dc0571feb055f8 1-242
+spec/fixtures/files/forem_native_ssr_legacy/users_show_header.erb.txt
+  s_fc49b824654e3f::t_2ce6730093d396 1-130
+spec/helpers/comments_helper_spec.rb
+  s_fc49b824654e3f::t_f78f009208a62c 475-476,486-491,493-499
+spec/lib/forem_native_spec.rb
+  s_fc49b824654e3f::t_887f416cbd58e2 7278-7279,7294-7338,17912-17913,17915-17960,17978-17979,17981-17982,17984,17986,17996,18017-18018,18021-18025,18028-18031,18033,18035-18039,18041,18046-18052,18054-18062,18064-18066,18071-18074,18078,18081-18103,18105-18157,18159-18192,18194-18324,18327,18329-18341,18343-18357,18359-18360,18362-18363,18365-18381,18383-18403,18405-18456
+spec/requests/forem_ssr_invariants_spec.rb
+  s_fc49b824654e3f::t_7ef1b7a0636385 37,144-228
+spec/support/forem_ssr_legacy_oracles.rb
+  s_fc49b824654e3f::t_fb0e37b9e089a2 1-1828
+spec/requests/api/v1/billboards_spec.rb
+  s_fc49b824654e3f::t_3b718af2f1686a 277-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc7a4472ab49c953b86da6201b68046ec85765cd",
+  "prompts": {},
+  "sessions": {
+    "s_fc49b824654e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ac6-6fd7-79f1-b0fc-b15d942b02f3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

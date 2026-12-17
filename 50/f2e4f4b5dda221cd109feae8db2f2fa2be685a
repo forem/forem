@@ -1,0 +1,20 @@
+app/assets/stylesheets/views/events.scss
+  h_f968154a99632d 1-2,2482-2504
+app/controllers/sidebars_controller.rb
+  h_f968154a99632d 4,12,17-25,28-32
+app/views/sidebars/_homepage_content.html.erb
+  h_f968154a99632d 112,114-169
+spec/requests/sidebars_spec.rb
+  h_f968154a99632d 221-232,234-236,238-251,253-357,417-448,458,462,466-474,478,482,484-485,490
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "50f2e4f4b5dda221cd109feae8db2f2fa2be685a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

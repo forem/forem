@@ -1,0 +1,44 @@
+app/assets/javascripts/initializers/initializeBodyData.js
+  h_f968154a99632d 103
+app/controllers/ga_events_controller.rb
+  h_f968154a99632d 12,19-20,22,26,29,40-42,44-57,70
+app/javascript/__tests__/baseTrackingGa4.test.js
+  h_f968154a99632d 1-230
+app/javascript/packs/baseTracking.js
+  h_f968154a99632d 5-9,12-35,37-58,65-82,86-88,90-91,94,96-98,100-118,120-144,149,153,157-159,161-196,199-200,202-206,345-347,349-350,366-368,370,417,421-437
+app/javascript/packs/homePageFeed.jsx
+  h_f968154a99632d 12,15-18,23
+app/lib/middlewares/metal_telemetry_fast_path.rb
+  h_f968154a99632d 280-281,283,291-310,327
+app/services/ga/fallback_payload.rb
+  h_f968154a99632d 1-131
+app/services/ga/tracking_service.rb
+  h_f968154a99632d 1-4,7-10,12,16-18,22-39,41,44-45,49-50,52-53,55-85,87-92
+app/workers/ga/track_event_worker.rb
+  h_f968154a99632d 11-18,21-28
+spec/requests/admin/configs_spec.rb
+  h_f968154a99632d 177,179,181
+spec/requests/ga_events_spec.rb
+  h_f968154a99632d 3,60-61,67-68,72-82,84-94,97-116,119-120,127-131,138-167,170-171,179-188,191,201-210
+spec/requests/session_skip_redis_store_spec.rb
+  h_f968154a99632d 162-164
+spec/requests/stories_index_spec.rb
+  h_f968154a99632d 224
+spec/services/ga/fallback_payload_spec.rb
+  h_f968154a99632d 1-169
+spec/services/ga/tracking_service_spec.rb
+  h_f968154a99632d 1-139
+spec/workers/ga/track_event_worker_spec.rb
+  h_f968154a99632d 1-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f93d7b2e65ea0d498f092d3762f3666889a9e94a",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

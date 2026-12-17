@@ -1,0 +1,16 @@
+.github/workflows/sidecar-promote.yml
+  h_f968154a99632d 4-5,24,32-33,60-61,93,101,102,334,374
+.github/workflows/sidecar-sync.yml
+  h_f968154a99632d 9,37,43-44,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e2584e0f6e18a1e787ab849215293fca84b0bf4f",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

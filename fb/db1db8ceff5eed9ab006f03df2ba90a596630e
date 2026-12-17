@@ -1,0 +1,16 @@
+app/workers/follows/update_points_worker.rb
+  h_f968154a99632d 39-41,43,45-46,50,54-57
+spec/workers/follows/update_points_worker_spec.rb
+  h_f968154a99632d 66,70,72,78-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbdb1db8ceff5eed9ab006f03df2ba90a596630e",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

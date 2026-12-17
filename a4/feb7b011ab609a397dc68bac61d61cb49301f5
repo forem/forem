@@ -1,0 +1,20 @@
+app/services/markdown_processor/parser.rb
+  h_f968154a99632d 12-25,28-29,301-302
+gems/forem_native/crates/forem_core/src/markdown.rs
+  h_f968154a99632d 181-185,288-289,297,319-320,322,332,335-337,343,345,349-403,1787-1836,1838-1839,1841,1843-1846
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 884-886,910-916,931,934-937,939-944,972-975,4032-4035
+spec/services/markdown_processor/parser_spec.rb
+  h_f968154a99632d 211-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a4feb7b011ab609a397dc68bac61d61cb49301f5",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

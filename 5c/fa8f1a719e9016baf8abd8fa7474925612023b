@@ -1,0 +1,26 @@
+app/controllers/application_controller.rb
+  h_f968154a99632d 175-181
+app/controllers/pages_controller.rb
+  h_f968154a99632d 14,191-195
+app/controllers/stories_controller.rb
+  h_f968154a99632d 235,245-249,595-598
+app/views/notifications/shared/_article_preview.html.erb
+  h_f968154a99632d 11
+app/views/notifications/shared/_comment_box.html.erb
+  h_f968154a99632d 1,52
+spec/requests/notifications_spec.rb
+  h_f968154a99632d 799-853
+spec/requests/pages_spec.rb
+  h_f968154a99632d 579-645
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5cfa8f1a719e9016baf8abd8fa7474925612023b",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

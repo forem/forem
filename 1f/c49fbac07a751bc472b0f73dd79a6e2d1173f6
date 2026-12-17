@@ -1,0 +1,16 @@
+app/assets/javascripts/base.js.erb
+  h_f968154a99632d 306,351-353,356-373,376-382,493,510-511,524-525,564-566,568-570
+app/javascript/utilities/__tests__/instantClickNavigation.test.js
+  h_f968154a99632d 273-420
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fc49fbac07a751bc472b0f73dd79a6e2d1173f6",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}

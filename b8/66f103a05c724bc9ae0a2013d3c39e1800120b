@@ -1,0 +1,36 @@
+.github/workflows/forem-native.yml
+  h_f968154a99632d 83-84,86-87,166-167,169-170,436-452
+app/services/notifications/milestone/send.rb
+  h_f968154a99632d 32-37,51-56
+app/services/notifications/new_badge_achievement/send.rb
+  h_f968154a99632d 23-25
+app/services/notifications/new_follower/send.rb
+  h_f968154a99632d 66-70
+app/services/notifications/new_mention/send.rb
+  h_f968154a99632d 59-63
+config/initializers/honeycomb.rb
+  h_f968154a99632d 25,27-29
+lib/tasks/forem_native.rake
+  h_f968154a99632d 115,4224-4337
+spec/lib/forem_native_spec.rb
+  h_f968154a99632d 14755-14757
+spec/services/notifications/milestone/send_spec.rb
+  h_f968154a99632d 95-117
+spec/services/notifications/new_badge_achievement/send_spec.rb
+  h_f968154a99632d 53-69
+spec/services/notifications/new_follower/send_spec.rb
+  h_f968154a99632d 200-224
+spec/services/notifications/new_mention/send_spec.rb
+  h_f968154a99632d 102-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b866f103a05c724bc9ae0a2013d3c39e1800120b",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
