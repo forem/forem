@@ -10,7 +10,7 @@ import { ReferenceLibrary } from './ReferenceLibrary';
 import { Icon, Modal } from '@crayons';
 import MarkdownIcon from '@images/markdown.svg';
 import CodeIcon from '@images/code.svg';
-import HelpIcon from '@images/help.svg';
+import BookIcon from '@images/book.svg';
 import ChevronIcon from '@images/chevron-right.svg';
 
 const renderModal = (onClose, title, selector) => {
@@ -102,7 +102,7 @@ export const Help = ({ previewShowing, helpFor, version }) => {
                 document.dispatchEvent(new Event('toggle-editor-guide'))
               }
             >
-              <Icon src={HelpIcon} aria-hidden="true" />
+              <Icon src={BookIcon} aria-hidden="true" />
               {labels.guide}
               <Icon src={ChevronIcon} aria-hidden="true" />
             </button>

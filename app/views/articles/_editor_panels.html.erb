@@ -1,0 +1,52 @@
+<div id="editor-guide-sidecar" class="editor-panel hidden" role="region" aria-labelledby="editor-guide-title" data-no-instant>
+  <%= render "articles/editor_panel_header", labels: labels, assistant: false %>
+  <div id="editor-help-guide" class="editor-panel__body">
+    <h3><%= labels[:reference] %></h3>
+    <div id="editor-reference-links"></div>
+
+    <% guide = t("views.editor.guide") %>
+    <h3><%= guide[:writing] %></h3>
+    <% topics = [
+         version.to_s == "v1" ? [:code, guide[:frontmatter]] : [:pencil, labels[:title_tips]],
+         [:tag, labels[:tag_tips]],
+         [:heading, guide[:structure]],
+         [:image, guide[:images]],
+         [:codeblock, guide[:troubleshooting]],
+         [:send, labels[:publishing_tips]],
+       ] %>
+    <% topics.each_with_index do |(icon, topic), index| %>
+      <%= tag.details(open: index.zero?) do %>
+        <summary>
+          <%= crayons_icon_tag(icon, aria_hidden: true) %>
+          <%= topic[:heading] %>
+          <%= crayons_icon_tag("chevron-down", aria_hidden: true) %>
+        </summary>
+        <ul>
+          <% topic[:points].each do |point| %>
+            <li><%= point %></li>
+          <% end %>
+        </ul>
+      <% end %>
+    <% end %>
+    <div class="editor-panel__links">
+      <a href="<%= editor_guide_path(locale: params[:locale]) %>" target="_blank" rel="noopener">
+        <%= guide[:full] %><%= crayons_icon_tag("external-link", aria_hidden: true) %>
+      </a>
+      <a href="<%= user_settings_path(:customization) %>" target="_blank" rel="noopener">
+        <%= labels.dig(:basic, :settings) %><%= crayons_icon_tag("external-link", aria_hidden: true) %>
+      </a>
+    </div>
+  </div>
+</div>
+
+<% if ::AI_AVAILABLE %>
+  <button id="editor-ai-toggle-btn" type="button" class="crayons-btn editor-ai-fab" aria-controls="editor-sidecar" aria-expanded="false">
+    <%= crayons_icon_tag("editor-spark", aria_hidden: true) %>
+    <%= labels[:assistant] %>
+  </button>
+  <%= stylesheet_link_tag "ai_chat", media: "all" %>
+  <div id="editor-sidecar" class="editor-panel hidden" role="region" aria-labelledby="editor-ai-title" data-no-instant>
+    <%= render "articles/editor_panel_header", labels: labels, assistant: true %>
+    <%= render "ai_chats/chat_interface", chat_context: "editor" %>
+  </div>
+<% end %>

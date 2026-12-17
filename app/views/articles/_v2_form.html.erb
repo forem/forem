@@ -143,7 +143,7 @@
               </label>
               <% if ::AI_AVAILABLE %>
                 <button type="button" class="crayons-btn crayons-btn--outlined article-editor__generate" data-testid="generate-ai-image-btn" disabled>
-                  <%= crayons_icon_tag(:sparkles, aria_hidden: true) %><%= editor_labels[:generate] %>
+                  <%= crayons_icon_tag("editor-spark", aria_hidden: true) %><%= editor_labels[:generate] %>
                 </button>
               <% end %>
               <button type="button" class="crayons-btn crayons-btn--outlined" data-testid="add-cover-video-btn" disabled>
@@ -169,80 +169,7 @@
   <%= render "pages/editor_frontmatter_help" %>
 </div>
 
-<div id="editor-guide-sidecar" class="editor-sidecar hidden" role="region" aria-labelledby="editor-guide-title">
-  <div class="editor-sidecar__header">
-    <h3 id="editor-guide-title" class="fs-base fw-bold m-0"><%= editor_labels[:guide] %></h3>
-    <button id="editor-guide-close-btn" type="button" class="crayons-btn crayons-btn--icon crayons-btn--ghost" aria-label="Close Editor Guide" title="Close Editor Guide">
-      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="crayons-icon"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-    </button>
-  </div>
-  <div class="editor-sidecar__content" style="flex: 1; overflow-y: auto;">
-    <div id="editor-reference-links"></div>
-    <%= render "pages/editor_guide_text", version: version, is_sidecar: true %>
-  </div>
-</div>
-
-<%= render "pages/editor_guide_script" %>
-
-<% if ::AI_AVAILABLE %>
-  <button id="editor-ai-toggle-btn" type="button" class="crayons-btn editor-ai-fab" aria-controls="editor-sidecar">
-    <%= crayons_icon_tag(:sparkles, aria_hidden: true) %>
-    <%= editor_labels[:assistant] %>
-  </button>
-
-<%= stylesheet_link_tag "ai_chat", media: "all" %>
-
-<div id="editor-sidecar" class="editor-sidecar hidden">
-  <div class="editor-sidecar__header">
-    <h3 class="fs-base fw-bold m-0"><%= t("views.editor.ai_helper.sidecar_title", community_name: Settings::Community.community_name) %> <span class="crayons-badge crayons-badge--warning crayons-badge--brand fw-medium fs-s">BETA</span></h3>
-    <button id="editor-ai-close-btn" class="crayons-btn crayons-btn--icon crayons-btn--ghost" aria-label="Close AI Helper" title="Close AI Helper">
-      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="crayons-icon"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-    </button>
-  </div>
-  <div class="editor-sidecar__content" style="flex: 1; overflow-y: auto;">
-    <%= render "ai_chats/chat_interface",
-               title: t("views.editor.ai_helper.title", community_name: Settings::Community.community_name),
-               greeting: t("views.editor.ai_helper.greeting", community_name: Settings::Community.community_name),
-               chat_context: "editor",
-               hide_header: true %>
-  </div>
-</div>
-
-<script>
-  (function() {
-    function initializeAiChatLauncher() {
-      const toggleBtn = document.getElementById('editor-ai-toggle-btn');
-      const closeBtn = document.getElementById('editor-ai-close-btn');
-      const sidecar = document.getElementById('editor-sidecar');
-
-      if (toggleBtn && closeBtn && sidecar && !toggleBtn.dataset.aiChatInitialized) {
-        toggleBtn.dataset.aiChatInitialized = 'true';
-        toggleBtn.addEventListener('click', function(e) {
-          e.preventDefault();
-          sidecar.classList.toggle('hidden');
-          sidecar.classList.toggle('editor-sidecar--open');
-        });
-
-        closeBtn.addEventListener('click', function(e) {
-          e.preventDefault();
-          sidecar.classList.add('hidden');
-          sidecar.classList.remove('editor-sidecar--open');
-        });
-      }
-    }
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', initializeAiChatLauncher);
-    } else {
-      initializeAiChatLauncher();
-    }
-
-    if (typeof InstantClick !== 'undefined') {
-      InstantClick.on('change', initializeAiChatLauncher);
-    }
-  })();
-</script>
-<% end %>
+<%= render "articles/editor_panels", labels: editor_labels, version: version %>
 
 <script>
   <%== TweetTag.script %>

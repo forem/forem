@@ -148,6 +148,45 @@ RSpec.describe "Writing with the article composer", :js do
     page.current_window.resize_to(1200, 800)
   end
 
+  it "keeps questions editable across panels and sends only on request", :aggregate_failures do
+    stub_const("AI_AVAILABLE", true)
+    service = instance_double(Ai::EditorHelperService, generate_response: { response: "**Looks good**", history: [] })
+    allow(Ai::EditorHelperService).to receive(:new).and_return(service)
+    visit new_path
+    fill_in "article_body_markdown", with: "Keep this draft"
+    expect(page).to have_no_css(".editor-panel")
+    find_by_id("editor-ai-toggle-btn").click
+    click_on "Check my Markdown and embeds"
+    expect(page).to have_field("ai-chat-input", with: "Check my Markdown and embeds")
+    find("#editor-sidecar .editor-panel__switch").click
+    expect(page).to have_no_css("#editor-sidecar")
+    find("summary", text: "Formatting fixes").click
+    expect(page).to have_text("three closing backticks")
+    find("#editor-guide-sidecar .editor-panel__switch").click
+    expect(service).not_to have_received(:generate_response)
+    find_by_id("ai-chat-input").send_keys(" please", :enter)
+    expect(page).to have_css(".message.ai strong", text: "Looks good")
+    expect(service).to have_received(:generate_response).with("Check my Markdown and embeds please").once
+    find_by_id("ai-chat-input").send_keys(:escape)
+    expect(page).to have_css("#editor-ai-toggle-btn:focus")
+    expect(page).to have_field("article_body_markdown", with: "Keep this draft")
+    expect(user.articles).to be_empty
+  end
+
+  it "preserves the question for retry if the assistant fails" do
+    stub_const("AI_AVAILABLE", true)
+    service = instance_double(Ai::EditorHelperService)
+    allow(Ai::EditorHelperService).to receive(:new).and_return(service)
+    allow(service).to receive(:generate_response).and_raise(StandardError, "Service unavailable")
+    visit new_path
+    find_by_id("editor-ai-toggle-btn").click
+    fill_in "ai-chat-input", with: "Is this link correct?"
+    find_by_id("ai-chat-send").click
+    expect(page).to have_css(".message.error", text: "Try sending your message again.")
+    expect(page).to have_field("ai-chat-input", with: "Is this link correct?")
+    expect(page).to have_css("#ai-chat-send:enabled")
+  end
+
   it "keeps reference dialogs and formatting available when resizing across breakpoints", :aggregate_failures do
     page.current_window.resize_to(1440, 900)
     visit new_path

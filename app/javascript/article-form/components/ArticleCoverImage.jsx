@@ -11,7 +11,7 @@ import { CoverVideoLink } from './CoverVideoLink';
 import { useMediaQuery } from '@components/useMediaQuery';
 import { Button, Icon } from '@crayons';
 import ImageIcon from '@images/image.svg';
-import SparklesIcon from '@images/sparkles.svg';
+import SparklesIcon from '@images/editor-spark.svg';
 import { Spinner } from '@crayons/Spinner/Spinner';
 import { DragAndDropZone } from '@utilities/dragAndDrop';
 import { isNativeIOS } from '@utilities/runtime';
