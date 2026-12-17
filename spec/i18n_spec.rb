@@ -229,6 +229,11 @@ RSpec.describe I18n do
                             "Missing #{missing_keys.leaves.count} i18n keys\n #{details(missing_keys)}"
   end
 
+  it "tracks individual favorites keys despite the grouped translation lookup" do
+    favorites_keys = i18n.data[i18n.base_locale].key_names.grep(/\Afavorites\./)
+    expect(favorites_keys - i18n.used_tree(strict: true).key_names).to be_empty
+  end
+
   it "does not have inconsistent interpolations" do
     error_message = "#{inconsistent_interpolations.leaves.count} i18n keys have inconsistent interpolations.\n" \
                     "Run `i18n-tasks check-consistent-interpolations' to show them"
