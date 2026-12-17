@@ -1,0 +1,16 @@
+app/services/analytics_service.rb
+  h_a5e25bc086eb00 409,413,427-468,1005-1006
+spec/services/analytics_service_spec.rb
+  h_a5e25bc086eb00 367-420
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df696410cbf2887a833c563fdd74ee709c88d4bc",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}
