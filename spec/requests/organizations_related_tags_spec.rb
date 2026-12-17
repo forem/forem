@@ -22,6 +22,9 @@ RSpec.describe "Organization related tags in settings" do
 
     save_tags("#Observability, tracing")
     expect(organization.reload.related_tag_names).to eq(%w[observability tracing])
+
+    save_tags(nil)
+    expect(organization.reload.related_tag_names).to be_empty
   end
 
   it "limits a Pro organization's admins to #{Organization::PRO_RELATED_TAG_NAMES_MAX} tags" do

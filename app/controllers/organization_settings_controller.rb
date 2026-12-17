@@ -112,7 +112,9 @@ class OrganizationSettingsController < ApplicationController
       result["social_links"] = clean_link_fields(result["social_links"]).compact_blank
     end
     result["header_cta"] = clean_header_cta(result["header_cta"]) if result["header_cta"].present?
-    result["related_tag_names"] = result["related_tag_names"].split(/[\s,]+/) if result.key?("related_tag_names")
+    if result.key?("related_tag_names")
+      result["related_tag_names"] = result["related_tag_names"].to_s.split(/[\s,]+/)
+    end
     result
   end
 

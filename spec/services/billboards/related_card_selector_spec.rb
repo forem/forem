@@ -62,6 +62,13 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select).to have_attributes(class: Organizations::RelatedCard, organization: organization)
   end
 
+  it "never matches the article's own organization by a related tag" do
+    organization.update!(related_tag_names: ["javascript"])
+    article.update_column(:organization_id, organization.id)
+
+    expect(select).to be_nil
+  end
+
   it "ranks an organization the article references above a Pro organization matched only by a tag" do
     FeatureFlag.add(:org_readme)
     FeatureFlag.enable(:org_readme, FeatureFlag::Actor[other_organization])

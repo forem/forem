@@ -109,7 +109,8 @@ module Billboards
     def tagged_organizations
       return Organization.none if tags.empty?
 
-      Organization.where(related_cards_hidden: false).where("related_tag_names && ARRAY[?]::varchar[]", tags)
+      scope = Organization.where(related_cards_hidden: false).where("related_tag_names && ARRAY[?]::varchar[]", tags)
+      @article.organization_id ? scope.where.not(id: @article.organization_id) : scope
     end
 
     def tags
