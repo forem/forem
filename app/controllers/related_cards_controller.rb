@@ -40,6 +40,7 @@ class RelatedCardsController < ApplicationController
   def surrogate_keys_for(article_id, card)
     [
       ("related-card-#{article_id}" if article_id),
+      ("articles/#{article_id}" if article_id),
       card.try(:record_key),
       card.try(:organization)&.record_key,
       card.try(:event)&.record_key,

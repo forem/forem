@@ -18,7 +18,7 @@ RSpec.describe "RelatedCards" do
     expect(response).to have_http_status(:ok)
     expect(response.body).to include("Related to the post", "data-id=\"#{billboard.id}\"")
     expect(response.headers["Surrogate-Key"].split).to contain_exactly(
-      "related-card-#{article.id}", billboard.record_key, organization.record_key
+      "related-card-#{article.id}", article.record_key, billboard.record_key, organization.record_key
     )
     expect(response.headers["Cache-Control"]).to eq("public, no-cache")
     expect(response.headers["Set-Cookie"]).to be_blank

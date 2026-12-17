@@ -54,6 +54,7 @@ module Billboards
       scope = scope.where.not(type_of: :external) unless @article.permit_adjacent_sponsors?
       scope = untargeted(scope)
       scope = included_subforem(scope)
+      scope = exclude_paused_organizations(scope)
       scope = exclude_throttled_campaigns(scope)
       scope.order(RANK_SQL, Arel.sql("RANDOM()")).first
     end
@@ -87,6 +88,13 @@ module Billboards
       else
         scope.where("display_ads.include_subforem_ids IS NULL OR cardinality(display_ads.include_subforem_ids) = 0")
       end
+    end
+
+    def exclude_paused_organizations(scope)
+      paused_org_ids = Organizations::TrackPromotionalBillboardImpressionsWorker.paused_organization_ids
+      return scope if paused_org_ids.empty?
+
+      scope.where("display_ads.organization_id IS NULL OR display_ads.organization_id NOT IN (?)", paused_org_ids)
     end
 
     def exclude_throttled_campaigns(scope)

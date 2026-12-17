@@ -132,6 +132,21 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(select).to be_nil
   end
 
+  it "excludes billboards belonging to paused organizations while keeping event billboards", :aggregate_failures do
+    reference(organization)
+    related_card(organization: organization)
+    allow(Organizations::TrackPromotionalBillboardImpressionsWorker)
+      .to receive(:paused_organization_ids).and_return([organization.id])
+
+    expect(select).to be_nil
+
+    event = create(:event, published: true, tags_array: ["sentrychallenge"],
+                           start_time: 1.day.ago, end_time: 1.day.from_now)
+    event_billboard = related_card(event: event, organization: nil)
+
+    expect(select).to eq(event_billboard)
+  end
+
   it "returns nothing when the article hides the related placement" do
     reference(organization)
     related_card(organization: organization)
