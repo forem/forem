@@ -1,0 +1,6 @@
+<time class="js-event-local-time"
+      datetime="<%= event.start_time.iso8601 %>"
+      data-start-iso="<%= event.start_time.iso8601 %>"
+      data-end-iso="<%= event.end_time.iso8601 %>">
+  <%= event_datetime_range(event) %>
+</time>

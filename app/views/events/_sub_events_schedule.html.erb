@@ -5,34 +5,17 @@
 <% has_filters = roles.size > 1 || (roles.any? && schedule.memberships.any? { |m| m.role.blank? }) %>
 
 <section id="event-schedule" class="event-schedule-section mb-6" aria-labelledby="event-schedule-heading">
-  <div class="crayons-card p-5 m:p-6">
+  <div class="crayons-card event-body-card">
     <div class="event-schedule__header">
-      <div>
-        <div class="flex items-center flex-wrap gap-2">
-          <h2 id="event-schedule-heading" class="event-schedule__title m-0">
-            <%= t("views.events.hierarchy.schedule_heading") %>
-          </h2>
-          <span class="fs-s color-base-60">
-            <%= t("views.events.hierarchy.sessions_count", count: schedule.total_count) %>
-          </span>
-        </div>
-        <p class="fs-s color-base-60 mt-1 mb-0">
-          <%= t("views.events.hierarchy.schedule_subtitle") %>
-        </p>
-      </div>
-
-      <% if schedule.live_count.positive? %>
-        <div class="event-schedule__stats">
-          <span class="event-status-badge event-status-badge--live event-status-badge--xs">
-            <span class="event-status-badge__dot" aria-hidden="true"></span>
-            <%= t("views.events.hierarchy.live_count", count: schedule.live_count) %>
-          </span>
-        </div>
-      <% end %>
+      <h2 id="event-schedule-heading" class="event-section-label m-0">
+        <%= t("views.events.hierarchy.schedule_heading") %>
+        <span class="events-count" data-schedule-count aria-live="polite"><%= schedule.total_count %></span>
+      </h2>
+      <p class="fs-s color-base-70 mt-1 mb-0"><%= t("views.events.hierarchy.schedule_subtitle") %></p>
     </div>
 
     <% if has_filters %>
-      <div class="event-schedule__filters" role="tablist" aria-label="<%= t("views.events.hierarchy.filter_tracks") %>" data-schedule-filters="true">
+      <div class="event-schedule__filters" role="group" aria-label="<%= t("views.events.hierarchy.filter_tracks") %>" data-schedule-filters="true">
         <button type="button" class="event-schedule__filter-pill event-schedule__filter-pill--active" data-filter-all="true" data-filter-role="" aria-pressed="true">
           <%= t("views.events.hierarchy.all_tracks") %>
         </button>
@@ -66,8 +49,7 @@
         <% schedule.upcoming_by_day.each do |day, day_memberships| %>
           <div class="event-schedule__day-block" data-schedule-day-block="true">
             <div class="event-schedule__day-header">
-              <span class="event-schedule__day-label"><%= l(day, format: "%A, %B %-d") %></span>
-              <span class="event-schedule__day-count"><%= t("views.events.hierarchy.sessions_count", count: day_memberships.size) %></span>
+              <span class="event-schedule__day-label"><%= l(day, format: t("views.calendar.day_heading")) %></span>
             </div>
             <div class="event-schedule__list">
               <% day_memberships.each do |membership| %>
@@ -83,7 +65,7 @@
       <div class="event-schedule__group event-schedule__group--past" data-schedule-group="past">
         <details <%= "open" if schedule.all_ended? %> class="event-schedule__past-details">
           <summary class="event-schedule__group-title event-schedule__past-summary">
-            <span><%= t("views.events.hierarchy.past_section", count: schedule.past_count) %></span>
+            <h3 class="m-0 fs-xs"><%= t("views.events.hierarchy.past_section", count: schedule.past_count) %></h3>
             <svg class="event-schedule__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="6 9 12 15 18 9"></polyline>
             </svg>
@@ -123,13 +105,12 @@
 
         container.querySelectorAll("[data-session-row]").forEach(function(row) {
           const rowRole = row.dataset.sessionRole || "";
-          const show = showAll || rowRole === targetRole;
-          row.style.display = show ? "" : "none";
+          row.hidden = !showAll && rowRole !== targetRole;
         });
 
-        container.querySelectorAll("[data-schedule-day-block]").forEach(function(block) {
-          const visibleRows = block.querySelectorAll('[data-session-row]:not([style*="display: none"])');
-          block.style.display = visibleRows.length > 0 ? "" : "none";
+        container.querySelector("[data-schedule-count]").textContent = container.querySelectorAll("[data-session-row]:not([hidden])").length;
+        container.querySelectorAll("[data-schedule-day-block], [data-schedule-group]").forEach(function(block) {
+          block.hidden = !block.querySelector("[data-session-row]:not([hidden])");
         });
       });
     })();

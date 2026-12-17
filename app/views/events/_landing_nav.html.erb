@@ -1,14 +1,21 @@
-<nav class="events-landing-nav" aria-label="<%= t("views.events.nav.all_events") %>">
-  <%= link_to t("views.events.nav.all_events"),
-              events_path,
-              class: "events-nav-pill #{'events-nav-pill--active' if active == :all}",
-              "aria-current": ("page" if active == :all) %>
-  <%= link_to t("views.events.nav.meetups"),
-              meetups_path,
-              class: "events-nav-pill #{'events-nav-pill--active' if active == :meetup}",
-              "aria-current": ("page" if active == :meetup) %>
-  <%= link_to t("views.events.nav.conferences"),
-              conferences_path,
-              class: "events-nav-pill #{'events-nav-pill--active' if active == :conference}",
-              "aria-current": ("page" if active == :conference) %>
+<% items = capture do %>
+  <% links.each do |link| %>
+    <%= link_to link[:path], class: "events-nav-link", aria: { current: ("page" if link == selected) } do %>
+      <%= crayons_icon_tag(link[:icon], width: 19, height: 19, aria_hidden: true) %>
+      <%= link[:label] %>
+    <% end %>
+  <% end %>
+<% end %>
+<nav class="events-types events-panel" aria-label="<%= t("views.events.nav.by_type") %>">
+  <% unless compact %>
+    <div class="hidden m:block"><%= items %></div>
+  <% end %>
+  <details class="<%= "m:hidden" unless compact %>">
+    <summary class="events-nav-link">
+      <%= crayons_icon_tag(selected[:icon], width: 19, height: 19, aria_hidden: true) %>
+      <%= selected[:label] %>
+      <%= crayons_icon_tag("chevron-down", width: 18, height: 18, aria_hidden: true) %>
+    </summary>
+    <%= items %>
+  </details>
 </nav>

@@ -1,0 +1,64 @@
+<ol class="admin-event-memberships">
+  <% now = Time.current %>
+  <% @child_memberships.each_with_index do |membership, index| %>
+    <% child = membership.child_event %>
+    <% next unless child %>
+    <li>
+      <div class="admin-event-membership__title">
+        <h4><%= link_to child.title, admin_event_path(child) %></h4>
+        <div class="flex flex-wrap items-center gap-2">
+          <%= sidebar_event_type_label(child) %>
+          <% if child.live?(now) %>
+            <span class="admin-event-chip admin-event-chip--live"><%= t("views.events.gathering.live") %></span>
+          <% else %>
+            <span class="admin-event-chip admin-event-chip--role">
+              <%= t(child.upcoming?(now) ? "views.events.gathering.upcoming" : "views.events.gathering.ended") %>
+            </span>
+          <% end %>
+          <%= render "status", event: child unless child.published? %>
+        </div>
+        <span><%= event_datetime_range(child) %> <%= child.end_time.strftime("%Z") %></span>
+      </div>
+      <% if editable %>
+        <div class="admin-event-membership__order">
+          <% [["up", index.zero?], ["down", index == @child_memberships.size - 1]].each do |direction, disabled| %>
+            <% label = t("views.admin.event_memberships.move_#{direction}") %>
+            <%= button_to reorder_admin_event_membership_path(@event, membership, direction: direction),
+                          method: :patch, disabled: disabled, class: "c-btn c-btn--sm", title: label,
+                          aria: { label: "#{label} — #{child.title}" } do %>
+              <%= crayons_icon_tag("chevron-down", width: 17, height: 17, aria_hidden: true) %>
+            <% end %>
+          <% end %>
+        </div>
+        <%= form_with model: [:admin, @event, membership], url: admin_event_membership_path(@event, membership),
+                      method: :patch, local: true, namespace: dom_id(membership), class: "admin-event-membership__form" do |mf| %>
+          <%= mf.text_field :role, value: membership.role, placeholder: t("views.admin.event_memberships.role_placeholder"),
+                                   aria: { label: t("views.admin.events.role_for", title: child.title) }, class: "crayons-textfield" %>
+          <label class="flex items-center gap-1">
+            <%= mf.check_box :featured, checked: membership.featured?, class: "crayons-checkbox" %>
+            <%= t("views.admin.events.index.featured") %>
+          </label>
+          <%= mf.submit t("views.admin.event_memberships.save"), class: "c-btn c-btn--secondary c-btn--sm" %>
+        <% end %>
+      <% else %>
+        <div class="admin-event-membership__form">
+          <%= membership.role %>
+          <% if membership.featured? %>
+            <span class="admin-event-chip admin-event-chip--featured"><%= t("views.admin.events.index.featured") %></span>
+          <% end %>
+        </div>
+      <% end %>
+      <div class="admin-events-actions">
+        <%= link_to t("views.admin.events.edit_short"), edit_admin_event_path(child), class: "c-btn c-btn--sm" %>
+        <%= link_to t("views.admin.events.preview_short"), event_path(child.event_name_slug, child.event_variation_slug),
+                    target: "_blank", rel: "noopener", class: "c-btn c-btn--sm" %>
+        <% if editable %>
+          <%= button_to t("views.admin.event_memberships.detach"), admin_event_membership_path(@event, membership),
+                        method: :delete, form: { data: { turbo: false } },
+                        data: { confirm: t("views.admin.event_memberships.detach_confirm") },
+                        class: "c-btn c-btn--destructive c-btn--sm" %>
+        <% end %>
+      </div>
+    </li>
+  <% end %>
+</ol>

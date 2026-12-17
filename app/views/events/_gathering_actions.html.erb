@@ -1,0 +1,13 @@
+<% registration = event.data&.dig("registration_url").presence
+   external_url = safe_event_url(registration || event.data&.dig("website_url"))
+   primary_registration = registration && external_url %>
+<% if event.end_time > now %>
+  <%= render "signup_button", event: event, unsigned_up_class: primary_registration ? "crayons-btn--secondary" : "crayons-btn--primary" %>
+<% end %>
+<% if external_url.present? %>
+  <a href="<%= external_url %>" target="_blank" rel="noopener noreferrer"
+     class="crayons-btn <%= registration ? "crayons-btn--primary" : "crayons-btn--secondary" %>">
+    <%= t(registration ? "views.events.gathering.register_external" : "views.events.gathering.visit_website") %>
+    <%= crayons_icon_tag("external-link", width: 16, height: 16, aria_hidden: true) %>
+  </a>
+<% end %>

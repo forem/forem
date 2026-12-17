@@ -1,0 +1,33 @@
+<svg class="event-card__cover event-art" viewBox="0 0 192 100" aria-hidden="true"
+     style="background-image: <%= event.gradient_background_css %>;" fill="white">
+  <circle cx="6" cy="104" r="61" fill-opacity=".09" />
+  <circle cx="185" cy="-24" r="73" fill-opacity=".13" />
+  <g fill="none" stroke="white" stroke-width="1.5" stroke-opacity=".32">
+    <circle cx="6" cy="104" r="71" />
+    <circle cx="185" cy="-24" r="83" />
+  </g>
+  <% if event.conference? %>
+    <path d="M51 66 96 46 141 66 96 86Z" fill-opacity=".27" />
+    <path d="M51 50 96 30 141 50 96 70Z" fill-opacity=".55" />
+    <path d="M51 34 96 14 141 34 96 54Z" fill-opacity=".94" />
+  <% elsif event.meetup? %>
+    <path d="M124 42a19 19 0 0 1 11 35v10l-14-7h-15a19 19 0 1 1 0-38Z" fill-opacity=".42" />
+    <path d="M74 20h15a22 22 0 1 1 0 44H76l-15 9V60a22 22 0 0 1 13-40Z" fill-opacity=".95" />
+    <path d="M69 42h.1m12 0h.1m12 0h.1" stroke="<%= event.background_hex_color %>" stroke-linecap="round" stroke-width="7" />
+  <% elsif event.live_stream? %>
+    <circle cx="96" cy="50" r="44" fill-opacity=".1" />
+    <circle cx="96" cy="50" r="34" fill-opacity=".22" />
+    <circle cx="96" cy="50" r="24" fill-opacity=".94" />
+    <path d="M90 38 109 50 90 62Z" fill="<%= event.background_hex_color %>" />
+  <% elsif event.challenge? %>
+    <path d="M96 5 141 50 96 95 51 50Z" fill-opacity=".22" />
+    <path d="M96 16 130 50 96 84 62 50Z" fill-opacity=".36" />
+    <path d="M96 23Q99 47 123 50Q99 53 96 77Q93 53 69 50Q93 47 96 23Z" />
+  <% elsif event.takeover? %>
+    <path d="M86 17h21L94 43h19L81 86l8-31H68Z" fill-opacity=".25" transform="translate(-12)" />
+    <path d="M97 17h21l-13 26h19L92 86l8-31H79Z" />
+  <% else %>
+    <rect x="68" y="26" width="56" height="50" rx="8" fill-opacity=".28" stroke="white" stroke-width="3" />
+    <path d="M82 21v11m28-11v11M68 40h56M86 57l7 7 14-14" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" />
+  <% end %>
+</svg>

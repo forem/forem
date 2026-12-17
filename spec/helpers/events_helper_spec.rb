@@ -24,6 +24,15 @@ RSpec.describe EventsHelper do
   end
 
   describe "#event_datetime_range" do
+    it "localizes the month on multi-day events" do
+      start = Time.zone.local(2026, 12, 10, 9)
+      event = build_stubbed(:event, start_time: start, end_time: start + 1.day)
+
+      I18n.with_locale(:fr) do
+        expect(helper.event_datetime_range(event)).to eq("10 déc 09:00 – 11 déc 09:00")
+      end
+    end
+
     it "shows start and end time for a same-day event" do
       event = build_stubbed(:event,
                             start_time: Time.zone.local(2026, 3, 10, 9, 0),
@@ -36,6 +45,20 @@ RSpec.describe EventsHelper do
                             start_time: Time.zone.local(2026, 3, 10, 9, 0),
                             end_time: Time.zone.local(2026, 3, 18, 17, 0))
       expect(helper.event_datetime_range(event)).to eq("10 Mar 09:00 – 18 Mar 17:00")
+    end
+  end
+
+  describe "event details" do
+    it "translates defaults and preserves the organizer's location and format", :aggregate_failures do
+      digital = build_stubbed(:event, type_of: :live_stream)
+      local = build_stubbed(:event, data: { "location" => "Nantes", "format" => "Atelier" })
+
+      I18n.with_locale(:fr) do
+        expect(helper.event_location_label(digital)).to eq("Partout dans le monde")
+        expect(helper.event_format_label(digital)).to eq("EN LIGNE")
+        expect(helper.event_location_label(local)).to eq("Nantes")
+        expect(helper.event_format_label(local)).to eq("ATELIER")
+      end
     end
   end
 

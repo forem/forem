@@ -96,7 +96,7 @@ The `events.data` JSONB column stores optional display, stream, and challenge se
 | `time_zone` | IANA time zone name (e.g. `America/Los_Angeles`, `Europe/London`). Used by `Event#time_zone` to group multi-day sub-event schedules by local event day and render fallback schedule times; falls back to `Time.zone`. |
 | `location` | Human-readable venue or location string (e.g. `"ExCeL London, UK"` or `"Online Worldwide"`). Defaults to `"Everywhere, Worldwide"` in `location_display`. |
 | `format` | Custom format badge override (e.g. `"HYBRID"`, `"IN-PERSON"`, `"DIGITAL"`). Uppercased in `format_pill_label`; falls back to `type_of` label. |
-| `registration_url` | External registration/ticket URL displayed on gathering/event sidebars. |
+| `registration_url` | External registration or ticket link in the event overview and in the sidebar on custom gathering pages. It takes precedence over `website_url`. |
 | `website_url` | External official event website link. |
 | `banner_image_url` | External HTTPS fallback URL for the wide page banner when no `banner_image` file is uploaded (sanitized via `safe_event_url` in views). |
 | `chat_url` | Live chat iframe URL (auto-populated for YouTube and Twitch on save, or customizable). Automatically stripped on save and suppressed in views when a YouTube stream has ended. |
@@ -184,7 +184,7 @@ flowchart TD
 ### Directory Visibility & Sibling Navigation
 
 - **Draft filtering**: Public visitors only see published sub-events and published parent events. Global admins on the public view (`@include_draft_hierarchy`) and Event admins via API (`include_drafts: true`) can inspect draft sub-events.
-- **Automatic directory folding (`Event.top_level_active_published`)**: On `/events` (when unfiltered by `type_of`), sub-events are hidden from the top-level card grid **only while they belong to at least one published parent event that has not yet ended** (`parent_event.end_time >= now`). Filtering `/events?type_of=live_stream`, visiting `/meetups` or `/conferences`, or browsing `/calendar` shows individual sessions with a parent context badge.
+- **Automatic directory folding (`Event.top_level_active_published`)** — The unfiltered `/events` list groups a session under its parent while at least one published parent is still active (`parent_event.end_time >= now`). A parent with a live session appears once under **Live now**. Filtering by type, visiting `/meetups` or `/conferences`, or browsing `/calendar` shows individual sessions with their parent context.
 - **Sibling sessions**: When viewing a sub-event page, `EventsController#load_sibling_sessions` loads up to `4` (`SIBLING_SESSIONS_LIMIT`) other live or upcoming sessions from its primary parent event, plus a top parent context bar (`_parent_context_bar.html.erb`) linking back to the main event.
 
 ---
@@ -204,6 +204,8 @@ flowchart TD
 | `GET/POST/DELETE /events/:name/:var/signup[_status]` | `EventSignupsController` | Uncached (`no-store`) signup status probe and RSVP toggle (`HTML` and `JSON`). |
 
 ### Community Calendar (`/calendar`)
+
+Switching between **List** and **Calendar** keeps the event type. The list offers shortcuts for today, this weekend and the next seven days. In the calendar, choose a day, drag across dates with a mouse or pen, or enter a date range. Changing the type or paging through months keeps the selected range.
 
 `CalendarController#index` accepts `month=YYYY-MM`, `start=YYYY-MM-DD`, `end=YYYY-MM-DD`, `type_of`, and `page` (`12` events/page):
 
@@ -335,9 +337,7 @@ Setting `delegate_to_page: true` and `page_id: <id>` makes `event_link_target(ev
 
 - `EventSignup` enforces uniqueness on `(user_id, event_id)`.
 - `EventSignupsController#create` / `#destroy` gracefully absorb concurrent duplicate inserts (`RecordNotUnique` / `:taken`) as idempotent successes and support both HTML form redirects and JSON XHR responses.
-- Button labels adapt automatically by event type:
-  - `challenge`: `"Sign Up"` / `"Signed Up"`
-  - All other types: `"I'm Interested"` / `"Interested"`
+- Event pages use localized button labels. In English, challenges use **Join Challenge** and **Joined**. Other events use **I'm Interested** and **Interested**. Liquid embeds and signup JSON responses retain the model's **Sign Up** and **Signed Up** labels for challenges.
 - On edge-cached pages (event cards, `{% event %}` Liquid tags, billboards), `eventSignupButtons.js` fetches `GET /events/:name/:var/signup_status` (`Cache-Control: no-store`) only when signed in, avoiding per-viewer state in Fastly caches.
 
 ### Automated Reminder Notifications (`Events::SendNotificationsWorker`)
@@ -422,8 +422,8 @@ Use `/admin/member_manager/permissions` → **Resource Admin: Event → Restrict
 
 ### Pre-Flight QA & Live Operations Checklist
 
-1. **Draft & verify hierarchy**: Create parent + sub-events with `published: false`. Verify tree layout in `/admin/content_manager/events` and schedule grouping via `GET /api/events/:id/memberships`.
-2. **Test stream transition**: Preview the stream player layout ahead of `start_time` by appending `?state=forced_live` to the event URL (as an admin), and use **Test Stream Transition** on `/admin/content_manager/events/:id` to preview generated broadcast billboards.
+1. **Draft and verify the hierarchy** — Create the parent and sessions as drafts. In `/admin/content_manager/events`, switch between **Hierarchy** and **Flat** to check the same filters. Choose **Manage** and open **Hierarchy** to review session order, roles and featured sessions.
+2. **Test the stream transition** — As an admin, append `?state=forced_live` to the event URL to preview the player before `start_time`. For a livestream with a stream URL and generated billboards, open **Manage** → **Billboards** → **Test stream transition** to preview the broadcast.
 3. **Preview pages & embeds**: Validate Markdown/Liquid and sandboxed `embed_html` via `POST /api/events/:event_id/pages/preview` (or the Admin embed editor) before publishing.
 4. **Publish child sessions before (or alongside) the parent**: Ensures live/upcoming counts and schedule rows appear immediately when the parent goes public.
 5. **Post-stream wrap-up**: If `manual_broadcast_end: true`, call `PATCH /api/events/:id/end_broadcast` (or click **End Broadcast**) as soon as the stream finishes. Verify the replay loads with `autoplay=0` and no stale YouTube live chat.
