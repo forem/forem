@@ -346,3 +346,9 @@ body[data-side-nav-visible='true']:not(.hidden-shell) {
     margin-top: 50px;
   }
 }
+
+// The related slot sits inside the article's primary sticky grid, so keep an empty one
+// from adding a grid gap when no organization or Event matches the article.
+.sidebar-bb--related:not(:has([data-display-unit])) {
+  display: none;
+}

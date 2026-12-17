@@ -391,6 +391,8 @@ RSpec.describe "ArticlesShow" do
   end
 
   context "when billboards are rendered or hidden on an article" do
+    before { FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG) }
+
     it "renders the mid-comments billboard only when the first comment has enough children", :aggregate_failures do
       create(:comment, score: 10, commentable: article, user: user, body_markdown: "Good comment")
       first_comment = create(:comment, commentable: article, user: user, score: 100)
@@ -473,6 +475,27 @@ RSpec.describe "ArticlesShow" do
       %w[post_sidebar post_sidebar_secondary post_comments post_comments_secondary].each do |area|
         expect(response.body).to include("/bb/#{area}\"")
       end
+    end
+  end
+
+  context "when the post_sidebar_related feature flag is off" do
+    it "does not render the related slot" do
+      get article.path
+
+      expect(Nokogiri::HTML(response.body).at_css(".sidebar-bb--related")).to be_nil
+    end
+  end
+
+  context "when the post_sidebar_related feature flag is on" do
+    before { FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG) }
+
+    it "renders the related slot under the author card, where follow buttons are initialized", :aggregate_failures do
+      get article.path
+
+      slot = Nokogiri::HTML(response.body).at_css("#article-show-primary-sticky-nav > .sidebar-bb--related")
+      expect(slot).to be_present
+      expect(slot["data-async-url"]).to end_with("/bb/post_sidebar_related")
+      expect(slot["data-follow-button-container"]).to eq("true")
     end
   end
 
