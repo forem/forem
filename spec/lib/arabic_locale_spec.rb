@@ -27,6 +27,23 @@ RSpec.describe "Arabic (ar) locale" do
       expect(I18n.t("core.counted_user", count: 2, locale: :en))
         .to eq(I18n.t("core.counted_user.other", count: 2, locale: :en))
     end
+
+    it "does not raise when pluralizing locales without a rule and missing translations raise" do
+      original_handler = I18n.exception_handler
+      I18n.backend.send(:pluralizers).clear
+      I18n.exception_handler = ->(exception, _locale, _key, _options) { raise exception.to_exception }
+      begin
+        { en: { 1 => :one, 2 => :other }, fr: { 1 => :one, 2 => :other } }.each do |locale, categories|
+          categories.each do |count, category|
+            expect(I18n.t("core.counted_user", count: count, locale: locale))
+              .to eq(I18n.t("core.counted_user.#{category}", count: count, locale: locale))
+          end
+        end
+      ensure
+        I18n.exception_handler = original_handler
+        I18n.backend.send(:pluralizers).clear
+      end
+    end
   end
 
   describe "date and time names" do
