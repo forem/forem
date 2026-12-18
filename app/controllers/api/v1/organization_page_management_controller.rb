@@ -15,22 +15,60 @@ module Api
 
         organization = Organization.find(params[:id])
         actor = FeatureFlag::Actor[organization]
+        unless apply_page_management_update(organization, actor, attributes)
+          return error_unprocessable_entity("Cannot change website domain on a verified organization")
+        end
+
+        render json: serialized_organization(organization, actor)
+      end
+
+      private
+
+      def apply_page_management_update(organization, actor, attributes)
+        branding = attributes.except("org_readme")
+        updated = false
         organization.with_lock do
-          branding = attributes.except("org_readme")
+          next if verified_url_change_forbidden?(organization, branding)
+
           organization.update!(branding) if branding.any?
           fields = branding.keys & organization.saved_changes.keys
           if attributes.key?("org_readme") && update_readme(actor, attributes.fetch("org_readme"))
             fields << "org_readme"
           end
-          Audit::Logger.log(:admin_api, @user, { "action" => "api_organization_page_management_update",
-                                                 "organization_id" => organization.id, "fields" => fields })
+          log_page_management_update(organization, fields)
+          updated = true
         end
-        render json: organization.slice(:id, :slug, :bg_color_hex, :text_color_hex, :header_cta, :summary, :tag_line, :url)
-          .merge(cover_image: organization.cover_image.url,
-                 org_readme: FeatureFlag.uncached.enabled?(:org_readme, actor))
+        updated
       end
 
-      private
+      def verified_url_change_forbidden?(organization, branding)
+        return false if @user.super_admin?
+        return false unless organization.verified? && branding.key?("url")
+
+        new_url = branding["url"]
+        return false if organization.url.blank? && new_url.blank?
+
+        !Organization.same_url_host?(organization.url, new_url)
+      end
+
+      def log_page_management_update(organization, fields)
+        payload = {
+          "action" => "api_organization_page_management_update",
+          "organization_id" => organization.id,
+          "fields" => fields
+        }
+        payload["verification_reset"] = true if organization.saved_change_to_verified?
+        Audit::Logger.log(:admin_api, @user, payload)
+      end
+
+      def serialized_organization(organization, actor)
+        organization.slice(
+          :id, :slug, :bg_color_hex, :text_color_hex, :header_cta, :summary, :tag_line, :url
+        ).merge(
+          cover_image: organization.cover_image.url,
+          org_readme: FeatureFlag.uncached.enabled?(:org_readme, actor),
+        )
+      end
 
       def update_readme(actor, value)
         enabled = [true, "true"].include?(value)
