@@ -2,6 +2,7 @@ module Api
   module EventsController
     extend ActiveSupport::Concern
 
+    DEFAULT_PER_PAGE = 50
     SIGNUP_USER_COLUMNS = %i[id name username profile_image].freeze
     BILLBOARD_COLUMNS = %i[
       id event_id name placement_area approved published render_mode isolate_content
@@ -26,7 +27,7 @@ module Api
 
       # Serializing tag_list reads each event's taggings (acts-as-taggable-on's
       # custom context check), so preload them in one query instead of one per event.
-      ordered_events = @events.includes(:taggings).order(created_at: :desc)
+      ordered_events = @events.includes(:taggings).order(created_at: :desc, id: :desc)
       ordered_events = apply_pagination(ordered_events)
 
       render json: Events::ApiSerializer.serialize_collection(
@@ -240,11 +241,9 @@ module Api
     end
 
     def apply_pagination(scope)
-      return scope unless params[:page].present? || params[:per_page].present?
-
       page = [params.fetch(:page, 1).to_i, 1].max
       max_per_page = (ApplicationConfig["API_PER_PAGE_MAX"] || 1000).to_i
-      per_page = params[:per_page].present? ? params[:per_page].to_i.clamp(1, max_per_page) : 50
+      per_page = params[:per_page].present? ? params[:per_page].to_i.clamp(1, max_per_page) : DEFAULT_PER_PAGE
       scope.page(page).per(per_page)
     end
 

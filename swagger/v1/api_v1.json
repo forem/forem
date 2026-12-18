@@ -3689,7 +3689,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **status**: Filter by `published` or `draft` (`draft` requires Event admin access).\n- **q**: Case-insensitive search across title, `event_name_slug`, and `event_variation_slug`.\n- **organization_id**: Filter by host organization ID.\n- **elevated** / **priority_elevation**: Filter by homepage sidebar elevation flags.\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.\n- **page** / **per_page**: Optional pagination parameters.",
+        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **status**: Filter by `published` or `draft` (`draft` requires Event admin access).\n- **q**: Case-insensitive search across title, `event_name_slug`, and `event_variation_slug`.\n- **organization_id**: Filter by host organization ID.\n- **elevated** / **priority_elevation**: Filter by homepage sidebar elevation flags.\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.\n- **page** / **per_page**: Pagination (`page` defaults to 1; `per_page` defaults to 50, max 1000).",
         "operationId": "getEvents",
         "parameters": [
           {
@@ -3801,20 +3801,23 @@
             "name": "page",
             "in": "query",
             "required": false,
-            "description": "Pagination page number.",
+            "description": "Pagination page number (defaults to 1).",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "default": 1
             }
           },
           {
             "name": "per_page",
             "in": "query",
             "required": false,
-            "description": "Page size when paginating.",
+            "description": "Page size (defaults to 50, capped at `API_PER_PAGE_MAX` / 1000).",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 50
             }
           }
         ],

@@ -26,7 +26,7 @@ RSpec.describe "Api::V1::Docs::Events" do
 - **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.
 - **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.
 - **child_event_id**: Filter to parent events containing a specific child event ID.
-- **page** / **per_page**: Optional pagination parameters."
+- **page** / **per_page**: Pagination (`page` defaults to 1; `per_page` defaults to 50, max 1000)."
         operationId "getEvents"
         produces "application/json"
         parameter name: :type_of,
@@ -91,13 +91,13 @@ RSpec.describe "Api::V1::Docs::Events" do
         parameter name: :page,
                   in: :query,
                   required: false,
-                  description: "Pagination page number.",
-                  schema: { type: :integer, minimum: 1 }
+                  description: "Pagination page number (defaults to 1).",
+                  schema: { type: :integer, minimum: 1, default: 1 }
         parameter name: :per_page,
                   in: :query,
                   required: false,
-                  description: "Page size when paginating.",
-                  schema: { type: :integer, minimum: 1 }
+                  description: "Page size (defaults to 50, capped at `API_PER_PAGE_MAX` / 1000).",
+                  schema: { type: :integer, minimum: 1, maximum: 1000, default: 50 }
 
         response "200", "A list of events" do
           let(:type_of) { "challenge" }

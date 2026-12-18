@@ -470,7 +470,7 @@ All Event endpoints are defined in `config/routes/api.rb` (served by `Api::V1::*
 
 | Method & Path | Access | Purpose |
 | --- | --- | --- |
-| `GET /api/events` | Public (published) / Event Admin (all) | List events. Query params: `type_of`, `status` (`published`/`draft`), `q` (title/slug search), `organization_id`, `elevated`, `priority_elevation`, `scope=top_level` (`top_level=true`), `members=true` (`include_hierarchy=true`), `parent_event_id`, `child_event_id`, `page`, `per_page`. |
+| `GET /api/events` | Public (published) / Event Admin (all) | List events. Query params: `type_of`, `status` (`published`/`draft`), `q` (title/slug search), `organization_id`, `elevated`, `priority_elevation`, `scope=top_level` (`top_level=true`), `members=true` (`include_hierarchy=true`), `parent_event_id`, `child_event_id`, `page` (default 1), `per_page` (default 50, max `API_PER_PAGE_MAX` / 1000). |
 | `GET /api/events/:id` | Public (published) / Event Admin (all) | Fetch single event with `parent_events`, `sub_events`, and `schedule`. Event admins also receive `body_markdown`, `pages_count`, `billboards_count`, `tagged_articles_count`, and (with `view_signups`) `signups_count`. |
 | `POST /api/events` | Event Admin (+ clauses if gated fields set) | Create an event (with optional atomic `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships`). Returns `201 Created`. |
 | `PATCH /api/events/:id` | Event Admin (+ clauses if gated/published) | Update an event, remove images (`remove_cover_image`, `remove_banner_image`), or atomically sync hierarchy. Returns `200 OK`. |
