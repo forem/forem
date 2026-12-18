@@ -123,6 +123,20 @@ describe('githubCopilot parser', () => {
     expect(result.messages).toHaveLength(1);
   });
 
+  it('keeps an empty content field as an empty output', () => {
+    const input = [
+      makeRecord('assistant.message', {
+        toolRequests: [{ name: 'readFile', arguments: 'true', toolCallId: 'tc1' }],
+      }),
+      makeRecord('tool.execution_complete', {
+        toolCallId: 'tc1',
+        result: { content: '' },
+      }),
+    ].join('\n');
+    const result = parse(input);
+    expect(result.messages[0].content[0].output).toBe('');
+  });
+
   it('handles detailedContent in tool result', () => {
     const input = [
       makeRecord('assistant.message', {
