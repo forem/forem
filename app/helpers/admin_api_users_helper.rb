@@ -10,11 +10,11 @@ module AdminApiUsersHelper
     "trusted" => "Trusted"
   }.freeze
 
-  # Operates on the eager-loaded roles association (no query per status).
-  # User#has_role? is private on Forem's User model, hence the manual lookup.
-  def user_moderation_status(user)
-    role_names = user.roles.map(&:name)
-    matched = STATUS_PRIORITY.detect { |role, _label| role_names.include?(role) }
+  # Operates on preloaded moderation role names or the eager-loaded roles association
+  # (no query per status). User#has_role? is private on Forem's User model, hence the manual lookup.
+  def user_moderation_status(user, role_names: nil)
+    names = role_names.nil? ? user.roles.map(&:name) : role_names
+    matched = STATUS_PRIORITY.detect { |role, _label| names.include?(role) }
     matched ? matched.last : "Good standing"
   end
 end
