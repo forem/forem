@@ -3,6 +3,13 @@ class TagsController < ApplicationController
   before_action :authenticate_user!, only: %i[edit update]
   after_action :verify_authorized
 
+  DEFAULT_SORT = "trending".freeze
+  TAGS_LIMIT = 100
+  SORT_ORDERS = {
+    "trending" => { hotness_score: :desc, id: :asc },
+    "popular" => { taggings_count: :desc, id: :asc },
+    "alphabetical" => { name: :asc, id: :asc }
+  }.freeze
   INDEX_API_ATTRIBUTES = %i[name rules_html short_summary bg_color_hex badge_id].freeze
 
   TAGS_ALLOWED_PARAMS = %i[
@@ -17,7 +24,13 @@ class TagsController < ApplicationController
   def index
     skip_authorization
     @tags_index = true
-    @tags = params[:q].present? ? tags.search_by_name(params[:q]) : tags.order(hotness_score: :desc)
+    @sort = SORT_ORDERS.key?(params[:sort]) ? params[:sort] : DEFAULT_SORT
+    @query = params[:q].strip.presence if params[:q].is_a?(String)
+    @locale_param = params[:locale] if Constants::Settings::UserExperience::SUPPORTED_LOCALES.key?(params[:locale])
+    limit = @query ? TAGS_LIMIT + 1 : TAGS_LIMIT
+    tags = scoped_tags.includes(:badge).reorder(SORT_ORDERS.fetch(@sort)).limit(limit).to_a
+    @has_more_tags = tags.size > TAGS_LIMIT
+    @tags = @has_more_tags ? tags.first(TAGS_LIMIT) : tags
     set_surrogate_key_header Tag.table_key, @tags.map(&:record_key)
   end
 
@@ -71,8 +84,9 @@ class TagsController < ApplicationController
 
   private
 
-  def tags
-    @tags ||= Tag.from_subforem.direct.order("hotness_score DESC").limit(100)
+  def scoped_tags
+    relation = Tag.from_subforem.direct
+    @query ? relation.search_by_name(@query) : relation
   end
 
   def convert_empty_string_to_nil

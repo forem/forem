@@ -2,6 +2,30 @@ require "rails_helper"
 
 RSpec.describe "Tags", :proper_status do
   describe "GET /tags" do
+    def fetch_doc(path, **opts)
+      get(path, **opts)
+      Nokogiri::HTML(response.body)
+    end
+
+    def rendered_tag_names(doc)
+      doc.css(".js-tag-card").pluck("data-tag-name")
+    end
+
+    def sort_links(doc)
+      doc.css("[data-testid='tags-sort-nav'] a").pluck("href")
+    end
+
+    def create_ranked_tag(name, hotness:, count:, **attrs)
+      create(:tag, name: name, taggings_count: count, **attrs).tap { |t| t.update_column(:hotness_score, hotness) }
+    end
+
+    def count_tag_queries(&block)
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
+      queries.size
+    end
+
     it "returns proper page, excludes tags with alias, and sets Surrogate-Key", :aggregate_failures do
       ruby_tag = create(:tag, name: "ruby")
       js_tag = create(:tag, name: "javascript", alias_for: "")
@@ -13,19 +37,114 @@ RSpec.describe "Tags", :proper_status do
       expect(response.headers["Surrogate-Key"].split).to include("tags", ruby_tag.record_key, js_tag.record_key)
     end
 
-    it "searches tags", :aggregate_failures do
-      %w[ruby java javascript].each { |t| create(:tag, name: t) }
+    it "sorts tags by trending, most posts, and A-Z and falls back on invalid sort", :aggregate_failures do
+      create_ranked_tag("python", hotness: 50, count: 100)
+      create_ranked_tag("javascript", hotness: 10, count: 500)
+      create_ranked_tag("go", hotness: 90, count: 20)
 
-      get tags_path(q: "ruby")
-      expect(response.body).to include("Search results for ruby", "ruby")
-      expect(response.body).not_to include("javascript")
+      [
+        [nil, "Trending", %w[go python javascript], nil],
+        ["popular", "Most posts", %w[javascript python go], "popular"],
+        ["alphabetical", "A–Z", %w[go javascript python], "alphabetical"],
+        ["unknown", "Trending", %w[go python javascript], nil],
+      ].each do |sort, label, expected_order, hidden_sort|
+        doc = fetch_doc(tags_path, params: { sort: sort, i: "i" }.compact)
+        expect(rendered_tag_names(doc)).to eq(expected_order)
+        expect(doc.at_css("[data-testid='tags-sort-nav'] a[aria-current='page']").text.strip).to eq(label)
+        expect(doc.at_css("#main-content form[role='search'] input[name='sort']")&.attr("value")).to eq(hidden_sort)
+        expect(sort_links(doc)).to eq(["/tags", "/tags?sort=popular", "/tags?sort=alphabetical"])
+      end
+    end
 
-      get tags_path(q: "java")
-      expect(response.body).to include("Search results for java", "java", "javascript")
-      expect(response.body).not_to include("ruby")
+    it "searches tags with preserved query, result count, sorting, and clear controls", :aggregate_failures do
+      create_ranked_tag("ruby", hotness: 30, count: 50)
+      create_ranked_tag("javascript", hotness: 20, count: 400)
+      create_ranked_tag("java", hotness: 80, count: 100)
 
-      get tags_path(q: "yeet")
-      expect(response.body).to include("No results match that query")
+      doc = fetch_doc(tags_path(q: "  java  ", sort: "popular"))
+      expect(doc.at_css("h1").text.strip).to eq("Search results for java")
+      expect(doc.at_css("#nav-search")["value"]).to eq("java")
+      expect(rendered_tag_names(doc)).to eq(%w[javascript java])
+      expect(doc.at_css("[data-testid='tags-search-summary']").text).to include("2 matching tags")
+      expect(doc.at_css("#main-content form[role='search']")["action"]).to eq("/tags")
+      expect(doc.at_css("[data-testid='tags-clear-search']")["href"]).to eq("/tags?sort=popular")
+      expect(sort_links(doc)).to eq(["/tags?q=java", "/tags?q=java&sort=popular", "/tags?q=java&sort=alphabetical"])
+
+      doc = fetch_doc(tags_path(q: "ruby", sort: "alphabetical"))
+      expect(rendered_tag_names(doc)).to eq(%w[ruby])
+      expect(doc.at_css("[data-testid='tags-search-summary']").text).to include("1 matching tag")
+
+      doc = fetch_doc(tags_path(q: "   "))
+      expect(doc.at_css("h1").text.strip).to eq("Tags")
+      expect(doc.at_css("[data-testid='tags-search-summary']")).to be_nil
+      expect(rendered_tag_names(doc)).to eq(%w[java ruby javascript])
+    end
+
+    it "preserves an explicit locale across search, sort, and clear links", :aggregate_failures do
+      create_ranked_tag("javascript", hotness: 20, count: 400)
+      create_ranked_tag("java", hotness: 80, count: 100)
+
+      doc = fetch_doc(tags_path(locale: "fr", q: "java", sort: "alphabetical"))
+      expect(doc.at_css("#main-content form[role='search']")["action"]).to eq("/locale/fr/tags")
+      expect(doc.at_css("[data-testid='tags-clear-search']")["href"]).to eq("/locale/fr/tags?sort=alphabetical")
+      links = sort_links(doc)
+      expect(links).to eq(["", "&sort=popular", "&sort=alphabetical"].map { |s| "/locale/fr/tags?q=java#{s}" })
+
+      doc = fetch_doc(links[1])
+      expect(rendered_tag_names(doc)).to eq(%w[javascript java])
+      expect(doc.at_css("a[aria-current='page']").text.strip).to eq("Plus de publications")
+      expect(doc.at_css("[data-testid='tags-search-summary']").text).to include("2 tags correspondants")
+
+      doc = fetch_doc(tags_path(locale: "fr", q: "missing", sort: "popular"))
+      expect(doc.at_css("[data-testid='tags-empty-state']").text).to include("Aucun tag ne correspond à « missing ».")
+      expect(doc.at_css("[data-testid='tags-clear-search']")["href"]).to eq("/locale/fr/tags?sort=popular")
+      expect(fetch_doc("/locale/xx/tags?sort=popular").at_css("main form[role='search']")["action"]).to eq("/tags")
+    end
+
+    it "indicates overflow in one query when search results exceed the display limit", :aggregate_failures do
+      now = Time.current
+      Tag.insert_all!((1..101).map do |i|
+        { name: format("bulktag%03d", i), supported: true, hotness_score: i, created_at: now, updated_at: now }
+      end)
+      create(:tag, name: "bulktagalias", alias_for: "bulktag001")
+      overflow_tag = Tag.find_by!(name: "bulktag101")
+
+      expect(count_tag_queries { get tags_path(q: "bulktag", sort: "alphabetical") }).to eq(1)
+      doc = Nokogiri::HTML(response.body)
+      expect(rendered_tag_names(doc).size).to eq(TagsController::TAGS_LIMIT)
+      expect(response.headers["Surrogate-Key"].split).not_to include(overflow_tag.record_key)
+      expect(doc.at_css("[data-testid='tags-search-summary'] span").text.strip).to eq("100+ matching tags")
+
+      overflow_tag.destroy!
+      doc = fetch_doc(tags_path(q: "bulktag", sort: "alphabetical"))
+      expect(rendered_tag_names(doc).size).to eq(TagsController::TAGS_LIMIT)
+      expect(doc.at_css("[data-testid='tags-search-summary'] span").text.strip).to eq("100 matching tags")
+    end
+
+    it "renders localized, escaped empty states for no search matches and empty directory", :aggregate_failures do
+      doc = fetch_doc(tags_path)
+      expect(doc.at_css("[data-testid='tags-empty-state']").text).to include("No tags are available yet.")
+      expect(doc.at_css("[data-testid='tags-sort-nav']")).to be_nil
+      expect(doc.at_css("[data-testid='tags-clear-search']")).to be_nil
+
+      create(:tag, name: "ruby")
+      doc = fetch_doc(tags_path(q: "<b>yeet</b>", sort: "popular"))
+      empty_state = doc.at_css("[data-testid='tags-empty-state']")
+      expect(empty_state.text).to include('No tags match "<b>yeet</b>".')
+      expect(empty_state.at_css("b")).to be_nil
+      expect(doc.at_css("#nav-search")["value"]).to eq("<b>yeet</b>")
+      expect(doc.at_css("[data-testid='tags-sort-nav']")).to be_nil
+      expect(doc.at_css("[data-testid='tags-clear-search']")["href"]).to eq("/tags?sort=popular")
+    end
+
+    it "loads tags and badges without duplicate tag queries and respects subforem scoping", :aggregate_failures do
+      subforem = create(:subforem, domain: "sub.example.com")
+      sub_tag = create_ranked_tag("rust", hotness: 10, count: 120, badge: create(:badge))
+      create(:tag_subforem_relationship, tag: sub_tag, subforem: subforem)
+      create_ranked_tag("elixir", hotness: 90, count: 900)
+
+      expect(count_tag_queries { get "http://#{subforem.domain}/tags?sort=popular" }).to eq(1)
+      expect(rendered_tag_names(Nokogiri::HTML(response.body))).to eq(%w[rust])
     end
   end
 
