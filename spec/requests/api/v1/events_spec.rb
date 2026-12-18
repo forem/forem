@@ -347,4 +347,124 @@ RSpec.describe "Api::V1::Events" do
       expect(plain_draft.reload).to have_attributes(delegate_to_page: true, page_id: page.id)
     end
   end
+
+  describe "event speakers API sync and serialization" do
+    let(:speaker_user) { create(:user, name: "Aaron Patterson", username: "tenderlove") }
+    let(:spam_user) { create(:user, :spam) }
+
+    it "creates, serializes, updates, and clears normalized speakers with admin/public field scoping",
+       :aggregate_failures do
+      payload = {
+        event: {
+          title: "RailsConf Keynote",
+          event_name_slug: "railsconf-keynote",
+          event_variation_slug: "2026",
+          start_time: 1.day.from_now.iso8601,
+          end_time: 2.days.from_now.iso8601,
+          type_of: "conference",
+          published: true,
+          speakers: [
+            {
+              display_name: "Aaron Patterson",
+              user_id: speaker_user.id,
+              role: "Keynote",
+              match_confidence: 0.985,
+              source_speaker_key: "talks:speaker:1"
+            },
+            { display_name: "Guest Speaker", user_id: spam_user.id },
+            { name: "Unlinked Speaker" },
+          ]
+        }
+      }
+
+      post "/api/events", params: payload.to_json, headers: admin_headers
+      expect(response).to have_http_status(:created)
+      event_id = response.parsed_body["id"]
+      admin_speakers = response.parsed_body["speakers"]
+      expect(admin_speakers.map { |s| [s["display_name"], s["status"], s["position"]] }).to eq(
+        [
+          ["Aaron Patterson", "suggested", 0],
+          ["Guest Speaker", "suggested", 1],
+          ["Unlinked Speaker", "unclaimed", 2],
+        ],
+      )
+      expect(admin_speakers.first["match_confidence"]).to eq(0.985)
+      expect(admin_speakers.first["source_speaker_key"]).to eq("talks:speaker:1")
+
+      # Public show includes active user profile, hides spam user and internal match metadata
+      get "/api/events/#{event_id}", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
+      expect(response).to have_http_status(:ok)
+      public_speakers = response.parsed_body["speakers"]
+      expect(public_speakers.first["user"]).to include("id" => speaker_user.id, "username" => "tenderlove")
+      expect(public_speakers.first).not_to have_key("match_confidence")
+      expect(public_speakers.first).not_to have_key("source_speaker_key")
+      expect(public_speakers[1]["user"]).to be_nil
+      expect(public_speakers[1]["user_id"]).to be_nil
+      expect(public_speakers[1]["status"]).to eq("unclaimed")
+
+      # Omitting speakers leaves existing speakers intact
+      patch "/api/events/#{event_id}", params: { event: { title: "Updated Keynote" } }.to_json, headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(Event.find(event_id).event_speakers.count).to eq(3)
+
+      # Passing empty array clears speakers
+      patch "/api/events/#{event_id}", params: { event: { speakers: [] } }.to_json, headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(Event.find(event_id).event_speakers.count).to eq(0)
+    end
+
+    it "rolls back preserving existing speakers on invalid payloads and enforces publish/broadcast clauses",
+       :aggregate_failures do
+      live_event = create(:event, title: "Live Talk", published: true)
+      create(:event_speaker, event: live_event, display_name: "Existing Speaker")
+      restricted_headers = api_headers_for(restricted_event_admin)
+
+      patch "/api/events/#{live_event.id}",
+            params: { event: { published: false, speakers: [{ display_name: "Sneak" }] } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(live_event.reload.published).to be(true)
+      expect(live_event.event_speakers.pluck(:display_name)).to eq(["Existing Speaker"])
+
+      broadcast_event = create(:event, title: "Broadcast Talk", published: false, broadcast_config: :global_broadcast)
+      create(:event_speaker, event: broadcast_event, display_name: "Host Speaker")
+      patch "/api/events/#{broadcast_event.id}",
+            params: { event: { speakers: [{ display_name: "Changed" }] } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(broadcast_event.event_speakers.reload.pluck(:display_name)).to eq(["Host Speaker"])
+
+      [
+        { title: "Rollback Missing User", speakers: [{ display_name: "Missing", user_id: 999_999 }] },
+        { title: "Rollback Nested Array", speakers: [["Ada"]] },
+        { title: "Rollback Array Pair", speakers: [[%w[display_name Ada]]] },
+        { title: "Rollback String Entry", speakers: ["Ada"] },
+        { title: "Rollback Null Entry", speakers: [nil] },
+        { title: "Rollback Mixed Null Entry", speakers: [nil, { display_name: "Ada" }] },
+        { title: "Rollback Null Roster", speakers: nil },
+        { title: "Rollback Non-Scalar User", speakers: [{ display_name: "Ada", user_id: { id: 42 } }] },
+        { title: "Rollback Non-Scalar Pos", speakers: [{ display_name: "Ada", position: [2] }] },
+        { title: "Rollback Bool Pos", speakers: [{ display_name: "Ada", position: false }] },
+        { title: "Rollback Huge Pos", speakers: [{ display_name: "Ada", position: 2_147_483_648 }] },
+        { title: "Rollback Bool Status", speakers: [{ display_name: "Ada", status: false }] },
+        { title: "Rollback Non-Scalar Status", speakers: [{ display_name: "Ada", status: ["claimed"] }] },
+        { title: "Rollback Bool Confidence", speakers: [{ display_name: "Ada", match_confidence: false }] },
+        { title: "Rollback Non-Scalar Confidence", speakers: [{ display_name: "Ada", match_confidence: {} }] },
+        { title: "Rollback Non-Scalar Role", speakers: [{ display_name: "Ada", role: ["Keynote"] }] },
+        { title: "Rollback Non-Scalar Name", speakers: [{ display_name: ["Ada"] }] },
+        { title: "Rollback Non-Scalar Key", speakers: [{ display_name: "Ada", source_speaker_key: {} }] },
+      ].each do |bad_event|
+        patch "/api/events/#{live_event.id}", params: { event: bad_event }.to_json, headers: admin_headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(live_event.reload.title).to eq("Live Talk")
+        expect(live_event.event_speakers.reload.pluck(:display_name)).to eq(["Existing Speaker"])
+      end
+
+      post "/api/events/#{live_event.id}/fork",
+           params: { event: { event_variation_slug: "2027", speakers: [{ display_name: "Fork Speaker" }] } }.to_json,
+           headers: admin_headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["speakers"].pluck("display_name")).to eq(["Fork Speaker"])
+    end
+  end
 end

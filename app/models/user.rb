@@ -92,6 +92,7 @@ class User < ApplicationRecord
   has_many :articles, dependent: :destroy
   has_many :event_signups, dependent: :destroy
   has_many :signed_up_events, through: :event_signups, source: :event
+  has_many :event_speakers
   has_many :ai_audits, foreign_key: :affected_user_id, inverse_of: :affected_user, dependent: :nullify
   has_many :audit_logs, dependent: :nullify
   has_many :authored_notes, inverse_of: :author, class_name: "Note", foreign_key: :author_id, dependent: :delete_all
@@ -332,6 +333,7 @@ class User < ApplicationRecord
   after_update :create_password_change_note, if: :saved_change_to_encrypted_password?
   before_destroy :remove_from_mailchimp_newsletters, prepend: true
   before_destroy :destroy_follows, prepend: true
+  before_destroy :reset_event_speakers
 
   after_create_commit :send_welcome_notification
   after_create_commit :create_onboarding_checklist
@@ -1590,5 +1592,15 @@ class User < ApplicationRecord
 
   def revoke_auth_tokens_on_password_change
     Authentication::AuthToken.revoke_for_user!(id)
+  end
+
+  def reset_event_speakers
+    self.class.where(id: id).lock.pick(:id)
+    event_speakers.update_all(
+      user_id: nil,
+      status: EventSpeaker.statuses[:unclaimed],
+      match_confidence: nil,
+      updated_at: Time.current,
+    )
   end
 end

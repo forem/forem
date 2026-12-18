@@ -10,6 +10,7 @@ class Event < ApplicationRecord
   has_many :billboards, dependent: :destroy
   has_many :event_signups, dependent: :destroy
   has_many :signed_up_users, through: :event_signups, source: :user
+  has_many :event_speakers, -> { order(:position, :id) }, inverse_of: :event, dependent: :destroy
   has_many :emails, dependent: :nullify
   has_many :pages, inverse_of: :event, dependent: :destroy
   has_many :articles, dependent: :nullify
