@@ -20,11 +20,9 @@ module Deliverable
   # Backoff is 2^n seconds capped at 5 minutes, so 20 holds span ~1 hour.
   CUSTOMERIO_LINK_HOLD_ATTEMPTS = 20
 
-  # Devise mail a confirmed person is actively waiting on: an email-change
-  # confirmation, a password reset, an unlock. Dropping one leaves them unable
-  # to get back into or update their account, so it is never dropped for want
-  # of an mlh identity (see hold_for_link?).
-  SECURITY_ACTIONS = %w[confirmation_instructions reset_password_instructions unlock_instructions].freeze
+  # Mail a confirmed person is actively waiting on to access or update their
+  # account. It must not wait indefinitely for an mlh identity (see hold_for_link?).
+  SECURITY_ACTIONS = %w[confirmation_instructions reset_password_instructions unlock_instructions magic_link].freeze
   # 2^1..2^7 seconds, ~4 minutes in total. 97% of links land within 2 minutes.
   SECURITY_LINK_HOLD_ATTEMPTS = 7
 
@@ -196,9 +194,10 @@ module Deliverable
 
     user = customerio_recipient
     return false if user.confirmed_at.blank?
+    return false if action_name == "magic_link" && user.spam_or_suspended?
 
     # A confirmed account only gets confirmation_instructions to confirm a new
-    # address; resets and unlocks go to the address on file.
+    # address; other security mail goes to the confirmed address on file.
     address = action_name == "confirmation_instructions" ? user.unconfirmed_email : user.email
     address.present? && address.casecmp?(Array(mail.to).first.to_s)
   end
@@ -215,7 +214,7 @@ module Deliverable
   end
 
   # A new user's mlh identity lands seconds after signup (76% within 5s, 97%
-  # within 2m), but signup-time mail (confirmation, magic link) goes out first.
+  # within 2m), but signup-time mail goes out first.
   # Keying that send by email would mint a Customer.io person Core's id-keyed
   # person never merges with, so skip it and re-run the same mailer call once
   # the link has had time to land. Users who never link are mostly ones Core
