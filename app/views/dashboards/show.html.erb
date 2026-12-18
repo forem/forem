@@ -5,6 +5,22 @@
     <%= render "analytics" %>
     <section class="dashboard-panel dashboard-posts">
       <%= render "post_toolbar" %>
+      <% published_sort = @sort.to_s.split("-", 2).first == "published" %>
+      <% if !@show_archived && (@articles.any? || @post_filter.present? || @query.present?) %>
+        <% status_scope = request.path_parameters.merge(params.permit(:state, :q).to_h.symbolize_keys, sort: @sort) %>
+        <nav class="dashboard-toolbar" aria-label="<%= t("views.dashboard.posts.status.aria_label") %>" data-testid="dashboard-status-tabs">
+          <div class="dashboard-gem-tabs flex-wrap">
+            <% [nil, *DashboardsController::POST_FILTERS].each do |status| %>
+              <% tab_scope = status_scope.merge(filter: status) %>
+              <% tab_scope = tab_scope.except(:sort) if published_sort && [nil, "draft"].include?(status) %>
+              <%= link_to t("views.dashboard.posts.status.#{status || 'all'}"),
+                          url_for(tab_scope),
+                          class: "dashboard-action",
+                          aria: { current: ("page" if @post_filter == status) } %>
+            <% end %>
+          </div>
+        </nav>
+      <% end %>
       <% if @articles.any? %>
         <% read_only = current_user.actively_spam_or_suspended? %>
         <% org_users = @organization.users.pluck(:name, :id) if @organization && !read_only %>
@@ -22,9 +38,13 @@
           <%= crayons_icon_tag(@query ? "search" : "post", width: 36, height: 36, aria_hidden: true) %>
           <% if @query %>
             <p><%= t("views.dashboard.posts.no_results", query: @query) %></p>
-            <%= link_to t("views.dashboard.posts.clear_search"), url_for(request.path_parameters.merge(params.permit(:filter, :state, :sort).to_h)), class: "crayons-btn crayons-btn--secondary" %>
+            <%= link_to t("views.dashboard.posts.clear_search"), url_for(request.path_parameters.merge(params.permit(:filter, :state).to_h.symbolize_keys, sort: @sort)), class: "crayons-btn crayons-btn--secondary" %>
           <% elsif @show_archived %>
             <p><%= t("views.dashboard.posts.empty_archive") %></p>
+          <% elsif @post_filter %>
+            <p><%= t("views.dashboard.posts.status.empty.#{@post_filter}") %></p>
+            <% show_all_scope = request.path_parameters.merge(params.permit(:state).to_h.symbolize_keys, sort: (published_sort ? nil : @sort)) %>
+            <%= link_to t("views.dashboard.posts.status.show_all"), url_for(show_all_scope), class: "crayons-btn crayons-btn--secondary" %>
           <% elsif params[:state] == "status" %>
             <p><%= t("views.dashboard.posts.empty.status_desc") %></p>
           <% else %>

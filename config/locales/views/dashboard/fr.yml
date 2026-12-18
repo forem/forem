@@ -241,9 +241,21 @@ fr:
         hide_archived: Masquer les archives
         statuses: Publications rapides
         full: Publications complètes
+        status:
+          aria_label: "Filtrer les publications par statut"
+          all: "Toutes"
+          published: "Publiées"
+          draft: "Brouillons"
+          scheduled: "Planifiées"
+          show_all: "Afficher toutes les publications"
+          empty:
+            published: "Aucune publication publiée ici."
+            draft: "Aucun brouillon ici."
+            scheduled: "Aucune publication planifiée ici."
         option:
           creation-desc: Création récente
           published-desc: Publication récente
+          published-asc: Date de publication (croissante)
           views-desc: Les plus vues
           reactions-desc: Le plus de réactions
           comments-desc: Les plus commentées
