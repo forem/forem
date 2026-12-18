@@ -49,6 +49,26 @@ pt:
         welcome_html: "%{user} é novo na comunidade. Por favor, deixe uma resposta legal para fazê-los se sentirem bem-vindos."
         mod_opt_out: Não quer receber essas notificações?
         change_settings: Alterar configurações
+      empty:
+        all:
+          heading: Nenhuma notificação ainda
+          description: Quando pessoas comentarem, mencionarem você, reagirem a posts ou seguirem você, as atualizações aparecerão aqui.
+        comments:
+          heading: Nenhuma notificação de comentário ainda
+          description: Novos comentários e respostas nos seus posts e discussões aparecerão aqui.
+        mentions:
+          heading: Nenhuma menção ainda
+          description: Quando alguém mencionar você em um post ou comentário, isso aparecerá aqui.
+        posts:
+          heading: Nenhuma notificação de post ainda
+          description: Novos posts de autores que você segue e posts em que você é coautor aparecerão aqui.
+        reactions:
+          heading: Nenhuma notificação de reação ainda
+          description: Quando pessoas reagirem a posts ou comentários, as atualizações aparecerão aqui.
+        followers:
+          heading: Nenhuma notificação de seguidor ainda
+          description: Novas notificações de seguidores aparecerão aqui.
+        view_all: Ver todas as notificações
       error:
         subtitle: Ocorreu um erro!
         desc: Isso foi registrado e estamos rastreando.
@@ -81,9 +101,13 @@ pt:
             other: "%{count} reações"
       nav:
         aria_label: Notificações
+        account_select: Trocar conta de notificações
         all: Todas
         comments: Comentários
+        mentions: Menções
         posts: Posts
+        reactions: Reações
+        followers: Seguidores
       new_post:
         if_org_html: " sob %{org}"
         verb_html: "%{user} fez um novo post%{if_org}"

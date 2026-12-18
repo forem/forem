@@ -49,6 +49,26 @@ fr:
         welcome_html: "%{user} is new to the community. Please drop a nice reply to make them feel welcome."
         mod_opt_out: Don't want to receive these notifications?
         change_settings: Change settings
+      empty:
+        all:
+          heading: Aucune notification pour le moment
+          description: Lorsque des personnes commentent, vous mentionnent, réagissent aux publications ou vous suivent, les mises à jour apparaîtront ici.
+        comments:
+          heading: Aucune notification de commentaire pour le moment
+          description: Les nouveaux commentaires et réponses sur vos publications et discussions apparaîtront ici.
+        mentions:
+          heading: Aucune mention pour le moment
+          description: Lorsque quelqu'un vous mentionne dans une publication ou un commentaire, cela apparaîtra ici.
+        posts:
+          heading: Aucune notification de publication pour le moment
+          description: Les nouvelles publications des auteurs que vous suivez et celles que vous co-écrivez apparaîtront ici.
+        reactions:
+          heading: Aucune notification de réaction pour le moment
+          description: Lorsque des personnes réagissent aux publications ou aux commentaires, les mises à jour apparaîtront ici.
+        followers:
+          heading: Aucune notification d'abonné pour le moment
+          description: Les nouvelles notifications d'abonnés apparaîtront ici.
+        view_all: Voir toutes les notifications
       error:
         subtitle: An error occurred!
         desc: This has been logged and we're tracking it.
@@ -81,9 +101,13 @@ fr:
             other: "%{count} reactions"
       nav:
         aria_label: Notifications
+        account_select: Changer de compte pour les notifications
         all: Tout
         comments: Commentaires
+        mentions: Mentions
         posts: Publications
+        reactions: Réactions
+        followers: Abonnés
       new_post:
         if_org_html: " under %{org}"
         verb_html: "%{user} made a new post%{if_org}"
