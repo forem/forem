@@ -12,6 +12,26 @@ RSpec.describe "/api/admin/users" do
     super(name, *traits, **options)
   end
 
+  def capture_sql_queries(&block)
+    queries = []
+    callback = lambda do |*, payload|
+      queries << payload[:sql] unless payload[:cached] || payload[:name] == "SCHEMA"
+    end
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
+    queries
+  end
+
+  def expect_trimmed_render_queries(sql_queries)
+    identity_query = sql_queries.detect { |sql| sql.include?('FROM "identities"') }
+    expect(identity_query).to include('"identities"."provider"')
+    expect(identity_query).not_to include('"identities".*', "auth_data_dump", "token", "secret")
+    profile_query = sql_queries.detect { |sql| sql.include?('FROM "profiles"') }
+    expect(profile_query).to include('"profiles"."summary"')
+    expect(profile_query).not_to include('"profiles".*', '"profiles"."data"')
+    expect(sql_queries.grep(/SELECT "users_roles"\.\*/)).to be_empty
+    expect(sql_queries.grep(/FROM "users_roles" INNER JOIN "roles"/).size).to eq(1)
+  end
+
   describe "POST /api/admin/users" do
     let(:params) { { email: "test@example.com" } }
     let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
@@ -131,6 +151,80 @@ RSpec.describe "/api/admin/users" do
         expect(response.parsed_body["total"]).to eq(1)
         expect(sql_queries.grep(/SELECT DISTINCT|SELECT COUNT/i)).to be_empty
       end
+
+      it "projects rendered columns, batches moderation roles in one query, and skips COUNT on unique per_page=1",
+         :aggregate_failures do
+        target = create(:user, :trusted, :suspended, with_profile: true, email: "trimmed@example.com")
+        target.profile.update!(summary: "Short bio", location: "Toronto", website_url: "https://example.com")
+        omniauth_mock_mlh_payload
+        create(:identity, user: target, provider: "mlh", uid: "core-trimmed-1")
+        headers
+
+        sql_queries = capture_sql_queries do
+          get "/api/admin/users", params: { email: "trimmed@example.com", per_page: 1 }, headers: headers
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["total"]).to eq(1)
+        expect(response.parsed_body["users"].first).to include(
+          "id" => target.id,
+          "status" => "Suspended",
+          "profile" => { "summary" => "Short bio", "location" => "Toronto", "website_url" => "https://example.com" },
+        )
+        user_query = sql_queries.detect { |sql| sql.include?('WHERE "users"."email"') }
+        expect(user_query).to include('"users"."username"')
+        expect(user_query).not_to include('"users".*', "encrypted_password", "ORDER BY")
+        expect_trimmed_render_queries(sql_queries)
+        expect(sql_queries.grep(/SELECT COUNT/i)).to be_empty
+      end
+
+      it "caches unfiltered totals, preserves auth/array-filter counts, and avoids under-reporting or extra COUNTs",
+         :aggregate_failures do
+        cache_store = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(cache_store)
+        headers
+        non_admin_headers = non_admin_api_headers
+        total_users = User.count
+
+        first_queries = capture_sql_queries do
+          get "/api/admin/users", params: { page: 1, per_page: 1 }, headers: headers
+        end
+        expect(response.parsed_body["total"]).to eq(total_users)
+        expect(first_queries.grep(/COUNT\(\*\)/).size).to eq(1)
+
+        cached_queries = capture_sql_queries do
+          get "/api/admin/users", params: { page: 2, per_page: 1 }, headers: headers
+        end
+        expect(response.parsed_body["total"]).to eq(total_users)
+        expect(cached_queries.grep(/COUNT\(\*\)/)).to be_empty
+
+        get "/api/admin/users", params: { page: 2, per_page: 1 }, headers: non_admin_headers
+        expect(response).to have_http_status(:unauthorized)
+
+        array_queries = capture_sql_queries do
+          get "/api/admin/users", params: { email: [older.email, newer.email], per_page: 1 }, headers: headers
+        end
+        expect(response.parsed_body["users"].pluck("id")).to eq([newer.id])
+        expect(response.parsed_body["total"]).to eq(2)
+        array_user_query = array_queries.detect do |sql|
+          sql.include?('"users"."username"') && sql.include?('WHERE "users"."email"')
+        end
+        expect(array_user_query).to include("ORDER BY")
+        expect(cache_store.read(Api::Admin::UsersController::TOTAL_USERS_COUNT_CACHE_KEY)).to eq(total_users)
+
+        create(:user)
+        get "/api/admin/users", params: { page: total_users + 1, per_page: 1 }, headers: headers
+        expect(response.parsed_body["total"]).to eq(total_users + 1)
+        get "/api/admin/users", params: { page: total_users + 2, per_page: 1 }, headers: headers
+        expect(response.parsed_body["total"]).to eq(total_users)
+
+        cache_store.clear
+        partial_queries = capture_sql_queries do
+          get "/api/admin/users", params: { page: 2, per_page: total_users }, headers: headers
+        end
+        expect(response.parsed_body["total"]).to eq(total_users + 1)
+        expect(partial_queries.grep(/COUNT\(\*\)/)).to be_empty
+      end
     end
   end
 
@@ -155,6 +249,23 @@ RSpec.describe "/api/admin/users" do
       get "/api/admin/users/999999", headers: headers
       expect(response).to have_http_status(:not_found)
       expect(response.parsed_body["error_code"]).to eq("not_found")
+    end
+
+    it "projects rendered columns and loads moderation status in a single query", :aggregate_failures do
+      target = create(:user, :trusted, with_profile: true)
+      target.profile.update!(summary: "Show bio", location: "NYC", website_url: "https://example.org")
+      omniauth_mock_mlh_payload
+      create(:identity, user: target, provider: "mlh", uid: "core-show-1")
+      headers = admin_api_headers
+
+      sql_queries = capture_sql_queries { get "/api/admin/users/#{target.id}", headers: headers }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => target.id, "status" => "Trusted")
+      user_query = sql_queries.grep(/FROM "users"/).last
+      expect(user_query).to include('"users"."username"')
+      expect(user_query).not_to include('"users".*', "encrypted_password")
+      expect_trimmed_render_queries(sql_queries)
     end
   end
 
