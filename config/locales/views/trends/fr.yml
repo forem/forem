@@ -15,6 +15,10 @@ fr:
         one: "1 publication au cours des 7 derniers jours"
         other: "%{count} publications au cours des 7 derniers jours"
     show:
+      questions: "Questions à débattre"
+      respond: "Répondre dans un article"
+      respond_to: "Répondre dans un article à la question « %{question} »"
+      source: "En savoir plus sur cette tendance"
       posts_count:
         one: "1 publication dans cette tendance au cours des 7 derniers jours"
         other: "%{count} publications dans cette tendance au cours des 7 derniers jours"
