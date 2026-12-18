@@ -82,9 +82,3 @@
     </div>
   </div>
 </div>
-<% if @speakers.present? %>
-  <%= render "speakers", speakers: @speakers, roster: false %>
-<% end %>
-<% if @speaker_roster.present? %>
-  <%= render "speakers", speakers: @speaker_roster, roster: true %>
-<% end %>

@@ -21,7 +21,7 @@
                     end %>
 <% talks = EventSpeaker.published_talks_for(@user) %>
 <% if talks.present? %>
-  <% main_feed_html = safe_join([render("users/conference_talks", talks: talks), main_feed_html]) %>
+  <% sidebar_additional_html = safe_join([sidebar_additional_html, render("users/conference_talks", talks: talks)]) %>
 <% end %>
 <%= render_native_user_profile_page(
       header_html: header_html,

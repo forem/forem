@@ -1,15 +1,19 @@
-<section class="crayons-card p-4 mb-2" aria-labelledby="conference-talks">
-  <h2 id="conference-talks" class="crayons-subtitle-2 mb-3"><%= t("views.events.speakers.conference_talks") %></h2>
-  <ul class="list-none grid gap-3">
-    <% talks.each do |talk| %>
-      <% conference = talk.parent_events.find { |parent| parent.published? && parent.conference? } %>
-      <li>
-        <%= link_to talk.title, talk.path, class: "crayons-link fw-medium" %>
-        <div class="fs-s color-base-70">
-          <% if conference %><%= conference.title %> · <% end %>
-          <%= l(talk.start_time.in_time_zone(talk.time_zone).to_date, format: :long) %>
-        </div>
-      </li>
-    <% end %>
-  </ul>
+<section class="crayons-card crayons-card--secondary" aria-labelledby="conference-talks">
+  <header class="crayons-card__header">
+    <h3 id="conference-talks" class="crayons-subtitle-3"><%= t("views.events.speakers.conference_talks") %></h3>
+  </header>
+  <div class="crayons-card__body">
+    <ul class="list-none grid gap-3 m-0 p-0">
+      <% talks.each do |talk| %>
+        <% conference = talk.parent_events.find { |parent| parent.published? && parent.conference? } %>
+        <li class="pb-3 border-0 border-b-1 border-solid border-base-10 last:border-b-0 last:pb-0">
+          <%= link_to talk.title, talk.path, class: "crayons-link fw-medium fs-s block" %>
+          <div class="fs-xs color-base-60 mt-1">
+            <% if conference %><%= conference.title %> · <% end %>
+            <%= l(talk.start_time.in_time_zone(talk.time_zone).to_date, format: :short) %>
+          </div>
+        </li>
+      <% end %>
+    </ul>
+  </div>
 </section>
