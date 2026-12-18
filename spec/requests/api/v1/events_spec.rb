@@ -439,9 +439,20 @@ RSpec.describe "Api::V1::Events" do
         { title: "Rollback Nested Array", speakers: [["Ada"]] },
         { title: "Rollback Array Pair", speakers: [[%w[display_name Ada]]] },
         { title: "Rollback String Entry", speakers: ["Ada"] },
+        { title: "Rollback Null Entry", speakers: [nil] },
+        { title: "Rollback Mixed Null Entry", speakers: [nil, { display_name: "Ada" }] },
         { title: "Rollback Null Roster", speakers: nil },
+        { title: "Rollback Non-Scalar User", speakers: [{ display_name: "Ada", user_id: { id: 42 } }] },
+        { title: "Rollback Non-Scalar Pos", speakers: [{ display_name: "Ada", position: [2] }] },
         { title: "Rollback Bool Pos", speakers: [{ display_name: "Ada", position: false }] },
         { title: "Rollback Huge Pos", speakers: [{ display_name: "Ada", position: 2_147_483_648 }] },
+        { title: "Rollback Bool Status", speakers: [{ display_name: "Ada", status: false }] },
+        { title: "Rollback Non-Scalar Status", speakers: [{ display_name: "Ada", status: ["claimed"] }] },
+        { title: "Rollback Bool Confidence", speakers: [{ display_name: "Ada", match_confidence: false }] },
+        { title: "Rollback Non-Scalar Confidence", speakers: [{ display_name: "Ada", match_confidence: {} }] },
+        { title: "Rollback Non-Scalar Role", speakers: [{ display_name: "Ada", role: ["Keynote"] }] },
+        { title: "Rollback Non-Scalar Name", speakers: [{ display_name: ["Ada"] }] },
+        { title: "Rollback Non-Scalar Key", speakers: [{ display_name: "Ada", source_speaker_key: {} }] },
       ].each do |bad_event|
         patch "/api/events/#{live_event.id}", params: { event: bad_event }.to_json, headers: admin_headers
         expect(response).to have_http_status(:unprocessable_entity)

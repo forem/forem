@@ -3,6 +3,9 @@ module Api
     extend ActiveSupport::Concern
 
     SIGNUP_USER_COLUMNS = %i[id name username profile_image].freeze
+    SPEAKER_ALLOWED_KEYS = %w[
+      display_name name user_id role position status match_confidence source_speaker_key
+    ].freeze
     BILLBOARD_COLUMNS = %i[
       id event_id name placement_area approved published render_mode isolate_content
       template special_behavior processed_html created_at updated_at
@@ -304,19 +307,52 @@ module Api
     end
 
     def extract_speaker_params
+      if request.content_mime_type&.json? && request.raw_post.present?
+        raw_speakers = extract_raw_json_speaker_params
+        return sanitize_speaker_entries(raw_speakers) unless raw_speakers.equal?(Events::SyncSpeakers::UNSPECIFIED)
+        return Events::SyncSpeakers::UNSPECIFIED if raw_json_event_hash?
+      end
+
       event_hash = params[:event]
       unless event_hash.is_a?(ActionController::Parameters) && event_hash.key?(:speakers)
         return Events::SyncSpeakers::UNSPECIFIED
       end
 
-      raw = event_hash[:speakers]
+      sanitize_speaker_entries(event_hash[:speakers])
+    end
+
+    def parsed_raw_json_body
+      return @parsed_raw_json_body if defined?(@parsed_raw_json_body)
+
+      @parsed_raw_json_body = JSON.parse(request.raw_post)
+    rescue JSON::ParserError
+      @parsed_raw_json_body = nil
+    end
+
+    def raw_json_event_hash?
+      body = parsed_raw_json_body
+      body.is_a?(Hash) && body["event"].is_a?(Hash)
+    end
+
+    def extract_raw_json_speaker_params
+      return Events::SyncSpeakers::UNSPECIFIED unless raw_json_event_hash?
+
+      event_json = parsed_raw_json_body["event"]
+      return Events::SyncSpeakers::UNSPECIFIED unless event_json.key?("speakers")
+
+      event_json["speakers"]
+    end
+
+    def sanitize_speaker_entries(raw)
       return raw unless raw.is_a?(Array)
 
       raw.map do |entry|
         if entry.is_a?(ActionController::Parameters)
-          entry.permit(
-            :display_name, :name, :user_id, :role, :position, :status, :match_confidence, :source_speaker_key
-          ).to_h
+          SPEAKER_ALLOWED_KEYS.each_with_object({}) do |key, hash|
+            hash[key] = entry[key] if entry.key?(key)
+          end
+        elsif entry.is_a?(Hash)
+          entry.stringify_keys.slice(*SPEAKER_ALLOWED_KEYS)
         else
           entry
         end

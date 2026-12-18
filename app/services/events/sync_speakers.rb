@@ -53,45 +53,81 @@ module Events
       end
 
       hash = item.with_indifferent_access
+      display_name = parse_display_name(hash)
       user_id = parse_optional_int(hash[:user_id], "user_id")
       raw_position = hash[:position]
-      position = if raw_position.nil? || (raw_position.is_a?(String) && raw_position.strip.empty?)
-                   index
-                 else
-                   parse_optional_int(raw_position, "position")
-                 end
-      status = normalize_status(hash[:status], user_id)
+      position = blank_scalar?(raw_position) ? index : parse_optional_int(raw_position, "position")
 
       {
-        display_name: hash[:display_name].presence || hash[:name],
+        display_name: display_name,
         user_id: user_id,
-        role: hash[:role],
+        role: parse_optional_string(hash[:role], "role"),
         position: position,
-        status: status,
-        match_confidence: hash[:match_confidence].presence,
-        source_speaker_key: hash[:source_speaker_key]
+        status: normalize_status(hash[:status], user_id),
+        match_confidence: parse_optional_decimal(hash[:match_confidence], "match_confidence"),
+        source_speaker_key: parse_optional_string(hash[:source_speaker_key], "source_speaker_key")
       }
     end
 
-    def normalize_status(raw_status, user_id)
-      return user_id.present? ? "suggested" : "unclaimed" if raw_status.blank?
+    def blank_scalar?(value)
+      value.nil? || (value.is_a?(String) && value.strip.empty?)
+    end
 
-      value = raw_status.to_s
-      return value if EventSpeaker.statuses.key?(value)
+    def parse_display_name(hash)
+      raw = hash.key?(:display_name) && !blank_scalar?(hash[:display_name]) ? hash[:display_name] : hash[:name]
+      return if blank_scalar?(raw)
+      return raw if raw.is_a?(String)
 
-      @event.errors.add(:base, "Invalid speaker status: #{value}")
+      @event.errors.add(:base, "Invalid speaker display_name: must be a string")
       nil
     end
 
-    def parse_optional_int(value, field)
-      return if value.nil? || (value.is_a?(String) && value.strip.empty?)
+    def parse_optional_string(value, field)
+      return if blank_scalar?(value)
+      return value if value.is_a?(String)
 
-      if value.is_a?(TrueClass) || value.is_a?(FalseClass)
+      @event.errors.add(:base, "Invalid speaker #{field}: must be a string")
+      nil
+    end
+
+    def normalize_status(raw_status, user_id)
+      return user_id.present? ? "suggested" : "unclaimed" if blank_scalar?(raw_status)
+
+      unless raw_status.is_a?(String) && EventSpeaker.statuses.key?(raw_status)
+        @event.errors.add(:base, "Invalid speaker status: #{raw_status}")
+        return
+      end
+
+      raw_status
+    end
+
+    def parse_optional_int(value, field)
+      return if blank_scalar?(value)
+
+      unless value.is_a?(Integer) || value.is_a?(String)
         @event.errors.add(:base, "Invalid speaker #{field}: #{value}")
         return
       end
 
       Integer(value.to_s.strip, 10)
+    rescue ArgumentError
+      @event.errors.add(:base, "Invalid speaker #{field}: #{value}")
+      nil
+    end
+
+    def parse_optional_decimal(value, field)
+      return if blank_scalar?(value)
+
+      unless value.is_a?(Numeric) || value.is_a?(String)
+        @event.errors.add(:base, "Invalid speaker #{field}: #{value}")
+        return
+      end
+
+      decimal = BigDecimal(value.to_s.strip)
+      return decimal if decimal.finite?
+
+      @event.errors.add(:base, "Invalid speaker #{field}: #{value}")
+      nil
     rescue ArgumentError
       @event.errors.add(:base, "Invalid speaker #{field}: #{value}")
       nil
