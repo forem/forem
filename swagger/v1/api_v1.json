@@ -3880,7 +3880,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.\nEvent administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).",
+        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.\nEvent administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).\nThe event's `updated_at` is UTC with six fractional digits, matching the precision of challenge schedule versions.",
         "operationId": "getEventById",
         "parameters": [
           {

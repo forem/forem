@@ -33,6 +33,7 @@ This document is the source of truth for how Forem's Events system (`Event`, `Ev
    - [Signups & Client-Side Hydration](#signups--client-side-hydration)
    - [Automated Reminder Notifications (`Events::SendNotificationsWorker`)](#automated-reminder-notifications-eventssendnotificationsworker)
    - [Challenges, Auto-Follow Tags & Activity Tracking](#challenges-auto-follow-tags--activity-tracking)
+   - [Challenge Schedule Push](#challenge-schedule-push)
    - [Event-Tagged Articles (`allow_articles`)](#event-tagged-articles-allow_articles)
 7. [Best Practices & Operational Playbooks](#7-best-practices--operational-playbooks)
    - [Nest Livestreams Inside a Main Parent Event](#nest-livestreams-inside-a-main-parent-event)
@@ -355,6 +356,39 @@ For `type_of: :challenge` events:
 - **Auto-follow tags (`after_create_commit :auto_follow_challenge_tags`)**: When a member signs up, they automatically follow every tag listed in `event.data["auto_follow_tag_names"]` (comma-separated), or the event's first tag if not specified.
 - **Challenge entry matching (`Event.challenges_entered_by(tag_names, at:)`)**: Matches published challenges running at `at` whose every tag in `tags_array` is present on a post (`tags_array <@ ARRAY[...]::text[]`), supporting recurring series that reuse the same tags across different time windows.
 - **CDP activity events (`ActivityTrackable`)**: Challenge signups emit `challenge_signed_up` on create and `challenge_unregistered` on destroy with `challenge_id`, `challenge_slug`, and `challenge_title`.
+
+### Challenge Schedule Push
+
+Forem can send schedule snapshots for existing published challenges through the
+Customer.io CDP source. A committed start or end time edit, or publication of an
+existing draft challenge, triggers the push. Draft edits, unrelated edits,
+unpublishing, creating a challenge, and rolled-back writes do not send events.
+
+The Segment message is a `track` with `anonymousId: "dev:challenge:<id>"` and no
+`userId` or profile/identify call. The bare event is `challenge_schedule_updated`;
+`Trackable::EventName` prefixes it with `APP_NAME` (default:
+`forem_challenge_schedule_updated`). Its `properties` are:
+
+| Field | Value |
+| --- | --- |
+| `challenge_id` | Positive JSON integer, the Forem Event ID |
+| `start_time`, `end_time` | RFC3339 UTC strings |
+| `schedule_version` | Forem Event `updated_at` as an RFC3339 UTC string with six fractional digits; compare to `updated_at` in the Events API |
+
+Core should ignore duplicate or older versions. The sender uses the existing
+`customerio_cdp` entry in `TRACKABLE_ADAPTERS`, `CUSTOMERIO_CDP_WRITE_KEY`,
+optional `CUSTOMERIO_CDP_HOST`, and the admin `customerio_cdp_enabled` setting.
+Deploy and verify the Core receiver on both production fleets and deploy the
+Forem sender before enabling the `challenge_schedule_cdp_push` feature flag,
+which is off by default. Add the fully prefixed name to the outbound router's
+allowed-events list for the Core receiver; do not route this event to profile
+or campaign destinations.
+
+`Trackable::DispatchWorker` waits for CDP's HTTP response for schedule snapshots,
+retries failures, and reports exhausted retries. There is no transactional
+database-to-Sidekiq outbox. Enqueue failures are reported with the challenge ID
+for reconciliation; a process exit in the post-commit enqueue gap can still miss
+an event. CDP acceptance is not confirmation that Core applied the update.
 
 ### Event-Tagged Articles (`allow_articles`)
 
