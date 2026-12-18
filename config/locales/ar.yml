@@ -81,19 +81,35 @@ ar:
     dashboard_analytics_comments: التعليقات
     dashboard_analytics_reactions: التفاعلات
     dashboard_analytics_unique_reactors:
-      one: من %{count} مستخدم فريد
-      other: من %{count} من المستخدمين الفريدين
+      zero: 'من %{count} مستخدم فريد'
+      one: 'من %{count} مستخدم فريد'
+      two: 'من مستخدمَين فريدَين'
+      few: 'من %{count} مستخدمين فريدين'
+      many: 'من %{count} مستخدمًا فريدًا'
+      other: 'من %{count} من المستخدمين الفريدين'
     dashboard_analytics_bookmarks: الإشارات المرجعية
     dashboard_analytics_followers: متابعون جدد
     top_contributors_empty: لم يُعثر على متفاعلين في هذه الفترة.
     top_contributors_reactions:
+      zero: تفاعل
       one: تفاعل
+      two: تفاعلان
+      few: تفاعلات
+      many: تفاعلًا
       other: تفاعلات
     top_contributors_comments:
+      zero: تعليق
       one: تعليق
+      two: تعليقان
+      few: تعليقات
+      many: تعليقًا
       other: تعليقات
     top_contributors_gems:
+      zero: جوهرة
       one: جوهرة
+      two: جوهرتان
+      few: جواهر
+      many: جوهرةً
       other: جواهر
     top_contributors_weight_note: للجواهر والتعليقات وزن أكبر
     follower_engagement_ratio: '%{ratio}% من المتابعين تفاعلوا'
