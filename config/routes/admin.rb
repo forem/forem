@@ -41,7 +41,6 @@ namespace :admin do
     resources :campaigns, only: [:create]
     resources :communities, only: [:create]
     resources :general_settings, only: [:create]
-    resources :mandatory_settings, only: [:create]
     resources :rate_limits, only: [:create]
     resources :smtp_settings, only: [:create]
     resources :user_experiences, only: [:create]
@@ -153,11 +152,9 @@ namespace :admin do
         put :remove_users
       end
     end
-    resources :read_only_database, only: [:show] do
-      collection do
-        post :test_connection
-        post :reset_pool
-      end
+    resource :read_only_database, only: [:show], controller: "read_only_database" do
+      post :test_connection
+      post :reset_pool
     end
     resources :podcasts, only: %i[index edit update destroy] do
       member do

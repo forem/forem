@@ -216,5 +216,47 @@ RSpec.describe "UserOrganization" do
         delete organization_path(organization.id)
       end
     end
+
+    it "returns not_found when deleting a missing organization" do
+      expect { delete organization_path("nonexistent") }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+  end
+
+  context "when organization does not exist" do
+    it "rejects missing organization_id safely across org membership endpoints", :aggregate_failures do
+      missing_params = { user_id: other_user.id, organization_id: -1 }
+
+      expect { post "/users/leave_org/-1" }.to raise_error(ActiveRecord::RecordNotFound)
+      expect { post "/users/add_org_admin", params: missing_params }.to raise_error(Pundit::NotAuthorizedError)
+      expect { post "/users/remove_org_admin", params: missing_params }.to raise_error(Pundit::NotAuthorizedError)
+      expect { post "/users/remove_from_org", params: missing_params }.to raise_error(Pundit::NotAuthorizedError)
+    end
+  end
+
+  context "when not signed in" do
+    before { sign_out user }
+
+    it "requires authentication for user and organization mutation endpoints", :aggregate_failures do
+      post "/organizations", params: { organization: org_params }
+      expect(response).to redirect_to(new_magic_link_path)
+
+      delete organization_path(organization.id)
+      expect(response).to redirect_to(new_magic_link_path)
+
+      post "/users/leave_org/#{organization.id}"
+      expect(response).to redirect_to(new_magic_link_path)
+
+      post "/users/add_org_admin", params: membership_params
+      expect(response).to redirect_to(new_magic_link_path)
+
+      post "/users/remove_org_admin", params: membership_params
+      expect(response).to redirect_to(new_magic_link_path)
+
+      post "/users/remove_from_org", params: membership_params
+      expect(response).to redirect_to(new_magic_link_path)
+
+      post "/users/remove_org_admin", params: membership_params, as: :json
+      expect(response).to have_http_status(:unauthorized)
+    end
   end
 end

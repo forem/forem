@@ -1,5 +1,6 @@
 class UsersController < ApplicationController
   before_action :set_no_cache_header
+  before_action :authenticate_user!, only: %i[leave_org add_org_admin remove_org_admin remove_from_org]
   before_action :check_suspended, only: %i[update update_password cancel_email_change]
   before_action :set_user,
                 only: %i[update update_password request_destroy full_delete remove_identity]
@@ -188,6 +189,7 @@ class UsersController < ApplicationController
 
   def leave_org
     org = Organization.find_by(id: params[:organization_id])
+    not_found unless org
     authorize org
     OrganizationMembership.find_by(organization_id: org.id, user_id: current_user.id)&.destroy
     flash[:settings_notice] = I18n.t("users_controller.left_org")
@@ -195,11 +197,13 @@ class UsersController < ApplicationController
   end
 
   def add_org_admin
-    adminable = User.find(params[:user_id])
     org = Organization.find_by(id: params[:organization_id])
-    membership = OrganizationMembership.active.find_by(user_id: adminable.id, organization_id: org&.id)
+    not_authorized unless org && current_user&.org_admin?(org)
 
-    not_authorized unless current_user.org_admin?(org) && membership
+    adminable = User.find(params[:user_id])
+    membership = OrganizationMembership.active.find_by(user_id: adminable.id, organization_id: org.id)
+
+    not_authorized unless membership
 
     membership.update(type_of_user: "admin")
     flash[:settings_notice] = I18n.t("users_controller.added_admin", name: adminable.name)
@@ -207,10 +211,11 @@ class UsersController < ApplicationController
   end
 
   def remove_org_admin
-    unadminable = User.find(params[:user_id])
     org = Organization.find_by(id: params[:organization_id])
+    not_authorized unless org && current_user&.org_admin?(org)
 
-    not_authorized unless current_user.org_admin?(org) && unadminable.org_admin?(org)
+    unadminable = User.find(params[:user_id])
+    not_authorized unless unadminable.org_admin?(org)
 
     OrganizationMembership.find_by(user_id: unadminable.id, organization_id: org.id).update(type_of_user: "member")
     flash[:settings_notice] = I18n.t("users_controller.removed_admin", name: unadminable.name)
@@ -218,11 +223,13 @@ class UsersController < ApplicationController
   end
 
   def remove_from_org
-    removable = User.find(params[:user_id])
     org = Organization.find_by(id: params[:organization_id])
+    not_authorized unless org && current_user&.org_admin?(org)
+
+    removable = User.find(params[:user_id])
     removable_org_membership = OrganizationMembership.find_by(user_id: removable.id, organization_id: org.id)
 
-    not_authorized unless current_user.org_admin?(org) && removable_org_membership
+    not_authorized unless removable_org_membership
 
     # destroy (not delete) so a withdrawn invitation's notification is cleaned up too
     removable_org_membership.destroy
@@ -300,7 +307,7 @@ class UsersController < ApplicationController
     if request.put?
       authorize(:user_moderation, :mark_spam?)
     else
-      authorize @current_user
+      authorize(current_user || User)
     end
 
     @target_user = User.find_by(id: params[:id])
