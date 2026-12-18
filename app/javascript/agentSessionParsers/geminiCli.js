@@ -133,14 +133,32 @@ function isOrphanOutput(block) {
   return block.type === 'tool_call' && block.input == null && block.output != null;
 }
 
+// Per-parse index of assistant tool_call blocks still waiting for output,
+// grouped by tool name. Avoids rescanning every message for each orphan.
+const pendingCalls = new WeakMap();
+
 function attachOrphanOutput(messages, orphan) {
-  for (const m of messages) {
-    if (m.role !== 'assistant') continue;
-    for (const b of m.content || []) {
-      if (b.type === 'tool_call' && b.output == null && b.name === orphan.name) {
-        b.output = orphan.output;
-        return true;
-      }
+  let state = pendingCalls.get(messages);
+  if (!state) {
+    state = { scanned: 0, byName: new Map() };
+    pendingCalls.set(messages, state);
+  }
+  for (; state.scanned < messages.length; state.scanned += 1) {
+    const message = messages[state.scanned];
+    if (message.role !== 'assistant') continue;
+    for (const block of message.content || []) {
+      if (block.type !== 'tool_call' || block.output != null) continue;
+      const queue = state.byName.get(block.name) || [];
+      queue.push(block);
+      state.byName.set(block.name, queue);
+    }
+  }
+  const queue = state.byName.get(orphan.name);
+  while (queue?.length) {
+    const block = queue.shift();
+    if (block.output == null) {
+      block.output = orphan.output;
+      return true;
     }
   }
   return false;
