@@ -355,14 +355,44 @@ class StoriesController < ApplicationController
     render template: "podcast_episodes/index"
   end
 
+  def authorize_oss_preview
+    unset_cache_control_headers
+    response.headers.delete("Surrogate-Key")
+    response.headers.delete("Surrogate-Control")
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    preview_allowed = params[:preview_token].present? &&
+      FeatureFlag.enabled?(:oss_claim_preview_bar) &&
+      Organizations::PreviewTokenVerifier.allowed_org?(@organization.slug)
+    return head :not_found unless preview_allowed
+    return head :not_found if params[:page_suffix].present? || params[:mode] == "all-posts" || agent_page_request?
+
+    @oss_preview_claims = Organizations::PreviewTokenVerifier.verify(
+      params[:preview_token],
+      secret: ENV.fetch("OSS_PREVIEW_TOKEN_SECRET", nil),
+      expected_org_slug: @organization.slug,
+    )
+    @oss_preview_token = params[:preview_token]
+  rescue Organizations::PreviewTokenVerifier::WrongOrganization
+    head :forbidden
+  rescue Organizations::PreviewTokenVerifier::InvalidToken
+    head :unauthorized
+  end
+
   def handle_organization_index
     @user = @organization
-    set_surrogate_key_header @organization.record_key
+    pinned = ENV.fetch("OSS_PREVIEW_ORG_SLUGS", "").split(",").map(&:strip).include?(@organization.slug)
+    if pinned || params.key?(:preview_token)
+      authorize_oss_preview
+    else
+      set_surrogate_key_header @organization.record_key
 
-    redirect_if_organization_view_param
-    return if performed?
+      redirect_if_organization_view_param
+      return if performed?
 
-    redirect_organization_to_custom_domain_if_needed
+      redirect_organization_to_custom_domain_if_needed
+    end
     return if performed?
 
     main_page = @organization.main_page
@@ -377,7 +407,11 @@ class StoriesController < ApplicationController
       @org_page = main_page
     end
     is_readme = @org_page.present?
-    set_surrogate_key_header @organization.record_key, ("show-page-#{@org_page.slug}" if is_readme)
+    if @oss_preview_claims
+      return head :not_found unless is_readme
+    else
+      set_surrogate_key_header @organization.record_key, ("show-page-#{@org_page.slug}" if is_readme)
+    end
     @pinned_stories = if is_readme
                         Article.none
                       else
@@ -431,7 +465,7 @@ class StoriesController < ApplicationController
       end)
     end
 
-    redirect_if_inactive_in_subforem_for_organization
+    redirect_if_inactive_in_subforem_for_organization unless @oss_preview_claims
     return if performed?
 
     set_organization_json_ld unless internal_navigation? || user_signed_in?
