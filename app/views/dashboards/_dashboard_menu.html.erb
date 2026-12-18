@@ -11,6 +11,7 @@
       </a>
     <% end %>
     <a href="<%= article.path %>/stats" class="crayons-link crayons-link--block"><%= t("views.dashboard.article.stats") %></a>
+    <a href="<%= markdown_article_path(article) %>" data-no-instant download class="crayons-link crayons-link--block"><%= t("views.dashboard.article.download_markdown") %></a>
     <%= form_with url: article_path(article), method: :patch, local: true, class: "js-archive-toggle" do %>
       <input type="hidden" name="article[archived]" value="<%= !article.archived %>" />
       <input type="hidden" name="article[from_dashboard]" value="1" />

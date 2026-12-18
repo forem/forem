@@ -192,6 +192,7 @@ en:
           title: 'More options for post: %{title}'
           icon: More...
         stats: Stats
+        download_markdown: Download Markdown
         archive: Archive post
         unarchive: Unarchive post
         author: Author

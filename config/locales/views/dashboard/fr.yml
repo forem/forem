@@ -192,6 +192,7 @@ fr:
           title: 'Plus d’options pour « %{title} »'
           icon: Plus…
         stats: Statistiques
+        download_markdown: Télécharger en Markdown
         archive: Archiver la publication
         unarchive: Désarchiver la publication
         author: Auteur

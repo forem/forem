@@ -270,6 +270,7 @@ pt:
           title: 'Mais opções para o post: %{title}'
           icon: Mais...
         stats: Estatísticas
+        download_markdown: Baixar Markdown
         archive: Arquivar post
         unarchive: Desarquivar post
         author: Autor
