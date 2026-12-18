@@ -31,7 +31,7 @@ export function parse(rawContent) {
         const output = extractResultContent(data.result);
         const formatted = truncateOutput(output);
         const toolId = data.toolCallId;
-        if (formatted) {
+        if (formatted != null) {
           attachOutputToToolCall(messages, formatted, b => b.tool_call_id === toolId);
         }
         break;
@@ -79,7 +79,7 @@ function emitAssistantMessage(record, messages, sessionModel) {
 
 function extractResultContent(result) {
   if (result && typeof result === 'object' && !Array.isArray(result)) {
-    return result.detailedContent || result.content || JSON.stringify(result);
+    return result.detailedContent ?? result.content ?? JSON.stringify(result);
   }
   if (typeof result === 'string') return result;
   return result != null ? JSON.stringify(result) : null;
