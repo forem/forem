@@ -110,6 +110,11 @@ RSpec.describe "Api::V1::Events" do
 
       get "/api/events", params: { per_page: 60 }, headers: { "Accept" => v1_accept }
       expect(response.parsed_body.size).to eq(56)
+
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return("10")
+      get "/api/events", headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.size).to eq(10)
     end
 
     it "returns body_markdown and admin counts to admins, omitting signups_count without view_signups",
