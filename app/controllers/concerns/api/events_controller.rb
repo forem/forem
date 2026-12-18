@@ -55,10 +55,13 @@ module Api
     def create
       authorize Event
       parent_ids, child_entries = extract_hierarchy_params
+      speaker_entries = extract_speaker_params
       @event = Event.new(event_params.except(:user_id))
       @event.user_id = @user.id if @event.user_id.blank?
 
-      saved, missing = save_new_event_with_memberships(parent_ids: parent_ids, child_entries: child_entries)
+      saved, missing = save_new_event_with_memberships(
+        parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries,
+      )
       return render_missing_sub_permissions(missing) if missing.any?
 
       if saved
@@ -72,8 +75,11 @@ module Api
     def update
       authorize @event
       parent_ids, child_entries = extract_hierarchy_params
+      speaker_entries = extract_speaker_params
 
-      saved, missing = update_event_with_memberships(parent_ids: parent_ids, child_entries: child_entries)
+      saved, missing = update_event_with_memberships(
+        parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries,
+      )
       return render_missing_sub_permissions(missing) if missing.any?
 
       if saved
@@ -295,31 +301,54 @@ module Api
       [parent_ids, child_entries]
     end
 
-    def save_new_event_with_memberships(parent_ids:, child_entries:)
-      save_event_record_with_memberships(@event, parent_ids: parent_ids, child_entries: child_entries)
+    def extract_speaker_params
+      event_hash = params[:event]
+      return unless event_hash.is_a?(ActionController::Parameters) && event_hash.key?(:speakers)
+
+      raw = event_hash[:speakers]
+      return raw unless raw.is_a?(Array)
+
+      raw.map do |entry|
+        if entry.is_a?(ActionController::Parameters)
+          entry.permit(
+            :display_name, :name, :user_id, :role, :position, :status, :match_confidence, :source_speaker_key
+          ).to_h
+        else
+          entry
+        end
+      end
     end
 
-    def save_event_record_with_memberships(record, parent_ids:, child_entries:)
+    def save_new_event_with_memberships(parent_ids:, child_entries:, speaker_entries: nil)
+      save_event_record_with_memberships(
+        @event, parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries
+      )
+    end
+
+    def save_event_record_with_memberships(record, parent_ids:, child_entries:, speaker_entries: nil)
       success = false
       missing = []
       Event.transaction do
         hierarchy_context = EventPolicy.hierarchy_context_for(
           record, parent_ids: parent_ids, child_entries: child_entries
         )
-        missing = event_policy(record).missing_sub_permissions(:save, **hierarchy_context)
+        missing = event_policy(record).missing_sub_permissions(
+          :save, **hierarchy_context, speakers_changed: !speaker_entries.nil?
+        )
         raise ActiveRecord::Rollback if missing.any?
         raise ActiveRecord::Rollback unless record.save
 
         unless Events::SyncMemberships.sync_both(record, parent_ids: parent_ids, child_entries: child_entries)
           raise ActiveRecord::Rollback
         end
+        raise ActiveRecord::Rollback unless Events::SyncSpeakers.call(record, speaker_entries)
 
         success = true
       end
       [success, missing]
     end
 
-    def update_event_with_memberships(parent_ids:, child_entries:)
+    def update_event_with_memberships(parent_ids:, child_entries:, speaker_entries: nil)
       success = false
       missing = []
       @event.with_lock do
@@ -328,13 +357,16 @@ module Api
         hierarchy_context = EventPolicy.hierarchy_context_for(
           @event, parent_ids: parent_ids, child_entries: child_entries
         )
-        missing = event_policy(@event).missing_sub_permissions(:save, **hierarchy_context)
+        missing = event_policy(@event).missing_sub_permissions(
+          :save, **hierarchy_context, speakers_changed: !speaker_entries.nil?
+        )
         raise ActiveRecord::Rollback if missing.any?
         raise ActiveRecord::Rollback unless @event.save
 
         unless Events::SyncMemberships.sync_both(@event, parent_ids: parent_ids, child_entries: child_entries)
           raise ActiveRecord::Rollback
         end
+        raise ActiveRecord::Rollback unless Events::SyncSpeakers.call(@event, speaker_entries)
 
         success = true
       end

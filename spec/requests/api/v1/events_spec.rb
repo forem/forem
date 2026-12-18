@@ -347,4 +347,88 @@ RSpec.describe "Api::V1::Events" do
       expect(plain_draft.reload).to have_attributes(delegate_to_page: true, page_id: page.id)
     end
   end
+
+  describe "event speakers API sync and serialization" do
+    let(:speaker_user) { create(:user, name: "Aaron Patterson", username: "tenderlove") }
+    let(:spam_user) { create(:user, :spam) }
+
+    it "creates, serializes, updates, and clears normalized speakers with admin/public field scoping",
+       :aggregate_failures do
+      payload = {
+        event: {
+          title: "RailsConf Keynote",
+          event_name_slug: "railsconf-keynote",
+          event_variation_slug: "2026",
+          start_time: 1.day.from_now.iso8601,
+          end_time: 2.days.from_now.iso8601,
+          type_of: "conference",
+          published: true,
+          speakers: [
+            {
+              display_name: "Aaron Patterson",
+              user_id: speaker_user.id,
+              role: "Keynote",
+              match_confidence: 0.985,
+              source_speaker_key: "talks:speaker:1"
+            },
+            { display_name: "Guest Speaker", user_id: spam_user.id },
+            { name: "Unlinked Speaker" },
+          ]
+        }
+      }
+
+      post "/api/events", params: payload.to_json, headers: admin_headers
+      expect(response).to have_http_status(:created)
+      event_id = response.parsed_body["id"]
+      admin_speakers = response.parsed_body["speakers"]
+      expect(admin_speakers.map { |s| [s["display_name"], s["status"], s["position"]] }).to eq(
+        [
+          ["Aaron Patterson", "suggested", 0],
+          ["Guest Speaker", "suggested", 1],
+          ["Unlinked Speaker", "unclaimed", 2],
+        ],
+      )
+      expect(admin_speakers.first["match_confidence"]).to eq(0.985)
+      expect(admin_speakers.first["source_speaker_key"]).to eq("talks:speaker:1")
+
+      # Public show includes active user profile, hides spam user and internal match metadata
+      get "/api/events/#{event_id}", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
+      expect(response).to have_http_status(:ok)
+      public_speakers = response.parsed_body["speakers"]
+      expect(public_speakers.first["user"]).to include("id" => speaker_user.id, "username" => "tenderlove")
+      expect(public_speakers.first).not_to have_key("match_confidence")
+      expect(public_speakers.first).not_to have_key("source_speaker_key")
+      expect(public_speakers[1]["user"]).to be_nil
+      expect(public_speakers[1]["user_id"]).to be_nil
+
+      # Omitting speakers leaves existing speakers intact
+      patch "/api/events/#{event_id}", params: { event: { title: "Updated Keynote" } }.to_json, headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(Event.find(event_id).event_speakers.count).to eq(3)
+
+      # Passing empty array clears speakers
+      patch "/api/events/#{event_id}", params: { event: { speakers: [] } }.to_json, headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(Event.find(event_id).event_speakers.count).to eq(0)
+    end
+
+    it "rolls back on invalid speaker payloads and requires publish clause on published events",
+       :aggregate_failures do
+      live_event = create(:event, title: "Live Talk", published: true)
+      restricted_headers = api_headers_for(restricted_event_admin)
+
+      patch "/api/events/#{live_event.id}",
+            params: { event: { published: false, speakers: [{ display_name: "Sneak" }] } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(live_event.reload.published).to be(true)
+      expect(live_event.event_speakers.count).to eq(0)
+
+      bad_payload = { event: { title: "Should Rollback", speakers: [{ display_name: "Missing", user_id: 999_999 }] } }
+      patch "/api/events/#{live_event.id}", params: bad_payload.to_json, headers: admin_headers
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(live_event.reload.title).to eq("Live Talk")
+      expect(live_event.event_speakers.count).to eq(0)
+    end
+  end
 end
