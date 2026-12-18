@@ -3,18 +3,15 @@
 <%= content_for :page_meta do %>
   <%= render_native_user_meta(@user, has_stories: @stories.any?, noindex: noindex) %>
 <% end %>
-<% header_html = capture do
-     cache "user-profile-header-area-#{@user.id}-#{@user.profile.cache_key_with_version}-#{@user.cache_key_with_version}-#{user_signed_in?}-#{@user.badge_achievements_count}", expires_in: 10.days do
-       concat render_native_user_profile_header(@user, @profile, grouped_badges: @grouped_badges)
-     end
-   end %>
-<% sidebar_additional_html, sidebar_profile_details_html, sidebar_stats_html = render_native_user_sidebar_fragments(
-     @user,
-     profile: @profile,
-     grouped_badges: @grouped_badges,
-     repositories: @github_repositories,
-     comments_count: @user_profile_comments_count,
-   ) %>
+<% header_html, sidebar_additional_html, sidebar_profile_details_html, sidebar_stats_html =
+     render_native_user_sidebar_fragments(
+       @user,
+       profile: @profile,
+       grouped_badges: @grouped_badges,
+       repositories: @github_repositories,
+       comments_count: @user_profile_comments_count,
+       include_header: true,
+     ) %>
 <% main_feed_html = if params[:view] == "comments"
                       user_signed_in? ? render("users/comments_section") : render("users/comments_locked_cta")
                     elsif @stories.any? || @comments.present? || @pinned_stories.any? || (!user_signed_in? && @user.comments_count.positive?)
