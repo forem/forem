@@ -3,6 +3,7 @@ import { useState, useRef, useLayoutEffect } from 'preact/hooks';
 import { populateTemplates } from '../../responseTemplates/responseTemplates';
 import { createRootFragment } from '../../shared/preact/preact-root-fragment';
 import { handleImagePasted } from '../../article-form/components/pasteImageHelpers';
+import { enableLinkPasteOverSelection } from '../../article-form/components/pasteURLHelpers';
 import {
   handleImageUploading,
   handleImageUploadSuccess,
@@ -173,6 +174,14 @@ export const CommentTextArea = ({ vanillaTextArea }) => {
       setElement(textAreaRef.current);
     }
   }, [setPasteElement, setElement]);
+
+  // Paste a URL over selected text to turn it into a Markdown link.
+  useLayoutEffect(() => {
+    const { current: textArea } = textAreaRef;
+    if (!textArea) return undefined;
+
+    return enableLinkPasteOverSelection(textArea);
+  }, []);
 
   return (
     <div className="w-100 relative drop-area">

@@ -1,4 +1,8 @@
-import { handleURLPasted } from '../pasteURLHelpers';
+import {
+  enableLinkPasteOverSelection,
+  getMarkdownLinkForSelection,
+  handleURLPasted,
+} from '../pasteURLHelpers';
 
 describe('pasteURLHelpers', () => {
   let textAreaRef;
@@ -178,5 +182,112 @@ describe('pasteURLHelpers', () => {
     expect(textAreaRef.current.value).toBe(
       `Some existing text\nExtra text {% embed ${url} %}`,
     );
+  });
+});
+
+describe('getMarkdownLinkForSelection', () => {
+  const url = 'https://example.com';
+  const linkFor = (value, selected) => {
+    const selectionStart = value.indexOf(selected);
+    const selectionEnd = selectionStart + selected.length;
+    return getMarkdownLinkForSelection(
+      { value, selectionStart, selectionEnd },
+      url,
+    );
+  };
+
+  it.each([
+    ['a phrase', 'Read the docs', 'the docs', `[the docs](${url})`],
+    ['a padded word', 'Read docs now', ' docs ', ` [docs](${url}) `],
+    ['after code', '```\n```\n`y` {% z %} docs', 'docs', `[docs](${url})`],
+  ])('links %s', (_label, value, selected, expected) => {
+    expect(linkFor(value, selected)).toBe(expected);
+  });
+
+  it.each([
+    ['empty', 'Read the docs', ''],
+    ['whitespace only', 'Read  the docs', '  '],
+    ['spanning lines', 'Read the\ndocs', 'the\ndocs'],
+    ['already a URL', 'See https://a.dev now', 'https://a.dev'],
+    ['already a link', 'See [a](b) now', '[a](b)'],
+    ['inside a code fence', '```bash\ncurl ENDPOINT\n```', 'ENDPOINT'],
+    ['inside a tilde fence', '~~~\ncurl ENDPOINT\n~~~', 'ENDPOINT'],
+    ['inside inline code', 'Run `curl ENDPOINT` now', 'ENDPOINT'],
+    ['inside a liquid tag', '{% embed PLACEHOLDER %}', 'PLACEHOLDER'],
+  ])('returns null when the selection is %s', (_label, value, selected) => {
+    expect(linkFor(value, selected)).toBeNull();
+  });
+});
+
+describe('enableLinkPasteOverSelection', () => {
+  const url = 'https://example.com';
+  let textarea;
+  let disable;
+
+  const paste = (text, types = ['text/plain']) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    event.clipboardData = { types, getData: () => text };
+    textarea.dispatchEvent(event);
+    return event;
+  };
+
+  beforeEach(() => {
+    textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+    textarea.value = 'Read the docs today';
+    textarea.setSelectionRange(5, 13);
+    disable = enableLinkPasteOverSelection(textarea);
+  });
+
+  afterEach(() => {
+    disable();
+    textarea.remove();
+    delete document.execCommand;
+  });
+
+  it('turns the selection into a Markdown link and syncs form state', () => {
+    const onInput = jest.fn();
+    textarea.addEventListener('input', onInput);
+
+    expect(paste(url).defaultPrevented).toBe(true);
+    expect(textarea.value).toBe(`Read [the docs](${url}) today`);
+    expect(textarea.selectionStart).toBe(`Read [the docs](${url})`.length);
+    expect(onInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('inserts through execCommand when available so the paste can be undone', () => {
+    document.execCommand = jest.fn(() => true);
+    paste(` ${url}\n`);
+
+    const link = `[the docs](${url})`;
+    expect(document.execCommand).toHaveBeenCalledWith(
+      'insertText',
+      false,
+      link,
+    );
+    // The browser applies the edit itself, so the value is not set manually.
+    expect(textarea.value).toBe('Read the docs today');
+  });
+
+  it('pastes the bare URL once after Ctrl/Cmd + Shift + V', () => {
+    const keys = { key: 'V', shiftKey: true, metaKey: true };
+    textarea.dispatchEvent(new KeyboardEvent('keydown', keys));
+
+    expect(paste(url).defaultPrevented).toBe(false);
+    expect(paste(url).defaultPrevented).toBe(true);
+  });
+
+  it('leaves non-URL text, file pastes and empty selections alone', () => {
+    expect(paste('just some text').defaultPrevented).toBe(false);
+    expect(paste(url, ['Files', 'text/plain']).defaultPrevented).toBe(false);
+
+    textarea.setSelectionRange(5, 5);
+    expect(paste(url).defaultPrevented).toBe(false);
+    expect(textarea.value).toBe('Read the docs today');
+  });
+
+  it('stops linking once disabled', () => {
+    disable();
+    expect(paste(url).defaultPrevented).toBe(false);
   });
 });
