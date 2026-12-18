@@ -1,0 +1,42 @@
+const SPONSORED_TYPES = ['external', 'partner'];
+
+export function isSponsoredBillboard(ad) {
+  return SPONSORED_TYPES.includes(ad.dataset.typeOf);
+}
+
+let sidebarObserver;
+
+export function prioritizeSidebarSponsors() {
+  sidebarObserver?.disconnect();
+  sidebarObserver = null;
+  const primary = document.getElementById('article-show-primary-sticky-nav');
+  const sidebar = primary?.parentElement;
+  const group = sidebar?.querySelector(':scope > .js-bb-shuffle-group');
+  const related = sidebar?.querySelector('.sidebar-bb--related');
+  if (!group || !related || !window.ResizeObserver) return;
+
+  const slots = [...group.children].filter((slot) => slot !== related);
+  sidebarObserver = new ResizeObserver(() => {
+    if (!related.isConnected) return;
+
+    const hasSponsor = slots.some((slot) => {
+      const ad = slot.querySelector('[data-display-unit]');
+      return ad && isSponsoredBillboard(ad) && ad.offsetHeight > 0;
+    });
+    const afterAds =
+      hasSponsor && related.querySelector('[data-related-organization]');
+    const parent = afterAds ? group : primary;
+    if (related.parentElement === parent) return;
+
+    const before = afterAds
+      ? null
+      : primary.firstElementChild.nextElementSibling;
+    if (parent.moveBefore) {
+      parent.moveBefore(related, before);
+    } else {
+      parent.insertBefore(related, before);
+    }
+  });
+  slots.forEach((slot) => sidebarObserver.observe(slot));
+  sidebarObserver.observe(related);
+}

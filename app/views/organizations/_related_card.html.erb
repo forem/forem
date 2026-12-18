@@ -4,7 +4,7 @@
 <% category = card.category %>
 <% cta = card.cta %>
 <% latest_articles = card.latest_articles %>
-<div class="rel-card">
+<div class="rel-card" data-related-organization>
   <% if featured && organization.bg_color_hex&.match?(Organization::COLOR_HEX_REGEXP) %>
     <div class="rel-card__band" style="background: <%= organization.bg_color_hex %>;"></div>
   <% end %>

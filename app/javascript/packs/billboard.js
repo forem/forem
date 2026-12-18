@@ -12,6 +12,7 @@ import {
   cleanupDisconnectedBillboardSandboxes,
 } from '../utilities/billboardShadowDom';
 import { cleanupDisconnectedStreamEmbedObservers } from '../utilities/syncStreamEmbedDomains';
+import { prioritizeSidebarSponsors } from '../utilities/billboardSponsors';
 
 // Primary and secondary placements share a group (e.g. post_sidebar and
 // post_sidebar_secondary). Randomize their order so neither is always on top.
@@ -29,6 +30,7 @@ export function shuffleBillboardGroups() {
 
 export async function getBillboard() {
   shuffleBillboardGroups();
+  prioritizeSidebarSponsors();
   const placeholderElements = document.querySelectorAll(
     '.js-bb-c, .js-billboard-container, .new-bb-container, .sidebar-bb, .below-post-bb, .feed-bb-c'
   );
@@ -294,4 +296,3 @@ if (window.InstantClick && !window._billboardChangeRegistered) {
   });
   window._billboardChangeRegistered = true;
 }
-
