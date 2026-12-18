@@ -137,6 +137,42 @@ describe('sensitiveDataScrubber', () => {
       const result = scrub(data);
       expect(result.scrubbed_data.messages[0].content[0].input).toContain('[REDACTED]');
     });
+
+    it('scrubs secrets from metadata', () => {
+      const data = {
+        messages: [],
+        metadata: {
+          working_directory: '/Users/jane/code/proj',
+          git_branch: 'main',
+          total_messages: 3,
+        },
+      };
+      const result = scrub(data);
+      expect(result.scrubbed_data.metadata.working_directory).not.toContain('/Users/jane');
+      expect(result.scrubbed_data.metadata.working_directory).toContain('[REDACTED]');
+      expect(result.scrubbed_data.metadata.git_branch).toBe('main');
+      expect(result.scrubbed_data.metadata.total_messages).toBe(3);
+    });
+
+    it('counts redactions found in metadata', () => {
+      const data = {
+        messages: [],
+        metadata: { working_directory: '/home/jane/proj' },
+      };
+      const result = scrub(data);
+      expect(result.redactions).toContainEqual(
+        expect.objectContaining({ pattern_name: 'Home Directory', match_count: 1 }),
+      );
+    });
+
+    it('does not modify the original metadata', () => {
+      const data = {
+        messages: [],
+        metadata: { working_directory: '/Users/jane/code/proj' },
+      };
+      scrub(data);
+      expect(data.metadata.working_directory).toBe('/Users/jane/code/proj');
+    });
   });
 
   describe('scrubText', () => {
