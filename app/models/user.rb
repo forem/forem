@@ -1173,18 +1173,27 @@ class User < ApplicationRecord
   # identity asks once: the claim is persisted on it, and a new link asks again.
   # A failure never stops the email, and releases the claim so the next send asks again.
   def request_customerio_profile
-    return if trackable_events_skipped? || spam_or_suspended?
+    return if trackable_events_skipped? || spam_or_suspended? || Trackable::Registry.active_names.empty?
 
-    mlh_identity = identities.where(provider: "mlh")
-    return if mlh_identity.where(customerio_profile_requested_at: nil)
+    identity_id, uid, linked_at = identities.where(provider: "mlh", customerio_profile_requested_at: nil)
+      .pick(:id, :uid, :updated_at)
+    return unless identity_id
+    return if identities.where(id: identity_id, uid: uid, customerio_profile_requested_at: nil)
       .update_all(customerio_profile_requested_at: Time.current).zero?
-    # Asked within the last 30 days under the old cache throttle; remove after 2027-01-18.
-    return if Rails.cache.exist?("customerio_profile_request:#{id}")
 
     claimed = true
+    # Asked under the old cache throttle, about this same link; remove after 2027-01-18.
+    return if linked_at < 30.days.ago && Rails.cache.exist?("customerio_profile_request:#{id}")
+
     track!("user_customerio_profile_requested")
   rescue StandardError => e
-    mlh_identity.update_all(customerio_profile_requested_at: nil) if claimed
+    Rails.error.report(e)
+    release_customerio_profile_claim(identity_id, uid) if claimed
+  end
+
+  def release_customerio_profile_claim(identity_id, uid)
+    identities.where(id: identity_id, uid: uid).update_all(customerio_profile_requested_at: nil)
+  rescue StandardError => e
     Rails.error.report(e)
   end
 
@@ -1300,7 +1309,8 @@ class User < ApplicationRecord
   end
   private :enqueue_trackable_event_created, :enqueue_trackable_event_updated, :trackable_events_skipped?,
           :enqueue_trackable_event_destroyed, :moderation_role_event, :track_engagement, :track_engagement!,
-          :engagement_emission_due?, :core_trust_role_change?, :track_core_trust_roles_change
+          :engagement_emission_due?, :core_trust_role_change?, :track_core_trust_roles_change,
+          :release_customerio_profile_claim
 
   # rubocop:disable Style/OptionHash
   def send_reset_password_instructions(opts = {})
