@@ -218,6 +218,7 @@ Rails.application.routes.draw do
 
     resources :messages, only: [:create]
     resources :articles, only: %i[update create destroy] do
+      get :markdown, to: "articles/markdown_exports#show", on: :member
       patch "/admin_unpublish", to: "articles#admin_unpublish"
       patch "/admin_mark_as_spam", to: "articles#admin_mark_as_spam"
       patch "/admin_unmark_as_spam", to: "articles#admin_unmark_as_spam"
