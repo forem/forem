@@ -3689,7 +3689,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **status**: Filter by `published` or `draft` (`draft` requires Event admin access).\n- **q**: Case-insensitive search across title, `event_name_slug`, and `event_variation_slug`.\n- **organization_id**: Filter by host organization ID.\n- **elevated** / **priority_elevation**: Filter by homepage sidebar elevation flags.\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.\n- **page** / **per_page**: Optional pagination parameters.",
+        "description": "Retrieve a list of events on the platform.\n`start_time`, `end_time`, and `updated_at` are UTC with six fractional digits.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **status**: Filter by `published` or `draft` (`draft` requires Event admin access).\n- **q**: Case-insensitive search across title, `event_name_slug`, and `event_variation_slug`.\n- **organization_id**: Filter by host organization ID.\n- **elevated** / **priority_elevation**: Filter by homepage sidebar elevation flags.\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.\n- **page** / **per_page**: Optional pagination parameters.",
         "operationId": "getEvents",
         "parameters": [
           {
@@ -3880,7 +3880,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.\nEvent administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).",
+        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.\nEvent administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).\nThe event's `start_time`, `end_time`, and `updated_at` are UTC with six fractional digits, matching challenge schedule snapshots.",
         "operationId": "getEventById",
         "parameters": [
           {
