@@ -5,6 +5,13 @@ fr:
       meta:
         title: Calendrier
       heading: Calendrier
+      schedule:
+        label: Sélection d’événements
+        browse: Explorer
+        mine: Mon agenda
+        empty: Sélectionnez « %{interest} » sur la page d’un événement ou rejoignez un défi pour l’ajouter à votre agenda.
+        empty_type: Votre agenda ne contient aucun événement de ce type.
+        show_all: Voir tout mon agenda
       day_heading: "%A %-d %B"
       range:
         from: Du

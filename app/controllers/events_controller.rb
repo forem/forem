@@ -8,13 +8,20 @@ class EventsController < ApplicationController
 
   def index
     now = Time.current
-    @events = Event.published.includes(:page, :organization, :user)
+    @my_schedule = params[:filter] == "mine" && user_signed_in?
+    set_no_cache_header if @my_schedule
+
+    scope = @my_schedule ? current_user.signed_up_events : Event
+    @events = scope.published.includes(:page, :organization, :user)
       .where("end_time >= ?", now)
       .order(start_time: :asc)
 
-    if params[:type_of].present? && Event.type_ofs.key?(params[:type_of])
-      @active_type_of = params[:type_of]
-      @events = @events.where(type_of: @active_type_of).to_a
+    @active_type_of = params[:type_of].presence_in(Event.type_ofs.keys)
+    @events = @events.where(type_of: @active_type_of) if @active_type_of
+
+    if @my_schedule || @active_type_of
+      # A member can sign up for a session without joining its parent event.
+      @events = @events.to_a
       preload_parent_context(@events)
     else
       # Suppress sub-events only when a published parent is also still visible in this directory.

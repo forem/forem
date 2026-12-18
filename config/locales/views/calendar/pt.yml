@@ -5,6 +5,13 @@ pt:
       meta:
         title: Calendário
       heading: Calendário
+      schedule:
+        label: Seleção de eventos
+        browse: Explorar
+        mine: Minha agenda
+        empty: Selecione “%{interest}” em um evento ou participe de um desafio para adicioná-lo à sua agenda.
+        empty_type: Não há eventos desse tipo na sua agenda.
+        show_all: Ver minha agenda completa
       day_heading: "%A, %-d de %B"
       range:
         from: De
