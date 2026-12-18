@@ -75,6 +75,9 @@ class EventsController < ApplicationController
   end
 
   def render_native_event_view
+    @speakers = @event.event_speakers.ordered.with_previews
+    @speaker_roster = EventSpeaker.roster_for(@event) if @sub_event_schedule.any?
+
     if @event.challenge?
       load_event_tagged_articles
       hydrate_status_articles_across(@event_articles)

@@ -1,0 +1,15 @@
+<section class="crayons-card p-4 mb-2" aria-labelledby="conference-talks">
+  <h2 id="conference-talks" class="crayons-subtitle-2 mb-3"><%= t("views.events.speakers.conference_talks") %></h2>
+  <ul class="list-none grid gap-3">
+    <% talks.each do |talk| %>
+      <% conference = talk.parent_events.find { |parent| parent.published? && parent.conference? } %>
+      <li>
+        <%= link_to talk.title, talk.path, class: "crayons-link fw-medium" %>
+        <div class="fs-s color-base-70">
+          <% if conference %><%= conference.title %> · <% end %>
+          <%= l(talk.start_time.in_time_zone(talk.time_zone).to_date, format: :long) %>
+        </div>
+      </li>
+    <% end %>
+  </ul>
+</section>

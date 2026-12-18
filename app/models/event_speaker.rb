@@ -11,6 +11,7 @@ class EventSpeaker < ApplicationRecord
   enum :status, { unclaimed: 0, suggested: 1, claimed: 2 }
 
   scope :ordered, -> { order(:position, :id) }
+  scope :with_previews, -> { preload(user: %i[profile setting roles]) }
 
   before_validation :normalize_fields
 
@@ -28,6 +29,18 @@ class EventSpeaker < ApplicationRecord
             allow_nil: true
   validates :user_id, uniqueness: { scope: :event_id }, allow_nil: true
   validate :status_requires_user
+
+  def self.roster_for(event)
+    where(event_id: event.sub_events.published.select(:id)).where.not(user_id: nil)
+      .select(:user_id, "COUNT(*) AS talk_count")
+      .group(:user_id).order(talk_count: :desc, user_id: :asc)
+      .with_previews
+  end
+
+  def self.published_talks_for(user)
+    Event.published.where(id: where(user: user).select(:event_id))
+      .order(start_time: :desc, id: :desc).limit(10).preload(:parent_events)
+  end
 
   private
 
