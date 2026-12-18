@@ -221,6 +221,17 @@
           </fieldset>
           <%= link_to t("directory.title"), organization_directory_path %>
         </section>
+        <section id="section-related-tags" class="crayons-card crayons-card--content-rows">
+          <header>
+            <h2 class="mb-2"><%= t("views.organization_settings.related_tags.heading") %></h2>
+            <p class="color-base-70"><%= t("views.organization_settings.related_tags.description", max: Organization::PRO_RELATED_TAG_NAMES_MAX) %></p>
+          </header>
+          <div class="crayons-field">
+            <%= label_tag "organization_related_tag_names", t("views.organization_settings.related_tags.label"), class: "crayons-field__label" %>
+            <%= text_field_tag "organization[related_tag_names]", @organization.related_tag_names.join(", "), id: "organization_related_tag_names", autocomplete: "off", placeholder: "observability, tracing", class: "crayons-textfield" %>
+            <%= hidden_field_tag "organization[related_tag_names_shown]", @organization.related_tag_names_in_database.join(", "), id: nil %>
+          </div>
+        </section>
       <% end %>
 
       <%# ── Header CTA Button ── %>
@@ -633,54 +644,6 @@
   </div>
 </div>
 
-<script>
-  (function() {
-    function initializeEditorGuideSidecar() {
-      var guideSidecar = document.getElementById('editor-guide-sidecar');
-      var guideCloseBtn = document.getElementById('editor-guide-close-btn');
-
-      if (guideSidecar && guideCloseBtn && !guideCloseBtn.dataset.editorGuideInitialized) {
-        guideCloseBtn.dataset.editorGuideInitialized = 'true';
-        guideCloseBtn.addEventListener('click', function(e) {
-          e.preventDefault();
-          guideSidecar.classList.add('hidden');
-          guideSidecar.classList.remove('editor-sidecar--open');
-        });
-      }
-    }
-
-    if (!window.__editorGuideListenerAttached) {
-      window.__editorGuideListenerAttached = true;
-      document.addEventListener('toggle-editor-guide', function() {
-        var guideSidecar = document.getElementById('editor-guide-sidecar');
-        if (guideSidecar) {
-          guideSidecar.classList.toggle('hidden');
-          guideSidecar.classList.toggle('editor-sidecar--open');
-        }
-      });
-
-      document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape' && (!e.target || !e.target.closest || !e.target.closest('#overflow-menu'))) {
-          var guideSidecar = document.getElementById('editor-guide-sidecar');
-          if (guideSidecar && !guideSidecar.classList.contains('hidden')) {
-            guideSidecar.classList.add('hidden');
-            guideSidecar.classList.remove('editor-sidecar--open');
-          }
-        }
-      });
-    }
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', initializeEditorGuideSidecar);
-    } else {
-      initializeEditorGuideSidecar();
-    }
-
-    if (typeof InstantClick !== 'undefined' && !window.__editorGuideInstantClickAttached) {
-      window.__editorGuideInstantClickAttached = true;
-      InstantClick.on('change', initializeEditorGuideSidecar);
-    }
-  })();
-</script>
+<%= render "pages/editor_guide_script" %>
 
 <div id="snack-zone"></div>

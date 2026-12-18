@@ -26,6 +26,8 @@ RSpec.describe Authentication::Providers::Apple, type: :service do
       it "constructs the localized name using fields from Apple" do
         user_data = provider.new_user_data
         expect(user_data[:name]).to eq("Ada Lovelace")
+        expect(user_data[:username]).to eq("ada_lovelace")
+        expect(user_data[:apple_username]).to eq(provider.user_nickname)
       end
     end
 
@@ -75,6 +77,32 @@ RSpec.describe Authentication::Providers::Apple, type: :service do
         expected = ["user", Digest::SHA512.hexdigest("123456")].join("_")[0...15]
         expect(provider.user_nickname).to eq(expected)
       end
+    end
+  end
+
+  describe "#user_email" do
+    let(:first_name) { "Ada" }
+    let(:last_name) { "Lovelace" }
+
+    it "returns nil when info.email_verified is explicitly false" do
+      auth_payload.info[:email_verified] = false
+
+      expect(provider.user_email).to be_nil
+      expect(provider.new_user_data[:email]).to be_nil
+    end
+
+    it "returns nil when raw_info.id_info.email_verified is string false" do
+      auth_payload.extra.raw_info[:id_info] = { email_verified: "false" }
+
+      expect(provider.user_email).to be_nil
+      expect(provider.new_user_data[:email]).to be_nil
+    end
+
+    it "returns the email when email_verified is true or omitted" do
+      expect(provider.user_email).to eq(email)
+
+      auth_payload.info[:email_verified] = true
+      expect(provider.user_email).to eq(email)
     end
   end
 end

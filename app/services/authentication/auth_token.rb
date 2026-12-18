@@ -20,7 +20,7 @@ module Authentication
           user_id: user.id,
           exp: now_sec + AUTH_PASS_EXPIRY.to_i,
           iat: now_sec,
-          iat_ms: timestamp_ms(now_time),
+          iat_ms: issued_at_ms_for(user.id, now_time),
           jti: SecureRandom.uuid,
           purpose: AUTH_PASS_PURPOSE,
           salt: salt_fingerprint(user),
@@ -84,7 +84,7 @@ module Authentication
           user_id: user.id,
           exp: now_sec + MOBILE_API_EXPIRY.to_i,
           iat: now_sec,
-          iat_ms: timestamp_ms(now_time),
+          iat_ms: issued_at_ms_for(user.id, now_time),
           purpose: MOBILE_API_PURPOSE,
           salt: salt_fingerprint(user)
         }
@@ -119,11 +119,12 @@ module Authentication
       def revoke_for_user!(user_id)
         return if user_id.blank?
 
-        Rails.cache.write(
-          "#{REVOCATION_CACHE_KEY_PREFIX}:#{user_id}",
-          timestamp_ms(Time.current),
-          expires_in: MOBILE_API_EXPIRY,
-        )
+        key = "#{REVOCATION_CACHE_KEY_PREFIX}:#{user_id}"
+        existing = Rails.cache.read(key)
+        revoked_ms = timestamp_ms(Time.current)
+        revoked_ms = existing + 1 if existing.is_a?(Integer) && revoked_ms <= existing
+
+        Rails.cache.write(key, revoked_ms, expires_in: MOBILE_API_EXPIRY)
       end
 
       def revoked_at_for(user_id)
@@ -175,6 +176,14 @@ module Authentication
         else
           false
         end
+      end
+
+      def issued_at_ms_for(user_id, now_time)
+        now_ms = timestamp_ms(now_time)
+        revoked_at_ms = revoked_at_ms_for(user_id)
+        return now_ms unless revoked_at_ms.is_a?(Integer) && now_ms <= revoked_at_ms
+
+        revoked_at_ms + 1
       end
 
       def timestamp_ms(time)

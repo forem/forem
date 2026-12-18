@@ -10,11 +10,23 @@ pt:
       heading:
         default: Tags
         search_results: Resultados da pesquisa para %{q}
+      empty: Nenhuma tag disponível ainda.
       search:
         aria_labels:
           search_input: Termo de pesquisa de tag
           submit: Pesquisar tags
+        clear: Limpar pesquisa
+        no_results: 'Nenhuma tag corresponde a "%{q}".'
         placeholder: Pesquisar por tag
+        results_count:
+          one: 1 tag encontrada
+          other: "%{count} tags encontradas"
+        results_count_overflow: "Mais de %{count} tags encontradas"
+      sort:
+        alphabetical: A–Z
+        aria_label: Ordenar tags
+        popular: Mais posts
+        trending: Em alta
       edit:
         meta:
           title: Editar %{tag}

@@ -59,6 +59,11 @@
   <% hide_comments_modal_html = user_signed_in? ? render("comments/hide_comments_modal") : "" %>
   <% @actor = @article.organization || @article.user %>
   <% sticky_nav_articles_html = capture do
+       if Billboards::RelatedCardSelector.enabled? && !@article.billboard_location_hidden?(Billboard::RELATED_PLACEMENT)
+         concat tag.div(class: "sidebar-bb sidebar-bb--related",
+                        data: { async_url: related_card_path(@article.id),
+                                follow_button_container: true })
+       end
        cache("article-sticky-nav-articles-#{@article.id}-#{@actor.latest_article_updated_at}", expires_in: 48.hours) do
          concat render_native_sticky_nav_articles(@article, @actor)
        end

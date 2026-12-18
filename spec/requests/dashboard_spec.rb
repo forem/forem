@@ -176,6 +176,133 @@ RSpec.describe "Dashboards" do
       end
     end
 
+    context "when filtering posts by publication status" do
+      let(:published_post) { create(:article, user: user, title: "Live Guide") }
+      let(:draft_post) { create(:article, user: user, title: "Ruby Draft", published: false) }
+      let(:later_scheduled) { create(:article, user: user, title: "Launch Later", published_at: 4.days.from_now) }
+      let(:sooner_scheduled) { create(:article, user: user, title: "Launch Sooner", published_at: 1.day.from_now) }
+      let(:archived_draft) { create(:article, user: user, title: "Archived Draft", published: false, archived: true) }
+
+      before { sign_in user }
+
+      def parsed_body = Nokogiri::HTML(response.body)
+      def story_titles = parsed_body.css(".dashboard-story h3 a").map { |link| link.text.strip }
+      def status_nav = parsed_body.at_css("[data-testid='dashboard-status-tabs']")
+      def tab_queries = status_nav.css("a").map { |link| Rack::Utils.parse_query(URI.parse(link["href"]).query) }
+      def sort_values = parsed_body.css("#dashboard_sort option").pluck("value")
+      def selected_sort = parsed_body.at_css("#dashboard_sort option[selected]")&.[]("value")
+      def empty_link = parsed_body.at_css(".dashboard-empty a")["href"]
+
+      it "filters by status, ignores unknown filters, and hides tabs in archive", :aggregate_failures do
+        all_titles = [sooner_scheduled, draft_post, published_post].map(&:title)
+        archived_draft
+        { nil => ["All", all_titles], "published" => ["Published", [published_post.title]],
+          "DRAFT" => ["Drafts", [draft_post.title]], "scheduled" => ["Scheduled", [sooner_scheduled.title]],
+          "unknown" => ["All", all_titles] }.each do |filter_param, (active_label, expected_titles)|
+          get dashboard_path, params: { filter: filter_param }.compact
+          expect(response).to have_http_status(:ok)
+          expect(status_nav.css("a").map { |link| link.text.strip }).to eq(%w[All Published Drafts Scheduled])
+          expect(status_nav.at_css("a[aria-current='page']").text.strip).to eq(active_label)
+          expect(story_titles).to match_array(expected_titles)
+        end
+
+        get dashboard_path, params: { filter: "archived" }
+        expect(status_nav).to be_nil
+        expect(story_titles).to eq([archived_draft.title])
+      end
+
+      it "preserves search and handles published sorts across dropdown, drafts, and scheduled", :aggregate_failures do
+        draft_options = %w[creation-desc views-desc reactions-desc comments-desc]
+        scheduled_titles = [later_scheduled, sooner_scheduled].map(&:title)
+        [published_post, draft_post]
+
+        get dashboard_path, params: { filter: "draft", q: "Ruby", sort: "published-desc", i: "i" }
+        expect(story_titles).to eq([draft_post.title])
+        expect(parsed_body.at_css('input[name="filter"]')["value"]).to eq("draft")
+        expect(sort_values).to eq(draft_options)
+        expect(selected_sort).to be_nil
+        expect(tab_queries).to eq([{ "q" => "Ruby" }, { "filter" => "published", "q" => "Ruby" },
+                                   { "filter" => "draft", "q" => "Ruby" }, { "filter" => "scheduled", "q" => "Ruby" }])
+        { "views-desc" => "views-desc", "published" => nil, "published-asc" => nil }.each do |sort_param, selected|
+          get dashboard_path, params: { filter: "draft", sort: sort_param }
+          expect(story_titles).to eq([draft_post.title])
+          expect(sort_values).to eq(draft_options)
+          expect(selected_sort).to eq(selected)
+        end
+        get dashboard_path, params: { filter: "draft", q: "Missing", sort: "published-desc" }
+        expect(empty_link).to eq(dashboard_path(filter: "draft"))
+        get dashboard_path, params: { filter: "draft", page: 2 }
+        expect(URI.parse(status_nav.css("a").first["href"]).query).to be_nil
+
+        get dashboard_path, params: { filter: "scheduled", q: "Launch", sort: "published-desc", i: "i" }
+        expect(story_titles).to eq(scheduled_titles)
+        expect(selected_sort).to eq("published-desc")
+        expect(tab_queries).to eq(
+          [{ "q" => "Launch" }, { "filter" => "published", "q" => "Launch", "sort" => "published-desc" },
+           { "filter" => "draft", "q" => "Launch" },
+           { "filter" => "scheduled", "q" => "Launch", "sort" => "published-desc" }],
+        )
+        { "published-asc" => [scheduled_titles.reverse, "published-asc"],
+          "published" => [scheduled_titles, "published-desc"],
+          "published-foo-asc" => [scheduled_titles, "published-desc"] }.each do |sort_param, (expected, selected)|
+          get dashboard_path, params: { filter: "scheduled", sort: sort_param }
+          expect(story_titles).to eq(expected)
+          expect(sort_values).to eq([draft_options.first, "published-desc", "published-asc", *draft_options[1..]])
+          expect(selected_sort).to eq(selected)
+        end
+        { "published-asc" => "published-asc", "published" => "published-desc" }.each do |sort_param, selected|
+          get dashboard_path, params: { filter: "published", sort: sort_param }
+          expect(selected_sort).to eq(selected)
+        end
+      end
+
+      it "renders localized empty states, hides empty tabs, and drops published sorts on All", :aggregate_failures do
+        get dashboard_path
+        expect(status_nav).to be_nil
+
+        published_post
+        %w[draft scheduled].each do |status|
+          get dashboard_path, params: { filter: status }
+          expect(status_nav.at_css("a[aria-current='page']")).to be_present
+          expect(response.body).to include(I18n.t("views.dashboard.posts.status.empty.#{status}"))
+          expect(empty_link).to eq(dashboard_path)
+        end
+        { "fr" => "draft", "pt" => "scheduled" }.each do |locale, status|
+          get dashboard_path(locale: locale, filter: status)
+          expect(response.body).to include(I18n.t("views.dashboard.posts.status.empty.#{status}", locale: locale))
+        end
+
+        published_post.destroy!
+        draft_post
+        %w[published-desc published].each do |sort_param|
+          get dashboard_path(locale: "fr"), params: { filter: "scheduled", sort: sort_param }
+          expect([status_nav.css("a").first["href"], empty_link]).to all(eq(dashboard_path(locale: "fr")))
+        end
+        get dashboard_path(locale: "fr")
+        expect(story_titles).to eq([draft_post.title])
+        expect(status_nav.at_css("a[aria-current='page']")).to be_present
+        get dashboard_path, params: { filter: "scheduled", sort: "views-desc", state: "status" }
+        expect([status_nav.css("a").first["href"], empty_link].map { |u| Rack::Utils.parse_query(URI.parse(u).query) })
+          .to all(eq("sort" => "views-desc", "state" => "status"))
+      end
+
+      it "filters organization dashboard posts by status and keeps the organization path", :aggregate_failures do
+        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
+        org_live = create(:article, user: user, organization: organization, title: "Org Live")
+        org_draft = create(:article, user: user, organization: organization, title: "Org Draft", published: false)
+        create(:article, user: user, organization: organization, title: "Org Old", published: false, archived: true)
+
+        url = "/dashboard/organization/#{organization.id}"
+        get url, params: { filter: "draft" }
+        expect(story_titles).to eq([org_draft.title])
+        expect(status_nav.css("a").map { |link| URI.parse(link["href"]).path }.uniq).to eq([url])
+        get url, params: { filter: "published" }
+        expect(story_titles).to eq([org_live.title])
+        get url, params: { filter: "scheduled", sort: "published-asc" }
+        expect(empty_link).to eq(url)
+      end
+    end
+
     context "when logged but has no articles nor can create them" do
       it "redirects to /dashboard/following_tags" do
         sign_in user
@@ -452,7 +579,8 @@ RSpec.describe "Dashboards" do
 
         page = Nokogiri::HTML(response.body)
         expect(page.at_css(notice_selector)).to be_nil
-        expect(page.at_css("a[href='#{article.path}/edit']")).to be_present
+        expect(page.at_css("a[href='#{article.path}/edit'][data-no-instant]")).to be_present
+        expect(page.css("a[href='#{unpublished_article.path}/edit'][data-no-instant]").size).to eq(2)
         expect(page.at_css("a[href='#{article.path}/manage']")).to be_present
         expect(page.at_css("form.js-archive-toggle")).to be_present
       end

@@ -1,0 +1,23 @@
+<% helper = t("views.editor.ai_helper", deep_interpolation: true, community_name: Settings::Community.community_name) %>
+<div class="ai-chat-messages" id="ai-chat-messages" role="log" aria-labelledby="editor-ai-title">
+  <div class="editor-chat__welcome">
+    <h3><%= helper[:title] %></h3>
+    <p><%= helper[:greeting] %></p>
+    <% %i[heading code eye].zip(helper[:prompts]).each do |icon, prompt| %>
+      <button type="button" class="editor-chat__prompt">
+        <%= crayons_icon_tag(icon, aria_hidden: true) %>
+        <%= prompt %>
+      </button>
+    <% end %>
+  </div>
+</div>
+<form id="ai-chat-form" class="editor-chat__form" data-chat-context="editor"
+      data-loading="<%= helper[:loading] %>" data-error="<%= helper[:error] %>" data-limit="<%= helper[:limit] %>">
+  <div class="editor-chat__field">
+    <textarea id="ai-chat-input" rows="2" placeholder="<%= helper[:placeholder] %>" aria-label="<%= helper[:placeholder] %>" aria-describedby="editor-chat-context"></textarea>
+    <button type="submit" id="ai-chat-send" aria-label="<%= helper[:send] %>" disabled>
+      <%= crayons_icon_tag(:send, aria_hidden: true) %>
+    </button>
+  </div>
+  <p id="editor-chat-context"><%= helper[:context] %></p>
+</form>

@@ -35,7 +35,7 @@ module Api
         begin
           @user = ::Authentication::Authenticator.call(auth_payload)
           
-          if @user&.persisted?
+          if @user&.persisted? && @user&.confirmed?
             response.headers["Cache-Control"] = "no-store"
             response.headers["Surrogate-Control"] = "no-store"
 

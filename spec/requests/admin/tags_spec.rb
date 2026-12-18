@@ -211,6 +211,21 @@ RSpec.describe "/admin/content_manager/tags" do
       end.to change(Tag, :count).by(1)
       expect(response.body).to redirect_to edit_admin_tag_path(Tag.last)
     end
+
+    it "reconciles an existing related tag when a new tag starts as an alias", :aggregate_failures do
+      create(:tag, name: "rails")
+      organization = create(:organization, related_tag_names: ["ror"])
+
+      sidekiq_perform_enqueued_jobs do
+        post admin_tags_path, params: { tag: { name: "ror", alias_for: "rails" } }
+      end
+
+      expect(organization.reload.related_tag_names).to eq(["rails"])
+      FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
+      article = create(:published_article, tag_list: "rails")
+      expect(Billboards::RelatedCardSelector.call(article: article.decorate))
+        .to have_attributes(organization: organization)
+    end
   end
 
   describe "PUT /admin/content_manager/tags" do
@@ -240,6 +255,18 @@ RSpec.describe "/admin/content_manager/tags" do
 
       expect(article1.reload.cached_tag_list).to eq "ruby, rails"
       expect(article2.reload.cached_tag_list).to eq "rails, webdev"
+    end
+
+    it "moves organizations' related tags to the preferred name when a tag becomes an alias" do
+      create(:tag, name: "rails")
+      alias_tag = create(:tag, name: "ror")
+      organization = create(:organization, related_tag_names: %w[ror rails webdev])
+
+      sidekiq_perform_enqueued_jobs do
+        put admin_tag_path(alias_tag), params: { tag: { alias_for: "rails" } }
+      end
+
+      expect(organization.reload.related_tag_names).to eq(%w[rails webdev])
     end
 
     it "disallows updates to name" do

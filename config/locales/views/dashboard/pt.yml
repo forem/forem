@@ -105,10 +105,22 @@ pt:
         hide_archived: Ocultar arquivados
         statuses: Mostrar posts rápidos
         full: Mostrar posts completos
+        status:
+          aria_label: "Filtrar posts por status"
+          all: "Todos"
+          published: "Publicados"
+          draft: "Rascunhos"
+          scheduled: "Agendados"
+          show_all: "Mostrar todos os posts"
+          empty:
+            published: "Nenhum post publicado aqui."
+            draft: "Nenhum rascunho aqui."
+            scheduled: "Nenhum post agendado aqui."
         option:
           aria_label: Ordenar por
           creation-desc: Criados recentemente
           published-desc: Publicados recentemente
+          published-asc: Data de publicação (crescente)
           views-desc: Mais vistos
           reactions-desc: Mais reações
           comments-desc: Mais comentários

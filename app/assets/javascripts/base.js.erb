@@ -434,6 +434,9 @@ var instantClick
     if (a.target // target="_blank" etc.
         || a.hasAttribute('download')
         || a.href.indexOf(domain + '/') != 0 // Another domain, or no href attribute
+        // A cached feed can predate the editor's runtime, styles and session.
+        // Let the browser request /new (including localized templates) on click.
+        || /^\/(?:locale\/[^/]+\/)?new(?:\/[^/]+)?\/?$/.test(a.pathname)
         || (a.href.indexOf('#') > -1
             && removeHash(a.href) == $currentLocationWithoutHash) // Anchor
         || isNotPreloadable(a)

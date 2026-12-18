@@ -1,0 +1,8 @@
+<% unless @event.published? %>
+  <div class="crayons-notice crayons-notice--warning mb-5 p-3 fs-s text-center">
+    <strong><%= t("views.events.draft_notice.heading") %></strong> <%= t("views.events.draft_notice.body") %>
+    <a href="<%= edit_admin_event_path(@event) %>" class="c-link c-link--branded ml-2"><%= t("views.events.draft_notice.edit") %></a>
+  </div>
+<% end %>
+
+<%= render "parent_context_bar" %>

@@ -217,6 +217,8 @@ class Article < ApplicationRecord
   has_many :article_notices, inverse_of: :article, dependent: :delete_all
 
   has_many :mentions, as: :mentionable, inverse_of: :mentionable, dependent: :delete_all
+  has_many :organization_references, class_name: "ArticleOrganizationReference", inverse_of: :article,
+                                     dependent: :delete_all
   has_many :co_author_invitations, dependent: :destroy
   has_many :comments, as: :commentable, inverse_of: :commentable, dependent: :nullify
   has_many :context_notifications, as: :context, inverse_of: :context, dependent: :delete_all
@@ -417,6 +419,8 @@ class Article < ApplicationRecord
                on: %i[create update]
 
   after_commit :update_dependent_embeds_if_needed, on: %i[create update destroy]
+
+  after_commit :sync_organization_references, on: %i[create update]
 
   after_update_commit :regenerate_summary_if_content_changed
 
@@ -1518,7 +1522,7 @@ class Article < ApplicationRecord
       # are kept.
       if video_source_url_was.present?
         self.video = nil
-        self.video_thumbnail_url = nil if video_thumbnail_url&.include?("image.mux.com")
+        clear_mux_video_thumbnail
       end
       self.video_source_url = nil
       return
@@ -1527,6 +1531,7 @@ class Article < ApplicationRecord
     if video_source_url.include?("youtube.com") || video_source_url.include?("youtu.be")
       begin
         self.video = YoutubeParser.new(video_source_url).call
+        clear_mux_video_thumbnail
         p "Parsed YouTube video URL: #{video}" if Rails.env.development?
       rescue StandardError => e
         Rails.logger.error("Error parsing YouTube video URL: #{e.message}")
@@ -1544,11 +1549,16 @@ class Article < ApplicationRecord
       begin
         parser = TwitchParser.new(video_source_url)
         self.video = parser.call
+        clear_mux_video_thumbnail
         p "Parsed Twitch video URL: #{video}" if Rails.env.development?
       rescue StandardError => e
         Rails.logger.error("Error parsing Twitch video URL: #{e.message}")
       end
     end
+  end
+
+  def clear_mux_video_thumbnail
+    self.video_thumbnail_url = nil if video_thumbnail_url&.include?("image.mux.com")
   end
 
   def extract_url_from_status_title
@@ -2234,18 +2244,24 @@ class Article < ApplicationRecord
   end
 
   def generate_social_image
-    return if main_image.present? || !published
+    # Posts with a cover or a video share that image instead (see Articles::SocialImage).
+    return if main_image.present? || video_thumbnail_url.present? || !published
 
     change = social_image.blank? ||
       saved_change_to_attribute?(:title) ||
       saved_change_to_attribute?(:published_at) ||
       saved_change_to_attribute?(:user_id) || # the image shows the author's name, avatar, and brand color
       saved_change_to_attribute?(:reading_time) || # the image shows the reading time
+      video_thumbnail_removed? || # stored card may be stale after video removal or provider switch
       social_image_quote_changed?
     return unless change
 
     # Enqueue after commit so the worker sees the saved article (and its published state).
     ActiveRecord.after_all_transactions_commit { Images::SocialImageWorker.perform_async(id, self.class.name) }
+  end
+
+  def video_thumbnail_removed?
+    saved_change_to_attribute?(:video_thumbnail_url) && attribute_before_last_save(:video_thumbnail_url).present?
   end
 
   # The generated image quotes the opening of the post, so only body edits that
@@ -2309,6 +2325,14 @@ class Article < ApplicationRecord
     return unless saved_change_to_attribute?(:processed_html) || saved_change_to_attribute?(:main_image)
 
     ::Articles::EnrichImageAttributesWorker.perform_async(id)
+  end
+
+  def sync_organization_references
+    return unless published? || (saved_change_to_published? && !previously_new_record?)
+    return unless saved_change_to_body_markdown? || saved_change_to_published? ||
+      saved_change_to_organization_id?
+
+    ::Articles::SyncOrganizationReferencesWorker.perform_async(id)
   end
 
   def detect_code_block_languages

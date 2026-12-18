@@ -30,6 +30,7 @@ module Admin
     end
 
     def authorize_admin
+      ApplicationPolicy.require_user!(user: current_user)
       authorize(authorization_resource, :access?, policy_class: InternalPolicy)
     end
 

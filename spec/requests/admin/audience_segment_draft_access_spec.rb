@@ -1,9 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Restricted audience draft management" do
-  let(:helper_user) { create(:user, :single_resource_admin, resource: AudienceSegment) }
+  # Re-fetch the helper after rollback because examples revoke access or delete the account.
+  let_it_be(:helper_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :single_resource_admin, resource: AudienceSegment)
+  end
+  let_it_be(:member, refind: true) { create(:user, username: "private_attendee") }
   let(:draft) { create(:audience_segment, name: "Workshop guests", review_state: :draft, draft_author: helper_user) }
-  let(:member) { create(:user, username: "private_attendee") }
 
   # These admin pages never render profiles or avatars, so skip building them for every user here.
   def create(name, *traits, **options)
@@ -14,6 +19,7 @@ RSpec.describe "Restricted audience draft management" do
 
   before do
     FeatureFlag.enable(:audience_segment_drafts)
+    helper_user.roles.load
     SubPermissions.update_grant(user: helper_user, resource_type: "AudienceSegment",
                                 sub_permissions: SubPermissions.build(allow: %w[manage_own_drafts]))
     sign_in helper_user
@@ -188,10 +194,11 @@ RSpec.describe "Restricted audience draft management" do
   end
 
   it "nullifies draft_author_id when the helper user is deleted without removing the segment" do
-    draft
+    expect(draft.draft_author_id).to eq(helper_user.id)
     # Users::Delete scrubs the profile, so give this user the profile production accounts always have
     create(:profile, user: helper_user)
     Users::Delete.call(helper_user)
+    expect(User.exists?(helper_user.id)).to be(false)
     expect(AudienceSegment.exists?(draft.id)).to be(true)
     expect(draft.reload.draft_author_id).to be_nil
   end

@@ -18,6 +18,22 @@ RSpec.describe FavoritesHelper do
 
       after { FeatureFlag.remove(:community_favorites) }
 
+      it "preserves count placeholders with one translation lookup", :aggregate_failures do
+        allow(helper).to receive(:t).and_call_original
+        node = mount_node_for(comment, variant: :comment)
+        expect(helper).to have_received(:t).once
+        expect(node["data-modal-remaining-other"]).to eq(I18n.t("favorites.modal.remaining_other"))
+        expect(node["data-modal-remaining-earned-other"]).to eq(I18n.t("favorites.modal.remaining_earned_other"))
+      end
+
+      it "falls back per key for a partially translated locale", :aggregate_failures do
+        allow(helper).to receive(:t).and_call_original
+        allow(helper).to receive(:t).with("favorites", default: {}).and_return({ modal: { title: "Custom" } })
+        node = mount_node_for(article)
+        expect(node["data-modal-title"]).to eq("Custom")
+        expect(node["data-modal-body"]).to eq(I18n.t("favorites.modal.body"))
+      end
+
       it "passes the post wording for the confirmation dialog for an article" do
         node = mount_node_for(article)
 

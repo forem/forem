@@ -33,9 +33,9 @@ module Ahoy
       @campaign = ahoy_params[:c].to_s
       @url = ahoy_params[:u].to_s
       @signature = ahoy_params[:s].to_s
-      expected_signature = AhoyEmail::Utils.signature(token: @token, campaign: @campaign, url: @url)
-
-      return if ActiveSupport::SecurityUtils.secure_compare(@signature, expected_signature)
+      return if AhoyEmail::Utils.signature_verified?(
+        legacy: false, token: @token, campaign: @campaign, url: @url, signature: @signature,
+      )
 
       render plain: "Invalid signature", status: :forbidden
     end

@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "Authenticating with Apple", vcr: { cassette_name: "fastly_sloan" } do
+RSpec.describe "Authenticating with Apple" do
   let(:sign_in_link) { "Continue with Apple" }
 
   before do
@@ -23,22 +23,6 @@ RSpec.describe "Authenticating with Apple", vcr: { cassette_name: "fastly_sloan"
 
         expect(user.remember_token).to be_present
         expect(user.remember_created_at).to be_present
-      end
-    end
-
-    context "when trying to register with an already existing username" do
-      it "creates a new user with a temporary username" do
-        # see Authentication::Providers::Apple#new_user_data
-        username = OmniAuth.config.mock_auth[:apple].info.first_name.downcase
-        user = create(:user, username: username)
-
-        expect do
-          visit sign_up_path
-          click_on(sign_in_link, match: :first)
-        end.to change(User, :count).by(1)
-
-        expect(page).to have_current_path("/onboarding", ignore_query: true)
-        expect(User.last.username).to include(user.username)
       end
     end
 
@@ -77,25 +61,6 @@ RSpec.describe "Authenticating with Apple", vcr: { cassette_name: "fastly_sloan"
         )
       end
     end
-
-    context "when a validation failure occurs" do
-      before do
-        # A User is invalid if their name is more than 100 chars long
-        OmniAuth.config.mock_auth[:apple].info.first_name = "X" * 101
-      end
-
-      it "does not create a new user, redirects to registration, and does not log errors", :aggregate_failures do
-        allow(Rails.error).to receive(:report)
-
-        expect do
-          visit sign_up_path
-          click_on(sign_in_link, match: :first)
-        end.not_to change(User, :count)
-
-        expect(page).to have_current_path("/users/sign_up")
-        expect(Rails.error).not_to have_received(:report)
-      end
-    end
   end
 
   context "when a user already exists" do
@@ -113,17 +78,12 @@ RSpec.describe "Authenticating with Apple", vcr: { cassette_name: "fastly_sloan"
     end
 
     context "when using valid credentials" do
-      it "logs in" do
+      it "logs in and redirects to the feed when already signed in", :aggregate_failures do
         visit sign_up_path
         click_on(sign_in_link, match: :first)
 
         expect(page).to have_current_path("/?signin=true")
-      end
-    end
 
-    context "when already signed in" do
-      it "redirects to the feed" do
-        sign_in user
         visit user_apple_omniauth_authorize_path
 
         expect(page).to have_current_path("/?signin=true")

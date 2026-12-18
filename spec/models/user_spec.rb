@@ -1152,9 +1152,11 @@ RSpec.describe User do
 
         case provider_name
         when :apple
-          expect(new_user.username).to match(/valid_username_\w+/)
-        when :facebook, :google_oauth2
+          expect(new_user.username).to match(/\Avalid_username_[a-z]+\z/)
+        when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
         when :mlh
           expect(new_user.username).to eq("mlh")
         else
@@ -1177,9 +1179,11 @@ RSpec.describe User do
 
         case provider_name
         when :apple
-          expect(new_user.username).to match(/invalidusername_\w+/)
-        when :facebook, :google_oauth2
+          expect(new_user.username).to match(/\Ainvalidusername_[a-z]+\z/)
+        when :facebook
           expect(new_user.username).to match(/fname_lname_\S*\z/)
+        when :google_oauth2
+          expect(new_user.username).to eq("fname_lname")
         when :mlh
           expect(new_user.username).to eq("mlh")
         else
@@ -1195,6 +1199,28 @@ RSpec.describe User do
         expect do
           user_from_authorization_service(provider_name, nil, "navbar_basic")
         end.to raise_error(ActiveRecord::RecordInvalid, /Username has been banished./)
+      end
+    end
+
+    it "blocks pre-PR banished Google users whose display names had extra spaces or punctuation" do
+      OmniAuth.config.mock_auth[:google_oauth2].info.name = "Ada Mary-Jane"
+      legacy_banished_username = provider_username(:google_oauth2).downcase.gsub(/[^0-9a-z_]/, "")
+      create(:banished_user, username: legacy_banished_username)
+
+      expect do
+        user_from_authorization_service(:google_oauth2, nil, "navbar_basic")
+      end.to raise_error(ActiveRecord::RecordInvalid, /Username has been banished./)
+    end
+
+    %i[apple google_oauth2].each do |provider_name|
+      it "blocks deleted suspended #{provider_name} accounts from re-registering" do
+        new_user = user_from_authorization_service(provider_name)
+        new_user.add_role(:suspended)
+        Users::Delete.call(new_user)
+
+        expect do
+          user_from_authorization_service(provider_name)
+        end.to raise_error(Authentication::Errors::PreviouslySuspended)
       end
     end
 
@@ -1219,6 +1245,15 @@ RSpec.describe User do
 
     user.update(username: banished_name)
     expect(user.errors.full_messages).to include("Username has been banished.")
+  end
+
+  it "allows an existing user to change their username when a linked provider username is banished" do
+    banished_name = "alice"
+    user = create(:user, github_username: banished_name, apple_username: banished_name)
+    create(:banished_user, username: banished_name)
+
+    expect(user.update(username: "clean_new_handle")).to be(true)
+    expect(user.reload.username).to eq("clean_new_handle")
   end
 
   describe "#follow and #all_follows" do

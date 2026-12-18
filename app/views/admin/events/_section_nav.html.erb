@@ -1,0 +1,12 @@
+<nav class="admin-event-jump-nav" aria-label="<%= t("views.admin.events.sections") %>"
+     data-controller="event-sections"
+     data-action="scroll@window->event-sections#update:passive resize@window->event-sections#update hashchange@window->event-sections#update">
+  <% sections.each do |id, label, count| %>
+    <a href="#<%= id %>" class="admin-event-jump-nav__link">
+      <%= label %>
+      <% unless count.nil? %>
+        <span class="admin-event-jump-nav__count"><%= number_with_delimiter(count) %></span>
+      <% end %>
+    </a>
+  <% end %>
+</nav>

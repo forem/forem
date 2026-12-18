@@ -1,7 +1,7 @@
 require "rails_helper"
+require "requests/shared_examples/event_super_admin"
 
 RSpec.describe "Admin::EventPages" do
-  let(:super_admin) { create(:user, :super_admin) }
   let(:regular_user) { create(:user) }
   let(:event) do
     create(
@@ -30,7 +30,7 @@ RSpec.describe "Admin::EventPages" do
   end
 
   describe "CRUD, optional readme showcase, reordering, and preview" do
-    before { login_as(super_admin) }
+    include_context "with a signed-in super admin for events"
 
     it "lists markdown pages and embed_html pages on index" do
       create(:page, event: event, slug: event.page_slug_for("schedule"), title: "Schedule")

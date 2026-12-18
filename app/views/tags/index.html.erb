@@ -22,21 +22,25 @@
 <main id="main-content" class="crayons-layout crayons-layout--header-inside">
   <header class="crayons-page-header">
     <h1 class="crayons-title">
-      <% if params[:q].present? %>
-        <%= t("views.tags.heading.search_results", q: params[:q]) %>
+      <% if @query %>
+        <%= t("views.tags.heading.search_results", q: @query) %>
       <% else %>
         <%= t("views.tags.heading.default") %>
       <% end %>
     </h1>
+    <% sort_param = @sort == TagsController::DEFAULT_SORT ? nil : @sort %>
     <div class="tags-interaction-container flex flex-col m:flex-row">
       <div class="tags-interaction-container__buttons">
         <%= link_to t("views.tags.following_tags"), dashboard_following_tags_path, class: "crayons-btn crayons-btn--ghost" %>
         <%= link_to t("views.tags.hidden_tags"), dashboard_hidden_tags_path, class: "crayons-btn crayons-btn--ghost" %>
       </div>
-      <form accept-charset="UTF-8" method="get" action="<%= tags_path %>" role="search">
+      <form accept-charset="UTF-8" method="get" action="<%= tags_path(locale: @locale_param) %>" role="search">
+        <% if sort_param %>
+          <input type="hidden" name="sort" value="<%= sort_param %>" />
+        <% end %>
         <div class="crayons-fields crayons-fields--horizontal">
           <div class="crayons-field flex-1 relative">
-            <input class="crayons-header--search-input crayons-textfield js-search-input" type="text" id="nav-search" aria-label="<%= t("views.tags.search.aria_labels.search_input") %>" name="q" placeholder="<%= t("views.tags.search.placeholder") %>" autocomplete="off" />
+            <input class="crayons-header--search-input crayons-textfield js-search-input" type="text" id="nav-search" aria-label="<%= t("views.tags.search.aria_labels.search_input") %>" name="q" value="<%= @query %>" placeholder="<%= t("views.tags.search.placeholder") %>" autocomplete="off" />
             <button type="submit" aria-label="<%= t("views.tags.search.aria_labels.submit") %>" class="c-btn c-btn--icon-alone absolute inset-px left-auto mt-0 py-0">
               <%= crayons_icon_tag(:search, aria_hidden: true, title: t("views.search.icon.title")) %>
             </button>
@@ -45,14 +49,58 @@
       </form>
     </div>
   </header>
-  <% if @tags.empty? %>
-    <div class="articles-list crayons-layout__content" id="articles-list" data-follow-button-container="true">
-      <div id="banner-section"></div>
-      <div class="substories search-results-loaded" id="substories"><div class="p-9 align-center crayons-card">No results match that query</div></div>
-    </div>
-  <% else %>
-    <div class="grid gap-3 m:gap-4 l:gap-4 m:grid-cols-2 l:grid-cols-4 px-3 m:px-0 pb-3" data-follow-button-container="true">
-      <% @tags.includes([:badge]).each do |tag| %>
+  <div>
+    <% if @tags.any? %>
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 m:px-0 pb-3" data-testid="tags-controls">
+        <nav class="crayons-tabs crayons-tabs--wrapped" aria-label="<%= t("views.tags.sort.aria_label") %>" data-testid="tags-sort-nav">
+          <ul class="crayons-tabs__list flex-wrap">
+            <% [["trending", t("views.tags.sort.trending")],
+                ["popular", t("views.tags.sort.popular")],
+                ["alphabetical", t("views.tags.sort.alphabetical")]].each do |order, label| %>
+              <% order_param = order == TagsController::DEFAULT_SORT ? nil : order %>
+              <li>
+                <%= link_to label,
+                            tags_path(locale: @locale_param, q: @query, sort: order_param),
+                            class: "crayons-tabs__item #{'crayons-tabs__item--current' if @sort == order}",
+                            data: { text: label },
+                            aria: { current: ("page" if @sort == order) } %>
+              </li>
+            <% end %>
+          </ul>
+        </nav>
+
+        <% if @query %>
+          <div class="flex flex-wrap items-center gap-2 fs-s color-base-70" data-testid="tags-search-summary">
+            <span><%= @has_more_tags ? t("views.tags.search.results_count_overflow", count: @tags.size) : t("views.tags.search.results_count", count: @tags.size) %></span>
+            <%= link_to t("views.tags.search.clear"),
+                        tags_path(locale: @locale_param, sort: sort_param),
+                        class: "crayons-btn crayons-btn--ghost crayons-btn--s",
+                        data: { testid: "tags-clear-search" } %>
+          </div>
+        <% end %>
+      </div>
+    <% end %>
+
+    <% if @tags.empty? %>
+      <div class="articles-list crayons-layout__content" id="articles-list" data-follow-button-container="true">
+        <div id="banner-section"></div>
+        <div class="substories search-results-loaded" id="substories">
+          <div class="p-9 align-center crayons-card" data-testid="tags-empty-state">
+            <p class="color-base-70<%= " mb-3" if @query %>">
+              <%= @query ? t("views.tags.search.no_results", q: @query) : t("views.tags.empty") %>
+            </p>
+            <% if @query %>
+              <%= link_to t("views.tags.search.clear"),
+                          tags_path(locale: @locale_param, sort: sort_param),
+                          class: "crayons-btn crayons-btn--secondary crayons-btn--s",
+                          data: { testid: "tags-clear-search" } %>
+            <% end %>
+          </div>
+        </div>
+      </div>
+    <% else %>
+      <div class="grid gap-3 m:gap-4 l:gap-4 m:grid-cols-2 l:grid-cols-4 px-3 m:px-0 pb-3" data-follow-button-container="true">
+        <% @tags.each do |tag| %>
         <div data-tag-id="<%= tag.id %>" data-tag-name="<%= tag.name %>" id="tag-<%= tag.id %>" class="js-tag-card tag-card crayons-card p-3 pt-2 m:p-5 m:pt-4 relative flex flex-col">
           <div>
             <div class="mb-1 flex items-center justify-between">
@@ -84,9 +132,10 @@
           </div>
 
         </div>
-      <% end %>
-    </div>
-  <% end %>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
 </main>
 
 <%= javascript_include_tag "tagFollows", defer: true %>

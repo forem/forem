@@ -1,6 +1,8 @@
 class ArticlesController < ApplicationController
   include ApplicationHelper
 
+  before_action :require_editor_document, only: %i[new edit]
+
   # NOTE: It seems quite odd to not authenticate the user for the :new action.
   before_action :authenticate_user!, except: %i[feed new short_link]
   before_action :set_article, only: %i[edit manage update destroy stats admin_unpublish admin_featured_toggle
@@ -395,6 +397,33 @@ class ArticlesController < ApplicationController
     @organizations = @user&.member_organizations
     # TODO: fix this for multi orgs
     @org_members = @organization.users.pluck(:name, :id) if @organization
+  end
+
+  # Already-open pages may still run an older InstantClick bundle. It stores
+  # successful HTML responses in memory independently of HTTP cache headers.
+  # A 204 makes it navigate to the original URL on click, never on hover.
+  def require_editor_document
+    response.headers["Cache-Control"] = "private, no-store"
+    return unless internal_navigation?
+
+    # A bookmarked internal URL needs a real page too. Preserve query order
+    # and escaping because the complete URL identifies a local draft.
+    if editor_document_navigation?
+      query = request.query_string.split("&").reject { |part| CGI.unescape(part.partition("=").first) == "i" }
+      redirect_to [request.path, query.join("&").presence].compact.join("?")
+    else
+      head :no_content
+    end
+  end
+
+  def editor_document_navigation?
+    mode = request.headers["Sec-Fetch-Mode"]
+    return mode == "navigate" if mode.present?
+    return false if request.xhr? || request.headers["Sec-Fetch-Dest"] == "empty"
+
+    # Browsers without fetch metadata request HTML for a document. Forem's
+    # InstantClick uses the default XMLHttpRequest Accept header (*/*).
+    request.headers["Accept"].to_s.include?("text/html")
   end
 
   def base_editor_assignments

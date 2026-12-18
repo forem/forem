@@ -293,7 +293,9 @@ RSpec.describe "Api::V1::Docs::Events" do
           schema "$ref": "#/components/schemas/Event"
           add_examples
 
-          run_test!
+          run_test! do |response|
+            expect(response.parsed_body).to include("title" => "Forked Challenge", "published" => false)
+          end
         end
       end
     end

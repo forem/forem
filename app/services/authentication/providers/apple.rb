@@ -22,6 +22,12 @@ module Authentication
         )
       end
 
+      def user_email
+        return if email_unverified?
+
+        super
+      end
+
       def new_user_data
         # Apple sends `first_name` and `last_name` as separate fields
         # If both are omitted (e.g. subsequent logins or Hide My Email), we fall back to user_nickname to prevent Name Can't Be Blank exceptions
@@ -29,8 +35,9 @@ module Authentication
         name = name.presence || user_nickname
 
         {
-          email: info.email,
+          email: user_email,
           apple_username: user_nickname,
+          username: Users::UsernameGenerator.call(username_candidates, skip_banished: true),
           name: name,
           profile_image: Images::ProfileImageGenerator.call
         }
@@ -54,7 +61,7 @@ module Authentication
       # always be the same on each login so we use the email hash as suffix to
       # avoid collisions with other registrations with the same first_name
       def user_nickname
-        identifier_hash = Digest::SHA512.hexdigest((info.email.presence || auth_payload.uid).to_s)
+        identifier_hash = Digest::SHA512.hexdigest((user_email.presence || auth_payload.uid).to_s)
 
         if info.first_name.present? || info.last_name.present?
           # We sometimes get `info.first_name` and `info.last_name`
@@ -74,8 +81,25 @@ module Authentication
 
       protected
 
+      def username_candidates
+        name_stem = [info.first_name, info.last_name].compact_blank.join("_")
+        [name_stem, name_stem.delete("_")].compact_blank.uniq
+      end
+
       def cleanup_payload(auth_payload)
         auth_payload
+      end
+
+      private
+
+      def email_unverified?
+        verified = [
+          info[:email_verified],
+          raw_info&.dig(:id_info, :email_verified),
+          raw_info&.dig(:email_verified),
+        ].compact.first
+
+        [false, "false"].include?(verified)
       end
     end
   end

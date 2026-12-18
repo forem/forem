@@ -1,0 +1,27 @@
+---
+pt:
+  views:
+    related_cards:
+      event:
+        details: Detalhes do evento
+        ends: Termina em %{date}
+        join_challenge: Participar do desafio
+        labels:
+          challenge: Desafios %{community}
+          live_stream: Eventos ao vivo %{community}
+          other: Eventos %{community}
+        types:
+          challenge: Desafio
+          conference: Conferência
+          live_stream: Transmissão ao vivo
+          meetup: Encontro
+          other: Evento
+          takeover: Takeover
+      organization:
+        label: Organização relacionada
+        latest_from: Últimas de %{name}
+        open_source_project: Projeto de código aberto
+        posts:
+          one: "%{count} publicação"
+          other: "%{count} publicações"
+        view_page: Ver página

@@ -16,6 +16,26 @@ RSpec.describe "Organization directory" do
       expect(html.css(".org-dir-preview__tabs span").map(&:text)).to eq(["Overview", "All Posts"])
     end
 
+    it "routes the cover image and avatar through the image optimizer", :aggregate_failures do
+      org.update!(cover_image: fixture_file_upload("800x600.png", "image/png"))
+      create(:page, organization: org, slug: "#{org.slug}/intro", title: "Overview")
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
+      allow(Images::Optimizer).to receive(:call).and_wrap_original do |_original, url, **opts|
+        "https://media.example/w_#{opts[:width]}/#{File.basename(url)}"
+      end
+
+      get organization_directory_preview_path(org.slug)
+
+      expect(response).to have_http_status(:ok)
+      expect(Images::Optimizer).to have_received(:call)
+        .with(a_string_including("organization/cover_image/#{org.id}"), hash_including(width: 760))
+      expect(Images::Optimizer).to have_received(:call)
+        .with(org.profile_image_url, hash_including(width: 90, height: 90, crop: "crop", never_imagga: true))
+      html = Nokogiri::HTML.fragment(response.body)
+      expect(html.at_css(".org-dir-preview__cover")["src"]).to start_with("https://media.example/w_760/")
+      expect(html.at_css(".org-dir-preview__header img")["src"]).to start_with("https://media.example/w_90/")
+    end
+
     it "renders the custom preview in a sandboxed iframe" do
       create(:page, organization: org, slug: "#{org.slug}/intro")
       create(:page, organization: org, slug: "#{org.slug}/embed/preview",

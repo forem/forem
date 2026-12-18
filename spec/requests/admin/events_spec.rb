@@ -1,12 +1,12 @@
 require "rails_helper"
+require "requests/shared_examples/event_super_admin"
 
 RSpec.describe "Admin::Events" do
-  let(:super_admin) { create(:user, :super_admin) }
   let(:regular_user) { create(:user) }
 
   describe "GET /admin/content_manager/events" do
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "renders the index template with the admin layout" do
         create(:event)
@@ -14,6 +14,19 @@ RSpec.describe "Admin::Events" do
         expect(response).to have_http_status(:success)
         expect(response.body).to include("admin-events-page")
         expect(response.body).to include("crayons-layout--admin")
+      end
+
+      it "preserves filters when switching between flat and hierarchy views", :aggregate_failures do
+        event = create(:event, :unpublished, title: "Meet the maintainers", type_of: :meetup)
+        filters = { q: "maintainers", type_of: "meetup", status: "draft" }
+        get admin_events_path(**filters, view: "flat")
+
+        doc = Nokogiri::HTML(response.body)
+        views = doc.at_css(".admin-events-view")
+        expect(views.at_css("a[aria-current]")["href"]).to eq(admin_events_path(**filters, view: "flat"))
+        expect(views.at_css("a:first-child")["href"]).to eq(admin_events_path(**filters, view: "hierarchy"))
+        expect(doc.at_css(".admin-event-manage")["href"]).to eq(admin_event_path(event))
+        expect(doc.at_css("#admin-events-toggle-all")).to be_nil
       end
 
       it "trims heavy event columns when rendering the hierarchy index" do
@@ -84,7 +97,7 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "renders the show template and details when there are signups" do
         user1 = create(:user, name: "Alice Smith", username: "alicesmith")
@@ -108,11 +121,32 @@ RSpec.describe "Admin::Events" do
         expect(response.body).to include("Detailed breakdown of agenda, speakers, and schedule")
       end
 
+      it "links the management sections and gives each session its own controls", :aggregate_failures do
+        2.times { |i| create(:event_membership, parent_event: event, child_event: create(:event), position: i) }
+
+        get admin_event_path(event)
+        doc = Nokogiri::HTML(response.body)
+        links = doc.css(".admin-event-jump-nav a").pluck("href")
+        expect(links).to include("#event-signups", "#event-hierarchy", "#event-pages")
+        links.each { |target| expect(doc.css(target).size).to eq(1) }
+        fields = doc.css('.admin-event-memberships input[type="checkbox"]')
+        expect(fields.pluck("id").compact.uniq.size).to eq(2)
+        expect(doc.css(".admin-event-membership__order button[disabled]").size).to eq(2)
+      end
+
       it "renders the show template with fallback message when there are no signups" do
         get admin_event_path(event)
         expect(response).to have_http_status(:success)
         expect(response.body).to include(event.title)
         expect(response.body).to include("No signups for this event yet.")
+      end
+
+      it "omits the stream preview when a broadcast has no URL" do
+        event.update!(primary_stream_url: nil)
+
+        get admin_event_path(event)
+
+        expect(Nokogiri::HTML(response.body).at_css("#toggle-stream-btn")).to be_nil
       end
 
       it "sanitizes unsafe external banner_image_url values and matches sub-event label for/id on show" do
@@ -200,7 +234,7 @@ RSpec.describe "Admin::Events" do
   end
 
   describe "POST /admin/content_manager/events" do
-    before { login_as(super_admin) }
+    include_context "with a signed-in super admin for events"
 
     let(:valid_attributes) do
       {
@@ -330,7 +364,17 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
+
+      it "keeps the original public link and editor navigation on validation errors", :aggregate_failures do
+        patch admin_event_path(event), params: { event: { event_name_slug: "" } }
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css('.admin-event-form [role="alert"]')).to be_present
+        expect(doc.at_css(".admin-events-actions a")["href"]).to eq(event.path)
+        expect(doc.css(".admin-event-jump-nav a").pluck("href")).to include("#publishing", "#schedule")
+      end
 
       it "updates the event title, cover image, bg_color_hex, and full_details" do
         image_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
@@ -392,7 +436,7 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event, manual_broadcast_end: true, broadcast_ended_at: nil) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "updates broadcast_ended_at and enqueues the worker" do
         allow(Events::ManageBroadcastBillboardsWorker).to receive(:perform_async)
@@ -409,7 +453,7 @@ RSpec.describe "Admin::Events" do
 
   describe "GET /admin/content_manager/events/new" do
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "renders a blank new event form without scanning the organizations table" do
         create_list(:organization, 2)
@@ -449,7 +493,7 @@ RSpec.describe "Admin::Events" do
     let(:event) { create(:event) }
 
     context "when logged in as an admin" do
-      before { login_as(super_admin) }
+      include_context "with a signed-in super admin for events"
 
       it "redirects to the new event path with fork_from_id parameter" do
         get fork_admin_event_path(event)
@@ -491,10 +535,26 @@ RSpec.describe "Admin::Events" do
       expect(response).to have_http_status(:success)
       expect(signup_queries).to be_empty
       expect(response.body).not_to include("Secret Attendee", "@secretattendee", "End Broadcast")
+      expect(response.body).not_to include('href="#event-signups"')
 
       get admin_events_path
       expect(response).to have_http_status(:success)
       expect(response.body).not_to include('data-method="delete"')
+    end
+
+    it "shows published sessions read-only but leaves draft hierarchy tools available", :aggregate_failures do
+      login_as(create_restricted_event_admin)
+      event = create(:event, published: true)
+      create(:event_membership, parent_event: event, child_event: create(:event), role: "Workshop")
+
+      get admin_event_path(event)
+      hierarchy = Nokogiri::HTML(response.body).at_css("#event-hierarchy")
+      expect(hierarchy.text).to include("Workshop")
+      expect(hierarchy.css("form")).to be_empty
+
+      event.update!(published: false)
+      get admin_event_path(event)
+      expect(Nokogiri::HTML(response.body).at_css("#event-hierarchy form")).to be_present
     end
 
     it "strips privileged flags on fork and enforces sub-permissions on create, update, destroy, and end_broadcast",

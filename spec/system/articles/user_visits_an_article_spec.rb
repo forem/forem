@@ -61,15 +61,27 @@ RSpec.describe "Views an article" do
     JS
   end
 
-  describe "author action bar on mobile" do
-    def prime_mobile_viewer_cache
-      # The article reserves space on first paint when the browser already knows the viewer.
-      visit root_path
-      expect(page).to have_css("body[data-user]")
+  describe "article actions" do
+    let(:scheduled_article) { create(:article, user: user, published: true, published_at: Date.tomorrow) }
+    let(:unpublished_article) { create(:article, user: user, published: false) }
+    let(:scheduled_article_path) { "#{scheduled_article.path}?preview=#{scheduled_article.password}" }
+    let(:unpublished_article_path) { "#{unpublished_article.path}?preview=#{unpublished_article.password}" }
+
+    def expect_preview_actions
+      visit scheduled_article_path
+      expect(page).to have_css("#article-show-container[data-published='true'][data-scheduled='true']")
+      expect(find("a#author-click-to-edit").matches_style?(display: "inline-block")).to be true
+      expect(page).to have_no_link("article-action-space-manage")
+
+      visit unpublished_article_path
+      expect(page).to have_css("#article-show-container[data-published='false']")
+      expect(find("a#author-click-to-edit").matches_style?(display: "inline-block")).to be true
+      expect(page).to have_no_link("article-action-space-manage")
     end
 
     def expect_mobile_action_bar(path, inline:)
       visit path
+      expect(page).to have_css("#article-show-container.current-user-is-article-author")
       expect(find_by_id("action-space")).to have_link("Manage")
 
       layout = author_action_bar_layout
@@ -86,13 +98,16 @@ RSpec.describe "Views an article" do
       end
     end
 
-    it "adapts between inline and full-width mobile layouts across name, organization, and admin states",
+    it "shows edit on previews and adapts the published mobile bar to the author name, organization and admin role",
        :aggregate_failures, :js do
       original_size = page.current_window.size
-      page.current_window.resize_to(390, 844)
-
       user.update!(name: "Nitish")
-      prime_mobile_viewer_cache
+
+      # The previews also cache the signed-in viewer for the first paint of the published article.
+      expect_preview_actions
+      expect(page).to have_css("body[data-loaded='true'][data-user]")
+
+      page.current_window.resize_to(390, 844)
       expect_mobile_action_bar(article.path, inline: true)
 
       user.update!(name: "Alexandria Montgomery-Richardson")
@@ -105,14 +120,36 @@ RSpec.describe "Views an article" do
       expect_mobile_action_bar(org_article.path, inline: false)
       expect(find(".crayons-article__header__author")).to have_link(organization.name)
 
+      # Finish the organization page's request before refreshing the viewer with the new role.
+      expect(page).to have_css("body[data-loaded='true'][data-user]:not(.user-role--admin)")
       user.add_role(:admin)
-      page.execute_script("browserStoreCache('remove')")
-      prime_mobile_viewer_cache
+      page.execute_script("browserStoreCache('remove'); fetchBaseData()")
+      expect(page).to have_css("body.user-role--admin[data-user]")
       expect_mobile_action_bar(article.path, inline: true)
       expect(find_by_id("action-space")).to have_link("Admin")
     ensure
       page.current_window.resize_to(*original_size)
     end
+
+    it "hides the edit link from logged-out and non-author users on scheduled and unpublished previews",
+       :aggregate_failures do
+      preview_paths = [scheduled_article_path, unpublished_article_path]
+
+      sign_out user
+      preview_paths.each do |path|
+        visit path
+        expect(page.body).not_to include("Click to edit")
+      end
+
+      sign_in create(:user, :without_profile)
+      preview_paths.each do |path|
+        visit path
+        expect(page.body).to include('display: none;">Click to edit</a>')
+      end
+    end
+
+    # Requests without the preview password (author redirect, 404 for logged-out
+    # and non-authorized users) are covered in spec/requests/stories_show_spec.rb.
   end
 
   it "shows non-negative comments", :aggregate_failures do
@@ -212,43 +249,6 @@ RSpec.describe "Views an article" do
         [article1.path, crossposted_article.path, article2.path],
       )
     end
-  end
-
-  describe "when previewing scheduled and unpublished articles" do
-    let(:scheduled_article) { create(:article, user: user, published: true, published_at: Date.tomorrow) }
-    let(:unpublished_article) { create(:article, user: user, published: false) }
-    let(:scheduled_article_path) { "#{scheduled_article.path}?preview=#{scheduled_article.password}" }
-    let(:unpublished_article_path) { "#{unpublished_article.path}?preview=#{unpublished_article.password}" }
-
-    it "shows the edit link for scheduled and unpublished previews and hides manage on scheduled",
-       :aggregate_failures, :js do
-      visit scheduled_article_path
-      expect(find("a#author-click-to-edit").matches_style?(display: "inline-block")).to be true
-      expect(page).to have_no_link("article-action-space-manage")
-
-      visit unpublished_article_path
-      expect(find("a#author-click-to-edit").matches_style?(display: "inline-block")).to be true
-    end
-
-    it "hides the edit link from logged-out and non-author users on scheduled and unpublished previews",
-       :aggregate_failures do
-      preview_paths = [scheduled_article_path, unpublished_article_path]
-
-      sign_out user
-      preview_paths.each do |path|
-        visit path
-        expect(page.body).not_to include("Click to edit")
-      end
-
-      sign_in create(:user, :without_profile)
-      preview_paths.each do |path|
-        visit path
-        expect(page.body).to include('display: none;">Click to edit</a>')
-      end
-    end
-
-    # Requests without the preview password (author redirect, 404 for logged-out
-    # and non-authorized users) are covered in spec/requests/stories_show_spec.rb.
   end
 
   it "keeps article body headings readable even when an unscoped heading style is present",

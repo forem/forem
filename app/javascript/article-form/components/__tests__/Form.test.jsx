@@ -270,6 +270,30 @@ describe('<Form />', () => {
       expect(results).toHaveNoViolations();
     });
 
+    it('keeps tag entry available when loading top tags fails', async () => {
+      fetch.mockRejectOnce(new TypeError('Load failed'));
+      const tagsOnInput = jest.fn();
+      const { container } = render(
+        <Form
+          titleDefaultValue="My draft"
+          titleOnChange={jest.fn()}
+          tagsDefaultValue=""
+          tagsOnInput={tagsOnInput}
+          bodyDefaultValue=""
+          bodyOnChange={jest.fn()}
+          bodyHasFocus={false}
+          version="v2"
+          mainImage=""
+          onMainImageUrlChange={jest.fn()}
+          switchHelpContext={jest.fn()}
+        />,
+      );
+
+      expect(fetch).toHaveBeenCalledWith('/tags/suggest');
+      await userEvent.type(container.querySelector('#tag-input'), 'css,');
+      await waitFor(() => expect(tagsOnInput).toHaveBeenCalledWith('css'));
+    });
+
     it('renders the v2 form', () => {
       const { getByTestId, getByRole, getByLabelText } = render(
         <Form

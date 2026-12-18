@@ -2,6 +2,10 @@
 en:
   views:
     organization_settings:
+      related_tags:
+        heading: "Related tags"
+        description: "Posts with any of these tags can show your organization's card in the post sidebar, after organizations the author names. Up to %{max} tags, separated by commas."
+        label: "Tags"
       page:
         heading: Fully Customizable Organization Page
         cover_image: Cover image
