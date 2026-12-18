@@ -1,9 +1,12 @@
+require "test_prof/recipes/rspec/let_it_be"
+
 RSpec.shared_examples "UserSubscriptionSourceable" do
   let(:model) { described_class }
-  let(:source) do
-    create(model.to_s.underscore.to_sym, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
+  let_it_be(:source, refind: true) do
+    create(described_class.to_s.underscore.to_sym, :with_user_subscription_tag_role_user,
+           user: create(:user), with_user_subscription_tag: true)
   end
-  let(:subscriber) { create(:user) }
+  let_it_be(:subscriber, refind: true) { create(:user) }
 
   describe "#build_user_subscription" do
     it "returns a new UserSubscription with the correct attributes" do
@@ -47,14 +50,14 @@ RSpec.shared_examples "UserSubscriptionSourceable" do
     context "when a UserSubscription is created" do
       it "increments user_subscriptions_count" do
         expect do
-          create(:user_subscription, user_subscription_sourceable: source)
+          create(:user_subscription, user_subscription_sourceable: source, subscriber: subscriber)
         end.to change { source.reload.user_subscriptions_count }.by(1)
       end
     end
 
     context "when a UserSubscription is destroyed" do
       it "decrements user_subscriptions_count" do
-        user_subscription = create(:user_subscription, user_subscription_sourceable: source)
+        user_subscription = create(:user_subscription, user_subscription_sourceable: source, subscriber: subscriber)
         expect do
           user_subscription.destroy
         end.to change { source.reload.user_subscriptions_count }.by(-1)

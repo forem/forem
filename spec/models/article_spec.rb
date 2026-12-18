@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Article do
   def build_and_validate_article(*traits, **options)
@@ -7,8 +8,13 @@ RSpec.describe Article do
     article
   end
 
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
+  # Group setup runs before the per-example subforem reset. Re-fetch both
+  # records after rollback so roles, counters and attributes stay local.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: user) }
 
   # Most Article model specs do not exercise user profile creation, CarrierWave avatars,
   # or default article tags/main images; omit them by default unless explicitly requested.
@@ -30,7 +36,11 @@ RSpec.describe Article do
       return super(:user, *traits, **options)
     end
 
-    article_factory_options(options) if name == :article
+    if name == :article
+      article_factory_options(options)
+    elsif %i[comment collection notification].include?(name)
+      options[:user] = user unless options.key?(:user) || options.key?(:user_id)
+    end
     super
   end
 
@@ -44,7 +54,7 @@ RSpec.describe Article do
   end
 
   def create_list(name, amount, *traits, **options)
-    return Array.new(amount) { create(name, *traits, **options) } if %i[user article].include?(name)
+    return Array.new(amount) { create(name, *traits, **options) } if %i[user article comment].include?(name)
 
     super
   end
@@ -196,8 +206,8 @@ RSpec.describe Article do
     it { is_expected.not_to allow_value("foo").for(:main_image_background_hex_color) }
 
     describe "#validate_collection_permission" do
-      let(:other_user) { create(:user) }
-      let(:collection) { create(:collection, user: other_user) }
+      let_it_be(:other_user) { create(:user) }
+      let_it_be(:collection) { create(:collection, user: other_user) }
 
       it "allows article owner to add to their own collection" do
         article = build(:article, user: user, collection: create(:collection, user: user))
@@ -214,11 +224,11 @@ RSpec.describe Article do
       end
 
       context "with organization collections" do
-        let(:organization) { create(:organization) }
-        let(:org_collection) { create(:collection, user: other_user, organization: organization) }
-        let(:org_member) { create(:user) }
+        let_it_be(:organization) { create(:organization) }
+        let_it_be(:org_collection) { create(:collection, user: other_user, organization: organization) }
+        let_it_be(:org_member, refind: true) { create(:user) }
 
-        before do
+        before_all do
           create(:organization_membership, user: org_member, organization: organization, type_of_user: "member")
         end
 
@@ -407,15 +417,15 @@ RSpec.describe Article do
     end
 
     describe ".from_subforem" do
-      let(:subforem) { create(:subforem, discoverable: true) }
-      let(:second_subforem) { create(:subforem, discoverable: true) }
-      let(:third_subforem) { create(:subforem, discoverable: true) }
-      let(:non_discoverable_subforem) { create(:subforem, discoverable: false) }
-      let(:article_in_subforem) { create(:article, subforem_id: subforem.id) }
-      let(:article_in_second_subforem) { create(:article, subforem_id: second_subforem.id) }
-      let(:article_in_null_subforem) { create(:article, subforem_id: nil) }
-      let(:article_in_other_subforem) { create(:article, subforem_id: third_subforem.id) }
-      let(:article_in_nondiscoverable_subforem) { create(:article, subforem_id: non_discoverable_subforem.id) }
+      let_it_be(:subforem) { create(:subforem, discoverable: true) }
+      let_it_be(:second_subforem) { create(:subforem, discoverable: true) }
+      let_it_be(:third_subforem) { create(:subforem, discoverable: true) }
+      let_it_be(:non_discoverable_subforem) { create(:subforem, discoverable: false) }
+      let_it_be(:article_in_subforem) { create(:article, subforem_id: subforem.id) }
+      let_it_be(:article_in_second_subforem) { create(:article, subforem_id: second_subforem.id) }
+      let_it_be(:article_in_null_subforem) { create(:article, subforem_id: nil) }
+      let_it_be(:article_in_other_subforem) { create(:article, subforem_id: third_subforem.id) }
+      let_it_be(:article_in_nondiscoverable_subforem) { create(:article, subforem_id: non_discoverable_subforem.id) }
 
       after do
         RequestStore.store[:subforem_id] = nil
@@ -846,7 +856,6 @@ RSpec.describe Article do
     end
 
     describe "before_validation :set_default_subforem_id" do
-      let(:user) { create(:user) }
       let(:default_subforem) { create(:subforem, domain: "default.com") }
 
       after do
@@ -1064,9 +1073,7 @@ RSpec.describe Article do
   context "when data is extracted from evaluation of the front matter during validation" do
     let(:title) { "Talk About It, Justify It" }
     let(:slug) { "talk-about-it-justify-it" }
-    let(:test_article) { build(:article, title: title, with_tags: true) }
-
-    before { test_article.validate }
+    let(:test_article) { build_and_validate_article(title: title, with_tags: true) }
 
     describe "#title" do
       it "produces a proper title" do
@@ -1217,7 +1224,6 @@ RSpec.describe Article do
       end
 
       it "updates ai_disclosure_level when front matter changes" do
-        user = create(:user)
         art = create(:article, user: user, body_markdown: "---\ntitle: Post\nai_disclosure_level: no_ai\n---\nOriginal")
         expect(art.ai_disclosure_level).to eq("no_ai")
 
@@ -1411,7 +1417,9 @@ RSpec.describe Article do
     end
 
     context "when unpublishing" do
-      let!(:published_at_was) { article.published_at }
+      let!(:published_at_was) do
+        2.minutes.ago.tap { |timestamp| article.update_column(:published_at, timestamp) }
+      end
 
       it "keeps published_at" do
         article.update(published: false)
@@ -1557,6 +1565,8 @@ RSpec.describe Article do
   end
 
   describe "#nth_published_by_author" do
+    let(:user) { create(:user) }
+
     it "does not have a nth_published_by_author if not published" do
       unpublished_article = build(:article, published: false)
       unpublished_article.validate # to make sure the front matter extraction happens
@@ -1798,7 +1808,6 @@ RSpec.describe Article do
   end
 
   describe "#generate_video_embed_url" do
-    let(:user) { build_stubbed(:user) }
     let(:article) { build(:article, user: user) }
 
     context "with YouTube URL" do
@@ -1847,8 +1856,6 @@ RSpec.describe Article do
     end
 
     context "when clearing video_source_url" do
-      let(:user) { create(:user) }
-
       it "clears video and video_source_url when set to blank" do
         saved_article = create(:article, user: user, video_source_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         expect(saved_article.video).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ")
@@ -1911,7 +1918,6 @@ RSpec.describe Article do
     end
 
     context "when switching video providers" do
-      let(:user) { create(:user) }
       let(:mux_url) { "https://player.mux.com/nw5QrgIQS02FEx5BJEQH8CdcLmXXRvCNACZKQ01kLoKEI" }
 
       it "clears the derived Mux thumbnail when switching to YouTube" do
@@ -2257,7 +2263,7 @@ RSpec.describe Article do
   end
 
   describe ".search_optimized_title_preamble" do
-    let!(:top_article) do
+    let_it_be(:top_article, refind: true) do
       create(:article, search_optimized_title_preamble: "Hello #{rand(1000)}", tags: "good, greatalicious")
     end
 
@@ -2377,7 +2383,7 @@ RSpec.describe Article do
 
     describe "spam" do
       it "enqueues Articles::HandleSpamWorker on save" do
-        article
+        article.update_column(:published_at, Time.current)
         sidekiq_assert_enqueued_jobs(1, only: Articles::HandleSpamWorker) do
           article.save
         end
@@ -2416,9 +2422,10 @@ RSpec.describe Article do
 
     describe "create conditional autovomits" do
       let(:worker) { Articles::HandleSpamWorker }
-      let!(:article) { create(:article, published: true) }
 
       context "within one minute of publishing" do
+        before { article.update_column(:published_at, Time.current) }
+
         it "enqueues for body_markdown changes" do
           sidekiq_assert_enqueued_jobs(1, only: worker) do
             article.update(body_markdown: "👀 fresh body change")
@@ -3452,8 +3459,6 @@ RSpec.describe Article do
   end
 
   describe "#trigger_freeform_context_note_generation" do
-    let(:article) { create(:article, score: 0) }
-
     before do
       stub_const("Ai::Base::DEFAULT_KEY", "some_key")
       allow(Articles::GenerateFreeformContextNoteWorker).to receive(:perform_async)
@@ -3499,8 +3504,6 @@ RSpec.describe Article do
   end
 
   describe "#trigger_summary_generation" do
-    let(:article) { create(:article) }
-
     before do
       stub_const("Ai::Base::DEFAULT_KEY", "some_key")
       allow(Articles::GenerateSummaryWorker).to receive(:perform_async)
@@ -3697,13 +3700,14 @@ RSpec.describe Article do
   describe ".preload_reaction_counts_for_reactable" do
     let(:other_article) { create(:article, user: user) }
 
-    before do
-      create(:reaction, reactable: article, category: "like")
-      create(:reaction, reactable: article, category: "unicorn")
-      create(:reaction, reactable: other_article, category: "fire")
+    def seed_reactions
+      create(:reaction, reactable: article, category: "like", user: user)
+      create(:reaction, reactable: article, category: "unicorn", user: user)
+      create(:reaction, reactable: other_article, category: "fire", user: user)
     end
 
     it "returns the same categories as the per-record lookup with a single cache call" do
+      seed_reactions
       expected = [article, other_article].map { |a| Article.find(a.id).public_reaction_categories }
       stories = [Article.find(article.id), Article.find(other_article.id)]
 
@@ -3717,6 +3721,7 @@ RSpec.describe Article do
     end
 
     it "computes all cache misses with one reactions query and caches the per-record values" do
+      seed_reactions
       empty_article = create(:article, user: user)
       stories = [article, other_article, empty_article].map { |a| described_class.find(a.id) }
       expected = stories.to_h do |story|
@@ -3761,9 +3766,9 @@ RSpec.describe Article do
   end
 
   describe "#public_reaction_categories cache invalidation" do
-    let(:user1) { create(:user) }
-    let(:user2) { create(:user) }
-    let(:user3) { create(:user) }
+    let_it_be(:user2, refind: true) { create(:user) }
+    let_it_be(:user3, refind: true) { create(:user) }
+    let(:user1) { user }
 
     before do
       # Create initial reactions
@@ -3891,10 +3896,8 @@ RSpec.describe Article do
   end
 
   describe "#generate_social_image" do
-    let(:article) { create(:article, user: user, with_main_image: true) }
-
     before do
-      article
+      article.update_column(:main_image, "https://example.com/main.png")
       allow(Images::SocialImageWorker).to receive(:perform_async)
     end
 
@@ -4031,23 +4034,7 @@ RSpec.describe Article do
     end
 
     context "when saved inside an open transaction" do
-      self.use_transactional_tests = false
-
-      let!(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
-
-      after do
-        described_class.where(id: article.id).delete_all
-        Users::Setting.where(user_id: user.id).delete_all
-        Users::NotificationSetting.where(user_id: user.id).delete_all
-        Profile.where(user_id: user.id).delete_all
-        User.where(id: user.id).delete_all
-      end
-
       it "waits until the transaction commits before enqueuing Images::SocialImageWorker" do
-        # Clear any call from the initial `let!(:article)` creation outside our test transaction
-        RSpec::Mocks.space.proxy_for(Images::SocialImageWorker).reset
-        allow(Images::SocialImageWorker).to receive(:perform_async)
-
         article.body_markdown = "---\ntitle: New Title #{rand(1_000)}\npublished: true\n---\n\n# Hello World"
         article.main_image = nil
 
@@ -4060,9 +4047,6 @@ RSpec.describe Article do
       end
 
       it "does not enqueue Images::SocialImageWorker if the transaction rolls back" do
-        RSpec::Mocks.space.proxy_for(Images::SocialImageWorker).reset
-        allow(Images::SocialImageWorker).to receive(:perform_async)
-
         article.body_markdown = "---\ntitle: New Title #{rand(1_000)}\npublished: true\n---\n\n# Hello World"
         article.main_image = nil
 
@@ -4077,9 +4061,11 @@ RSpec.describe Article do
   end
 
   describe "marked as spam" do
-    let(:article) { create(:article) }
-
-    before { Articles::MarkAsSpam.call(create(:user, :super_admin), article) }
+    let_it_be(:article, refind: true) do
+      create(:article, user: user).tap do |spam_article|
+        Articles::MarkAsSpam.call(create(:user, :super_admin), spam_article)
+      end
+    end
 
     it "cannot be published through frontmatter" do
       republished_markdown = article.body_markdown.sub("published: false", "published: true")
@@ -4225,8 +4211,6 @@ RSpec.describe Article do
   end
 
   describe "#evaluate_and_update_column_from_markdown" do
-    let(:article) { create(:article) }
-
     it "updates the processed_html column" do
       article.body_markdown = "## Hello World!"
       article.evaluate_and_update_column_from_markdown
@@ -4349,8 +4333,6 @@ RSpec.describe Article do
   end
 
   describe "URL extraction from title for quickie posts" do
-    let(:user) { create(:user) }
-
     before do
       # Stub HTTP requests for URL validation in embed tags
       stub_request(:head, "https://example.com/")
@@ -5018,8 +5000,7 @@ RSpec.describe Article do
   end
 
   describe "recompiling organization pages" do
-    let(:organization) { create(:organization) }
-    let(:user) { create(:user) }
+    let_it_be(:organization, refind: true) { create(:organization) }
 
     before do
       allow(Organizations::RecompilePagesWorker).to receive(:perform_async)
@@ -5098,9 +5079,8 @@ RSpec.describe Article do
   end
 
   describe "co-author invitations" do
-    let(:author) { create(:user) }
-    let(:article) { create(:article, user: author) }
-    let(:invitee) { create(:user) }
+    let_it_be(:invitee, refind: true) { create(:user) }
+    let(:author) { user }
 
     it "removes an accepted invitation when its co-author is dropped from co_author_ids", :aggregate_failures do
       invitation = create(:co_author_invitation, :accepted, article: article, user: invitee)
@@ -5149,7 +5129,7 @@ RSpec.describe Article do
     end
 
     describe "organization membership" do
-      let(:organization) { create(:organization) }
+      let_it_be(:organization, refind: true) { create(:organization) }
 
       it "allows a co-author who accepted an invitation even if they're not an org member" do
         create(:co_author_invitation, :accepted, article: article, user: invitee)
@@ -5181,8 +5161,6 @@ RSpec.describe Article do
   end
 
   describe "#comments_blob" do
-    let(:article) { create(:article) }
-
     it "returns an empty string when there are no comments" do
       expect(article.comments_blob).to eq("")
     end
