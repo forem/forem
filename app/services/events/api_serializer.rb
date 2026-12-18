@@ -111,6 +111,9 @@ module Events
         )
 
         payload = event.as_json
+        payload["start_time"] = event.start_time.utc.iso8601(6)
+        payload["end_time"] = event.end_time.utc.iso8601(6)
+        payload["updated_at"] = event.updated_at.utc.iso8601(6)
         payload["banner_image_url"] = event.banner_image_url
         payload["social_image_url"] = event.social_image_url
         payload["parent_event_ids"] = parent_memberships.map(&:parent_event_id)

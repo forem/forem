@@ -53,6 +53,7 @@ class Event < ApplicationRecord
   before_save :evaluate_markdown, if: :body_markdown_changed?
   after_update :sync_owned_page_slugs,
                if: -> { saved_change_to_event_name_slug? || saved_change_to_event_variation_slug? }
+  after_update :publish_challenge_schedule_after_commit, if: :challenge_schedule_changed?
   before_destroy :capture_owned_page_fallback_paths, prepend: true
   after_commit :ensure_broadcast_billboards_and_workers, on: %i[create update]
   after_commit :bust_upcoming_events_cache, on: %i[create update destroy]
@@ -363,6 +364,16 @@ class Event < ApplicationRecord
   end
 
   private
+
+  def challenge_schedule_changed?
+    challenge? && published? &&
+      (saved_change_to_start_time? || saved_change_to_end_time? || saved_change_to_published?(to: true))
+  end
+
+  def publish_challenge_schedule_after_commit
+    challenge_id = id
+    ActiveRecord.after_all_transactions_commit { Events::PublishChallengeSchedule.call(challenge_id) }
+  end
 
   def sync_elevation_flags
     if elevated_changed? && !elevated?

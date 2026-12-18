@@ -27,7 +27,12 @@ RSpec.describe "Organization page management settings" do
         text_color_hex: { type: :string, nullable: true },
         header_cta: { type: :object, additionalProperties: false,
                       properties: { text: string, url: string, links: { type: :array, items: link } } },
-        cover_image: { type: :string, format: :binary, description: "File upload via multipart/form-data only." }
+        cover_image: { type: :string, format: :binary, description: "File upload via multipart/form-data only." },
+        summary: { type: :string, nullable: true, maxLength: 250 },
+        tag_line: { type: :string, nullable: true, maxLength: 60 },
+        url: { type: :string, nullable: true, maxLength: 200,
+               description: "Website URL. Non-super-admin callers cannot change or clear " \
+                            "the domain on a verified organization." }
       }
       parameter name: :settings, in: :body, required: true,
                 schema: { type: :object, additionalProperties: false, minProperties: 1, properties: fields }

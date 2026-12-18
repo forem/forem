@@ -588,4 +588,39 @@ RSpec.describe Organization do
       expect(organization.baseline_score).to eq(0)
     end
   end
+
+  describe "#reset_verification_on_domain_change" do
+    before do
+      allow(Settings::UserExperience).to receive(:index_minimum_score).and_return(15)
+    end
+
+    it "preserves verification on create, same-host changes, and blank-to-blank transitions", :aggregate_failures do
+      org = create(:organization, verified: true, verified_at: Time.current, url: "https://example.org")
+      expect(org.verified?).to be(true)
+
+      org.update!(url: "https://www.example.org/docs")
+      expect(org.verified?).to be(true)
+
+      blank_org = create(:organization, verified: true, verified_at: Time.current, url: nil)
+      blank_org.update!(url: "")
+      expect(blank_org.verified?).to be(true)
+    end
+
+    it "clears verification and baseline_score when host changes or transitions through blank", :aggregate_failures do
+      org = create(:organization, verified: true, verified_at: Time.current,
+                                  verification_status: Organization::VERIFICATION_STATUS_SUCCESS,
+                                  verification_url: "https://example.org/about", url: "https://example.org")
+      org.update!(url: "https://other.example")
+      expect(org).to have_attributes(verified: false, verified_at: nil, verification_status: nil,
+                                     verification_url: nil, baseline_score: 0)
+
+      cleared_org = create(:organization, verified: true, verified_at: Time.current, url: "https://example.org")
+      cleared_org.update!(url: nil)
+      expect(cleared_org).to have_attributes(verified: false, baseline_score: 0)
+
+      blank_org = create(:organization, verified: true, verified_at: Time.current, url: nil)
+      blank_org.update!(url: "https://other.example")
+      expect(blank_org).to have_attributes(verified: false, baseline_score: 0)
+    end
+  end
 end
