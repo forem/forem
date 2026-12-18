@@ -77,10 +77,13 @@ class MagicLinksController < ApplicationController
   # prevent account pre-hijacking.
   def confirm_unconfirmed_user!(user)
     confirmed = false
+    became_registered = false
     user.with_lock do
       next if user.confirmed_at.present?
 
-      user.update_columns(reclaimed_unconfirmed_attributes(user))
+      attributes = reclaimed_unconfirmed_attributes(user)
+      became_registered = !user.registered? && attributes[:registered] == true
+      user.update_columns(attributes)
       confirmed = true
     end
     return unless confirmed
@@ -89,6 +92,7 @@ class MagicLinksController < ApplicationController
     # any pre-existing auth tokens and tell the DEV -> Core sync the email is verified.
     Authentication::AuthToken.revoke_for_user!(user.id)
     user.track!("user_updated")
+    Admin::StatsData.invalidate_day(user.created_at) if became_registered
   end
 
   def reclaimed_unconfirmed_attributes(user)
