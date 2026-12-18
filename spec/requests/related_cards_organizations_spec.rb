@@ -27,7 +27,7 @@ RSpec.describe "RelatedCards for organizations" do
     expect { card_html }.not_to change(Billboard, :count)
 
     html = card_html
-    expect(html.at_css("[data-related-organization]")).to be_present
+    expect(html.at_css("details[data-related-organization][open] > summary").text).to include("Related organization")
     expect(html.text).to include("Related organization", "Temporal", "Durable execution for everyone.", "View page")
     expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
     expect(html.at_css(".follow-action-button")["data-info"]).to include("\"className\":\"Organization\"")

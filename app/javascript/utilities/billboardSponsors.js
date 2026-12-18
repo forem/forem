@@ -23,10 +23,15 @@ export function prioritizeSidebarSponsors() {
       const ad = slot.querySelector('[data-display-unit]');
       return ad && isSponsoredBillboard(ad) && ad.offsetHeight > 0;
     });
-    const afterAds =
-      hasSponsor && related.querySelector('[data-related-organization]');
+    const details = related.querySelector('details[data-related-organization]');
+    const afterAds = hasSponsor && details;
     const parent = afterAds ? group : primary;
     if (related.parentElement === parent) return;
+
+    const focused = related.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+    if (details) details.open = !afterAds || Boolean(focused);
 
     const before = afterAds
       ? null
@@ -35,6 +40,7 @@ export function prioritizeSidebarSponsors() {
       parent.moveBefore(related, before);
     } else {
       parent.insertBefore(related, before);
+      focused?.focus({ preventScroll: true });
     }
   });
   slots.forEach((slot) => sidebarObserver.observe(slot));

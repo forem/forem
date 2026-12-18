@@ -1,9 +1,12 @@
-<div class="crayons-card crayons-card--secondary rel-card-frame"<% if promoted %> data-promoted-related-card="true"<% end %>>
-  <div class="rel-card-frame__header">
-    <div class="crayons-bb__title"><%= label %></div>
+<% collapsible = local_assigns[:collapsible]
+   frame_data = { related_organization: collapsible, promoted_related_card: promoted.presence } %>
+<%= content_tag(collapsible ? :details : :div,
+                class: "crayons-card crayons-card--secondary rel-card-frame", open: collapsible, data: frame_data) do %>
+  <%= content_tag(collapsible ? :summary : :div, class: "rel-card-frame__header") do %>
+    <span class="crayons-bb__title"><%= label %></span>
     <% if promoted %>
       <span class="crayons-bb__indicator c-indicator c-indicator--subtle c-indicator--round fs-2xs fw-medium ml-2 py-1 px-2"><%= t("billboard.promoted") %></span>
     <% end %>
-  </div>
+  <% end %>
   <%= yield %>
-</div>
+<% end %>

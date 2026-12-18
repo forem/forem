@@ -364,6 +364,50 @@ body[data-side-nav-visible='true']:not(.hidden-shell) {
   }
 }
 
+details.rel-card-frame {
+  padding-top: 0;
+
+  &:not([open]) {
+    padding-bottom: 0;
+  }
+
+  > summary.rel-card-frame__header {
+    margin: 0 calc(-1 * var(--su-4));
+    padding: var(--su-4);
+    cursor: pointer;
+    list-style: none;
+    border-radius: inherit;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::after {
+      content: '';
+      width: 0.5rem;
+      height: 0.5rem;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: rotate(45deg);
+      margin-left: auto;
+      color: var(--card-color-secondary);
+    }
+
+    &:hover {
+      background: var(--base-10);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent-brand);
+      outline-offset: -2px;
+    }
+  }
+
+  &[open] > summary::after {
+    transform: rotate(225deg);
+  }
+}
+
 // Cards in the related slot (RelatedCardsController), rendered from an organization or Event.
 .rel-card {
   color: var(--card-color);

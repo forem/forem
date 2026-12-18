@@ -92,7 +92,7 @@ describe('billboard.js - internal navigation behavior', () => {
     let resize;
     const originalResizeObserver = window.ResizeObserver;
     const recommendation =
-      '<div class="rel-card-frame"><div class="rel-card" data-related-organization>Vultr</div></div>';
+      '<details class="rel-card-frame" data-related-organization open><summary>Related organization</summary><div class="rel-card"><a href="/vultr">Vultr</a></div></details>';
     const sponsor =
       '<div data-display-unit data-type-of="partner">Google Cloud</div>';
 
@@ -154,9 +154,38 @@ describe('billboard.js - internal navigation behavior', () => {
         await renderSidebar(recommendation, sponsor, placement);
 
         expect(order()).toBe('Author Trending Google Cloud Vultr');
+        expect(document.querySelector('details').open).toBe(false);
         expect(mockFetch).toHaveBeenCalledTimes(3);
       },
     );
+
+    it('keeps a recommendation expanded when the reader opens it and the ad resizes', async () => {
+      await renderSidebar(recommendation, sponsor);
+      const details = document.querySelector('details');
+      expect(details.open).toBe(false);
+      details.querySelector('summary').click();
+      resize();
+      expect(details.open).toBe(true);
+    });
+
+    it('preserves focus inside the recommendation on late fill and dismissal without moveBefore', async () => {
+      await renderSidebar(
+        recommendation,
+        '<div data-display-unit data-type-of="partner" class="hidden">Paid</div>',
+      );
+      const ad = document.querySelector('[data-display-unit]');
+      const link = document.querySelector('.rel-card a');
+      link.focus();
+      ad.classList.remove('hidden');
+      resize();
+      expect(order()).toBe('Author Trending Paid Vultr');
+      expect(document.activeElement).toBe(link);
+      expect(document.querySelector('details').open).toBe(true);
+
+      ad.classList.add('hidden');
+      resize();
+      expect(document.activeElement).toBe(link);
+    });
 
     it('reacts to a placement being revealed or dismissed without moving the ad', async () => {
       await renderSidebar(
@@ -166,15 +195,18 @@ describe('billboard.js - internal navigation behavior', () => {
       const ad = document.querySelector('[data-display-unit]');
       const slot = ad.parentElement;
       expect(order()).toBe('Author Vultr Trending Paid');
+      expect(document.querySelector('details').open).toBe(true);
 
       ad.dataset.placementHidden = 'false';
       resize();
       expect(order()).toBe('Author Trending Paid Vultr');
+      expect(document.querySelector('details').open).toBe(false);
       expect(ad.parentElement).toBe(slot);
 
       ad.style.display = 'none';
       resize();
       expect(order()).toBe('Author Vultr Trending Paid');
+      expect(document.querySelector('details').open).toBe(true);
     });
 
     it.each([
