@@ -242,6 +242,7 @@ RSpec.describe Users::Delete, type: :service do
         created_podcasts
         draft_audience_segments
         draft_surveys
+        event_speakers
         favorited_articles
         favorited_comments
         feed_events
