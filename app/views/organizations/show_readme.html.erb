@@ -2,11 +2,12 @@
 
 <%= content_for :page_meta do %>
   <%= render "users/meta" %>
-  <% unless @stories.sum(&:score).positive? %>
+  <% if @oss_preview_claims.present? || !@stories.sum(&:score).positive? %>
       <meta name="robots" content="noindex">
       <meta name="robots" content="nofollow">
   <% end %>
 <% end %>
+<%= render "organizations/maintainer_preview_bar" if @oss_preview_claims.present? %>
 <% unless embedded_view? %>
   <%= render "organizations/header" %>
 <% end %>

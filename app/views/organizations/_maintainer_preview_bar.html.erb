@@ -1,0 +1,84 @@
+<aside id="maintainer-preview" aria-label="Maintainer Preview Bar" class="crayons-card p-4 mb-3"
+       style="position:sticky;top:var(--header-height,56px);z-index:9;max-height:75vh;overflow:auto"
+       data-url="<%= organization_preview_actions_path(slug: @organization.slug) %>"
+       data-token="<%= @oss_preview_token %>" data-csrf="<%= form_authenticity_token %>">
+  <div class="flex flex-wrap items-center gap-2">
+    <strong class="crayons-indicator crayons-indicator--warning">Private Preview</strong>
+    <span class="mr-auto">/<%= @organization.slug %> · @<%= @oss_preview_claims.fetch("admin_handle") %>
+      · Expires <%= Time.at(@oss_preview_claims.fetch("exp")).utc.strftime("%b %d, %Y %H:%M UTC") %></span>
+    <button type="button" class="crayons-btn" data-action-type="claim_approved">Request Publish &amp; Verified Badge</button>
+    <button type="button" class="crayons-btn crayons-btn--secondary" aria-controls="preview-edits" aria-expanded="false">Request Edits</button>
+    <button type="button" class="crayons-btn crayons-btn--danger" aria-controls="preview-delete" aria-expanded="false">Request Draft Removal &amp; Opt Out</button>
+  </div>
+  <div id="preview-edits" class="mt-3" hidden>
+    <label for="preview-notes">What needs to change?</label>
+    <textarea class="crayons-textfield my-2" id="preview-notes" maxlength="4000" rows="3" required></textarea>
+    <button type="button" class="crayons-btn" data-action-type="edits_requested">Submit Edits</button>
+    <button type="button" class="crayons-btn crayons-btn--ghost">Cancel</button>
+  </div>
+  <div id="preview-delete" class="mt-3" hidden>
+    <p>Request removal of this preview and stop future outreach for this organization? Our team will verify and complete the removal.</p>
+    <button type="button" class="crayons-btn crayons-btn--danger" data-action-type="opted_out">Confirm Opt-Out Request</button>
+    <button type="button" class="crayons-btn crayons-btn--ghost">Cancel</button>
+  </div>
+  <div role="status" aria-live="polite"></div>
+</aside>
+<script nonce="<%= content_security_policy_nonce %>">
+(() => {
+  if (window.history && window.history.replaceState) {
+    const cleanUrl = new URL(window.location.href);
+    if (cleanUrl.searchParams.has('preview_token')) {
+      cleanUrl.searchParams.delete('preview_token');
+      window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    }
+  }
+  const bar = document.getElementById('maintainer-preview');
+  const status = bar.querySelector('[role=status]');
+  const notes = bar.querySelector('textarea');
+  const buttons = bar.querySelectorAll('button');
+  function toggle(id) {
+    bar.querySelectorAll('[aria-controls]').forEach(button => {
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      const open = panel.id === id && panel.hidden;
+      if (!id && !panel.hidden) button.focus();
+      panel.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+      if (open) panel.querySelector('textarea,button').focus();
+    });
+  }
+  bar.addEventListener('click', async event => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled) return;
+    const action_type = button.dataset.actionType;
+    if (!action_type) return toggle(button.getAttribute('aria-controls'));
+    const message = action_type === 'edits_requested' ? notes.value.trim() : '';
+    if (action_type === 'edits_requested' && !message) {
+      status.textContent = 'Enter your requested changes.';
+      return notes.focus();
+    }
+    buttons.forEach(b => b.disabled = true);
+    status.textContent = 'Sending…';
+    let done = false;
+    try {
+      const response = await fetch(bar.dataset.url, {
+        method: 'POST', redirect: 'error', referrerPolicy: 'origin',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': bar.dataset.csrf},
+        body: JSON.stringify({preview_token: bar.dataset.token, action_type, notes: message})
+      });
+      const receipt = await response.json();
+      if (!response.ok || !receipt.ok) {
+        status.textContent = receipt.error || 'The CRM could not confirm the request.';
+        return;
+      }
+      done = action_type !== 'edits_requested';
+      toggle(null);
+      notes.value = '';
+      status.textContent = 'Request recorded — our team will verify ownership and apply your request. Receipt ' + receipt.event_id;
+    } catch {
+      status.textContent = 'No receipt received. Check the request status before you retry.';
+    } finally {
+      buttons.forEach(b => b.disabled = done);
+    }
+  });
+})();
+</script>
