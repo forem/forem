@@ -18,6 +18,7 @@ pt:
           other: Evento
           takeover: Takeover
       organization:
+        collapsed_label: "Organização relacionada: %{name}"
         label: Organização relacionada
         latest_from: Últimas de %{name}
         open_source_project: Projeto de código aberto

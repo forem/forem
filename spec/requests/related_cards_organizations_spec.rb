@@ -28,6 +28,7 @@ RSpec.describe "RelatedCards for organizations" do
 
     html = card_html
     expect(html.at_css("details[data-related-organization][open] > summary").text).to include("Related organization")
+    expect(html.at_css("summary .rel-card-frame__collapsed-label").text).to eq("Related: Temporal")
     expect(html.text).to include("Related organization", "Temporal", "Durable execution for everyone.", "View page")
     expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
     expect(html.at_css(".follow-action-button")["data-info"]).to include("\"className\":\"Organization\"")
@@ -99,6 +100,7 @@ RSpec.describe "RelatedCards for organizations" do
                                    "Durable MCP Gateway")
       expect(html.text).not_to include("Spam Promo Post")
       expect(html.at_css("[data-promoted-related-card='true']")).to be_present
+      expect(html.at_css("summary").text).to include("Related: Temporal", "Promoted")
       expect(html.at_css("a[href^='https://docs.temporal.io']").text).to eq("Read the Docs")
       expect(html.at_css(".follow-action-button")).to be_present
     end

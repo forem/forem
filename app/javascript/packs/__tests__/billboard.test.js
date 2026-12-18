@@ -168,6 +168,26 @@ describe('billboard.js - internal navigation behavior', () => {
       expect(details.open).toBe(true);
     });
 
+    it.each([true, false])('keeps a reader-selected open state of %s when the ad fills late', async (open) => {
+      await renderSidebar(
+        recommendation,
+        '<div data-display-unit data-type-of="partner" class="hidden">Paid</div>',
+      );
+      const summary = document.querySelector('summary');
+      summary.click();
+      if (open) summary.click();
+      else summary.focus();
+
+      const ad = document.querySelector('[data-display-unit]');
+      ad.classList.remove('hidden');
+      resize();
+      expect(document.querySelector('details').open).toBe(open);
+
+      ad.classList.add('hidden');
+      resize();
+      expect(document.querySelector('details').open).toBe(open);
+    });
+
     it('preserves focus inside the recommendation on late fill and dismissal without moveBefore', async () => {
       await renderSidebar(
         recommendation,

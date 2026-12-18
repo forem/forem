@@ -367,6 +367,24 @@ body[data-side-nav-visible='true']:not(.hidden-shell) {
 details.rel-card-frame {
   padding-top: 0;
 
+  &[open] .rel-card-frame__collapsed-label,
+  &:not([open]) > summary .crayons-bb__title {
+    display: none;
+  }
+
+  .rel-card-frame__collapsed-label {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: var(--fs-s);
+    font-weight: var(--fw-medium);
+  }
+
+  .crayons-bb__indicator {
+    flex-shrink: 0;
+  }
+
   &:not([open]) {
     padding-bottom: 0;
   }
@@ -384,6 +402,7 @@ details.rel-card-frame {
 
     &::after {
       content: '';
+      flex-shrink: 0;
       width: 0.5rem;
       height: 0.5rem;
       border-right: 2px solid currentColor;
@@ -401,6 +420,10 @@ details.rel-card-frame {
       outline: 2px solid var(--accent-brand);
       outline-offset: -2px;
     }
+  }
+
+  > summary > :last-child {
+    margin-right: var(--su-3);
   }
 
   &[open] > summary::after {

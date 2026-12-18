@@ -6,6 +6,13 @@ export function isSponsoredBillboard(ad) {
 
 let sidebarObserver;
 
+function rememberDisclosureChoice(event) {
+  const summary = event.target.closest(
+    'details[data-related-organization] > summary',
+  );
+  if (summary) summary.parentElement.dataset.readerToggled = 'true';
+}
+
 export function prioritizeSidebarSponsors() {
   sidebarObserver?.disconnect();
   sidebarObserver = null;
@@ -15,6 +22,7 @@ export function prioritizeSidebarSponsors() {
   const related = sidebar?.querySelector('.sidebar-bb--related');
   if (!group || !related || !window.ResizeObserver) return;
 
+  related.addEventListener('click', rememberDisclosureChoice);
   const slots = [...group.children].filter((slot) => slot !== related);
   sidebarObserver = new ResizeObserver(() => {
     if (!related.isConnected) return;
@@ -31,7 +39,10 @@ export function prioritizeSidebarSponsors() {
     const focused = related.contains(document.activeElement)
       ? document.activeElement
       : null;
-    if (details) details.open = !afterAds || Boolean(focused);
+    if (details && !details.dataset.readerToggled) {
+      details.open =
+        !afterAds || Boolean(focused && !focused.closest('summary'));
+    }
 
     const before = afterAds
       ? null
