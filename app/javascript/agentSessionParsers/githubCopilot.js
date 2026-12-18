@@ -31,7 +31,7 @@ export function parse(rawContent) {
         const output = extractResultContent(data.result);
         const formatted = truncateOutput(output);
         const toolId = data.toolCallId;
-        if (formatted) {
+        if (formatted != null) {
           attachOutputToToolCall(messages, formatted, b => b.tool_call_id === toolId);
         }
         break;
