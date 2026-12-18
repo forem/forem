@@ -54,7 +54,25 @@
       </div>
       <div class="crayons-layout__content" data-follow-button-container="true">
         <div id="articles-list">
-          <%= render "notifications_list", params: params %>
+          <% if @notifications.any? %>
+            <%= render "notifications_list", params: params %>
+          <% else %>
+            <% empty_key = @active_filter.nil? || @active_filter == "org" ? "all" : @active_filter %>
+            <% all_path = @viewing_organization ? notifications_filter_org_path(filter: :org, org_id: @selected_organization.id) : notifications_path %>
+            <div class="crayons-card p-6 m:p-9 align-center" data-testid="notifications-empty-state">
+              <p class="fw-bold fs-l mb-2">
+                <%= t("views.notifications.empty.#{empty_key}.heading") %>
+              </p>
+              <p class="color-base-70<%= " mb-4" unless empty_key == "all" %>">
+                <%= t("views.notifications.empty.#{empty_key}.description") %>
+              </p>
+              <% unless empty_key == "all" %>
+                <a href="<%= all_path %>" class="crayons-btn crayons-btn--secondary">
+                  <%= t("views.notifications.empty.view_all") %>
+                </a>
+              <% end %>
+            </div>
+          <% end %>
         </div>
 
         <%# new or less active users that don't have a page worth of notifications

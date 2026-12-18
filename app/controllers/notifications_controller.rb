@@ -1,5 +1,7 @@
 class NotificationsController < ApplicationController
-  # rubocop:disable Metrics/CyclomaticComplexity
+  PERSONAL_FILTERS = %w[comments mentions posts reactions followers].freeze
+  ORG_FILTERS = %w[org comments reactions followers].freeze
+
   # rubocop:disable Metrics/PerceivedComplexity
   # No authorization required because we provide authentication on notifications page
   def index
@@ -21,7 +23,8 @@ class NotificationsController < ApplicationController
       num = @initial_page_size
     end
 
-    @notifications = if (params[:org_id].present? || params[:filter] == "org") && allowed_user?
+    org_scope = viewing_organization_scope?
+    @notifications = if org_scope
                        organization_notifications
                      elsif params[:org_id].blank? && params[:filter].present?
                        filtered_notifications
@@ -49,7 +52,9 @@ class NotificationsController < ApplicationController
     @last_user_reaction, @last_user_comment = latest_activity_ids
 
     @organizations = @user.member_organizations.select(:id, :name) if @user.organizations
-    @selected_organization = Organization.find(params[:org_id]) if params[:org_id].present?
+    @selected_organization = Organization.find(scalar_org_id) if org_scope
+    @viewing_organization = @selected_organization.present?
+    @active_filter = active_filter_for(org_scope)
 
     # The first call, the one coming from the browser URL bar will render the "index" view, which renders
     # the first few notifications. After that the JS frontend code (see `initNotification.js`)
@@ -66,7 +71,6 @@ class NotificationsController < ApplicationController
       render "index"
     end
   end
-  # rubocop:enable Metrics/CyclomaticComplexity
   # rubocop:enable Metrics/PerceivedComplexity
 
   private
@@ -87,27 +91,63 @@ class NotificationsController < ApplicationController
     end
   end
 
+  def normalized_filter
+    params[:filter].to_s.downcase
+  end
+
+  def scalar_org_id
+    params[:org_id] if params[:org_id].is_a?(String) && params[:org_id].present?
+  end
+
+  def viewing_organization_scope?
+    scalar_org_id.present? && allowed_user?
+  end
+
+  def active_filter_for(org_scope)
+    if org_scope
+      ORG_FILTERS.include?(normalized_filter) ? normalized_filter : "org"
+    elsif params[:org_id].blank? && PERSONAL_FILTERS.include?(normalized_filter)
+      normalized_filter
+    end
+  end
+
   def filtered_notifications
-    if params[:filter].to_s.casecmp("posts").zero?
+    case normalized_filter
+    when "posts"
       @user.notifications.for_published_articles
-    elsif params[:filter].to_s.casecmp("comments").zero?
+    when "comments"
       @user.notifications.for_comments_and_mentions
+    when "mentions"
+      # Wrap `notifiable_type` so PostgreSQL uses the user-scoped `action IS NULL` partial index
+      # rather than scanning all global Mention rows via `index_notifications_on_notifiable_type`.
+      @user.notifications.where(action: nil).where("(notifications.notifiable_type || '') = ?", "Mention")
+    when "reactions"
+      @user.notifications.where(action: "Reaction")
+    when "followers"
+      @user.notifications.where(action: "Follow")
     else
       @user.notifications
     end
   end
 
   def organization_notifications
-    org_id = params[:org_id]
+    org_id = scalar_org_id
 
-    if params[:filter].to_s.casecmp("comments").zero?
+    case normalized_filter
+    when "comments"
       Notification.for_organization_comments_and_mentions(org_id)
+    when "reactions"
+      Notification.for_organization(org_id).where(action: "Reaction")
+    when "followers"
+      Notification.for_organization(org_id).where(action: "Follow")
     else
       Notification.for_organization(org_id)
     end
   end
 
   def allowed_user?
-    @user.org_member?(params[:org_id]) || @user.super_admin?
+    return false if scalar_org_id.blank?
+
+    @user.org_member?(scalar_org_id) || @user.super_admin?
   end
 end

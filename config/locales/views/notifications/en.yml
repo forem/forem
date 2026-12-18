@@ -49,6 +49,26 @@ en:
         welcome_html: "%{user} is new to the community. Please drop a nice reply to make them feel welcome."
         mod_opt_out: Don't want to receive these notifications?
         change_settings: Change settings
+      empty:
+        all:
+          heading: No notifications yet
+          description: When people comment, mention you, react to posts, or follow you, updates will appear here.
+        comments:
+          heading: No comment notifications yet
+          description: New comments and replies on your posts and threads will appear here.
+        mentions:
+          heading: No mentions yet
+          description: When someone mentions you in a post or comment, it will appear here.
+        posts:
+          heading: No post notifications yet
+          description: New posts from authors you follow and posts you co-author will appear here.
+        reactions:
+          heading: No reaction notifications yet
+          description: When people react to posts or comments, updates will appear here.
+        followers:
+          heading: No follower notifications yet
+          description: New follower notifications will appear here.
+        view_all: View all notifications
       error:
         subtitle: An error occurred!
         desc: This has been logged and we're tracking it.
@@ -81,9 +101,13 @@ en:
             other: "%{count} reactions"
       nav:
         aria_label: Notifications
+        account_select: Switch notifications account
         all: All
         comments: Comments
+        mentions: Mentions
         posts: Posts
+        reactions: Reactions
+        followers: Followers
       new_post:
         if_org_html: " under %{org}"
         verb_html: "%{user} made a new post%{if_org}"

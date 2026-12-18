@@ -814,6 +814,113 @@ RSpec.describe "NotificationsIndex" do
       end
     end
 
+    context "when filtering by mentions, reactions, and followers" do
+      let(:other_user) { create(:user) }
+      let(:article) { create(:article, :with_notification_subscription, user: user) }
+      let(:mention_article) { create(:article, user: other_user) }
+
+      before do
+        mention_article.update!(body_markdown: "Hello, @#{user.username}!")
+        sign_in user
+        Notification.send_new_comment_notifications_without_delay(create(:comment, user: other_user,
+                                                                                   commentable: article))
+        Notification.send_mention_notification_without_delay(create(:mention, mentionable: mention_article, user: user))
+        reaction = create(:reaction, user: other_user, reactable: article, category: "like")
+        Notification.send_reaction_notification_without_delay(reaction, user)
+        Notification.send_new_follower_notification_without_delay(other_user.follow(user))
+      end
+
+      def active_nav_link(path)
+        Nokogiri::HTML(response.body).at_css(%(a[href="#{path}"][aria-current="page"]))
+      end
+
+      it "filters personal notifications by mentions, reactions, and followers with active nav state",
+         :aggregate_failures do
+        queries = []
+        ActiveSupport::Notifications.subscribed(->(*, payload) { queries << payload[:sql] }, "sql.active_record") do
+          get "/notifications/mentions"
+        end
+        expect(response.body).to include("mentioned you in a post")
+        expect(response.body).not_to match(/commented on|reacted to|followed you!/)
+        expect(active_nav_link("/notifications/mentions")).to be_present
+        mention_sql = queries.detect { |sql| sql.include?('FROM "notifications"') && sql.include?("ORDER BY") }
+        expect(mention_sql).to include('"notifications"."action" IS NULL', "(notifications.notifiable_type || '') =")
+        expect(mention_sql).not_to include('"notifications"."notifiable_type" =')
+
+        get "/notifications/REACTIONS"
+        expect(response.body).to include("reacted to")
+        expect(response.body).not_to match(/commented on|mentioned you in a post|followed you!/)
+        expect(active_nav_link("/notifications/reactions")).to be_present
+
+        reaction_notification = user.notifications.find_by!(action: "Reaction")
+        get "/notifications/reactions", params: { offset: reaction_notification.id }
+        expect(response.body.strip).to eq("")
+
+        get "/notifications/followers"
+        expect(response.body).to include("followed you!")
+        expect(response.body).not_to match(/commented on|mentioned you in a post|reacted to/)
+        expect(active_nav_link("/notifications/followers")).to be_present
+      end
+
+      it "filters organization notifications by reactions and followers only for authorized members",
+         :aggregate_failures do
+        org_article = create(:article, :with_notification_subscription, user: user, organization: organization)
+        Notification.send_new_comment_notifications_without_delay(create(:comment, user: other_user,
+                                                                                   commentable: org_article))
+        org_reaction = create(:reaction, user: other_user, reactable: org_article, category: "like")
+        Notification.send_reaction_notification_without_delay(org_reaction, organization)
+        Notification.send_new_follower_notification_without_delay(other_user.follow(organization))
+
+        get "/notifications/reactions/#{organization.id}"
+        expect(controller.instance_variable_get(:@notifications).filter_map(&:organization_id)).to be_empty
+
+        create(:organization_membership, user: user, organization: organization, type_of_user: "member")
+
+        get "/notifications/reactions/#{organization.id}"
+        expect(response.body).to include("reacted to")
+        expect(response.body).not_to match(/commented on|followed you!/)
+        expect(active_nav_link("/notifications/reactions/#{organization.id}")).to be_present
+
+        get "/notifications/followers/#{organization.id}"
+        expect(response.body).to include("followed you!")
+        expect(response.body).not_to match(/commented on|reacted to/)
+        expect(active_nav_link("/notifications/followers/#{organization.id}")).to be_present
+
+        other_org = create(:organization)
+        Notification.send_new_follower_notification_without_delay(other_user.follow(other_org))
+        org_follow = Notification.for_organization(organization.id).find_by!(action: "Follow")
+        Notification.for_organization(other_org.id).find_by!(action: "Follow")
+          .update_column(:notified_at, org_follow.notified_at - 1.minute)
+
+        [nil, org_follow.id].each do |offset|
+          get "/notifications/followers", params: { org_id: [organization.id, other_org.id], offset: offset }.compact
+          expect(response).to have_http_status(:ok)
+          expect(controller.instance_variable_get(:@notifications).filter_map(&:organization_id)).to be_empty
+        end
+      end
+    end
+
+    context "when a notifications view has no matching items" do
+      before { sign_in user }
+
+      it "renders contextual empty states for personal and organization filters", :aggregate_failures do
+        get "/notifications"
+        expect(response.body).to include("No notifications yet")
+        expect(response.body).not_to include("View all notifications")
+
+        get "/notifications/mentions"
+        expect(response.body).to include("No mentions yet", "View all notifications")
+        expect(Nokogiri::HTML(response.body).at_css('[data-testid="notifications-empty-state"] a')["href"])
+          .to eq("/notifications")
+
+        create(:organization_membership, user: user, organization: organization, type_of_user: "member")
+        get "/notifications/reactions/#{organization.id}"
+        expect(response.body).to include("No reaction notifications yet", "View all notifications")
+        expect(Nokogiri::HTML(response.body).at_css('[data-testid="notifications-empty-state"] a')["href"])
+          .to eq("/notifications/org/#{organization.id}")
+      end
+    end
+
     context "with fragment caching enabled" do
       let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
 
