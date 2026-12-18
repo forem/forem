@@ -356,32 +356,42 @@ RSpec.describe User do
     end
 
     describe "#request_customerio_profile" do
-      # The throttle needs a real cache; the suite default is :null_store.
+      let(:user) { create(:user) }
+
       before do
-        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        omniauth_mock_mlh_payload
+        create(:identity, provider: "mlh", user: user, uid: "core-1")
       end
 
-      it "asks Core once per interval" do
-        user = create(:user)
+      it "asks Core once per mlh identity and records the request on it" do
         enable_sync(actor: user)
         2.times { user.request_customerio_profile }
         expect(Trackable::DispatchWorker).to have_received(:perform_async)
           .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+        expect(user.identities.find_by(provider: "mlh").customerio_profile_requested_at).to be_present
       end
 
-      it "asks again once the interval has passed" do
-        user = create(:user)
+      it "records without asking for someone already asked under the old cache throttle" do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        Rails.cache.write("customerio_profile_request:#{user.id}", true)
         enable_sync(actor: user)
         user.request_customerio_profile
-        Timecop.travel(described_class::CUSTOMERIO_PROFILE_REQUEST_INTERVAL.from_now + 1.minute) do
-          user.request_customerio_profile
-        end
-        expect(Trackable::DispatchWorker).to have_received(:perform_async)
-          .with(anything, "user_customerio_profile_requested", anything, anything, anything).twice
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything)
+        expect(user.identities.find_by(provider: "mlh").customerio_profile_requested_at).to be_present
       end
 
-      it "keeps the slot free while the sync is off for the user" do
-        user = create(:user)
+      it "asks again for a new mlh link" do
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        user.identities.where(provider: "mlh").destroy_all
+        create(:identity, provider: "mlh", user: user, uid: "core-2")
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).twice
+      end
+
+      it "keeps the claim free while the sync is off for the user" do
         user.request_customerio_profile
         enable_sync(actor: user)
         user.request_customerio_profile
@@ -390,7 +400,6 @@ RSpec.describe User do
       end
 
       it "reports a failed enqueue without raising and asks again on the next send" do
-        user = create(:user)
         enable_sync(actor: user)
         allow(Trackable::DispatchWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
         allow(Rails.error).to receive(:report)
@@ -404,7 +413,6 @@ RSpec.describe User do
       end
 
       it "does not ask for spam or suspended users" do
-        user = create(:user)
         enable_sync(actor: user)
         described_class.skip_trackable_events { user.add_role(:spam) }
         user.request_customerio_profile

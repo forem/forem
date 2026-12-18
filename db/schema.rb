@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_18_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -1191,6 +1191,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
   create_table "identities", force: :cascade do |t|
     t.text "auth_data_dump"
     t.datetime "created_at", precision: nil, null: false
+    t.datetime "customerio_profile_requested_at"
     t.string "provider"
     t.string "secret"
     t.string "token"
