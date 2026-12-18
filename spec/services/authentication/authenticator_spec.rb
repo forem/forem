@@ -821,6 +821,17 @@ RSpec.describe Authentication::Authenticator, type: :service do
   describe "concurrent signup and email normalization" do
     let(:auth_payload) { OmniAuth.config.mock_auth[:github].deep_dup }
 
+    it "creates and remembers a confirmed user when Facebook or Forem withholds the email", :aggregate_failures do
+      %i[facebook forem].each do |provider|
+        payload = OmniAuth.config.mock_auth[provider].deep_dup
+        [payload[:info], payload[:extra][:raw_info]].each { |section| section.delete(:email) }
+        user = nil
+        expect { user = described_class.call(payload) }.to change(User, :count).by(1)
+        expect(user.email).to be_nil
+        expect(user).to be_confirmed.and have_attributes(remember_token: be_present, remember_created_at: be_present)
+      end
+    end
+
     it "matches an existing user when the provider returns an uppercase or padded email", :aggregate_failures do
       existing_user = create(:user, email: "mixedcase@example.com")
       auth_payload.info.email = "  MixedCase@Example.com "
@@ -1144,6 +1155,23 @@ RSpec.describe Authentication::Authenticator, type: :service do
       expect(authenticated_user).not_to eq(existing_user)
       expect(Identity.find_by(provider: "mlh", uid: auth_payload.uid)&.user).to eq(authenticated_user)
       expect(existing_user.identities.where(provider: "mlh")).to be_empty
+    end
+
+    it "assigns a temporary username when a provider's derived username is already taken", :aggregate_failures do
+      auth = OmniAuth.config.mock_auth
+      apple_stem = "#{auth[:apple].info.first_name}_#{auth[:apple].info.last_name}".downcase
+      taken_usernames = {
+        apple: [apple_stem, apple_stem.delete("_")],
+        twitter: [auth[:twitter].info.nickname.downcase.delete(".")],
+        facebook: [Authentication::Providers::Facebook.new(auth[:facebook]).user_nickname.downcase],
+        forem: [auth[:forem].info.user_nickname.downcase]
+      }
+      taken_usernames.values.flatten.uniq.each { |username| create(:user, username: username) }
+      taken_usernames.each do |provider, candidates|
+        created = nil
+        expect { created = described_class.call(auth[provider]) }.to change(User, :count).by(1)
+        expect(created.username).to match(/\A#{Regexp.escape(candidates.first)}_\d+\z/)
+      end
     end
   end
 
