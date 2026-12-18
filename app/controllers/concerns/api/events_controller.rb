@@ -242,7 +242,8 @@ module Api
 
     def apply_pagination(scope)
       page = [params.fetch(:page, 1).to_i, 1].max
-      max_per_page = [(ApplicationConfig["API_PER_PAGE_MAX"] || 1000).to_i, 1].max
+      configured_max = ApplicationConfig["API_PER_PAGE_MAX"].to_i
+      max_per_page = configured_max.positive? ? configured_max : 1000
       raw_per_page = params[:per_page].present? ? params[:per_page].to_i : DEFAULT_PER_PAGE
       per_page = raw_per_page.clamp(1, max_per_page)
       scope.page(page).per(per_page)
