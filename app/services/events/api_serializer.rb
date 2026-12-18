@@ -276,7 +276,7 @@ module Events
           display_name: speaker.display_name,
           role: speaker.role,
           position: speaker.position,
-          status: speaker.status,
+          status: include_admin_details || visible_user ? speaker.status : "unclaimed",
           user_id: include_admin_details ? speaker.user_id : visible_user&.id,
           user: visible_user ? serialize_speaker_user(visible_user) : nil
         }

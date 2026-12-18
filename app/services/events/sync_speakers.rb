@@ -1,6 +1,8 @@
 module Events
   class SyncSpeakers
-    def self.call(event, raw_entries)
+    UNSPECIFIED = Object.new.freeze
+
+    def self.call(event, raw_entries = UNSPECIFIED)
       new(event).call(raw_entries)
     end
 
@@ -8,8 +10,8 @@ module Events
       @event = event
     end
 
-    def call(raw_entries)
-      return true if raw_entries.nil?
+    def call(raw_entries = UNSPECIFIED)
+      return true if raw_entries.equal?(UNSPECIFIED)
 
       entries = normalize_entries(raw_entries)
       return false if @event.errors.any?
@@ -45,14 +47,19 @@ module Events
     end
 
     def normalize_entry(item, index)
-      unless item.is_a?(Hash) || item.respond_to?(:to_h)
+      unless item.is_a?(Hash)
         @event.errors.add(:base, "Speaker entry at index #{index} must be an object")
         return
       end
 
-      hash = item.to_h.with_indifferent_access
+      hash = item.with_indifferent_access
       user_id = parse_optional_int(hash[:user_id], "user_id")
-      position = hash[:position].present? ? parse_optional_int(hash[:position], "position") : index
+      raw_position = hash[:position]
+      position = if raw_position.nil? || (raw_position.is_a?(String) && raw_position.strip.empty?)
+                   index
+                 else
+                   parse_optional_int(raw_position, "position")
+                 end
       status = normalize_status(hash[:status], user_id)
 
       {
@@ -77,7 +84,12 @@ module Events
     end
 
     def parse_optional_int(value, field)
-      return if value.blank?
+      return if value.nil? || (value.is_a?(String) && value.strip.empty?)
+
+      if value.is_a?(TrueClass) || value.is_a?(FalseClass)
+        @event.errors.add(:base, "Invalid speaker #{field}: #{value}")
+        return
+      end
 
       Integer(value.to_s.strip, 10)
     rescue ArgumentError

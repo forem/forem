@@ -29,20 +29,31 @@ RSpec.describe EventSpeaker do
     expect(claimed).not_to be_valid
   end
 
-  it "enforces unique user_id per event and match_confidence bounds", :aggregate_failures do
+  it "enforces unique user_id per event, position bounds, and match_confidence bounds", :aggregate_failures do
     described_class.create!(event: event, user: user, display_name: "Ada", status: :suggested, match_confidence: 0.95)
     dup = described_class.new(event: event, user: user, display_name: "Ada Dup", status: :suggested)
     out_of_range = described_class.new(event: event, display_name: "Grace", match_confidence: 1.5)
+    overflow_pos = described_class.new(event: event, display_name: "Grace", position: 2_147_483_648)
 
     expect(dup).not_to be_valid
     expect(out_of_range).not_to be_valid
+    expect(overflow_pos).not_to be_valid
   end
 
-  it "nullifies user_id when the linked user is deleted without dropping the speaker credit" do
-    speaker = described_class.create!(event: event, user: user, display_name: "Ada", status: :claimed)
+  it "resets speaker status and clears user_id/match_confidence when the linked user is deleted",
+     :aggregate_failures do
+    speaker = described_class.create!(
+      event: event, user: user, display_name: "Ada", status: :claimed, match_confidence: 0.99,
+    )
     user.destroy!
 
-    expect(speaker.reload.user_id).to be_nil
-    expect(speaker.display_name).to eq("Ada")
+    speaker.reload
+    expect(speaker).to have_attributes(user_id: nil, display_name: "Ada", status: "unclaimed", match_confidence: nil)
+    expect(speaker).to be_valid
+  end
+
+  it "rejects nil elements directly in Events::SyncSpeakers", :aggregate_failures do
+    expect(Events::SyncSpeakers.call(event, [nil])).to be(false)
+    expect(event.errors.full_messages.join).to include("must be an object")
   end
 end

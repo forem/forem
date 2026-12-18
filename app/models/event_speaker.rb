@@ -3,6 +3,7 @@ class EventSpeaker < ApplicationRecord
   MAX_DISPLAY_NAME_LENGTH = 150
   MAX_ROLE_LENGTH = 64
   MAX_SOURCE_KEY_LENGTH = 128
+  MAX_POSITION = 2_147_483_647
 
   belongs_to :event
   belongs_to :user, optional: true
@@ -16,7 +17,12 @@ class EventSpeaker < ApplicationRecord
   validates :display_name, presence: true, length: { maximum: MAX_DISPLAY_NAME_LENGTH }
   validates :role, length: { maximum: MAX_ROLE_LENGTH }, allow_blank: true
   validates :source_speaker_key, length: { maximum: MAX_SOURCE_KEY_LENGTH }, allow_blank: true
-  validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :position,
+            numericality: {
+              only_integer: true,
+              greater_than_or_equal_to: 0,
+              less_than_or_equal_to: MAX_POSITION
+            }
   validates :match_confidence,
             numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 },
             allow_nil: true

@@ -400,6 +400,7 @@ RSpec.describe "Api::V1::Events" do
       expect(public_speakers.first).not_to have_key("source_speaker_key")
       expect(public_speakers[1]["user"]).to be_nil
       expect(public_speakers[1]["user_id"]).to be_nil
+      expect(public_speakers[1]["status"]).to eq("unclaimed")
 
       # Omitting speakers leaves existing speakers intact
       patch "/api/events/#{event_id}", params: { event: { title: "Updated Keynote" } }.to_json, headers: admin_headers
@@ -412,9 +413,10 @@ RSpec.describe "Api::V1::Events" do
       expect(Event.find(event_id).event_speakers.count).to eq(0)
     end
 
-    it "rolls back on invalid speaker payloads and requires publish clause on published events",
+    it "rolls back preserving existing speakers on invalid payloads and enforces publish/broadcast clauses",
        :aggregate_failures do
       live_event = create(:event, title: "Live Talk", published: true)
+      create(:event_speaker, event: live_event, display_name: "Existing Speaker")
       restricted_headers = api_headers_for(restricted_event_admin)
 
       patch "/api/events/#{live_event.id}",
@@ -422,13 +424,36 @@ RSpec.describe "Api::V1::Events" do
             headers: restricted_headers
       expect(response).to have_http_status(:forbidden)
       expect(live_event.reload.published).to be(true)
-      expect(live_event.event_speakers.count).to eq(0)
+      expect(live_event.event_speakers.pluck(:display_name)).to eq(["Existing Speaker"])
 
-      bad_payload = { event: { title: "Should Rollback", speakers: [{ display_name: "Missing", user_id: 999_999 }] } }
-      patch "/api/events/#{live_event.id}", params: bad_payload.to_json, headers: admin_headers
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(live_event.reload.title).to eq("Live Talk")
-      expect(live_event.event_speakers.count).to eq(0)
+      broadcast_event = create(:event, title: "Broadcast Talk", published: false, broadcast_config: :global_broadcast)
+      create(:event_speaker, event: broadcast_event, display_name: "Host Speaker")
+      patch "/api/events/#{broadcast_event.id}",
+            params: { event: { speakers: [{ display_name: "Changed" }] } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(broadcast_event.event_speakers.reload.pluck(:display_name)).to eq(["Host Speaker"])
+
+      [
+        { title: "Rollback Missing User", speakers: [{ display_name: "Missing", user_id: 999_999 }] },
+        { title: "Rollback Nested Array", speakers: [["Ada"]] },
+        { title: "Rollback Array Pair", speakers: [[%w[display_name Ada]]] },
+        { title: "Rollback String Entry", speakers: ["Ada"] },
+        { title: "Rollback Null Roster", speakers: nil },
+        { title: "Rollback Bool Pos", speakers: [{ display_name: "Ada", position: false }] },
+        { title: "Rollback Huge Pos", speakers: [{ display_name: "Ada", position: 2_147_483_648 }] },
+      ].each do |bad_event|
+        patch "/api/events/#{live_event.id}", params: { event: bad_event }.to_json, headers: admin_headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(live_event.reload.title).to eq("Live Talk")
+        expect(live_event.event_speakers.reload.pluck(:display_name)).to eq(["Existing Speaker"])
+      end
+
+      post "/api/events/#{live_event.id}/fork",
+           params: { event: { event_variation_slug: "2027", speakers: [{ display_name: "Fork Speaker" }] } }.to_json,
+           headers: admin_headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["speakers"].pluck("display_name")).to eq(["Fork Speaker"])
     end
   end
 end

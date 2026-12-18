@@ -108,10 +108,12 @@ module Api
     def fork_event
       authorize @event, :fork?
       forked, parent_ids, child_entries = build_forked_event
+      speaker_entries = extract_speaker_params
       saved, missing = save_event_record_with_memberships(
         forked,
         parent_ids: parent_ids,
         child_entries: child_entries,
+        speaker_entries: speaker_entries,
       )
       return render_missing_sub_permissions(missing) if missing.any?
 
@@ -303,7 +305,9 @@ module Api
 
     def extract_speaker_params
       event_hash = params[:event]
-      return unless event_hash.is_a?(ActionController::Parameters) && event_hash.key?(:speakers)
+      unless event_hash.is_a?(ActionController::Parameters) && event_hash.key?(:speakers)
+        return Events::SyncSpeakers::UNSPECIFIED
+      end
 
       raw = event_hash[:speakers]
       return raw unless raw.is_a?(Array)
@@ -319,13 +323,15 @@ module Api
       end
     end
 
-    def save_new_event_with_memberships(parent_ids:, child_entries:, speaker_entries: nil)
+    def save_new_event_with_memberships(parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
       save_event_record_with_memberships(
         @event, parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries
       )
     end
 
-    def save_event_record_with_memberships(record, parent_ids:, child_entries:, speaker_entries: nil)
+    def save_event_record_with_memberships(
+      record, parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED
+    )
       success = false
       missing = []
       Event.transaction do
@@ -333,7 +339,7 @@ module Api
           record, parent_ids: parent_ids, child_entries: child_entries
         )
         missing = event_policy(record).missing_sub_permissions(
-          :save, **hierarchy_context, speakers_changed: !speaker_entries.nil?
+          :save, **hierarchy_context, speakers_changed: !speaker_entries.equal?(Events::SyncSpeakers::UNSPECIFIED)
         )
         raise ActiveRecord::Rollback if missing.any?
         raise ActiveRecord::Rollback unless record.save
@@ -348,7 +354,7 @@ module Api
       [success, missing]
     end
 
-    def update_event_with_memberships(parent_ids:, child_entries:, speaker_entries: nil)
+    def update_event_with_memberships(parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
       success = false
       missing = []
       @event.with_lock do
@@ -358,7 +364,7 @@ module Api
           @event, parent_ids: parent_ids, child_entries: child_entries
         )
         missing = event_policy(@event).missing_sub_permissions(
-          :save, **hierarchy_context, speakers_changed: !speaker_entries.nil?
+          :save, **hierarchy_context, speakers_changed: !speaker_entries.equal?(Events::SyncSpeakers::UNSPECIFIED)
         )
         raise ActiveRecord::Rollback if missing.any?
         raise ActiveRecord::Rollback unless @event.save
