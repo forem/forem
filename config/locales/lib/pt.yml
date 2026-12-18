@@ -362,7 +362,7 @@ pt:
           revoke: Revogar conquistas de badges existentes sem listar todas as conquistas nem atribuir novos badges.
         organization_page_management:
           enable_readme: Ativar ou desativar o README de uma organização.
-          update_branding: Editar as cores, a imagem de capa e a chamada para ação do cabeçalho.
+          update_branding: Editar as cores, a imagem de capa, a chamada para ação do cabeçalho, o resumo, o slogan e a URL do site (sem alterar ou remover o domínio de organizações verificadas).
         organization_directory:
           update_categories: Escolher até três categorias no diretório.
           update_priority: Definir a prioridade de ordenação no diretório.

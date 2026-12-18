@@ -362,7 +362,7 @@ en:
           revoke: Revoke existing badge achievements without listing all achievements or awarding new badges.
         organization_page_management:
           enable_readme: Enable or disable the README for an organization.
-          update_branding: Edit organization colors, cover image, and header call to action.
+          update_branding: Edit organization colors, cover image, header call to action, summary, tagline, and website URL (cannot change or clear the domain on verified organizations).
         organization_directory:
           update_categories: Choose up to three directory categories.
           update_priority: Set the sort priority in the directory.

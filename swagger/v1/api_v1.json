@@ -5949,7 +5949,10 @@
                     "bg_color_hex",
                     "text_color_hex",
                     "header_cta",
-                    "cover_image"
+                    "cover_image",
+                    "summary",
+                    "tag_line",
+                    "url"
                   ],
                   "properties": {
                     "org_readme": {
@@ -6001,6 +6004,22 @@
                     "cover_image": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "summary": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 250
+                    },
+                    "tag_line": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 60
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 200,
+                      "description": "Website URL. Non-super-admin callers cannot change or clear the domain on a verified organization."
                     },
                     "id": {
                       "type": "integer"
@@ -6084,6 +6103,22 @@
                     "type": "string",
                     "format": "binary",
                     "description": "File upload via multipart/form-data only."
+                  },
+                  "summary": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 250
+                  },
+                  "tag_line": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 60
+                  },
+                  "url": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 200,
+                    "description": "Website URL. Non-super-admin callers cannot change or clear the domain on a verified organization."
                   }
                 }
               }
@@ -6144,6 +6179,22 @@
                     "type": "string",
                     "format": "binary",
                     "description": "File upload via multipart/form-data only."
+                  },
+                  "summary": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 250
+                  },
+                  "tag_line": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 60
+                  },
+                  "url": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 200,
+                    "description": "Website URL. Non-super-admin callers cannot change or clear the domain on a verified organization."
                   }
                 }
               }
