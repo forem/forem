@@ -6,11 +6,9 @@ import {
   findClosestInEventPath,
 } from '../utilities/billboardShadowDom';
 import { syncAndObserveStreamEmbeds } from '../utilities/syncStreamEmbedDomains';
+import { isSponsoredBillboard } from '../utilities/billboardSponsors';
 
 const billboardClickHandlers = new WeakMap();
-// Billboards whose data-type-of value is rendered as "partner" (the external
-// type) are the ones the "display sponsors" setting controls.
-const SPONSORED_TYPES = ['external', 'partner'];
 
 // This is currently a duplicate of app/assets/javascript/initializers/initializeBillboardVisibility.
 // Pass a root element to limit the work to billboards that were just inserted.
@@ -28,7 +26,7 @@ export function initializeBillboardVisibility(root = document) {
   const hideSponsors = Boolean(user && !user.display_sponsors);
 
   billboards.forEach((ad) => {
-    if (hideSponsors && SPONSORED_TYPES.includes(ad.dataset['typeOf'])) {
+    if (hideSponsors && isSponsoredBillboard(ad)) {
       ad.classList.add('hidden');
     } else {
       ad.classList.remove('hidden');
