@@ -1,12 +1,20 @@
-<% collapsible = local_assigns[:collapsed_label].present? %>
+<% collapsible = local_assigns[:organization_name].present? %>
 <%= tag.div class: class_names("crayons-card crayons-card--secondary rel-card-frame", "rel-card" => collapsible),
             data: { promoted_related_card: promoted.presence } do %>
   <% if collapsible %>
     <details data-related-organization open>
       <summary class="rel-card-frame__header">
+        <img hidden class="rel-card-frame__collapsed-logo radius-default" src="<%= collapsed_logo_url %>" alt="" width="36" height="36" loading="lazy">
+        <span hidden class="rel-card-frame__collapsed-label">
+          <strong><%= organization_name %></strong>
+          <span class="rel-card-frame__meta">
+            <span><%= t("views.related_cards.organization.related") %></span>
+            <% if promoted %>
+              <span><%= t("billboard.promoted") %></span>
+            <% end %>
+          </span>
+        </span>
         <span class="crayons-bb__title"><%= label %></span>
-        <img hidden class="rel-card-frame__collapsed-logo radius-default" src="<%= collapsed_logo_url %>" alt="" width="20" height="20" loading="lazy">
-        <span hidden class="rel-card-frame__collapsed-label"><%= collapsed_label %></span>
         <% if promoted %>
           <span class="crayons-bb__indicator c-indicator c-indicator--subtle c-indicator--round fs-2xs fw-medium py-1 px-2"><%= t("billboard.promoted") %></span>
         <% end %>

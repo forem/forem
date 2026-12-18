@@ -16,7 +16,7 @@
   <%= render layout: "related_cards/frame",
              locals: { label: t("views.related_cards.organization.label"),
                        actions: actions,
-                       collapsed_label: t("views.related_cards.organization.collapsed_label", name: card.organization.name),
+                       organization_name: organization.name,
                        collapsed_logo_url: logo_url,
                        promoted: card.featured? } do %>
     <%= render "organizations/related_card", card: card, logo_url: logo_url %>

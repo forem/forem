@@ -33,6 +33,12 @@ RSpec.describe "Related organization sidebar", :js do
     page.execute_script("window.fillSidebar()")
     expect(page).to have_css(".bb-shuffle-group details:not([open]) summary .rel-card-frame__collapsed-label")
     expect(sidebar.evaluate_script("this.offsetHeight")).to eq(height)
+    sponsor = find(".bb-shuffle-group [data-display-unit]")
+    expect(sponsor.evaluate_script("this.offsetHeight")).to eq(300)
+    find(".bb-shuffle-group summary").click
+    expect(page).to have_css(".bb-shuffle-group details[open]")
+    expect(sponsor.evaluate_script("this.offsetHeight")).to eq(300)
+    find(".bb-shuffle-group summary").click
     find(".bb-shuffle-group .follow-action-button").click
     expect(page).to have_text("Log in to continue")
     expect(page).to have_css(".bb-shuffle-group details:not([open])")

@@ -28,7 +28,8 @@ RSpec.describe "RelatedCards for organizations" do
 
     html = card_html
     expect(html.at_css("details[data-related-organization][open] > summary").text).to include("Related organization")
-    expect(html.at_css("summary .rel-card-frame__collapsed-label").text).to eq("Related: Temporal")
+    expect(html.at_css("summary .rel-card-frame__collapsed-label strong").text).to eq("Temporal")
+    expect(html.at_css("summary .rel-card-frame__meta").text.strip).to eq("Related")
     expect(html.css("summary [hidden]").map(&:name)).to eq(%w[img span])
     expect(html.text).to include("Related organization", "Temporal", "Durable execution for everyone.", "View page")
     expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
@@ -56,7 +57,7 @@ RSpec.describe "RelatedCards for organizations" do
 
     expect(logo["src"]).to eq(html.at_css(".rel-card__logo")["src"])
     expect(logo["alt"]).to eq("")
-    expect([logo["width"], logo["height"]]).to eq(%w[20 20])
+    expect([logo["width"], logo["height"]]).to eq(%w[36 36])
   end
 
   it "purges the organization's cached cards only once a hide commits", :aggregate_failures do
@@ -110,7 +111,9 @@ RSpec.describe "RelatedCards for organizations" do
                                    "Durable MCP Gateway")
       expect(html.text).not_to include("Spam Promo Post")
       expect(html.at_css("[data-promoted-related-card='true']")).to be_present
-      expect(html.at_css("summary").text).to include("Related: Temporal", "Promoted")
+      expect(html.at_css("summary .rel-card-frame__collapsed-label strong").text).to eq("Temporal")
+      expect(html.at_css("summary .rel-card-frame__meta").text).to include("Related", "Promoted")
+      expect(html.at_css("summary .crayons-bb__indicator").text).to eq("Promoted")
       expect(html.at_css("a[href^='https://docs.temporal.io']").text).to eq("Read the Docs")
       expect(html.at_css(".follow-action-button")).to be_present
     end
