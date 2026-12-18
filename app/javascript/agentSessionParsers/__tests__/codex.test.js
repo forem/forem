@@ -157,4 +157,56 @@ describe('codex parser', () => {
     expect(result.messages[0].content[0].name).toBe('FileChange');
     expect(result.messages[0].content[0].input).toBe('/src/app.js');
   });
+
+  it('keeps an empty content field as an empty output', () => {
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'cat empty.txt',
+        call_id: 'c1',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'c1',
+        output: { content: '' },
+      }),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBe('');
+  });
+
+  it('keeps an empty string output', () => {
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'true',
+        call_id: 'c2',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'c2',
+        output: '',
+      }),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBe('');
+  });
+
+  it('omits the output for a completed call without one', () => {
+    const input = makeRecord(
+      'item.completed',
+      {},
+      { item: { type: 'function_call', name: 'shell', arguments: 'true' } }
+    );
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBeUndefined();
+  });
 });
