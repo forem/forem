@@ -17,7 +17,8 @@ export function parse(rawContent) {
     if (!role) continue;
 
     if (role === 'user') {
-      const blocks = extractContentBlocks(entry);
+      const blocks = extractContentBlocks(entry)
+        .filter(b => !(isOrphanOutput(b) && attachOrphanOutput(messages, b)));
       if (blocks.length > 0) {
         messages.push(buildMessage({
           role: 'user',
@@ -116,6 +117,9 @@ function emitAssistantMessages(entry, messages, sessionModel) {
   // Handle inline functionCall/functionResponse in content arrays
   const toolCallContentBlocks = contentBlocks.filter(b => b.type === 'tool_call');
   for (const tcBlock of toolCallContentBlocks) {
+    // A bare functionResponse is the output of an earlier call, not a new
+    // call: attach it to the matching block instead of emitting an orphan.
+    if (isOrphanOutput(tcBlock) && attachOrphanOutput(messages, tcBlock)) continue;
     messages.push(buildMessage({
       role: 'assistant',
       contentBlocks: [tcBlock],
@@ -123,6 +127,23 @@ function emitAssistantMessages(entry, messages, sessionModel) {
       model: sessionModel,
     }));
   }
+}
+
+function isOrphanOutput(block) {
+  return block.type === 'tool_call' && block.input == null && block.output != null;
+}
+
+function attachOrphanOutput(messages, orphan) {
+  for (const m of messages) {
+    if (m.role !== 'assistant') continue;
+    for (const b of m.content || []) {
+      if (b.type === 'tool_call' && b.output == null && b.name === orphan.name) {
+        b.output = orphan.output;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function extractToolOutput(toolCall) {
