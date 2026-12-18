@@ -92,6 +92,10 @@
 // Collapse an empty primary/secondary slot so its padding and grid gap
 // don't leave stray whitespace when only one placement returns a billboard.
 // A slot whose billboard is still hidden by its placement counts as empty.
+.bb-shuffle-group {
+  --supports-related-card: 1;
+}
+
 .bb-shuffle-group
   > :not(.sidebar-bb--related):not(:has([data-display-unit]:not([data-placement-hidden='true']))) {
   display: none;
@@ -364,22 +368,40 @@ body[data-side-nav-visible='true']:not(.hidden-shell) {
   }
 }
 
-details.rel-card-frame {
+.rel-card-frame:has(> details[data-related-organization]) {
   padding-top: 0;
+}
 
-  &[open] .rel-card-frame__collapsed-logo,
-  &[open] .rel-card-frame__collapsed-label,
-  &:not([open]) > summary .crayons-bb__title {
+.rel-card-frame:has(> details:not([open])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--su-3);
+  padding-bottom: 0;
+
+  .rel-card__actions {
+    display: block;
+    margin: 0;
+  }
+
+  .rel-card__actions a {
     display: none;
   }
 
+  .follow-action-button {
+    --vertical-padding: var(--su-1);
+    --horizontal-padding: var(--su-2);
+    --font-size: var(--fs-s);
+  }
+}
+
+details[data-related-organization] {
   .rel-card-frame__collapsed-logo {
-    flex: none;
     object-fit: contain;
-    margin-inline-end: var(--su-2);
   }
 
   .rel-card-frame__collapsed-label {
+    grid-column: 2;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
@@ -392,11 +414,8 @@ details.rel-card-frame {
     flex-shrink: 0;
   }
 
-  &:not([open]) {
-    padding-bottom: 0;
-  }
-
   > summary.rel-card-frame__header {
+    column-gap: var(--su-2);
     margin: 0 calc(-1 * var(--su-4));
     padding: var(--su-4);
     cursor: pointer;
@@ -415,7 +434,7 @@ details.rel-card-frame {
       border-right: 2px solid currentColor;
       border-bottom: 2px solid currentColor;
       transform: rotate(45deg);
-      margin-left: auto;
+      margin-inline-start: auto;
       color: var(--card-color-secondary);
     }
 
@@ -429,8 +448,35 @@ details.rel-card-frame {
     }
   }
 
-  > summary > :last-child {
-    margin-right: var(--su-3);
+  &:not([open]) > summary.rel-card-frame__header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    margin-inline-end: 0;
+    padding: var(--su-3) var(--su-1) var(--su-3) var(--su-4);
+
+    .crayons-bb__title {
+      display: none;
+    }
+
+    .rel-card-frame__collapsed-logo,
+    .rel-card-frame__collapsed-label {
+      display: block;
+    }
+
+    .rel-card-frame__collapsed-logo,
+    &::after {
+      grid-row: 1 / 3;
+    }
+
+    &::after {
+      grid-column: 3;
+    }
+
+    .crayons-bb__indicator {
+      grid-column: 2;
+      justify-self: start;
+      margin-top: var(--su-1);
+    }
   }
 
   &[open] > summary::after {

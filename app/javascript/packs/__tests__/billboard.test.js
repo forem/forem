@@ -117,7 +117,7 @@ describe('billboard.js - internal navigation behavior', () => {
             <div class="sidebar-bb sidebar-bb--related" data-async-url="/related_card/1"></div>
             <div class="trending">Trending</div>
           </div>
-          <div class="js-bb-shuffle-group">
+          <div class="js-bb-shuffle-group" style="--supports-related-card: 1">
             <div class="sidebar-bb" data-async-url="/bb/post_sidebar"></div>
             <div class="sidebar-bb" data-async-url="/bb/post_sidebar_secondary"></div>
           </div>
@@ -139,14 +139,73 @@ describe('billboard.js - internal navigation behavior', () => {
         .filter(Boolean)
         .join(' ');
 
-    async function renderSidebar(card, ad, placement = '/bb/post_sidebar') {
+    function mockSidebar(card, ad, placement = '/bb/post_sidebar') {
       const responses = { '/related_card/1': card, [placement]: ad };
       mockFetch.mockImplementation(async (url) => ({
         text: async () => responses[url] || '',
       }));
+    }
+
+    async function renderSidebar(card, ad, placement) {
+      mockSidebar(card, ad, placement);
       await getBillboard();
       resize();
     }
+
+    it('reveals the organization in its final position without waiting for unrelated requests', async () => {
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<div class="below-post-bb" data-async-url="/other"></div>',
+      );
+      let fill;
+      let finish;
+      const responses = {
+        '/related_card/1': recommendation,
+        '/bb/post_sidebar_secondary': new Promise((resolve) => { fill = resolve; }),
+        '/other': new Promise((resolve) => { finish = resolve; }),
+      };
+      mockFetch.mockImplementation(async (url) => ({
+        text: async () => responses[url] || '',
+      }));
+      const loading = getBillboard();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const related = document.querySelector('.sidebar-bb--related');
+      expect(related.hidden).toBe(true);
+      fill(sponsor);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(related.hidden).toBe(false);
+      expect(order()).toBe('Author Trending Google Cloud Vultr');
+      expect(related.querySelector('details').open).toBe(false);
+      finish('');
+      await loading;
+    });
+
+    it('bounds the wait for an empty partner and still responds to a later fill', async () => {
+      jest.useFakeTimers();
+      try {
+        await renderSidebar(recommendation, '<div data-display-unit data-type-of="partner"></div>');
+        const related = document.querySelector('.sidebar-bb--related');
+        expect(related.hidden).toBe(true);
+        jest.advanceTimersByTime(2500);
+        expect(related.hidden).toBe(false);
+        expect(related.querySelector('details').open).toBe(true);
+        document.querySelector('[data-display-unit]').textContent = 'Paid';
+        resize();
+        expect(order()).toBe('Author Trending Paid Vultr');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('keeps the card expanded under the author with cached styles that hide non-ads in the group', async () => {
+      document.querySelector('.js-bb-shuffle-group').removeAttribute('style');
+      resize = undefined;
+      mockSidebar(recommendation, sponsor);
+      await getBillboard();
+      resize?.();
+      expect(order()).toBe('Author Vultr Trending Google Cloud');
+      expect(document.querySelector('details').open).toBe(true);
+    });
 
     it.each(['/bb/post_sidebar', '/bb/post_sidebar_secondary'])(
       'places an automatic organization after a paid ad in %s',

@@ -30,12 +30,15 @@ export function shuffleBillboardGroups() {
 
 export async function getBillboard() {
   shuffleBillboardGroups();
-  prioritizeSidebarSponsors();
+  const sidebarSlotLoaded = prioritizeSidebarSponsors();
   const placeholderElements = document.querySelectorAll(
     '.js-bb-c, .js-billboard-container, .new-bb-container, .sidebar-bb, .below-post-bb, .feed-bb-c'
   );
 
-  const promises = [...placeholderElements].map(generateBillboard);
+  const promises = [...placeholderElements].map(async (element) => {
+    await generateBillboard(element);
+    sidebarSlotLoaded?.(element);
+  });
   await Promise.all(promises);
 
   // Billboards tell us whether the visitor's region allows an anonymous ID.
