@@ -123,6 +123,17 @@ describe('githubCopilot parser', () => {
     expect(result.messages).toHaveLength(1);
   });
 
+  it('attaches an empty-string tool result', () => {
+    const input = [
+      makeRecord('assistant.message', {
+        toolRequests: [{ name: 'shell', arguments: 'true', toolCallId: 'tc1' }],
+      }),
+      makeRecord('tool.execution_complete', { toolCallId: 'tc1', result: '' }),
+    ].join('\n');
+    const result = parse(input);
+    expect(result.messages[0].content[0].output).toBe('');
+  });
+
   it('handles detailedContent in tool result', () => {
     const input = [
       makeRecord('assistant.message', {
