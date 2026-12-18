@@ -377,7 +377,9 @@ module ForemSsrHelper
     pub_display_year = pub_ts ? article.displayable_published_at.year : now.year
     current_state = article.current_state
     current_state_published = current_state.published?
-    outline = ssr_article_outline(article_body_html) if current_state_published && article.type_of == "full_post"
+    outline = if FeatureFlag.enabled?(:article_outline) && current_state_published && article.type_of == "full_post"
+                ssr_article_outline(article_body_html)
+              end
     top_packs_script += packs[:outline] if outline
 
     edited = should_show_updated_on?(article)
