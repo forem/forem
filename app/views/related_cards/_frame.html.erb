@@ -5,6 +5,7 @@
   <%= content_tag(collapsible ? :summary : :div, class: "rel-card-frame__header") do %>
     <span class="crayons-bb__title"><%= label %></span>
     <% if collapsible %>
+      <img class="rel-card-frame__collapsed-logo radius-default" src="<%= collapsed_logo_url %>" alt="" width="20" height="20" loading="lazy">
       <span class="rel-card-frame__collapsed-label"><%= collapsed_label %></span>
     <% end %>
     <% if promoted %>

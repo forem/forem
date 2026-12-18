@@ -49,6 +49,15 @@ RSpec.describe "RelatedCards for organizations" do
     expect(html.text).not_to include("1 post", "Open source project")
   end
 
+  it "pairs the collapsed name with a decorative copy of the organization's logo", :aggregate_failures do
+    html = card_html
+    logo = html.at_css("summary img")
+
+    expect(logo["src"]).to eq(html.at_css(".rel-card__logo")["src"])
+    expect(logo["alt"]).to eq("")
+    expect([logo["width"], logo["height"]]).to eq(%w[20 20])
+  end
+
   it "purges the organization's cached cards only once a hide commits", :aggregate_failures do
     allow(Organizations::BustCacheWorker).to receive(:perform_async)
 

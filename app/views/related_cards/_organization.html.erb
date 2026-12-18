@@ -1,8 +1,10 @@
 <% cache card.cache_key, expires_in: Organizations::RelatedCard::CACHE_EXPIRY do %>
+  <% logo_url = card.organization.profile_image_90 %>
   <%= render layout: "related_cards/frame",
              locals: { label: t("views.related_cards.organization.label"),
                        collapsed_label: t("views.related_cards.organization.collapsed_label", name: card.organization.name),
+                       collapsed_logo_url: logo_url,
                        promoted: card.featured? } do %>
-    <%= render "organizations/related_card", card: card %>
+    <%= render "organizations/related_card", card: card, logo_url: logo_url %>
   <% end %>
 <% end %>

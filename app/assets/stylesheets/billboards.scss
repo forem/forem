@@ -367,9 +367,16 @@ body[data-side-nav-visible='true']:not(.hidden-shell) {
 details.rel-card-frame {
   padding-top: 0;
 
+  &[open] .rel-card-frame__collapsed-logo,
   &[open] .rel-card-frame__collapsed-label,
   &:not([open]) > summary .crayons-bb__title {
     display: none;
+  }
+
+  .rel-card-frame__collapsed-logo {
+    flex: none;
+    object-fit: contain;
+    margin-inline-end: var(--su-2);
   }
 
   .rel-card-frame__collapsed-label {
