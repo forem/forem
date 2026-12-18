@@ -66,6 +66,12 @@ RSpec.describe "Spam Toggling for User", type: :request do
         expect { delete spam_user_path(user) }.to raise_error(Pundit::NotAuthorizedError)
       end
     end
+
+    context "when not signed in" do
+      it "raises Pundit::NotAuthorizedError instead of NilClassPolicy error" do
+        expect { delete spam_user_path(user) }.to raise_error(Pundit::NotAuthorizedError)
+      end
+    end
   end
 
   context "with restricted UserModeration mark_spam grant" do

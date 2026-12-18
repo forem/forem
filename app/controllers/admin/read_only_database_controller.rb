@@ -29,5 +29,11 @@ module Admin
       flash[:success] = "Read-only database connection pool reset successfully"
       redirect_to admin_read_only_database_path
     end
+
+    private
+
+    def authorization_resource
+      UserQuery
+    end
   end
 end

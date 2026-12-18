@@ -58,4 +58,16 @@ RSpec.describe "OrganizationsUpdate" do
 
     expect(response.body).to include("invalid file type")
   end
+
+  context "when not signed in" do
+    before { sign_out user }
+
+    it "requires authentication instead of raising NoMethodError", :aggregate_failures do
+      patch "/organizations/#{org_id}"
+      expect(response).to redirect_to(new_magic_link_path)
+
+      patch "/organizations/#{org_id}", as: :json
+      expect(response).to have_http_status(:unauthorized)
+    end
+  end
 end
