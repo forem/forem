@@ -107,17 +107,13 @@ RSpec.describe "Authenticating with GitHub" do
     end
 
     context "when using valid credentials" do
-      it "logs in" do
+      it "logs in, redirects when already signed in, and renders the github icon on the profile",
+         :aggregate_failures do
         visit sign_up_path
         click_on(sign_in_link, match: :first)
 
         expect(page).to have_current_path("/?signin=true")
-      end
-    end
 
-    context "when already signed in" do
-      it "redirects to the feed and renders the github icon on the profile", :aggregate_failures do
-        sign_in user
         visit user_github_omniauth_authorize_path
 
         expect(page).to have_current_path("/?signin=true")
