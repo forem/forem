@@ -15,6 +15,7 @@ RSpec.describe "Api::V1::Docs::Events" do
         tags "events"
         security []
         description "Retrieve a list of events on the platform.
+`start_time`, `end_time`, and `updated_at` are UTC with six fractional digits.
 
 ### Query Parameters:
 - **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).
@@ -187,7 +188,7 @@ RSpec.describe "Api::V1::Docs::Events" do
         description(<<~DESCRIBE.strip)
           Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.
           Event administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).
-          The event's `updated_at` is UTC with six fractional digits, matching the precision of challenge schedule versions.
+          The event's `start_time`, `end_time`, and `updated_at` are UTC with six fractional digits, matching challenge schedule snapshots.
         DESCRIBE
         operationId "getEventById"
         produces "application/json"

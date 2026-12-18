@@ -40,6 +40,13 @@ RSpec.describe Event do
       expect(worker.jobs.last["args"][3]["end_time"]).to eq(draft_end_time.utc.iso8601(6))
     end
 
+    it "sends a zero-duration schedule when the challenge end equals its start" do
+      expect { challenge.update!(end_time: challenge.start_time) }.to change { worker.jobs.size }.by(1)
+
+      time = challenge.reload.start_time.utc.iso8601(6)
+      expect(worker.jobs.last["args"][3]).to include("start_time" => time, "end_time" => time)
+    end
+
     it "does not send when an update is rolled back by the outer transaction" do
       challenge
 

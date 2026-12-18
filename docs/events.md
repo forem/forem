@@ -363,6 +363,7 @@ Forem can send schedule snapshots for existing published challenges through the
 Customer.io CDP source. A committed start or end time edit, or publication of an
 existing draft challenge, triggers the push. Draft edits, unrelated edits,
 unpublishing, creating a challenge, and rolled-back writes do not send events.
+Equal start and end times are valid and produce a zero-duration snapshot.
 
 The Segment message is a `track` with `anonymousId: "dev:challenge:<id>"` and no
 `userId` or profile/identify call. The bare event is `challenge_schedule_updated`;
@@ -372,7 +373,7 @@ The Segment message is a `track` with `anonymousId: "dev:challenge:<id>"` and no
 | Field | Value |
 | --- | --- |
 | `challenge_id` | Positive JSON integer, the Forem Event ID |
-| `start_time`, `end_time` | RFC3339 UTC strings |
+| `start_time`, `end_time` | RFC3339 UTC strings with six fractional digits, matching the Events API |
 | `schedule_version` | Forem Event `updated_at` as an RFC3339 UTC string with six fractional digits; compare to `updated_at` in the Events API |
 
 Core should ignore duplicate or older versions. The sender uses the existing
@@ -380,9 +381,12 @@ Core should ignore duplicate or older versions. The sender uses the existing
 optional `CUSTOMERIO_CDP_HOST`, and the admin `customerio_cdp_enabled` setting.
 Deploy and verify the Core receiver on both production fleets and deploy the
 Forem sender before enabling the `challenge_schedule_cdp_push` feature flag,
-which is off by default. Add the fully prefixed name to the outbound router's
-allowed-events list for the Core receiver; do not route this event to profile
-or campaign destinations.
+which is off by default. Configure the outbound router to match both the
+exact production CDP source and the fully prefixed event name for the Core
+receiver only. Before enabling the flag, use the router's preview (without
+delivering test traffic) to verify that a message matching both conditions
+would route to Core, but an identically named message from a non-production
+source would not. Do not route the event to profile or campaign destinations.
 
 `Trackable::DispatchWorker` waits for CDP's HTTP response for schedule snapshots,
 retries failures, and reports exhausted retries. There is no transactional
