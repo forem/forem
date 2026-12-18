@@ -122,6 +122,42 @@ describe('geminiCli parser', () => {
     expect(result.metadata.tool_name).toBe('gemini_cli');
   });
 
+  it('attaches functionResponse output to the matching assistant tool call', () => {
+    const input = JSON.stringify([
+      { type: 'user', content: 'What is the weather?' },
+      {
+        type: 'model',
+        content: [
+          { functionCall: { name: 'get_weather', args: { city: 'Oslo' } } },
+        ],
+      },
+      {
+        type: 'user',
+        content: [
+          {
+            functionResponse: {
+              name: 'get_weather',
+              response: { output: 'sunny' },
+            },
+          },
+        ],
+      },
+    ]);
+    const result = parse(input);
+
+    const toolBlocks = result.messages.flatMap(m => m.content)
+      .filter(b => b.type === 'tool_call');
+    expect(toolBlocks).toHaveLength(1);
+    expect(toolBlocks[0].name).toBe('get_weather');
+    expect(toolBlocks[0].output).toBe(JSON.stringify({ output: 'sunny' }));
+
+    const userToolBlocks = result.messages
+      .filter(m => m.role === 'user')
+      .flatMap(m => m.content)
+      .filter(b => b.type === 'tool_call');
+    expect(userToolBlocks).toHaveLength(0);
+  });
+
   it('falls back to JSONL parsing if JSON.parse fails', () => {
     const input = [
       JSON.stringify({ type: 'user', content: 'Line 1' }),
