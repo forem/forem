@@ -348,6 +348,7 @@ class User < ApplicationRecord
   after_commit :bust_profile_image_cache, on: :update, if: :profile_image_changed_for_cache?
   after_commit :enqueue_profile_spam_check, on: :update, if: :name_contains_spam_trigger_terms?
   after_commit :revoke_auth_tokens_on_password_change, on: :update, if: :saved_change_to_encrypted_password?
+  after_commit :invalidate_admin_stats_day_on_registration, on: :update, if: :saved_change_to_registered?
 
   def self.average_articles_count
     Rails.cache.fetch("established_user_article_count", expires_in: 1.day) do
@@ -1590,5 +1591,9 @@ class User < ApplicationRecord
 
   def revoke_auth_tokens_on_password_change
     Authentication::AuthToken.revoke_for_user!(id)
+  end
+
+  def invalidate_admin_stats_day_on_registration
+    Admin::StatsData.invalidate_day(created_at)
   end
 end
