@@ -117,7 +117,7 @@ function handleItemCompleted(record, messages, currentBlocks, sessionModel) {
       const input = item.arguments || item.input || item.command;
       const rawOutput = item.output || item.result;
       const outputText = unwrapJsonOutput(rawOutput);
-      const inputStr = typeof input === 'string' ? input : truncateStr(JSON.stringify(input), 200);
+      const inputStr = truncateStr(typeof input === 'string' ? input : JSON.stringify(input), 200);
       const outputStr = typeof outputText === 'string' ? outputText : JSON.stringify(outputText);
       currentBlocks.push(toolCallBlock({
         name,
