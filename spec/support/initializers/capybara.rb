@@ -16,12 +16,9 @@ RSpec.configure do |config|
   end
 end
 
-# adapted from <https://medium.com/doctolib-engineering/hunting-flaky-tests-2-waiting-for-ajax-bd76d79d9ee9>
 def wait_for_javascript
-  max_time = Capybara::Helpers.monotonic_time + Capybara.default_max_wait_time
-  finished = false
-
-  while Capybara::Helpers.monotonic_time < max_time
+  # Check the page and comment initializers together in one browser round trip per attempt.
+  page.document.synchronize do
     finished = page.evaluate_script(<<~JS)
       typeof initializeBaseApp !== "undefined" &&
         typeof window.Forem !== "undefined" &&
@@ -31,10 +28,6 @@ def wait_for_javascript
           document.getElementById("comments-container").dataset.commentsInitialized === "true")
     JS
 
-    break if finished
-
-    sleep 0.05
+    raise Capybara::ExpectationNotMet, "Page or comment JavaScript did not initialize" unless finished
   end
-
-  raise "wait_for_javascript timeout" unless finished
 end
