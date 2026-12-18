@@ -9,9 +9,11 @@ RSpec.describe "AsyncInfo" do
 
   describe "GET /async_info/base_data" do
     context "when not logged-in" do
-      it "returns json without user" do
+      it "returns json without user and marks the response private and uncacheable", :aggregate_failures do
         get "/async_info/base_data"
         expect(response.parsed_body.keys).to match_array(%w[broadcast param token])
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
       end
 
       it "renders normal response even if the Forem instance is private" do
@@ -22,12 +24,14 @@ RSpec.describe "AsyncInfo" do
     end
 
     context "when logged in" do
-      it "returns token and user" do
+      it "returns token and user and marks the response private and uncacheable", :aggregate_failures do
         sign_in create(:user)
 
         get "/async_info/base_data"
         expect(response.parsed_body.keys).to match_array(%w[broadcast client_geolocation creator
                                                             default_email_optin_allowed param token user])
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
       end
 
       it "returns active announcement broadcast data and omits inactive announcements", :aggregate_failures do

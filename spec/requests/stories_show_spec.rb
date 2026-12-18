@@ -679,6 +679,46 @@ RSpec.describe "StoriesShow" do
     end
   end
 
+  describe "CSRF tokens on edge-cached signed-in pages" do
+    around do |example|
+      original = ActionController::Base.allow_forgery_protection
+      ActionController::Base.allow_forgery_protection = true
+      example.run
+    ensure
+      ActionController::Base.allow_forgery_protection = original
+    end
+
+    before do
+      sign_in user
+      cookies["remember_user_token"] = "remember-token"
+    end
+
+    # The comment form ships a static "NOTHING" placeholder that client code replaces at runtime.
+    def embedded_authenticity_tokens
+      response.body.scan(/name="authenticity_token" value="([^"]*)"/).flatten - ["NOTHING"]
+    end
+
+    it "does not embed a per-session authenticity_token in a cached article page", :aggregate_failures do
+      get article.path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to be_present
+      expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+      expect(response.body).to include('id="hide-comments-modal__form"')
+      expect(embedded_authenticity_tokens).to be_empty
+      expect(response.body).not_to include('name="csrf-token"')
+    end
+
+    it "does not embed a per-session authenticity_token in a cached profile page", :aggregate_failures do
+      get user.path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to be_present
+      expect(embedded_authenticity_tokens).to be_empty
+      expect(response.body).not_to include('name="csrf-token"')
+    end
+  end
+
   describe "GET /:username (user)" do
     it "renders the user's generated social_image in og:image and twitter:image:src when present" do
       user.profile.update_column(
