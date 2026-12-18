@@ -5,6 +5,13 @@ en:
       meta:
         title: Calendar
       heading: Calendar
+      schedule:
+        label: Event selection
+        browse: Explore
+        mine: My schedule
+        empty: Choose “%{interest}” on an event or join a challenge to add it to your schedule.
+        empty_type: You have no events of this type on your schedule.
+        show_all: View my full schedule
       day_heading: "%A, %B %-d"
       range:
         from: From
