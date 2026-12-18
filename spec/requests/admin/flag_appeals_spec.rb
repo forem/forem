@@ -1,22 +1,35 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Admin::FlagAppeals" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:user) { create(:user) }
-  let!(:appeal) { create(:flag_appeal, user: user, appealable: user) }
+  # Group setup runs before the per-example subforem reset. Re-fetch the
+  # records after each rollback so resolutions and cached roles stay local.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:appeal, refind: true) { create(:flag_appeal, user: user, appealable: user) }
+  let_it_be(:admin, refind: true) { create(:user, :super_admin) }
 
-  before { sign_in admin }
+  def sign_in_admin
+    # The :super_admin factory leaves roles loaded for authorization.
+    admin.roles.load
+    sign_in admin
+  end
 
   describe "GET /admin/moderation/flag_appeals" do
     it "renders the index queue page" do
+      sign_in_admin
       get admin_flag_appeals_path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Flag Appeals Queue")
+      expect(response.body).to include("Flag Appeal ##{appeal.id}")
     end
   end
 
   describe "GET /admin/moderation/flag_appeals/:id" do
     it "renders the show appeal details page" do
+      sign_in_admin
       get admin_flag_appeal_path(appeal)
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Flag Appeal ##{appeal.id}")
@@ -24,6 +37,8 @@ RSpec.describe "Admin::FlagAppeals" do
   end
 
   describe "PATCH /admin/moderation/flag_appeals/:id" do
+    before { sign_in_admin }
+
     it "approves the appeal when resolution=approve" do
       patch admin_flag_appeal_path(appeal), params: { resolution: "approve" }
 
@@ -38,7 +53,7 @@ RSpec.describe "Admin::FlagAppeals" do
         patch admin_flag_appeal_path(appeal), params: { resolution: "approve" }
       end.to change(AuditLog, :count).by(1)
       expect(AuditLog.last.data).to include("id" => appeal.id.to_s, "resolution" => "approve")
-
+    ensure
       Audit::Subscribe.forget(:moderator)
     end
 
@@ -82,13 +97,13 @@ RSpec.describe "Admin::FlagAppeals" do
   end
 
   describe "authorization" do
-    before { sign_in create(:user) }
-
     it "does not let a regular user view the queue" do
+      sign_in create(:user)
       expect { get admin_flag_appeals_path }.to raise_error(Pundit::NotAuthorizedError)
     end
 
     it "does not let a regular user resolve an appeal" do
+      sign_in create(:user)
       expect do
         patch admin_flag_appeal_path(appeal), params: { resolution: "approve" }
       end.to raise_error(Pundit::NotAuthorizedError)
@@ -106,6 +121,7 @@ RSpec.describe "Admin::FlagAppeals" do
 
       patch admin_flag_appeal_path(appeal), params: { resolution: "approve" }
       expect(appeal.reload.approved?).to be true
+      expect(appeal.resolved_by).to eq(resource_admin)
     end
 
     it "enforces restricted FlagAppeal sub-permissions on admin UI endpoints", :aggregate_failures do
@@ -164,6 +180,7 @@ RSpec.describe "Admin::FlagAppeals" do
 
   describe "when the appealed content was deleted" do
     it "still renders the queue" do
+      sign_in_admin
       article = create(:article, user: user)
       create(:flag_appeal, user: user, appealable: article)
       article.delete
@@ -176,6 +193,8 @@ RSpec.describe "Admin::FlagAppeals" do
   end
 
   describe "query efficiency and countless pagination on index" do
+    before { sign_in_admin }
+
     it "batches commentable/author preloads and trims heavy columns without N+1 or COUNT queries" do
       article_a = create(:article, user: create(:user))
       article_b = create(:article, user: create(:user))
