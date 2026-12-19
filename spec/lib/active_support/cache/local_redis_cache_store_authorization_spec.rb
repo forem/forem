@@ -3,6 +3,7 @@ require_relative "../../../../lib/active_support/cache/local_redis_cache_store"
 require_relative "../../../support/local_redis_servers"
 
 RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
+  include ActiveSupport::Testing::TimeHelpers
   include_context "with real Redis"
 
   let(:servers) { LocalRedisServers.new }
@@ -74,8 +75,10 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
   it "uses Rack::Attack's Redis adapter for raw authoritative counters and reset" do
     cache = Rack::Attack::Cache.new(store: store)
     expect(cache.store).to be_a(LocalRedis::RackAttackProxy)
-    expect(cache.count("audit", 60)).to eq(1)
-    expect(cache.count("audit", 60)).to eq(2)
+    freeze_time do
+      expect(cache.count("audit", 60)).to eq(1)
+      expect(cache.count("audit", 60)).to eq(2)
+    end
     cache.write("probe", 3, 60)
     local.set("#{l1.data_prefix}rack::attack:probe", "99")
     store.with_local_cache do

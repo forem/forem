@@ -1,336 +1,240 @@
 /**
- * This script hunts for podcast's "Record" for both the podcast_episode's
- * show page and an article page containing podcast liquid tag. It handles
- * playback and makes sure the record will spin when the podcast is currently
- * playing.
- *
- * The media is initialized (once) and the "state" is stored using localStorage.
- * When playback is the website's responsability it's run using the `audio` HTML
- * element. The iOS/Android apps uses a bridging strategy that sends messages
- * using webkit messageHandlers and receives incoming messages through the
- * `contentaudio` element, which allows for native audio playback.
- *
- * The high level functions are the following:
- * - spinPodcastRecord()
- * - findAndApplyOnclickToRecords()
- * - initializeMedia()
- * - currentAudioState()
- * - saveMediaState()
- *
- * The following are useful eslint disables for this file in particular. Because
- * of the way it's wrapped around its own function (own context) we don't have
- * the problem of using a method before it's defined:
+ * Episode pages and Liquid tags share a persistent player across navigation.
+ * The web player uses the live audio element for playback and localStorage
+ * for restoration. Mobile apps control playback through the native bridge.
  */
 
 /* eslint no-use-before-define: 0 */
 /* eslint no-param-reassign: 0 */
 
 import { ahoy } from './ahoy/client';
+import {
+  releasePodcastMediaSession,
+  startPodcastMediaSession,
+} from './podcastMediaSession';
 
 export function initializePodcastPlayback() {
   let deviceType = 'web';
+  const runtime = window.Forem.Runtime;
+  const player = document.getElementById('audiocontent');
+  if (!player) return;
+  const getById = (name) => player.querySelector(`#${name}`);
+  const currentAudio = () => player.querySelector('audio');
+  const records = '.record-wrapper, .podcastliquidtag__record';
 
-  function getById(name) {
-    return document.getElementById(name);
+  // Episode slugs are only unique within a podcast.
+  function matchesEpisode(element, { podcast, episode, playbackName }) {
+    return (
+      element?.dataset.podcast === podcast &&
+      element?.dataset.episode === (episode ?? playbackName)
+    );
   }
 
-  function getByClass(name) {
-    return document.getElementsByClassName(name);
+  function findEpisode(selector, data) {
+    return Array.from(document.querySelectorAll(selector)).find((element) =>
+      matchesEpisode(element, data),
+    );
   }
 
-  function newAudioState() {
-    const audio = getById('audio');
-    window.activeEpisode = audio?.dataset?.episode;
-    window.activePodcast = audio?.dataset?.podcast;
+  function currentRecord() {
+    const audio = currentAudio();
+    return audio && findEpisode(records, audio.dataset);
+  }
+
+  function newAudioState(source = {}, playing = source.playing ?? false) {
+    const audio = currentAudio();
+    window.activeEpisode = audio?.dataset.episode;
+    window.activePodcast = audio?.dataset.podcast;
 
     return {
-      html: getById('audiocontent').innerHTML,
-      currentTime: 0,
-      playing: false,
-      muted: false,
-      volume: 1,
-      duration: 1,
-      updated: new Date().getTime(),
-      playbackName: audio?.dataset?.episode,
+      html: player.innerHTML,
+      currentTime: source.currentTime ?? 0,
+      playing,
+      muted: source.muted ?? false,
+      volume: source.volume ?? 1,
+      duration: source.duration || 1,
+      updated: Date.now(),
+      playbackName: window.activeEpisode,
+      podcast: window.activePodcast,
     };
   }
 
   function currentAudioState() {
     try {
-      const currentState = JSON.parse(
-        localStorage.getItem('media_playback_state_v3'),
-      );
-      if (!currentState) {
-        return newAudioState();
+      const state = JSON.parse(localStorage.getItem('media_playback_state_v3'));
+      // Older checkpoints only stored the podcast slug in the saved player.
+      if (state?.html && !state.podcast) {
+        const template = document.createElement('template');
+        template.innerHTML = state.html;
+        state.podcast =
+          template.content.querySelector('audio')?.dataset.podcast;
       }
-      return currentState;
-    } catch (e) {
+      return state || newAudioState();
+    } catch {
       return newAudioState();
     }
   }
 
-  function audioExistAndIsPlaying() {
-    return getById('audio') && currentAudioState().playing;
+  function spinPodcastRecord(playing) {
+    const record = currentRecord();
+    if (!record) return;
+    record.classList.toggle('playing', playing);
+    record.setAttribute('aria-pressed', String(playing));
+    if (playing) changeStatusMessage();
   }
 
-  function recordExist() {
-    return getById(`record-${window.activeEpisode}`);
-  }
-
-  function spinPodcastRecord(customMessage) {
-    if (audioExistAndIsPlaying() && recordExist()) {
-      const podcastPlaybackButton = getById(`record-${window.activeEpisode}`);
-      podcastPlaybackButton.classList.add('playing');
-      podcastPlaybackButton.setAttribute('aria-pressed', 'true');
-      changeStatusMessage(customMessage);
-    } else {
-      stopRotatingActivePodcastIfExist();
-    }
-  }
-
-  function stopRotatingActivePodcastIfExist() {
-    if (window.activeEpisode && getById(`record-${window.activeEpisode}`)) {
-      const podcastPlaybackButton = getById(`record-${window.activeEpisode}`);
-      podcastPlaybackButton.classList.remove('playing');
-      podcastPlaybackButton.setAttribute('aria-pressed', 'false');
-      window.activeEpisode = undefined;
-    }
-  }
-
-  function findRecords() {
-    const podcastPageRecords = getByClass('record-wrapper');
-    const podcastLiquidTagrecords = getByClass('podcastliquidtag__record');
-    if (podcastPageRecords.length > 0) {
-      return podcastPageRecords;
-    }
-    return podcastLiquidTagrecords;
-  }
-
-  function saveMediaState(state) {
-    const currentState = state || currentAudioState();
-    const newState = newAudioState();
-    newState.currentTime = currentState.currentTime;
-    newState.playing = currentState.playing;
-    newState.muted = currentState.muted;
-    newState.volume = currentState.volume;
-    newState.duration = currentState.duration;
+  function saveMediaState(source, playing) {
+    // Only live playback can take over a different episode's checkpoint.
+    const audio = currentAudio();
+    if (source !== audio && !matchesEpisode(audio, source)) return;
+    const newState = newAudioState(source, playing);
     localStorage.setItem('media_playback_state_v3', JSON.stringify(newState));
-    return newState;
   }
 
   function applyOnclickToPodcastBar(audio) {
-    const currentState = currentAudioState();
-    getById('barPlayPause').onclick = function () {
-      playPause(audio);
-    };
-    getById('mutebutt').onclick = function () {
-      muteUnmute(audio);
-    };
-    getById('volbutt').onclick = function () {
-      muteUnmute(audio);
-    };
-    getById('bufferwrapper').onclick = function (e) {
-      goToTime(e, audio);
-    };
-    getById('volumeslider').value = currentState.volume * 100;
-    getById('volumeslider').onchange = function (e) {
-      updateVolume(e, audio);
-    };
-    getById('speed').onclick = function () {
-      changePlaybackRate(audio);
-    };
-    getById('closebutt').onclick = function () {
-      terminatePodcastBar(audio);
-    };
+    showMuteState(audio.muted);
+    getById('barPlayPause').onclick = () => playPause(audio);
+    getById('mutebutt').onclick = () => muteUnmute(audio);
+    getById('volbutt').onclick = () => muteUnmute(audio);
+    getById('bufferwrapper').onclick = (e) => goToTime(e, audio);
+    getById('volumeslider').value = audio.volume * 100;
+    getById('volumeslider').onchange = (e) => updateVolume(e, audio);
+    getById('speed').onclick = () => changePlaybackRate(audio);
+    getById('closebutt').onclick = () => terminatePodcastBar(audio);
   }
 
-  function podcastBarAlreadyExistAndPlayingTargetEpisode(episodeSlug) {
-    return getById('audiocontent').innerHTML.indexOf(`${episodeSlug}`) !== -1;
+  function updateProgressListener({ currentTarget: audio }) {
+    if (audio !== currentAudio()) return;
+    const { currentTime, duration, buffered } = audio;
+    if (!audio.paused && currentTime > 0 && currentTime % 1 < 0.4) {
+      saveMediaState(audio, true);
+    }
+    const end = buffered.length ? buffered.end(buffered.length - 1) : 0;
+    updateProgress(currentTime, duration, (end / duration) * 100);
   }
 
-  function updateProgressListener(audio) {
-    return () => {
-      let bufferValue = 0;
-      if (audio.currentTime > 0) {
-        const bufferEnd = audio.buffered.end(audio.buffered.length - 1);
-        bufferValue = (bufferEnd / audio.duration) * 100;
-      }
-      updateProgress(audio.currentTime, audio.duration, bufferValue);
-    };
-  }
-
-  function loadAudio(audio) {
-    if (window.Forem.Runtime.podcastMessage) {
-      window.Forem.Runtime.podcastMessage({
+  function loadAudio(audio, state = currentAudioState()) {
+    if (runtime.podcastMessage) {
+      runtime.podcastMessage({
         action: 'load',
-        url: audio.getElementsByTagName('source')[0].src,
+        url: audio.querySelector('source').src,
       });
     } else {
+      audio.onplaying = () =>
+        startPodcastMediaSession(audio, {
+          play: () => audio.paused && startAudioPlayback(audio),
+          pause: () => !audio.paused && pauseAudioPlayback(audio),
+          seek: (seconds) => seekAudio(audio, seconds),
+        });
       audio.load();
     }
-  }
-
-  function loadAndPlayNewPodcast(episodeSlug) {
-    getById('audiocontent').innerHTML = getById(
-      `hidden-audio-${episodeSlug}`,
-    ).innerHTML;
-    const audio = getById('audio');
-    audio.addEventListener('timeupdate', updateProgressListener(audio), false);
-    loadAudio(audio);
-    playPause(audio);
+    if (matchesEpisode(audio, state)) {
+      audio.muted = state.muted ?? false;
+      if (Number.isFinite(state.volume)) {
+        audio.volume = Math.max(0, Math.min(1, state.volume));
+      }
+      audio.currentTime = state.currentTime || 0;
+    }
+    audio.ontimeupdate = updateProgressListener;
     applyOnclickToPodcastBar(audio);
   }
 
   function findAndApplyOnclickToRecords() {
-    const records = findRecords();
-    Array.prototype.forEach.call(records, (record) => {
-      const episodeSlug = record.getAttribute('data-episode');
-      const togglePodcastState = () => {
-        if (podcastBarAlreadyExistAndPlayingTargetEpisode(episodeSlug)) {
-          const audio = getById('audio');
-          if (audio) {
-            playPause(audio);
-          }
-        } else {
-          stopRotatingActivePodcastIfExist();
-          loadAndPlayNewPodcast(episodeSlug);
+    document.querySelectorAll(records).forEach((record) => {
+      record.onclick = () => {
+        if (!matchesEpisode(currentAudio(), record.dataset)) {
+          const source = findEpisode('.hidden-audio', record.dataset);
+          if (!source) return;
+          spinPodcastRecord(false);
+          releasePodcastMediaSession();
+          player.innerHTML = source.innerHTML;
+          loadAudio(currentAudio());
         }
+        playPause(currentAudio());
       };
-      record.addEventListener('click', togglePodcastState);
     });
   }
 
   function changePlaybackRate(audio) {
-    const currentState = currentAudioState();
     const el = getById('speed');
-    const speed = parseFloat(el.getAttribute('data-speed'));
-    if (speed === 2) {
-      el.setAttribute('data-speed', 0.5);
-      el.innerHTML = '0.5x';
-      currentState.playbackRate = 0.5;
+    const speed = Number(el.dataset.speed);
+    const rate = speed === 2 ? 0.5 : speed + 0.5;
+    el.dataset.speed = rate;
+    el.textContent = `${rate}x`;
+    if (runtime.podcastMessage) {
+      runtime.podcastMessage({ action: 'rate', rate: String(rate) });
     } else {
-      el.setAttribute('data-speed', speed + 0.5);
-      el.innerHTML = `${speed + 0.5}x`;
-      currentState.playbackRate = speed + 0.5;
+      audio.playbackRate = rate;
     }
-    saveMediaState(currentState);
-
-    if (window.Forem.Runtime.podcastMessage) {
-      window.Forem.Runtime.podcastMessage({
-        action: 'rate',
-        rate: currentState.playbackRate.toString(),
-      });
-    } else {
-      audio.playbackRate = currentState.playbackRate;
-    }
+    saveMediaState(currentAudioState());
   }
 
   function changeStatusMessage(message) {
-    const currentState = currentAudioState();
-    const statusBox = getById(`status-message-${currentState.playbackName}`);
-    if (statusBox) {
-      if (message) {
-        statusBox.classList.add('showing');
-        statusBox.innerHTML = message;
-      } else {
-        statusBox.classList.remove('showing');
-      }
-    } else if (
-      message === 'initializing...' &&
-      getByClass('status-message')[0]
-    ) {
-      getByClass('status-message')[0].innerHTML = message;
-    }
+    const statusBox = currentRecord()?.querySelector('.status-message');
+    if (!statusBox) return;
+    statusBox.classList.toggle('showing', Boolean(message));
+    if (message) statusBox.textContent = message;
   }
 
-  function startPodcastBar() {
-    getById('barPlayPause').classList.add('playing');
-    getById('progressBar').classList.add('playing');
-    getById('animated-bars').classList.add('playing');
-  }
-
-  function pausePodcastBar() {
-    getById('barPlayPause').classList.remove('playing');
-    getById('animated-bars').classList.remove('playing');
-  }
-
-  function playAudio(audio) {
-    return new Promise((resolve, reject) => {
-      const currentState = currentAudioState();
-      if (window.Forem.Runtime.podcastMessage) {
-        window.Forem.Runtime.podcastMessage({
-          action: 'play',
-          url: audio.getElementsByTagName('source')[0].src,
-          seconds: currentState.currentTime.toString(),
-        });
-        setPlaying(true);
-        resolve();
-      } else {
-        audio.currentTime = currentState.currentTime;
-        audio
-          .play()
-          .then(() => {
-            setPlaying(true);
-            resolve();
-          })
-          .catch(() => {
-            setPlaying(false);
-            reject();
-          });
-      }
-    });
-  }
-
-  function fetchMetadataString() {
-    let episodeContainer = getByClass('podcast-episode-container')[0];
-    if (episodeContainer === undefined) {
-      episodeContainer = getByClass('podcastliquidtag')[0];
-    }
-    return episodeContainer.dataset.meta;
+  function showPlaying(playing) {
+    spinPodcastRecord(playing);
+    getById('barPlayPause').classList.toggle('playing', playing);
+    getById('animated-bars').classList.toggle('playing', playing);
+    if (playing) getById('progressBar').classList.add('playing');
   }
 
   function sendMetadataMessage() {
-    if (window.Forem.Runtime.podcastMessage) {
-      try {
-        const metadata = JSON.parse(fetchMetadataString());
-        window.Forem.Runtime.podcastMessage({
-          action: 'metadata',
-          episodeName: metadata.episodeName,
-          podcastName: metadata.podcastName,
-          podcastImageUrl: metadata.podcastImageUrl,
-        });
-      } catch (e) {
-        console.log('Unable to load Podcast Episode metadata', e); // eslint-disable-line no-console
-      }
+    const meta = currentRecord()?.closest('[data-meta]')?.dataset.meta;
+    if (!meta) return;
+    try {
+      const { episodeName, podcastName, podcastImageUrl } = JSON.parse(meta);
+      runtime.podcastMessage({
+        action: 'metadata',
+        episodeName,
+        podcastName,
+        podcastImageUrl,
+      });
+    } catch (e) {
+      console.log('Unable to load Podcast Episode metadata', e); // eslint-disable-line no-console
     }
   }
 
-  function startAudioPlayback(audio) {
-    sendMetadataMessage();
-
-    playAudio(audio)
-      .then(() => {
-        spinPodcastRecord();
-        startPodcastBar();
-      })
-      .catch(() => {
-        playAudio(audio);
-        setTimeout(() => {
-          spinPodcastRecord('initializing...');
-          startPodcastBar();
-        }, 5);
+  async function startAudioPlayback(audio, retry = true) {
+    if (runtime.podcastMessage) {
+      sendMetadataMessage();
+      runtime.podcastMessage({
+        action: 'play',
+        url: audio.querySelector('source').src,
+        seconds: currentAudioState().currentTime.toString(),
       });
+      saveMediaState(currentAudioState(), true);
+    } else {
+      try {
+        await audio.play();
+      } catch (error) {
+        if (error?.name === 'AbortError' || audio !== currentAudio()) return;
+        if (retry) {
+          changeStatusMessage('initializing...');
+          return startAudioPlayback(audio, false);
+        }
+        changeStatusMessage();
+        saveMediaState(currentAudioState(), false);
+        showPlaying(false);
+        releasePodcastMediaSession();
+        return;
+      }
+      if (audio !== currentAudio() || audio.paused) return;
+      saveMediaState(audio, true);
+    }
+    showPlaying(true);
   }
 
   function pauseAudioPlayback(audio) {
-    if (window.Forem.Runtime.podcastMessage) {
-      window.Forem.Runtime.podcastMessage({ action: 'pause' });
-    } else {
-      audio.pause();
-    }
-    setPlaying(false);
-    stopRotatingActivePodcastIfExist();
-    pausePodcastBar();
+    changeStatusMessage();
+    if (runtime.podcastMessage) runtime.podcastMessage({ action: 'pause' });
+    else audio.pause();
+    saveMediaState(currentAudioState(), false);
+    showPlaying(false);
   }
 
   function ahoyMessage(action) {
@@ -344,112 +248,88 @@ export function initializePodcastPlayback() {
   }
 
   function playPause(audio) {
+    const native = runtime.podcastMessage;
     let currentState = currentAudioState();
-    if (currentState.playbackName != getById('audio').dataset.episode) {
-      currentState = newAudioState();
+    if (!matchesEpisode(audio, currentState)) {
+      currentState = newAudioState(native ? undefined : audio);
       saveMediaState(currentState);
     }
 
-    if (!currentState.playing) {
+    const paused = native ? !currentState.playing : audio.paused;
+    if (paused) {
       ahoyMessage('play');
-      changeStatusMessage(null);
+      changeStatusMessage();
       startAudioPlayback(audio);
     } else {
       ahoyMessage('pause');
       pauseAudioPlayback(audio);
-      changeStatusMessage(null);
     }
-    spinPodcastRecord();
+  }
+
+  function showMuteState(muted) {
+    getById('mutebutt').classList.toggle('showing', muted);
+    getById('mutebutt').classList.toggle('hidden', !muted);
+    getById('volumeindicator').classList.toggle('showing', !muted);
+    getById('volumeindicator').classList.toggle('hidden', muted);
   }
 
   function muteUnmute(audio) {
-    const currentState = currentAudioState();
-    getById('mutebutt').classList.add(
-      currentState.muted ? 'hidden' : 'showing',
-    );
-    getById('volumeindicator').classList.add(
-      currentState.muted ? 'showing' : 'hidden',
-    );
-    getById('mutebutt').classList.remove(
-      currentState.muted ? 'showing' : 'hidden',
-    );
-    getById('volumeindicator').classList.remove(
-      currentState.muted ? 'hidden' : 'showing',
-    );
-
-    currentState.muted = !currentState.muted;
-    if (window.Forem.Runtime.podcastMessage) {
-      window.Forem.Runtime.podcastMessage({
-        action: 'muted',
-        muted: currentState.muted.toString(),
-      });
-    } else {
-      audio.muted = currentState.muted;
-    }
-    saveMediaState(currentState);
+    audio.muted = !audio.muted;
+    showMuteState(audio.muted);
+    runtime.podcastMessage?.({ action: 'muted', muted: String(audio.muted) });
+    saveMediaState({ ...currentAudioState(), muted: audio.muted });
   }
 
   function updateVolume(e, audio) {
-    const currentState = currentAudioState();
-    currentState.volume = e.target.value / 100;
-    if (window.Forem.Runtime.podcastMessage) {
-      window.Forem.Runtime.podcastMessage({
-        action: 'volume',
-        volume: currentState.volume,
-      });
+    const volume = e.target.value / 100;
+    if (runtime.podcastMessage) {
+      runtime.podcastMessage({ action: 'volume', volume });
     } else {
-      audio.volume = currentState.volume;
+      audio.volume = volume;
     }
-    saveMediaState(currentState);
+    saveMediaState({ ...currentAudioState(), volume });
   }
 
   function updateProgress(currentTime, duration, bufferValue) {
-    const progress = getById('progress');
-    const buffer = getById('buffer');
-    const time = getById('time');
-    let value = 0;
-    const firstDecimal = currentTime - Math.floor(currentTime);
-    if (currentTime > 0) {
-      value = Math.floor((100.0 / duration) * currentTime);
-      if (firstDecimal < 0.4) {
-        // Rewrite to mediaState storage every few beats.
-        const currentState = currentAudioState();
-        currentState.duration = duration;
-        currentState.currentTime = currentTime;
-        saveMediaState(currentState);
-      }
-    }
-    if (progress && time && currentTime > 0) {
-      progress.style.width = `${value}%`;
-      buffer.style.width = `${bufferValue}%`;
-      time.innerHTML = `${readableDuration(currentTime)} / ${readableDuration(
-        duration,
-      )}`;
+    if (currentTime <= 0) return;
+    if (getById('progress') && getById('time')) {
+      showSeekPosition(currentTime, duration);
+      getById('buffer').style.width = `${bufferValue}%`;
     }
   }
 
-  function goToTime(e, audio) {
-    const currentState = currentAudioState();
-    const progress = getById('progress');
-    const time = getById('time');
-    if (e.clientX > 128) {
-      const percent = (e.clientX - 128) / (window.innerWidth - 133);
-      currentState.currentTime = currentState.duration * percent; // jumps to 29th secs
+  function seekAudio(audio, seconds) {
+    const { duration } = audio;
+    if (!Number.isFinite(seconds) || !Number.isFinite(duration)) return;
+    if (duration <= 0) return;
 
-      if (window.Forem.Runtime.podcastMessage) {
-        window.Forem.Runtime.podcastMessage({
-          action: 'seek',
-          seconds: currentState.currentTime.toString(),
-        });
-      } else {
-        audio.currentTime = currentState.currentTime;
-      }
-
-      const currentTime = readableDuration(currentState.currentTime);
-      const duration = readableDuration(currentState.duration);
-      time.innerHTML = `${currentTime} / ${duration}`;
-      progress.style.width = `${percent * 100.0}%`;
+    const currentTime = Math.max(0, Math.min(seconds, duration));
+    audio.currentTime = currentTime;
+    showSeekPosition(currentTime, duration);
+    // A paused seek must not move another tab's playing checkpoint.
+    if (audio.paused) {
+      const state = currentAudioState();
+      if (state.playing || !matchesEpisode(audio, state)) return;
     }
+    saveMediaState(audio, !audio.paused);
+  }
+
+  function showSeekPosition(seconds, duration) {
+    getById('time').textContent =
+      `${readableDuration(seconds)} / ${readableDuration(duration)}`;
+    getById('progress').style.width = `${(seconds / duration) * 100}%`;
+  }
+
+  function goToTime(e, audio) {
+    if (e.clientX <= 128 || e.target.id === 'closebutt') return;
+    const percent = (e.clientX - 128) / (window.innerWidth - 133);
+    const native = runtime.podcastMessage;
+    if (!native) return seekAudio(audio, audio.duration * percent);
+    const state = currentAudioState();
+    state.currentTime = state.duration * percent;
+    saveMediaState(state);
+    native({ action: 'seek', seconds: String(state.currentTime) });
+    showSeekPosition(state.currentTime, state.duration);
   }
 
   function readableDuration(seconds) {
@@ -462,24 +342,17 @@ export function initializePodcastPlayback() {
   }
 
   function terminatePodcastBar(audio) {
-    audio.removeEventListener(
-      'timeupdate',
-      updateProgressListener(audio),
-      false,
-    );
-    getById('audiocontent').innerHTML = '';
-    stopRotatingActivePodcastIfExist();
+    releasePodcastMediaSession();
+    audio.ontimeupdate = null;
+    spinPodcastRecord(false);
+    player.innerHTML = '';
     saveMediaState(newAudioState());
-    if (window.Forem.Runtime.podcastMessage) {
-      window.Forem.Runtime.podcastMessage({ action: 'terminate' });
-    }
+    runtime.podcastMessage?.({ action: 'terminate' });
   }
 
   function handlePodcastMessages(event) {
     const message = JSON.parse(event.detail);
-    if (message.namespace !== 'podcast') {
-      return;
-    }
+    if (message.namespace !== 'podcast' || !currentAudio()) return;
 
     const currentState = currentAudioState();
     switch (message.action) {
@@ -488,15 +361,10 @@ export function initializePodcastPlayback() {
         currentState.currentTime = 0;
         break;
       case 'play':
-        ahoyMessage('play');
-        spinPodcastRecord();
-        startPodcastBar();
-        break;
       case 'pause':
-        ahoyMessage('pause');
-        setPlaying(false);
-        stopRotatingActivePodcastIfExist();
-        pausePodcastBar();
+        ahoyMessage(message.action);
+        currentState.playing = message.action === 'play';
+        showPlaying(currentState.playing);
         break;
       case 'tick':
         currentState.currentTime = message.currentTime;
@@ -510,66 +378,26 @@ export function initializePodcastPlayback() {
     saveMediaState(currentState);
   }
 
-  // When window.Forem.Runtime.podcastMessage is undefined we need to execute web logic
-  function initRuntime() {
-    if (window.Forem.Runtime.isNativeIOS('podcast')) {
-      deviceType = 'iOS';
-    } else if (window.Forem.Runtime.isNativeAndroid('podcastMessage')) {
-      deviceType = 'Android';
-    }
-
-    if (deviceType !== 'web') {
-      window.Forem.Runtime.podcastMessage = (msg) => {
-        window.ForemMobile.injectNativeMessage('podcast', msg);
-      };
-    }
+  if (runtime.isNativeIOS('podcast')) deviceType = 'iOS';
+  else if (runtime.isNativeAndroid('podcastMessage')) deviceType = 'Android';
+  if (deviceType !== 'web') {
+    runtime.podcastMessage = (msg) =>
+      window.ForemMobile.injectNativeMessage('podcast', msg);
   }
 
-  function initializeMedia() {
-    const currentState = currentAudioState();
-    document.getElementById('audiocontent').innerHTML = currentState.html;
-    const audio = getById('audio');
-    if (audio === undefined || audio === null) {
-      window.Forem.audioInitialized = false;
-      return;
-    }
-    if (window.Forem.Runtime.podcastMessage) {
-      audio.currentTime = currentState.currentTime || 0;
-    }
-    loadAudio(audio);
-    if (currentState.playing) {
-      playAudio(audio).catch(() => {
-        pausePodcastBar();
-      });
-    }
-    setTimeout(() => {
-      audio.addEventListener(
-        'timeupdate',
-        updateProgressListener(audio),
-        false,
-      );
-      document.addEventListener('ForemMobile', handlePodcastMessages);
-    }, 500);
-    applyOnclickToPodcastBar(audio);
-  }
-
-  function setPlaying(playing) {
-    const currentState = currentAudioState();
-    currentState.playing = playing;
-    saveMediaState(currentState);
-  }
-
-  initRuntime();
-  spinPodcastRecord();
   findAndApplyOnclickToRecords();
   if (!window.Forem.audioInitialized) {
     window.Forem.audioInitialized = true;
-    initializeMedia();
-  }
-  const audio = getById('audio');
-  const audioContent = getById('audiocontent');
-  if (audio && audioContent && audioContent.innerHTML.length < 25) {
-    // audio not already loaded
-    loadAudio(audio);
+    if (runtime.podcastMessage) {
+      document.addEventListener('ForemMobile', handlePodcastMessages);
+    }
+    const state = currentAudioState();
+    player.innerHTML = state.html || '';
+    const audio = currentAudio();
+    if (!audio) return;
+    loadAudio(audio, state);
+    if (state.playing) startAudioPlayback(audio, false);
+  } else if (currentAudio()) {
+    spinPodcastRecord(getById('barPlayPause').classList.contains('playing'));
   }
 }
