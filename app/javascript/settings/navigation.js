@@ -150,6 +150,24 @@ export function initializeSettingsNavigation(root, signal) {
     .filter(([, card]) => card);
   if (!sections.length) return;
 
+  // At maximum scroll the bottom rule below picks the last section. If the user just
+  // clicked an earlier section whose card cannot reach the activation line because the
+  // page ends, keep the clicked section current until the next user-initiated scroll.
+  let clickedLink = null;
+  sections.forEach(([link]) => {
+    listenUntilAbort(signal, link, 'click', () => {
+      clickedLink = link;
+      updateSection();
+    });
+  });
+  const clearClickedLink = () => {
+    clickedLink = null;
+  };
+  listenUntilAbort(signal, window, 'mousedown', clearClickedLink);
+  listenUntilAbort(signal, window, 'wheel', clearClickedLink);
+  listenUntilAbort(signal, window, 'touchmove', clearClickedLink);
+  listenUntilAbort(signal, window, 'keydown', clearClickedLink);
+
   function updateSection() {
     const bottom =
       window.scrollY + window.innerHeight >=
@@ -157,15 +175,18 @@ export function initializeSettingsNavigation(root, signal) {
     const scrollPaddingTop =
       parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) ||
       0;
-    const active =
-      sections
-        .filter(
-          ([, card]) =>
-            bottom ||
-            card.getBoundingClientRect().top <=
-              sectionLine(card, scrollPaddingTop),
-        )
-        .pop() || sections[0];
+    let active = clickedLink && sections.find(([link]) => link === clickedLink);
+    if (!active) {
+      active =
+        sections
+          .filter(
+            ([, card]) =>
+              bottom ||
+              card.getBoundingClientRect().top <=
+                sectionLine(card, scrollPaddingTop),
+          )
+          .pop() || sections[0];
+    }
     if (active[0].hasAttribute('aria-current')) return;
     sections.forEach(([link]) => link.removeAttribute('aria-current'));
     active[0].setAttribute('aria-current', 'location');

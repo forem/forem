@@ -163,4 +163,39 @@ describe('settings navigation', () => {
       '#section-social',
     );
   });
+
+  it('keeps a clicked section current when the page bottom prevents it reaching the line', () => {
+    dom();
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      value: 500,
+      configurable: true,
+    });
+    place(document.getElementById('section-profile'), 300);
+    place(document.getElementById('section-social'), 500);
+    const controller = new AbortController();
+    controllers.push(controller);
+    initializeSettingsNavigation(
+      document.querySelector('.settings-page'),
+      controller.signal,
+    );
+    const profile = document.querySelector('[data-section="profile"]');
+    const social = document.querySelector('[data-section="social"]');
+    const select = document.getElementById('org-section-selector');
+
+    // At the bottom of the page the last section is current while scrolling.
+    expect(social.getAttribute('aria-current')).toBe('location');
+
+    // Clicking an earlier section whose card can't reach the line keeps it current.
+    profile.click();
+    window.dispatchEvent(new Event('scroll'));
+    expect(profile.getAttribute('aria-current')).toBe('location');
+    expect(social.getAttribute('aria-current')).toBeNull();
+    expect(select.value).toBe('#section-profile');
+
+    // The next user-initiated scroll hands control back to the scroll position.
+    window.dispatchEvent(new Event('wheel'));
+    window.dispatchEvent(new Event('scroll'));
+    expect(social.getAttribute('aria-current')).toBe('location');
+    expect(profile.getAttribute('aria-current')).toBeNull();
+  });
 });
