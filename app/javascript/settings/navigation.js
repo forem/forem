@@ -180,6 +180,8 @@ export function initializeSettingsNavigation(root, signal) {
   listenUntilAbort(signal, window, 'keydown', clearClickedLink);
   // Same-document Back/Forward restores a scroll position without any of those events.
   listenUntilAbort(signal, window, 'popstate', () => {
+    // A fragment click fires popstate before its scroll; keep that click's pin.
+    if (clickedLink && window.location.hash === clickedLink.hash) return;
     clickedLink = null;
     updateSection();
   });

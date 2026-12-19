@@ -187,6 +187,9 @@ describe('settings navigation', () => {
 
     // Clicking an earlier section whose card can't reach the line keeps it current.
     profile.click();
+    // Browsers update the URL and fire popstate for the fragment navigation before scrolling.
+    window.location.hash = '#section-profile';
+    window.dispatchEvent(new PopStateEvent('popstate'));
     window.dispatchEvent(new Event('scroll'));
     expect(profile.getAttribute('aria-current')).toBe('location');
     expect(social.getAttribute('aria-current')).toBeNull();
@@ -229,10 +232,12 @@ describe('settings navigation', () => {
     expect(profile.getAttribute('aria-current')).toBe('location');
 
     social.click();
+    window.location.hash = '#section-social';
     expect(social.getAttribute('aria-current')).toBe('location');
     expect(select.value).toBe('#section-social');
 
-    // Back restores the previous scroll position without wheel/key/mousedown events.
+    // Back to the previous entry restores its scroll position and updates the URL.
+    window.location.hash = '#section-profile';
     window.dispatchEvent(new PopStateEvent('popstate'));
     expect(profile.getAttribute('aria-current')).toBe('location');
     expect(social.getAttribute('aria-current')).toBeNull();
