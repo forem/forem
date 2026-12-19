@@ -118,6 +118,8 @@ function setupSearch(root, links, signal) {
 // card's `scroll-margin-top` (see `:root` in article-show.scss and `.crayons-card--content-rows`
 // in settings_page.scss). Use that same line to decide which section is current: a hardcoded
 // offset marked the previous section as current right after every jump (issue #25454).
+// Read the offsets on every update because CSS variable changes (e.g. zen mode hiding the
+// header) move the line.
 function sectionLine(card) {
   const scrollPaddingTop =
     parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) ||
@@ -147,8 +149,7 @@ export function initializeSettingsNavigation(root, signal) {
   const sections = links
     .filter((link) => link.getAttribute('href').startsWith('#'))
     .map((link) => [link, document.getElementById(link.hash.slice(1))])
-    .filter(([, card]) => card)
-    .map(([link, card]) => [link, card, sectionLine(card)]);
+    .filter(([, card]) => card);
   if (!sections.length) return;
 
   function updateSection() {
@@ -158,8 +159,8 @@ export function initializeSettingsNavigation(root, signal) {
     const active =
       sections
         .filter(
-          ([, card, line]) =>
-            bottom || card.getBoundingClientRect().top <= line,
+          ([, card]) =>
+            bottom || card.getBoundingClientRect().top <= sectionLine(card),
         )
         .pop() || sections[0];
     if (active[0].hasAttribute('aria-current')) return;

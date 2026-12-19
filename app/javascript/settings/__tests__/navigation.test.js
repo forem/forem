@@ -52,13 +52,22 @@ function place(card, top) {
   });
 }
 
+const controllers = [];
+
+afterEach(() => {
+  controllers.forEach((controller) => controller.abort());
+  controllers.length = 0;
+});
+
 function render(profileTop, socialTop) {
   dom();
   place(document.getElementById('section-profile'), profileTop);
   place(document.getElementById('section-social'), socialTop);
+  const controller = new AbortController();
+  controllers.push(controller);
   initializeSettingsNavigation(
     document.querySelector('.settings-page'),
-    new AbortController().signal,
+    controller.signal,
   );
   return {
     profile: document.querySelector('[data-section="profile"]'),
@@ -91,5 +100,27 @@ describe('settings navigation', () => {
 
     expect(profile).toHaveAttribute('aria-current', 'location');
     expect(social).not.toHaveAttribute('aria-current');
+  });
+
+  it('uses the current offsets when they change after init', () => {
+    // 80px from the top is past the initial 129px line, so Social is current.
+    const { profile, social } = render(-400, 80);
+    expect(social.getAttribute('aria-current')).toBe('location');
+
+    // Zen mode hides the header and shrinks the offsets, moving the line to 17px.
+    document.documentElement.style.scrollPaddingTop = '0px';
+    document.querySelectorAll('.crayons-card--content-rows').forEach((card) => {
+      card.style.scrollMarginTop = '16px';
+    });
+    window.dispatchEvent(new Event('scroll'));
+
+    expect(profile.getAttribute('aria-current')).toBe('location');
+    expect(social.getAttribute('aria-current')).toBeNull();
+
+    place(document.getElementById('section-social'), 16);
+    window.dispatchEvent(new Event('scroll'));
+
+    expect(social.getAttribute('aria-current')).toBe('location');
+    expect(profile.getAttribute('aria-current')).toBeNull();
   });
 });
