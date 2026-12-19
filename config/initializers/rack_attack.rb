@@ -108,15 +108,33 @@ module Rack
         ActionDispatch::Request.new(env).params["email"].to_s.strip.downcase.presence
       end
 
-      def agent_view_preview?
-        return false unless (get? || head?) && query_string.present?
+      def agent_view_request?
+        return false unless get? || head?
+
+        agent_view_param? || (markdown_rendition_request? && !agent_pages_client?)
+      end
+
+      private
+
+      def agent_view_param?
+        return false if query_string.blank?
 
         ActionDispatch::Request.new(env).query_parameters.key?("agent_view")
       rescue ActionDispatch::Http::Parameters::ParseError, Rack::Utils::InvalidParameterError
         query_string.to_s.match?(/(?:\A|&)agent_view=/i)
       end
 
-      private
+      def markdown_rendition_request?
+        normalized_path.end_with?(".md") || AgentPages::MarkdownPreference.preferred?(env["HTTP_ACCEPT"])
+      end
+
+      # Clients Agent Pages already serves outside the anonymous preview budget: authorized page
+      # fetchers and enabled live agents. A Markdown URL or Accept header must not move them into it.
+      def agent_pages_client?
+        fetcher_header = "HTTP_#{AgentPages::Config.fetcher_auth_header.upcase.tr('-', '_')}"
+        AgentPages::Config.valid_fetcher_key?(get_header(fetcher_header)) ||
+          AgentPages::Config.matched_enabled_agent_token(user_agent).present?
+      end
 
       # The router collapses slashes before matching, so `//magic_links` and `//api/pages` still route.
       def normalized_path
@@ -303,7 +321,7 @@ module Rack
     end
 
     throttle("agent_view_preview_throttle_per_minute", limit: 30, period: 1.minute) do |request|
-      if request.agent_view_preview? && !verified_signed_in?(request)
+      if request.agent_view_request? && !verified_signed_in?(request)
         request.track_and_return_ip
       end
     end

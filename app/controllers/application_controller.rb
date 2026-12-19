@@ -540,7 +540,7 @@ class ApplicationController < ActionController::Base
     org = custom_domain_org
     return unless org.present?
     return unless request.get? || request.head?
-    return unless request.format.html?
+    return unless request.format.html? || markdown_rendition_request?
 
     if controller_name == "stories" && (action_name.in?(%w[custom_domain_index custom_domain_show]) || (action_name == "index" && params[:page_suffix].present?))
       return
