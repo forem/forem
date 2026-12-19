@@ -74,6 +74,20 @@ RSpec.describe Moderator::BanishUser, type: :service do
     expect(BanishedUser.exists?(username: "grace")).to be(false)
   end
 
+  it "removes only the banished member's draft even when the studio is disabled", :aggregate_failures do
+    draft = ProfileDraft.create!(user: user, story: "My first project")
+    other_draft = ProfileDraft.create!(user: moderator)
+    expect(FeatureFlag.enabled_for_user?(:profile_studio, user)).to be(false)
+
+    sidekiq_perform_enqueued_jobs do
+      described_class.call(user: user, admin: admin)
+    end
+
+    expect(User.exists?(user.id)).to be(true)
+    expect(ProfileDraft.exists?(draft.id)).to be(false)
+    expect(ProfileDraft.exists?(other_draft.id)).to be(true)
+  end
+
   it "removes everything", :aggregate_failures do
     # should remove:
     #   articles, comments, podcasts, organizations, abuse_reports, and vomit reactions

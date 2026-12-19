@@ -1668,6 +1668,23 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_150000) do
     t.index ["type_of"], name: "index_polls_on_type_of"
   end
 
+  create_table "profile_drafts", force: :cascade do |t|
+    t.bigint "article_id"
+    t.string "cover", default: "city", null: false
+    t.datetime "created_at", null: false
+    t.text "intro"
+    t.string "invitation"
+    t.string "milestone"
+    t.string "sections", default: ["lid", "first", "article"], null: false, array: true
+    t.string "stickers", default: [], null: false, array: true
+    t.text "story"
+    t.string "theme", default: "scrapbook", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.index ["article_id"], name: "index_profile_drafts_on_article_id"
+    t.index ["user_id"], name: "index_profile_drafts_on_user_id", unique: true
+  end
+
   create_table "profile_field_groups", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "description"
@@ -2509,6 +2526,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_150000) do
   add_foreign_key "poll_votes", "polls", on_delete: :cascade
   add_foreign_key "poll_votes", "users", on_delete: :cascade
   add_foreign_key "polls", "articles", on_delete: :cascade
+  add_foreign_key "profile_drafts", "articles", on_delete: :nullify
+  add_foreign_key "profile_drafts", "users", on_delete: :cascade
   add_foreign_key "profile_fields", "profile_field_groups"
   add_foreign_key "profiles", "users", on_delete: :cascade
   add_foreign_key "rating_votes", "articles", on_delete: :cascade
