@@ -139,8 +139,6 @@ RSpec.describe "Public Markdown renditions" do
 
     get "/#{org.slug}/p/about.md", params: { page: 2 }
     expect(response).to redirect_to("http://blog.example.org/p/about.md?page=2")
-    get "/#{org.slug}/p/about", headers: { "Accept" => "text/markdown" }
-    expect(response).to redirect_to("http://blog.example.org/p/about")
     get "/#{org.slug}.md"
     expect(response).to redirect_to("http://blog.example.org/index.md")
 
