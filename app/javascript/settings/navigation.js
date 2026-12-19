@@ -118,12 +118,10 @@ function setupSearch(root, links, signal) {
 // card's `scroll-margin-top` (see `:root` in article-show.scss and `.crayons-card--content-rows`
 // in settings_page.scss). Use that same line to decide which section is current: a hardcoded
 // offset marked the previous section as current right after every jump (issue #25454).
-// Read the offsets on every update because CSS variable changes (e.g. zen mode hiding the
-// header) move the line.
-function sectionLine(card) {
-  const scrollPaddingTop =
-    parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) ||
-    0;
+// Read the offsets on every update: settings_page.css is scoped to #page-content and may
+// still be loading during an InstantClick transition, and CSS variable changes (e.g. zen
+// mode hiding the header) also move the line.
+function sectionLine(card, scrollPaddingTop) {
   const scrollMarginTop =
     parseFloat(getComputedStyle(card).scrollMarginTop) || 0;
   // 1px tolerance for subpixel rounding when the browser lands exactly on the line.
@@ -156,17 +154,28 @@ export function initializeSettingsNavigation(root, signal) {
     const bottom =
       window.scrollY + window.innerHeight >=
       document.documentElement.scrollHeight - 1;
+    const scrollPaddingTop =
+      parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) ||
+      0;
     const active =
       sections
         .filter(
           ([, card]) =>
-            bottom || card.getBoundingClientRect().top <= sectionLine(card),
+            bottom ||
+            card.getBoundingClientRect().top <=
+              sectionLine(card, scrollPaddingTop),
         )
         .pop() || sections[0];
     if (active[0].hasAttribute('aria-current')) return;
     sections.forEach(([link]) => link.removeAttribute('aria-current'));
     active[0].setAttribute('aria-current', 'location');
     select.value = active[0].hash;
+  }
+  // On InstantClick navigations the page stylesheet can still be loading when this runs,
+  // so re-check once it has applied.
+  const stylesheet = root.querySelector('link[rel="stylesheet"]');
+  if (stylesheet && !stylesheet.sheet) {
+    listenUntilAbort(signal, stylesheet, 'load', updateSection);
   }
   listenUntilAbort(signal, window, 'scroll', updateSection);
   listenUntilAbort(signal, window, 'resize', updateSection);

@@ -123,4 +123,44 @@ describe('settings navigation', () => {
     expect(social.getAttribute('aria-current')).toBe('location');
     expect(profile.getAttribute('aria-current')).toBeNull();
   });
+
+  it('re-syncs when the page stylesheet finishes loading after mount', () => {
+    dom();
+    // settings_page.css is scoped to #page-content: on InstantClick navigations it has not
+    // applied yet when the page mounts, so the cards have no scroll margin.
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    document.querySelector('.settings-page').prepend(stylesheet);
+    document.querySelectorAll('.crayons-card--content-rows').forEach((card) => {
+      card.style.scrollMarginTop = '0px';
+    });
+    place(document.getElementById('section-profile'), -400);
+    place(
+      document.getElementById('section-social'),
+      SCROLL_PADDING_TOP + SCROLL_MARGIN_TOP,
+    );
+    const controller = new AbortController();
+    controllers.push(controller);
+    initializeSettingsNavigation(
+      document.querySelector('.settings-page'),
+      controller.signal,
+    );
+    const profile = document.querySelector('[data-section="profile"]');
+    const social = document.querySelector('[data-section="social"]');
+
+    // Before the stylesheet applies, 128px is below the 57px line.
+    expect(profile.getAttribute('aria-current')).toBe('location');
+
+    // The stylesheet applies and its <link> fires load; no scroll event is needed.
+    document.querySelectorAll('.crayons-card--content-rows').forEach((card) => {
+      card.style.scrollMarginTop = `${SCROLL_MARGIN_TOP}px`;
+    });
+    stylesheet.dispatchEvent(new Event('load'));
+
+    expect(social.getAttribute('aria-current')).toBe('location');
+    expect(profile.getAttribute('aria-current')).toBeNull();
+    expect(document.getElementById('org-section-selector').value).toBe(
+      '#section-social',
+    );
+  });
 });
