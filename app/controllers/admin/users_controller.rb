@@ -50,6 +50,10 @@ module Admin
     RELATED_VOMIT_REACTIONS_LIMIT = 15
     EMAIL_MESSAGES_LIMIT = 50
     MAX_TAB_PAGINATED_RECORDS = 1_000
+    MAX_TAB_PAGE = 1_000
+    FOLLOW_TAB_COLUMNS = %i[id follower_id follower_type followable_id followable_type created_at].freeze
+    BLOCK_TAB_COLUMNS = %i[id blocker_id blocked_id created_at].freeze
+    TAB_USER_COLUMNS = %i[id name username].freeze
 
     MODROLE_ACTIONS_TO_POLICIES = {
       user_status: :toggle_suspension_status?,
@@ -1077,9 +1081,12 @@ new_email = user_params[:email].to_s.strip.presence
     def set_comments
       return unless @current_tab == "comments"
 
+      # Adding `interval '0 seconds'` prevents PostgreSQL from scanning
+      # `index_comments_on_created_at` backward across 1.6M rows and forces
+      # `index_comments_on_user_id` instead.
       @comments = @user.comments
         .select(:id, :user_id, :body_markdown, :created_at)
-        .order(created_at: :desc)
+        .order(Arel.sql("(comments.created_at + interval '0 seconds') DESC"))
         .limit(TAB_RECORDS_LIMIT)
         .load
       @comments.each { |comment| comment.association(:user).target = @user }
@@ -1127,10 +1134,13 @@ new_email = user_params[:email].to_s.strip.presence
     def set_reactions
       return unless @current_tab == "reactions"
 
+      # Adding `interval '0 seconds'` prevents PostgreSQL from scanning
+      # `index_reactions_on_created_at` backward across 18.8M rows and timing
+      # out for users without recent reactions, forcing the `user_id` index.
       @reactions = paginate_with_bounded_count(
         @user.reactions
           .select(:id, :category, :reactable_type, :reactable_id, :status, :created_at)
-          .order(created_at: :desc),
+          .order(Arel.sql("(reactions.created_at + interval '0 seconds') DESC")),
       )
       preload_reaction_tab_reactables(@reactions.to_a)
     end
@@ -1179,31 +1189,76 @@ new_email = user_params[:email].to_s.strip.presence
       return unless @current_tab == "follows"
 
       @follows_filter = %w[followers following].include?(params[:filter]) ? params[:filter] : "followers"
-      scope = case @follows_filter
-              when "following"
-                Follow.where(follower: @user, followable_type: "User").includes(:followable)
-              else
-                Follow.where(followable: @user, followable_type: "User").includes(:follower)
-              end
-      @follows = paginate_with_bounded_count(scope.order(created_at: :desc))
+      if @follows_filter == "following"
+        # Adding `interval '0 seconds'` prevents PostgreSQL from scanning
+        # `index_follows_on_created_at` across 81.8M rows, forcing `fk_follows`.
+        scope = Follow.where(follower: @user, followable_type: "User")
+          .select(*FOLLOW_TAB_COLUMNS)
+          .order(Arel.sql("(follows.created_at + interval '0 seconds') DESC"))
+        @follows = paginate_with_bounded_count(scope)
+        preload_follow_tab_users(@follows.to_a, :followable)
+      else
+        base_scope = Follow.where(followable: @user)
+        page_scope = followers_page_relation(base_scope, page: current_tab_page, per: TAB_PER_PAGE)
+        @follows = paginate_with_bounded_count(page_scope, count_scope: base_scope)
+        preload_follow_tab_users(@follows.to_a, :follower)
+      end
+    end
+
+    def current_tab_page
+      raw_page = params[:page]
+      parsed_page = raw_page.is_a?(String) || raw_page.is_a?(Integer) ? raw_page.to_i : 1
+      parsed_page.clamp(1, MAX_TAB_PAGE)
+    end
+
+    # Combines `blocked = FALSE` and `blocked = TRUE` subqueries so each branch uses
+    # `index_follows_on_followable_blocked_and_created_at` in reverse `created_at`
+    # order instead of scanning `index_follows_on_created_at` across 81.8M rows.
+    def followers_page_relation(base_scope, page:, per:)
+      branch_limit = page * per
+      unblocked = base_scope.where(blocked: false).select(*FOLLOW_TAB_COLUMNS)
+        .order(created_at: :desc).limit(branch_limit)
+      blocked = base_scope.where(blocked: true).select(*FOLLOW_TAB_COLUMNS)
+        .order(created_at: :desc).limit(branch_limit)
+
+      Follow.from("((#{unblocked.to_sql}) UNION ALL (#{blocked.to_sql})) AS follows")
+        .order(created_at: :desc)
+    end
+
+    def preload_follow_tab_users(follows, association)
+      return if follows.empty?
+
+      follows.group_by(&:"#{association}_type").each do |record_type, typed_follows|
+        next if record_type.blank?
+
+        scope = record_type == "User" ? User.select(*TAB_USER_COLUMNS) : nil
+        ActiveRecord::Associations::Preloader.new(records: typed_follows, associations: association, scope: scope).call
+      end
     end
 
     def set_blocks
       return unless @current_tab == "blocks"
 
       @blocks_filter = %w[blocked_by blocking].include?(params[:filter]) ? params[:filter] : "blocking"
-      scope = case @blocks_filter
-              when "blocked_by"
-                @user.blocked_blocks.includes(:blocker)
-              else
-                @user.blocker_blocks.includes(:blocked)
-              end
-      @blocks = paginate_with_bounded_count(scope.order(created_at: :desc))
+      scope, association = case @blocks_filter
+                           when "blocked_by"
+                             [@user.blocked_blocks, :blocker]
+                           else
+                             [@user.blocker_blocks, :blocked]
+                           end
+      @blocks = paginate_with_bounded_count(scope.select(*BLOCK_TAB_COLUMNS).order(created_at: :desc))
+      return if @blocks.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: @blocks.to_a,
+        associations: association,
+        scope: User.select(*TAB_USER_COLUMNS),
+      ).call
     end
 
-    def paginate_with_bounded_count(scope, per: TAB_PER_PAGE, max_count: MAX_TAB_PAGINATED_RECORDS)
-      records = scope.page(params[:page]).per(per).load
-      records.instance_variable_set(:@total_count, bounded_total_count(scope, records, max_count))
+    def paginate_with_bounded_count(scope, per: TAB_PER_PAGE, max_count: MAX_TAB_PAGINATED_RECORDS, count_scope: scope)
+      records = scope.page(current_tab_page).per(per).load
+      records.instance_variable_set(:@total_count, bounded_total_count(count_scope, records, max_count))
       records
     end
 
@@ -1214,10 +1269,12 @@ new_email = user_params[:email].to_s.strip.presence
 
       count_scope = scope.except(:select, :order, :includes, :preload)
       current_end = records.current_page * records.limit_value
-      if records.any? && current_end >= max_count
-        current_end + (count_scope.offset(current_end).exists? ? 1 : 0)
+      max_records = MAX_TAB_PAGE * records.limit_value
+      if records.any? && (current_end >= max_count || records.current_page >= MAX_TAB_PAGE)
+        has_next_page = records.current_page < MAX_TAB_PAGE && count_scope.offset(current_end).exists?
+        current_end + (has_next_page ? 1 : 0)
       else
-        count_scope.limit(max_count + 1).count
+        count_scope.limit([max_count + 1, max_records].min).count
       end
     end
 

@@ -1496,5 +1496,84 @@ RSpec.describe "/admin/member_manager/users" do
       expect { post full_delete_admin_user_path(admin.id) }.to raise_error(Pundit::NotAuthorizedError)
       expect(Users::DeleteWorker.jobs).to be_empty
     end
+
+    it "uses index-aligned follower UNION pagination and trims user preloads on follows and blocks tabs",
+       :aggregate_failures do
+      stub_const("Admin::UsersController::TAB_PER_PAGE", 2)
+      user_sql = ->(qs) { qs.select { |sql| sql.include?('FROM "users"') && sql.exclude?('"remember_token"') } }
+      follower_old = create(:user, name: "Follower Oldest")
+      follower_mid = create(:user, name: "Follower Blocked Mid")
+      follower_new = create(:user, name: "Follower Newest")
+      create(:follow, follower: follower_old, followable: user, created_at: 3.hours.ago)
+      create(:follow, follower: follower_mid, followable: user, blocked: true, created_at: 2.hours.ago)
+      create(:follow, follower: follower_new, followable: user, created_at: 1.hour.ago)
+      create(:follow, follower: user, followable: follower_new, created_at: 1.hour.ago)
+      UserBlock.create!(blocker: user, blocked: follower_old, config: "default")
+      UserBlock.create!(blocker: follower_mid, blocked: user, config: "default")
+
+      followers_queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=follows" }
+      expect(response).to be_successful
+      expect(response.body).to include("Follower Newest", "Follower Blocked Mid", "page=2")
+      expect(response.body).not_to include("Follower Oldest")
+      expect(response.body.index("Follower Newest")).to be < response.body.index("Follower Blocked Mid")
+
+      union_query = followers_queries.detect { |sql| sql.include?("UNION ALL") }
+      expect(union_query).to include('"follows"."blocked" = FALSE', '"follows"."blocked" = TRUE')
+      count_query = followers_queries.detect { |sql| sql.include?('FROM "follows"') && sql.include?("COUNT(*)") }
+      expect(count_query).to include("LIMIT").and(satisfy { |sql| sql.exclude?("UNION ALL") })
+      expect(user_sql.call(followers_queries).count { |sql| sql.include?('SELECT "users".*') }).to eq(1)
+      expect(user_sql.call(followers_queries).count { |sql| sql.exclude?('"users".*') }).to eq(1)
+
+      get "#{admin_user_path(user.id)}?tab=follows&page=2"
+      expect(response).to be_successful
+      expect(response.body).to include("Follower Oldest")
+      expect(response.body).not_to include("Follower Newest")
+
+      get "#{admin_user_path(user.id)}?tab=follows&page[]=2"
+      expect(response).to be_successful
+      expect(response.body).to include("Follower Newest", "Follower Blocked Mid")
+
+      following_queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=follows&filter=following" }
+      expect(response).to be_successful
+      expect(response.body).to include("Follower Newest")
+      following_select = following_queries.detect { |sql| sql.include?('FROM "follows"') && sql.include?("ORDER BY") }
+      expect(following_select).to include("(follows.created_at + interval '0 seconds') DESC")
+      expect(following_select).not_to include('"follows".*')
+      expect(user_sql.call(following_queries).count { |sql| sql.include?('SELECT "users".*') }).to eq(1)
+      expect(user_sql.call(following_queries).count { |sql| sql.exclude?('"users".*') }).to eq(1)
+
+      [["", "Follower Oldest"], ["&filter=blocked_by", "Follower Blocked Mid"]].each do |filter_param, expected_name|
+        blocks_queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=blocks#{filter_param}" }
+        expect(response).to be_successful
+        expect(response.body).to include(expected_name)
+        block_select = blocks_queries.detect { |sql| sql.include?('FROM "user_blocks"') }
+        expect(block_select).not_to include('"user_blocks".*')
+        expect(user_sql.call(blocks_queries).count { |sql| sql.include?('SELECT "users".*') }).to eq(1)
+        expect(user_sql.call(blocks_queries).count { |sql| sql.exclude?('"users".*') }).to eq(1)
+      end
+
+      stub_const("Admin::UsersController::MAX_TAB_PAGE", 1)
+      clamped_queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=follows&page=999999999999999999999" }
+      expect(response).to be_successful
+      expect(response.body).to include("Follower Newest", "Follower Blocked Mid")
+      expect(response.body).not_to include("Follower Oldest", "page=2")
+      expect(clamped_queries.detect { |sql| sql.include?("UNION ALL") }).to include("LIMIT 2")
+    end
+
+    it "uses planner-fenced created_at ordering on reactions and comments tabs", :aggregate_failures do
+      article = create(:article, user: user, with_tags: false, with_main_image: false)
+      create(:reaction, user: user, reactable: article, category: "like", status: "valid")
+      create(:comment, user: user, commentable: article, body_markdown: "Sample comment")
+
+      reaction_queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=reactions" }
+      expect(response).to be_successful
+      reaction_select = reaction_queries.detect { |sql| sql.include?('FROM "reactions"') && sql.include?("ORDER BY") }
+      expect(reaction_select).to include("(reactions.created_at + interval '0 seconds') DESC")
+
+      comment_queries = capture_sql.call { get "#{admin_user_path(user.id)}?tab=comments" }
+      expect(response).to be_successful
+      comment_select = comment_queries.detect { |sql| sql.include?('FROM "comments"') && sql.include?("ORDER BY") }
+      expect(comment_select).to include("(comments.created_at + interval '0 seconds') DESC")
+    end
   end
 end
