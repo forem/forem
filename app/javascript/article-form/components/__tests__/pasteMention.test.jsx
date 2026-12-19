@@ -98,6 +98,19 @@ describe('<Form /> – paste behavior (regression tests)', () => {
         expect(evtArg).toBeInstanceOf(Event);
     });
 
+    it('URL pasted over selected text becomes a Markdown link instead of offering an embed', async () => {
+        renderEditor({ defaultValue: 'Read the docs today' });
+
+        const textArea = screen.getByRole('textbox', { name: /post content/i });
+
+        textArea.focus();
+        textArea.setSelectionRange(5, 13); // "the docs"
+        await userEvent.paste('https://example.com/docs');
+
+        expect(textArea.value).toBe('Read [the docs](https://example.com/docs) today');
+        expect(mockURLHandler).not.toHaveBeenCalled();
+    });
+
     it('Pastes a prose @mention verbatim and does not trigger suggestions', async () => {
         renderEditor();
 

@@ -4,7 +4,11 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { locale } from '@utilities/locale';
 import { Toolbar } from './Toolbar';
 import { handleImagePasted } from './pasteImageHelpers';
-import { handleURLPasted, URL_REGEX } from './pasteURLHelpers';
+import {
+  enableLinkPasteOverSelection,
+  handleURLPasted,
+  URL_REGEX,
+} from './pasteURLHelpers';
 import {
   handleImageUploadSuccess,
   handleImageUploading,
@@ -69,9 +73,15 @@ export const EditorBody = ({
     if (!textarea) return;
 
     const urlHandler = handleURLPasted(textAreaRef);
+    // Registered before onPaste so a URL pasted over selected text becomes a
+    // Markdown link instead of offering an embed.
+    const disableLinkPaste = enableLinkPasteOverSelection(textarea);
 
     // Handle text that was pasted into the editor
     const onPaste = (e) => {
+      // Already turned into a Markdown link by enableLinkPasteOverSelection
+      if (e.defaultPrevented) return;
+
       // If files are present in the clipboard, let the image paste handler deal with it
       const types = e.clipboardData?.types;
       if (types && (types.includes?.('Files') || types.contains?.('Files'))) {
@@ -112,7 +122,10 @@ export const EditorBody = ({
     };
 
     textarea.addEventListener('paste', onPaste);
-    return () => textarea.removeEventListener('paste', onPaste);
+    return () => {
+      disableLinkPaste();
+      textarea.removeEventListener('paste', onPaste);
+    };
   }, []);
 
   return (

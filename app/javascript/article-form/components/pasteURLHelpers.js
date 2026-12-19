@@ -153,3 +153,113 @@ export function handleURLPasted(textAreaRef) {
     }, 0);
   };
 }
+
+const CODE_FENCE_REGEX = /^ {0,3}(?:`{3,}|~{3,})/gm;
+
+// Inside a fenced code block, inline code span or liquid tag, a pasted URL
+// belongs verbatim.
+function isInsideCodeOrLiquidTag(value, position) {
+  const textBefore = value.substring(0, position);
+  const fences = textBefore.match(CODE_FENCE_REGEX) || [];
+  const lineBefore = textBefore.substring(textBefore.lastIndexOf('\n') + 1);
+  const backticks = lineBefore.match(/`/g) || [];
+  return (
+    fences.length % 2 === 1 ||
+    backticks.length % 2 === 1 ||
+    lineBefore.lastIndexOf('{%') > lineBefore.lastIndexOf('%}')
+  );
+}
+
+/**
+ * Builds the Markdown link that replaces the selection when a URL is pasted
+ * over it, keeping whitespace the selection picked up (e.g. from a double-click)
+ * outside the brackets. Returns null when the URL should be pasted as-is:
+ * nothing is selected, or the selection spans lines, is already a URL or link,
+ * or sits inside code or a liquid tag.
+ */
+export function getMarkdownLinkForSelection(
+  { value, selectionStart, selectionEnd },
+  url,
+) {
+  const selectedText = value.substring(selectionStart, selectionEnd);
+  const linkText = selectedText.trim();
+
+  if (
+    !linkText ||
+    linkText.includes('\n') ||
+    linkText.includes('](') ||
+    URL_REGEX.test(linkText) ||
+    isInsideCodeOrLiquidTag(value, selectionStart)
+  ) {
+    return null;
+  }
+
+  const [leadingSpace] = selectedText.match(/^\s*/);
+  const [trailingSpace] = selectedText.match(/\s*$/);
+  return `${leadingSpace}[${linkText}](${url})${trailingSpace}`;
+}
+
+// execCommand keeps the edit on the browser's undo stack, so Ctrl/Cmd + Z
+// brings back the selected text.
+function replaceSelection(textarea, text) {
+  let inserted = false;
+  try {
+    inserted = document.execCommand('insertText', false, text);
+  } catch {
+    // Fall back to updating the value directly below.
+  }
+  if (inserted) return;
+
+  const { selectionStart, selectionEnd, value } = textarea;
+  const caret = selectionStart + text.length;
+  textarea.value =
+    value.substring(0, selectionStart) + text + value.substring(selectionEnd);
+  textarea.setSelectionRange(caret, caret);
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/**
+ * Turns a URL pasted over selected text into a Markdown link: pasting
+ * https://example.com over "the docs" gives [the docs](https://example.com).
+ * Pasting as plain text (Ctrl/Cmd + Shift + V) still pastes the bare URL.
+ * Attach it before the textarea's other paste listeners: a linked paste calls
+ * preventDefault() so they can skip it. Returns a function that detaches it.
+ *
+ * @param {HTMLTextAreaElement} textarea
+ */
+export function enableLinkPasteOverSelection(textarea) {
+  let plainTextPasteRequested = false;
+
+  const onKeyDown = (event) => {
+    plainTextPasteRequested =
+      event.shiftKey &&
+      (event.ctrlKey || event.metaKey) &&
+      event.key?.toLowerCase() === 'v';
+  };
+
+  const onPaste = (event) => {
+    const pasteAsPlainText = plainTextPasteRequested;
+    plainTextPasteRequested = false;
+
+    // Files are left to the image paste handler.
+    const { clipboardData } = event;
+    if (pasteAsPlainText || !clipboardData) return;
+    if (clipboardData.types?.includes?.('Files')) return;
+
+    const url = (clipboardData.getData('text/plain') || '').trim();
+    const link =
+      URL_REGEX.test(url) && getMarkdownLinkForSelection(textarea, url);
+    if (!link) return;
+
+    event.preventDefault();
+    replaceSelection(textarea, link);
+  };
+
+  textarea.addEventListener('keydown', onKeyDown);
+  textarea.addEventListener('paste', onPaste);
+
+  return () => {
+    textarea.removeEventListener('keydown', onKeyDown);
+    textarea.removeEventListener('paste', onPaste);
+  };
+}
