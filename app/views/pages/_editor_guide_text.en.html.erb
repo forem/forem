@@ -10,9 +10,12 @@
   }
 </style>
 
-<main class="<%= local_assigns[:is_sidecar] ? '' : 'crayons-layout crayons-layout--limited-l' %>" id="editor-help-guide">
-  <article<%= ' id="main-content"' unless local_assigns[:is_sidecar] %> class="text-styles <%= local_assigns[:is_sidecar] ? 'text-styles--secondary p-4' : 'crayons-card text-padding' %>">
-    <% unless local_assigns[:is_sidecar] %>
+<% sidecar = local_assigns[:is_sidecar] %>
+<% layout = "crayons-layout crayons-layout--limited-l" unless sidecar %>
+<% styles = sidecar ? "text-styles--secondary p-4" : "crayons-card text-padding" %>
+<%= content_tag(sidecar ? :div : :main, id: "editor-help-guide", class: layout) do %>
+  <%= tag.article(id: ("main-content" unless sidecar), class: "text-styles #{styles}") do %>
+    <% unless sidecar %>
       <h1 class="fs-4xl fw-heavy mb-6">Editor Guide 🤓</h1>
     <% end %>
     <% if version.to_s.in?(%w[1 v1]) %>
@@ -158,5 +161,5 @@
         <p>Happy posting! 📝</p>
       </div>
     </details>
-  </article>
-</main>
+  <% end %>
+<% end %>

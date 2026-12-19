@@ -3,7 +3,7 @@ json.username user.username
 json.name user.name
 json.email user.email
 json.registered_at user.registered_at
-json.status user_moderation_status(user)
+json.status user_moderation_status(user, role_names: @role_names_by_user_id&.fetch(user.id, []))
 json.profile do
   profile = user.profile
   json.summary profile&.summary

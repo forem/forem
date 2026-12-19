@@ -60,8 +60,12 @@ class OrganizationSettingsController < ApplicationController
       return
     end
 
+    attributes = organization_params
+    return head :bad_request unless attributes
+
     was_verified = @organization.verified?
-    if @organization.update(organization_params.merge(profile_updated_at: Time.current))
+    @organization.related_tag_names_limit = Organization::PRO_RELATED_TAG_NAMES_MAX
+    if @organization.update(attributes.merge(profile_updated_at: Time.current))
       @organization.users.touch_all(:organization_info_updated_at)
       notice = I18n.t("organizations_controller.updated")
       if was_verified && !@organization.verified?
@@ -88,7 +92,7 @@ class OrganizationSettingsController < ApplicationController
       :location, :company_size, :tech_stack, :email, :story,
       :bg_color_hex, :text_color_hex, :twitter_username, :github_username,
       :cta_button_text, :cta_button_url, :cta_body_markdown,
-      :cover_image, :remove_cover_image, :directory_intro,
+      :cover_image, :remove_cover_image, :directory_intro, :related_tag_names, :related_tag_names_shown,
       directory_categories: [],
       social_links: Organization::SOCIAL_LINK_PLATFORMS,
       header_cta: [:text, :url, { links: %i[text url logo_url] }]
@@ -99,9 +103,13 @@ class OrganizationSettingsController < ApplicationController
       permitted.delete(:directory_categories)
       permitted.delete(:cover_image)
       permitted.delete(:remove_cover_image)
+      permitted.delete(:related_tag_names)
+      permitted.delete(:related_tag_names_shown)
     end
 
-    result = permitted.to_h
+    result = related_tag_params(permitted.to_h)
+    return unless result
+
     result.transform_values! do |value|
       value.instance_of?(String) ? ActionController::Base.helpers.strip_tags(value) : value
     end
@@ -110,6 +118,27 @@ class OrganizationSettingsController < ApplicationController
       result["social_links"] = clean_link_fields(result["social_links"]).compact_blank
     end
     result["header_cta"] = clean_header_cta(result["header_cta"]) if result["header_cta"].present?
+    result
+  end
+
+  # The form also sends the tags it showed. When the field is untouched, the tags are left alone,
+  # so a profile save from a page opened before a site admin changed them doesn't undo that change.
+  def related_tag_params(result)
+    shown = result.delete("related_tag_names_shown")
+    return result unless result.key?("related_tag_names")
+
+    value = result["related_tag_names"]
+    names = value.nil? ? [] : Organization.parse_related_tag_names(value)
+    return unless names
+
+    previous = Organization.parse_related_tag_names(shown) unless shown.nil?
+    return if !shown.nil? && previous.nil?
+
+    if names == previous
+      result.delete("related_tag_names")
+    else
+      result["related_tag_names"] = names
+    end
     result
   end
 

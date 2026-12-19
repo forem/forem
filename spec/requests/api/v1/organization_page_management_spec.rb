@@ -69,4 +69,78 @@ RSpec.describe "PATCH /api/organizations/:id/page_management" do
     expect(response).to have_http_status(:unprocessable_entity)
     expect(FeatureFlag.enabled?(:org_readme, actor)).to be(false)
   end
+
+  it "updates summary, tag_line, and url with update_branding and logs the changed fields" do
+    SubPermissions.update_grant(user: user, resource_type: "OrganizationPageManagement",
+                                sub_permissions: SubPermissions.build(allow: ["update_branding"]))
+    params = { summary: "New org summary", tag_line: "Short tagline", url: "https://example.com" }
+    expect { patch path, params: params, headers: headers, as: :json }.to change(AuditLog, :count).by(1)
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("summary" => "New org summary", "tag_line" => "Short tagline",
+                                            "url" => "https://example.com")
+    expect(AuditLog.last.data["fields"]).to match_array(%w[summary tag_line url])
+  end
+
+  it "allows clearing nullable summary, tag_line, and url on an unverified organization" do
+    organization.update!(summary: "Old", tag_line: "Old tag", url: "https://example.com")
+    patch path, params: { summary: nil, tag_line: nil, url: nil }, headers: headers, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(organization.reload).to have_attributes(summary: nil, tag_line: nil, url: nil)
+  end
+
+  it "returns 422 on branding model validation failures without changing org_readme or auditing" do
+    expect do
+      patch path, params: { org_readme: true, tag_line: "a" * 61, url: "ftp://example.com" },
+                  headers: headers, as: :json
+    end.not_to change(AuditLog, :count)
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(FeatureFlag.enabled?(:org_readme, actor)).to be(false)
+  end
+
+  context "when the organization is verified" do
+    let(:organization) { create(:organization, verified: true, verified_at: Time.current, url: "https://example.org") }
+
+    before do
+      SubPermissions.update_grant(user: user, resource_type: "OrganizationPageManagement",
+                                  sub_permissions: SubPermissions.build(allow: ["update_branding"]))
+    end
+
+    it "allows same-host url updates while preserving verification" do
+      patch path, params: { url: "https://www.example.org/docs", summary: "Updated" }, headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(organization.reload).to have_attributes(url: "https://www.example.org/docs", verified: true)
+    end
+
+    it "rejects host changes and url clearing for non-super-admins without mutating state" do
+      SubPermissions.update_grant(user: user, resource_type: "OrganizationPageManagement",
+                                  sub_permissions: SubPermissions.build(allow: %w[enable_readme update_branding]))
+      [nil, "", "https://other.example"].each do |new_url|
+        expect do
+          patch path, params: { org_readme: true, url: new_url }, headers: headers, as: :json
+        end.not_to change(AuditLog, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+      expect(organization.reload).to have_attributes(url: "https://example.org", verified: true)
+      expect(FeatureFlag.enabled?(:org_readme, actor)).to be(false)
+    end
+
+    it "rejects setting a new url on a verified organization with a blank url for non-super-admins" do
+      organization.update_columns(url: nil)
+      expect do
+        patch path, params: { url: "https://other.example" }, headers: headers, as: :json
+      end.not_to change(AuditLog, :count)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(organization.reload).to have_attributes(url: nil, verified: true)
+    end
+
+    it "allows super admins to change host, resets verification, and logs verification_reset" do
+      user.add_role(:super_admin)
+      expect do
+        patch path, params: { url: "https://other.example" }, headers: headers, as: :json
+      end.to change(AuditLog, :count).by(1)
+      expect(response).to have_http_status(:ok)
+      expect(organization.reload).to have_attributes(url: "https://other.example", verified: false, baseline_score: 0)
+      expect(AuditLog.last.data).to include("fields" => ["url"], "verification_reset" => true)
+    end
+  end
 end

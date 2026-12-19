@@ -90,7 +90,7 @@ describe('<Options />', () => {
       />,
     );
 
-    expect(getByTitle('Post options')).toBeDisabled();
+    expect(getByTitle('Advanced Post options')).toBeDisabled();
   });
 
   it('shows the button is enabled when preview is not loading', () => {
@@ -108,22 +108,30 @@ describe('<Options />', () => {
       />,
     );
 
-    expect(getByTitle('Post options')).not.toBeDisabled();
+    expect(getByTitle('Advanced Post options')).not.toBeDisabled();
   });
 
-  it('shows the danger zone once an article is published', () => {
-    const passedData = getPassedData();
-    passedData.published = true;
-
-    const { getByText, getByTestId } = render(
+  const openOptions = async (passedData, onSaveDraft = jest.fn()) => {
+    const utils = render(
       <Options
         passedData={passedData}
-        onConfigChange={null}
-        onSaveDraft={null}
-        moreConfigShowing={null}
-        toggleMoreConfig={null}
+        onConfigChange={jest.fn()}
+        onSaveDraft={onSaveDraft}
+        previewLoading={false}
       />,
     );
+    await userEvent.click(
+      utils.getByRole('button', { name: 'Advanced Post options' }),
+    );
+    await utils.findByText('Done');
+    return utils;
+  };
+
+  it('shows the danger zone once an article is published', async () => {
+    const { getByText, getByTestId } = await openOptions({
+      ...getPassedData(),
+      published: true,
+    });
 
     expect(getByTestId('options__danger-zone')).toBeInTheDocument();
     expect(getByText(/danger zone/i)).toBeInTheDocument();
@@ -132,22 +140,6 @@ describe('<Options />', () => {
   });
 
   describe('co-author invitations', () => {
-    const openOptions = async (passedData) => {
-      const utils = render(
-        <Options
-          passedData={passedData}
-          onConfigChange={jest.fn()}
-          onSaveDraft={jest.fn()}
-          previewLoading={false}
-        />,
-      );
-      await userEvent.click(
-        utils.getByRole('button', { name: 'Advanced Post options' }),
-      );
-      await utils.findByText('Done');
-      return utils;
-    };
-
     const invitationPicker = (container) =>
       container.querySelector('#article-co-author-invitations');
 
@@ -183,24 +175,14 @@ describe('<Options />', () => {
     });
   });
 
-  it('unpublishes an article when the unpublish post button is clicked', () => {
-    const passedData = getPassedData();
-    passedData.published = true;
-
+  it('unpublishes an article when the unpublish post button is clicked', async () => {
     const onSaveDraft = jest.fn();
-    const { getByText } = render(
-      <Options
-        passedData={passedData}
-        onConfigChange={null}
-        onSaveDraft={onSaveDraft}
-        moreConfigShowing={null}
-        toggleMoreConfig={null}
-      />,
+    const { getByRole } = await openOptions(
+      { ...getPassedData(), published: true },
+      onSaveDraft,
     );
 
-    const unpublishPostButton = getByText(/unpublish post/i);
-
-    unpublishPostButton.click();
+    await userEvent.click(getByRole('button', { name: /unpublish post/i }));
 
     expect(onSaveDraft).toHaveBeenCalledTimes(1);
   });

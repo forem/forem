@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import algoliasearch from 'algoliasearch/lite'
 import { fetchSearch } from '@utilities/search';
 
@@ -8,12 +8,17 @@ import { fetchSearch } from '@utilities/search';
  *
  * @param {string} defaultValue The default value for the tags field, needs to be a comma separated string
  * @param {Function} onInput The function to call when the input changes
+ * @param {boolean} showSavedNames Display existing tags while fetching colors.
  * @returns {Object}
  * An object containing `defaultSelections` list, `fetchSuggestions` function, and `syncSelections` function
  */
-export const useTagsField = ({ defaultValue, onInput }) => {
+export const useTagsField = ({
+  defaultValue,
+  onInput,
+  showSavedNames = false,
+}) => {
   const useFetchSearch = document.body.dataset.algoliaId?.length === 0;
-  const subforemId = document.body.dataset.subforemId;
+  const { subforemId } = document.body.dataset;
   let algoliaIndex;
   if (!useFetchSearch) {
     const env = document.querySelector('meta[name="environment"]')?.content;
@@ -22,14 +27,21 @@ export const useTagsField = ({ defaultValue, onInput }) => {
     algoliaIndex = algoliaClient.initIndex(`Tag_${env}`);
   }
 
-  const [defaultSelections, setDefaultSelections] = useState([]);
+  const [defaultSelections, setDefaultSelections] = useState(() =>
+    showSavedNames && defaultValue
+      ? defaultValue.split(', ').map((name) => ({ name }))
+      : [],
+  );
+  const selectionsChanged = useRef(false);
   const [defaultsLoaded, setDefaultsLoaded] = useState(false);
 
   useEffect(() => {
+    if (defaultsLoaded) return;
+
     // Previously selected tags are passed as a plain comma separated string
     // Fetching further tag data allows us to display a richer UI
     // This fetch only happens once on first component load
-    if (defaultValue && defaultValue !== '' && !defaultsLoaded) {
+    if (defaultValue) {
       const tagNames = defaultValue.split(', ');
 
       const tagRequests = tagNames.map((tagName) => 
@@ -50,12 +62,17 @@ export const useTagsField = ({ defaultValue, onInput }) => {
         )
       );
 
-      Promise.all(tagRequests).then((data) => {
-        setDefaultSelections(data);
-      });
+      Promise.all(tagRequests)
+        .then((data) => {
+          // A late color lookup must not restore a removed tag.
+          if (!selectionsChanged.current) setDefaultSelections(data);
+        })
+        .catch(() => {
+          // Keep the original names if the metadata request is canceled.
+        });
     }
     setDefaultsLoaded(true);
-  }, [defaultValue, defaultsLoaded, useFetchSearch]);
+  }, [defaultValue, defaultsLoaded, useFetchSearch, algoliaIndex]);
 
   /**
    * Converts the array of selected items into a plain string,
@@ -63,6 +80,7 @@ export const useTagsField = ({ defaultValue, onInput }) => {
    * @param {Array} selections
    */
   const syncSelections = (selections = []) => {
+    if (showSavedNames) selectionsChanged.current = true;
     const selectionsString = selections
       .map((selection) => selection.name)
       .join(', ');

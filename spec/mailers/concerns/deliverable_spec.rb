@@ -53,7 +53,6 @@ RSpec.describe Deliverable do
       FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
       FeatureFlag.enable(:dev_core_user_sync, FeatureFlag::Actor[user])
       Settings::General.customerio_cdp_enabled = true
-      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
       allow(Trackable::Registry).to receive(:active_names).and_return([:any])
       allow(Trackable::DispatchWorker).to receive(:perform_async)
 

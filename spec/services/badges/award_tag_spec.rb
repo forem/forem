@@ -226,6 +226,8 @@ RSpec.describe Badges::AwardTag, type: :service do
   end
 
   context "with overlapping runs", sidekiq: :fake do
+    include DatabaseLockHelpers
+
     self.use_transactional_tests = false
 
     let(:article) { create(:article, user: user, with_tags: false) }
@@ -241,23 +243,11 @@ RSpec.describe Badges::AwardTag, type: :service do
     it "rechecks the award after the winning transaction commits on another connection" do
       article.update_columns(cached_tag_list: tag.name, score: 201)
       second_article.update_columns(cached_tag_list: tag.name, score: 150)
-      connection_pid = Queue.new
       retry_thread = nil
 
       Badge.transaction do
         described_class.call
-        retry_thread = Thread.new do
-          Badge.connection_pool.with_connection do |connection|
-            connection_pid << connection.raw_connection.backend_pid
-            described_class.call
-          end
-        end
-
-        # Keep the first award uncommitted until the second connection is waiting for its lock.
-        Timeout.timeout(10) do
-          pid = Integer(connection_pid.pop)
-          sleep 0.01 until Badge.connection.select_value("SELECT pg_backend_pid() = ANY(pg_blocking_pids(#{pid}))")
-        end
+        retry_thread = start_blocked_query { described_class.call }
       end
       retry_thread.value
 

@@ -559,12 +559,13 @@ pub(crate) fn write_article_common_fields(
     let canonical = trim_canonical_url(article.canonical_url)?.unwrap_or(article_url.as_str());
     let cover_image = compute_cover_image(article.main_image, cover_height_str, config)?;
 
-    // Compute social_image (Articles::SocialImage#url).
+    // Compute social_image (Articles::SocialImage#url):
+    // cover image -> video thumbnail -> generated social_image -> community default.
     let social_src = match article.main_image {
         Some(s) if !check_blank(s)? => Some(s),
-        _ => match article.social_image {
+        _ => match article.video_thumbnail_url {
             Some(s) if !check_blank(s)? => Some(s),
-            _ => match article.video_thumbnail_url {
+            _ => match article.social_image {
                 Some(s) if !check_blank(s)? => Some(s),
                 _ => None,
             },
@@ -1194,6 +1195,51 @@ mod tests {
         assert!(json_small.contains(
             "\"social_image\":\"https://media2.dev.to/cdn-cgi/image/width=1000,height=500,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fimg.example%2Fcover.png\""
         ));
+    }
+
+    #[test]
+    fn social_image_prefers_cover_then_video_thumbnail_then_generated_card_then_default() {
+        let cfg = sample_config();
+        let users = [sample_user()];
+        let base_urls = ["https://dev.to"];
+
+        // Cover beats video thumbnail and generated social_image.
+        let mut with_cover = sample_article();
+        with_cover.main_image = Some("https://img.example/cover.png");
+        with_cover.video_thumbnail_url = Some("https://image.mux.com/abc/thumbnail.webp");
+        with_cover.social_image = Some("https://img.example/card.png");
+        let json =
+            serialize_api_articles_json(&[with_cover], &users, &[], &[], &base_urls, &cfg).unwrap();
+        assert!(json.contains("\"social_image\":\"https://img.example/cover.png\""));
+
+        // Video thumbnail beats stored generated social_image when there is no cover.
+        let mut coverless_video = sample_article();
+        coverless_video.main_image = None;
+        coverless_video.video_thumbnail_url = Some("https://image.mux.com/abc/thumbnail.webp");
+        coverless_video.social_image = Some("https://img.example/card.png");
+        let json =
+            serialize_api_articles_json(&[coverless_video], &users, &[], &[], &base_urls, &cfg)
+                .unwrap();
+        assert!(json.contains("\"social_image\":\"https://image.mux.com/abc/thumbnail.webp\""));
+
+        // Generated social_image is used when there is no cover or video thumbnail.
+        let mut generated_only = sample_article();
+        generated_only.main_image = None;
+        generated_only.video_thumbnail_url = None;
+        generated_only.social_image = Some("https://img.example/card.png");
+        let json =
+            serialize_api_articles_json(&[generated_only], &users, &[], &[], &base_urls, &cfg)
+                .unwrap();
+        assert!(json.contains("\"social_image\":\"https://img.example/card.png\""));
+
+        // Community default is used when all three are absent.
+        let mut fallback = sample_article();
+        fallback.main_image = None;
+        fallback.video_thumbnail_url = None;
+        fallback.social_image = None;
+        let json =
+            serialize_api_articles_json(&[fallback], &users, &[], &[], &base_urls, &cfg).unwrap();
+        assert!(json.contains("\"social_image\":\"https://dev.to/assets/default-social.png\""));
     }
 
     #[test]

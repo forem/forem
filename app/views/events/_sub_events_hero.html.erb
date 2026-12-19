@@ -3,34 +3,13 @@
 <% parent_event = local_assigns[:event] || @event %>
 
 <% if schedule.live? %>
-  <%
-    hero_membership = schedule.hero_membership
-    hero = hero_membership.child_event
-    other_live = schedule.other_live_memberships
-    hero_host = hero.organization || hero.user
-    hero_backdrop = event_banner_image_url(hero, width: 1000, fallback_to_cover: true)
-  %>
+  <% hero_membership = schedule.hero_membership
+     hero = hero_membership.child_event
+     other_live = schedule.other_live_memberships
+     hero_host = hero.organization || hero.user
+     hero_backdrop = event_banner_image_url(hero, width: 1000, fallback_to_cover: true) %>
   <section class="event-hero-stage event-hero-stage--live crayons-card mb-6" aria-label="<%= t("views.events.hierarchy.live_hero_aria") %>">
-    <div class="event-hero-stage__topbar">
-      <div class="flex items-center flex-wrap gap-2">
-        <span class="event-status-badge event-status-badge--live">
-          <span class="event-status-badge__dot" aria-hidden="true"></span>
-          <%= t("views.events.hierarchy.happening_now") %>
-        </span>
-        <% if hero_membership.role.present? %>
-          <span class="event-role-chip"><%= hero_membership.role %></span>
-        <% end %>
-        <% unless hero.published? %>
-          <span class="event-draft-chip"><%= t("views.events.hierarchy.draft") %></span>
-        <% end %>
-      </div>
-      <a href="<%= event_link_target(hero) %>" class="event-hero-stage__open-link">
-        <%= hero.primary_stream_url.present? ? t("views.events.hierarchy.open_full_stream_chat") : t("views.events.hierarchy.open_session") %>
-        <span aria-hidden="true">→</span>
-      </a>
-    </div>
-
-    <div class="event-hero-stage__body <%= hero.primary_stream_url.present? ? 'event-hero-stage__body--with-video' : '' %>">
+    <div class="event-hero-stage__body <%= "event-hero-stage__body--with-media" if hero.primary_stream_url.present? || hero_backdrop.present? %>">
       <% if hero.primary_stream_url.present? %>
         <div class="event-hero-stage__player">
           <div class="event-hero-stage__video-box">
@@ -88,6 +67,16 @@
 
       <div class="event-hero-stage__details">
         <div class="event-hero-stage__eyebrow">
+          <span class="event-status-badge event-status-badge--live">
+            <span class="event-status-badge__dot" aria-hidden="true"></span>
+            <%= t("views.events.hierarchy.happening_now") %>
+          </span>
+          <% if hero_membership.role.present? %>
+            <span class="event-role-chip"><%= hero_membership.role %></span>
+          <% end %>
+          <% unless hero.published? %>
+            <span class="event-draft-chip"><%= t("views.events.hierarchy.draft") %></span>
+          <% end %>
           <time class="js-event-local-time"
                 datetime="<%= hero.start_time.iso8601 %>"
                 data-start-iso="<%= hero.start_time.iso8601 %>"
@@ -142,7 +131,7 @@
                 <% if live_membership.role.present? %>
                   <span class="event-live-track-card__role"><%= live_membership.role %></span>
                 <% else %>
-                  <span class="event-live-track-card__role"><%= live_item.format_pill_label %></span>
+                  <span class="event-live-track-card__role"><%= event_format_label(live_item) %></span>
                 <% end %>
                 <% unless live_item.published? %>
                   <span class="event-draft-chip"><%= t("views.events.hierarchy.draft") %></span>
@@ -165,11 +154,9 @@
   </section>
 
 <% elsif schedule.upcoming_only? %>
-  <%
-    next_membership = schedule.hero_membership
-    next_event = next_membership.child_event
-    next_host = next_event.organization || next_event.user
-  %>
+  <% next_membership = schedule.hero_membership
+     next_event = next_membership.child_event
+     next_host = next_event.organization || next_event.user %>
   <section class="event-hero-stage event-hero-stage--upcoming crayons-card mb-6"
            style="--event-accent: <%= parent_event.background_hex_color %>;"
            aria-label="<%= t("views.events.hierarchy.upcoming_hero_aria") %>">
@@ -184,7 +171,7 @@
             <span class="event-role-chip event-role-chip--xs"><%= next_membership.role %></span>
           <% end %>
           <% unless next_event.live_stream? %>
-            <span class="event-pill <%= event_pill_class(next_event) %>"><%= next_event.format_pill_label %></span>
+            <span class="event-pill <%= event_pill_class(next_event) %>"><%= event_format_label(next_event) %></span>
           <% end %>
           <% unless next_event.published? %>
             <span class="event-draft-chip"><%= t("views.events.hierarchy.draft") %></span>

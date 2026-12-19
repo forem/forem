@@ -1,0 +1,257 @@
+# Literal syntax shared by the localized composer guides and the editor assistant.
+text:
+  emphasis: "**bold** · *italic* · ~~removed~~"
+  headings: |-
+    ## Installation
+
+    ### Linux
+  paragraphs: |-
+    Line one
+    Line two
+
+    New paragraph
+  links: "[Documentation](https://example.org/docs)"
+  references: |-
+    [API][docs] · [SDK][docs]
+
+    [docs]: https://example.org/
+  anchors: |-
+    [Installation](#install)
+
+    ## Installation <a name="install"></a>
+  mentions: "@username"
+  escape: "\\*literal\\*  \\#1  `a_b`"
+  shortcuts: |-
+    **Aa** · *Aa* · <u>Aa</u> · ~~Aa~~
+    [API](https://example.org/docs)
+structure:
+  lists: |-
+    - Web
+        - HTML
+        - CSS
+    - API
+  numbered: |-
+    1. HTML
+
+        ![DOM](https://example.org/dom.png)
+
+    2. CSS
+  tables: |-
+    | API | Status | ms |
+    | :--- | :---: | ---: |
+    | GET | OK | 24 |
+  blockquote: |-
+    > Design is a process.
+    >
+    > Start small.
+  alerts: |-
+    > [!TIP]
+    > Run the tests first.
+  footnotes: |-
+    API[^1]
+
+    [^1]: Application programming interface.
+  divider: "***"
+  yaml: |-
+    ---
+    title: "API guide"
+    published: false
+    tags: api, webdev
+    ---
+code:
+  inline: "`npm test` · `` `value` ``"
+  fences: |-
+    ```javascript
+    const add = (a, b) => a + b
+    ```
+  mermaid: |-
+    ```mermaid
+    flowchart LR
+      A[Web] --> B[API]
+      B --> C[(DB)]
+    ```
+  literal: |-
+    `{% user username %}`
+
+    {% raw %}{{ variable }}{% endraw %}
+  html: |-
+    <kbd>Ctrl</kbd> + <kbd>K</kbd>
+    H<sub>2</sub>O · x<sup>2</sup> · <mark>API</mark>
+  notes: "<!-- TODO -->"
+media:
+  images: |-
+    ![API latency fell from 90 to 24 ms](https://example.org/chart.png)
+    <figcaption>GET /api · p95</figcaption>
+  video: "<video src=\"https://example.org/demo.mp4\"></video>"
+  linked_image: "[![API map](https://example.org/map.png)](https://example.org/docs)"
+basics:
+  embed: "{% embed https://www.youtube.com/watch?v=Example1234 %}"
+  minimal: "{% embed https://example.org/docs minimal %}"
+services:
+  neon: "{% neon %}"
+  gitpitch: "{% gitpitch https://gitpitch.com/owner/repo %}"
+  parler: "{% parler https://www.parler.io/audio/123/abcdefghijk.123456789ab.mp3 %}"
+community:
+  link: "{% link /author/post-slug %}"
+  user: "{% user username %}"
+  organization: "{% organization orgslug %}"
+  tag: "{% tag javascript %}"
+  comment: "{% comment abc12 %}"
+  podcast: "{% podcast /podcast/episode %}"
+  event: "{% event /events/conference/day-one %}"
+  page: "{% embed /p/demo height=480 frameless %}"
+  agent_session: "{% agent_session 123 planning %}"
+  feed: "{% feed tags=css,html sort=recent limit=5 since=30d %}"
+  survey: "{% survey 123 %}"
+  poll: "{% poll 123 %}"
+  subscription: "{% user_subscription Subscribe %}"
+blocks:
+  details: |-
+    {% details Solution %}
+
+    **42**
+
+    {% enddetails %}
+  katex: |-
+    {% katex %}
+    c = \sqrt{a^2 + b^2}
+    {% endkatex %}
+  card: |-
+    {% card %}
+
+    **API** v2.0
+
+    {% endcard %}
+  cta: "{% cta https://example.org/demo %}Try the demo{% endcta %}"
+  heading: "{% heading level=2 align=center eyebrow=\"API\" Installation %}"
+  row: |-
+    {% row %}
+    {% col span=2 %}HTML{% endcol %}
+    {% col span=2 background=subtle %}CSS{% endcol %}
+    {% endrow %}
+  features: |-
+    {% features %}
+    {% feature title="API" icon="code" %}REST{% endfeature %}
+    {% endfeatures %}
+  quotes: |-
+    {% quotes %}
+    {% quote author="Ada" rating="5" %}Excellent!{% endquote %}
+    {% endquotes %}
+  offer: |-
+    {% offer link="https://example.org" button="Demo" %}
+    API Pro
+    {% endoffer %}
+  slides: |-
+    {% slides mode="carousel" %}
+    {% slide image="https://example.org/map.png" alt="Map" %}
+    {% slide link="https://example.org" title="Demo" %}
+    {% endslides %}
+  runkit: |-
+    ```javascript
+    console.log(42)
+    ```
+providers:
+  Asciinema:
+    url: https://asciinema.org/a/123456
+  Bandcamp:
+    url: https://artist.bandcamp.com/album/example
+    variants: "album, track"
+  Blogcast:
+    url: https://blogcast.host/embed/12345
+  Bluesky:
+    url: https://bsky.app/profile/example.org/post/3kabc123def45
+  Bolt.new:
+    url: https://bolt.new/~/demo-app
+    variants: "demo.bolt.host"
+  Cloud Run:
+    url: https://demo-123.run.app
+  CodePen:
+    url: https://codepen.io/author/pen/abcDE
+    variants: "/pen/, /embed/, /team/, /editor/, {% codepen https://codepen.io/author/pen/abcDE default-tab=js,result height=400 %}"
+  CodeSandbox:
+    url: https://codesandbox.io/embed/demo-abc12
+    variants: "view=editor, view=split, view=preview, file, module, initialpath, runonclick=1"
+  Descript:
+    url: https://share.descript.com/view/abc123
+  .NET Fiddle:
+    url: https://dotnetfiddle.net/AbC123
+    variants: "DotNetFiddle"
+  GitHub:
+    url: https://github.com/forem/forem
+    variants: "/issues/123, /pull/123, #issuecomment-123, #discussion_r123, #pullrequestreview-123"
+  GitHub Gist:
+    url: https://gist.github.com/author/1234567890abcdef1234567890abcdef
+  Glitch:
+    url: https://demo.glitch.me
+    variants: "glitch.com/edit/#!/demo"
+  Hugging Face:
+    url: https://huggingface.co/spaces/author/demo
+    variants: "/datasets/author/demo, author-demo.hf.space"
+  Instagram:
+    url: https://www.instagram.com/p/abcDEF12345/
+    variants: "/reel/, /tv/"
+  JSFiddle:
+    url: https://jsfiddle.net/author/abc123/
+    variants: "{% jsfiddle https://jsfiddle.net/author/abc123/ js,html,css,result %}"
+  JSitor:
+    url: https://jsitor.com/embed/abc123
+  Kotlin Playground:
+    url: https://pl.kotl.in/abc123
+    variants: "theme=darcula, readOnly=true, from=1, to=10"
+  LiveCodes:
+    url: https://livecodes.io/?js=console.log(42)
+    variants: "{% livecodes https://livecodes.io/ height=500 %}"
+  Loom:
+    url: https://www.loom.com/share/0123456789abcdef0123456789abcdef
+    variants: "/embed/"
+  Lovable:
+    url: https://demo.lovable.app
+  Medium:
+    url: https://medium.com/@author/article-123abc
+  Mux:
+    url: https://player.mux.com/abc123
+  Netlify:
+    url: https://demo.netlify.app
+  Next Tech:
+    url: https://nt.dev/s/abc123
+  Reddit:
+    url: https://www.reddit.com/r/programming/comments/abc123/example/
+  Replit:
+    url: https://replit.com/@author/demo
+  SlideShare:
+    url: https://www.slideshare.net/slideshow/embed_code/key/AbCdEf123456
+  SoundCloud:
+    url: https://soundcloud.com/artist/track
+  Speaker Deck:
+    url: https://speakerdeck.com/player/0123456789abcdef0123456789abcdef
+  Spotify:
+    url: https://open.spotify.com/track/0123456789abcdefghijAB
+    variants: "track, artist, playlist, album, episode, show"
+  StackBlitz:
+    url: https://stackblitz.com/edit/demo?view=preview
+    variants: "view=editor, view=both, file=src/main.js, theme=dark"
+  Stackery:
+    url: https://app.stackery.io/editor/design?owner=author&repo=demo&ref=main&file=template.yaml
+  Stack Exchange / Stack Overflow:
+    url: https://stackoverflow.com/questions/123456
+    variants: "/q/123, /a/123, math.stackexchange.com"
+  trecs:
+    url: https://trecs.run/watch/12345678-abcd-4321-abcd-123456789abc?t=1:30
+  Twitch:
+    url: https://www.twitch.tv/videos/123456789
+    variants: "clips.twitch.tv/ExampleClip, /channel/clip/ExampleClip"
+  Twitter timeline:
+    url: https://twitter.com/author/timelines/123456789
+    variants: "{% twitter_timeline https://twitter.com/author/timelines/123456789 %}"
+  Vimeo:
+    url: https://vimeo.com/123456789
+  Warp Terminal:
+    url: https://app.warp.dev/block/abc123
+  Wikipedia:
+    url: https://en.wikipedia.org/wiki/Markdown
+  X / Twitter:
+    url: https://x.com/author/status/1234567890123456789
+    variants: "twitter.com, tweet"
+  YouTube:
+    url: https://www.youtube.com/watch?v=Example1234&t=30s
+    variants: "youtu.be, /shorts/, /live/, /embed/, youtube-nocookie.com"

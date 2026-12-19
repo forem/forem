@@ -1,6 +1,24 @@
 <% cache card.cache_key, expires_in: Organizations::RelatedCard::CACHE_EXPIRY do %>
+  <% organization = card.organization
+     logo_url = organization.profile_image_90
+     cta = card.cta %>
+  <% actions = capture do %>
+    <div class="rel-card__actions">
+      <% if cta %>
+        <a class="crayons-btn" href="<%= cta[:url] %>" target="_blank" rel="noopener"><%= cta[:text] %></a>
+        <%= follow_button(organization, "full", "crayons-btn--outlined") %>
+      <% else %>
+        <%= follow_button(organization, "full", card.featured? ? "" : "crayons-btn--outlined") %>
+        <a class="crayons-btn crayons-btn--outlined" href="<%= organization.path %>"><%= t("views.related_cards.organization.view_page") %></a>
+      <% end %>
+    </div>
+  <% end %>
   <%= render layout: "related_cards/frame",
-             locals: { label: t("views.related_cards.organization.label"), promoted: card.featured? } do %>
-    <%= render "organizations/related_card", card: card %>
+             locals: { label: t("views.related_cards.organization.label"),
+                       actions: actions,
+                       organization_name: organization.name,
+                       collapsed_logo_url: logo_url,
+                       promoted: card.featured? } do %>
+    <%= render "organizations/related_card", card: card, logo_url: logo_url %>
   <% end %>
 <% end %>

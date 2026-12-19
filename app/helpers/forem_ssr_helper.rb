@@ -377,6 +377,10 @@ module ForemSsrHelper
     pub_display_year = pub_ts ? article.displayable_published_at.year : now.year
     current_state = article.current_state
     current_state_published = current_state.published?
+    outline = if FeatureFlag.enabled?(:article_outline) && current_state_published && article.type_of == "full_post"
+                ssr_article_outline(article_body_html)
+              end
+    top_packs_script += packs[:outline] if outline
 
     edited = should_show_updated_on?(article)
     ed_at = edited ? article.edited_at : nil
@@ -582,7 +586,7 @@ module ForemSsrHelper
       article.username.to_s,                                                         # 111
     ]
 
-    ssr_call_required!(
+    html = ssr_call_required!(
       :ssr_render_article_show,
       ssr_article_actions_static_context,
       ssr_article_show_static_context,
@@ -597,6 +601,11 @@ module ForemSsrHelper
       extra_scripts,
       quickie_subforems_flat,
     )
+    # The native renderer has no slot between body notices and the article body.
+    if outline && (offset = html.index(/<div\b[^>]*\sid="article-body"/))
+      html.insert(offset, outline)
+    end
+    html
   end
 
   # Renders `content_for :page_meta` for `app/views/users/show.html.erb`.
@@ -699,44 +708,37 @@ module ForemSsrHelper
     legacy_user_profile_header_with_loofah_metadata(static_ctx, dyn, social_links_flat, badges_flat)
   end
 
-  # Returns the three fragment-cached user profile sidebar sections shared by
-  # `app/views/users/show.html.erb` and `app/views/users/_sidebar.html.erb`.
-  def render_native_user_sidebar_fragments(user, profile:, grouped_badges:, repositories:, comments_count:)
-    additional_html = capture do
-      cache(
-        "user-profile-sidebar-additional-#{user.id}-#{user.github_repos_updated_at}-" \
-        "#{user.badge_achievements_count}-#{user.organization_info_updated_at}",
-        expires_in: 2.days,
-      ) do
-        concat render_native_user_sidebar_additional(user, grouped_badges: grouped_badges, repositories: repositories)
-      end
-    end
-
-    profile_details_html = capture do
-      cache("user-profile-sidebar-profile-details-#{user.id}-#{user.profile_updated_at}", expires_in: 10.days) do
-        concat render_native_user_sidebar_profile_details(profile)
-      end
-    end
-
-    published_articles_count = user.articles_count.positive? ? user.articles.published.from_subforem.size : 0
+  # Returns the fragment-cached user profile sections in one `read_multi` round-trip,
+  # batch-writing matching-TTL misses. Shared by `users/show.html.erb` (`include_header: true`)
+  # and `users/_sidebar.html.erb`.
+  def render_native_user_sidebar_fragments(user, profile:, grouped_badges:, repositories:, comments_count:,
+                                           include_header: false)
+    published_count = user.articles_count.positive? ? user.articles.published.from_subforem.size : 0
     last_article = user.last_article_at.respond_to?(:rfc3339) ? user.last_article_at.rfc3339 : user.last_article_at.to_s
     last_comment = user.last_comment_at.respond_to?(:rfc3339) ? user.last_comment_at.rfc3339 : user.last_comment_at.to_s
-    stats_html = capture do
-      cache(
-        "user-profile-sidebar-stats-#{user.id}-#{last_article}-#{last_comment}-" \
-        "#{user.following_tags_count}-#{user.formatted_last_followed_at}-" \
-        "#{published_articles_count}-#{comments_count}",
-        expires_in: 10.days,
-      ) do
-        concat render_native_user_sidebar_stats(
-          user,
-          published_articles_count: published_articles_count,
-          comments_count: comments_count,
-        )
-      end
+    specs = []
+    if include_header
+      profile_key = (user.profile || profile).cache_key_with_version
+      header_key = "user-profile-header-area-#{user.id}-#{profile_key}-#{user.cache_key_with_version}-" \
+                   "#{user_signed_in?}-#{user.badge_achievements_count}"
+      specs << [header_key, 10.days,
+                -> { render_native_user_profile_header(user, profile, grouped_badges: grouped_badges) }]
     end
-
-    [additional_html, profile_details_html, stats_html]
+    add_key = "user-profile-sidebar-additional-#{user.id}-#{user.github_repos_updated_at}-" \
+              "#{user.badge_achievements_count}-#{user.organization_info_updated_at}"
+    stats_key = "user-profile-sidebar-stats-#{user.id}-#{last_article}-#{last_comment}-" \
+                "#{user.following_tags_count}-#{user.formatted_last_followed_at}-#{published_count}-#{comments_count}"
+    specs.push(
+      [add_key, 2.days,
+       -> { render_native_user_sidebar_additional(user, grouped_badges: grouped_badges, repositories: repositories) }],
+      ["user-profile-sidebar-profile-details-#{user.id}-#{user.profile_updated_at}", 10.days,
+       -> { render_native_user_sidebar_profile_details(profile) }],
+      [stats_key, 10.days, lambda {
+        render_native_user_sidebar_stats(user, published_articles_count: published_count,
+                                               comments_count: comments_count)
+      }],
+    )
+    ssr_fetch_batched_fragments(specs)
   end
 
   # Renders the cached `user-profile-sidebar-additional` block in `app/views/users/_sidebar.html.erb`.
@@ -1371,9 +1373,38 @@ module ForemSsrHelper
     ]
   end
 
+  def ssr_article_outline(body)
+    heading = /<h[1-6]\b/i
+    first = body.index(heading)
+    return unless first && body.match?(heading, first + 1)
+
+    count = MemoryFirstCache.fetch("article_outline/v1/#{Digest::SHA256.hexdigest(body)}", redis_expires_in: 1.day) do
+      ssr_article_heading_count(body)
+    end
+    return if count < 2
+
+    label = t("views.articles.outline")
+    tag.nav(class: "print-hidden", aria: { label: label }, data: { article_outline: "" }) do
+      tag.details(class: "crayons-card mb-4 fs-s") do
+        tag.summary("#{label} (#{count})", class: "cursor-pointer fw-bold px-3 py-2")
+      end
+    end
+  end
+
+  def ssr_article_heading_count(body)
+    # Match articleOutline's direct-child filter and JavaScript String.trim whitespace.
+    Nokogiri::HTML5.fragment(body).element_children.count do |node|
+      node.name.match?(/\Ah[1-6]\z/) && !node.key?("hidden") && node["aria-hidden"] != "true" &&
+        node.text.match?(/[^\p{Z}\t-\r\uFEFF]/)
+    end
+  rescue ArgumentError # HTML5 parser limits should never prevent reading an article.
+    0
+  end
+
   def ssr_cached_article_pack_scripts
     ssr_cache_fetch([:article_pack_scripts, *ssr_asset_cache_key_parts]) do
       {
+        outline: javascript_include_tag("articleOutline", defer: true).to_s,
         top_signed_in: javascript_include_tag("webShare", "articlePage", "articleSignedIn", "articleModerationTools",
                                               "commentDropdowns", defer: true).to_s,
         top_signed_out: javascript_include_tag("webShare", "articlePage", "commentDropdowns", defer: true).to_s,
@@ -1634,6 +1665,38 @@ module ForemSsrHelper
         concat(tag.div(sanitized_sidebar(value), class: "crayons-card__body"))
       end
     end)
+  end
+
+  def ssr_fetch_batched_fragments(specs)
+    cache_store = controller.cache_store if controller.respond_to?(:perform_caching) && controller.perform_caching
+    return specs.map { |*, renderer| ERB::Util.html_escape(renderer.call.to_s) } unless cache_store
+
+    digest_path = @current_template&.virtual_path ? digest_path_from_template(@current_template) : nil
+    store_keys = specs.map do |name, *|
+      controller.combined_fragment_cache_key(cache_fragment_name(name, digest_path: digest_path))
+    end
+    cached = cache_store.read_multi(*store_keys)
+    writes_by_ttl = {}
+
+    fragments = ActionView::Helpers::CacheHelper::CachingRegistry.track_caching do
+      specs.each_with_index.map do |(_name, expires_in, renderer), index|
+        key = store_keys[index]
+        next cached[key].html_safe unless cached[key].nil?
+
+        rendered = ERB::Util.html_escape(renderer.call.to_s)
+        (writes_by_ttl[expires_in] ||= {})[key] = rendered.to_str
+        rendered
+      end
+    end
+
+    writes_by_ttl.each do |expires_in, entries|
+      if entries.size == 1
+        cache_store.write(*entries.first, expires_in: expires_in)
+      else
+        cache_store.write_multi(entries, expires_in: expires_in)
+      end
+    end
+    fragments
   end
 
   def ssr_cached_user_pack_scripts

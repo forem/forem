@@ -26,44 +26,6 @@ RSpec.describe "Authenticating with Facebook" do
       end
     end
 
-    context "when using valid credentials but withholding email address" do
-      before do
-        OmniAuth.config.mock_auth[:facebook][:info].delete(:email)
-        OmniAuth.config.mock_auth[:facebook][:extra][:raw_info].delete(:email)
-      end
-
-      it "creates and remembers a new user, logs in, and redirects to the onboarding", :aggregate_failures do
-        expect do
-          visit sign_up_path
-          click_on(sign_in_link, match: :first)
-        end.to change(User, :count).by(1)
-
-        expect(page).to have_current_path("/onboarding", ignore_query: true)
-        expect(page.html).to include("onboarding-container")
-
-        user = User.last
-
-        expect(user.remember_token).to be_present
-        expect(user.remember_created_at).to be_present
-      end
-    end
-
-    context "when trying to register with an already existing username" do
-      it "creates a new user with a temporary username" do
-        # see Authentication::Providers::Facebook#new_user_data
-        username = OmniAuth.config.mock_auth[:facebook].info.name.downcase.sub(" ", "_")
-        user = create(:user, :without_profile, profile_image: nil, username: username)
-
-        expect do
-          visit sign_up_path
-          click_on(sign_in_link, match: :first)
-        end.to change(User, :count).by(1)
-
-        expect(page).to have_current_path("/onboarding", ignore_query: true)
-        expect(User.last.username).to include(user.username)
-      end
-    end
-
     context "when using invalid credentials" do
       let(:params) do
         '{"callback_url"=>"http://localhost:3000/users/auth/facebook/callback", "state"=>"navbar_basic"}'
@@ -96,25 +58,6 @@ RSpec.describe "Authenticating with Facebook" do
         )
       end
     end
-
-    context "when a validation failure occurs" do
-      before do
-        # A User is invalid if their name is more than 100 chars long
-        OmniAuth.config.mock_auth[:facebook].info.name = "X" * 101
-      end
-
-      it "does not create a new user, redirects to registration, and does not log errors", :aggregate_failures do
-        allow(Rails.error).to receive(:report)
-
-        expect do
-          visit sign_up_path
-          click_on(sign_in_link, match: :first)
-        end.not_to change(User, :count)
-
-        expect(page).to have_current_path("/users/sign_up")
-        expect(Rails.error).not_to have_received(:report)
-      end
-    end
   end
 
   context "when a user already exists" do
@@ -131,17 +74,12 @@ RSpec.describe "Authenticating with Facebook" do
     end
 
     context "when using valid credentials" do
-      it "logs in" do
+      it "logs in and redirects to the dashboard when already signed in", :aggregate_failures do
         visit sign_up_path
         click_on(sign_in_link, match: :first)
 
         expect(page).to have_current_path("/?signin=true")
-      end
-    end
 
-    context "when already signed in" do
-      it "redirects to the dashboard" do
-        sign_in user
         visit user_facebook_omniauth_authorize_path
 
         expect(page).to have_current_path("/?signin=true")

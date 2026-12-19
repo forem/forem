@@ -63,12 +63,26 @@
         <%= @trend.description %>
       </p>
 
-      <% if @trend.key_questions.present? %>
+      <% questions = Array(@trend.key_questions).grep(String).compact_blank %>
+      <% if questions.any? %>
         <div class="mb-4">
-          <h4 class="fs-m font-bold color-base-90 mb-2">Core Questions Under Debate:</h4>
-          <ul class="list-disc pl-5 color-base-80 fs-s">
-            <% @trend.key_questions.each do |q| %>
-              <li class="mb-2"><%= q %></li>
+          <h4 class="fs-m font-bold color-base-90 mb-2"><%= t("trends.show.questions") %></h4>
+          <ul class="list-disc pl-5 color-base-80 fs-s break-word">
+            <% questions.each do |question| %>
+              <li class="mb-2">
+                <p><%= question %></p>
+                <% if (path = trend_response_path(@trend, question)) %>
+                  <%= application_policy_content_tag(
+                        "a", record: Article, query: :create?, href: header_link(path),
+                             rel: "nofollow", data: { no_instant: true },
+                             class: "crayons-btn crayons-btn--s crayons-btn--secondary crayons-btn--icon-left mt-1",
+                             aria: { label: t("trends.show.respond_to", question: question) }
+                      ) do %>
+                    <%= crayons_icon_tag("pencil", width: 16, height: 16, class: "align-text-bottom", aria_hidden: true) %>
+                    <%= t("trends.show.respond") %>
+                  <% end %>
+                <% end %>
+              </li>
             <% end %>
           </ul>
         </div>

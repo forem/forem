@@ -6,6 +6,8 @@ module Admin
     ORG_FEATURES = %w[org_readme org_lead_forms org_dofollow_links org_verification
                       org_related_articles org_article_analytics].freeze
 
+    RELATED_CARDS_HIDDEN_VALUES = { true => true, "true" => true, false => false, "false" => false }.freeze
+
     CREDIT_ACTIONS = {
       add: :add_to,
       remove: :remove_from
@@ -131,6 +133,19 @@ module Admin
       redirect_to admin_organization_path(org)
     end
 
+    def update_related_cards
+      org = Organization.find(params[:id])
+      attributes = related_cards_params
+      if attributes.nil?
+        flash[:danger] = I18n.t("admin.organizations_controller.related_cards_invalid")
+      elsif save_related_cards(org, attributes)
+        flash[:notice] = I18n.t("admin.organizations_controller.related_cards_updated")
+      else
+        flash[:danger] = org.errors_as_sentence
+      end
+      redirect_to admin_organization_path(org)
+    end
+
     def update_verified
       org = Organization.find(params[:id])
       new_verified = params[:verified] == "true"
@@ -237,6 +252,57 @@ module Admin
     end
 
     private
+
+    # @return [Hash, nil] the attributes to assign, or nil when either value has an unexpected type
+    def related_cards_params
+      attributes = {}
+      if params.key?(:related_tag_names)
+        names = Organization.parse_related_tag_names(params[:related_tag_names])
+        return unless names
+
+        attributes[:related_tag_names] = names
+      end
+      if params.key?(:related_cards_hidden)
+        hidden = RELATED_CARDS_HIDDEN_VALUES[params[:related_cards_hidden]]
+        return if hidden.nil?
+
+        attributes[:related_cards_hidden] = hidden
+      end
+      attributes
+    end
+
+    # Saves the change, its note and its audit entry together on the locked, reread row, so a failed
+    # note or audit insert undoes the change and overlapping requests record a transition once. A
+    # visibility-only change skips validation: a takedown must not fail on an unrelated invalid
+    # field of the organization's profile.
+    def save_related_cards(org, attributes)
+      org.with_lock do
+        org.assign_attributes(attributes)
+        saved = attributes.key?(:related_tag_names) ? org.save : org.save(validate: false)
+        raise ActiveRecord::Rollback unless saved
+
+        changes = org.saved_changes.slice("related_tag_names", "related_cards_hidden")
+        log_related_cards_change(org, changes) if changes.any?
+        true
+      end
+    end
+
+    def log_related_cards_change(org, changes)
+      Note.create!(
+        author_id: current_user.id,
+        noteable_id: org.id,
+        noteable_type: "Organization",
+        reason: "misc_note",
+        content: "Related cards changed: #{changes.transform_values(&:last).to_json}",
+      )
+      Audit::Logger.log(:moderator, current_user, {
+                          "action" => params[:action],
+                          "controller" => params[:controller],
+                          "target_organization_id" => org.id,
+                          "related_tag_names" => org.related_tag_names,
+                          "related_cards_hidden" => org.related_cards_hidden
+                        })
+    end
 
     def add_note(org)
       Note.create(

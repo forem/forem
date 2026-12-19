@@ -21,6 +21,28 @@ RSpec.describe ApplicationHelper do
     end
   end
 
+  describe "CSRF token output on edge-cached responses" do
+    before { allow(helper).to receive(:protect_against_forgery?).and_return(true) }
+
+    after { RequestStore.store[:edge_caching_in_place] = nil }
+
+    it "omits the authenticity_token field and csrf meta tags when edge caching is in place", :aggregate_failures do
+      RequestStore.store[:edge_caching_in_place] = true
+
+      expect(helper.token_tag).to eq("")
+      expect(helper.csrf_meta_tags).to be_nil
+      expect(helper.button_to("Hide", "/comments/1/hide", method: :patch)).not_to include("authenticity_token")
+    end
+
+    it "keeps the authenticity_token field and csrf meta tags when the response is not edge cached",
+       :aggregate_failures do
+      RequestStore.store[:edge_caching_in_place] = false
+
+      expect(helper.token_tag).to include('name="authenticity_token"')
+      expect(helper.csrf_meta_tags).to include('name="csrf-token"')
+    end
+  end
+
   describe "#org_accent_on_white" do
     it "darkens bright low-contrast colors so they clear WCAG AA on white" do
       adjusted = helper.org_accent_on_white("#d7ff64")

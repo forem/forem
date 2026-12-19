@@ -1,4 +1,4 @@
-<% filters = params.permit(:sort, :state, :filter, :q).to_h.symbolize_keys %>
+<% filters = params.permit(:state, :filter, :q).to_h.symbolize_keys.merge(sort: @sort).compact %>
 <% current_scope = request.path_parameters.merge(filters) %>
 <% statuses = params[:state] == "status" %>
 <% heading = statuses ? "status_heading" : "heading" %>
@@ -35,8 +35,12 @@
         </button>
       </div>
       <% unless @organization %>
-        <%= select_tag :sort, options_for_select(sort_options, params[:sort]), id: "dashboard_sort",
-                                                                               "aria-label": t("views.dashboard.posts.option.aria_label"), class: "crayons-select" %>
+        <% available_sorts = sort_options.reject { |_, value| @post_filter == "draft" && value.split("-", 2).first == "published" } %>
+        <% if @post_filter == "scheduled" || (@post_filter != "draft" && @sort == "published-asc") %>
+          <% available_sorts = available_sorts.flat_map { |opt| opt.last == "published-desc" ? [opt, [t("views.dashboard.posts.option.published-asc"), "published-asc"]] : [opt] } %>
+        <% end %>
+        <%= select_tag :sort, options_for_select(available_sorts, @sort), id: "dashboard_sort",
+                                                                          "aria-label": t("views.dashboard.posts.option.aria_label"), class: "crayons-select" %>
       <% end %>
     <% end %>
   <% end %>

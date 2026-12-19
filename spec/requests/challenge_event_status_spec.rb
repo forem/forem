@@ -25,8 +25,8 @@ RSpec.describe "Challenge event status" do
         get event_path(event.event_name_slug, event.event_variation_slug)
 
         expect(response).to have_http_status(:ok)
-        badge = Nokogiri::HTML(response.body).at_css("header .mt-4 span:nth-child(2)")
-        expect(badge.text).to eq(status)
+        badge = Nokogiri::HTML(response.body).at_css(".event-overview .event-status-badge")
+        expect(badge.text.strip).to eq(status)
       end
     end
   end

@@ -1,8 +1,8 @@
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import PropTypes from 'prop-types';
-import { locale } from '@utilities/locale';
 import { useTagsField } from '../../hooks/useTagsField';
+import { locale } from '@utilities/locale';
 import { TagAutocompleteOption } from '@crayons/MultiSelectAutocomplete/TagAutocompleteOption';
 import { TagAutocompleteSelection } from '@crayons/MultiSelectAutocomplete/TagAutocompleteSelection';
 import { MultiSelectAutocomplete } from '@crayons';
@@ -19,12 +19,22 @@ export const TagsField = ({ onInput, defaultValue, switchHelpContext }) => {
   const { defaultSelections, fetchSuggestions, syncSelections } = useTagsField({
     defaultValue,
     onInput,
+    showSavedNames: true,
   });
 
   useEffect(() => {
+    let active = true;
+    // Top tags are optional. Navigation can cancel this request while the
+    // writer is switching views. Keep manual entry and tag search available.
     fetch('/tags/suggest')
       .then((res) => res.json())
-      .then((results) => setTopTags(results));
+      .catch(() => [])
+      .then((results) => {
+        if (active && Array.isArray(results)) setTopTags(results);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (

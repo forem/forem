@@ -1,31 +1,10 @@
 module Articles
-  # Finds the organizations an article points readers at: an organization embed, a link to the
-  # organization's page or posts on this Forem, an @slug mention, or, for verified organizations,
-  # the organization's name written out in the text. Users and organizations share one slug
-  # namespace, so a slug names at most one organization.
-  #
-  # Name matches are exact and case-sensitive ("Sentry", not "sentry"), skip code, and ignore
-  # names that are also a supported tag ("Go", "Rust"), which read as topics rather than as the
-  # organization. Explicit references fill the MAX_ORGANIZATIONS slots first.
-  #
+  # Finds the organizations an article points readers at. Explicit references fill the
+  # MAX_ORGANIZATIONS slots before exact, case-sensitive verified names in the prose.
   # Returns a Hash of organization id => Array of ArticleOrganizationReference source names.
   class OrganizationReferenceExtractor
     MAX_ORGANIZATIONS = 20
     MAX_EXPLICIT_SLUGS = 500
-    SLUG = "[a-z0-9_-]{2,40}".freeze
-    EMBED_REGEX = %r{\{%\s*(?:organization|org)\s+(?:\S*/)?(#{SLUG})\s*%\}}i
-    MENTION_REGEX = %r{(?<![\w@/.`-])@(#{SLUG})(?![a-z0-9_-])}i
-    RELATIVE_LINK_REGEX = %r{\]\(\s*<?/(#{SLUG})(?![a-z0-9_-])}i
-    REFERENCE_LINK_REGEX = %r{^\s{0,3}\[[^\]]+\]:\s*<?/(#{SLUG})(?![a-z0-9_-])}i
-    OPENING_BACKTICK_FENCE = /\A {0,3}(`{3,})[^`]*\z/
-    OPENING_TILDE_FENCE = /\A {0,3}(~{3,})/
-    INDENTED_CODE_LINE = /\A(?: {4,}|\t)(?![-*+]\s|\d+\.\s)/
-    LIST_ITEM_LINE = /\A {0,3}(?:[-*+]\s|\d+\.\s)/
-    URL_REGEX = %r{https?://\S+|\]\([^)]*\)}
-    SEGMENT_BOUNDARY = /[^[:alnum:].+#&'\- \t]+/
-    WORD_TOKEN = /\A[[:alnum:]][[:alnum:].+#&'-]*\z/
-    TRAILING_PUNCTUATION = /[.'-]+\z/
-    NAME_MAX_WORDS = 4
     NAME_MIN_LENGTH = 3
     VERIFIED_ORG_NAMES_CACHE_KEY = "articles/verified_org_names".freeze
     VERIFIED_ORG_NAMES_TTL = 5.minutes
@@ -71,18 +50,17 @@ module Articles
     end
 
     def call
-      text = strip_code(@article.body_markdown.to_s)
-      return {} if text.blank?
+      return {} if @article.body_markdown.blank?
 
-      references = explicit_references(text)
-      name_matches(text, references.keys).each { |id| (references[id] ||= []) << "plain_text" }
+      document = OrganizationReferenceDocument.new(@article.body_markdown, @domains)
+      references = explicit_references(document.slugs_by_source)
+      add_verified_names(document, references) if @verified_org_names.any?
       references
     end
 
     private
 
-    def explicit_references(text)
-      slugs_by_source = extract_slugs_by_source(text)
+    def explicit_references(slugs_by_source)
       all_slugs = slugs_by_source.values.flatten.uniq.first(MAX_EXPLICIT_SLUGS)
       return {} if all_slugs.empty?
 
@@ -90,32 +68,25 @@ module Articles
       collect_explicit_references(slugs_by_source, ids_by_slug)
     end
 
-    def extract_slugs_by_source(text)
-      link_slugs = (@domains.empty? ? [] : text.scan(absolute_link_regex).flatten) +
-        text.scan(RELATIVE_LINK_REGEX).flatten +
-        text.scan(REFERENCE_LINK_REGEX).flatten
-
-      {
-        "embed" => text.scan(EMBED_REGEX).flatten,
-        "link" => link_slugs,
-        "mention" => text.scan(MENTION_REGEX).flatten
-      }.transform_values { |slugs| slugs.map(&:downcase).uniq }
-    end
-
     def resolve_organization_ids(slugs)
-      scope = @article.organization_id ? Organization.where.not(id: @article.organization_id) : Organization.all
-      resolved = scope.where(slug: slugs).pluck(:slug, :id).to_h
-
-      %i[old_slug old_old_slug].each do |column|
+      resolved = {}
+      %i[slug old_slug old_old_slug].each do |column|
         remaining = slugs - resolved.keys
         break if remaining.empty?
 
-        scope.where(column => remaining).pluck(column, :id).each do |legacy_slug, id|
-          resolved[legacy_slug] ||= id
+        Organization.where(column => remaining).pluck(column, :id).each do |slug, id|
+          resolved[slug] ||= id
         end
       end
 
-      resolved
+      eligible = eligible_organization_ids(resolved.values)
+      resolved.select { |_slug, id| eligible.include?(id) }
+    end
+
+    def eligible_organization_ids(ids)
+      published = Article.published.where("articles.organization_id = organizations.id")
+      Organization.where(verified: true).or(Organization.where(published.arel.exists))
+        .where(id: ids).where.not(id: @article.organization_id).ids.to_set
     end
 
     def collect_explicit_references(slugs_by_source, ids_by_slug)
@@ -131,152 +102,16 @@ module Articles
       end
     end
 
-    # Explicitly referenced organizations keep their slot and also gain the plain_text source; other
-    # organizations fill only the slots left over.
-    def name_matches(text, explicit_ids)
-      return [] if @verified_org_names.empty?
+    def add_verified_names(document, references)
+      document.each_name_candidate do |candidate|
+        @verified_org_names[candidate]&.each do |id|
+          next if id == @article.organization_id
+          next if !references.key?(id) && references.size >= MAX_ORGANIZATIONS
 
-      ids = matched_verified_org_ids(text)
-      (ids & explicit_ids) + (ids - explicit_ids).first([MAX_ORGANIZATIONS - explicit_ids.size, 0].max)
-    end
-
-    def matched_verified_org_ids(text)
-      matched = []
-      seen = Set.new
-
-      each_name_candidate(text) do |candidate|
-        org_ids = @verified_org_names[candidate]
-        next unless org_ids
-
-        org_ids.each do |id|
-          next if id == @article.organization_id || !seen.add?(id)
-
-          matched << id
+          sources = (references[id] ||= [])
+          sources << "plain_text" unless sources.include?("plain_text")
         end
       end
-
-      matched
-    end
-
-    # Yields contiguous space-separated runs of one to NAME_MAX_WORDS words whose first word
-    # contains a capital letter or digit (e.g. "Sentry", "Temporal Technologies", "eBay", "1Password").
-    def each_name_candidate(text, &block)
-      text.gsub(URL_REGEX, "\n").split(SEGMENT_BOUNDARY).each do |segment|
-        words = segment.split(/[ \t]+/).grep(WORD_TOKEN)
-        next if words.empty?
-
-        yield_segment_candidates(words, &block)
-      end
-    end
-
-    def yield_segment_candidates(words)
-      words.each_index do |start|
-        next unless words[start].match?(/[[:upper:][:digit:]]/)
-
-        (1..NAME_MAX_WORDS).each do |length|
-          break if start + length > words.size
-
-          raw = words[start, length].join(" ")
-          yield raw if raw.length >= NAME_MIN_LENGTH
-          trimmed = raw.sub(TRAILING_PUNCTUATION, "")
-          yield trimmed if trimmed != raw && trimmed.length >= NAME_MIN_LENGTH
-        end
-      end
-    end
-
-    def strip_code(markdown)
-      strip_inline_code(strip_block_code(markdown))
-    end
-
-    def strip_block_code(markdown)
-      fence_char = nil
-      fence_len = 0
-      prev_blank = true
-      in_indented = false
-      in_list = false
-
-      markdown.each_line.map do |line|
-        stripped = line.chomp
-        if fence_char
-          fence_char = nil if closing_fence?(stripped, fence_char, fence_len)
-          next "\n"
-        end
-
-        if (match = stripped.match(OPENING_BACKTICK_FENCE) || stripped.match(OPENING_TILDE_FENCE))
-          fence_char = match[1][0]
-          fence_len = match[1].length
-          in_indented = false
-          prev_blank = true
-          next "\n"
-        end
-
-        if stripped.blank?
-          prev_blank = true
-          next line
-        end
-
-        if (prev_blank || in_indented) && !in_list && stripped.match?(INDENTED_CODE_LINE)
-          in_indented = true
-          prev_blank = false
-          next "\n"
-        end
-
-        in_indented = false
-        in_list = stripped.match?(LIST_ITEM_LINE) ? true : (in_list && stripped.start_with?("  ", "\t"))
-        prev_blank = false
-        line
-      end.join
-    end
-
-    def closing_fence?(line, fence_char, fence_len)
-      line.match?(/\A {0,3}#{Regexp.escape(fence_char)}{#{fence_len},}[ \t]*\z/)
-    end
-
-    def strip_inline_code(text)
-      return text unless text.include?("`")
-
-      text.split(/(\r?\n[ \t]*\r?\n)/).map do |segment|
-        segment.include?("`") ? strip_backtick_spans(segment) : segment
-      end.join
-    end
-
-    def strip_backtick_spans(segment)
-      runs = []
-      segment.scan(/`+/) { runs << [Regexp.last_match.begin(0), Regexp.last_match[0].length] }
-      return segment if runs.size < 2
-
-      by_len = Hash.new { |h, k| h[k] = [] }
-      runs.each_with_index { |(_start, len), idx| by_len[len] << idx }
-
-      replace_matched_backtick_spans(segment, runs, by_len)
-    end
-
-    def replace_matched_backtick_spans(segment, runs, by_len)
-      out = +""
-      pos = 0
-      run_idx = 0
-      while run_idx < runs.size
-        start, len = runs[run_idx]
-        if start < pos
-          run_idx += 1
-          next
-        end
-
-        close_run_idx = by_len[len].bsearch { |i| i > run_idx }
-        if close_run_idx
-          out << segment[pos...start] << " "
-          pos = runs[close_run_idx][0] + len
-          run_idx = close_run_idx + 1
-        else
-          run_idx += 1
-        end
-      end
-      out << segment[pos..]
-    end
-
-    def absolute_link_regex
-      hosts = @domains.map { |domain| Regexp.escape(domain) }.join("|")
-      %r{https?://(?:www\.)?(?:#{hosts})/(#{SLUG})(?![a-z0-9_-])}i
     end
   end
 end

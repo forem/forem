@@ -69,7 +69,7 @@
     "@storybook/preact": "^8.6.15",
     "@storybook/preact-webpack5": "^8.6.15",
     "@testing-library/cypress": "^8.0.3",
-    "@testing-library/dom": "^8.20.1",
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/preact": "^2.0.1",
     "@testing-library/preact-hooks": "^1.1.0",

@@ -33,17 +33,18 @@ RSpec.describe "Like button and tooltip after replying", :js do
     # Open reply form on the parent comment and submit a reply
     within "#comment-node-#{parent_comment.id}" do
       find(".toggle-reply-form").click
-      find(".c-autocomplete textarea[id*='textarea-for']").set("Thanks!")
+      find(".comment__details.replying .c-autocomplete textarea[id*='textarea-for']").set("Thanks!")
       click_on("Submit")
     end
 
-    # Parent comment should no longer be in the `replying` state
     within "#comment-node-#{parent_comment.id}" do
+      expect(page).to have_css(".comment--deep-1 .comment__body", text: "Thanks!")
       expect(page).to have_css(".comment__details")
       expect(page).to have_no_css(".comment__details.replying")
 
-      # Like button present and visible in the footer
-      expect(page).to have_css(".comment__footer .reaction-button", visible: :visible)
+      # The new reply also has a Like button inside this node.
+      expect(page).to have_css(".comment__footer .reaction-button#button-for-comment-#{parent_comment.id}",
+                               visible: :visible)
     end
   end
 end

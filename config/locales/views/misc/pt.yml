@@ -16,7 +16,20 @@ pt:
         one: Show one badge
         other: Show all %{count} badges
       heading: Badges
-      desc: Receive badges for being awesome! Click on a badge to see how you can earn it.
+      desc: Abra um emblema para saber como conquistá-lo.
+      back: Voltar aos emblemas
+      filters:
+        label: Filtrar emblemas
+        all: "Todos (%{total})"
+        earned: "Conquistados (%{total})"
+        unearned: "Não conquistados (%{total})"
+      earned:
+        one: Conquistado
+        other: "Conquistado %{count} vezes"
+      empty:
+        all: Esta comunidade ainda não tem emblemas.
+        earned: Você ainda não conquistou nenhum emblema. Selecione “Todos” e abra um emblema para saber como conquistá-lo.
+        unearned: Você conquistou todos os emblemas desta coleção!
       icon_close: Close
       gotit: Got it
       indicator: "%{user} earned this badge %{number} times."
@@ -92,6 +105,17 @@ pt:
         heading: "%{series} Series' Articles"
         back: Back to %{user}'s Series
         empty: This series doesn't have any articles
+        parts_count:
+          one: "%{count} parte"
+          other: "%{count} partes"
+        total_reading_time:
+          one: "%{count} min de leitura no total"
+          other: "%{count} min de leitura no total"
+        start_reading: Começar a leitura
+        sort:
+          aria_label: Ordenar artigos da série
+          oldest: Mais antigos primeiro
+          newest: Mais recentes primeiro
     stats:
       meta:
         title: Stats for Your Article

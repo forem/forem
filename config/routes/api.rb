@@ -88,7 +88,7 @@ end
 resources :events, only: %i[index show create update destroy] do
   member do
     patch :end_broadcast
-    post :fork
+    post :fork, action: :fork_event
     get :signups
     get :billboards
   end

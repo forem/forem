@@ -1,8 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
-  let!(:sentry) { create(:organization, slug: "sentry") }
-  let!(:strapi) { create(:organization, slug: "strapi") }
+  # Group setup runs before the per-example subforem reset. Re-fetch the
+  # organizations so slug and verification changes stay local to each example.
+  let_it_be(:sentry, refind: true) do
+    RequestStore.clear!
+    create(:published_article, organization: create(:organization, slug: "sentry")).organization
+  end
+  let_it_be(:strapi, refind: true) do
+    create(:published_article, organization: create(:organization, slug: "strapi")).organization
+  end
   let(:domains) { ["dev.to"] }
 
   def extract(body, organization_id: nil)
@@ -24,19 +32,79 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
     expect(extract(body)).to eq(sentry.id => ["link"], strapi.id => ["link"])
   end
 
-  it "finds relative links and reference-style relative links to the organization's page", :aggregate_failures do
-    expect(extract("See [Sentry](/sentry) for more.")).to eq(sentry.id => ["link"])
-    expect(extract("See [Sentry][org] for more.\n\n[org]: /sentry")).to eq(sentry.id => ["link"])
+  it "ignores relative links, which cross-posts copy from the author's own site", :aggregate_failures do
+    expect(extract("See [Sentry](/sentry) for more.")).to eq({})
+    expect(extract("See [Sentry][org] for more.\n\n[org]: /sentry")).to eq({})
+  end
+
+  it "ignores links to other pages under an organization's slug" do
+    expect(extract("Upload it at https://dev.to/sentry/new or https://dev.to/strapi/settings/billing")).to eq({})
+  end
+
+  it "uses link destinations, not nested URLs, image sources or partial path matches", :aggregate_failures do
+    expect(extract("[docs](https://example.com/?next=https://dev.to/strapi) ![logo](https://dev.to/sentry)")).to eq({})
+    expect(extract("https://dev.to/sentry.json and https://dev.to/strapi/post-1/more")).to eq({})
+    expect(extract("[read][org]\n\n[org]: https://dev.to/sentry/?ref=article#latest")).to eq(sentry.id => ["link"])
+  end
+
+  it "uses the configured Forem domains and skips invalid links without losing other references" do
+    body = '<a href="https://[broken">Ignore</a> [See](https://other.test/strapi) [org](https://dev.to/sentry)'
+    expect(described_class.call(Article.new(body_markdown: body), domains: ["other.test"])).to eq(strapi.id => ["link"])
   end
 
   it "resolves legacy organization slugs with current-slug precedence", :aggregate_failures do
     strapi.update!(slug: "strapi-new")
     expect(extract("{% org strapi %}")).to eq(strapi.id => ["embed"])
-    expect(extract("See [old](/strapi)")).to eq(strapi.id => ["link"])
+    expect(extract("See [old](https://dev.to/strapi)")).to eq(strapi.id => ["link"])
+  end
+
+  it "does not fall back to an old slug when the current owner is ineligible or the author", :aggregate_failures do
+    strapi.update!(slug: "strapi-new")
+    owner = create(:organization, slug: "strapi")
+    expect(extract("@strapi")).to eq({})
+
+    owner.update!(verified: true)
+    expect(extract("@strapi", organization_id: owner.id)).to eq({})
+    expect(extract("@strapi")).to eq(owner.id => ["mention"])
   end
 
   it "finds @slug mentions" do
     expect(extract("Thanks to @sentry for the traces.")).to eq(sentry.id => ["mention"])
+  end
+
+  it "requires the whole mention token even when a package starts with digits or underscores" do
+    expect(extract("Install @sentry/123-tool, @sentry/3d and @strapi/_node.")).to eq({})
+  end
+
+  it "ignores code and attributes in inline HTML, but reads visible prose" do
+    body = '<code>@sentry</code><span title="@sentry">Thanks, (@strapi)!</span>'
+    expect(extract(body)).to eq(strapi.id => ["mention"])
+  end
+
+  it "does not count a draft as an organization's first published article", :aggregate_failures do
+    org = create(:organization, slug: "exampleorg")
+    create(:unpublished_article, organization: org)
+    expect(extract("@exampleorg")).to eq({})
+
+    create(:published_article, organization: org)
+    expect(extract("@exampleorg")).to eq(org.id => ["mention"])
+  end
+
+  it "ignores email domains, npm scopes and CSS at-rules written like mentions", :aggregate_failures do
+    keyframes = create(:organization, slug: "keyframes", verified: true)
+
+    expect(extract("Use your @sentry.io address, not a personal @strapi.com one.")).to eq({})
+    expect(extract("Install @sentry/node and @strapi/strapi.")).to eq({})
+    expect(extract("The steam rises with CSS @keyframes.").keys).not_to include(keyframes.id)
+    expect(extract("Thanks to @sentry.")).to eq(sentry.id => ["mention"])
+  end
+
+  it "ignores unverified organizations without posts, and keeps verified ones", :aggregate_failures do
+    sentry.articles.update_all(published: false)
+    expect(extract("Thanks to @sentry")).to eq({})
+
+    sentry.update_column(:verified, true)
+    expect(extract("Thanks to @sentry")).to eq(sentry.id => ["mention"])
   end
 
   it "records every way an organization is referenced" do
@@ -77,7 +145,9 @@ RSpec.describe Articles::OrganizationReferenceExtractor, type: :service do
   end
 
   describe "plain-text names" do
-    let!(:temporal) { create(:organization, name: "Temporal Technologies", slug: "temporalio", verified: true) }
+    let_it_be(:temporal, refind: true) do
+      create(:organization, name: "Temporal Technologies", slug: "temporalio", verified: true)
+    end
 
     it "finds a verified organization's exact name in the text" do
       expect(extract("We moved our cron jobs to Temporal Technologies last month."))

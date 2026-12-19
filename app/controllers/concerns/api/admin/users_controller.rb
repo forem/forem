@@ -5,6 +5,14 @@ module Api
 
       DEFAULT_PER_PAGE = 25
       MAX_PER_PAGE = 100
+      USER_RENDER_COLUMNS = %i[
+        id username name email registered_at articles_count comments_count reactions_count
+      ].freeze
+      IDENTITY_RENDER_COLUMNS = %i[id user_id provider uid created_at].freeze
+      PROFILE_RENDER_COLUMNS = %i[id user_id summary location website_url].freeze
+      TOTAL_USERS_COUNT_CACHE_KEY = "api/v1/admin/users/total_count".freeze
+      TOTAL_USERS_COUNT_CACHE_EXPIRY = 5.minutes
+      TOTAL_USERS_COUNT_RACE_CONDITION_TTL = 30.seconds
       USER_UPDATE_FIELDS = %i[name username].freeze
       PROFILE_UPDATE_FIELDS = %i[summary location website_url].freeze
       ALLOWED_STATUSES = [
@@ -25,18 +33,18 @@ module Api
         per_page = [positive_integer(params[:per_page], default: DEFAULT_PER_PAGE), MAX_PER_PAGE].min
         offset = (page - 1) * per_page
 
-        @users = users.preload(:identities, :profile, :roles)
-          .order(created_at: :desc)
-          .offset(offset)
-          .limit(per_page)
-          .load
+        relation = users.select(*USER_RENDER_COLUMNS)
+        relation = relation.order(created_at: :desc) unless unique_user_filter?
+        @users = relation.offset(offset).limit(per_page).load
+        preload_user_render_associations(@users)
         @page = page
         @per_page = per_page
-        @total = offset.zero? && @users.size < per_page ? @users.size : users.count
+        @total = compute_index_total(users, offset: offset, per_page: per_page)
       end
 
       def show
-        @user_record = User.preload(:identities, :profile, :roles).find(params[:id])
+        @user_record = User.select(*USER_RENDER_COLUMNS).find(params[:id])
+        preload_user_render_associations([@user_record])
       end
 
       def update
@@ -54,6 +62,7 @@ module Api
         end
 
         after_user = @user_record.reload.slice(*USER_UPDATE_FIELDS)
+        preload_user_render_associations([@user_record])
         after_profile = (@user_record.profile || Profile.new).slice(*PROFILE_UPDATE_FIELDS)
         changed = diff_changed(before_user.merge(before_profile), after_user.merge(after_profile))
 
@@ -175,6 +184,7 @@ module Api
 
         audit!(slug: "merge_users",
                data: { "keep_user_id" => @user_record.id, "deleted_user_id" => delete_id })
+        preload_user_render_associations([@user_record])
       end
 
       def create
@@ -205,6 +215,66 @@ module Api
           )
         end
         scope
+      end
+
+      def filtered_user_params?
+        params[:email].present? ||
+          params[:username].present? ||
+          (params[:identity_provider].present? && params[:identity_uid].present?)
+      end
+
+      def unique_user_filter?
+        scalar_filter_param?(:email) ||
+          scalar_filter_param?(:username) ||
+          (scalar_filter_param?(:identity_provider) && scalar_filter_param?(:identity_uid))
+      end
+
+      def scalar_filter_param?(key)
+        params[key].is_a?(String) && params[key].present?
+      end
+
+      def compute_index_total(users, offset:, per_page:)
+        return @users.size if offset.zero? && (@users.size < per_page || unique_user_filter?)
+        return offset + @users.size if @users.any? && @users.size < per_page
+        return users.count if filtered_user_params?
+
+        cached_total = cached_total_users_count
+        @users.any? ? [cached_total, offset + @users.size].max : cached_total
+      end
+
+      def cached_total_users_count
+        Rails.cache.fetch(
+          TOTAL_USERS_COUNT_CACHE_KEY,
+          expires_in: TOTAL_USERS_COUNT_CACHE_EXPIRY,
+          race_condition_ttl: TOTAL_USERS_COUNT_RACE_CONDITION_TTL,
+        ) { User.count }
+      end
+
+      def preload_user_render_associations(users)
+        records = users.to_a
+        @role_names_by_user_id = {}
+        return if records.empty?
+
+        ActiveRecord::Associations::Preloader.new(
+          records: records,
+          associations: :identities,
+          scope: Identity.select(*IDENTITY_RENDER_COLUMNS),
+        ).call
+        ActiveRecord::Associations::Preloader.new(
+          records: records,
+          associations: :profile,
+          scope: Profile.select(*PROFILE_RENDER_COLUMNS),
+        ).call
+        @role_names_by_user_id = load_moderation_role_names(records.map(&:id))
+      end
+
+      def load_moderation_role_names(user_ids)
+        UserRole.joins(:role)
+          .where(user_id: user_ids, roles: { name: AdminApiUsersHelper::STATUS_PRIORITY.keys })
+          .pluck(:user_id, "roles.name")
+          .each_with_object({}) do |(user_id, role_name), map|
+            (map[user_id] ||= []) << role_name
+          end
       end
 
       def positive_integer(value, default:)

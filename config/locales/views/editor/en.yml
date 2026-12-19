@@ -56,10 +56,91 @@ en:
       modes: View post modes
       new_title: New post title here...
       preview: Preview
+      composer:
+        personal: Personal
+        reload: Reload the editor
+        add_image: Add Cover Image
+        change_cover: Change Cover
+        generate: Generate Image
+        remove: Remove
+        reference: Quick reference
+        liquid: Embeds & Liquid
+        guide: Editor guide
+        assistant: Assistant
+        upload: Upload Image
+        save_draft: Save draft
+        draft: Save draft
+        revert: Revert new changes
+        revert_short: Revert
+        options: Advanced Options
+        options_label: Advanced Post options
+        disclosure: AI Disclosure
+        ai_options: AI Disclosure options
+        scheduled: Scheduled
+        canonical: Canonical
+        title_tips:
+          heading: Choosing a title
+          points:
+            - Tell readers what they’ll learn or what problem you solved.
+            - Name the tool or technique they might search for.
+        tag_tips:
+          heading: Choosing tags
+          points:
+            - Add up to four tags, separated by commas.
+            - Choose existing tags that match your topic and check their posting guidelines.
+        publishing_tips:
+          heading: Before you publish
+          points:
+            - Preview your post and check your links, images, and code examples.
+            - Add a cover image for the feed and social previews.
+            - Invite readers to share a question or their own experience.
+        basic:
+          heading: Basic Markdown editor
+          description: Set your title, tags, and publishing status in
+          settings: Switch editors in settings
+        formatting:
+          heading: Formatting your post
+          syntax: Common Markdown syntax
+          drag: Paste or drag images into the body of your post.
+          embeds: Supported embeds
+          sessions: Upload a coding agent session
+          slices: Include the whole session or a named slice.
+      guide:
+        writing: Writing tips
+        full: Read the full editor guide
+        frontmatter:
+          heading: Front matter
+          points:
+            - Put your title and tags between the two lines of three dashes at the top.
+            - "Use published: false to keep the post as a draft."
+        structure:
+          heading: Headings and accessibility
+          points:
+            - "Your title is the first heading. Start sections with ## and subsections with ###."
+            - Describe where each link goes so it makes sense on its own.
+        images:
+          heading: Images and alt text
+          points:
+            - Paste or drag an image into your post. Replace the text in square brackets with a description.
+            - For a chart, include the main finding in the text of your post.
+        troubleshooting:
+          heading: Formatting fixes
+          points:
+            - If a list restarts after an image, indent the image to align it with the list item’s text.
+            - If your post turns into a code block, check for a missing line of three closing backticks.
       ai_helper:
-        sidecar_title: "%{community_name} Buddy"
-        title: "%{community_name} Buddy"
-        greeting: "Hello! I am your writing assistant. I know %{community_name} Editor guidelines. Need help with markdown, embeds, formatting, or advice on community guidelines and expectations?"
+        title: How can I help?
+        greeting: Ask about your draft, Markdown, embeds, or the writing guidelines for %{community_name}.
+        prompts:
+          - How could I improve my title?
+          - Check my Markdown and embeds
+          - Is my draft ready to publish?
+        placeholder: Ask about your draft…
+        send: Send message
+        context: Each message shares your draft with AI.
+        loading: Waiting for a reply
+        error: No reply came through. Try sending your message again.
+        limit: Too many messages. Wait a moment and try again.
       video:
         progress:
           heading: "⏳ Video Transcoding In Progress ⏳"

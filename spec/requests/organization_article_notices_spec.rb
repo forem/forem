@@ -1,10 +1,12 @@
 require "rails_helper"
+require "requests/shared_examples/article_for_notices"
 
 RSpec.describe "Organization article notices", :proper_status do
-  let(:organization) { create(:organization) }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:org_admin) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: author, organization: organization, with_tags: false, with_main_image: false) }
+  include_context "with a published article for notices", with_organization: true
+
+  # Memberships and suspension belong to each example. The membership factory
+  # disables the model's after_create callback globally, so use the association.
+  let_it_be(:org_admin, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:manage_path) { "#{article.path}/manage" }
   let(:notice_path) { "#{manage_path}/organization_notice" }
   let(:moderator_audits) { AuditLog.where(category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY) }
@@ -33,7 +35,7 @@ RSpec.describe "Organization article notices", :proper_status do
 
   context "when signed in as an organization admin" do
     before do
-      create(:organization_membership, organization: organization, user: org_admin, type_of_user: "admin")
+      org_admin.organization_memberships.create!(organization: organization, type_of_user: "admin")
       sign_in org_admin
     end
 
@@ -121,7 +123,7 @@ RSpec.describe "Organization article notices", :proper_status do
     it "rejects stale forms after transfer even if the admin manages both organizations", :aggregate_failures do
       old_notice_path = notice_path
       other_org = create(:organization)
-      create(:organization_membership, organization: other_org, user: org_admin, type_of_user: "admin")
+      org_admin.organization_memberships.create!(organization: other_org, type_of_user: "admin")
       article.update!(organization: other_org)
       new_notice = create_organization_notice(owner: other_org)
 
@@ -165,7 +167,7 @@ RSpec.describe "Organization article notices", :proper_status do
 
   context "when signed in as an admin of a different organization" do
     before do
-      create(:organization_membership, organization: create(:organization), user: org_admin, type_of_user: "admin")
+      org_admin.organization_memberships.create!(organization: create(:organization), type_of_user: "admin")
       sign_in org_admin
     end
 
@@ -174,7 +176,7 @@ RSpec.describe "Organization article notices", :proper_status do
 
   context "when signed in as an ordinary organization member" do
     before do
-      create(:organization_membership, organization: organization, user: org_admin, type_of_user: "member")
+      org_admin.organization_memberships.create!(organization: organization, type_of_user: "member")
       sign_in org_admin
     end
 
@@ -183,7 +185,7 @@ RSpec.describe "Organization article notices", :proper_status do
 
   context "when signed in as a suspended organization admin" do
     before do
-      create(:organization_membership, organization: organization, user: org_admin, type_of_user: "admin")
+      org_admin.organization_memberships.create!(organization: organization, type_of_user: "admin")
       org_admin.add_role(:suspended)
       sign_in org_admin
     end

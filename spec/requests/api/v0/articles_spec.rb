@@ -31,6 +31,14 @@ RSpec.describe "Api::V0::Articles" do
     super
   end
 
+  shared_context "with an API secret" do
+    let_it_be(:api_secret, refind: true) do
+      RequestStore.clear!
+      create(:api_secret)
+    end
+    let(:user) { api_secret.user }
+  end
+
   def stub_flare_tag
     stub_const("FlareTag::FLARE_TAG_IDS_HASH", { "discuss" => tag.id })
   end
@@ -594,6 +602,8 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/:id" do
+    include_context "with a featured API article"
+
     it "returns CORS headers" do
       origin = "http://example.com"
       get api_article_path(article.id), headers: { origin: origin }
@@ -696,6 +706,8 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/:username/:slug" do
+    include_context "with a featured API article"
+
     it "returns CORS headers" do
       origin = "http://example.com"
       get "/api/articles/#{article.username}/#{article.slug}", headers: { origin: origin }
@@ -790,12 +802,7 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/me(/:status)" do
-    let(:api_secret) { create(:api_secret, user: user) }
-    let(:headers) { { "api-key" => api_secret.secret } }
-
     context "when request is unauthenticated" do
-      let(:user) { create(:user) }
-
       it "return unauthorized" do
         get "/api/articles/me"
         expect(response).to have_http_status(:unauthorized)
@@ -811,7 +818,9 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     context "when request is authenticated" do
-      let(:user) { create(:user) }
+      include_context "with an API secret"
+
+      let(:headers) { { "api-key" => api_secret.secret } }
 
       it "returns proper response specification" do
         get "/api/articles/me", headers: headers
@@ -961,8 +970,8 @@ RSpec.describe "Api::V0::Articles" do
       response
     end
 
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
+    include_context "with an API secret"
+
     let(:headers) { { "api-key" => api_secret.secret, "content-type" => "application/json" } }
     let(:params) { {} }
 
@@ -1310,11 +1319,13 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "PUT /api/articles/:id" do
-    let(:api_secret)   { create(:api_secret) }
-    let(:user)         { api_secret.user }
-    let(:article)      { create(:article, user: user, published: false, published_at: nil) }
-    let(:path)         { api_article_path(article.id) }
-    let(:organization) { create(:organization) }
+    include_context "with an API secret"
+
+    let_it_be(:article, refind: true) do
+      RequestStore.clear!
+      create(:article, user: api_secret.user, published: false, published_at: nil)
+    end
+    let(:path) { api_article_path(article.id) }
 
     describe "when unauthorized" do
       it "fails with no api key" do
@@ -1356,6 +1367,8 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.headers["retry-after"]).to eq(retry_after_val)
       end
 
+      # Shared Api::ArticlesController#update and Articles::Updater matrices are covered in
+      # spec/requests/api/v1/articles_spec.rb and spec/services/articles/updater_spec.rb.
       it "returns not found if the article does not belong to the user" do
         article = create(:article, user: create(:user))
         headers = { "api-key" => api_secret.secret, "content-type" => "application/json" }
@@ -1364,213 +1377,14 @@ RSpec.describe "Api::V0::Articles" do
         expect(response).to have_http_status(:not_found)
       end
 
-      it "lets a super admin update an article belonging to another user" do
-        user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
-        headers = { "api-key" => api_secret.secret, "content-type" => "application/json" }
-        params = { article: { title: "foobar" } }.to_json
-        put "/api/articles/#{article.id}", params: params, headers: headers
-        expect(response).to have_http_status(:ok)
-      end
-
-      it "does not update title if only given a title because the article has a front matter" do
-        put_article(title: Faker::Book.title)
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.title).to eq(article.title)
-        expect(response.parsed_body["title"]).to eq(article.title)
-      end
-
-      it "updates the title and the body if given a title and a body" do
+      it "updates the title and the body if given a title and a body", :aggregate_failures do
         title = Faker::Book.title
         body_markdown = "foobar"
         put_article(title: title, body_markdown: body_markdown)
         expect(response).to have_http_status(:ok)
+        expect(response.headers["Warning"]).to include("V0 (beta) API")
         expect(article.reload.title).to eq(title)
         expect(article.body_markdown).to eq(body_markdown)
-      end
-
-      it "updates the main_image to be empty if given an empty cover_image" do
-        image = Faker::Avatar.image
-        article.update(main_image: image)
-        expect(article.main_image).to eq(image)
-
-        body_markdown = file_fixture("article_published_empty_cover_image.txt").read
-        put_article(
-          title: Faker::Book.title,
-          body_markdown: body_markdown,
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.main_image).to be_nil
-      end
-
-      it "updates the main_image to be empty if given a different cover_image" do
-        image = Faker::Avatar.image
-        article.update(main_image: image)
-        expect(article.main_image).to eq(image)
-
-        body_markdown = file_fixture("article_published_cover_image.txt").read
-        put_article(
-          title: Faker::Book.title,
-          body_markdown: body_markdown,
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.main_image).to eq("https://dummyimage.com/100x100")
-      end
-
-      it "updates the tags" do
-        expect do
-          put_article(
-            body_markdown: "something else here",
-            tags: %w[meta discussion],
-          )
-          article.reload
-        end.to change(article, :body_markdown) && change(article, :cached_tag_list)
-      end
-
-      it "assigns the article to a new series belonging to the user" do
-        expect do
-          put_article(
-            title: Faker::Book.title,
-            body_markdown: "Yo ho ho",
-            series: "a series",
-          )
-        end.to change(Collection, :count).by(1)
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.collection).not_to be_nil
-      end
-
-      it "assigns the article to an existing series belonging to the user" do
-        collection = create(:collection, user: user)
-        expect do
-          put_article(
-            title: Faker::Book.title,
-            body_markdown: "Yo ho ho",
-            series: collection.slug,
-          )
-        end.not_to change(Collection, :count)
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.collection).to eq(collection)
-      end
-
-      it "does not remove the article from a series" do
-        collection = create(:collection, user: user)
-        body_markdown = "Yo ho ho"
-        article.update!(body_markdown: body_markdown, collection: collection)
-        expect(article.collection).not_to be_nil
-
-        put_article(
-          title: Faker::Book.title,
-          body_markdown: body_markdown,
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.collection).to eq(collection)
-      end
-
-      it "removes the article from a series if asked explicitly" do
-        body_markdown = "Yo ho ho"
-
-        article.update!(body_markdown: body_markdown, collection: create(:collection, user: user))
-        expect(article.collection).not_to be_nil
-
-        put_article(
-          title: Faker::Book.title,
-          body_markdown: body_markdown,
-          series: nil, # nil will assign the article to no collections
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.collection).to be_nil
-      end
-
-      it "assigns the article to a series belonging to the article's owner, not the admin" do
-        user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
-        params = { article: { title: Faker::Book.title,
-                              body_markdown: "Yo ho ho",
-                              series: "a series" } }
-        expect do
-          put "/api/articles/#{article.id}", params: params, headers: { "api-key" => api_secret.secret }
-          expect(response).to have_http_status(:ok)
-        end.to change(Collection, :count).by(1)
-        expect(article.reload.collection.user).to eq(article.user)
-      end
-
-      it "publishes an article" do
-        expect(article.published).to be(false)
-        put_article(body_markdown: "Yo ho ho", published: true)
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.published).to be(true)
-      end
-
-      it "does not update the editing time when updated before publication" do
-        article.update_columns(edited_at: nil)
-        expect(article.published).to be(false)
-        put_article(
-          title: Faker::Book.title,
-          body_markdown: "Yo ho ho",
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.edited_at).to be_nil
-      end
-
-      it "updates the editing time when updated after publication" do
-        article.update_columns(published: true, published_at: Time.current)
-        put_article(
-          title: Faker::Book.title,
-          body_markdown: "Yo ho ho",
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.edited_at).not_to be_nil
-      end
-
-      it "does not update the editing time before publication if changed by an admin" do
-        article.update_columns(edited_at: nil)
-        expect(article.published).to be(false)
-        user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
-        params = { article: { title: Faker::Book.title,
-                              body_markdown: "Yo ho ho" } }.to_json
-        put "/api/articles/#{article.id}", params: params, headers: headers
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.edited_at).to be_nil
-      end
-
-      it "does not update the editing time after publication if changed by an admin" do
-        user.add_role(:super_admin)
-        new_article = create(:article, user: create(:user))
-        params = { article: { title: Faker::Book.title } }.to_json
-        expect do
-          put "/api/articles/#{new_article.id}", params: params, headers: headers
-          article.reload
-        end.not_to change(article, :edited_at)
-      end
-
-      it "updates the editing time when updated after publication if the owner is an admin" do
-        user.add_role(:super_admin)
-        article.update_columns(edited_at: nil, published: true, published_at: Time.current)
-        put_article(
-          title: Faker::Book.title,
-          body_markdown: "Yo ho ho",
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.edited_at).not_to be_nil
-      end
-
-      it "updates a description" do
-        description = "this is a very interesting article"
-        put_article(
-          body_markdown: "Yo ho ho bsddsdsobo",
-          description: description,
-        )
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.description).to eq(description)
-      end
-
-      it "assigns the article to the organization" do
-        expect(article.organization).to be_nil
-        create(:organization_membership, user: user, organization: organization)
-        put_article(organization_id: organization.id)
-        expect(response).to have_http_status(:ok)
-        expect(article.reload.organization).to eq(organization)
       end
 
       it "updates the ai_disclosure_level when enable_ai_disclosure is true" do

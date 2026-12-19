@@ -27,6 +27,10 @@ RSpec.describe "RelatedCards for organizations" do
     expect { card_html }.not_to change(Billboard, :count)
 
     html = card_html
+    expect(html.at_css("details[data-related-organization][open] > summary").text).to include("Related organization")
+    expect(html.at_css("summary .rel-card-frame__collapsed-label strong").text).to eq("Temporal")
+    expect(html.at_css("summary .rel-card-frame__meta").text.strip).to eq("Related")
+    expect(html.css("summary [hidden]").map(&:name)).to eq(%w[img span])
     expect(html.text).to include("Related organization", "Temporal", "Durable execution for everyone.", "View page")
     expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
     expect(html.at_css(".follow-action-button")["data-info"]).to include("\"className\":\"Organization\"")
@@ -45,6 +49,42 @@ RSpec.describe "RelatedCards for organizations" do
 
     expect(html.text).to include("0 posts")
     expect(html.text).not_to include("1 post", "Open source project")
+  end
+
+  it "pairs the collapsed name with a decorative copy of the organization's logo", :aggregate_failures do
+    html = card_html
+    logo = html.at_css("summary img")
+
+    expect(logo["src"]).to eq(html.at_css(".rel-card__logo")["src"])
+    expect(logo["alt"]).to eq("")
+    expect([logo["width"], logo["height"]]).to eq(%w[36 36])
+  end
+
+  it "purges the organization's cached cards only once a hide commits", :aggregate_failures do
+    allow(Organizations::BustCacheWorker).to receive(:perform_async)
+
+    Organization.transaction do
+      organization.update!(related_cards_hidden: true)
+      expect(Organizations::BustCacheWorker).not_to have_received(:perform_async)
+    end
+    expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
+  end
+
+  it "drops the purge when the hide rolls back" do
+    organization
+    allow(Organizations::BustCacheWorker).to receive(:perform_async)
+
+    Organization.transaction do
+      organization.update!(related_cards_hidden: true)
+      raise ActiveRecord::Rollback
+    end
+    expect(Organizations::BustCacheWorker).not_to have_received(:perform_async)
+  end
+
+  it "stops showing the card once an admin hides the organization's related cards" do
+    organization.update!(related_cards_hidden: true)
+
+    expect(card_html.text).not_to include("Temporal")
   end
 
   it "shows the organization's current details" do
@@ -71,6 +111,9 @@ RSpec.describe "RelatedCards for organizations" do
                                    "Durable MCP Gateway")
       expect(html.text).not_to include("Spam Promo Post")
       expect(html.at_css("[data-promoted-related-card='true']")).to be_present
+      expect(html.at_css("summary .rel-card-frame__collapsed-label strong").text).to eq("Temporal")
+      expect(html.at_css("summary .rel-card-frame__meta").text).to include("Related", "Promoted")
+      expect(html.at_css("summary .crayons-bb__indicator").text).to eq("Promoted")
       expect(html.at_css("a[href^='https://docs.temporal.io']").text).to eq("Read the Docs")
       expect(html.at_css(".follow-action-button")).to be_present
     end
