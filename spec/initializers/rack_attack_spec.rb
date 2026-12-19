@@ -872,6 +872,8 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
         expect(Rack::Attack::Request.new(env)).to be_agent_view_request
       end
       expect(Rack::Attack::Request.new(Rack::MockRequest.env_for("/terms"))).not_to be_agent_view_request
+      html_first = Rack::MockRequest.env_for("/terms").merge("HTTP_ACCEPT" => "text/html, text/markdown;q=0")
+      expect(Rack::Attack::Request.new(html_first)).not_to be_agent_view_request
     end
 
     it "keeps authorized fetchers and enabled live agents out of the anonymous Markdown budget" do

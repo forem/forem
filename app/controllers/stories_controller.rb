@@ -1150,8 +1150,10 @@ class StoriesController < ApplicationController
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))
 
     query_string = request.query_string.present? ? "?#{request.query_string}" : ""
-    index = "index.md" if request.path_parameters[:format] == "md"
-    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{index}#{query_string}",
+    if request.path_parameters[:format] == "md"
+      markdown_path = params[:page_suffix].present? ? "p/#{params[:page_suffix]}.md" : "index.md"
+    end
+    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{markdown_path}#{query_string}",
                 allow_other_host: true,
                 status: :found
   end

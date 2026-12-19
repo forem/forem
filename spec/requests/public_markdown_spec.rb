@@ -137,6 +137,11 @@ RSpec.describe "Public Markdown renditions" do
     article = create(:article, organization: org, with_main_image: false)
     FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org))
 
+    get "/#{org.slug}/p/about.md", params: { page: 2 }
+    expect(response).to redirect_to("http://blog.example.org/p/about.md?page=2")
+    get "/#{org.slug}.md"
+    expect(response).to redirect_to("http://blog.example.org/index.md")
+
     get "#{article.path}.md"
     expect(response).to redirect_to("http://blog.example.org/#{article.slug}.md")
     follow_redirect!

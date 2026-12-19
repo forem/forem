@@ -125,7 +125,7 @@ module Rack
       end
 
       def markdown_rendition_request?
-        normalized_path.end_with?(".md") || env["HTTP_ACCEPT"].to_s.match?(%r{\btext/markdown\b}i)
+        normalized_path.end_with?(".md") || AgentPages::MarkdownPreference.preferred?(env["HTTP_ACCEPT"])
       end
 
       # Clients Agent Pages already serves outside the anonymous preview budget: authorized page
