@@ -10,7 +10,10 @@ module Billboards
   class AdminAnalytics
     STATEMENT_TIMEOUT = ENV.fetch("STATEMENT_TIMEOUT_BILLBOARD_ADMIN_ANALYTICS", 8_000).to_i
     OVERVIEW_CACHE_KEY = "billboards/admin_analytics/overview_summary/v1".freeze
-    OVERVIEW_CACHE_TTL = 60.seconds
+    CAMPAIGNS_OVERVIEW_CACHE_KEY = "billboards/admin_analytics/campaigns_overview_summary/v1".freeze
+    DAILY_SERIES_CACHE_KEY_PREFIX = "billboards/admin_analytics/campaign_daily_series/v1".freeze
+    OVERVIEW_CACHE_TTL = 5.minutes
+    DAILY_SERIES_CACHE_TTL = 5.minutes
     EXPIRING_SOON_WINDOW = 48.hours
     DEFAULT_SERIES_DAYS = 14
 
@@ -59,7 +62,20 @@ module Billboards
       :total_impressions,
       :total_clicks,
       :total_seconds_visible,
+      :timed_out,
     )
+
+    EMPTY_CAMPAIGNS_OVERVIEW_ATTRS = {
+      total_campaigns: 0,
+      active_campaigns: 0,
+      paced_campaigns: 0,
+      throttled_campaigns: 0,
+      ended_campaigns: 0,
+      total_live_billboards: 0,
+      total_impressions: 0,
+      total_clicks: 0,
+      total_seconds_visible: 0
+    }.freeze
 
     CampaignRollup = Data.define(
       :billboards_count,
@@ -152,9 +168,13 @@ module Billboards
         OverviewSummary.new(**EMPTY_OVERVIEW_ATTRS, timed_out: true)
       end
 
-      def campaigns_overview_summary(now: Time.current)
-        conn = ActiveRecord::Base.connection
-        q_now = conn.quote(now)
+      def campaigns_overview_summary(now: Time.current, use_cache: true)
+        if use_cache
+          cached = Rails.cache.read(CAMPAIGNS_OVERVIEW_CACHE_KEY)
+          return CampaignsOverview.new(**cached, timed_out: false) if cached.is_a?(Hash)
+        end
+
+        q_now = ActiveRecord::Base.connection.quote(now)
 
         expired_cond = "(c.expires_at IS NOT NULL AND c.expires_at <= #{q_now})"
         capped_cond = <<~SQL.squish
@@ -194,19 +214,13 @@ module Billboards
           LEFT JOIN rollups r ON r.billboard_campaign_id = c.id
         SQL
 
-        row = conn.select_one(sql) || {}
-
-        CampaignsOverview.new(
-          total_campaigns: row["total_campaigns"].to_i,
-          active_campaigns: row["active_campaigns"].to_i,
-          paced_campaigns: row["paced_campaigns"].to_i,
-          throttled_campaigns: row["throttled_campaigns"].to_i,
-          ended_campaigns: row["ended_campaigns"].to_i,
-          total_live_billboards: row["total_live_billboards"].to_i,
-          total_impressions: row["total_impressions"].to_i,
-          total_clicks: row["total_clicks"].to_i,
-          total_seconds_visible: row["total_seconds_visible"].to_i,
-        )
+        row = select_one_with_timeout(sql)
+        attrs = EMPTY_CAMPAIGNS_OVERVIEW_ATTRS.each_key.index_with { |key| row[key.to_s].to_i }
+        Rails.cache.write(CAMPAIGNS_OVERVIEW_CACHE_KEY, attrs, expires_in: OVERVIEW_CACHE_TTL) if use_cache
+        CampaignsOverview.new(**attrs, timed_out: false)
+      rescue ActiveRecord::QueryCanceled => e
+        Rails.logger.warn("Billboards::AdminAnalytics.campaigns_overview_summary timed out: #{e.message}")
+        CampaignsOverview.new(**EMPTY_CAMPAIGNS_OVERVIEW_ATTRS, timed_out: true)
       end
 
       def campaign_rollups(campaign_ids, now: Time.current)
@@ -285,8 +299,8 @@ module Billboards
         )
       end
 
-      def campaign_daily_series(billboard_ids, days: DEFAULT_SERIES_DAYS, now: Time.current)
-        ids = Array(billboard_ids).uniq.map(&:to_i).select(&:positive?)
+      def campaign_daily_series(billboard_ids, days: DEFAULT_SERIES_DAYS, now: Time.current, use_cache: true)
+        ids = Array(billboard_ids).uniq.map(&:to_i).select(&:positive?).sort
         end_date = now.utc.to_date
         start_date = end_date - (days - 1)
         empty_points = (start_date..end_date).map do |date|
@@ -302,12 +316,26 @@ module Billboards
           )
         end
 
+        cache_key = daily_series_cache_key(ids, days: days, end_date: end_date)
+        if use_cache
+          cached = Rails.cache.read(cache_key)
+          return hydrate_daily_series(cached) if cached.is_a?(Hash) && cached[:points].is_a?(Array)
+        end
+
         start_ts = Time.utc(start_date.year, start_date.month, start_date.day)
         last_24h_ts = (now - 24.hours).utc
         by_date, past_24h_impressions, past_24h_clicks = query_daily_events(ids, start_ts, last_24h_ts)
 
         points = (start_date..end_date).map do |date|
           by_date[date] || DailyPoint.new(date: date, impressions: 0, clicks: 0, conversions: 0)
+        end
+
+        if use_cache
+          Rails.cache.write(
+            cache_key,
+            serialize_daily_series(points, past_24h_impressions, past_24h_clicks),
+            expires_in: DAILY_SERIES_CACHE_TTL,
+          )
         end
 
         DailySeriesResult.new(
@@ -339,31 +367,49 @@ module Billboards
       private
 
       def fetch_overview_attrs(now:)
+        row = select_one_with_timeout(overview_summary_sql(ActiveRecord::Base.connection, now: now))
+        EMPTY_OVERVIEW_ATTRS.each_key.index_with { |key| row[key.to_s].to_i }
+      end
+
+      def select_one_with_timeout(sql)
         row = nil
         ReadOnlyDatabaseService.with_connection do |conn|
           conn.transaction do
             conn.execute("SET LOCAL statement_timeout TO #{STATEMENT_TIMEOUT}")
-            row = conn.select_one(overview_summary_sql(conn, now: now)) || {}
+            row = conn.select_one(sql) || {}
           end
         end
-        row ||= {}
+        row || {}
+      end
 
+      def daily_series_cache_key(sorted_ids, days:, end_date:)
+        digest = Digest::SHA256.hexdigest(sorted_ids.join(","))
+        "#{DAILY_SERIES_CACHE_KEY_PREFIX}/#{days}/#{end_date.iso8601}/#{digest}"
+      end
+
+      def serialize_daily_series(points, past_24h_impressions, past_24h_clicks)
         {
-          total_count: row["total_count"].to_i,
-          live_count: row["live_count"].to_i,
-          draft_or_paused_count: row["draft_or_paused_count"].to_i,
-          expired_count: row["expired_count"].to_i,
-          capped_count: row["capped_count"].to_i,
-          prioritized_live_count: row["prioritized_live_count"].to_i,
-          expiring_soon_count: row["expiring_soon_count"].to_i,
-          total_impressions: row["total_impressions"].to_i,
-          total_clicks: row["total_clicks"].to_i,
-          live_impressions: row["live_impressions"].to_i,
-          live_clicks: row["live_clicks"].to_i,
-          live_seconds_visible: row["live_seconds_visible"].to_i,
-          total_campaigns_count: row["total_campaigns_count"].to_i,
-          active_campaigns_count: row["active_campaigns_count"].to_i
+          points: points.map { |pt| [pt.date.iso8601, pt.impressions, pt.clicks, pt.conversions] },
+          past_24h_impressions: past_24h_impressions,
+          past_24h_clicks: past_24h_clicks
         }
+      end
+
+      def hydrate_daily_series(cached)
+        points = cached[:points].map do |date_iso, impressions, clicks, conversions|
+          DailyPoint.new(
+            date: Date.iso8601(date_iso),
+            impressions: impressions,
+            clicks: clicks,
+            conversions: conversions,
+          )
+        end
+        DailySeriesResult.new(
+          points: points,
+          past_24h_impressions: cached[:past_24h_impressions],
+          past_24h_clicks: cached[:past_24h_clicks],
+          timed_out: false,
+        )
       end
 
       def overview_summary_sql(conn, now:)
@@ -403,7 +449,13 @@ module Billboards
             COALESCE(SUM(CASE WHEN #{live_cond} THEN COALESCE(d.impressions_count, 0) ELSE 0 END), 0)::bigint AS live_impressions,
             COALESCE(SUM(CASE WHEN #{live_cond} THEN COALESCE(d.clicks_count, 0) ELSE 0 END), 0)::bigint AS live_clicks,
             COALESCE(SUM(CASE WHEN #{live_cond} THEN COALESCE(d.seconds_visible, 0) ELSE 0 END), 0)::bigint AS live_seconds_visible,
-            COUNT(DISTINCT CASE WHEN #{live_cond} THEN d.billboard_campaign_id END)::bigint AS active_campaigns_count,
+            (SELECT COUNT(DISTINCT d2.billboard_campaign_id)::bigint
+             FROM display_ads d2
+             INNER JOIN billboard_campaigns c2 ON c2.id = d2.billboard_campaign_id
+             WHERE d2.billboard_campaign_id IS NOT NULL
+               AND d2.approved = TRUE AND d2.published = TRUE
+               AND (d2.expires_at IS NULL OR d2.expires_at > #{q_now})
+               AND (c2.expires_at IS NULL OR c2.expires_at > #{q_now})) AS active_campaigns_count,
             (SELECT COUNT(*)::bigint FROM billboard_campaigns) AS total_campaigns_count
           FROM display_ads d
           LEFT JOIN billboard_campaigns c ON c.id = d.billboard_campaign_id

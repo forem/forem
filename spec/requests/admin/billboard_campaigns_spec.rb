@@ -144,6 +144,36 @@ RSpec.describe "/admin/customization/billboard_campaigns" do
       expect(response.body).not_to include("0 / 2,000")
     end
 
+    it "shows unavailable overview KPIs while listing campaigns when the overview times out", :aggregate_failures do
+      listed_campaign = campaign
+      allow(ReadOnlyDatabaseService).to receive(:with_connection).and_raise(ActiveRecord::QueryCanceled, "timeout")
+      allow(Rails.logger).to receive(:warn)
+
+      get admin_billboard_campaigns_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(listed_campaign.name, I18n.t("views.admin.billboards.kpis.unavailable"))
+    end
+
+    it "memoizes the agent_post sample article path across multiple member billboards", :aggregate_failures do
+      article = create(:article, published: true)
+      billboards = create_list(:billboard, 3, placement_area: "agent_post", billboard_campaign: campaign,
+                                              approved: true, published: true, organization: nil)
+      queries = []
+      capture = ->(*, payload) { queries << payload[:sql] unless payload[:cached] || payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        get admin_billboard_campaign_path(campaign)
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(queries.grep(/FROM "articles"/i).size).to eq(1)
+      billboards.each do |bb|
+        expected_href = "#{article.path}?agent_view=1&amp;bb_test_placement_area=agent_post&amp;bb_test_id=#{bb.id}"
+        expect(response.body).to include(expected_href)
+      end
+    end
+
     it "opens a new campaign form" do
       get new_admin_billboard_campaign_path
 
