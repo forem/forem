@@ -17,6 +17,15 @@ RSpec.describe Articles::ApiSearchQuery, type: :query do
       # The one not included has publiched set to false.
       expect(articles.count).to eq(4)
     end
+
+    it "breaks hotness_score ties by id for a stable order across requests" do
+      tied = Article.where(title: ["Top ten Interview tips", "Top ten Ruby tips"]).order(:id).to_a
+      tied.each { |article| article.update_columns(hotness_score: 50) }
+
+      results = described_class.call({}).to_a
+
+      expect(results.first(2).map(&:id)).to eq(tied.map(&:id))
+    end
   end
 
   context "when there is a query parameter" do
