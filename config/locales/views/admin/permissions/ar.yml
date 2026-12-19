@@ -1,0 +1,83 @@
+---
+ar:
+  views:
+    admin:
+      permissions:
+        title: صلاحيات فريق الإدارة
+        subtitle: إدارة مسؤولي المنصة والأدوار المحددة النطاق بالموارد والصلاحيات الفرعية الدقيقة.
+        grant:
+          heading: منح دور مسؤول
+          description: امنح أي عضو دور مسؤول على مستوى المنصة أو مرتبطًا بمورد معين.
+          username_label: اسم مستخدم العضو
+          username_placeholder: اسم المستخدم
+          role_label: الدور المراد منحه
+          role_prompt: اختر دورًا...
+          submit: منح الدور
+          platform_group: أدوار المنصة
+          resource_group: أدوار مسؤولي الموارد
+          configurable_suffix: (تدعم الصلاحيات الفرعية)
+          sub_permissions_badge: تقييد اختياري
+          access_level_legend: مستوى الوصول
+          full_access_description: وصول غير مقيّد إلى جميع الإمكانات الحالية والمستقبلية لهذا المورد.
+          restricted_description: السماح فقط بالإجراءات المحددة صراحةً أدناه. مثالي لسير العمل الآلي والمتعاونين ذوي النطاق المحدود.
+          allowed_capabilities: الإمكانات المسموح بها
+          preset_none: المسودات فقط (إلغاء تحديد الكل)
+          preset_all: تحديد الكل
+          summary_full: 'سيُمنح: وصول كامل غير مقيّد'
+          summary_restricted_none: 'سيُمنح: وصول مقيّد — الوصول الأساسي فقط (0 من الإمكانات المرتفعة)'
+          summary_restricted_count: 'سيُمنح: وصول مقيّد — السماح بـ %{count} من أصل %{total} من الإمكانات المرتفعة'
+        filters:
+          all: كل الفريق
+          super_admin: المسؤولون العامون
+          admin: المسؤولون
+          tech_admin: المسؤولون التقنيون
+          single_resource_admin: مسؤولو الموارد
+          restricted: المقيّدون
+          search_label: بحث في أعضاء الفريق
+          search_placeholder: بحث باسم المستخدم (@) أو الاسم...
+          search_submit: بحث
+          resource_label: المورد
+          all_resources: جميع الموارد
+          clear: مسح عوامل التصفية
+          showing_count:
+            zero: لا يوجد أعضاء في الفريق
+            one: عضو واحد في الفريق
+            two: عضوان في الفريق
+            few: '%{count} أعضاء في الفريق'
+            many: '%{count} عضوًا في الفريق'
+            other: '%{count} عضو في الفريق'
+          showing_filtered:
+            zero: لا يوجد أعضاء مطابقون في الفريق
+            one: عضو واحد مطابق في الفريق
+            two: عضوان مطابقان في الفريق
+            few: '%{count} أعضاء مطابقون في الفريق'
+            many: '%{count} عضوًا مطابقًا في الفريق'
+            other: '%{count} عضو مطابق في الفريق'
+        table:
+          member: العضو
+          roles: الأدوار والصلاحيات
+          actions: الإجراءات
+          member_id: 'المعرّف #%{id}'
+          view_member: إدارة العضو
+          add_role_trigger: إضافة دور
+          add_role_prompt: اختر دورًا...
+          add_role_submit: إضافة
+          revoke_label: سحب %{role} من @%{username}
+          revoke_confirm: هل تريد سحب %{role} من @%{username}؟
+          super_admin_only_tooltip: يمكن للمسؤولين العامين فقط منح هذا الدور أو سحبه.
+          overridden_notice: ينطبق الوصول الكامل عبر دور %{global_role}.
+          empty_title: لم يُعثر على أعضاء في الفريق
+          empty_filtered: لا يوجد أعضاء في فريق الإدارة يطابقون البحث أو معايير التصفية الحالية.
+          empty_default: لم يُعيَّن أي أعضاء في فريق الإدارة بعد.
+        sub_permissions:
+          configure: تهيئة
+          edit: تعديل الصلاحيات
+          cancel: إلغاء
+          drafts_only: الأساسي فقط (بلا إجراءات مرتفعة)
+          allowed_label: 'المسموح:'
+          summary_none: تم تحديد 0 من أصل %{total} من الإمكانات المرتفعة (الأساسي فقط)
+          summary_count: تم تحديد %{count} من أصل %{total} من الإمكانات المرتفعة
+          access_mode_legend: وضع الوصول
+          full_access_hint: يمنح جميع إمكانات %{resource} الحالية والمستقبلية.
+          restricted_hint_short: يقصر هذا المنح على الإمكانات المحددة أدناه فقط.
+          capabilities_heading: إمكانات %{resource} المسموح بها

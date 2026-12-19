@@ -1,0 +1,994 @@
+---
+ar:
+  views:
+    admin:
+      articles:
+        flags:
+          score: الدرجة المتأثرة بإبلاغ معيّن
+        priviliged_actions:
+          description: تؤثر جميع إجراءات المشرفين في الدرجة. الدرجة الإجمالية هي مزيج من إجراءات المشرفين وتفاعلات العامة.
+          no_flags: لا توجد إبلاغات على هذا المنشور.
+          no_quality_reactions: لا توجد تفاعلات جودة على هذا المنشور من المستخدمين الموثوقين.
+          title: إجراءات المشرفين
+        noindex:
+          reason: 'غير مفهرس في محركات البحث: '
+          reasons:
+            unpublished: غير منشور
+            below_minimum_score: أقل من الحد الأدنى لدرجة الفهرسة وغير مميز
+            below_minimum_date: نُشر قبل الحد الأدنى لتاريخ الفهرسة
+            negative_score: درجة سالبة
+            marked_as_spam: مصنّف كمحتوى مزعج
+            unknown: غير معروف
+      comments:
+        flags:
+          score: الدرجة المتأثرة بإبلاغ معيّن
+        priviliged_actions:
+          description: تؤثر جميع إجراءات المشرفين في الدرجة. الدرجة الإجمالية هي مزيج من إجراءات المشرفين وتفاعلات العامة.
+          no_flags: لا توجد إبلاغات على هذا التعليق.
+          no_quality_reactions: لا توجد تفاعلات جودة على هذا التعليق من المستخدمين الموثوقين.
+          title: إجراءات المشرفين
+      shared:
+        flags:
+          actions:
+            mark_as_invalid: تعيين كغير صالح
+            mark_as_valid: تعيين كصالح
+          invalid:
+            title: تم تعيين الإبلاغ كغير صالح بواسطة مسؤول
+            value: غير صالح
+          open:
+            title: إبلاغ مفتوح
+            value: مفتوح
+          unidentified:
+            title: غير محدد
+            value: غير محدد
+          valid:
+            title: تم تعيين الإبلاغ كصالح بواسطة مسؤول
+            value: صالح
+      users:
+        heading: الأعضاء
+        aria_paginate: ترقيم صفحات الأعضاء
+        table:
+          compact_subtitle: الأعضاء
+          joined_on: تاريخ الانضمام
+          last_activity: آخر نشاط
+          heading:
+            member: العضو
+            status: الحالة
+            last_joined: آخر نشاط وتاريخ الانضمام
+            orgs: المؤسسات
+            actions: الإجراءات
+        empty:
+          text1: لم يُعثر على أعضاء وفق هذه المرشّحات.
+          text2: جرّب توسيع المرشّحات أو إزالتها.
+        download:
+          aria_label: تنزيل بيانات الأعضاء
+          heading: تنزيل بيانات الأعضاء
+          desc1: ستُنزَّل البيانات كملف قيم مفصولة بفواصل (.csv).
+          desc2: 'القيم المدرجة هي: الاسم واسم المستخدم وعنوان البريد الإلكتروني والحالة وتاريخ الانضمام وآخر نشاط والمؤسسات.'
+          submit: تنزيل
+          cancel: إلغاء
+          name: الاسم
+          username: اسم المستخدم
+          email: عنوان البريد الإلكتروني
+          status: الحالة
+          join: تاريخ الانضمام
+          last_activity: آخر نشاط
+          orgs: المؤسسات
+        search:
+          aria_expand: توسيع البحث
+          aria_field: البحث عن عضو بالاسم أو اسم المستخدم أو البريد الإلكتروني
+          aria_label: بحث
+          icon: search
+          placeholder: بحث عن عضو...
+        filters:
+          aria_clear: مسح كل المرشّحات
+          aria_label: تصفية
+          aria_remove: 'إزالة المرشّح: %{value}'
+          aria_more_roles: عرض المزيد من الأدوار
+          heading: المرشّحات
+          applied: المرشّحات المطبّقة
+          join: تاريخ الانضمام
+          creation: إنشاء المجتمع
+          today: اليوم
+          clear: مسح الكل
+          clear_filter:
+            aria_roles: مسح مرشّح أدوار الأعضاء
+            aria_status: مسح مرشّح الحالات
+            aria_orgs: مسح مرشّح المؤسسات
+            text: مسح المرشّح
+          clear_filters: مسح المرشّحات
+          desc: سيتم عرض الأعضاء المطابقين لأي من المرشّحات المحددة
+          summary:
+            roles: أدوار الأعضاء
+            status: الحالة
+            join: تاريخ الانضمام
+            orgs: المؤسسات
+          legend:
+            roles: أدوار الأعضاء
+            status: الحالة
+            orgs: المؤسسات
+          more_roles: عرض المزيد من الأدوار
+          submit: تطبيق المرشّحات
+          cancel: إلغاء
+        invite:
+          aria_email: 'إجراءات الدعوة: %{email}'
+          resend: إعادة إرسال الدعوة
+          cancel: إلغاء الدعوة
+        actions:
+          assign_role:
+            text: تعيين دور
+            heading: إضافة دور
+            role: الدور
+            select: تحديد الدور
+            note: 'أضف ملاحظة إلى هذا الإجراء:'
+            submit: إضافة
+            warning: 'مفصولة بفواصل، بأحرف صغيرة بالكامل، ولا حاجة إلى رمز @ قبل أسماء المستخدمين. تحذير: أسماء المستخدمين حساسة لحالة الأحرف ويجب أن تكون بأحرف صغيرة بالكامل. ستفشل هذه المهمة بصمت عند إدخال أسماء مستخدمين غير صحيحة.'
+          add_org:
+            text: إضافة مؤسسة
+            heading: إضافة مؤسسة
+            add: إضافة %{user} إلى مؤسسة
+            edit: تعديل دور %{user} في مؤسسة
+            id: معرّف المؤسسة
+            role: الدور
+            role_desc_html: يمكنك تعيين %{user} كمسؤول أو كعضو عادي.
+            admin: مسؤول
+            member: عضو
+            submit: إضافة مؤسسة
+          adjust_credit:
+            text: تعديل الرصيد
+            heading: تعديل الرصيد
+            desc_html: رصيد %{user} الحالي هو %{credits}.
+            credits_html: '%{amount} رصيد'
+            adjust: تعديل الرصيد
+            selector_html: '%{action}%{amount}%{credits}'
+            add: إضافة
+            unit: رصيد
+            aria_credits: مقدار الرصيد المراد إضافته أو إزالته
+            note: 'أضف ملاحظة إلى هذا الإجراء:'
+            submit: تعديل الرصيد
+          bulk_assign_role:
+            text: تعيين دور بالجملة
+          copy_email: نسخ عنوان البريد الإلكتروني
+        danger:
+          desc1: لا يمكن التراجع عن هذا الإجراء.
+          desc3: كن حذرًا عند تنفيذ هذا الإجراء.
+        banish:
+          heading: حظر %{user}
+          desc2_html: سيتم حذف كل المحتوى الذي أنشأه %{user} وتغيير اسم المستخدم الخاص به إلى @spam_### بعد الحظر.
+          notice_html: هذا ليس مستخدمًا جديدًا. يُسمح بحظر %{user} للمسؤولين العامين أو مسؤولي الدعم فقط.
+          submit_html: حظر %{user}
+        delete:
+          heading: حذف حساب %{user}
+          onsubmit: هل أنت متأكد؟ لا يمكن التراجع عن هذا الإجراء.
+          desc2: بعد الحذف، ستُزال جميع البيانات المتعلقة بـ %{user} من قاعدة بياناتنا.
+          notice: يُسمح للمسؤولين فقط بحذف المستخدمين.
+          activity_threshold_notice: يُسمح للمسؤولين العامين فقط بحذف المستخدمين الذين لديهم %{count} أو أكثر من المنشورات والتعليقات المنشورة.
+          super_admin_notice: يُسمح للمسؤولين العامين فقط بحذف حسابات المسؤولين.
+          self_delete_notice: لا يمكنك حذف حسابك الخاص من لوحة الإدارة.
+          submit: حذف الآن
+        update_email:
+          heading: تحديث البريد الإلكتروني للمستخدم
+          desc_html: البريد الإلكتروني الحالي للمستخدم هو %{email}.
+          new_email: بريد إلكتروني جديد
+          submit: تحديث البريد الإلكتروني
+          success: تم تحديث البريد الإلكتروني.
+          error: تعذّر تحديث البريد الإلكتروني.
+        export:
+          heading: تصدير بيانات %{user}
+          desc1_html: اختر بين إرسال البيانات المصدّرة إلى البريد الإلكتروني لجهة اتصال المسؤول، %{contact}، أو إلى %{user_email} الخاص بـ %{user} مباشرة.
+          desc2: تتضمن البيانات المصدّرة منشورات المستخدم وتعليقاته.
+          user_email: البريد الإلكتروني
+          to_admin: تصدير إلى المسؤول
+          to_user: تصدير إلى المستخدم
+          confirm: هل تريد تصدير محتوى هذا المستخدم إلى %{email}؟
+        merge:
+          heading: دمج المستخدمين
+          onsubmit: هل أنت متأكد؟ هذا الإجراء مدمّر للغاية ولا يمكن التراجع عنه. سيؤدي الدمج إلى حذف جميع محتويات المستخدم الآخر ودمجها مع هذا المستخدم.
+          desc2_html: تأكد من أنك في صفحة المستخدم الذي تريد <strong>الإبقاء</strong> عليه. بعد الدمج، سيتم دمج الحساب المُدخل أدناه وحذفه.
+          id: معرّف المستخدم
+          submit: دمج وحذف
+        social:
+          heading: إزالة الحسابات الاجتماعية
+          desc_html: "<p>يواجه المستخدم أحيانًا مشكلات في تسجيل الدخول عندما....</p>\n<ol>\n  <li>ينشئ حسابًا على %{community} باستخدام حساب اجتماعي،</li>\n  <li>ثم يزيل الحساب الاجتماعي الأصلي،</li>\n  <li>ثم يحاول تسجيل الدخول مجددًا باستخدام الحساب الاجتماعي نفسه الذي أُزيل.</li>\n</ol>\n<p>في هذه الحالة، قد تساعد إزالة الحسابات الاجتماعية أدناه في استعادتها. للتحقق من ذلك، اتبع الخطوتين 1 و2 أدناه. وإذا تأكدت الحالة، فاتبع جميع الخطوات لاستعادة حساباته الاجتماعية.</p>\n"
+          howto:
+            subtitle: كيفية استعادة حساب اجتماعي
+            first_html: 'تحقق من UID الخاص بحسابه الاجتماعي عبر هذه الأدوات الخارجية: %{twitter_uid} و %{github_uid}'
+            twitter_uid: Twitter UID
+            github_uid: GitHub UID
+            second: تحقق من تطابقه مع UID المقابل أدناه.
+            third: أزل الحساب المعني إذا لم يتطابق.
+            fourth: اطلب من المستخدم إعادة تفويض حسابه الاجتماعي عبر %{app}
+          onsubmit: هل أنت متأكد؟ يجب ألا يتم ذلك إلا كحل للأمثلة المدرجة.
+          uid: 'UID:'
+          username: 'اسم المستخدم:'
+          no_data: لا توجد بيانات متاحة...
+          submit: إزالة
+        unpublish:
+          heading: إلغاء نشر جميع المنشورات
+          onsubmit: هل أنت متأكد؟ ستصبح جميع المنشورات غير متاحة للمجتمع.
+          text1_html: بعد إلغاء النشر، ستُخفى جميع منشورات %{username} ولن يتمكن من الوصول إليها سوى صاحبها.
+          text2_html: إذا لم يكن حساب %{username} معلّقًا، فيمكنه إعادة نشر منشوراته من لوحة التحكم الخاصة به.
+          note: 'ملاحظة:'
+          note_placeholder: نص الملاحظة
+          submit: إلغاء نشر جميع المنشورات
+        emails:
+          confirm: إعادة إرسال التأكيد
+          empty1: لم يُعثر على رسائل بريد سابقة لـ %{user}.
+          empty2: ستظهر هنا أي رسائل بريد أُرسلت إلى %{email}.
+          previous: رسائل البريد السابقة (%{num})
+          send: إرسال بريد إلكتروني
+          to: 'إلى: %{user} (%{email})'
+          subject: الموضوع
+          subject_placeholder: ما الذي تريد قوله في سطر الموضوع؟
+          body: المحتوى
+          body_placeholder: ما الذي تريد قوله؟
+          send_submit: إرسال البريد الإلكتروني
+          not_confirmed:
+            subtitle: البريد الإلكتروني غير مؤكَّد
+            desc: لم يتم تأكيد البريد الإلكتروني لـ %{user} بعد.
+          pending_email:
+            subtitle: تغيير البريد الإلكتروني قيد الانتظار
+            desc: طلب %{user} تغيير بريده الإلكتروني إلى %{email}.
+            confirm: تأكيد البريد الإلكتروني الجديد
+            confirm_dialog: هل تريد تأكيد تغيير البريد الإلكتروني إلى %{email}؟
+          not_verified:
+            subtitle: البريد الإلكتروني غير متحقق منه
+            desc: لم يتم التحقق من البريد الإلكتروني لـ %{user} بعد.
+          verify: إرسال بريد تحقق جديد
+          manually_verify: التحقق من البريد الإلكتروني يدويًا
+          verified_html: آخر تحقق في %{time}
+          reverify: إعادة التحقق
+        flags:
+          empty1: لا توجد إبلاغات ضد %{user} حتى الآن.
+          empty2: ستظهر هنا أي إبلاغات ضد %{user}.
+          type:
+            article: منشور «%{title}»
+            comment: تعليق على «%{title}»
+            profile: الملف الشخصي للمستخدم
+          origin_html: مُبلَّغ عنه بواسطة %{user}
+          score: درجة المنشور والتعليق المتأثرة بإبلاغ معيّن
+          total_score: درجة المنشورات والتعليقات المتأثرة بإبلاغات المستخدم
+        notes:
+          empty1: لا توجد ملاحظات سابقة لـ %{user}.
+          empty2: ستظهر هنا أي ملاحظات أُضيفت لـ %{user}.
+          previous: الملاحظات السابقة (%{num})
+          note_by: ملاحظة بواسطة %{author} في %{time}
+          reason_by_html: '%{reason} %{by}'
+          by_html: بواسطة %{author}
+          write: كتابة ملاحظة عن المستخدم
+          note: ملاحظة
+          note_placeholder: أضف ملاحظة...
+          submit: إرسال
+          unknown_user: مستخدم غير معروف
+          unknown_user_html: '<em>مستخدم غير معروف</em>
+
+            '
+        overview:
+          comments: التعليقات
+          posts: المنشورات
+          reactions: التفاعلات
+          followers: المتابعون
+          following: المتابَعون
+          badges: الشارات
+          learn: معرفة المزيد
+          credits:
+            subtitle: الرصيد
+            aria_learn: معرفة المزيد عن الرصيد
+            icon: محفظة
+            desc: 'منح الرصيد أو إزالته لشراء الإعلانات المبوّبة. '
+            button: تعديل الرصيد
+          orgs:
+            subtitle: المؤسسات
+            aria_edit: تعديل عضوية المؤسسة %{org}
+            aria_learn: معرفة المزيد عن المؤسسات
+            aria_revoke: سحب عضوية المؤسسة %{org}
+            icon: المؤسسات
+            desc: 'أضف هذا العضو إلى مؤسسات في مجتمعك. '
+            empty: ليس عضوًا في أي مؤسسة بعد.
+            button: إضافة مؤسسة
+            type:
+              admin: مسؤول
+              member: عضو
+              guest: ضيف
+            revoke_confirm: هل تريد إزالة %{user} من %{org}؟
+            submit: إرسال
+          roles:
+            subtitle: الأدوار
+            aria_learn: معرفة المزيد عن الأدوار
+            icon: الأدوار
+            desc: 'امنح هذا العضو صلاحيات بتعيين دور. '
+            empty: لم يُعيَّن أي دور بعد.
+            button: تعيين دور
+            locked: لا يمكنك إزالة هذا الدور.
+            remove: 'إزالة الدور:'
+            remove_confirm: هل أنت متأكد؟
+            remove_confirm_super_admin: أنت تزيل صلاحية المسؤول العام من هذا الحساب. تعامل مع ذلك بحذر وتأكد دائمًا من احتفاظك بإمكانية الوصول إلى حساب مسؤول عام واحد أو أكثر.
+            name:
+              admin: مسؤول
+              codeland_admin: مسؤول Codeland
+              comment_suspended: معلّق عن التعليق
+              limited: محدود
+              creator: صانع محتوى
+              super_moderator: مشرف عام
+              podcast_admin: مسؤول البودكاست
+              restricted_liquid_tag: وسم Liquid مقيَّد
+              single_resource_admin: مسؤول مورد واحد
+              resource_admin_article: مسؤول المنشورات
+              resource_admin_badge: مسؤول الشارات
+              resource_admin_badge_achievement: مسؤول إنجازات الشارات
+              resource_admin_broadcast: مسؤول البث
+              resource_admin_comment: مسؤول التعليقات
+              resource_admin_config: مسؤول التكوين
+              resource_admin_billboard: مسؤول اللوحات الإعلانية
+              resource_admin_data_update_script: مسؤول سكربتات تحديث البيانات
+              resource_admin_feedback_message: مسؤول رسائل الملاحظات
+              resource_admin_flag_appeal: مسؤول طعون الإبلاغات
+              resource_admin_html_variant: مسؤول متغيرات HTML
+              resource_admin_listing_category: مسؤول فئات الإعلانات المبوّبة
+              resource_admin_page: مسؤول الصفحات
+              resource_admin_tag: مسؤول الوسوم
+              resource_admin_event: مسؤول الفعاليات
+              resource_admin_survey: مسؤول الاستبيانات
+              resource_admin_organization: مسؤول المؤسسات
+              resource_admin_organization_page_management: مسؤول إدارة صفحات المؤسسات
+              resource_admin_podcast: مسؤول البودكاست
+              resource_admin_navigation_link: مسؤول روابط التنقل
+              resource_admin_request_redirect: مسؤول إعادة توجيه الطلبات
+              resource_admin_response_template: مسؤول قوالب الردود
+              resource_admin_subforem: مسؤول Subforem
+              resource_admin_space: مسؤول المساحات
+              resource_admin_profile_field: مسؤول حقول الملف الشخصي
+              resource_admin_profile_field_group: مسؤول مجموعات حقول الملف الشخصي
+              super_admin: مسؤول عام
+              support_admin: مسؤول الدعم
+              suspended: معلّق
+              tag_moderator: مشرف الوسم
+              tech_admin: مسؤول تقني
+              trusted: موثوق
+              warned: محذَّر
+              community_leader_level_1: قائد المجتمع المستوى 1
+              community_leader_level_2: قائد المجتمع المستوى 2
+          tag_mod:
+            subtitle: الوسوم
+            aria_learn: معرفة المزيد عن إشراف الوسوم
+            icon: مشرف
+            desc: 'أضف وسمًا يمكن لهذا العضو الإشراف عليه. '
+            remove: 'إزالة الوسم:'
+            notice_html: يمكن أيضًا إضافة وسوم للإشراف عبر %{tag_page}، وذلك بإدخال اسم المستخدم (%{username}).
+            tag_page: صفحة وسم معيّن
+        priviliged_actions:
+          description: تؤثر إبلاغات المستخدمين في درجات المنشورات والتعليقات. كل إبلاغ مستخدم صالح أو مفتوح يخفض درجة المنشور والتعليق أكثر.
+          no_flags: لا توجد إبلاغات ضد هذا المستخدم حتى الآن.
+          title: الإبلاغات المستلمة
+        content_flags:
+          description: الإبلاغات المسجلة على منشورات هذا العضو وتعليقاته، بما فيها الإبلاغات التي ينشئها الإشراف تلقائيًا. يؤدي تعيين أحدها كغير صالح إلى استعادة درجة المحتوى.
+          no_flags: لا توجد إبلاغات ضد منشورات هذا المستخدم أو تعليقاته حتى الآن.
+          title: الإبلاغات على المنشورات والتعليقات
+        profile:
+          locked:
+            icon: الوصول مقفل
+            text: وصول هذا المستخدم مقفل.
+            unlock: فتح قفل الوصول
+          id: المعرّف %{userid}
+          since_html: عضو منذ %{time}
+          not_member: لم يقبل المستخدم دعوته بعد.
+          email: البريد الإلكتروني
+          primary_email: البريد الإلكتروني الأساسي
+          oauth_email: البريد الإلكتروني في %{provider}
+          github: GitHub
+          twitter: Twitter
+          visit: زيارة الملف الشخصي
+          options:
+            icon: الخيارات
+            edit_profile: تعديل الملف الشخصي
+            update_email: تحديث البريد الإلكتروني للمستخدم
+            export: تصدير البيانات
+            merge: دمج المستخدمين
+            unpublish: إلغاء نشر جميع المنشورات
+            remove_social: إزالة الحسابات الاجتماعية
+            banish: حظر المستخدم
+            delete: حذف المستخدم
+        password:
+          title: الوصول بكلمة المرور
+          description: عيّن كلمة مرور جديدة مباشرة أو أرسل إلى المستخدم رسالة إعادة تعيين كلمة المرور مع توضيح أنها بدأها مسؤول.
+          new_password: كلمة المرور الجديدة
+          password_confirmation: تأكيد كلمة المرور الجديدة
+          submit: تحديث كلمة المرور
+          success: تم تحديث كلمة المرور.
+          reset_title: إرسال رسالة إعادة تعيين كلمة المرور
+          reset_description: أرسل إلى المستخدم رابط إعادة تعيين يوضح أن الإجراء بدأه مسؤول لمصلحته.
+          reset_submit: إرسال رسالة إعادة تعيين كلمة المرور
+          reset_sent: تم إرسال رسالة إعادة تعيين كلمة المرور.
+          reset_error: تعذّر إرسال رسالة إعادة تعيين كلمة المرور.
+        edit_profile:
+          heading: تعديل الملف الشخصي لـ %{user}
+          desc_html: التغييرات التي تجريها هنا تظهر فورًا للعامة في الملف الشخصي للمستخدم.
+          notice: كن حذرًا. هذه التحديثات عامة وتؤثر في حساب المستخدم.
+          name: الاسم
+          username: اسم المستخدم
+          summary: النبذة
+          location: الموقع
+          website_url: رابط الموقع الإلكتروني
+          submit: حفظ تغييرات الملف الشخصي
+          success: تم تحديث الملف الشخصي.
+        reports:
+          subtitle: البلاغات المرسَلة من %{user} (%{num})
+          for_html: بخصوص %{url}
+          empty1: لم يتم الإبلاغ عن أي تعليق أو منشور بعد.
+          empty2: ستظهر هنا أي تعليقات أو منشورات أبلغ عنها %{user}.
+          category:
+            rude or vulgar: فظ أو بذيء
+            harrassment: مضايقة
+            spam: محتوى مزعج
+            listings: إعلانات مبوّبة
+            other: أخرى
+          status:
+            Open: مفتوح
+            Resolved: تم الحل
+            Invalid: غير صالح
+        reputation:
+          change: تغيير معامل السمعة
+          change_note: سبب التغيير
+          desc_html: يغيّر هذا النقاط الممنوحة للتفاعلات التي يقدمها المستخدم، فيزيد تأثيرها في درجة المنشورات والتعليقات أو يقلله. معامل السمعة الحالي للمستخدم هو <strong>%{reputation_modifier}</strong>.
+          heading: تغيير معامل السمعة
+          reputation_modifier: معامل السمعة الجديد
+          submit: تغيير معامل السمعة
+          success: تم تغيير معامل سمعة المستخدم إلى %{reputation_modifier}.
+          error: تعذّر تغيير معامل سمعة المستخدم (اختر قيمة بين 0 و5)
+        max_score:
+          change: تغيير الحد الأقصى للدرجة
+          change_note: سبب التغيير
+          desc_html: يغيّر هذا الحد الأقصى للدرجة التي يمكن للمستخدم بلوغها. القيمة 0 تعني بلا حد. الحد الأقصى الحالي لدرجة المستخدم هو <strong>%{max_score}</strong>.
+          heading: تغيير الحد الأقصى للدرجة
+          max_score: الحد الأقصى الجديد للدرجة
+          submit: تغيير الحد الأقصى للدرجة
+          success: تم تغيير الحد الأقصى لدرجة المستخدم إلى %{max_score}.
+          error: تعذّر تغيير الحد الأقصى لدرجة المستخدم (اختر قيمة بين 0 و100)
+        audit_log:
+          title: سجل التدقيق
+          filter_by_user: إجراءات نفّذها المستخدم
+          filter_on_user: إجراءات نُفّذت على المستخدم
+          empty: لم يُعثر على إدخالات في سجل التدقيق لهذا المستخدم.
+          table:
+            heading:
+              id: المعرّف
+              user: المستخدم
+              action: الإجراء
+              data: البيانات
+              date: التاريخ
+        unpublish_logs:
+          subtitle_html: أُلغي النشر بواسطة %{user} في %{time}
+          posts: 'المنشورات:'
+          edit: تعديل
+          republished: (أُعيد نشره)
+          comments: 'التعليقات:'
+          commentable: العنصر المعلَّق عليه
+          created: 'تاريخ الإنشاء: %{time}'
+        tabs:
+          overview: نظرة عامة
+          notes: الملاحظات
+          emails: رسائل البريد
+          security: الأمان
+          reports: البلاغات
+          flags: الإبلاغات
+          articles: المنشورات
+          comments: التعليقات
+          identities: هويات المصادقة
+          badges: الشارات
+          reactions: التفاعلات
+          agent_sessions: جلسات الوكيل
+          collections: السلاسل
+          follows: المتابعات
+          blocks: الحظر
+          audit_log: سجل التدقيق
+          unpublish_logs: سجل إلغاء نشر جميع المنشورات
+          more_details: مزيد من التفاصيل
+        status_title: الحالة الحالية
+        status_reader: 'الحالة الحالية:'
+        more_orgs:
+          zero: + %{count}
+          one: + %{count}
+          two: + %{count}
+          few: + %{count}
+          many: + %{count}
+          other: + %{count}
+        roles:
+          Admin: مسؤول
+          Tech Admin: مسؤول تقني
+          Super Admin: مسؤول عام
+          Resource Admin: مسؤول الموارد
+          'Resource Admin: Article': 'مسؤول الموارد: Article'
+          'Resource Admin: Badge': 'مسؤول الموارد: Badge'
+          'Resource Admin: BadgeAchievement': 'مسؤول الموارد: BadgeAchievement'
+          'Resource Admin: Broadcast': 'مسؤول الموارد: Broadcast'
+          'Resource Admin: Comment': 'مسؤول الموارد: Comment'
+          'Resource Admin: Config': 'مسؤول الموارد: Config'
+          'Resource Admin: Billboard': 'مسؤول الموارد: Billboard'
+          'Resource Admin: DataUpdateScript': 'مسؤول الموارد: DataUpdateScript'
+          'Resource Admin: FeedbackMessage': 'مسؤول الموارد: FeedbackMessage'
+          'Resource Admin: FlagAppeal': 'مسؤول الموارد: FlagAppeal'
+          'Resource Admin: HtmlVariant': 'مسؤول الموارد: HtmlVariant'
+          'Resource Admin: ListingCategory': 'مسؤول الموارد: ListingCategory'
+          'Resource Admin: Page': 'مسؤول الموارد: Page'
+          'Resource Admin: Tag': 'مسؤول الموارد: Tag'
+          'Resource Admin: Event': 'مسؤول الموارد: Event'
+          'Resource Admin: Survey': 'مسؤول الموارد: Survey'
+          'Resource Admin: Organization': 'مسؤول الموارد: Organization'
+          'Resource Admin: OrganizationPageManagement': 'مسؤول الموارد: OrganizationPageManagement'
+          'Resource Admin: Podcast': 'مسؤول الموارد: Podcast'
+          'Resource Admin: NavigationLink': 'مسؤول الموارد: NavigationLink'
+          'Resource Admin: RequestRedirect': 'مسؤول الموارد: RequestRedirect'
+          'Resource Admin: ResponseTemplate': 'مسؤول الموارد: ResponseTemplate'
+          'Resource Admin: Subforem': 'مسؤول الموارد: Subforem'
+          'Resource Admin: Space': 'مسؤول الموارد: Space'
+          'Resource Admin: ProfileField': 'مسؤول الموارد: ProfileField'
+          'Resource Admin: ProfileFieldGroup': 'مسؤول الموارد: ProfileFieldGroup'
+          Super Moderator: مشرف عام
+          Community Leader Level 1: قائد المجتمع المستوى 1
+          Community Leader Level 2: قائد المجتمع المستوى 2
+        statuses:
+          Warned: محذَّر
+          Comment Suspended: معلّق عن التعليق
+          Limited: محدود
+          Suspended: معلّق
+          Spam: محتوى مزعج
+          Good Standing: حالة جيدة
+          Good standing: حالة جيدة
+          Trusted: موثوق
+          Base Subscriber: مشترك أساسي
+        max_score_title: الحد الأقصى للدرجة
+        max_score_reader: 'الحد الأقصى للدرجة:'
+        identities:
+          facebook: Facebook
+          github: GitHub
+          twitter: Twitter
+        identities_tab:
+          title: هويات المصادقة المرتبطة
+          empty: لا توجد هويات مصادقة مرتبطة بهذا المستخدم.
+          remove: إزالة هوية المصادقة
+          table:
+            provider: المزوّد
+            uid: UID
+            username: اسم المستخدم / الاسم
+            email: البريد الإلكتروني
+            created_at: تاريخ الربط
+            actions: الإجراءات
+        collections_tab:
+          title: السلاسل والمجموعات
+          empty: لم يُعثر على سلاسل أو مجموعات لهذا المستخدم.
+          table:
+            title: العنوان
+            description: الوصف
+            articles_count: المنشورات
+            created_at: تاريخ الإنشاء
+        follows_tab:
+          title: المتابعات والمتابعون
+          followers: المتابعون
+          following: المتابَعون
+          empty: لم يُعثر على متابعات.
+          table:
+            user: المستخدم
+            username: اسم المستخدم
+            followed_at: تاريخ المتابعة
+        blocks_tab:
+          title: حظر المستخدمين
+          blocking: يحظر
+          blocked_by: محظور بواسطة
+          empty: لم يُعثر على حالات حظر للمستخدمين.
+          table:
+            user: المستخدم
+            username: اسم المستخدم
+            blocked_at: تاريخ الحظر
+        badges_tab:
+          title: الشارات والإنجازات
+          empty: لم تُكتسب أو تُمنح أي شارات بعد.
+          manage_badges: إدارة الشارات
+          system: ممنوحة من النظام
+          table:
+            badge: الشارة
+            description: الوصف
+            awarded_by: مُنحت بواسطة
+            awarded_at: تاريخ المنح
+        reactions_tab:
+          title: تفاعلات المستخدم
+          empty: لم يُعثر على تفاعلات لهذا المستخدم.
+          deleted_target: محتوى محذوف
+          table:
+            category: الفئة
+            target_type: النوع
+            target: المحتوى
+            status: الحالة
+            created_at: تاريخ الإنشاء
+        agent_sessions_tab:
+          title: جلسات الوكيل
+          empty: لم يُعثر على جلسات وكيل لهذا المستخدم.
+          published: منشورة
+          draft: مسودة
+          view: عرض
+          curate: تنسيق
+          table:
+            title: العنوان
+            tool: الأداة
+            status: الحالة
+            messages: الرسائل
+            created_at: تاريخ الإنشاء
+            actions: الإجراءات
+      organizations:
+        name:
+          heading: اسم المؤسسة
+          description: حدّث الاسم المعروض لهذه المؤسسة.
+          label: اسم المؤسسة
+          submit: تحديث الاسم
+        profile:
+          id: المعرّف %{organizationid}
+          since_html: مؤسسة منذ %{time}
+          email: البريد الإلكتروني
+          github: GitHub
+          twitter: Twitter
+          visit: زيارة المؤسسة
+          total_members: 'عدد الأعضاء: %{count}'
+        delete:
+          heading: حذف %{organization}
+          onsubmit: هل أنت متأكد؟ لا يمكن التراجع عن هذا الإجراء.
+          desc2: 'ملاحظة: سيؤدي حذف المؤسسة %{organization} إلى فصل الأعضاء والمنشورات الحالية عنها دون حذفهم.'
+          role_notice: يُسمح للمسؤولين العامين فقط بحذف المؤسسات.
+          credits_notice: لا يمكنك حذف مؤسسة لديها رصيد مرتبط.
+          submit: حذف المؤسسة الآن
+        options:
+          delete: حذف المؤسسة
+          icon: الخيارات
+        verified:
+          heading: التوثيق
+          label: مؤسسة موثَّقة
+          description: وثّق هذه المؤسسة أو ألغِ توثيقها يدويًا. تعرض المؤسسات الموثَّقة شارة توثيق في ملفها الشخصي.
+          verify: توثيق المؤسسة
+          revoke: سحب التوثيق
+          verified_notice: هذه المؤسسة موثَّقة (منذ %{date}).
+          verification_url: رابط التوثيق
+        fully_trusted:
+          label: مؤسسة موثوقة بالكامل
+          description: عند التفعيل، يمكن لهذه المؤسسة إضافة الأعضاء مباشرة دون الحاجة إلى تأكيد. وسيتلقى الأعضاء رسالة بريد إلكتروني للإشعار بدلًا من دعوة.
+          enable: تفعيل الموثوقية الكاملة
+          disable: تعطيل الموثوقية الكاملة
+          enabled_notice: هذه المؤسسة موثوقة بالكامل. يمكن إضافة الأعضاء مباشرة دون تأكيد.
+        org_features:
+          heading: ميزات المؤسسة
+          readme:
+            label: صفحة Readme
+            description: عند التفعيل، يمكن لهذه المؤسسة إنشاء صفحة Readme مخصصة وعرضها في ملفها الشخصي.
+            enable: تفعيل Readme
+            disable: تعطيل Readme
+            enabled_notice: ميزة صفحة Readme مفعّلة لهذه المؤسسة.
+          lead_forms:
+            label: نماذج العملاء المحتملين
+            description: عند التفعيل، يمكن لهذه المؤسسة إنشاء نماذج جمع العملاء المحتملين وإدارتها لتضمينها في منشوراتها.
+            enable: تفعيل نماذج العملاء المحتملين
+            disable: تعطيل نماذج العملاء المحتملين
+            enabled_notice: ميزة نماذج العملاء المحتملين مفعّلة لهذه المؤسسة.
+          dofollow_links:
+            label: روابط Dofollow
+            description: عند التفعيل، تمرّر الروابط في صفحة Readme لهذه المؤسسة سلطة SEO (dofollow). وعند التعطيل، تكون جميع الروابط الخارجية nofollow.
+            enable: تفعيل Dofollow
+            disable: تعطيل Dofollow
+            enabled_notice: روابط Dofollow مفعّلة لصفحة Readme الخاصة بهذه المؤسسة.
+          related_articles:
+            label: واجهة API للمنشورات ذات الصلة
+            description: عند التفعيل، يمكن لأعضاء هذه المؤسسة استدعاء واجهة API للمنشورات ذات الصلة للعثور على كتابات المجتمع العامة حول تقنيتهم.
+            enable: تفعيل المنشورات ذات الصلة
+            disable: تعطيل المنشورات ذات الصلة
+            enabled_notice: واجهة API للمنشورات ذات الصلة مفعّلة لهذه المؤسسة.
+          article_analytics:
+            label: واجهة API لتحليلات المنشورات
+            description: عند التفعيل، يمكن لأعضاء هذه المؤسسة تصدير أداء منشوراتهم عبر واجهة API للتحليلات.
+            enable: تفعيل تحليلات المنشورات
+            disable: تعطيل تحليلات المنشورات
+            enabled_notice: واجهة API لتحليلات المنشورات مفعّلة لهذه المؤسسة.
+        bulk_add_users:
+          heading: إضافة أعضاء بالجملة
+          description: أضف عدة مستخدمين إلى هذه المؤسسة دفعة واحدة. أدخل قائمة بأسماء المستخدمين مفصولة بفواصل (مع @ أو بدونه، ومع المسافات أو بدونها). سيتم تخطي الأعضاء الحاليين.
+          usernames_label: أسماء المستخدمين
+          usernames_placeholder: username1, @username2, username3
+          role_label: الدور
+          roles:
+            member: عضو
+            admin: مسؤول
+          submit: إضافة الأعضاء بالجملة
+      favorites:
+        leaderboard:
+          heading: لوحة صدارة التأثير
+          description: ترتيب المستخدمين حسب التفاعل اللاحق مع محتواهم الحاصل على جواهر.
+          empty: لا يوجد محتوى حاصل على جواهر بعد.
+          rank: الترتيب
+          leader: المنسّق
+          favorites: الجواهر
+          articles: المنشورات
+          comments: التعليقات
+          impact: التأثير
+      org_features:
+        heading: ميزات المؤسسة
+        description: إدارة مفاتيح ميزات المؤسسات على مستوى عام أو لكل مؤسسة.
+        enable_global: تفعيل لجميع المؤسسات
+        disable_global: تعطيل الوصول الشامل
+        globally_enabled_notice: هذه الميزة مفعّلة لجميع المؤسسات.
+        individually_enabled:
+          zero: 'لا توجد مؤسسات مفعّلة لها الميزة بشكل فردي:'
+          one: 'مفعّلة بشكل فردي لـ %{count} مؤسسة:'
+          two: 'مفعّلة بشكل فردي لمؤسستين (%{count}):'
+          few: 'مفعّلة بشكل فردي لـ %{count} مؤسسات:'
+          many: 'مفعّلة بشكل فردي لـ %{count} مؤسسةً:'
+          other: 'مفعّلة بشكل فردي لـ %{count} مؤسسة:'
+        no_orgs_enabled: لا توجد مؤسسات مفعّلة لها هذه الميزة بشكل فردي. استخدم صفحة الإدارة الخاصة بكل مؤسسة لتفعيلها.
+        table:
+          name: المؤسسة
+          slug: المعرّف النصي (Slug)
+          actions: الإجراءات
+          manage: إدارة
+        cta_config:
+          heading: إعدادات دعوة الترقية
+          description: اضبط الدعوة إلى اتخاذ إجراء (CTA) التي تظهر للمؤسسات التي لا تملك صلاحية الوصول إلى ميزة. تظهر بدلًا من الميزة المقيَّدة.
+          text_label: نص CTA
+          url_label: رابط CTA
+          save: حفظ إعدادات CTA
+      concepts:
+        show:
+          back_to_concepts: رجوع إلى المفاهيم الدلالية
+          edit_concept: تعديل المفهوم
+          delete_concept: حذف المفهوم
+          delete_confirm: هل تريد حذف هذا المفهوم؟
+          details_title: تفاصيل المفهوم
+          parent: المفهوم الأصل
+          total_records: إجمالي السجلات المرتبطة
+          description: الوصف
+          created_at: تاريخ الإنشاء
+          metrics_title: مقاييس النشاط اليومي (آخر 30 يومًا)
+          recent_records_title: أحدث السجلات المرتبطة
+          type: النوع
+          record: السجل
+          distance: المسافة
+          mapped_at: تاريخ الربط
+          no_records: لم تُربط أي سجلات بهذا المفهوم بعد.
+          max_lookback_days: أقدم تغطية للبحث الرجعي (بالأيام)
+          max_lookback_days_none: لا يوجد
+          lookback_title: تشغيل البحث الرجعي
+          lookback_desc: يفحص المنشورات والتعليقات السابقة. وإذا كانت هناك عمليات بحث رجعي سابقة، فإنه يفحص الفترة الجديدة فقط (مثل من 40 إلى 70 يومًا مضت) مع تداخل بسيط في المناطق الزمنية.
+          lookback_days: عدد الأيام للبحث الرجعي
+          lookback_button: تشغيل البحث الرجعي
+          similarity_threshold: حد التشابه
+        form:
+          score: درجة المفهوم
+          score_placeholder: 'مثال: 1.0 (اختياري)'
+          score_help: تعديل يدوي للدرجة أو الوزن يُستخدم في الترتيب.
+          similarity_threshold: حد التشابه
+          similarity_threshold_placeholder: 'مثال: 0.25 (اختياري)'
+          similarity_threshold_help: اختياري. عدد عشري بين 0.0 و1.0. إذا تُرك فارغًا، تُستخدم القيمة الافتراضية للنظام (0.28).
+        index:
+          threshold: الحد
+          default: افتراضي
+      events:
+        fork: تفريع
+        fork_event: تفريع الفعالية
+        status:
+          published: منشورة
+          draft: مسودة
+        index:
+          subtitle: إدارة المؤتمرات والبث المباشر والتحديات والفعاليات الفرعية المتداخلة.
+          total_events: إجمالي الفعاليات
+          matching_events: الفعاليات المطابقة
+          top_level_events: الفعاليات الرئيسية
+          hierarchy_links: روابط الأصل والفرع
+          search_placeholder: بحث بالعنوان أو المعرّف النصي...
+          search_label: البحث عن الفعاليات بالعنوان أو المعرّف النصي
+          filter_by_type: تصفية الفعاليات حسب النوع
+          filter_by_status: تصفية الفعاليات حسب الحالة
+          all_types: جميع الأنواع
+          all_statuses: جميع الحالات
+          filter: تصفية
+          reset: إعادة التعيين
+          collapse_all: طي الكل
+          expand_all: توسيع الكل
+          hierarchy_view: هرمي
+          flat_view: مسطّح
+          no_matching_events: لا توجد فعاليات تطابق المرشّحات الحالية.
+          toggle_sub_events: إظهار الفعاليات الفرعية لـ %{title} أو إخفاؤها
+          sub_event_live: فعالية فرعية مباشرة
+          sub_events_count:
+            zero: لا توجد فعاليات فرعية
+            one: فعالية فرعية واحدة
+            two: فعاليتان فرعيتان
+            few: '%{count} فعاليات فرعية'
+            many: '%{count} فعاليةً فرعيةً'
+            other: '%{count} فعالية فرعية'
+          nested_collapsed:
+            zero: لا توجد فعاليات متداخلة
+            one: +1 متداخلة (عرض الفعالية)
+            two: +%{count} متداخلة (عرض الفعالية)
+            few: +%{count} متداخلة (عرض الفعالية)
+            many: +%{count} متداخلة (عرض الفعالية)
+            other: +%{count} متداخلة (عرض الفعالية)
+          featured: مميزة
+          priority_elevated: أولوية مرفوعة
+          shared_parents:
+            zero: غير مشتركة
+            one: ضمن فعالية أصل واحدة
+            two: مشتركة في فعاليتي أصل
+            few: مشتركة في %{count} فعاليات أصل
+            many: مشتركة في %{count} فعالية أصل
+            other: مشتركة في %{count} فعالية أصل
+          sub_event_badge: فعالية فرعية
+          pages_count:
+            zero: لا توجد صفحات
+            one: صفحة واحدة
+            two: صفحتان
+            few: '%{count} صفحات'
+            many: '%{count} صفحةً'
+            other: '%{count} صفحة'
+          add_sub_event: + فعالية فرعية
+          manage: إدارة
+          more_actions: المزيد من الإجراءات
+        form:
+          back_to_events: جميع الفعاليات
+          back_to_event: رجوع إلى الفعالية
+          public_url_label: الرابط العام
+          host_organization: معرّف المؤسسة المستضيفة
+          host_organization_description: معرّف مؤسسة اختيارية تستضيف هذه الفعالية (يرتبط بالرابط /<org_slug> في صفحة الفعالية).
+          host_organization_placeholder: 'معرّف المؤسسة (مثال: 42)'
+          current_organization: 'المرتبطة حاليًا: %{name} (/%{slug})'
+          allow_articles: السماح بالمنشورات
+          allow_articles_description: السماح بوسم المنشورات بهذه الفعالية مباشرة وعرضها في صفحة الفعالية بعد بدئها.
+          priority_elevation: رفع الأولوية
+          priority_elevation_description: يضمن لهذه الفعالية مكانًا في الشريط الجانبي المرفوع بالصفحة الرئيسية، الذي يسرد الفعاليات زمنيًا (الأقرب أولًا). ويفعّل خيار «مرفوعة» تلقائيًا.
+          time_zone: المنطقة الزمنية للعرض
+          time_zone_description: 'منطقة IANA اختيارية (مثال: ''America/New_York'' أو ''UTC'').'
+          registration_url: رابط التسجيل الخارجي
+          registration_url_description: رابط اختياري للتسجيل في المؤتمر أو اللقاء.
+          website_url: رابط موقع الفعالية
+          website_url_description: رابط اختياري لموقع خارجي.
+          banner_image: صورة لافتة الصفحة العريضة
+          banner_image_description: صورة رأس فائقة العرض لصفحات المؤتمرات والفعاليات (1600×320، نسبة 5:1). تختلف عن بطاقة المشاركة الاجتماعية.
+          banner_image_preview_alt: معاينة لافتة الصفحة العريضة
+          banner_image_empty: لم تُرفع لافتة عريضة — ستستخدم صفحة الفعالية رأسًا سادة بلون واحد
+          remove_banner_image: إزالة صورة اللافتة الحالية
+          banner_image_url_fallback: رابط صورة اللافتة الخارجية (بديل اختياري)
+          external_banner_configured: 'تم ضبط رابط اللافتة الخارجية:'
+          social_image: صورة المشاركة والبطاقة
+          social_image_description: بطاقة المشاركة الاجتماعية القياسية OpenGraph (og:image) والصورة المصغرة لدليل /events (1200×630، نسبة 1.91:1).
+          social_image_preview_alt: معاينة صورة المشاركة والبطاقة
+          social_image_empty: لم تُرفع صورة مشاركة بعد
+          remove_social_image: إزالة صورة المشاركة الحالية
+          brand_accent_color: لون العلامة التجارية المميز
+          brand_accent_color_description: لون سداسي عشري من 6 خانات يُستخدم لخط العلامة التجارية العلوي ونقطة التنقل وتنسيق البطاقة البديل.
+          brand_color_picker_aria: منتقي لون العلامة التجارية
+          brand_color_preset_aria: تعيين لون العلامة التجارية إلى %{color}
+          parent_events: الفعاليات الأصل (اختياري)
+          parent_events_description: عيّن هذه الفعالية كفعالية فرعية لفعالية أصل واحدة أو أكثر (مثل جلسة بث مباشر تابعة لمؤتمر).
+          search_parent_events: تصفية الفعاليات الأصل المتاحة...
+          no_parent_events_available: لا توجد فعاليات أصل مؤهلة متاحة بعد.
+          selected_parents_count: المحدد (%{count})
+          selected_parents_label: المحدد
+          top_level_hint: لا شيء — فعالية رئيسية مستقلة
+          advanced_delegation: 'متقدم: تفويض الصفحات'
+          cancel: إلغاء
+          sections:
+            basics: الأساسيات والهوية
+            basics_subtitle: العنوان ونوع الفعالية والمعرّفات النصية للروابط والمؤسسة المستضيفة ووسوم الاكتشاف.
+            schedule: الجدول والموقع
+            schedule_subtitle: توقيت الفعالية بتوقيت UTC، والمنطقة الزمنية للعرض، والمكان، والروابط الخارجية.
+            branding: الهوية البصرية والوسائط
+            branding_subtitle: اضبط لافتات الصفحة العريضة (5:1) وبطاقات المشاركة الاجتماعية (1200×630) كلًّا على حدة، إضافة إلى لون علامتك التجارية المميز.
+            content: محتوى الصفحة وسياق الوكيل
+            content_subtitle: نص Markdown العام وسياق نصي كامل اختياري لتكاملات API والوكلاء.
+            publishing: البث المباشر وبث الموقع والنشر
+            publishing_subtitle: رابط مشغّل البث، وسلوك بث اللوحات الإعلانية على مستوى الموقع، وظهور النشر.
+        show:
+          back_to_events: جميع الفعاليات
+          manage_button: إدارة لوحة التحكم
+          media_heading: الهوية البصرية والوسائط
+          edit_media: تعديل الوسائط
+          banner_image: لافتة الصفحة العريضة
+          social_image: صورة المشاركة والبطاقة
+          not_configured: غير مضبوط
+          using_site_default_social: غير مضبوط (سيتم الرجوع إلى صورة المشاركة الافتراضية للموقع)
+          jump_overview: نظرة عامة
+          jump_hierarchy: الهرمية
+          jump_pages: الصفحات
+          jump_billboards: اللوحات الإعلانية
+          jump_signups: التسجيلات
+          allow_articles: السماح بالمنشورات
+          sidebar_elevation: رفع الشريط الجانبي
+          priority_elevated: أولوية مرفوعة
+          elevated: مرفوعة
+          enabled: مفعّل
+          disabled: معطّل
+          tagged_articles_count:
+            zero: لا توجد منشورات موسومة
+            one: منشور موسوم واحد
+            two: منشوران موسومان
+            few: '%{count} منشورات موسومة'
+            many: '%{count} منشورًا موسومًا'
+            other: '%{count} منشور موسوم'
+          signups_title: تسجيلات الفعالية
+          no_signups: لا توجد تسجيلات لهذه الفعالية بعد.
+          headers:
+            user: المستخدم
+            signed_up_at: تاريخ التسجيل
+            notifications: الإشعارات المرسلة
+          notifications:
+            day_before: قبل يوم
+            hour_before: قبل ساعة
+            none: لا يوجد
+      event_memberships:
+        heading: التسلسل الهرمي للفعالية (الأصل والفعاليات الفرعية)
+        subtitle: أرفق فعاليات فرعية مثل البث المباشر أو ورش العمل أو التحديات. تُروَّج الفعاليات الفرعية المباشرة تلقائيًا في الواجهة الرئيسية.
+        create_sub_event: + إنشاء فعالية فرعية جديدة
+        belongs_to_heading: تتبع لـ (الفعاليات الأصل)
+        view_parent: عرض الأصل
+        sub_events_heading: الفعاليات الفرعية المجدولة
+        detach: فصل
+        detach_confirm: هل تريد فصل هذه الفعالية الفرعية عن الفعالية الأصل؟ ستبقى الفعاليتان كما هما.
+        headers:
+          order: الترتيب
+          sub_event: الفعالية الفرعية
+          schedule: الجدول
+          membership_settings: المسار / الدور والتمييز
+          actions: الإجراءات
+        move_up: نقل إلى الأعلى
+        move_down: نقل إلى الأسفل
+        role_placeholder: 'مثال: الكلمة الرئيسية، المسار أ'
+        save: حفظ
+        no_sub_events: لا توجد فعاليات فرعية مرفقة بعد. أرفق فعالية موجودة أدناه أو أنشئ فعالية فرعية جديدة.
+        attach_existing: إرفاق فعالية موجودة كفعالية فرعية
+        filter_candidates_placeholder: تصفية الفعاليات المراد إرفاقها...
+        select_event: الفعالية
+        choose_event_prompt: اختر فعالية...
+        role_label: المسار / الدور (اختياري)
+        attach_button: إرفاق فعالية فرعية
+        child_not_found: تعذّر العثور على الفعالية الفرعية المحددة.
+        created: تم إرفاق «%{title}» كفعالية فرعية.
+        updated: تم تحديث عضوية الفعالية الفرعية.
+        destroyed: تم فصل «%{title}» عن الفعالية الأصل.
+        reordered: تم تحديث ترتيب الفعاليات الفرعية.
+      event_pages:
+        heading: صفحات الفعالية
+        manage_pages: إدارة الصفحات
+        pages_button: الصفحات
+        back_to_event: رجوع إلى الفعالية
+        new_page: إنشاء صفحة جديدة
+        new_showcase: إنشاء صفحة عرض / README
+        your_pages: صفحاتك
+        order_help: استخدم الأسهم لتحديد ترتيب علامات تبويب الفعالية المخصصة. وإذا وُجدت صفحة عرض / README فتبقى مثبّتة في البداية.
+        showcase: صفحة العرض
+        showcase_slug_help: تستخدم صفحة العرض / README المعرّف النصي readme وتُعرض كواجهة الهبوط الافتراضية لهذه الفعالية، بينما يظل عرض الفعالية القياسي متاحًا كعلامة تبويب.
+        show_in_navigation: إظهار في علامات تبويب تنقل الفعالية
+        navigation_hint: تظل الصفحات المخفية متاحة عبر رابطها المباشر.
+        no_pages: لم تُنشأ صفحات لهذه الفعالية بعد.
+        embed_section_description: أنشئ أدوات HTML معزولة (sandboxed) وتضمينات تفاعلية مرتبطة بهذه الفعالية. يمكن تضمينها في أي صفحة فعالية أو منشور باستخدام وسم التضمين في Liquid.
+        markdown_placeholder: 'استخدم Markdown ووسوم Liquid لكتابة صفحة الفعالية.
+
+
+          مثال:
+
+          ## الجدول
+
+
+          - 10:00 ص — الكلمة الافتتاحية
+
+
+          {% embed https://example.com/events/my-event/2026/embed/schedule %}'
+        created: تم إنشاء صفحة الفعالية.
+        updated: تم تحديث صفحة الفعالية.
+        deleted: تم حذف صفحة الفعالية.
+        reordered: تم تحديث ترتيب صفحات الفعالية.
+      billboard_placement_area_configs:
+        index:
+          subtitle: اضبط معدلات التسليم والتخزين المؤقت ومستوى الظهور وأوزان استراتيجية الاختيار لكل موضع عرض.
+          visibility: مستوى الظهور
+          hidden_by_default: مخفية افتراضيًا
+          visible: ظاهرة
+          caching: التخزين المؤقت
+          fully_cached: مخزّنة مؤقتًا بالكامل
+          standard_caching: قياسي
+        edit:
+          hidden_by_default: مخفية افتراضيًا
+          hidden_by_default_desc_html: لا تزال اللوحات الإعلانية تُسلَّم إلى موضع العرض هذا لكنها تُعرض مخفية ولا تسجّل أي مرات ظهور حتى يكشفها منطق الواجهة الأمامية باستخدام %{reveal_call}. وتحمل اللوحات المعروضة %{placement_attribute}.
+          fully_cached: مخزّنة مؤقتًا بالكامل
+          fully_cached_desc: تقديم استجابة مخزّنة مؤقتًا واحدة لكل موقع زائر لموضع العرض هذا، تُشارَك بين جميع المنشورات والصفحات وبين الزوار المسجّلين دخولهم أيضًا، وذلك وفق مدة انتهاء التخزين المؤقت أعلاه. تُعرض هنا فقط اللوحات الإعلانية التي لا تستهدف وسومًا أو منشورات أو صفحات أو شرائح جمهور أو أدوارًا أو حالات إكمال استبيان أو أنواع متصفحات. تحتفظ المنشورات التي يلغي مؤلفوها الاشتراك في عرض الرعاة القريبين بالسلوك القياسي. يؤثر ذلك فقط في اللوحات الإعلانية المحمّلة بشكل منفصل عن الصفحة، لا تلك المعروضة داخلها (مثل الشريط الجانبي للصفحة الرئيسية).

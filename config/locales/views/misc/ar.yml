@@ -1,0 +1,145 @@
+---
+ar:
+  views:
+    auth:
+      welcome_to_subforem: مرحبًا بك في %{community_name} — جزء من شبكة Forem!
+      create:
+        text: إنشاء حساب
+        aria_label: إنشاء حساب جديد
+      login:
+        text: تسجيل الدخول
+        aria_label: تسجيل الدخول
+    badges:
+      meta:
+        title: الشارات
+      all:
+        zero: لا توجد شارات
+        one: عرض شارة واحدة
+        two: عرض الشارتين
+        few: عرض جميع الشارات (%{count})
+        many: عرض جميع الشارات (%{count})
+        other: عرض جميع الشارات (%{count})
+      heading: الشارات
+      desc: احصل على شارات لتميّزك! انقر على شارة لمعرفة كيف يمكنك الحصول عليها.
+      icon_close: إغلاق
+      gotit: فهمت
+      indicator: 'عدد مرات حصول %{user} على هذه الشارة: %{number}.'
+    campaign:
+      subtitle: القصص (%{count})
+      view: عرض جميع المنشورات
+    deep_links:
+      subtitle: جارٍ فتح تطبيق الجوال...
+      alert:
+        subtitle: عذرًا! هل تعذّر عليك فتح تطبيق الجوال؟
+        desc_html: تأكد من تثبيته وحاول مرة أخرى. إذا استمرت المشكلة، فتواصل مع %{email}
+        back: العودة
+        again: إعادة المحاولة
+        install: تثبيت التطبيق
+    email_subscriptions:
+      unsubscribe:
+        heading: تم إلغاء اشتراكك في %{type}. 😔
+        description_html: لن تتلقى رسائل بريد إلكتروني كهذه بعد الآن. إذا أردت إعادة الاشتراك أو إدارة تفضيلات البريد الإلكتروني بالكامل، يرجى %{link}.
+        link: النقر هنا
+      invalid:
+        heading: الرمز منتهي الصلاحية أو غير صالح
+        description_html: يرجى %{signin} لإدارة تفضيلات البريد الإلكتروني.
+        signin: تسجيل الدخول
+    hamburger:
+      icon: قائمة التنقل
+      icon_close: إغلاق
+      icon_left: القائمة اليسرى
+      icon_right: القائمة اليمنى
+    logo:
+      color_1:
+        label: لون العلامة التجارية 1
+        description: يُستخدم للخلفيات والحدود وغيرها.
+      color_2:
+        label: لون العلامة التجارية 2
+        description_html: يُستخدم للنصوص (يوضع عادةً فوق <em>لون العلامة التجارية 1</em>).
+      preview:
+        icon: شعار التطبيق
+        text: 'معاينة:'
+    mailers:
+      contact_mailto_html: تواصل معنا عبر <a href="mailto:%{contact_email}">%{contact_email}</a> إذا كان هناك أي شيء آخر يمكننا المساعدة فيه.
+    onboardings:
+      meta:
+        title: مرحبًا بك في %{community}
+      heading: أصبحت الآن جزءًا من المجتمع!
+      subtitle: أمور مقترحة يمكنك القيام بها
+      close: إغلاق رسالة الترحيب
+      settings_html: <span class="emoji">💅🏼</span>خصّص ملفك الشخصي
+      welcome_html: <span class="emoji">😊</span>انضم إلى موضوع الترحيب
+      write_html: <span class="emoji">✍🏾</span>اكتب أول منشور لك على %{community}
+      join_subscription_html: <span class="emoji">🚀</span>انضم إلى DEV++
+    pins:
+      article: مثبّت
+      pinned: 📌 تم التثبيت! (تُعرض المنشورات المثبتة بترتيب زمني، بحد أقصى 5)
+      removed: 🗑 تمت إزالة التثبيت
+      error: يمكنك تثبيت خمسة منشورات فقط
+    profile:
+      color:
+        label: لون العلامة التجارية
+        description: يُستخدم للخلفيات والحدود وغيرها.
+    reading_list:
+      meta:
+        title: قائمة القراءة
+        description: منشوراتي المحفوظة.
+        og:
+          title: قائمة القراءة - %{community}
+    series:
+      meta:
+        description: عرض %{title} على %{site}
+      heading: سلاسل %{user}
+      empty: ليس لدى هذا المستخدم أي سلاسل
+      list:
+        heading: منشورات سلسلة %{series}
+        back: الرجوع إلى سلاسل %{user}
+        empty: لا تحتوي هذه السلسلة على أي منشورات
+    stats:
+      meta:
+        title: إحصائيات منشورك
+      heading_html: إحصائيات «%{article}»
+      period:
+        aria_label: فترة التحليلات
+        week: أسبوع
+        month: شهر
+        infinity: الكل
+      readers: القرّاء
+      readers_description: مرات عرض الصفحة من جميع الزوار (عمليات العرض المجهولة تقديرية). يُتتبَّع وقت القراءة للقرّاء المسجّلين الدخول فقط.
+      followers: متابعون جدد
+      reactions: التفاعلات
+      comments: التعليقات
+      traffic:
+        text: مصادر الزيارات
+        source: المصدر
+        views: المشاهدات
+      reactions_history: سجل التفاعلات
+      by: بواسطة
+      gem: جوهرة
+      top_contributors:
+        heading: أكثر المتفاعلين نشاطًا
+      status:
+        unpublished: غير منشور
+      unpublished_description: هذا المنشور غير منشور حاليًا. يُعرض النشاط السابق من فترة نشره.
+      never_published:
+        draft_heading: لم يُنشر هذا المنشور قط
+        scheduled_heading: لم يُنشر هذا المنشور بعد
+        description: ستظهر التحليلات هنا بمجرد نشر هذا المنشور.
+    sticky:
+      joined: تاريخ الانضمام
+      default_cta: معرفة المزيد
+      email: البريد الإلكتروني
+      hot: رائج
+      location: الموقع
+      more_from_html: المزيد من %{actor}
+      no_summary: المنشورات في هذا الوسم
+      trending_html: الرائج على %{app}
+    videos:
+      meta:
+        title: الفيديوهات
+        og:
+          description: جميع الفيديوهات على %{community}
+      heading: '%{community} بالفيديو'
+      beta_html: <strong>الفيديو في مرحلة تجريبية:</strong> %{contact}
+      upload: 🎥 رفع ملف فيديو 🙌
+      max_file_size: 'الحد الأقصى لحجم الملف: %{size}.'

@@ -1,0 +1,98 @@
+---
+ar:
+  views:
+    admin:
+      billboard_campaigns:
+        title: حملات اللوحات الإعلانية
+        subtitle: جمّع اللوحات الإعلانية ضمن تواريخ انتهاء وحدود مرات ظهور ونقرات مشتركة، مع ضبط تلقائي للوتيرة اليومية.
+        new: حملة جديدة
+        edit: 'تعديل الحملة: %{name}'
+        back_to_billboards: رجوع إلى اللوحات الإعلانية
+        empty: لم يتم العثور على حملات للوحات الإعلانية.
+        empty_description: أنشئ حملة لإدارة الحدود المشتركة وتواريخ الانتهاء والوتيرة عبر عدة لوحات إعلانية.
+        id: معرّف الحملة
+        campaign: الحملة
+        name: اسم الحملة
+        organization_id: معرّف المؤسسة (اختياري)
+        organization_id_placeholder: 'مثال: 1234'
+        expires_at: تاريخ انتهاء الحملة
+        max_impressions_count: حد مرات الظهور
+        max_clicks_count: حد النقرات
+        ideal_daily_impressions: هدف مرات الظهور اليومي
+        campaign_limits: تنطبق الحدود على جميع اللوحات الإعلانية في الحملة مجتمعةً. استخدم 0 لعدم وضع حد أو لإيقاف الهدف اليومي. يؤدي حفظ تاريخ انتهاء منقضٍ بالفعل أو حدٍّ تم بلوغه إلى إيقاف اللوحات الإعلانية للحملة فورًا؛ ويتم تطبيق الحدود وتواريخ الانتهاء الجارية كل 5 دقائق في الخلفية.
+        billboard_limits: تنطبق هذه الحدود على هذه اللوحة الإعلانية فقط. استخدم 0 لعدم وضع حد.
+        delivery_controls: إعدادات التسليم
+        membership_help_html: اتركه فارغًا لعدم الانتماء إلى حملة. أدر الحملات ضمن %{campaigns}.
+        save: حفظ الحملة
+        saved: تم حفظ الحملة.
+        status:
+          active: نشطة
+          throttled: مُقيَّدة
+          idle: خاملة
+          expired: منتهية
+          capped: بلغت الحد
+        kpis:
+          aria_label: مقاييس نظرة عامة على الحملات
+          active: الحملات النشطة
+          live_billboards: 'لوحات إعلانية قيد العرض: %{count}'
+          paced: الحملات ذات الوتيرة اليومية
+          throttled_count: 'مُقيَّدة: %{count}'
+          none_throttled: لا توجد حملة مُقيَّدة حاليًا
+          ended: منتهية / بلغت الحد
+          total_delivery: مرات ظهور الحملات
+        filters:
+          aria_label: تصفية الحملات
+          search_placeholder: 'بحث باسم الحملة أو #ID...'
+          paced: ذات وتيرة يومية
+        sort:
+          daily_target: الأعلى هدفًا يوميًا
+          name: الاسم (أ–ي)
+        table:
+          campaign: الحملة
+          status_schedule: الحالة والجدول
+          cap_progress: التقدم نحو الحد
+          pacing: الوتيرة اليومية
+          performance: الأداء
+          live_of_total: '%{live} / %{total} قيد العرض'
+          day: يوم
+          pass_through: معدل التمرير %{pct}%
+          full_rate: معدل التمرير 100%
+          pacing_off: الوتيرة متوقفة
+        actions:
+          dashboard: لوحة التحكم
+          edit_campaign: تعديل الحملة
+          add_billboard: + إضافة لوحة إعلانية
+        show:
+          back_to_campaigns: رجوع إلى الحملات
+          created_at: 'تاريخ الإنشاء: %{date}'
+          filter_in_billboards: تصفية في اللوحات الإعلانية
+          kpis_aria: مقاييس الحملة
+          past_24h_pacing: تسليم آخر 24 ساعة
+          past_24h_unavailable: غير متاح مؤقتًا
+          target_daily: الهدف %{target}/يوم
+          creatives: المواد الإعلانية قيد العرض
+          weight_range: الوزن %{min}–%{max}
+          progress_heading: حدود التسليم والجدول
+          progress_subtitle: حدود مشتركة مجمّعة عبر جميع اللوحات الإعلانية في هذه الحملة.
+          pacing_heading: الوتيرة اليومية المثالية
+          pacing_subtitle: معايرة تلقائية كل 10 دقائق للأوزان والأولوية وبوابة التمرير.
+          past_24h_vs_target: آخر 24 ساعة مقابل الهدف اليومي
+          pacing_24h_timeout: انتهت مهلة احتساب مرات الظهور في آخر 24 ساعة على نسخة القراءة المتماثلة؛ وتظل بوابة التمرير الحالية أدناه فعّالة.
+          throttle_gate: معدل تمرير التسليم
+          throttle_help: القيمة الأقل من 100% تعني أن بوابة القبول تُقيّد التسليم الزائد.
+          pacing_disabled_help: الوتيرة اليومية متوقفة (قيمة مرات الظهور اليومية المثالية تساوي 0). حدّد هدفًا أكبر من صفر لتفعيل المعايرة التلقائية كل 10 دقائق.
+          configure_pacing: ضبط الوتيرة
+          daily_chart_heading: التسليم اليومي (آخر 14 يومًا، UTC)
+          daily_chart_summary: 'مرات الظهور: %{impressions} · النقرات: %{clicks} · التحويلات: %{conversions}'
+          daily_chart_tooltip: '%{date}: الظهور %{impressions}، النقرات %{clicks} (%{ctr})'
+          daily_chart_timeout: انتهت مهلة تحليل الأحداث اليومية على نسخة القراءة المتماثلة. تظل الإجماليات الكلية للحملة أعلاه محدّثة.
+          daily_chart_empty: لم تُسجَّل أي أحداث للوحات الإعلانية خلال آخر 14 يومًا.
+          target_short: الهدف %{target}
+          placements_heading: توزيع مواضع العرض
+          placements_subtitle: حصة مرات الظهور ونسبة النقر إلى الظهور (CTR) حسب موضع العرض.
+          members_heading: اللوحات الإعلانية للحملة (%{count})
+          members_subtitle: تُعرض المواد الإعلانية قيد العرض أولًا، مرتبة حسب مرات الظهور.
+          no_billboards: لم تُسند أي لوحات إعلانية إلى هذه الحملة بعد.
+          no_billboards_help: أضف لوحة إعلانية لبدء التسليم ضمن الحدود المشتركة لهذه الحملة.
+          weight_share: الوزن والحصة
+          share_abbr: الحصة

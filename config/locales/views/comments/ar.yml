@@ -1,0 +1,184 @@
+---
+ar:
+  views:
+    comments:
+      meta:
+        title_root: مناقشة حول %{title}
+        description: منشور من المجتمع
+        og:
+          title: مناقشة حول %{title}
+          title_rel: '%{root} — %{site}'
+          title_root: '[مناقشة] %{title} — %{site}'
+          description: تعليق في %{site}
+      parent:
+        subtitle_html: '%{start}مناقشة حول: %{end}%{title}'
+        metadata_html: '%{name}%{on}'
+        date: ' في %{date}'
+        full: المناقشة كاملة
+        read: قراءة المنشور كاملًا
+        view: عرض المنشور
+        view_full:
+          zero: عرض المناقشة كاملة (لا توجد تعليقات)
+          one: عرض المناقشة كاملة (%{count} تعليق)
+          two: عرض المناقشة كاملة (تعليقان)
+          few: عرض المناقشة كاملة (%{count} تعليقات)
+          many: عرض المناقشة كاملة (%{count} تعليقًا)
+          other: عرض المناقشة كاملة (%{count} تعليق)
+        reply_html: '%{start}الردود على:%{end} %{title}'
+      delete:
+        heading: هل تريد حذف هذا التعليق؟
+        desc_html: لا يمكن التراجع عن هذا الإجراء، فربما تريد %{action} بدلًا من ذلك؟
+        action: تعديله
+        submit: حذف
+        edit: تعديل
+        cancel: إلغاء
+        comment_deleted: تم حذف التعليق
+      collapse: طي
+      edit: تعديل التعليق
+      edited:
+        text_html: '&bull; عُدِّل في %{date}'
+        short_html: '&bull; معدَّل'
+      expand: توسيع
+      visible_signed_in:
+        text_html: قد تكون بعض التعليقات مرئية للزوار المسجّلين الدخول فقط. %{sign_in} لعرض جميع التعليقات.
+        sign_in: سجّل الدخول
+      limited_unauthenticated:
+        text_html: يتم عرض جزء من إجمالي التعليقات. يرجى %{sign_in} لعرض جميع التعليقات على هذا المنشور.
+        sign_in: تسجيل الدخول
+      hidden:
+        text_html: أخفى كاتب المنشور بعض التعليقات - %{info}
+        info: اعرف المزيد
+        comment_hidden: تعليق أخفاه كاتب المنشور
+      hider:
+        description_html: هل تريد إخفاء هذا التعليق؟ سيُخفى في منشورك، لكنه سيظل مرئيًا عبر %{permalink} الخاص بالتعليق.
+        hide_child: إخفاء التعليقات الفرعية أيضًا
+        note_html: لاتخاذ مزيد من الإجراءات، يمكنك التفكير في حظر هذا الشخص و/أو %{reporting}
+        permalink: الرابط الدائم
+        reporting: الإبلاغ عن إساءة
+        submit: تأكيد
+      locked: تم قفل المناقشة. لا يمكن إضافة تعليقات جديدة.
+      orphan:
+        deleted: '[تعليق من منشور محذوف]'
+      re:
+        text_html: '%{re}%{title}'
+        re: 'رد على: '
+      settings:
+        meta:
+          title: إعدادات التعليق
+        heading: إعدادات التعليق
+        state:
+          show:
+            subtitle: إشعارات السلسلة مفعّلة
+            desc: ستتلقى جميع الإشعارات الخاصة بهذا التعليق وبأي من تعليقاتك في هذه السلسلة.
+          mute:
+            subtitle: إشعارات السلسلة مكتومة
+            desc: جميع الإشعارات الخاصة بهذا التعليق وبأي من تعليقاتك في السلسلة مكتومة حاليًا.
+        subscribe:
+          subtitle: الاشتراك
+          desc: ما زلت مشتركًا في جميع التعليقات في السلسلة الأوسع، مما يعني أنك ستظل تتلقى إشعارات بالردود على هذا التعليق.
+          mute: كتم الإشعارات
+          unmute: إلغاء كتم الإشعارات
+      quality:
+        low: صنّف المجتمع هذا التعليق على أنه منخفض الجودة أو غير بنّاء.
+        superlow: درجة التعليق أقل من حد الإخفاء، ويظهر للمسؤولين فقط
+        conduct: عرض مدونة السلوك
+        hidden:
+          icon: معلومات
+          text:
+            visible_in_permalink: تعليق أخفاه كاتب المنشور - السلسلة مرئية في هذا الرابط الدائم فقط
+            accessible_via_permalink: تعليق أخفاه كاتب المنشور - لا يمكن الوصول إلى السلسلة إلا عبر الرابط الدائم
+      write:
+        errors:
+          zero: 'لا توجد أخطاء منعت حفظ هذا التعليق:'
+          one: 'منع خطأ واحد حفظ هذا التعليق:'
+          two: 'منع خطآن حفظ هذا التعليق:'
+          few: 'منعت %{count} أخطاء حفظ هذا التعليق:'
+          many: 'منعت %{count} خطأً حفظ هذا التعليق:'
+          other: 'منعت %{count} خطأ حفظ هذا التعليق:'
+        field:
+          aria_label: إضافة تعليق إلى المناقشة
+          placeholder: أضف إلى المناقشة
+          submit: رفع
+          templates: القوالب
+          upload: رفع صورة
+          use: استخدام قالب رد
+          guide:
+            title: دليل Markdown
+            icon: دليل المحرر
+        template:
+          article: يأتي هذا المنشور مع قالب تعليق
+          create:
+            subtitle: إنشاء قالب
+            desc: تتيح لك القوالب الإجابة بسرعة عن الأسئلة الشائعة أو حفظ مقتطفات لإعادة استخدامها.
+          moderator: مستخدم موثوق
+          personal: شخصي
+        submit: إرسال
+        preview: معاينة
+        continue_editing: متابعة التعديل
+        cancel: إلغاء
+        ai_disclosure_title: الإفصاح عن استخدام أدوات الذكاء الاصطناعي
+      ai_disclosure:
+        no_ai_description: كُتب دون مساعدة الذكاء الاصطناعي.
+        some_ai_description: أفصح كاتب التعليق عن استخدام أدوات الذكاء الاصطناعي للمساعدة في هذا التعليق.
+        fully_autonomous_description: أفصح كاتب التعليق عن أن هذا التعليق أنشأه الذكاء الاصطناعي بصورة مستقلة.
+      menu:
+        aria_label: إظهار قائمة الخيارات أو إخفاؤها
+        icon: قائمة الخيارات
+        copy:
+          aria_label: نسخ رابط تعليق %{user}
+          text: نسخ الرابط
+        settings:
+          aria_label: الانتقال إلى إعدادات تعليق %{user}
+        action:
+          aria_label: '%{action} تعليق %{user}'
+          hide: إخفاء
+          unhide: إظهار
+          hide_text: إخفاء
+          unhide_text: إظهار
+        moderate:
+          aria_label: الإشراف على تعليق %{user}
+        admin_profile:
+          aria_label: عرض الملف الشخصي لـ %{user} في لوحة المسؤول
+          text: عرض الملف الشخصي للمسؤول
+        report:
+          aria_label: الإبلاغ عن تعليق %{user} بوصفه مسيئًا أو مخالفًا لمدونة السلوك و/أو الشروط والأحكام
+      footer:
+        heart:
+          aria_label: إعجاب
+          title: إعجاب
+          icon: 'إعجاب بالتعليق: '
+          count_html: '%{num}%{likes}'
+          text: إعجاب
+        reply:
+          aria_label: رد على تعليق...
+          icon: زر التعليق
+          done: تم الرد
+          text: رد
+          placeholder: رد...
+        thread:
+          icon: سلسلة الردود
+          text: سلسلة الردود
+        view:
+          icon: زر العرض
+          text: عرض
+        subscribe:
+          icon: زر الاشتراك
+          text: الاشتراك في التعليقات
+      count:
+        zero: لا توجد تعليقات
+        one: '%{count} تعليق'
+        two: تعليقان
+        few: '%{count} تعليقات'
+        many: '%{count} تعليقًا'
+        other: '%{count} تعليق'
+      empty: جديد
+      add: إضافة تعليق
+      summary:
+        count_html:
+          zero: '%{count}%{start} تعليقات%{end}'
+          one: '%{count}%{start} تعليق%{end}'
+          two: '%{count}%{start} تعليقان%{end}'
+          few: '%{count}%{start} تعليقات%{end}'
+          many: '%{count}%{start} تعليقًا%{end}'
+          other: '%{count}%{start} تعليق%{end}'
+        title: التعليقات

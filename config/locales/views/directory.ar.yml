@@ -1,0 +1,40 @@
+---
+ar:
+  directory:
+    all_posts: جميع المنشورات
+    open_showcase: فتح Showcase
+    title: استكشف المؤسسات
+    results_heading: المؤسسات
+    elevated: مميزة
+    next_page: الصفحة التالية
+    more: مزيد من المؤسسات
+    settings: الإدراج في الدليل
+    intro: مقدمة الدليل
+    intro_help: ما الذي سيجده المطورون في صفحة مؤسستك؟
+    select_categories: الفئات (3 كحد أقصى)
+    category: الفئة
+    previous_categories: الفئات السابقة
+    next_categories: الفئات التالية
+    all_categories: جميع الفئات
+    all: الكل
+    showcase: "Showcase"
+    verified: موثّقة
+    search: بحث في المؤسسات...
+    empty: لا توجد مؤسسات مطابقة
+    reset: مسح عوامل التصفية
+    status: حالة المؤسسة
+    categories:
+      developer_tools: أدوات المطوّرين
+      publication: جهات النشر
+      ai_agents: الذكاء الاصطناعي والوكلاء
+      cloud_infrastructure: السحابة والبنية التحتية
+      data_databases: البيانات وقواعد البيانات
+      web_frontend: الويب والواجهة الأمامية
+      devops_platform: "DevOps والمنصة"
+      backend_languages: الواجهة الخلفية واللغات
+      apis_integration: واجهات API والتكامل
+      security: الأمان
+      testing_quality: الاختبار والجودة
+      mobile: الجوال
+      open_source: المصدر المفتوح والمجتمع
+      education_community: المسار المهني والتعلم
