@@ -41,7 +41,7 @@
       "nodejs": {
         "pkg-path": "nodejs_22",
         "pkg-group": "node",
-        "version": "22.23.4"
+        "version": "22.24.0"
       },
       "openssl": {
         "pkg-path": "openssl",
@@ -152,29 +152,29 @@
     {
       "attr_path": "nodejs_22",
       "broken": false,
-      "derivation": "/nix/store/165j5kgp0mnpig5jwmc20949ap7s9h3b-nodejs-22.23.4.drv",
+      "derivation": "/nix/store/1vn1dg3nqvayr178zafx9a9vx43m03w1-nodejs-22.24.0.drv",
       "description": "Event-driven I/O framework for the V8 JavaScript engine",
       "install_id": "nodejs",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "name": "nodejs-22.23.4",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "nodejs-22.24.0",
       "pname": "nodejs_22",
-      "rev": "d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "rev_count": 1117658,
-      "rev_date": "2026-11-11T08:42:49Z",
-      "scrape_date": "2026-11-13T05:52:02.015496Z",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-19T13:46:53.186Z",
       "stabilities": [
         "unstable",
         "staging"
       ],
       "unfree": false,
-      "version": "22.23.4",
+      "version": "22.24.0",
       "outputs_to_install": [
         "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/3487qidyx4a05qdi49jsj6098gi7b11g-nodejs-22.23.4"
+        "out": "/nix/store/nvaby4p7hh5ij311hgr0nd8fb5d2a82r-nodejs-22.24.0"
       },
       "system": "aarch64-darwin",
       "group": "node",
@@ -183,29 +183,29 @@
     {
       "attr_path": "nodejs_22",
       "broken": false,
-      "derivation": "/nix/store/ni5r7c11y7l1ahwamlqbr4hlp6pmgy3j-nodejs-22.23.4.drv",
+      "derivation": "/nix/store/q7yam21lgp2xs57x6mmi1v540l173985-nodejs-22.24.0.drv",
       "description": "Event-driven I/O framework for the V8 JavaScript engine",
       "install_id": "nodejs",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "name": "nodejs-22.23.4",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "nodejs-22.24.0",
       "pname": "nodejs_22",
-      "rev": "d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "rev_count": 1117658,
-      "rev_date": "2026-11-11T08:42:49Z",
-      "scrape_date": "2026-11-13T06:21:03.314576Z",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-19T13:46:53.186Z",
       "stabilities": [
         "unstable",
         "staging"
       ],
       "unfree": false,
-      "version": "22.23.4",
+      "version": "22.24.0",
       "outputs_to_install": [
         "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/g3niamxgxfajl1v7fynk6l7rkgy6sb5p-nodejs-22.23.4"
+        "out": "/nix/store/d30lddlkggwxj56n2k5yggi8q1zpl0v7-nodejs-22.24.0"
       },
       "system": "aarch64-linux",
       "group": "node",
@@ -214,29 +214,29 @@
     {
       "attr_path": "nodejs_22",
       "broken": false,
-      "derivation": "/nix/store/nqixx0n3h660ampzi01w0va25n5s19dr-nodejs-22.23.4.drv",
+      "derivation": "/nix/store/jc08zalsvffkjbixnf7p3c7afw11kn3f-nodejs-22.24.0.drv",
       "description": "Event-driven I/O framework for the V8 JavaScript engine",
       "install_id": "nodejs",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "name": "nodejs-22.23.4",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "name": "nodejs-22.24.0",
       "pname": "nodejs_22",
-      "rev": "d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "rev_count": 1117658,
-      "rev_date": "2026-11-11T08:42:49Z",
-      "scrape_date": "2026-11-13T06:52:55.514464Z",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "rev_count": 1143916,
+      "rev_date": "2026-12-16T22:32:21Z",
+      "scrape_date": "2026-12-19T13:46:53.186Z",
       "stabilities": [
         "unstable",
         "staging"
       ],
       "unfree": false,
-      "version": "22.23.4",
+      "version": "22.24.0",
       "outputs_to_install": [
         "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/hcqv7v84vm8frczn17xisy0qn84c9c7h-nodejs-22.23.4"
+        "out": "/nix/store/g6sw5j5mggzyrfay7r8xd8i2wkkmkw35-nodejs-22.24.0"
       },
       "system": "x86_64-linux",
       "group": "node",
