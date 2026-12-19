@@ -155,7 +155,18 @@ export function initializeSettingsNavigation(root, signal) {
   // page ends, keep the clicked section current until the next user-initiated scroll.
   let clickedLink = null;
   sections.forEach(([link]) => {
-    listenUntilAbort(signal, link, 'click', () => {
+    listenUntilAbort(signal, link, 'click', (event) => {
+      // Modified clicks and canceled clicks (e.g. open in a new tab) never navigate this page.
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
       clickedLink = link;
       updateSection();
     });
@@ -167,6 +178,11 @@ export function initializeSettingsNavigation(root, signal) {
   listenUntilAbort(signal, window, 'wheel', clearClickedLink);
   listenUntilAbort(signal, window, 'touchmove', clearClickedLink);
   listenUntilAbort(signal, window, 'keydown', clearClickedLink);
+  // Same-document Back/Forward restores a scroll position without any of those events.
+  listenUntilAbort(signal, window, 'popstate', () => {
+    clickedLink = null;
+    updateSection();
+  });
 
   function updateSection() {
     const bottom =

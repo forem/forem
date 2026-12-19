@@ -198,4 +198,44 @@ describe('settings navigation', () => {
     expect(social.getAttribute('aria-current')).toBe('location');
     expect(profile.getAttribute('aria-current')).toBeNull();
   });
+
+  it('ignores modified clicks that open another tab', () => {
+    const { profile, social, select } = render(-400, 300);
+    expect(profile.getAttribute('aria-current')).toBe('location');
+
+    social.dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      }),
+    );
+    expect(profile.getAttribute('aria-current')).toBe('location');
+    expect(social.getAttribute('aria-current')).toBeNull();
+    expect(select.value).toBe('#section-profile');
+
+    const canceled = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+    });
+    canceled.preventDefault();
+    social.dispatchEvent(canceled);
+    expect(profile.getAttribute('aria-current')).toBe('location');
+    expect(social.getAttribute('aria-current')).toBeNull();
+  });
+
+  it('releases the clicked-section pin on history traversal', () => {
+    const { profile, social, select } = render(-400, 300);
+    expect(profile.getAttribute('aria-current')).toBe('location');
+
+    social.click();
+    expect(social.getAttribute('aria-current')).toBe('location');
+    expect(select.value).toBe('#section-social');
+
+    // Back restores the previous scroll position without wheel/key/mousedown events.
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(profile.getAttribute('aria-current')).toBe('location');
+    expect(social.getAttribute('aria-current')).toBeNull();
+    expect(select.value).toBe('#section-profile');
+  });
 });
