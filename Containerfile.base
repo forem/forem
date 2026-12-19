@@ -3,6 +3,7 @@ ARG DEBIAN_VERSION=bookworm
 FROM public.ecr.aws/docker/library/ruby:${RUBY_VERSION}-slim-${DEBIAN_VERSION} AS ruby-upstream
 
 ARG NODE_MAJOR=22
+ARG NODE_VERSION=22.24.0-1nodesource1
 ARG YARN_VERSION=1
 RUN apt update && \
     apt install -y \
@@ -19,7 +20,7 @@ RUN apt update && \
         less \
         postgresql-client \
         tzdata \
-        nodejs \
+        nodejs="${NODE_VERSION}" \
         && \
     apt clean
 

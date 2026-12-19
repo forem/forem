@@ -13,7 +13,7 @@ Codespaces, `mise` and `dip` setups in the [README](../README.md) keep working.
   though, so cloning may prompt you to install them.
 - Linux: the usual system time zone data in `/usr/share/zoneinfo` (the `tzdata`
   package). Flox supplies the compiler.
-- Apple Silicon Mac, or x86_64 or aarch64 Linux. Node 22.23.4 has no Intel Mac build.
+- Apple Silicon Mac, or x86_64 or aarch64 Linux. Node 22.24.0 has no Intel Mac build.
 
 ## One command
 
@@ -80,7 +80,8 @@ a package group forward.
 - **Ruby (`.ruby-version`):** comes from `flox/ruby_3_3`; switch back to the
   catalog's `ruby_3_3` once `flox show ruby_3_3` lists the version.
   `flox upgrade ruby` picks up a rebuilt package.
-- **Node (`.nvmrc`):** change `nodejs.version` and `package.json` `engines` to match.
+- **Node (`.nvmrc`):** change `nodejs.version`, `package.json` `engines` and
+  `Containerfile.base` to match.
 - **PostgreSQL:** `postgresql.pkg-path` and `pgvector.pkg-path` (CI and
   `docker-compose.yml` use 13).
 
